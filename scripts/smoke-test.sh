@@ -38,10 +38,14 @@ for argument in "$@"; do
 done
 ./scripts/build-app.sh
 PLAYER_SMOKE_OUTPUT="$fixture_dir/result.json" python3 - "$media_file" "$@" <<'PY'
-import subprocess, sys
-subprocess.run(["dist/Player.app/Contents/MacOS/Player", "--smoke-test", *sys.argv[1:]], check=True, timeout=30)
+import os, subprocess, sys
+visible = "--interaction-test" in sys.argv or "--visible" in sys.argv or any(
+    key.startswith("PLAYER_") and "SCREENSHOT" in key for key in os.environ)
+mode = [] if visible else ["--headless"]
+args = [arg for arg in sys.argv[1:] if arg != "--visible"]
+subprocess.run(["dist/Player.app/Contents/MacOS/Player", "--smoke-test", *mode, *args], check=True, timeout=30)
 if "--history-test" in sys.argv:
-    subprocess.run(["dist/Player.app/Contents/MacOS/Player", "--smoke-test", "--history-relaunch-test"], check=True, timeout=30)
+    subprocess.run(["dist/Player.app/Contents/MacOS/Player", "--smoke-test", *mode, "--history-relaunch-test"], check=True, timeout=30)
 PY
 python3 - "$fixture_dir/result.json" "$media_file" <<'PY'
 import json, subprocess, sys

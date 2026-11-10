@@ -18,6 +18,7 @@ struct SubtitleTranscriptView: View, Equatable {
     let emptyMessage: String
     let select: (Int) -> Void
     let seek: (Double) -> Void
+    @ObservedObject private var preferences = PlayerPreferences.shared
     private var following = State<Bool>(initialValue: true)
 
     init(rows: [SubtitleTranscriptRow], activeIDs: Set<Int>, currentID: Int?, selectedID: Int?,
@@ -107,8 +108,8 @@ struct SubtitleTranscriptView: View, Equatable {
                 .accessibilityLabel("Jump to subtitle at \(clockTime(row.time))")
         }
         .padding(11)
-        .background(active ? accent.opacity(0.14) : Color.white.opacity(0.025), in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(selected ? Color.white.opacity(0.6) : .clear).allowsHitTesting(false))
+        .background(active ? accent.opacity(0.14) : Color.primary.opacity(0.025), in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(selected ? Color.primary.opacity(0.6) : .clear).allowsHitTesting(false))
         .contentShape(Rectangle())
         .onTapGesture { following.wrappedValue = false; select(row.id) }
     }

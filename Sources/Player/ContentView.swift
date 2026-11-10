@@ -2,17 +2,17 @@ import SwiftUI
 import PlayerCore
 import UniformTypeIdentifiers
 
-let accent = Color(red: 0.96, green: 0.65, blue: 0.39)
-private let surface = Color(red: 0.075, green: 0.08, blue: 0.09)
-private let canvas = Color(red: 0.045, green: 0.05, blue: 0.06)
-private let hairline = Color.white.opacity(0.07)
+var accent: Color { PlayerPreferences.shared.accentColor }
+private var surface: Color { PlayerPreferences.shared.surface }
+private var canvas: Color { PlayerPreferences.shared.canvas }
+private var hairline: Color { Color.primary.opacity(0.09) }
 
 private struct HistoryCardSurface: ViewModifier {
     private var hovered = State<Bool>(initialValue: false)
 
     func body(content: Content) -> some View {
         content
-            .background(Color.white.opacity(hovered.wrappedValue ? 0.085 : 0.025), in: RoundedRectangle(cornerRadius: 10))
+            .background(Color.primary.opacity(hovered.wrappedValue ? 0.085 : 0.025), in: RoundedRectangle(cornerRadius: 10))
             .overlay(RoundedRectangle(cornerRadius: 10).stroke(hairline).allowsHitTesting(false))
             .contentShape(RoundedRectangle(cornerRadius: 10))
             .onHover { hovered.wrappedValue = $0 }
@@ -34,19 +34,20 @@ private struct PlayerButtonStyle: ButtonStyle {
         let prominent: Bool
         let selected: Bool
         let outlined: Bool
+        @ObservedObject private var preferences = PlayerPreferences.shared
         @Environment(\.isEnabled) private var enabled
         // Store State directly so Command Line Tools builds do not need SwiftUIMacros.
         private var hoverState = State<Bool>(initialValue: false)
 
         var body: some View {
             configuration.label
-                .foregroundStyle(prominent ? Color.black : selected ? accent : Color(white: 0.86))
+                .foregroundStyle(prominent ? preferences.accentForeground : selected ? accent : Color.primary)
                 .background {
                     RoundedRectangle(cornerRadius: 8)
-                        .fill(prominent ? accent : selected ? accent.opacity(0.12) : Color.white.opacity(hoverState.wrappedValue ? 0.09 : 0))
+                        .fill(prominent ? accent : selected ? accent.opacity(0.12) : Color.primary.opacity(hoverState.wrappedValue ? 0.09 : 0))
                 }
                 .brightness(configuration.isPressed ? -0.08 : 0)
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(outlined ? Color.white.opacity(0.22) : .clear).allowsHitTesting(false))
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(outlined ? Color.primary.opacity(0.22) : .clear).allowsHitTesting(false))
                 .opacity(enabled ? 1 : 0.35)
                 .contentShape(RoundedRectangle(cornerRadius: 8))
                 .onHover { hoverState.wrappedValue = $0 }
@@ -57,6 +58,8 @@ private struct PlayerButtonStyle: ButtonStyle {
 
 struct ContentView: View {
     @ObservedObject var model: PlayerModel
+    @ObservedObject private var preferences = PlayerPreferences.shared
+    private var volumePopover = State<Bool>(initialValue: false)
 
     var body: some View {
         VStack(spacing: 0) {
@@ -92,14 +95,17 @@ struct ContentView: View {
                     Button { model.notice = nil } label: { Image(systemName: "xmark").frame(width: 24, height: 24) }
                         .buttonStyle(PlayerButtonStyle()).accessibilityLabel("Dismiss message")
                 }
-                .padding(12).background(Color.white.opacity(0.06))
+                .padding(12).background(Color.primary.opacity(0.06))
             }
         }
         .background(surface)
         .ignoresSafeArea(.container, edges: model.isFullscreen ? .all : [])
-        .foregroundStyle(Color(white: 0.9))
+        .foregroundStyle(Color.primary)
         .tint(accent)
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(preferences.colorScheme)
+        .onChange(of: model.isFullscreen) { _, fullscreen in
+            if fullscreen { volumePopover.wrappedValue = false }
+        }
         .overlay { if model.dropTargeted { RoundedRectangle(cornerRadius: 8).stroke(accent, lineWidth: 3).padding(5).allowsHitTesting(false) } }
         .onDrop(of: [.fileURL], isTargeted: $model.dropTargeted) { providers in
             guard let provider = providers.first else { return false }
@@ -137,13 +143,12 @@ struct ContentView: View {
         HStack(spacing: 10) {
             if model.media != nil {
                 iconButton("clock.arrow.circlepath", help: "Playback history") { model.showHistory() }
-                hairline.frame(width: 1, height: 24).padding(.trailing, 4)
             } else {
                 Image(systemName: "play.rectangle.fill").font(.system(size: 20)).foregroundStyle(accent)
             }
-            VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 10) {
                 Text(model.media?.deletingPathExtension().lastPathComponent ?? "Player")
-                    .font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                    .font(.system(size: 13, weight: .semibold)).lineLimit(1).layoutPriority(1)
                 if let media = model.media {
                     Text(media.deletingLastPathComponent().lastPathComponent)
                         .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
@@ -153,14 +158,13 @@ struct ContentView: View {
             if let queue = model.folderQueue, model.media != nil, queue.files.count > 1 {
                 Text("\(queue.currentIndex + 1) / \(queue.files.count)")
                     .font(.system(size: 11)).monospacedDigit().foregroundStyle(.secondary)
-                    .padding(.horizontal, 9).padding(.vertical, 5)
-                    .background(.white.opacity(0.04), in: Capsule()).help("Position in folder")
+                    .help("Position in folder")
             }
             if model.media == nil && !model.history.isEmpty {
                 openFileButton
             }
         }
-        .frame(height: 44).padding(.horizontal, 18).padding(.vertical, 6)
+        .frame(height: model.media == nil ? 56 : 44).padding(.horizontal, 14)
     }
 
     private func iconButton(_ symbol: String, help: String, selected: Bool = false, action: @escaping () -> Void) -> some View {
@@ -232,7 +236,7 @@ struct ContentView: View {
                 HStack(spacing: 14) {
                     Image(systemName: available ? (entry.isFinished ? "arrow.counterclockwise" : "play.fill") : "externaldrive.badge.questionmark")
                         .font(.system(size: 15)).foregroundStyle(available ? accent : Color.secondary)
-                        .frame(width: 40, height: 40).background(.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 10))
+                        .frame(width: 40, height: 40).background(.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10))
                     VStack(alignment: .leading, spacing: 5) {
                         Text(entry.url.deletingPathExtension().lastPathComponent)
                             .font(.system(size: 14, weight: .medium)).lineLimit(1).foregroundStyle(.primary)
@@ -245,7 +249,7 @@ struct ContentView: View {
                             .foregroundStyle(available && !entry.isFinished ? accent : Color.secondary)
                         if entry.duration > 0 && available {
                             GeometryReader { geometry in
-                                Capsule().fill(.white.opacity(0.1))
+                                Capsule().fill(.primary.opacity(0.1))
                                     .overlay(alignment: .leading) {
                                         Capsule().fill(entry.isFinished ? Color.secondary : accent.opacity(0.8))
                                             .frame(width: geometry.size.width * Double(entry.percent) / 100)
@@ -271,69 +275,98 @@ struct ContentView: View {
     }
 
     private var controls: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 12) {
-                Text(clockTime(model.position)).frame(minWidth: 45, alignment: .leading)
-                Slider(value: Binding(get: { model.position }, set: { model.scrub(to: $0) }), in: 0...max(1, model.duration)) { editing in
-                    model.setScrubbing(editing)
-                }.controlSize(.small).accessibilityLabel("Playback position")
-                Text(clockTime(model.duration)).frame(minWidth: 45, alignment: .trailing)
-            }.font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
-
-            HStack(spacing: 12) {
-                HStack(spacing: 4) {
-                    iconButton(model.volume == 0 ? "speaker.slash" : "speaker.wave.2", help: "Mute · M") {
-                        model.volume = model.volume == 0 ? 80 : 0
-                    }
-                    Slider(value: $model.volume, in: 0...100).frame(width: 64).controlSize(.mini).accessibilityLabel("Volume")
-                }.frame(maxWidth: .infinity, alignment: .leading)
-                HStack(spacing: 12) {
-                    iconButton("gobackward.10", help: "Back 10 seconds · ←") { model.skip(-10) }
-                    Button { model.togglePause() } label: {
-                        Image(systemName: model.paused ? "play.fill" : "pause.fill")
-                            .font(.system(size: 18, weight: .semibold)).offset(x: model.paused ? 1 : 0)
-                            .frame(width: 42, height: 36)
-                            .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
-                    }.buttonStyle(PlayerButtonStyle()).help("Play / pause · Space")
-                        .accessibilityLabel(model.paused ? "Play" : "Pause")
-                    iconButton("goforward.10", help: "Forward 10 seconds · →") { model.skip(10) }
+        HStack(spacing: 10) {
+            HStack(spacing: 0) {
+                if preferences.previousNext {
+                    iconButton("backward.end.fill", help: "Previous file · P") { model.navigateFolder(-1) }
+                        .disabled(model.folderQueue?.adjacent(-1) == nil)
                 }
-                HStack(spacing: 3) {
-                    Menu {
-                        Section("Audio track") {
-                            ForEach(model.audioTracks) { track in
-                                Toggle(track.title, isOn: Binding(get: { model.selectedAudioID == track.id }, set: { if $0 { model.chooseAudio(track.id) } }))
-                            }
+                iconButton("gobackward.10", help: "Back 10 seconds · ←") { model.skip(-10) }
+                Button { model.togglePause() } label: {
+                    Image(systemName: model.paused ? "play.fill" : "pause.fill")
+                        .font(.system(size: 16, weight: .semibold)).offset(x: model.paused ? 1 : 0)
+                        .frame(width: 38, height: 38)
+                        .background(.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+                }.buttonStyle(PlayerButtonStyle()).help("Play / pause · Space")
+                    .accessibilityLabel(model.paused ? "Play" : "Pause")
+                iconButton("goforward.10", help: "Forward 10 seconds · →") { model.skip(10) }
+                if preferences.previousNext {
+                    iconButton("forward.end.fill", help: "Next file · N") { model.navigateFolder(1) }
+                        .disabled(model.folderQueue?.adjacent(1) == nil)
+                }
+            }.fixedSize()
+            ViewThatFits(in: .horizontal) {
+                playbackTimeline(showDuration: true)
+                playbackTimeline(showDuration: false)
+            }.frame(maxWidth: .infinity)
+            HStack(spacing: 3) {
+                iconButton(model.volume == 0 ? "speaker.slash" : "speaker.wave.2", help: "Volume", selected: volumePopover.wrappedValue) {
+                    volumePopover.wrappedValue.toggle()
+                }
+                .popover(isPresented: volumePopover.projectedValue, arrowEdge: .bottom) {
+                    volumeControls
+                }
+                Menu {
+                    Section("Audio track") {
+                        ForEach(model.audioTracks) { track in
+                            Toggle(track.title, isOn: Binding(get: { model.selectedAudioID == track.id }, set: { if $0 { model.chooseAudio(track.id) } }))
                         }
-                        Section("Audio sync · ⇧[ / ⇧]") {
-                            Text(String(format: "Audio timing: %+.2f s", model.audioDelay))
-                            Button("Reset audio timing") { model.resetAudioSync() }.disabled(model.audioDelay == 0)
-                        }
-                    } label: { Image(systemName: "waveform").font(.system(size: 14)).frame(width: 32, height: 32) }
-                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().disabled(model.audioTracks.isEmpty)
-                    .help("Audio track and timing · A").accessibilityLabel("Audio track and timing")
-                    Menu {
-                        Section("Subtitle track") {
-                            Toggle("Off", isOn: Binding(get: { model.selectedSubtitleID == 0 }, set: { if $0 { model.chooseSubtitle(0) } }))
-                            ForEach(model.subtitleTracks) { track in
-                                Toggle(track.title, isOn: Binding(get: { model.selectedSubtitleID == track.id }, set: { if $0 { model.chooseSubtitle(track.id) } }))
-                            }
-                        }
-                        Divider()
-                        Button("Open subtitle file…") { model.openPanel(subtitles: true) }
-                        Toggle("Subtitle timing", isOn: $model.showSubtitles)
-                    } label: {
-                        Image(systemName: "captions.bubble").font(.system(size: 14)).frame(width: 32, height: 32)
                     }
-                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                    .help("Subtitle track · S").accessibilityLabel("Subtitle track")
-                    iconButton("arrow.up.left.and.arrow.down.right", help: "Full screen · ⌘F") { NSApp.keyWindow?.toggleFullScreen(nil) }
-                }.frame(maxWidth: .infinity, alignment: .trailing)
-            }
+                    Section("Audio sync · ⇧[ / ⇧]") {
+                        Text(String(format: "Audio timing: %+.2f s", model.audioDelay))
+                        Button("Reset audio timing") { model.resetAudioSync() }.disabled(model.audioDelay == 0)
+                    }
+                } label: { Image(systemName: "waveform").font(.system(size: 14)).frame(width: 32, height: 32) }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().disabled(model.audioTracks.isEmpty)
+                .help("Audio track and timing · A").accessibilityLabel("Audio track and timing")
+                Menu {
+                    Section("Subtitle track") {
+                        Toggle("Off", isOn: Binding(get: { model.selectedSubtitleID == 0 }, set: { if $0 { model.chooseSubtitle(0) } }))
+                        ForEach(model.subtitleTracks) { track in
+                            Toggle(track.title, isOn: Binding(get: { model.selectedSubtitleID == track.id }, set: { if $0 { model.chooseSubtitle(track.id) } }))
+                        }
+                    }
+                    Divider()
+                    Button("Open subtitle file…") { model.openPanel(subtitles: true) }
+                    Toggle("Subtitle timing", isOn: $model.showSubtitles)
+                } label: {
+                    Image(systemName: "captions.bubble").font(.system(size: 14)).frame(width: 32, height: 32)
+                }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .help("Subtitle track · S").accessibilityLabel("Subtitle track")
+                iconButton("arrow.up.left.and.arrow.down.right", help: "Full screen · ⌘F") { NSApp.keyWindow?.toggleFullScreen(nil) }
+            }.fixedSize()
         }
-        .padding(.horizontal, 18).padding(.top, 12).padding(.bottom, 13).background(surface)
+        .padding(.horizontal, 10).frame(height: preferences.controllerHeight).background(surface)
         .overlay(alignment: .top) { hairline.frame(height: 1) }
         .disabled(model.media == nil)
+    }
+
+    private func playbackTimeline(showDuration: Bool) -> some View {
+        HStack(spacing: 8) {
+            Text(clockTime(model.position)).fixedSize()
+            PlaybackSlider(value: model.position, duration: model.duration, accent: accent,
+                           onChange: { model.scrub(to: $0) }, onEditingChanged: { model.setScrubbing($0) })
+                .frame(minWidth: 48, idealWidth: 140, maxWidth: .infinity).frame(height: 32)
+            if showDuration { Text(clockTime(model.duration)).fixedSize() }
+        }.font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
+    }
+
+    private var volumeControls: some View {
+        VStack(spacing: 10) {
+            HStack {
+                Text("Volume").fontWeight(.medium)
+                Spacer()
+                Text("\(Int(model.volume.rounded()))%").monospacedDigit().foregroundStyle(.secondary)
+            }.font(.system(size: 12))
+            HStack(spacing: 8) {
+                iconButton(model.volume == 0 ? "speaker.slash" : "speaker.wave.2", help: "Mute · M") {
+                    model.volume = model.volume == 0 ? 80 : 0
+                }
+                Slider(value: $model.volume, in: 0...100).controlSize(.small).accessibilityLabel("Volume level")
+            }
+        }
+        .padding(14).frame(width: 220).tint(accent).preferredColorScheme(preferences.colorScheme)
     }
 
     private var subtitlePanel: some View {
@@ -358,7 +391,7 @@ struct ContentView: View {
                         .buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel("Clear search")
                 }
             }.font(.system(size: 12)).padding(9)
-                .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 7)).padding(.top, 8)
+                .background(.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 7)).padding(.top, 8)
             SubtitleTranscriptView(rows: model.transcriptRows, activeIDs: model.activeCueIDs,
                 currentID: model.currentCueID, selectedID: model.selectedCueID,
                 sourceID: "\(model.media?.path ?? ""):\(model.selectedSubtitleID)", search: model.search,

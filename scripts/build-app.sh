@@ -10,7 +10,8 @@ cp "$bin_dir/Player" "$app/Contents/MacOS/Player"
 cp Support/Info.plist "$app/Contents/Info.plist"
 cp -R "$bin_dir/Player_Player.bundle" "$app/Contents/Resources/"
 cp Sources/Player/Resources/FinderProgress.applescript "$app/Contents/Resources/"
-swift Support/CreateIcon.swift .build/Player.iconset
+cat Sources/Player/AppIcon.swift Support/CreateIcon.swift > .build/CreateIcon.swift
+swift .build/CreateIcon.swift .build/Player.iconset
 iconutil -c icns .build/Player.iconset -o "$app/Contents/Resources/Player.icns"
 codesign --force --sign - "$app"
 printf 'Built %s\n' "$app"

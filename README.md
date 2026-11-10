@@ -18,6 +18,12 @@ The development app links to Homebrew's libmpv and uses its FFmpeg for subtitle 
 
 Open a file with ⌘O, drag it into the window, or use Finder's **Open With**. MKV, MP4, MOV, AVI, WebM, and common audio formats are accepted; actual decoding support comes from the installed mpv/FFmpeg build.
 
+The default 48-point Rail strip uses the Mineral dark skin and includes previous/next file buttons. Choose **Player → Settings…** or press **⌘,** to change controller height, navigation buttons, skin, appearance, accent color, and separate custom background colors for light and dark mode. Changes apply immediately and persist across launches; Restore Defaults returns to this setup.
+
+The default glacier-blue accent complements Mineral. The running app’s Dock icon follows your selected accent on change and relaunch. Finder uses the bundled blue icon so the signed app bundle stays intact. **Use skin color** restores the current appearance’s background; choosing a skin clears custom backgrounds.
+
+The compact Rail controls keep back/play/forward on the left, the timeline in the middle, and volume, audio, subtitles, and fullscreen on the right. Click the speaker for the volume slider and mute button; the arrow-key volume and M shortcuts also work.
+
 ## Playback history
 
 The home screen shows the 50 most recently opened playable files, newest first, with progress and the last-played date. Click a file to resume it; completed files restart. The **History** button in the title area or **View → Playback History** saves the current position, stops playback, and returns home.
@@ -103,7 +109,9 @@ swift run Player /absolute/path/to/video.mkv
 
 `PlayerCore` contains subtitle parsing, timing transforms, SRT export, progress rules, and durable records. `Player` contains the native interface, mpv controller, video surface, and Finder integration. `MPVBridge` is a small C adapter for mpv's OpenGL render API. Playback runs in-process; no IPC server or listening socket is created. The UI accepts local file URLs only and disables mpv scripts and URL resolver integration.
 
-The smoke test creates synthetic media, opens a real playback window, and checks decoding, rendered pixels, playback progression, seeking, pause, subtitle discovery/extraction, and delay application. It also reopens the file to verify saved timing and resume, and checks that the app exits. It suppresses Finder tag/comment changes. Tests use disposable files, not your media collection.
+Routine smoke tests run with a hidden window and no Dock activation. Add `--visible` for debugging; `--interaction-test` and screenshot captures use visible windows. Hidden playback tests still require a macOS WindowServer session and OpenGL; `scripts/test.sh` is fully headless.
+
+The smoke test creates synthetic media, uses the real playback renderer, and checks decoding, rendered pixels, playback progression, seeking, pause, subtitle discovery/extraction, and delay application. It also reopens the file to verify saved timing and resume, and checks that the app exits. It suppresses Finder tag/comment changes. Tests use disposable files, not your media collection.
 
 Before distributing: bundle and audit the codec dependencies and licenses, replace the compatibility OpenGL surface with a modern rendering path if required, add Developer ID signing/notarization, and validate HDR, external displays, sleep/wake, accessibility, and large real-world subtitle collections.
 

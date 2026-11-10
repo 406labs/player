@@ -8,7 +8,7 @@ enum PlayerApp {
         let app = NSApplication.shared
         let delegate = AppDelegate()
         app.delegate = delegate
-        app.setActivationPolicy(.regular)
+        app.setActivationPolicy(CommandLine.arguments.contains("--smoke-test") && CommandLine.arguments.contains("--headless") ? .prohibited : .regular)
         withExtendedLifetime(delegate) { app.run() }
     }
 }
@@ -16,7 +16,9 @@ enum PlayerApp {
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var model: PlayerModel!
     private var window: NSWindow!
+    private var preferencesWindow: NSWindow?
     private var keyMonitor: Any?
+    private var hiddenRenderTimer: Timer?
     private var pendingFiles: [URL] = []
     private var terminating = false
     private var fullscreenTransition = false
@@ -30,23 +32,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         catch {
             NSAlert(error: error).runModal(); NSApp.terminate(nil); return
         }
+        PlayerPreferences.shared.updateAppIcon()
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1120, height: 740),
             styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.title = "Player"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
-        window.backgroundColor = NSColor(calibratedWhite: 0.075, alpha: 1)
-        window.appearance = NSAppearance(named: .darkAqua)
+        window.backgroundColor = NSColor(PlayerPreferences.shared.surface)
+        window.appearance = PlayerPreferences.shared.nativeAppearance
         window.minSize = NSSize(width: 800, height: 540)
         window.contentView = NSHostingView(rootView: ContentView(model: model))
         window.delegate = self; window.isReleasedWhenClosed = false
-        window.center(); window.makeKeyAndOrderFront(nil)
+        let hiddenTest = CommandLine.arguments.contains("--smoke-test") && CommandLine.arguments.contains("--headless")
         installMenu(); installKeys()
-        NSApp.activate(ignoringOtherApps: true)
+        if hiddenTest {
+            window.contentView?.layoutSubtreeIfNeeded()
+            // Occluded windows do not receive automatic OpenGL redraws. Drive
+            // the real renderer so hidden tests still validate decoded pixels.
+            let timer = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
+                guard let self else { return }
+                self.window.contentView?.layoutSubtreeIfNeeded()
+                if let video = self.findVideo(in: self.window.contentView) { video.draw(video.bounds) }
+            }
+            hiddenRenderTimer = timer
+            RunLoop.main.add(timer, forMode: .common)
+        } else {
+            window.center(); window.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+        }
         let files = pendingFiles + CommandLine.arguments.dropFirst().filter { !$0.hasPrefix("-") }.map { URL(fileURLWithPath: $0) }
         if let first = files.first { model.open(first) }
         if CommandLine.arguments.contains("--smoke-test") {
-            if CommandLine.arguments.contains("--seek-test") { runSeekSmokeTest() }
+            if CommandLine.arguments.contains("--preferences-test") { runPreferencesSmokeTest() }
+            else if CommandLine.arguments.contains("--seek-test") { runSeekSmokeTest() }
             else if CommandLine.arguments.contains("--transcript-test") { runTranscriptSmokeTest() }
             else if CommandLine.arguments.contains("--history-test") { runHistorySmokeTest(relaunch: false) }
             else if CommandLine.arguments.contains("--history-relaunch-test") { runHistorySmokeTest(relaunch: true) }
@@ -88,6 +106,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard model != nil else { return .terminateNow }
         if terminating { return .terminateLater }
         terminating = true
+        hiddenRenderTimer?.invalidate()
         model.shutdown { sender.reply(toApplicationShouldTerminate: true) }
         return .terminateLater
     }
@@ -96,6 +115,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let menu = NSMenu()
         let appMenu = NSMenu(); let appItem = NSMenuItem(); appItem.submenu = appMenu; menu.addItem(appItem)
         appMenu.addItem(withTitle: "About Player", action: #selector(about), keyEquivalent: "").target = self
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: "Settings…", action: #selector(showPreferences), keyEquivalent: ",").target = self
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: "Hide Player", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         appMenu.addItem(withTitle: "Quit Player", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
@@ -155,6 +176,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             return nil
         }
     }
+    @objc private func showPreferences() {
+        if preferencesWindow == nil {
+            let panel = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 500, height: 420),
+                                 styleMask: [.titled, .closable], backing: .buffered, defer: false)
+            panel.title = "Settings"
+            panel.isReleasedWhenClosed = false
+            panel.contentView = NSHostingView(rootView: PreferencesView())
+            panel.collectionBehavior = [.fullScreenAuxiliary]
+            panel.center()
+            preferencesWindow = panel
+        }
+        preferencesWindow?.appearance = PlayerPreferences.shared.nativeAppearance
+        preferencesWindow?.makeKeyAndOrderFront(nil)
+    }
+
     @objc private func openFile() { model.openPanel() }
     @objc private func openSubtitles() { model.openPanel(subtitles: true) }
     @objc private func toggleSubtitles() { model.showSubtitles.toggle() }
@@ -167,6 +203,57 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc private func about() {
         NSApp.orderFrontStandardAboutPanel(options: [.applicationName: "Player", .applicationVersion: "0.1.0",
             .credits: NSAttributedString(string: "Local media. Saved subtitle timing. Your place in Finder.\nPlayback powered by mpv.")])
+    }
+
+    private func runPreferencesSmokeTest() {
+        Task { @MainActor in
+            let name = "com.carlos.player.preferences-test.\(UUID().uuidString)"
+            let store = UserDefaults(suiteName: name)!
+            defer { store.removePersistentDomain(forName: name) }
+            let settings = PlayerPreferences(defaults: store)
+            var checks = ["selectedDefaults": settings.controllerHeight == 48 && settings.skin == "Mineral"
+                && settings.appearance == "Dark" && settings.previousNext]
+            settings.controllerHeight = 72; settings.skin = "Paper"; settings.appearance = "Light"
+            settings.previousNext = false; settings.accentHex = "337799"
+            settings.setBackground(Color(red: 0.9, green: 0.85, blue: 0.8))
+            let restored = PlayerPreferences(defaults: store)
+            checks["preferencesPersist"] = restored.controllerHeight == 72 && restored.skin == "Paper"
+                && restored.appearance == "Light" && !restored.previousNext && restored.accentHex == "337799"
+            checks["backgroundPersists"] = restored.backgroundOverrides == settings.backgroundOverrides
+                && restored.backgroundOverrides["Light"] != nil && restored.colorScheme == .light
+            restored.appearance = "Dark"
+            checks["backgroundIsPerAppearance"] = restored.backgroundOverrides["Dark"] == nil
+            restored.setBackground(.white)
+            checks["customBackgroundKeepsReadableText"] = restored.colorScheme == .light
+            restored.resetBackground()
+            checks["skinBackgroundRestores"] = restored.backgroundOverrides["Dark"] == nil && restored.colorScheme == .dark
+            restored.accentHex = "F5A664"
+            checks["explicitOrangePersists"] = PlayerPreferences(defaults: store).accentHex == "F5A664"
+            let blueIcon = AppIcon.image(accent: .systemBlue).tiffRepresentation
+            let redIcon = AppIcon.image(accent: .systemRed).tiffRepresentation
+            checks["iconReflectsAccent"] = blueIcon != nil && redIcon != nil && blueIcon != redIcon
+            restored.reset()
+            let reset = PlayerPreferences(defaults: store)
+            checks["resetPersistsDefaults"] = reset.controllerHeight == 48 && reset.skin == "Mineral"
+                && reset.appearance == "Dark" && reset.previousNext && reset.accentHex == AppIcon.defaultAccent && reset.backgroundOverrides.isEmpty
+            let shortcut = testKey(code: 43, characters: ",", modifiers: .command)
+            checks["commandCommaHandled"] = NSApp.mainMenu?.performKeyEquivalent(with: shortcut) == true
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            checks["settingsWindowOpened"] = preferencesWindow?.isVisible == true
+            if let view = preferencesWindow?.contentView, let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+                view.cacheDisplay(in: view.bounds, to: bitmap)
+                try? bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "/tmp/player-preferences.png"))
+            }
+            preferencesWindow?.performClose(nil)
+            checks["closingSettingsKeepsPlayerOpen"] = preferencesWindow?.isVisible == false && window.isVisible
+            showPreferences()
+            checks["settingsCanReopen"] = preferencesWindow?.isVisible == true
+            preferencesWindow?.close()
+            window.appearance = PlayerPreferences.shared.nativeAppearance
+            let data = try? JSONSerialization.data(withJSONObject: checks, options: [.prettyPrinted, .sortedKeys])
+            try? data?.write(to: URL(fileURLWithPath: "/tmp/player-preferences-checks.json"))
+            NSApp.terminate(nil)
+        }
     }
 
     private func runSeekSmokeTest() {
@@ -256,6 +343,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             model.scrub(to: 10); model.setScrubbing(false)
             await settle(0.8)
             checks["scrubReleasePreservesPlayback"] = !model.paused && model.position > 10 && model.position < 11.5
+            await captureLayouts("timeline")
             let result = ["seekChecks": checks]
             if let path = ProcessInfo.processInfo.environment["PLAYER_SMOKE_OUTPUT"],
                let data = try? JSONSerialization.data(withJSONObject: result, options: [.prettyPrinted, .sortedKeys]) {
@@ -384,8 +472,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                         && model.position >= 5.9 && model.position < 9
                     checks["historyClickRestoresSync"] = abs(model.sync.offset - 0.4) < 0.001 && abs(model.audioDelay - 0.2) < 0.001
                     if ProcessInfo.processInfo.environment["PLAYER_UI_SCREENSHOT_DIR"] != nil {
-                        model.showSubtitles = true
                         await captureLayouts("playback")
+                        model.showSubtitles = true
+                        await captureLayouts("playback-timing")
                         model.showSubtitles = false
                     }
                     model.showHistory()
