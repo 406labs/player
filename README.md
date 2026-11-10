@@ -114,6 +114,8 @@ Hold the timeline to pause playback and drag to preview frames live. Playback st
 
 Press **⌘/** or choose **Help → Keyboard Shortcuts…** for the shortcut sheet. Press **⌘/** again, **Esc**, or **Done** to dismiss it.
 
+The native **Window** menu provides macOS window arrangement commands. On macOS 15 or later, use **Fn-Control-F** to fill, **Fn-Control-C** to center, and **Fn-Control-arrow keys** to tile the window.
+
 **A** cycles through audio tracks and wraps to the first. **S** cycles through subtitle tracks, then Off, then back to the first. The selected track appears briefly on screen. Each subtitle track keeps its own saved timing. **⌘S** still opens the subtitle timing panel.
 
 **[ / ]** adjust subtitles by 0.1 seconds; **Shift+[ / Shift+]** adjust audio by 0.1 seconds. Left is earlier, right is later. Audio timing and the selected audio track save per media file; switching audio tracks restores each track's own correction. The audio menu (waveform icon) shows the current audio timing and offers **Reset audio timing**. Existing progress and subtitle corrections are preserved.

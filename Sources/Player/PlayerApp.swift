@@ -194,11 +194,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         full.target = self; full.keyEquivalentModifierMask = [.command]
         let pip = view.addItem(withTitle: "Picture in Picture", action: #selector(togglePictureInPicture), keyEquivalent: "p")
         pip.target = self; pip.keyEquivalentModifierMask = [.command, .option]
+        // Register the native Window menu so AppKit installs its Move & Resize
+        // commands and Control-Fn shortcuts on supported macOS versions.
+        let windows = NSMenu(title: "Window")
+        let windowsItem = NSMenuItem(title: "Window", action: nil, keyEquivalent: "")
+        windowsItem.submenu = windows; menu.addItem(windowsItem)
+        windows.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        windows.addItem(withTitle: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+        windows.addItem(.separator())
+        windows.addItem(withTitle: "Bring All to Front", action: #selector(NSApplication.arrangeInFront(_:)), keyEquivalent: "")
         let help = NSMenu(title: "Help")
         let helpItem = NSMenuItem(title: "Help", action: nil, keyEquivalent: "")
         helpItem.submenu = help; menu.addItem(helpItem)
         help.addItem(withTitle: "Keyboard Shortcuts…", action: #selector(toggleShortcuts), keyEquivalent: "/").target = self
         NSApp.mainMenu = menu
+        NSApp.windowsMenu = windows
     }
     private func installKeys() {
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
@@ -460,6 +470,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             for _ in 0..<30 { await settle(); if model.loaded { break } }
             guard let remote = mediaRemote else { NSApp.terminate(nil); return }
             var checks = ["loadedFileHasNowPlayingInfo": remote.info != nil && remote.state == .playing]
+            checks["nativeWindowMenuRegistered"] = NSApp.windowsMenu != nil
+                && NSApp.mainMenu?.items.contains(where: { $0.submenu === NSApp.windowsMenu }) == true
+            checks["nativeWindowMenuHasStandardActions"] = NSApp.windowsMenu?.items.contains(where: {
+                $0.action == #selector(NSWindow.performZoom(_:))
+            }) == true && NSApp.windowsMenu?.items.contains(where: {
+                $0.action == #selector(NSWindow.performMiniaturize(_:))
+            }) == true
             checks["nativeTitlebarShowsCurrentFile"] = window.title == model.media?.deletingPathExtension().lastPathComponent
                 && window.subtitle == model.media?.deletingLastPathComponent().lastPathComponent && window.toolbar?.isVisible == true
             if let video = findVideo(in: window.contentView), let content = window.contentView {
