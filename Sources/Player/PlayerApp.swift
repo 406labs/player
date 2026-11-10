@@ -69,7 +69,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let files = pendingFiles + CommandLine.arguments.dropFirst().filter { !$0.hasPrefix("-") }.map { URL(fileURLWithPath: $0) }
         if let first = files.first { model.open(first) }
         if CommandLine.arguments.contains("--smoke-test") {
-            if CommandLine.arguments.contains("--pip-test") { runPictureInPictureSmokeTest() }
+            if CommandLine.arguments.contains("--completion-test") { runCompletionSmokeTest() }
+            else if CommandLine.arguments.contains("--pip-test") { runPictureInPictureSmokeTest() }
             else if CommandLine.arguments.contains("--preview-test") { runPreviewSmokeTest() }
             else if CommandLine.arguments.contains("--features-test") { runFeaturesSmokeTest() }
             else if CommandLine.arguments.contains("--preferences-test") { runPreferencesSmokeTest() }
@@ -382,6 +383,51 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
     }
 
+    private func runCompletionSmokeTest() {
+        model.volume = 0
+        Task { @MainActor in
+            func settle(_ seconds: Double) async { try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000)) }
+            @MainActor func findSlider(_ view: NSView?) -> TimelineSlider? {
+                if let slider = view as? TimelineSlider { return slider }
+                for child in view?.subviews ?? [] { if let slider = findSlider(child) { return slider } }
+                return nil
+            }
+            for _ in 0..<70 { await settle(0.1); if model.engine.flag("eof-reached") { break } }
+            var checks = ["shortClipReachesEOF": model.engine.flag("eof-reached") && abs(model.duration - 4) < 0.01]
+            let decoderPosition = model.engine.number("time-pos") ?? -1
+            var pinned = true, sliderPinned = true
+            for _ in 0..<6 {
+                await settle(0.25)
+                pinned = pinned && abs(model.position - model.duration) < 0.001 && model.paused
+                if let slider = findSlider(window.contentView) { sliderPinned = sliderPinned && abs(slider.doubleValue - slider.maxValue) < 0.001 }
+                else { sliderPinned = false }
+            }
+            checks["finishedTimelineStaysAtDuration"] = pinned
+            checks["finishedSliderStaysFull"] = sliderPinned
+            checks["finishedTimeMatchesDurationLabel"] = clockTime(model.position) == clockTime(model.duration)
+            model.save()
+            if let media = model.media { checks["completedPositionSavesAtDuration"] = abs(RecordStore().load(for: media).position - model.duration) < 0.001 }
+            model.seek(1); await settle(0.5)
+            checks["canSeekBackAfterCompletion"] = abs(model.position - 1) < 0.1 && model.paused && !model.engine.flag("eof-reached")
+            model.seek(2.5); await settle(0.5)
+            checks["pausingNearEndDoesNotFinishEarly"] = abs(model.position - 2.5) < 0.1 && model.paused
+            // A paused seek to the final frame is not EOF. Play through the
+            // remaining frames before checking the replay action.
+            model.seek(model.duration - 0.5)
+            if model.paused { model.togglePause() }
+            for _ in 0..<30 { await settle(0.1); if model.engine.flag("eof-reached") { break } }
+            let replayingFromEOF = model.engine.flag("eof-reached")
+            model.togglePause(); await settle(0.6)
+            checks["playRestartsCompletedVideo"] = replayingFromEOF && !model.paused && model.position > 0.1 && model.position < 2
+            let result: [String: Any] = ["completionChecks": checks, "decoderEndPosition": decoderPosition, "duration": model.duration]
+            if let path = ProcessInfo.processInfo.environment["PLAYER_SMOKE_OUTPUT"],
+               let data = try? JSONSerialization.data(withJSONObject: result, options: [.prettyPrinted, .sortedKeys]) {
+                try? data.write(to: URL(fileURLWithPath: path))
+            }
+            NSApp.terminate(nil)
+        }
+    }
+
     private func runPictureInPictureSmokeTest() {
         model.volume = 0; model.engine.validateFrames = true
         Task { @MainActor in
@@ -590,18 +636,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             model.addSubtitle(external); await settle()
             checks["externalASSOffersStyledExport"] = model.canExportStyledSubtitles && !model.cues.isEmpty
             model.seek(model.duration - 0.25); model.togglePause(); await settle(0.9)
-            checks["autoplayOffStopsAtEnd"] = model.media == original && model.paused
+            checks["autoplayOffStopsAtEnd"] = model.media == original && model.paused && model.engine.flag("eof-reached")
             let next = original.deletingLastPathComponent().appendingPathComponent("Episode 2.mkv")
             var record = PlaybackRecord(); record.position = 8; record.duration = 24
             _ = try? RecordStore().save(record, for: next)
             preferences.autoplayNext = true
-            model.seek(model.duration - 0.25); model.togglePause(); await settle(1.5)
+            model.seek(model.duration - 0.25); model.togglePause()
+            // File loading and decoder startup vary; wait for observable playback
+            // instead of assuming the next file will be ready after 1.5 seconds.
+            for _ in 0..<30 {
+                await settle(0.1)
+                if model.media == next && model.position >= 8 && !model.paused { break }
+            }
+            let autoplayState: [String: Any] = ["file": model.media?.lastPathComponent ?? "none", "position": model.position,
+                "paused": model.paused, "duration": model.duration, "eof": model.engine.flag("eof-reached"),
+                "savedNextPosition": RecordStore().load(for: next).position]
             checks["autoplayAdvancesAndResumesNext"] = model.media == next && model.position >= 8 && model.position < 11 && !model.paused
-            model.seek(model.duration - 0.25); await settle(0.9)
-            checks["autoplayStopsAtFolderEnd"] = model.media == next && model.paused
+            model.seek(model.duration - 0.25)
+            for _ in 0..<20 { await settle(0.1); if model.engine.flag("eof-reached") { break } }
+            await settle(0.3)
+            checks["autoplayStopsAtFolderEnd"] = model.media == next && model.paused && model.engine.flag("eof-reached")
+                && abs(model.position - model.duration) < 0.001
             await captureLayouts("features")
             if let path = ProcessInfo.processInfo.environment["PLAYER_SMOKE_OUTPUT"],
-               let data = try? JSONSerialization.data(withJSONObject: ["featureChecks": checks], options: [.prettyPrinted, .sortedKeys]) {
+               let data = try? JSONSerialization.data(withJSONObject: ["featureChecks": checks, "autoplayResumeState": autoplayState], options: [.prettyPrinted, .sortedKeys]) {
                 try? data.write(to: URL(fileURLWithPath: path))
             }
             NSApp.terminate(nil)

@@ -603,15 +603,20 @@ final class PlayerModel: ObservableObject {
 
     private func sample() {
         guard loaded else { return }
-        let nextPosition = seekTracker.sample(engine.number("time-pos") ?? position,
+        let sampledPosition = seekTracker.sample(engine.number("time-pos") ?? position,
             seeking: engine.flag("seeking"), at: ProcessInfo.processInfo.systemUptime)
-        if !isSeeking && position != nextPosition { position = nextPosition }
         let nextDuration = engine.number("duration") ?? duration
         if duration != nextDuration { duration = nextDuration }
+        let atEnd = engine.flag("eof-reached")
+        let finished = !isSeeking && seekTracker.target == nil && atEnd
+        // A held final frame starts before the file's duration. Keep completed
+        // progress at the endpoint on every poll, not just the first EOF event.
+        let nextPosition = finished ? duration : sampledPosition
+        if !isSeeking && position != nextPosition { position = nextPosition }
         let wasPaused = paused, nextPaused = engine.flag("pause")
         if paused != nextPaused { paused = nextPaused }
-        if !isSeeking && seekTracker.target == nil && engine.flag("eof-reached") { finishPlayback() }
-        else if !engine.flag("eof-reached") { handledEOF = false }
+        if finished { finishPlayback() }
+        else if !atEnd { handledEOF = false }
         if (!wasPaused && paused) || Date().timeIntervalSince(lastSave) >= 15 { save() }
     }
     private func cancelExtraction() {

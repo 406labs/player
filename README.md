@@ -127,6 +127,7 @@ swift run Player /absolute/path/to/video.mkv
 ./scripts/smoke-test.sh
 ./scripts/smoke-test.sh --interaction-test
 ./scripts/smoke-test.sh --seek-test
+./scripts/smoke-test.sh --completion-test
 ./scripts/smoke-test.sh --features-test
 ./scripts/smoke-test.sh --preview-test
 ./scripts/smoke-test.sh --pip-test

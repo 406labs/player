@@ -22,6 +22,11 @@ ffmpeg -nostdin -v error -f lavfi -i 'testsrc2=size=960x540:rate=24:duration=24'
     -metadata:s:a:0 language=eng -metadata:s:a:1 language=spa \
     -metadata:s:s:0 language=eng -metadata:s:s:1 language=spa -y "$fixture_dir/Playback test.mkv"
 media_file="$fixture_dir/Playback test.mkv"
+if [[ " $* " == *" --completion-test "* ]]; then
+    media_file="$fixture_dir/Short video.mp4"
+    ffmpeg -nostdin -v error -f lavfi -i 'testsrc2=size=640x360:rate=24:duration=4' \
+        -frames:v 96 -an -c:v libx264 -preset ultrafast -crf 28 -y "$media_file"
+fi
 if [[ " $* " == *" --pip-test "* ]]; then
     ffmpeg -nostdin -v error -i "$media_file" -map 0:a:0 -c:a copy -y "$fixture_dir/Audio only.m4a"
 fi
@@ -81,6 +86,9 @@ import json, subprocess, sys
 with open(sys.argv[1]) as f:
     result = json.load(f)
 print(json.dumps(result, indent=2))
+if "completionChecks" in result:
+    assert result["completionChecks"] and all(result["completionChecks"].values()), result
+    sys.exit(0)
 if "pipChecks" in result:
     assert result["pipChecks"] and all(result["pipChecks"].values()), result
     sys.exit(0)
