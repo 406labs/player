@@ -7,6 +7,7 @@ public struct MediaTrack: Identifiable, Equatable {
     public let key: String
     public let externalFile: String?
     public let streamIndex: Int?
+    public let codec: String
     public let selected: Bool
 
     public init(_ raw: [String: Any]) {
@@ -17,7 +18,7 @@ public struct MediaTrack: Identifiable, Equatable {
         selected = raw["selected"] as? Bool ?? false
         let name = raw["title"] as? String
         let language = raw["lang"] as? String
-        let codec = raw["codec"] as? String ?? ""
+        codec = raw["codec"] as? String ?? ""
         let fallback = "\(kind == "sub" ? "Subtitle" : "Audio") \(id)"
 
         // Display labels can change; existing per-track timing and selection keys must not.

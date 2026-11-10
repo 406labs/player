@@ -72,6 +72,14 @@ struct ContentView: View {
                     ZStack {
                         Color.black
                         VideoSurface(model: model)
+                        if model.isPictureInPicture {
+                            VStack(spacing: 12) {
+                                Image(systemName: "pip").font(.system(size: 30))
+                                Text("Playing in picture-in-picture").font(.headline)
+                                Button("Return to player") { model.onTogglePictureInPicture?() }
+                                    .buttonStyle(.bordered)
+                            }.foregroundStyle(.white.opacity(0.75))
+                        }
                         if model.media == nil && !model.isFullscreen { welcome }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -98,6 +106,8 @@ struct ContentView: View {
                 .padding(12).background(Color.primary.opacity(0.06))
             }
         }
+        .sheet(isPresented: $model.showJumpToTime) { JumpToTimeView(model: model) }
+        .sheet(isPresented: $model.showShortcuts) { ShortcutSheet(model: model) }
         .background(surface)
         .ignoresSafeArea(.container, edges: model.isFullscreen ? .all : [])
         .foregroundStyle(Color.primary)
@@ -121,6 +131,11 @@ struct ContentView: View {
             Label(indicator.text, systemImage: indicator.symbol)
                 .font(.system(size: 18, weight: .semibold)).monospacedDigit()
                 .lineLimit(2)
+            if let chapterName = indicator.chapterName {
+                Text(chapterName)
+                    .font(.system(size: 13, weight: .medium)).foregroundStyle(.white.opacity(0.75))
+                    .lineLimit(2).frame(maxWidth: 260, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+            }
             if let progress = indicator.progress {
                 Capsule().fill(.white.opacity(0.12))
                     .frame(width: 180, height: 5)
@@ -334,6 +349,8 @@ struct ContentView: View {
                 }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                 .help("Subtitle track · S").accessibilityLabel("Subtitle track")
+                iconButton("pip", help: "Picture in Picture · ⌥⌘P", selected: model.isPictureInPicture) { model.onTogglePictureInPicture?() }
+                    .disabled(!model.canPictureInPicture)
                 iconButton("arrow.up.left.and.arrow.down.right", help: "Full screen · ⌘F") { NSApp.keyWindow?.toggleFullScreen(nil) }
             }.fixedSize()
         }
@@ -345,7 +362,7 @@ struct ContentView: View {
     private func playbackTimeline(showDuration: Bool) -> some View {
         HStack(spacing: 8) {
             Text(clockTime(model.position)).fixedSize()
-            PlaybackSlider(value: model.position, duration: model.duration, accent: accent,
+            PlaybackSlider(value: model.position, duration: model.duration, media: model.media, previewsEnabled: preferences.timelinePreviews, accent: accent,
                            onChange: { model.scrub(to: $0) }, onEditingChanged: { model.setScrubbing($0) })
                 .frame(minWidth: 48, idealWidth: 140, maxWidth: .infinity).frame(height: 32)
             if showDuration { Text(clockTime(model.duration)).fixedSize() }
@@ -361,7 +378,7 @@ struct ContentView: View {
             }.font(.system(size: 12))
             HStack(spacing: 8) {
                 iconButton(model.volume == 0 ? "speaker.slash" : "speaker.wave.2", help: "Mute · M") {
-                    model.volume = model.volume == 0 ? 80 : 0
+                    model.toggleMute()
                 }
                 Slider(value: $model.volume, in: 0...100).controlSize(.small).accessibilityLabel("Volume level")
             }
@@ -429,9 +446,16 @@ struct ContentView: View {
                     Text("Reset").padding(.horizontal, 12).padding(.vertical, 8)
                 }.disabled(model.selectedTrack == nil)
                 Spacer()
-                Button { model.exportSubtitles() } label: {
-                    Text("Export synced SRT…").padding(.horizontal, 12).padding(.vertical, 8)
-                }.disabled(model.cues.isEmpty)
+                Menu {
+                    Button("Synced SRT…") { model.exportSubtitles() }.disabled(model.cues.isEmpty)
+                    Button("Synced ASS/SSA (preserve styling)…") { model.exportSubtitles(preserveStyles: true) }
+                        .disabled(!model.canExportStyledSubtitles)
+                } label: {
+                    Text(model.exportingSubtitles ? "Exporting…" : "Export synced subtitles…")
+                        .padding(.horizontal, 12).padding(.vertical, 8)
+                }.menuStyle(.borderlessButton).fixedSize()
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.primary.opacity(0.22)))
+                    .disabled(model.exportingSubtitles || model.selectedTrack == nil)
             }.font(.system(size: 11)).buttonStyle(PlayerButtonStyle(outlined: true))
         }
     }

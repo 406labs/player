@@ -59,9 +59,10 @@ final class MPVEngine {
         var value: Int32 = 0
         return mpv_get_property(handle, key, MPV_FORMAT_FLAG, &value) >= 0 && value != 0
     }
-    func tracks() -> [[String: Any]] {
+    func tracks() -> [[String: Any]] { list("track-list") }
+    func list(_ property: String) -> [[String: Any]] {
         var node = mpv_node()
-        guard mpv_get_property(handle, "track-list", MPV_FORMAT_NODE, &node) >= 0 else { return [] }
+        guard mpv_get_property(handle, property, MPV_FORMAT_NODE, &node) >= 0 else { return [] }
         defer { mpv_free_node_contents(&node) }
         return Self.decode(node) as? [[String: Any]] ?? []
     }
@@ -111,6 +112,7 @@ final class VideoView: NSOpenGLView {
     private let engine: MPVEngine
     var onError: ((String) -> Void)?
     var onFullscreen: (() -> Void)?
+    var dragWindowOnMouseDown = false
 
     init?(engine: MPVEngine) {
         self.engine = engine
@@ -159,6 +161,7 @@ final class VideoView: NSOpenGLView {
     override func reshape() { super.reshape(); needsDisplay = true }
     override func mouseDown(with event: NSEvent) {
         if event.clickCount == 2 { onFullscreen?() }
+        else if dragWindowOnMouseDown { window?.performDrag(with: event) }
     }
     func shutdown() {
         guard let renderer else { return }
@@ -171,6 +174,23 @@ final class VideoView: NSOpenGLView {
     deinit { shutdown() }
 }
 
+final class VideoContainer: NSView {
+    let video: VideoView
+    var onDismantle: (() -> Void)?
+    init(video: VideoView) {
+        self.video = video
+        super.init(frame: .zero)
+        attachVideo()
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+    func attachVideo() {
+        video.removeFromSuperview()
+        video.frame = bounds; video.autoresizingMask = [.width, .height]
+        addSubview(video)
+        video.openGLContext?.update(); video.needsDisplay = true
+    }
+}
+
 struct VideoSurface: NSViewRepresentable {
     let model: PlayerModel
     func makeNSView(context: Context) -> NSView {
@@ -180,8 +200,12 @@ struct VideoSurface: NSViewRepresentable {
         }
         view.onError = { [weak model] in model?.notice = $0 }
         view.onFullscreen = { NSApp.keyWindow?.toggleFullScreen(nil) }
-        return view
+        return VideoContainer(video: view)
     }
     func updateNSView(_ nsView: NSView, context: Context) {}
-    static func dismantleNSView(_ nsView: NSView, coordinator: ()) { (nsView as? VideoView)?.shutdown() }
+    static func dismantleNSView(_ nsView: NSView, coordinator: ()) {
+        guard let container = nsView as? VideoContainer else { return }
+        container.onDismantle?()
+        container.video.shutdown()
+    }
 }

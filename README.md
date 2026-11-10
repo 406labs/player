@@ -18,7 +18,7 @@ The development app links to Homebrew's libmpv and uses its FFmpeg for subtitle 
 
 Open a file with ⌘O, drag it into the window, or use Finder's **Open With**. MKV, MP4, MOV, AVI, WebM, and common audio formats are accepted; actual decoding support comes from the installed mpv/FFmpeg build.
 
-The default 48-point Rail strip uses the Mineral dark skin and includes previous/next file buttons. Choose **Player → Settings…** or press **⌘,** to change controller height, navigation buttons, skin, appearance, accent color, and separate custom background colors for light and dark mode. Changes apply immediately and persist across launches; Restore Defaults returns to this setup.
+The default 48-point Rail strip uses the Mineral dark skin and includes previous/next file buttons. Choose **Player → Settings…** or press **⌘,** for the Appearance, Playback, Subtitles, and Finder tabs. Appearance controls controller height, navigation buttons, skin, accent color, and separate custom backgrounds for light and dark mode. Changes apply immediately and persist across launches; Restore Defaults returns to this setup.
 
 The default glacier-blue accent complements Mineral. The running app’s Dock icon follows your selected accent on change and relaunch. Finder uses the bundled blue icon so the signed app bundle stays intact. **Use skin color** restores the current appearance’s background; choosing a skin clears custom backgrounds.
 
@@ -31,6 +31,22 @@ The home screen shows the 50 most recently opened playable files, newest first, 
 Use a row's menu to reveal the file in Finder or remove it from history. **History options → Clear history** removes the recent-file list; media files, resume positions, Finder metadata, and saved subtitle/audio timing remain untouched. Missing files remain listed as unavailable, and bookmarks can follow moved files when macOS resolves them.
 
 History is stored locally in `~/Library/Application Support/Player/History.json`. It starts with files played in this version: earlier builds did not retain a file list. Playback test fixtures use isolated history and never appear in your recent files.
+
+## Playback preferences and navigation
+
+Playback settings remember volume (including mute and the last unmuted level) by default. Optional **Automatically play the next file** is off by default; when enabled, a file finishing opens the next naturally ordered file in its folder and restores that file’s resume point. The last file stops without wrapping.
+
+Hover over the timeline for a timestamp and a sharp, aspect-fitted thumbnail. The card stays within the player window; a dimmed frame and spinner indicate that the latest hover position is loading. Preview extraction coalesces rapid pointer movement using a separate cancellable FFmpeg job and bounded memory cache, leaving playback untouched. Disable thumbnails in Playback settings. Audio-only files and undecodable frames still show the timestamp.
+
+The **Playback** menu provides **Jump to Time…** (⌘J), chapters (⌥← / ⌥→), and frame stepping (`,` / `.`). Jump accepts seconds, `mm:ss`, or `hh:mm:ss`, including fractional seconds. Frame stepping pauses playback; stepping backward may be slower on files with long keyframe intervals.
+
+The **Subtitles** settings tab controls font, font size, outline, background opacity, and vertical position. Changes apply immediately. ASS/SSA retains its own styling by default; enable **Override ASS/SSA file styling** to apply these controls to styled subtitles. Image subtitles cannot be restyled.
+
+## Picture in picture
+
+Click the **PiP** button beside fullscreen, choose **View → Picture in Picture**, or press **⌥⌘P**. The video moves into a resizable floating window that stays above other apps and follows Spaces. Drag the video to reposition it; hover for play/pause, 10-second skips, and return controls. Subtitles, track selections, and timing use the same playback session.
+
+Click **Return to player**, close the floating window, double-click its video, or press **Esc** while PiP has keyboard focus to return. **⌥⌘P** also toggles it off. Minimizing the main window keeps PiP playing. Entering PiP from fullscreen first exits fullscreen; opening an audio-only file or returning to history closes PiP.
 
 ## Subtitle timing
 
@@ -46,11 +62,13 @@ The latest subtitle is highlighted with **Now**, using its saved offset and drif
 
 For gradual drift, match one line near the start, then pause at another line farther into the video, select it, and click **Match second point to fix drift**. This fits a linear timing correction through both points. It cannot fix differing cuts with missing or added scenes.
 
-**Export synced SRT** bakes the offset and drift correction into a separate file that works in other players. External SRT/VTT files support UTF-8, Unicode files with a byte-order mark, and older Windows-1252/Latin-1 text. Text extraction/export works with text subtitles; image-based subtitles can still be nudged and saved, but have no searchable transcript. ASS-to-SRT export does not preserve ASS styling.
+**Export synced subtitles → Synced SRT** bakes the offset and drift correction into a separate file that works in other players. **Synced ASS/SSA (preserve styling)** is available for external and embedded ASS/SSA tracks: it retains script metadata, style definitions, formatting, drawings, and dialogue text while retiming events. Drift correction also scales standard karaoke and animation timing tags. Fonts attached to a media container are not embedded in the exported text file; the receiving player needs those fonts. External SRT/VTT files support UTF-8, Unicode files with a byte-order mark, and older Windows-1252/Latin-1 text. Text extraction/export works with text subtitles; image-based subtitles can still be nudged and saved, but have no searchable transcript. ASS-to-SRT export does not preserve ASS styling.
 
 Corrections and resume positions are stored in `com.carlos.player.playback` extended metadata on the media file and in `~/Library/Application Support/Player/Playback/`. Finder moves on the same filesystem retain this state. Copies depend on the copying tool preserving extended attributes. Read-only media saves locally. External subtitle locations are remembered as paths; if moved separately, reopen them in the player.
 
 ## Finder integration
+
+In **Settings → Finder**, independently enable or disable the last-seen tag and watch-progress comments. Both default to on. Enabling one applies it to the currently loaded file; disabling one stops future updates and leaves existing metadata in place. Player’s own resume history and subtitle timing continue to save either way.
 
 The behavior follows [vlc-last-seen](../vlc-last-seen):
 
@@ -60,13 +78,19 @@ The behavior follows [vlc-last-seen](../vlc-last-seen):
 - Positions below 1% don't erase prior progress; the last five seconds count as complete.
 - Reopening an unfinished file resumes it. Completed files restart.
 
-macOS asks permission for Player to control Finder when it first writes a comment. If denied, in-app resume and subtitle saves continue; enable Player under **System Settings → Privacy & Security → Automation** and restart to restore comments. Tagging does not require Finder automation.
+macOS asks permission for Player to control Finder when it first writes a comment. If denied, in-app resume and subtitle saves continue. Use **Open Automation Settings…** in the Finder tab, enable Player’s Finder permission, then turn progress comments off and on to retry (or restart Player). Tagging does not require Finder automation.
 
 ## Keyboard
 
 | Action | Shortcut |
 | --- | --- |
 | Open media | ⌘O |
+| Settings | ⌘, |
+| Keyboard shortcut sheet | ⌘/ |
+| Jump to time | ⌘J |
+| Picture in picture | ⌥⌘P |
+| Previous / next chapter | ⌥← / ⌥→ |
+| Previous / next frame | , / . |
 | Close window and save progress | ⌘W |
 | Open subtitle file | ⇧⌘O |
 | Subtitle panel | ⌘S |
@@ -85,6 +109,8 @@ macOS asks permission for Player to control Finder when it first writes a commen
 
 Hold the timeline to pause playback and drag to preview frames live. Playback stays paused while held, even when the pointer stops moving. Releasing commits the final position and resumes only if the video was playing before the drag. Double-click the video for full screen. Shortcuts leave text entry alone.
 
+Press **⌘/** or choose **Help → Keyboard Shortcuts…** for the shortcut sheet. Press **⌘/** again, **Esc**, or **Done** to dismiss it.
+
 **A** cycles through audio tracks and wraps to the first. **S** cycles through subtitle tracks, then Off, then back to the first. The selected track appears briefly on screen. Each subtitle track keeps its own saved timing. **⌘S** still opens the subtitle timing panel.
 
 **[ / ]** adjust subtitles by 0.1 seconds; **Shift+[ / Shift+]** adjust audio by 0.1 seconds. Left is earlier, right is later. Audio timing and the selected audio track save per media file; switching audio tracks restores each track's own correction. The audio menu (waveform icon) shows the current audio timing and offers **Reset audio timing**. Existing progress and subtitle corrections are preserved.
@@ -101,6 +127,9 @@ swift run Player /absolute/path/to/video.mkv
 ./scripts/smoke-test.sh
 ./scripts/smoke-test.sh --interaction-test
 ./scripts/smoke-test.sh --seek-test
+./scripts/smoke-test.sh --features-test
+./scripts/smoke-test.sh --preview-test
+./scripts/smoke-test.sh --pip-test
 ./scripts/smoke-test.sh --folder-test
 ./scripts/smoke-test.sh --sync-test
 ./scripts/smoke-test.sh --history-test

@@ -12,10 +12,42 @@ final class PlayerPreferences: ObservableObject {
     @Published var accentHex: String { didSet { save() } }
     @Published var backgroundOverrides: [String: String] { didSet { save() } }
 
+    @Published var rememberVolume: Bool { didSet { savePlayback() } }
+    @Published var storedVolume: Double { didSet { savePlayback() } }
+    @Published var unmutedVolume: Double { didSet { savePlayback() } }
+    @Published var autoplayNext: Bool { didSet { savePlayback() } }
+    @Published var timelinePreviews: Bool { didSet { savePlayback() } }
+    @Published var subtitleFont: String { didSet { savePlayback() } }
+    @Published var subtitleSize: Double { didSet { savePlayback() } }
+    @Published var subtitleOutline: Double { didSet { savePlayback() } }
+    @Published var subtitleBackground: Double { didSet { savePlayback() } }
+    @Published var subtitlePosition: Double { didSet { savePlayback() } }
+    @Published var overrideASS: Bool { didSet { savePlayback() } }
+    @Published var finderTags: Bool { didSet { saveFinder() } }
+    @Published var finderComments: Bool { didSet { saveFinder() } }
+
     init(defaults: UserDefaults? = nil) {
         // UI smoke tests never change the user's preferences.
         self.defaults = defaults ?? (CommandLine.arguments.contains("--smoke-test")
             ? UserDefaults(suiteName: "com.carlos.player.smoke-preferences")! : .standard)
+        if defaults == nil && CommandLine.arguments.contains("--smoke-test") {
+            self.defaults.removePersistentDomain(forName: "com.carlos.player.smoke-preferences")
+        }
+        let finder = self.defaults.dictionary(forKey: "finderPreferences") ?? [:]
+        finderTags = finder["tags"] as? Bool ?? true
+        finderComments = finder["comments"] as? Bool ?? true
+        let playback = self.defaults.dictionary(forKey: "playbackPreferences") ?? [:]
+        rememberVolume = playback["rememberVolume"] as? Bool ?? true
+        storedVolume = min(100, max(0, playback["volume"] as? Double ?? 80))
+        unmutedVolume = min(100, max(1, playback["unmutedVolume"] as? Double ?? 80))
+        autoplayNext = playback["autoplayNext"] as? Bool ?? false
+        timelinePreviews = playback["timelinePreviews"] as? Bool ?? true
+        subtitleFont = playback["subtitleFont"] as? String ?? "sans-serif"
+        subtitleSize = min(80, max(16, playback["subtitleSize"] as? Double ?? 40))
+        subtitleOutline = min(6, max(0, playback["subtitleOutline"] as? Double ?? 2))
+        subtitleBackground = min(1, max(0, playback["subtitleBackground"] as? Double ?? 0))
+        subtitlePosition = min(100, max(0, playback["subtitlePosition"] as? Double ?? 100))
+        overrideASS = playback["overrideASS"] as? Bool ?? false
         var stored = self.defaults.dictionary(forKey: "appearancePreferences") ?? [:]
         controllerHeight = min(140, max(48, stored["height"] as? Double ?? 48))
         skin = ["Graphite", "Mineral", "Paper"].contains(stored["skin"] as? String ?? "") ? stored["skin"] as! String : "Mineral"
@@ -83,12 +115,28 @@ final class PlayerPreferences: ObservableObject {
             window.backgroundColor = NSColor(surface)
         }
     }
+    private func savePlayback() {
+        defaults.set(["rememberVolume": rememberVolume, "volume": storedVolume, "unmutedVolume": unmutedVolume,
+                      "autoplayNext": autoplayNext, "timelinePreviews": timelinePreviews,
+                      "subtitleFont": subtitleFont, "subtitleSize": subtitleSize, "subtitleOutline": subtitleOutline,
+                      "subtitleBackground": subtitleBackground, "subtitlePosition": subtitlePosition,
+                      "overrideASS": overrideASS], forKey: "playbackPreferences")
+    }
+    private func saveFinder() {
+        defaults.set(["tags": finderTags, "comments": finderComments], forKey: "finderPreferences")
+    }
+    func resetPlayback() {
+        rememberVolume = true; storedVolume = 80; unmutedVolume = 80; autoplayNext = false; timelinePreviews = true
+    }
+    func resetSubtitles() {
+        subtitleFont = "sans-serif"; subtitleSize = 40; subtitleOutline = 2; subtitleBackground = 0; subtitlePosition = 100; overrideASS = false
+    }
     func reset() {
         controllerHeight = 48; skin = "Mineral"; appearance = "Dark"; previousNext = true; accentHex = AppIcon.defaultAccent; backgroundOverrides = [:]
     }
 }
 
-struct PreferencesView: View {
+private struct AppearancePreferencesView: View {
     @ObservedObject var preferences = PlayerPreferences.shared
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
@@ -125,8 +173,98 @@ struct PreferencesView: View {
                 Button("Restore defaults") { preferences.reset() }
             }
         }
-        .padding(24).frame(width: 500).fixedSize(horizontal: false, vertical: true)
+        .padding(20)
         .background(preferences.surface)
         .tint(preferences.accentColor).preferredColorScheme(preferences.colorScheme)
+    }
+}
+
+struct PreferencesView: View {
+    private var tab: State<String>
+    init(tab: String = "appearance") { self.tab = State(initialValue: tab) }
+    @ObservedObject var preferences = PlayerPreferences.shared
+    var body: some View {
+        VStack(spacing: 0) {
+            Picker("Settings category", selection: tab.projectedValue) {
+                Text("Appearance").tag("appearance")
+                Text("Playback").tag("playback")
+                Text("Subtitles").tag("subtitles")
+                Text("Finder").tag("finder")
+            }
+            .pickerStyle(.segmented).labelsHidden().controlSize(.large)
+            .padding(.horizontal, 20).padding(.vertical, 14)
+            Divider()
+            if tab.wrappedValue == "appearance" {
+                AppearancePreferencesView().frame(maxHeight: .infinity, alignment: .top)
+            } else if tab.wrappedValue == "playback" {
+            VStack(alignment: .leading, spacing: 20) {
+                GroupBox("Playback") {
+                    VStack(alignment: .leading, spacing: 16) {
+                        Toggle("Remember volume between launches", isOn: $preferences.rememberVolume)
+                        Toggle("Automatically play the next file in the folder", isOn: $preferences.autoplayNext)
+                        Text("Stops at the end of the folder. Each file resumes from its saved position.")
+                            .font(.caption).foregroundStyle(.secondary)
+                        Toggle("Show timeline thumbnails on hover", isOn: $preferences.timelinePreviews)
+                    }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                }
+                Text("Jump to Time, chapters, and frame stepping are in the Playback menu.")
+                    .font(.callout).foregroundStyle(.secondary)
+                Spacer()
+                Button("Restore playback defaults") { preferences.resetPlayback() }
+            }.padding(20)
+            } else if tab.wrappedValue == "finder" {
+                VStack(alignment: .leading, spacing: 20) {
+                    GroupBox("Finder integration") {
+                        VStack(alignment: .leading, spacing: 18) {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Toggle("Tag the last file played in each folder", isOn: $preferences.finderTags)
+                                Text("Moves the last-seen tag to the file you open, keeping your other tags.")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                            Divider()
+                            VStack(alignment: .leading, spacing: 6) {
+                                Toggle("Save watch progress in Finder comments", isOn: $preferences.finderComments)
+                                Text("Adds the watched percentage to the file’s comment, keeping your other notes.")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Comments require permission to control Finder. Tagging does not.")
+                            .font(.callout).foregroundStyle(.secondary)
+                        Link("Open Automation Settings…", destination: URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation")!)
+                    }
+                    Spacer()
+                    Text("Turning these off leaves existing tags and comments in place. Player still remembers your playback position and subtitle timing.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }.padding(20)
+            } else {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack {
+                    Text("Font").frame(width: 145, alignment: .leading)
+                    TextField("Font family", text: $preferences.subtitleFont)
+                }
+                settingSlider("Font size", value: $preferences.subtitleSize, range: 16...80, suffix: "pt")
+                settingSlider("Outline", value: $preferences.subtitleOutline, range: 0...6, suffix: "pt")
+                settingSlider("Background opacity", value: $preferences.subtitleBackground, range: 0...1, suffix: "%", scale: 100)
+                settingSlider("Vertical position", value: $preferences.subtitlePosition, range: 0...100, suffix: "%")
+                Text("0% is the top; 100% is the bottom.").font(.caption).foregroundStyle(.secondary)
+                Toggle("Override ASS/SSA file styling", isOn: $preferences.overrideASS)
+                Text("Styled subtitles keep their original appearance unless overridden. Image subtitles cannot be restyled.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Button("Restore subtitle defaults") { preferences.resetSubtitles() }
+            }.padding(20)
+            }
+        }
+        .frame(width: 540, height: 480)
+        .background(preferences.surface).tint(preferences.accentColor).preferredColorScheme(preferences.colorScheme)
+    }
+    private func settingSlider(_ title: String, value: Binding<Double>, range: ClosedRange<Double>, suffix: String, scale: Double = 1) -> some View {
+        HStack {
+            Text(title).frame(width: 145, alignment: .leading)
+            Slider(value: value, in: range)
+            Text("\(Int((value.wrappedValue * scale).rounded())) \(suffix)").monospacedDigit().frame(width: 55, alignment: .trailing)
+        }
     }
 }

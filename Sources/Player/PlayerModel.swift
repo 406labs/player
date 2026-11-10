@@ -3,10 +3,17 @@ import Combine
 import PlayerCore
 import UniformTypeIdentifiers
 
+struct MediaChapter: Identifiable {
+    let id: Int
+    let title: String
+    let time: Double
+}
+
 struct PlaybackIndicator {
     let symbol: String
     let text: String
     var progress: Double? = nil
+    var chapterName: String? = nil
 }
 
 final class PlayerModel: ObservableObject {
@@ -16,6 +23,11 @@ final class PlayerModel: ObservableObject {
     let finder = FinderTracking()
     private var record = PlaybackRecord()
     private var loaded = false
+    private var handledEOF = false
+    private var lastUnmutedVolume: Double = 80
+    private var preferencesSubscription: AnyCancellable?
+    private var finderPreferencesSubscription: AnyCancellable?
+    @Published private(set) var chapters: [MediaChapter] = []
     private var pendingMedia: URL?
     private var seekTracker = SeekTracker()
     private var scrubTimer: Timer?
@@ -40,6 +52,10 @@ final class PlayerModel: ObservableObject {
     @Published var volume: Double = 80 {
         didSet {
             engine.set("volume", "\(volume)")
+            if volume > 0 { lastUnmutedVolume = volume }
+            let preferences = PlayerPreferences.shared
+            preferences.storedVolume = volume
+            preferences.unmutedVolume = lastUnmutedVolume
             if loaded, volume != oldValue {
                 showIndicator(symbol: volume == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill",
                               text: volume == 0 ? "Muted" : "Volume \(Int(volume.rounded()))%", progress: volume / 100)
@@ -59,6 +75,11 @@ final class PlayerModel: ObservableObject {
     @Published var selectedCueID: Int?
     @Published var sync = SubtitleSync() { didSet { rebuildTranscriptRows(); updateActiveCue() } }
     @Published var showSubtitles = false
+    @Published var showJumpToTime = false
+    @Published var showShortcuts = false
+    @Published var isPictureInPicture = false
+    var onTogglePictureInPicture: (() -> Void)?
+    var canPictureInPicture: Bool { media != nil && tracks.contains(where: { $0.kind == "video" }) }
     @Published var search = "" { didSet { filterTranscript() } }
     @Published var notice: String?
     @Published var transcriptStatus = "Choose a subtitle track or open a subtitle file."
@@ -68,9 +89,9 @@ final class PlayerModel: ObservableObject {
     @Published var isFullscreen = false
     @Published private(set) var indicator: PlaybackIndicator?
 
-    private func showIndicator(symbol: String, text: String, progress: Double? = nil) {
+    private func showIndicator(symbol: String, text: String, progress: Double? = nil, chapterName: String? = nil) {
         indicatorTimer?.invalidate()
-        indicator = PlaybackIndicator(symbol: symbol, text: text, progress: progress)
+        indicator = PlaybackIndicator(symbol: symbol, text: text, progress: progress, chapterName: chapterName)
         let timer = Timer(timeInterval: 1.5, repeats: false) { [weak self] _ in self?.indicator = nil }
         indicatorTimer = timer
         RunLoop.main.add(timer, forMode: .common)
@@ -109,16 +130,33 @@ final class PlayerModel: ObservableObject {
         historyStore = metadataEnabled || historyFile != nil ? PlaybackHistoryStore(file: historyFile) : nil
         engine = try MPVEngine()
         changeHistory { try $0.load() }
-        engine.set("volume", "80")
+        let preferences = PlayerPreferences.shared
+        if preferences.rememberVolume {
+            let savedVolume = preferences.storedVolume
+            lastUnmutedVolume = preferences.unmutedVolume; volume = savedVolume
+        }
+        engine.set("volume", "\(volume)")
+        applySubtitleAppearance()
+        preferencesSubscription = preferences.objectWillChange.debounce(for: .milliseconds(50), scheduler: RunLoop.main).sink { [weak self] in
+            self?.applySubtitleAppearance()
+        }
         engine.onRendererReady = { [weak self] in self?.loadPendingMedia() }
         engine.onFileLoaded = { [weak self] in self?.fileLoaded() }
         engine.onTracksChanged = { [weak self] in self?.refreshTracks() }
         engine.onEnd = { [weak self] ended, error in
             guard let self, self.media != nil else { return }
-            if ended && !self.isSeeking && self.seekTracker.target == nil { self.position = self.duration; self.paused = true; self.save() }
+            if ended && !self.isSeeking && self.seekTracker.target == nil { self.finishPlayback() }
             if let error { self.loaded = false; self.notice = "Could not play this file: \(error)" }
         }
         finder.onError = { [weak self] in self?.notice = $0 }
+        finderPreferencesSubscription = preferences.$finderTags.combineLatest(preferences.$finderComments)
+            .sink { [weak self] tags, comments in
+                guard let self else { return }
+                let enabled = self.finder.configure(tags: self.metadataEnabled && tags, comments: self.metadataEnabled && comments)
+                guard self.loaded, let media = self.media else { return }
+                if enabled.tags { self.finder.markOpened(media) }
+                if enabled.comments { self.finder.saveProgress(media: media, position: self.position, duration: self.duration) }
+            }
         let timer = Timer(timeInterval: 0.2, repeats: true) { [weak self] _ in self?.sample() }
         self.timer = timer
         RunLoop.main.add(timer, forMode: .common)
@@ -162,7 +200,7 @@ final class PlayerModel: ObservableObject {
         indicatorTimer?.invalidate(); indicator = nil
         position = 0; duration = 0; paused = true; isSeeking = false
         tracks = []; cues = []; selectedCueID = nil; selectedAudioID = 0; selectedSubtitleID = 0
-        folderQueue = nil; showSubtitles = false; sync = SubtitleSync(); audioDelay = 0; resetAnchor()
+        chapters = []; folderQueue = nil; showSubtitles = false; sync = SubtitleSync(); audioDelay = 0; resetAnchor()
         if let window = NSApp.keyWindow {
             window.title = "Player"
             if window.styleMask.contains(.fullScreen) { window.toggleFullScreen(nil) }
@@ -203,7 +241,7 @@ final class PlayerModel: ObservableObject {
         guard FileManager.default.isReadableFile(atPath: url.path) else { notice = "This file is not readable."; return }
         sample(); save()
         indicatorTimer?.invalidate(); indicator = nil
-        loaded = false; media = url; record = store.load(for: url)
+        loaded = false; handledEOF = false; chapters = []; media = url; record = store.load(for: url)
         cancelScrubPreview()
         seekTracker = SeekTracker()
         resumeAfterScrub = nil
@@ -231,6 +269,13 @@ final class PlayerModel: ObservableObject {
         // A prior load may finish after another file was requested.
         guard engine.path == media.path else { return }
         loaded = true
+        chapters = engine.list("chapter-list").enumerated().compactMap { index, raw in
+            guard let time = raw["time"] as? Double, time.isFinite else { return nil }
+            let title = (raw["title"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let unnamed = title.isEmpty || title.lowercased() == "(unnamed)"
+            return MediaChapter(id: index, title: unnamed ? "Chapter \(index + 1)" : title, time: time)
+        }
+        applySubtitleAppearance()
         duration = engine.number("duration") ?? 0
         if record.resumePosition > 0 { seek(record.resumePosition, showFeedback: false) }
         for path in record.externalSubtitles where FileManager.default.isReadableFile(atPath: path) {
@@ -333,6 +378,41 @@ final class PlayerModel: ObservableObject {
         chooseAudio(audioTracks[(index + 1) % audioTracks.count].id)
     }
 
+    func toggleMute() { volume = volume == 0 ? lastUnmutedVolume : 0 }
+
+    private func finishPlayback() {
+        guard loaded, !handledEOF else { return }
+        handledEOF = true; position = duration; paused = true; save()
+        guard PlayerPreferences.shared.autoplayNext, let current = media else { return }
+        do {
+            let queue = try FolderQueue(current: current)
+            folderQueue = queue
+            if let next = queue.adjacent(1) { open(next) }
+        } catch { notice = "Could not read the next file: \(error.localizedDescription)" }
+    }
+    func stepFrame(backward: Bool) {
+        guard loaded, !isSeeking else { return }
+        seekTracker = SeekTracker()
+        engine.set("pause", "yes"); paused = true
+        engine.command([backward ? "frame-back-step" : "frame-step"])
+    }
+    func navigateChapter(_ direction: Int) {
+        guard !chapters.isEmpty else { return }
+        let target = direction > 0 ? chapters.first(where: { $0.time > position + 0.1 })
+            : chapters.last(where: { $0.time < position - 1 })
+        if let target { seek(target.time); save() }
+    }
+    func applySubtitleAppearance() {
+        let p = PlayerPreferences.shared
+        engine.set("sub-font", p.subtitleFont.isEmpty ? "sans-serif" : p.subtitleFont)
+        engine.set("sub-font-size", "\(p.subtitleSize)")
+        engine.set("sub-outline-size", "\(p.subtitleOutline)")
+        engine.set("sub-pos", "\(p.subtitlePosition)")
+        engine.set("sub-border-style", p.subtitleBackground > 0 ? "background-box" : "outline-and-shadow")
+        engine.set("sub-back-color", "0.0/0.0/0.0/\(p.subtitleBackground)")
+        engine.set("sub-ass-override", p.overrideASS ? "force" : "no")
+    }
+
     func togglePause() {
         guard loaded else { return }
         if engine.flag("eof-reached") { seek(0, showFeedback: false) }
@@ -342,6 +422,7 @@ final class PlayerModel: ObservableObject {
     }
     func seek(_ seconds: Double, showFeedback: Bool = true, forward: Bool? = nil) {
         guard loaded, seconds.isFinite else { return }
+        handledEOF = false
         let target = max(0, min(duration, seconds))
         let forward = forward ?? (target >= (seekTracker.target ?? engine.number("time-pos") ?? position))
         if seekTracker.target != target {
@@ -351,7 +432,8 @@ final class PlayerModel: ObservableObject {
         position = target
         if showFeedback {
             showIndicator(symbol: forward ? "forward.fill" : "backward.fill",
-                          text: "\(clockTime(target)) / \(clockTime(duration))", progress: duration > 0 ? target / duration : 0)
+                          text: "\(clockTime(target)) / \(clockTime(duration))", progress: duration > 0 ? target / duration : 0,
+                          chapterName: chapters.last(where: { $0.time <= target })?.title)
         }
     }
     func skip(_ seconds: Double) {
@@ -443,16 +525,39 @@ final class PlayerModel: ObservableObject {
         applySync(); save()
     }
 
-    func exportSubtitles() {
-        guard !cues.isEmpty else { return }
+    @Published private(set) var exportingSubtitles = false
+    var canExportStyledSubtitles: Bool {
+        guard let track = selectedTrack else { return false }
+        return ["ass", "ssa"].contains(track.codec.lowercased())
+            || track.externalFile.map { ["ass", "ssa"].contains(URL(fileURLWithPath: $0).pathExtension.lowercased()) } == true
+    }
+    func exportSubtitles(preserveStyles: Bool = false) {
+        guard !exportingSubtitles, let media, let track = selectedTrack,
+              preserveStyles ? canExportStyledSubtitles : !cues.isEmpty else { return }
+        let correction = sync
+        let originalSSA = track.externalFile.map { URL(fileURLWithPath: $0).pathExtension.lowercased() == "ssa" } == true
+        let ext = preserveStyles ? (originalSSA ? "ssa" : "ass") : "srt"
+        let plainContents = preserveStyles ? "" : Subtitles.exportSRT(cues, sync: correction)
         let panel = NSSavePanel()
-        panel.allowedContentTypes = [UTType(filenameExtension: "srt") ?? .plainText]
-        panel.nameFieldStringValue = "\(media?.deletingPathExtension().lastPathComponent ?? "Subtitles").synced.srt"
-        let contents = Subtitles.exportSRT(cues, sync: sync)
+        panel.allowedContentTypes = [UTType(filenameExtension: ext) ?? .plainText]
+        panel.nameFieldStringValue = "\(media.deletingPathExtension().lastPathComponent).synced.\(ext)"
         panel.begin { [weak self] response in
-            guard response == .OK, let url = panel.url else { return }
-            do { try contents.write(to: url, atomically: true, encoding: .utf8) }
-            catch { self?.notice = error.localizedDescription }
+            guard response == .OK, let url = panel.url, let self else { return }
+            self.exportingSubtitles = true
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                var failure: String?
+                do {
+                    let contents = preserveStyles
+                        ? try ASSExport.retime(SubtitleFileExport.styledSource(media: media, track: track), sync: correction)
+                        : plainContents
+                    try contents.write(to: url, atomically: true, encoding: .utf8)
+                } catch { failure = error.localizedDescription }
+                let message = failure
+                DispatchQueue.main.async { [weak self] in
+                    self?.exportingSubtitles = false
+                    if let message { self?.notice = message }
+                }
+            }
         }
     }
 
@@ -505,7 +610,8 @@ final class PlayerModel: ObservableObject {
         if duration != nextDuration { duration = nextDuration }
         let wasPaused = paused, nextPaused = engine.flag("pause")
         if paused != nextPaused { paused = nextPaused }
-        if !isSeeking && seekTracker.target == nil && engine.flag("eof-reached") && position != duration { position = duration }
+        if !isSeeking && seekTracker.target == nil && engine.flag("eof-reached") { finishPlayback() }
+        else if !engine.flag("eof-reached") { handledEOF = false }
         if (!wasPaused && paused) || Date().timeIntervalSince(lastSave) >= 15 { save() }
     }
     private func cancelExtraction() {

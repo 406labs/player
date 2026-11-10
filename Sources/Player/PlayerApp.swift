@@ -13,15 +13,18 @@ enum PlayerApp {
     }
 }
 
-final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate, NSMenuItemValidation {
     private var model: PlayerModel!
     private var window: NSWindow!
     private var preferencesWindow: NSWindow?
+    private var chapterMenu: NSMenu?
     private var keyMonitor: Any?
     private var hiddenRenderTimer: Timer?
     private var pendingFiles: [URL] = []
     private var terminating = false
     private var fullscreenTransition = false
+    private var pictureInPicture: PictureInPictureController?
+    private var enterPictureInPictureAfterFullscreen = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         do {
@@ -40,9 +43,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.titlebarAppearsTransparent = true
         window.backgroundColor = NSColor(PlayerPreferences.shared.surface)
         window.appearance = PlayerPreferences.shared.nativeAppearance
+        window.acceptsMouseMovedEvents = true
         window.minSize = NSSize(width: 800, height: 540)
         window.contentView = NSHostingView(rootView: ContentView(model: model))
         window.delegate = self; window.isReleasedWhenClosed = false
+        pictureInPicture = PictureInPictureController(model: model, window: window)
+        model.onTogglePictureInPicture = { [weak self] in self?.togglePictureInPicture() }
         let hiddenTest = CommandLine.arguments.contains("--smoke-test") && CommandLine.arguments.contains("--headless")
         installMenu(); installKeys()
         if hiddenTest {
@@ -52,7 +58,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             let timer = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
                 guard let self else { return }
                 self.window.contentView?.layoutSubtreeIfNeeded()
-                if let video = self.findVideo(in: self.window.contentView) { video.draw(video.bounds) }
+                if let video = self.findVideo(in: self.window.contentView) ?? self.pictureInPicture?.video { video.draw(video.bounds) }
             }
             hiddenRenderTimer = timer
             RunLoop.main.add(timer, forMode: .common)
@@ -63,7 +69,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let files = pendingFiles + CommandLine.arguments.dropFirst().filter { !$0.hasPrefix("-") }.map { URL(fileURLWithPath: $0) }
         if let first = files.first { model.open(first) }
         if CommandLine.arguments.contains("--smoke-test") {
-            if CommandLine.arguments.contains("--preferences-test") { runPreferencesSmokeTest() }
+            if CommandLine.arguments.contains("--pip-test") { runPictureInPictureSmokeTest() }
+            else if CommandLine.arguments.contains("--preview-test") { runPreviewSmokeTest() }
+            else if CommandLine.arguments.contains("--features-test") { runFeaturesSmokeTest() }
+            else if CommandLine.arguments.contains("--preferences-test") { runPreferencesSmokeTest() }
             else if CommandLine.arguments.contains("--seek-test") { runSeekSmokeTest() }
             else if CommandLine.arguments.contains("--transcript-test") { runTranscriptSmokeTest() }
             else if CommandLine.arguments.contains("--history-test") { runHistorySmokeTest(relaunch: false) }
@@ -84,6 +93,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     func windowShouldClose(_ sender: NSWindow) -> Bool { NSApp.terminate(nil); return false }
     func windowWillEnterFullScreen(_ notification: Notification) {
+        pictureInPicture?.stop(activateMain: false)
         fullscreenTransition = true
         window.makeFirstResponder(nil)
         model.isFullscreen = true
@@ -92,12 +102,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func windowWillExitFullScreen(_ notification: Notification) { fullscreenTransition = true }
     func windowDidExitFullScreen(_ notification: Notification) {
         fullscreenTransition = false; model.isFullscreen = false
+        if enterPictureInPictureAfterFullscreen {
+            enterPictureInPictureAfterFullscreen = false
+            pictureInPicture?.start()
+        }
     }
     func windowDidFailToEnterFullScreen(_ window: NSWindow) {
         fullscreenTransition = false; model.isFullscreen = false
     }
     func windowDidFailToExitFullScreen(_ window: NSWindow) {
         fullscreenTransition = false; model.isFullscreen = true
+        enterPictureInPictureAfterFullscreen = false
     }
     func window(_ window: NSWindow, willUseFullScreenPresentationOptions proposedOptions: NSApplication.PresentationOptions) -> NSApplication.PresentationOptions {
         proposedOptions.subtracting([.hideMenuBar, .hideDock]).union([.autoHideToolbar, .autoHideMenuBar, .autoHideDock])
@@ -106,6 +121,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard model != nil else { return .terminateNow }
         if terminating { return .terminateLater }
         terminating = true
+        pictureInPicture?.stop(activateMain: false)
         hiddenRenderTimer?.invalidate()
         model.shutdown { sender.reply(toApplicationShouldTerminate: true) }
         return .terminateLater
@@ -133,17 +149,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
         edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
         edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        let playback = NSMenu(title: "Playback")
+        let playbackItem = NSMenuItem(title: "Playback", action: nil, keyEquivalent: "")
+        playbackItem.submenu = playback; menu.addItem(playbackItem)
+        playback.addItem(withTitle: "Jump to Time…", action: #selector(jumpToTime), keyEquivalent: "j").target = self
+        playback.addItem(.separator())
+        let backFrame = playback.addItem(withTitle: "Previous Frame", action: #selector(previousFrame), keyEquivalent: ",")
+        backFrame.target = self; backFrame.keyEquivalentModifierMask = []
+        let nextFrame = playback.addItem(withTitle: "Next Frame", action: #selector(nextFrame), keyEquivalent: ".")
+        nextFrame.target = self; nextFrame.keyEquivalentModifierMask = []
+        playback.addItem(.separator())
+        let previousChapter = playback.addItem(withTitle: "Previous Chapter", action: #selector(previousChapter), keyEquivalent: "\u{f702}")
+        previousChapter.target = self; previousChapter.keyEquivalentModifierMask = [.option]
+        let nextChapter = playback.addItem(withTitle: "Next Chapter", action: #selector(nextChapter), keyEquivalent: "\u{f703}")
+        nextChapter.target = self; nextChapter.keyEquivalentModifierMask = [.option]
+        let chapters = NSMenu(title: "Chapters"); chapters.delegate = self; chapterMenu = chapters
+        let chaptersItem = NSMenuItem(title: "Chapters", action: nil, keyEquivalent: ""); chaptersItem.submenu = chapters; playback.addItem(chaptersItem)
+        playback.addItem(.separator())
+        playback.addItem(withTitle: "Automatically Play Next File", action: #selector(toggleAutoplay), keyEquivalent: "").target = self
         let view = NSMenu(title: "View"); let viewItem = NSMenuItem(title: "View", action: nil, keyEquivalent: "")
         viewItem.submenu = view; menu.addItem(viewItem)
         view.addItem(withTitle: "Playback History", action: #selector(showHistory), keyEquivalent: "").target = self
         view.addItem(withTitle: "Subtitle Timing", action: #selector(toggleSubtitles), keyEquivalent: "s").target = self
         let full = view.addItem(withTitle: "Toggle Full Screen", action: #selector(fullscreen), keyEquivalent: "f")
         full.target = self; full.keyEquivalentModifierMask = [.command]
+        let pip = view.addItem(withTitle: "Picture in Picture", action: #selector(togglePictureInPicture), keyEquivalent: "p")
+        pip.target = self; pip.keyEquivalentModifierMask = [.command, .option]
+        let help = NSMenu(title: "Help")
+        let helpItem = NSMenuItem(title: "Help", action: nil, keyEquivalent: "")
+        helpItem.submenu = help; menu.addItem(helpItem)
+        help.addItem(withTitle: "Keyboard Shortcuts…", action: #selector(toggleShortcuts), keyEquivalent: "/").target = self
         NSApp.mainMenu = menu
     }
     private func installKeys() {
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self, event.window === self.window, self.window.attachedSheet == nil else { return event }
+            guard let self, let eventWindow = event.window, eventWindow === self.window || eventWindow === self.pictureInPicture?.window,
+                  event.window?.attachedSheet == nil else { return event }
+            if event.keyCode == 53 && event.window === self.pictureInPicture?.window {
+                self.pictureInPicture?.stop(); return nil
+            }
             if event.keyCode == 53 && (self.model.isFullscreen || self.window.styleMask.contains(.fullScreen)) {
                 if !self.fullscreenTransition { self.fullscreen() }
                 return nil
@@ -151,7 +195,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             if event.keyCode == 3 && event.modifierFlags.intersection([.command, .control, .option, .shift]) == [.command, .control] {
                 self.fullscreen(); return nil
             }
-            guard !(self.window.firstResponder is NSTextView),
+            guard !(event.window?.firstResponder is NSTextView),
                   event.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return event }
             switch event.keyCode {
             case 0: self.model.cycleAudio()
@@ -169,16 +213,61 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             case 30:
                 if event.modifierFlags.contains(.shift) { self.model.nudgeAudio(0.1) }
                 else { self.model.nudge(0.1) }
-            case 46: self.model.volume = self.model.volume == 0 ? 80 : 0
+            case 46: self.model.toggleMute()
             case 3: self.fullscreen()
             default: return event
             }
             return nil
         }
     }
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        guard menu === chapterMenu else { return }
+        menu.removeAllItems()
+        if model.chapters.isEmpty { let item = menu.addItem(withTitle: "No chapters", action: nil, keyEquivalent: ""); item.isEnabled = false }
+        let current = model.chapters.last(where: { $0.time <= model.position })?.id
+        for chapter in model.chapters {
+            let item = menu.addItem(withTitle: "\(clockTime(chapter.time))  \(chapter.title)", action: #selector(selectChapter(_:)), keyEquivalent: "")
+            item.target = self; item.tag = chapter.id; item.state = chapter.id == current ? .on : .off
+        }
+    }
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        switch item.action {
+        case #selector(togglePictureInPicture):
+            item.state = model.isPictureInPicture ? .on : .off
+            return !fullscreenTransition && (model.isPictureInPicture || model.canPictureInPicture)
+        case #selector(toggleShortcuts): return window.attachedSheet == nil || model.showShortcuts
+        case #selector(toggleAutoplay): item.state = PlayerPreferences.shared.autoplayNext ? .on : .off; return true
+        case #selector(previousChapter), #selector(nextChapter), #selector(selectChapter(_:)): return model.media != nil && !model.chapters.isEmpty
+        case #selector(previousFrame), #selector(nextFrame): return model.media != nil && !(NSApp.keyWindow?.firstResponder is NSTextView)
+        case #selector(jumpToTime): return model.media != nil && model.duration > 0
+        default: return true
+        }
+    }
+    @objc private func toggleShortcuts() {
+        if !model.showShortcuts, !CommandLine.arguments.contains("--headless") { window.makeKeyAndOrderFront(nil) }
+        model.showShortcuts.toggle()
+    }
+    @objc private func jumpToTime() { model.showJumpToTime = true }
+    @objc private func previousFrame() { model.stepFrame(backward: true) }
+    @objc private func nextFrame() { model.stepFrame(backward: false) }
+    @objc private func previousChapter() { model.navigateChapter(-1) }
+    @objc private func nextChapter() { model.navigateChapter(1) }
+    @objc private func selectChapter(_ sender: NSMenuItem) {
+        if let chapter = model.chapters.first(where: { $0.id == sender.tag }) { model.seek(chapter.time); model.save() }
+    }
+    @objc private func toggleAutoplay() { PlayerPreferences.shared.autoplayNext.toggle() }
+    @objc private func togglePictureInPicture() {
+        guard !fullscreenTransition else { return }
+        if model.isPictureInPicture { pictureInPicture?.stop() }
+        else if window.styleMask.contains(.fullScreen) {
+            enterPictureInPictureAfterFullscreen = true
+            window.toggleFullScreen(nil)
+        } else { pictureInPicture?.start() }
+    }
+
     @objc private func showPreferences() {
         if preferencesWindow == nil {
-            let panel = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 500, height: 420),
+            let panel = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 540, height: 480),
                                  styleMask: [.titled, .closable], backing: .buffered, defer: false)
             panel.title = "Settings"
             panel.isReleasedWhenClosed = false
@@ -196,6 +285,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc private func toggleSubtitles() { model.showSubtitles.toggle() }
     @objc private func showHistory() { model.showHistory() }
     @objc private func fullscreen() {
+        pictureInPicture?.stop(activateMain: false)
         guard !fullscreenTransition else { return }
         window.toggleFullScreen(nil)
     }
@@ -213,6 +303,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             let settings = PlayerPreferences(defaults: store)
             var checks = ["selectedDefaults": settings.controllerHeight == 48 && settings.skin == "Mineral"
                 && settings.appearance == "Dark" && settings.previousNext]
+            checks["finderDefaultsPreserveExistingBehavior"] = settings.finderTags && settings.finderComments
+            settings.finderTags = false; settings.finderComments = false
+            let finderRestored = PlayerPreferences(defaults: store)
+            checks["finderPreferencesPersist"] = !finderRestored.finderTags && !finderRestored.finderComments
+            finderRestored.finderComments = true
+            let finderIndependent = PlayerPreferences(defaults: store)
+            checks["finderPreferencesAreIndependent"] = !finderIndependent.finderTags && finderIndependent.finderComments
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("player-finder-settings-\(UUID().uuidString)")
+            do {
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                defer { try? FileManager.default.removeItem(at: folder) }
+                let first = folder.appendingPathComponent("First.mkv"), second = folder.appendingPathComponent("Second.mkv")
+                try Data().write(to: first); try Data().write(to: second)
+                try FinderTags.write(["last-seen", "Favorite"], to: first)
+                let tracking = FinderTracking()
+                _ = tracking.configure(tags: false, comments: true)
+                tracking.markOpened(second)
+                await withCheckedContinuation { continuation in tracking.flush { continuation.resume() } }
+                checks["disabledTaggingLeavesFilesUntouched"] = try FinderTags.read(first) == ["last-seen", "Favorite"] && FinderTags.read(second).isEmpty
+                _ = tracking.configure(tags: true, comments: false)
+                tracking.markOpened(second)
+                await withCheckedContinuation { continuation in tracking.flush { continuation.resume() } }
+                checks["taggingWorksWithoutComments"] = try FinderTags.read(first) == ["Favorite"] && FinderTags.read(second) == ["last-seen"]
+                _ = tracking.configure(tags: false, comments: false)
+                tracking.markOpened(first)
+                await withCheckedContinuation { continuation in tracking.flush { continuation.resume() } }
+                checks["disablingTagsPreservesExistingMark"] = try FinderTags.read(first) == ["Favorite"] && FinderTags.read(second) == ["last-seen"]
+            } catch { checks["finderSettingsFixture"] = false }
             settings.controllerHeight = 72; settings.skin = "Paper"; settings.appearance = "Light"
             settings.previousNext = false; settings.accentHex = "337799"
             settings.setBackground(Color(red: 0.9, green: 0.85, blue: 0.8))
@@ -244,6 +362,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 view.cacheDisplay(in: view.bounds, to: bitmap)
                 try? bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "/tmp/player-preferences.png"))
             }
+            for tab in ["appearance", "playback", "subtitles", "finder"] {
+                preferencesWindow?.contentView = NSHostingView(rootView: PreferencesView(tab: tab))
+                try? await Task.sleep(nanoseconds: 150_000_000)
+                if let view = preferencesWindow?.contentView, let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+                    view.cacheDisplay(in: view.bounds, to: bitmap)
+                    try? bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "/tmp/player-settings-\(tab).png"))
+                }
+            }
             preferencesWindow?.performClose(nil)
             checks["closingSettingsKeepsPlayerOpen"] = preferencesWindow?.isVisible == false && window.isVisible
             showPreferences()
@@ -252,6 +378,232 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             window.appearance = PlayerPreferences.shared.nativeAppearance
             let data = try? JSONSerialization.data(withJSONObject: checks, options: [.prettyPrinted, .sortedKeys])
             try? data?.write(to: URL(fileURLWithPath: "/tmp/player-preferences-checks.json"))
+            NSApp.terminate(nil)
+        }
+    }
+
+    private func runPictureInPictureSmokeTest() {
+        model.volume = 0; model.engine.validateFrames = true
+        Task { @MainActor in
+            func settle(_ seconds: Double = 0.5) async { try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000)) }
+            await settle(3)
+            if !model.paused { model.togglePause() }
+            model.seek(8)
+            if let track = model.subtitleTracks.first { model.chooseSubtitle(track.id) }
+            model.nudge(0.25)
+            await settle()
+            let original = findVideo(in: window.contentView)
+            let media = model.media, subtitle = model.selectedSubtitleID, delay = model.sync.offset
+            var checks: [String: Bool] = [:]
+            model.engine.renderedVideo = false
+            checks["shortcutOpensPiP"] = NSApp.mainMenu?.performKeyEquivalent(with: testKey(code: 35, characters: "p", modifiers: [.command, .option])) == true
+            await settle()
+            let panel = pictureInPicture?.window
+            checks["sameRendererMovesIntoPiP"] = model.isPictureInPicture && panel != nil && original?.window === panel && pictureInPicture?.video === original
+            checks["videoRendersInPiP"] = model.engine.rendererReady && model.engine.renderedVideo
+            checks["pauseAndTimingPreserved"] = model.paused && abs(model.position - 8) < 0.2 && model.selectedSubtitleID == subtitle && model.sync.offset == delay
+            checks["floatsAcrossSpaces"] = panel?.level == .floating && panel?.hidesOnDeactivate == false
+                && panel?.collectionBehavior.contains(.canJoinAllSpaces) == true && panel?.collectionBehavior.contains(.fullScreenAuxiliary) == true
+            checks["resizesWithVideoAspect"] = panel?.styleMask.contains(.resizable) == true && abs((panel?.contentAspectRatio.width ?? 0) - 16.0 / 9.0) < 0.02
+            if let directory = ProcessInfo.processInfo.environment["PLAYER_UI_SCREENSHOT_DIR"], let view = panel?.contentView,
+               let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+                try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
+                view.cacheDisplay(in: view.bounds, to: bitmap)
+                try? bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: directory).appendingPathComponent("pip.png"))
+            }
+            if let panel {
+                let space = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                            windowNumber: panel.windowNumber, context: nil, characters: " ", charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49)!
+                NSApp.postEvent(space, atStart: false); await settle(0.8)
+                checks["spacePlaysInPiP"] = !model.paused && model.position > 8.2
+                model.togglePause()
+                let position = model.position
+                model.engine.renderedVideo = false
+                panel.performClose(nil); await settle()
+                checks["closeReturnsVideoWithoutStopping"] = !model.isPictureInPicture && original?.window === window && model.media == media && abs(model.position - position) < 0.2
+                checks["videoRendersAfterReturn"] = model.engine.renderedVideo && model.engine.rendererReady
+            }
+            var repeats = true
+            for _ in 0..<3 {
+                togglePictureInPicture(); await settle(0.15)
+                repeats = repeats && model.isPictureInPicture && pictureInPicture?.video === original
+                togglePictureInPicture(); await settle(0.15)
+                repeats = repeats && !model.isPictureInPicture && findVideo(in: window.contentView) === original
+            }
+            checks["repeatedTogglesKeepOneRenderer"] = repeats
+            if !CommandLine.arguments.contains("--headless") {
+                fullscreen()
+                for _ in 0..<40 {
+                    await settle(0.1)
+                    if window.styleMask.contains(.fullScreen) && !fullscreenTransition { break }
+                }
+                checks["enteredFullscreenForPiP"] = window.styleMask.contains(.fullScreen) && !fullscreenTransition
+                togglePictureInPicture()
+                for _ in 0..<40 { await settle(0.1); if model.isPictureInPicture { break } }
+                checks["piPLeavesFullscreenCleanly"] = model.isPictureInPicture && !model.isFullscreen && original?.window === pictureInPicture?.window
+                window.miniaturize(nil); await settle()
+                checks["piPSurvivesMainWindowMinimize"] = pictureInPicture?.window?.isVisible == true
+                pictureInPicture?.stop(); await settle()
+            }
+            togglePictureInPicture(); await settle()
+            if let media {
+                model.open(media.deletingLastPathComponent().appendingPathComponent("Audio only.m4a"))
+                await settle(1.2)
+                checks["audioOnlyReturnsToMainWindow"] = !model.canPictureInPicture && !model.isPictureInPicture && pictureInPicture?.window == nil && original?.window === window
+                model.open(media); await settle(1.2)
+            }
+            togglePictureInPicture(); await settle()
+            model.showHistory(); await settle()
+            checks["historyClosesPiP"] = !model.isPictureInPicture && pictureInPicture?.window == nil
+            if CommandLine.arguments.contains("--headless") { checks["headlessKeepsWindowsHidden"] = !NSApp.windows.contains(where: { $0.isVisible }) }
+            if let path = ProcessInfo.processInfo.environment["PLAYER_SMOKE_OUTPUT"],
+               let data = try? JSONSerialization.data(withJSONObject: ["pipChecks": checks], options: [.prettyPrinted, .sortedKeys]) {
+                try? data.write(to: URL(fileURLWithPath: path))
+            }
+            NSApp.terminate(nil)
+        }
+    }
+
+    private func runPreviewSmokeTest() {
+        model.volume = 0
+        Task { @MainActor in
+            func settle(_ seconds: Double = 0.4) async { try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000)) }
+            @MainActor func findSlider(_ view: NSView?) -> TimelineSlider? {
+                if let slider = view as? TimelineSlider { return slider }
+                for child in view?.subviews ?? [] { if let slider = findSlider(child) { return slider } }
+                return nil
+            }
+            @MainActor func capture(_ view: NSView?, name: String) {
+                guard let directory = ProcessInfo.processInfo.environment["PLAYER_UI_SCREENSHOT_DIR"],
+                      let view, let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+                try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
+                view.cacheDisplay(in: view.bounds, to: bitmap)
+                try? bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: directory).appendingPathComponent(name + ".png"))
+            }
+            await settle(3)
+            if !model.paused { model.togglePause() }
+            let initialPosition = model.position
+            var checks: [String: Bool] = [:]
+            if let slider = findSlider(window.contentView) {
+                @MainActor func hover(_ fraction: Double) {
+                    let bar = (slider.cell as! NSSliderCell).barRect(flipped: slider.isFlipped)
+                    let point = slider.convert(NSPoint(x: bar.minX + bar.width * fraction, y: slider.bounds.midY), to: nil)
+                    let event = NSEvent.mouseEvent(with: .mouseMoved, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                  windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0)!
+                    slider.mouseMoved(with: event)
+                }
+                hover(0.1)
+                await settle(1)
+                let panel = window.childWindows?.compactMap { $0 as? TimelinePreviewPanel }.first
+                checks["hoverLoadsFrame"] = panel?.imageView.image != nil
+                checks["retinaThumbnail"] = (panel?.imageView.image?.representations.first?.pixelsWide ?? 0) >= 400
+                for index in 1...20 { hover(Double(index) / 25); await settle(0.02) }
+                await settle(1)
+                checks["rapidHoverEndsAtLatestTime"] = panel?.timestamp.stringValue == clockTime(slider.maxValue * 0.8) && panel?.imageView.alphaValue == 1 && panel?.imageView.image != nil
+                checks["previewDoesNotSeek"] = model.paused && abs(model.position - initialPosition) < 0.1
+                capture(panel?.contentView, name: "timeline-preview")
+                hover(0); await settle(0.7)
+                checks["previewClampedAtLeftEdge"] = (panel?.frame.minX ?? 0) >= window.frame.minX
+                hover(1); await settle(0.7)
+                checks["previewClampedAtRightEdge"] = (panel?.frame.maxX ?? .infinity) <= window.frame.maxX
+                // A widescreen frame gets a shorter card without cropping or empty bands.
+                panel?.display(image: NSImage(size: NSSize(width: 480, height: 200)))
+                checks["widescreenCardFitsFrame"] = abs((panel?.frame.height ?? 0) - (200 / 2.4 + 36)) < 1
+                hover(0.5); slider.hidePreview(); await settle(0.7)
+                checks["lateFrameCannotReopenPreview"] = panel?.isVisible == false && panel?.parent == nil && panel?.imageView.image == nil
+            } else { checks["timelineFound"] = false }
+            checks["commandSlashHandled"] = NSApp.mainMenu?.performKeyEquivalent(with: testKey(code: 44, characters: "/", modifiers: .command)) == true
+            await settle(0.6)
+            checks["shortcutSheetRequested"] = model.showShortcuts
+            // SwiftUI presents native sheets only when their parent is onscreen.
+            if CommandLine.arguments.contains("--headless") {
+                checks["headlessKeepsWindowsHidden"] = !NSApp.windows.contains(where: { $0.isVisible })
+            } else {
+                checks["shortcutSheetPresented"] = window.attachedSheet != nil
+            }
+            capture(window.attachedSheet?.contentView, name: "shortcuts")
+            _ = NSApp.mainMenu?.performKeyEquivalent(with: testKey(code: 44, characters: "/", modifiers: .command))
+            await settle(0.5)
+            checks["commandSlashClosesSheet"] = !model.showShortcuts && window.attachedSheet == nil
+            let output = ProcessInfo.processInfo.environment["PLAYER_SMOKE_OUTPUT"] ?? "/tmp/player-preview-checks.json"
+            if let data = try? JSONSerialization.data(withJSONObject: ["previewChecks": checks], options: [.prettyPrinted, .sortedKeys]) {
+                try? data.write(to: URL(fileURLWithPath: output))
+            }
+            NSApp.terminate(nil)
+        }
+    }
+
+    private func runFeaturesSmokeTest() {
+        model.volume = 0
+        Task { @MainActor in
+            func settle(_ seconds: Double = 0.4) async { try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000)) }
+            let preferences = PlayerPreferences.shared
+            preferences.resetPlayback(); preferences.resetSubtitles()
+            defer { preferences.resetPlayback(); preferences.resetSubtitles() }
+            await settle(4)
+            let original = model.media!
+            var checks: [String: Bool] = [:]
+            model.volume = 37; model.toggleMute(); model.toggleMute()
+            checks["unmuteRestoresVolume"] = model.volume == 37
+            model.toggleMute()
+            let reopened = try? PlayerModel(metadataEnabled: false)
+            checks["mutedVolumeRestoredOnRelaunch"] = reopened?.volume == 0
+            reopened?.toggleMute()
+            checks["unmutedVolumeRestoredOnRelaunch"] = reopened?.volume == 37
+            model.volume = 0
+            preferences.subtitleSize = 52; preferences.subtitleOutline = 4; preferences.subtitlePosition = 80; preferences.subtitleBackground = 0.4
+            await settle()
+            checks["subtitleAppearanceAppliesLive"] = model.engine.number("sub-font-size") == 52
+                && model.engine.number("sub-outline-size") == 4 && model.engine.number("sub-pos") == 80
+            checks["chaptersLoaded"] = model.chapters.count == 3 && model.chapters[1].title == "Middle"
+            if !model.paused { model.togglePause() }
+            model.seek(2); await settle(); model.navigateChapter(1); await settle()
+            checks["nextChapterSeeks"] = abs(model.position - 8) < 0.2
+            checks["chapterNavigationNamesDestination"] = model.indicator?.chapterName == "Middle"
+            model.navigateChapter(-1); await settle()
+            checks["previousChapterSeeks"] = model.position < 0.2
+            checks["backwardChapterNamesDestination"] = model.indicator?.chapterName == "Opening"
+            model.seek(10); await settle()
+            checks["ordinarySeekShowsContainingChapter"] = model.indicator?.chapterName == "Middle"
+            let before = model.engine.number("time-pos") ?? 0
+            model.stepFrame(backward: false); await settle()
+            let after = model.engine.number("time-pos") ?? 0
+            checks["frameStepPausesAndAdvances"] = model.paused && after > before && after - before < 0.1
+            model.stepFrame(backward: true); await settle()
+            checks["frameBackSteps"] = model.paused && (model.engine.number("time-pos") ?? 0) < after
+            let provider = TimelinePreviewProvider()
+            let first: NSImage? = await withCheckedContinuation { continuation in
+                provider.request(media: original, time: 2) { continuation.resume(returning: $0) }
+            }
+            let second: NSImage? = await withCheckedContinuation { continuation in
+                provider.request(media: original, time: 18) { continuation.resume(returning: $0) }
+            }
+            checks["thumbnailFramesDecoded"] = first != nil && second != nil && first?.tiffRepresentation != second?.tiffRepresentation
+            if let track = model.subtitleTracks.first(where: { $0.codec == "ass" }) {
+                do {
+                    let source = try SubtitleFileExport.styledSource(media: original, track: track)
+                    let output = try ASSExport.retime(source, sync: .init(offset: 1))
+                    checks["embeddedASSExportKeepsStyles"] = output.contains("[V4+ Styles]") && output.contains("0:00:03.00")
+                } catch { checks["embeddedASSExportKeepsStyles"] = false }
+            } else { checks["embeddedASSExportKeepsStyles"] = false }
+            let external = original.deletingLastPathComponent().appendingPathComponent("styled.ass")
+            model.addSubtitle(external); await settle()
+            checks["externalASSOffersStyledExport"] = model.canExportStyledSubtitles && !model.cues.isEmpty
+            model.seek(model.duration - 0.25); model.togglePause(); await settle(0.9)
+            checks["autoplayOffStopsAtEnd"] = model.media == original && model.paused
+            let next = original.deletingLastPathComponent().appendingPathComponent("Episode 2.mkv")
+            var record = PlaybackRecord(); record.position = 8; record.duration = 24
+            _ = try? RecordStore().save(record, for: next)
+            preferences.autoplayNext = true
+            model.seek(model.duration - 0.25); model.togglePause(); await settle(1.5)
+            checks["autoplayAdvancesAndResumesNext"] = model.media == next && model.position >= 8 && model.position < 11 && !model.paused
+            model.seek(model.duration - 0.25); await settle(0.9)
+            checks["autoplayStopsAtFolderEnd"] = model.media == next && model.paused
+            await captureLayouts("features")
+            if let path = ProcessInfo.processInfo.environment["PLAYER_SMOKE_OUTPUT"],
+               let data = try? JSONSerialization.data(withJSONObject: ["featureChecks": checks], options: [.prettyPrinted, .sortedKeys]) {
+                try? data.write(to: URL(fileURLWithPath: path))
+            }
             NSApp.terminate(nil)
         }
     }

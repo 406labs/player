@@ -5,10 +5,27 @@ final class FinderTracking {
     private let queue = DispatchQueue(label: "player.finder", qos: .utility)
     private var lastWritten: [URL: Int] = [:]
     private var commentsDenied = false
+    private let settingsLock = NSLock()
+    private var tagsEnabled = false
+    private var commentsEnabled = false
     var onError: ((String) -> Void)?
+
+    /// Update immediately so queued work honors newly disabled integrations.
+    func configure(tags: Bool, comments: Bool) -> (tags: Bool, comments: Bool) {
+        let enabled = settingsLock.withLock {
+            let enabled = (tags: tags && !tagsEnabled, comments: comments && !commentsEnabled)
+            tagsEnabled = tags; commentsEnabled = comments
+            return enabled
+        }
+        if enabled.comments {
+            queue.async { [self] in commentsDenied = false; lastWritten.removeAll() }
+        }
+        return enabled
+    }
 
     func markOpened(_ media: URL) {
         queue.async { [self] in
+            guard settingsLock.withLock({ tagsEnabled }) else { return }
             do {
                 try FinderTags.markLastSeen(media)
             } catch { report("Finder tags: \(error.localizedDescription)") }
@@ -18,6 +35,7 @@ final class FinderTracking {
     func saveProgress(media: URL, position: Double, duration: Double) {
         guard let percent = WatchProgress.percent(position: position, duration: duration) else { return }
         queue.async { [self] in
+            guard settingsLock.withLock({ commentsEnabled }) else { return }
             guard !commentsDenied, lastWritten[media] != percent else { return }
             guard let script = Bundle.main.url(forResource: "FinderProgress", withExtension: "applescript")
                 ?? Bundle.module.url(forResource: "FinderProgress", withExtension: "applescript") else { return }

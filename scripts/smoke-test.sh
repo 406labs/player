@@ -22,6 +22,9 @@ ffmpeg -nostdin -v error -f lavfi -i 'testsrc2=size=960x540:rate=24:duration=24'
     -metadata:s:a:0 language=eng -metadata:s:a:1 language=spa \
     -metadata:s:s:0 language=eng -metadata:s:s:1 language=spa -y "$fixture_dir/Playback test.mkv"
 media_file="$fixture_dir/Playback test.mkv"
+if [[ " $* " == *" --pip-test "* ]]; then
+    ffmpeg -nostdin -v error -i "$media_file" -map 0:a:0 -c:a copy -y "$fixture_dir/Audio only.m4a"
+fi
 for argument in "$@"; do
     if [ "$argument" = "--history-test" ]; then
         cp "$media_file" "$fixture_dir/Another episode.mkv"
@@ -36,6 +39,32 @@ for argument in "$@"; do
         mkdir "$fixture_dir/Subfolder.mkv"
     fi
 done
+if [[ " $* " == *" --features-test "* ]]; then
+    cat > "$fixture_dir/chapters.txt" <<'CHAPTERS'
+;FFMETADATA1
+[CHAPTER]
+TIMEBASE=1/1000
+START=0
+END=8000
+title=Opening
+[CHAPTER]
+TIMEBASE=1/1000
+START=8000
+END=16000
+title=Middle
+[CHAPTER]
+TIMEBASE=1/1000
+START=16000
+END=24000
+title=Ending
+CHAPTERS
+    ffmpeg -nostdin -v error -i "$fixture_dir/subtitles.srt" -c:s ass -y "$fixture_dir/styled.ass"
+    ffmpeg -nostdin -v error -i "$media_file" -i "$fixture_dir/chapters.txt" -i "$fixture_dir/styled.ass" \
+        -map 0 -map 2:s -map_chapters 1 -c copy -y "$fixture_dir/Episode 1.mkv"
+    rm "$media_file"
+    media_file="$fixture_dir/Episode 1.mkv"
+    cp "$media_file" "$fixture_dir/Episode 2.mkv"
+fi
 ./scripts/build-app.sh
 PLAYER_SMOKE_OUTPUT="$fixture_dir/result.json" python3 - "$media_file" "$@" <<'PY'
 import os, subprocess, sys
@@ -52,6 +81,15 @@ import json, subprocess, sys
 with open(sys.argv[1]) as f:
     result = json.load(f)
 print(json.dumps(result, indent=2))
+if "pipChecks" in result:
+    assert result["pipChecks"] and all(result["pipChecks"].values()), result
+    sys.exit(0)
+if "previewChecks" in result:
+    assert result["previewChecks"] and all(result["previewChecks"].values()), result
+    sys.exit(0)
+if "featureChecks" in result:
+    assert result["featureChecks"] and all(result["featureChecks"].values()), result
+    sys.exit(0)
 if "seekChecks" in result:
     assert result["seekChecks"] and all(result["seekChecks"].values()), result
     sys.exit(0)
