@@ -13,5 +13,8 @@ cp Sources/Player/Resources/FinderProgress.applescript "$app/Contents/Resources/
 cat Sources/Player/AppIcon.swift Support/CreateIcon.swift > .build/CreateIcon.swift
 swift .build/CreateIcon.swift .build/Player.iconset
 iconutil -c icns .build/Player.iconset -o "$app/Contents/Resources/Player.icns"
+cat Sources/Player/AppIcon.swift Support/CreateDocumentIcon.swift > .build/CreateDocumentIcon.swift
+swift .build/CreateDocumentIcon.swift .build/PlayerDocument.iconset
+iconutil -c icns .build/PlayerDocument.iconset -o "$app/Contents/Resources/PlayerDocument.icns"
 codesign --force --sign - "$app"
 printf 'Built %s\n' "$app"

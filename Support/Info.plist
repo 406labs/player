@@ -15,11 +15,31 @@
     <key>CFBundleDocumentTypes</key><array><dict>
         <key>CFBundleTypeName</key><string>Media files</string>
         <key>CFBundleTypeRole</key><string>Viewer</string>
-        <key>LSHandlerRank</key><string>Alternate</string>
+        <key>CFBundleTypeIconFile</key><string>PlayerDocument.icns</string>
+        <key>LSHandlerRank</key><string>Default</string>
+        <key>LSItemContentTypes</key><array>
+            <string>org.matroska.mkv</string><string>public.mpeg-4</string><string>com.apple.m4v-video</string>
+            <string>com.apple.quicktime-movie</string><string>public.avi</string>
+            <string>org.webmproject.webm</string><string>org.videolan.webm</string><string>public.mpeg</string>
+            <string>public.mpeg-2-transport-stream</string><string>org.videolan.mpeg-stream</string>
+            <string>public.avchd-mpeg-2-transport-stream</string><string>com.microsoft.windows-media-wmv</string>
+            <string>com.adobe.flash.video</string><string>org.xiph.ogg-video</string><string>org.xiph.ogv</string>
+            <string>public.mp3</string><string>com.apple.m4a-audio</string><string>public.mpeg-4-audio</string>
+            <string>public.aac-audio</string><string>org.xiph.flac</string><string>com.microsoft.waveform-audio</string>
+            <string>public.aiff-audio</string><string>org.xiph.ogg-audio</string><string>org.videolan.ogg-audio</string>
+            <string>org.xiph.opus</string>
+        </array>
         <key>CFBundleTypeExtensions</key><array>
             <string>mkv</string><string>mp4</string><string>m4v</string><string>mov</string><string>avi</string><string>webm</string>
             <string>mpg</string><string>mpeg</string><string>ts</string><string>m2ts</string><string>wmv</string><string>flv</string><string>ogv</string>
             <string>mp3</string><string>m4a</string><string>aac</string><string>flac</string><string>wav</string><string>aiff</string><string>ogg</string><string>opus</string>
+        </array>
+    </dict><dict>
+        <key>CFBundleTypeName</key><string>Subtitle files</string>
+        <key>CFBundleTypeRole</key><string>Viewer</string>
+        <key>CFBundleTypeIconFile</key><string>PlayerDocument.icns</string>
+        <key>LSHandlerRank</key><string>Alternate</string>
+        <key>CFBundleTypeExtensions</key><array>
             <string>srt</string><string>vtt</string><string>ass</string><string>ssa</string><string>sub</string>
         </array>
     </dict></array>
