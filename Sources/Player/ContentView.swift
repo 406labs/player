@@ -1,0 +1,397 @@
+import SwiftUI
+import PlayerCore
+import UniformTypeIdentifiers
+
+let accent = Color(red: 0.96, green: 0.65, blue: 0.39)
+private let surface = Color(red: 0.075, green: 0.08, blue: 0.09)
+private let canvas = Color(red: 0.045, green: 0.05, blue: 0.06)
+private let hairline = Color.white.opacity(0.07)
+
+private struct HistoryCardSurface: ViewModifier {
+    private var hovered = State<Bool>(initialValue: false)
+
+    func body(content: Content) -> some View {
+        content
+            .background(Color.white.opacity(hovered.wrappedValue ? 0.085 : 0.025), in: RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(hairline).allowsHitTesting(false))
+            .contentShape(RoundedRectangle(cornerRadius: 10))
+            .onHover { hovered.wrappedValue = $0 }
+            .animation(.easeOut(duration: 0.12), value: hovered.wrappedValue)
+    }
+}
+
+private struct PlayerButtonStyle: ButtonStyle {
+    var prominent = false
+    var selected = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        ButtonSurface(configuration: configuration, prominent: prominent, selected: selected)
+    }
+
+    private struct ButtonSurface: View {
+        let configuration: ButtonStyle.Configuration
+        let prominent: Bool
+        let selected: Bool
+        @Environment(\.isEnabled) private var enabled
+        // Store State directly so Command Line Tools builds do not need SwiftUIMacros.
+        private var hoverState = State<Bool>(initialValue: false)
+
+        var body: some View {
+            configuration.label
+                .foregroundStyle(prominent ? Color.black : selected ? accent : Color(white: 0.86))
+                .background {
+                    RoundedRectangle(cornerRadius: 8)
+                        .fill(prominent ? accent : selected ? accent.opacity(0.12) : Color.white.opacity(hoverState.wrappedValue ? 0.09 : 0))
+                }
+                .brightness(configuration.isPressed ? -0.08 : 0)
+                .opacity(enabled ? 1 : 0.35)
+                .contentShape(RoundedRectangle(cornerRadius: 8))
+                .onHover { hoverState.wrappedValue = $0 }
+                .animation(.easeOut(duration: 0.12), value: hoverState.wrappedValue)
+        }
+    }
+}
+
+struct ContentView: View {
+    @ObservedObject var model: PlayerModel
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if !model.isFullscreen {
+                header
+                hairline.frame(height: 1)
+            }
+            HStack(spacing: 0) {
+                VStack(spacing: 0) {
+                    ZStack {
+                        Color.black
+                        VideoSurface(model: model)
+                        if model.media == nil && !model.isFullscreen { welcome }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .overlay(alignment: .topLeading) {
+                        if let indicator = model.indicator {
+                            indicatorView(indicator).padding(28).allowsHitTesting(false)
+                        }
+                    }
+                    if !model.isFullscreen && model.media != nil { controls }
+                }
+                if model.showSubtitles && !model.isFullscreen && model.media != nil {
+                    hairline.frame(width: 1)
+                    subtitlePanel.frame(width: 320)
+                }
+            }
+            if let notice = model.notice, !model.isFullscreen {
+                HStack(alignment: .top) {
+                    Image(systemName: "info.circle").foregroundStyle(accent)
+                    Text(notice).font(.system(size: 12)).textSelection(.enabled)
+                    Spacer()
+                    Button { model.notice = nil } label: { Image(systemName: "xmark").frame(width: 24, height: 24) }
+                        .buttonStyle(PlayerButtonStyle()).accessibilityLabel("Dismiss message")
+                }
+                .padding(12).background(Color.white.opacity(0.06))
+            }
+        }
+        .background(surface)
+        .ignoresSafeArea(.container, edges: model.isFullscreen ? .all : [])
+        .foregroundStyle(Color(white: 0.9))
+        .tint(accent)
+        .preferredColorScheme(.dark)
+        .overlay { if model.dropTargeted { RoundedRectangle(cornerRadius: 8).stroke(accent, lineWidth: 3).padding(5).allowsHitTesting(false) } }
+        .onDrop(of: [.fileURL], isTargeted: $model.dropTargeted) { providers in
+            guard let provider = providers.first else { return false }
+            _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                if let url { DispatchQueue.main.async { model.open(url) } }
+            }
+            return true
+        }
+    }
+
+    private func indicatorView(_ indicator: PlaybackIndicator) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label(indicator.text, systemImage: indicator.symbol)
+                .font(.system(size: 18, weight: .semibold)).monospacedDigit()
+                .lineLimit(2)
+            if let progress = indicator.progress {
+                ProgressView(value: min(1, max(0, progress)))
+                    .tint(accent).frame(width: 180)
+            }
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 20).padding(.vertical, 16)
+        .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(.white.opacity(0.12)))
+        .accessibilityElement(children: .combine)
+    }
+
+    private var header: some View {
+        HStack(spacing: 10) {
+            if model.media != nil {
+                iconButton("clock.arrow.circlepath", help: "Playback history") { model.showHistory() }
+                hairline.frame(width: 1, height: 24).padding(.trailing, 4)
+            } else {
+                Image(systemName: "play.rectangle.fill").font(.system(size: 20)).foregroundStyle(accent)
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(model.media?.deletingPathExtension().lastPathComponent ?? "Player")
+                    .font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                if let media = model.media {
+                    Text(media.deletingLastPathComponent().lastPathComponent)
+                        .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+            Spacer(minLength: 12)
+            if let queue = model.folderQueue, model.media != nil, queue.files.count > 1 {
+                Text("\(queue.currentIndex + 1) / \(queue.files.count)")
+                    .font(.system(size: 11)).monospacedDigit().foregroundStyle(.secondary)
+                    .padding(.horizontal, 9).padding(.vertical, 5)
+                    .background(.white.opacity(0.04), in: Capsule()).help("Position in folder")
+            }
+            if model.media == nil && !model.history.isEmpty {
+                openFileButton
+            }
+        }
+        .frame(height: 44).padding(.horizontal, 18).padding(.vertical, 6)
+    }
+
+    private func iconButton(_ symbol: String, help: String, selected: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 15)).frame(width: 32, height: 32)
+        }
+        .buttonStyle(PlayerButtonStyle(selected: selected)).help(help).accessibilityLabel(help)
+    }
+
+    private var openFileButton: some View {
+        Button { model.openPanel() } label: {
+            HStack(spacing: 16) {
+                Label("Open file", systemImage: "plus")
+                Text("⌘O").opacity(0.55)
+            }.font(.system(size: 12, weight: .medium)).padding(.horizontal, 13).padding(.vertical, 9)
+        }.buttonStyle(PlayerButtonStyle(prominent: true)).help("Open media · ⌘O")
+    }
+
+    @ViewBuilder private var welcome: some View {
+        if model.history.isEmpty { firstLaunch }
+        else { historyScreen }
+    }
+
+    private var firstLaunch: some View {
+        VStack(spacing: 0) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 20).fill(accent.opacity(0.08)).frame(width: 76, height: 76)
+                Image(systemName: "play.fill").font(.system(size: 27)).foregroundStyle(accent).offset(x: 2)
+            }
+            Text("Ready when you are").font(.system(size: 25, weight: .semibold)).padding(.top, 24)
+            Text("Drop a video or audio file here.")
+                .font(.system(size: 13)).foregroundStyle(.secondary).padding(.top, 8)
+            openFileButton.padding(.top, 22)
+            Text("Recently played files will appear here.")
+                .font(.system(size: 11)).foregroundStyle(.secondary).padding(.top, 32)
+        }.frame(maxWidth: .infinity, maxHeight: .infinity).background(canvas)
+    }
+
+    private var historyScreen: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                HStack(alignment: .bottom) {
+                    VStack(alignment: .leading, spacing: 7) {
+                        Text("Recently played").font(.system(size: 25, weight: .semibold))
+                        Text("Continue where you left off.").font(.system(size: 13)).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 20)
+                    Menu {
+                        Button("Clear history") { model.clearHistory() }
+                    } label: { Image(systemName: "ellipsis").frame(width: 28, height: 28) }
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                    .help("History options").accessibilityLabel("History options")
+                }
+                LazyVStack(spacing: 8) {
+                    ForEach(model.history) { entry in historyRow(entry) }
+                }
+                Text("\(model.history.count) recent \(model.history.count == 1 ? "file" : "files") · Stored on this Mac")
+                    .font(.system(size: 11)).foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: 820).padding(32).frame(maxWidth: .infinity)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity).background(canvas)
+    }
+
+    private func historyRow(_ entry: PlaybackHistoryEntry) -> some View {
+        let available = entry.isAvailable
+        return HStack(spacing: 2) {
+            Button { model.openHistory(entry) } label: {
+                HStack(spacing: 14) {
+                    Image(systemName: available ? (entry.isFinished ? "arrow.counterclockwise" : "play.fill") : "externaldrive.badge.questionmark")
+                        .font(.system(size: 15)).foregroundStyle(available ? accent : Color.secondary)
+                        .frame(width: 40, height: 40).background(.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 10))
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(entry.url.deletingPathExtension().lastPathComponent)
+                            .font(.system(size: 14, weight: .medium)).lineLimit(1).foregroundStyle(.primary)
+                        Text(entry.url.deletingLastPathComponent().lastPathComponent)
+                            .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                    VStack(alignment: .trailing, spacing: 6) {
+                        Text(!available ? "Unavailable" : entry.isFinished ? "Watched" : entry.position >= 1 ? "Resume · \(clockTime(entry.position))" : "Play")
+                            .font(.system(size: 11, weight: .medium)).monospacedDigit()
+                            .foregroundStyle(available && !entry.isFinished ? accent : Color.secondary)
+                        if entry.duration > 0 && available {
+                            GeometryReader { geometry in
+                                Capsule().fill(.white.opacity(0.1))
+                                    .overlay(alignment: .leading) {
+                                        Capsule().fill(entry.isFinished ? Color.secondary : accent.opacity(0.8))
+                                            .frame(width: geometry.size.width * Double(entry.percent) / 100)
+                                    }
+                            }.frame(width: 108, height: 3)
+                            .accessibilityLabel("\(entry.percent) percent watched")
+                        }
+                        Text(entry.lastPlayed, format: .dateTime.month(.abbreviated).day())
+                            .font(.system(size: 10)).foregroundStyle(.secondary)
+                    }
+                    .frame(width: 120, alignment: .trailing)
+                }.padding(14).contentShape(Rectangle())
+            }.buttonStyle(.plain).disabled(!available)
+                .help(available ? entry.url.path : "Reconnect the drive or reopen the file from its new location")
+            Menu {
+                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([entry.url]) }.disabled(!available)
+                Button("Remove from history") { model.removeHistory(entry) }
+            } label: { Image(systemName: "ellipsis").frame(width: 24, height: 32) }
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().padding(.trailing, 10)
+            .help("File options").accessibilityLabel("Options for \(entry.url.lastPathComponent)")
+        }
+        .modifier(HistoryCardSurface())
+    }
+
+    private var controls: some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 12) {
+                Text(clockTime(model.position)).frame(minWidth: 45, alignment: .leading)
+                Slider(value: Binding(get: { model.position }, set: { model.position = $0 }), in: 0...max(1, model.duration)) { editing in
+                    model.isSeeking = editing
+                    if !editing { model.seek(model.position); model.save() }
+                }.controlSize(.small).accessibilityLabel("Playback position")
+                Text(clockTime(model.duration)).frame(minWidth: 45, alignment: .trailing)
+            }.font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
+
+            HStack(spacing: 12) {
+                HStack(spacing: 4) {
+                    iconButton(model.volume == 0 ? "speaker.slash" : "speaker.wave.2", help: "Mute · M") {
+                        model.volume = model.volume == 0 ? 80 : 0
+                    }
+                    Slider(value: $model.volume, in: 0...100).frame(width: 64).controlSize(.mini).accessibilityLabel("Volume")
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: 12) {
+                    iconButton("gobackward.10", help: "Back 10 seconds · ←") { model.skip(-10) }
+                    Button { model.togglePause() } label: {
+                        Image(systemName: model.paused ? "play.fill" : "pause.fill")
+                            .font(.system(size: 18, weight: .semibold)).offset(x: model.paused ? 1 : 0)
+                            .frame(width: 42, height: 36)
+                            .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+                    }.buttonStyle(PlayerButtonStyle()).help("Play / pause · Space")
+                        .accessibilityLabel(model.paused ? "Play" : "Pause")
+                    iconButton("goforward.10", help: "Forward 10 seconds · →") { model.skip(10) }
+                }
+                HStack(spacing: 3) {
+                    Menu {
+                        Section("Audio track") {
+                            ForEach(model.audioTracks) { track in
+                                Toggle(track.title, isOn: Binding(get: { model.selectedAudioID == track.id }, set: { if $0 { model.chooseAudio(track.id) } }))
+                            }
+                        }
+                        Section("Audio sync · ⇧[ / ⇧]") {
+                            Text(String(format: "Audio timing: %+.2f s", model.audioDelay))
+                            Button("Reset audio timing") { model.resetAudioSync() }.disabled(model.audioDelay == 0)
+                        }
+                    } label: { Image(systemName: "waveform").font(.system(size: 14)).frame(width: 32, height: 32) }
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().disabled(model.audioTracks.isEmpty)
+                    .help("Audio track and timing · A").accessibilityLabel("Audio track and timing")
+                    Menu {
+                        Section("Subtitle track") {
+                            Toggle("Off", isOn: Binding(get: { model.selectedSubtitleID == 0 }, set: { if $0 { model.chooseSubtitle(0) } }))
+                            ForEach(model.subtitleTracks) { track in
+                                Toggle(track.title, isOn: Binding(get: { model.selectedSubtitleID == track.id }, set: { if $0 { model.chooseSubtitle(track.id) } }))
+                            }
+                        }
+                        Divider()
+                        Button("Open subtitle file…") { model.openPanel(subtitles: true) }
+                        Toggle("Subtitle timing", isOn: $model.showSubtitles)
+                    } label: {
+                        Image(systemName: "captions.bubble").font(.system(size: 14)).frame(width: 32, height: 32)
+                    }
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                    .help("Subtitle track · S").accessibilityLabel("Subtitle track")
+                    iconButton("arrow.up.left.and.arrow.down.right", help: "Full screen · ⌘F") { NSApp.keyWindow?.toggleFullScreen(nil) }
+                }.frame(maxWidth: .infinity, alignment: .trailing)
+            }
+        }
+        .padding(.horizontal, 18).padding(.top, 12).padding(.bottom, 13).background(surface)
+        .overlay(alignment: .top) { hairline.frame(height: 1) }
+        .disabled(model.media == nil)
+    }
+
+    private var subtitlePanel: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("Subtitle timing").font(.system(size: 15, weight: .semibold))
+                Spacer()
+                iconButton("xmark", help: "Close subtitle panel") { model.showSubtitles = false }
+            }.padding(.bottom, 4)
+            Text("Pause on a spoken line, then match it below.")
+                .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Label(model.selectedTrack?.title ?? "Subtitles off", systemImage: "captions.bubble")
+                .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(2)
+                .help(model.selectedTrack?.title ?? "Select a subtitle track in the playback bar")
+                .padding(.top, 14).padding(.bottom, 4)
+            HStack(spacing: 7) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("Search words in any order", text: $model.search).textFieldStyle(.plain).accessibilityLabel("Find a subtitle line")
+                    .help("Matches all words in any order. Punctuation, accents, and capitalization are ignored.")
+                if !model.search.isEmpty {
+                    Button { model.search = "" } label: { Image(systemName: "xmark.circle.fill") }
+                        .buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel("Clear search")
+                }
+            }.font(.system(size: 12)).padding(9)
+                .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 7)).padding(.top, 8)
+            SubtitleTranscriptView(rows: model.transcriptRows, activeIDs: model.activeCueIDs,
+                currentID: model.currentCueID, selectedID: model.selectedCueID,
+                sourceID: "\(model.media?.path ?? ""):\(model.selectedSubtitleID)", search: model.search,
+                emptyMessage: model.cues.isEmpty ? model.transcriptStatus : "No matching lines.",
+                select: { model.selectedCueID = $0 }, seek: { model.seek($0) })
+                .equatable().frame(maxHeight: .infinity)
+            hairline.frame(height: 1).padding(.top, 12)
+            syncControls.padding(.top, 12)
+        }
+        .padding(16)
+        .background(surface)
+    }
+
+    private var syncControls: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Button { model.matchSelected() } label: {
+                Label("Match to \(clockTime(model.position))", systemImage: "scope")
+                    .font(.system(size: 12, weight: .medium)).monospacedDigit().frame(maxWidth: .infinity).padding(.vertical, 10)
+            }.buttonStyle(PlayerButtonStyle(prominent: true)).disabled(model.selectedCue == nil)
+            if model.hasFirstAnchor {
+                Button("Match second point to fix drift") { model.matchSelected(secondPoint: true) }
+                    .font(.system(size: 11)).disabled(model.selectedCue == nil)
+            }
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Subtitle delay").font(.system(size: 11, weight: .medium))
+                    Text(String(format: "%+.2f s", model.sync.offset)).font(.system(size: 12, design: .monospaced)).foregroundStyle(accent)
+                }
+                Spacer()
+                Button("−0.1s") { model.nudge(-0.1) }.help("Show earlier · [")
+                Button("+0.1s") { model.nudge(0.1) }.help("Show later · ]")
+            }.disabled(model.selectedTrack == nil)
+            Text("[ earlier · ] later" + (model.sync.rate != 1 ? String(format: "  ·  %.5f×", model.sync.rate) : ""))
+                .font(.system(size: 10)).foregroundStyle(.secondary)
+            HStack {
+                Button("Reset") { model.resetSync() }.disabled(model.selectedTrack == nil)
+                Spacer()
+                Button("Export synced SRT…") { model.exportSubtitles() }.disabled(model.cues.isEmpty)
+            }.font(.system(size: 11)).buttonStyle(.plain).foregroundStyle(.secondary)
+            Label(model.saveStatus, systemImage: "checkmark.circle")
+                .font(.system(size: 10)).foregroundStyle(.secondary).padding(.top, 2)
+        }
+    }
+}

@@ -1,0 +1,109 @@
+# Player
+
+A small, macOS-only player for local video and audio. Native SwiftUI controls, mpv playback, saved subtitle timing, and Finder watch progress.
+
+This is a working first version, built for one job: open a file and watch it. The home screen keeps a small local playback history. No library scanning, account, streaming UI, network browser, or plugin system.
+
+## Run
+
+Requires macOS 14 or later, Xcode Command Line Tools (Swift 6+), and Homebrew.
+
+```sh
+brew install mpv pkgconf
+./scripts/build-app.sh
+open dist/Player.app
+```
+
+The development app links to Homebrew's libmpv and uses its FFmpeg for subtitle text extraction. It is not yet a standalone, notarized distribution. The build script signs it locally. No full Xcode installation is required.
+
+Open a file with ⌘O, drag it into the window, or use Finder's **Open With**. MKV, MP4, MOV, AVI, WebM, and common audio formats are accepted; actual decoding support comes from the installed mpv/FFmpeg build.
+
+## Playback history
+
+The home screen shows the 50 most recently opened playable files, newest first, with progress and the last-played date. Click a file to resume it; completed files restart. The **History** button in the title area or **View → Playback History** saves the current position, stops playback, and returns home.
+
+Use a row's menu to reveal the file in Finder or remove it from history. **History options → Clear history** removes the recent-file list; media files, resume positions, Finder metadata, and saved subtitle/audio timing remain untouched. Missing files remain listed as unavailable, and bookmarks can follow moved files when macOS resolves them.
+
+History is stored locally in `~/Library/Application Support/Player/History.json`. It starts with files played in this version: earlier builds did not retain a file list. Playback test fixtures use isolated history and never appear in your recent files.
+
+## Subtitle timing
+
+Select audio and subtitle tracks from the adjacent waveform and captions menus in the playback bar. Track labels show language metadata, descriptive titles or external filenames, with numbered fallbacks when metadata is missing. Open subtitle timing from the captions dropdown or with ⌘S. Add an SRT, VTT, ASS, SSA, or SUB file from the captions menu or with ⇧⌘O.
+
+1. Pause at the moment a line is spoken.
+2. Search for words from that line in any order, then select it. All entered words must match; punctuation, accents, and capitalization are ignored. Partial words work too.
+3. Click **Match to [time]**.
+
+The correction applies immediately and saves for that media file and subtitle track. Use **−0.1s** for earlier subtitles and **+0.1s** for later ones. The original subtitle file is never edited automatically.
+
+The current subtitle is highlighted with **Now**, using its saved offset and drift correction. The transcript follows playback once per subtitle change. Scrolling or selecting a line pauses following; click **Follow playback** to resume. Search results stay in place while you search. Your selected sync line stays separate from the currently playing line. Subtitle text and search results are cached so playback updates do not repeatedly rebuild them.
+
+For gradual drift, match one line near the start, then pause at another line farther into the video, select it, and click **Match second point to fix drift**. This fits a linear timing correction through both points. It cannot fix differing cuts with missing or added scenes.
+
+**Export synced SRT** bakes the offset and drift correction into a separate file that works in other players. Text extraction/export works with text subtitles; image-based subtitles can still be nudged and saved, but have no searchable transcript. ASS-to-SRT export does not preserve ASS styling.
+
+Corrections and resume positions are stored in `com.carlos.player.playback` extended metadata on the media file and in `~/Library/Application Support/Player/Playback/`. Finder moves on the same filesystem retain this state. Copies depend on the copying tool preserving extended attributes. Read-only media saves locally. External subtitle locations are remembered as paths; if moved separately, reopen them in the player.
+
+## Finder integration
+
+The behavior follows [vlc-last-seen](../vlc-last-seen):
+
+- Opening a playable file moves the `last-seen` tag within its folder, preserving other tags.
+- Watch percentage is the first line of the file's Finder comment; other comment lines remain.
+- Progress saves on pause, file changes, quit, and every 15 seconds.
+- Positions below 1% don't erase prior progress; the last five seconds count as complete.
+- Reopening an unfinished file resumes it. Completed files restart.
+
+macOS asks permission for Player to control Finder when it first writes a comment. If denied, in-app resume and subtitle saves continue; enable Player under **System Settings → Privacy & Security → Automation** and restart to restore comments. Tagging does not require Finder automation.
+
+## Keyboard
+
+| Action | Shortcut |
+| --- | --- |
+| Open media | ⌘O |
+| Close window and save progress | ⌘W |
+| Open subtitle file | ⇧⌘O |
+| Subtitle panel | ⌘S |
+| Play / pause | Space |
+| Seek 10 seconds | ← / → |
+| Volume | ↑ / ↓ |
+| Mute | M |
+| Next audio track | A |
+| Next subtitle track (including Off) | S |
+| Next / previous file in the folder | N / P |
+| Toggle full screen | ⌘F, F, or ⌃⌘F |
+| Exit full screen | Esc |
+| Subtitles earlier / later | [ / ] |
+| Audio earlier / later (0.1 seconds) | ⇧[ / ⇧] |
+| Show media in Finder | ⌘R |
+
+Double-click the video for full screen. Shortcuts leave text entry alone.
+
+**A** cycles through audio tracks and wraps to the first. **S** cycles through subtitle tracks, then Off, then back to the first. The selected track appears briefly on screen. Each subtitle track keeps its own saved timing. **⌘S** still opens the subtitle timing panel.
+
+**[ / ]** adjust subtitles by 0.1 seconds; **Shift+[ / Shift+]** adjust audio by 0.1 seconds. Left is earlier, right is later. Audio timing and the selected audio track save per media file; switching audio tracks restores each track's own correction. The audio menu (waveform icon) shows the current audio timing and offers **Reset audio timing**. Existing progress and subtitle corrections are preserved.
+
+Opening media builds a temporary queue of playable video and audio files in that same folder, ordered naturally by filename (Episode 2 before Episode 10). **N** opens the next file and **P** the previous one, saving progress and restoring each file's subtitle timing and resume position. The header shows your position in the folder, and changes also appear on screen in fullscreen. Navigation stops at the first or last file without wrapping. Hidden files, subtitle files, and subfolders are excluded; the currently open file stays in the queue. The folder is refreshed when navigating to pick up added or removed files.
+
+Fullscreen hides the header, playback controls, subtitle panel, and status messages, leaving only the video and its subtitles. Leaving fullscreen restores the window controls and the previous subtitle-panel setting. Brief on-screen indicators show volume/mute, play/pause, seek position, audio-track changes, and subtitle timing. They disappear after 1.5 seconds, including while paused; repeated adjustments keep the latest value visible.
+
+## Development
+
+```sh
+./scripts/test.sh
+swift run Player /absolute/path/to/video.mkv
+./scripts/smoke-test.sh
+./scripts/smoke-test.sh --interaction-test
+./scripts/smoke-test.sh --folder-test
+./scripts/smoke-test.sh --sync-test
+./scripts/smoke-test.sh --history-test
+./scripts/smoke-test.sh --transcript-test
+```
+
+`PlayerCore` contains subtitle parsing, timing transforms, SRT export, progress rules, and durable records. `Player` contains the native interface, mpv controller, video surface, and Finder integration. `MPVBridge` is a small C adapter for mpv's OpenGL render API. Playback runs in-process; no IPC server or listening socket is created. The UI accepts local file URLs only and disables mpv scripts and URL resolver integration.
+
+The smoke test creates synthetic media, opens a real playback window, and checks decoding, rendered pixels, playback progression, seeking, pause, subtitle discovery/extraction, and delay application. It also reopens the file to verify saved timing and resume, and checks that the app exits. It suppresses Finder tag/comment changes. Tests use disposable files, not your media collection.
+
+Before distributing: bundle and audit the codec dependencies and licenses, replace the compatibility OpenGL surface with a modern rendering path if required, add Developer ID signing/notarization, and validate HDR, external displays, sleep/wake, accessibility, and large real-world subtitle collections.
+
+Playback API reference: [mpv manual](https://mpv.io/manual/stable/) and [render API](https://github.com/mpv-player/mpv/blob/master/include/mpv/render.h).
