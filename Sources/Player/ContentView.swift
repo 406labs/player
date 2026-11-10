@@ -23,15 +23,17 @@ private struct HistoryCardSurface: ViewModifier {
 private struct PlayerButtonStyle: ButtonStyle {
     var prominent = false
     var selected = false
+    var outlined = false
 
     func makeBody(configuration: Configuration) -> some View {
-        ButtonSurface(configuration: configuration, prominent: prominent, selected: selected)
+        ButtonSurface(configuration: configuration, prominent: prominent, selected: selected, outlined: outlined)
     }
 
     private struct ButtonSurface: View {
         let configuration: ButtonStyle.Configuration
         let prominent: Bool
         let selected: Bool
+        let outlined: Bool
         @Environment(\.isEnabled) private var enabled
         // Store State directly so Command Line Tools builds do not need SwiftUIMacros.
         private var hoverState = State<Bool>(initialValue: false)
@@ -44,6 +46,7 @@ private struct PlayerButtonStyle: ButtonStyle {
                         .fill(prominent ? accent : selected ? accent.opacity(0.12) : Color.white.opacity(hoverState.wrappedValue ? 0.09 : 0))
                 }
                 .brightness(configuration.isPressed ? -0.08 : 0)
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(outlined ? Color.white.opacity(0.22) : .clear).allowsHitTesting(false))
                 .opacity(enabled ? 1 : 0.35)
                 .contentShape(RoundedRectangle(cornerRadius: 8))
                 .onHover { hoverState.wrappedValue = $0 }
@@ -113,14 +116,20 @@ struct ContentView: View {
                 .font(.system(size: 18, weight: .semibold)).monospacedDigit()
                 .lineLimit(2)
             if let progress = indicator.progress {
-                ProgressView(value: min(1, max(0, progress)))
-                    .tint(accent).frame(width: 180)
+                Capsule().fill(.white.opacity(0.12))
+                    .frame(width: 180, height: 5)
+                    .overlay(alignment: .leading) {
+                        Capsule().fill(accent).frame(width: 180 * min(1, max(0, progress)), height: 5)
+                    }
+                    .accessibilityLabel("Progress")
+                    .accessibilityValue(Text(min(1, max(0, progress)), format: .percent))
             }
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 20).padding(.vertical, 16)
         .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14).stroke(.white.opacity(0.12)))
+        .transaction { $0.animation = nil; $0.disablesAnimations = true }
         .accessibilityElement(children: .combine)
     }
 
@@ -265,9 +274,8 @@ struct ContentView: View {
         VStack(spacing: 8) {
             HStack(spacing: 12) {
                 Text(clockTime(model.position)).frame(minWidth: 45, alignment: .leading)
-                Slider(value: Binding(get: { model.position }, set: { model.position = $0 }), in: 0...max(1, model.duration)) { editing in
-                    model.isSeeking = editing
-                    if !editing { model.seek(model.position); model.save() }
+                Slider(value: Binding(get: { model.position }, set: { model.scrub(to: $0) }), in: 0...max(1, model.duration)) { editing in
+                    model.setScrubbing(editing)
                 }.controlSize(.small).accessibilityLabel("Playback position")
                 Text(clockTime(model.duration)).frame(minWidth: 45, alignment: .trailing)
             }.font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
@@ -383,15 +391,15 @@ struct ContentView: View {
                 Button("−0.1s") { model.nudge(-0.1) }.help("Show earlier · [")
                 Button("+0.1s") { model.nudge(0.1) }.help("Show later · ]")
             }.disabled(model.selectedTrack == nil)
-            Text("[ earlier · ] later" + (model.sync.rate != 1 ? String(format: "  ·  %.5f×", model.sync.rate) : ""))
-                .font(.system(size: 10)).foregroundStyle(.secondary)
             HStack {
-                Button("Reset") { model.resetSync() }.disabled(model.selectedTrack == nil)
+                Button { model.resetSync() } label: {
+                    Text("Reset").padding(.horizontal, 12).padding(.vertical, 8)
+                }.disabled(model.selectedTrack == nil)
                 Spacer()
-                Button("Export synced SRT…") { model.exportSubtitles() }.disabled(model.cues.isEmpty)
-            }.font(.system(size: 11)).buttonStyle(.plain).foregroundStyle(.secondary)
-            Label(model.saveStatus, systemImage: "checkmark.circle")
-                .font(.system(size: 10)).foregroundStyle(.secondary).padding(.top, 2)
+                Button { model.exportSubtitles() } label: {
+                    Text("Export synced SRT…").padding(.horizontal, 12).padding(.vertical, 8)
+                }.disabled(model.cues.isEmpty)
+            }.font(.system(size: 11)).buttonStyle(PlayerButtonStyle(outlined: true))
         }
     }
 }

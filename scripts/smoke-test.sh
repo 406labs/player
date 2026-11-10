@@ -48,6 +48,9 @@ import json, subprocess, sys
 with open(sys.argv[1]) as f:
     result = json.load(f)
 print(json.dumps(result, indent=2))
+if "seekChecks" in result:
+    assert result["seekChecks"] and all(result["seekChecks"].values()), result
+    sys.exit(0)
 if "transcriptChecks" in result:
     assert result["transcriptChecks"] and all(result["transcriptChecks"].values()), result
     sys.exit(0)

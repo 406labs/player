@@ -13,6 +13,7 @@ final class MPVEngine {
     private var timer: Timer?
     var validateFrames = false
     var renderedVideo = false
+    var renderedFrames = 0
     var rendererReady = false
 
     init() throws {
@@ -31,7 +32,9 @@ final class MPVEngine {
         }
         mpv_observe_property(handle, 1, "track-list", MPV_FORMAT_NONE)
         mpv_request_log_messages(handle, "warn")
-        timer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in self?.poll() }
+        let timer = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in self?.poll() }
+        self.timer = timer
+        RunLoop.main.add(timer, forMode: .common)
     }
 
     deinit { timer?.invalidate(); mpv_terminate_destroy(handle) }
@@ -138,7 +141,7 @@ final class VideoView: NSOpenGLView {
         mpv_render_context_set_update_callback(renderer, { context in
             guard let context else { return }
             let view = Unmanaged<VideoView>.fromOpaque(context).takeUnretainedValue()
-            DispatchQueue.main.async { [weak view] in view?.needsDisplay = true }
+            RunLoop.main.perform(inModes: [.default, .eventTracking, .modalPanel]) { [weak view] in view?.needsDisplay = true }
         }, Unmanaged.passUnretained(self).toOpaque())
     }
     override func draw(_ dirtyRect: NSRect) {
@@ -146,6 +149,7 @@ final class VideoView: NSOpenGLView {
         openGLContext?.makeCurrentContext()
         let pixels = convertToBacking(bounds)
         player_render(renderer, Int32(pixels.width), Int32(pixels.height))
+        if engine.validateFrames { engine.renderedFrames += 1 }
         if engine.validateFrames && !engine.renderedVideo {
             engine.renderedVideo = player_frame_has_content(Int32(pixels.width), Int32(pixels.height)) != 0
         }

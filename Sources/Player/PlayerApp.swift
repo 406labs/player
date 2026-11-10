@@ -46,7 +46,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let files = pendingFiles + CommandLine.arguments.dropFirst().filter { !$0.hasPrefix("-") }.map { URL(fileURLWithPath: $0) }
         if let first = files.first { model.open(first) }
         if CommandLine.arguments.contains("--smoke-test") {
-            if CommandLine.arguments.contains("--transcript-test") { runTranscriptSmokeTest() }
+            if CommandLine.arguments.contains("--seek-test") { runSeekSmokeTest() }
+            else if CommandLine.arguments.contains("--transcript-test") { runTranscriptSmokeTest() }
             else if CommandLine.arguments.contains("--history-test") { runHistorySmokeTest(relaunch: false) }
             else if CommandLine.arguments.contains("--history-relaunch-test") { runHistorySmokeTest(relaunch: true) }
             else if CommandLine.arguments.contains("--sync-test") { runSyncSmokeTest() }
@@ -168,6 +169,102 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             .credits: NSAttributedString(string: "Local media. Saved subtitle timing. Your place in Finder.\nPlayback powered by mpv.")])
     }
 
+    private func runSeekSmokeTest() {
+        model.volume = 0; model.engine.validateFrames = true
+        Task { @MainActor in
+            func settle(_ seconds: Double) async { try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000)) }
+            @MainActor func trackMouse(for seconds: Double) {
+                let deadline = Date().addingTimeInterval(seconds)
+                while Date() < deadline { _ = RunLoop.current.run(mode: .eventTracking, before: deadline) }
+            }
+            await settle(4)
+            if !model.paused { model.togglePause() }
+            model.seek(20, showFeedback: false)
+            await settle(0.5)
+            var checks: [String: Bool] = [:]
+            var backwardIcons = true, monotonic = true
+            var previous = model.position
+            for index in 0..<12 {
+                NSApp.postEvent(testKey(code: 123, characters: "\u{f702}", isRepeat: index > 0), atStart: false)
+                await settle(0.05)
+                backwardIcons = backwardIcons && model.indicator?.symbol == "backward.fill"
+                monotonic = monotonic && model.position <= previous + 0.05
+                previous = model.position
+            }
+            await settle(0.4)
+            checks["heldLeftAlwaysShowsBackwardIncludingAtStart"] = backwardIcons
+            checks["heldLeftMovesMonotonicallyToStart"] = monotonic && model.position < 0.5
+            checks["seekingPreservesPause"] = model.paused
+            var forwardIcons = true
+            for index in 0..<8 {
+                NSApp.postEvent(testKey(code: 124, characters: "\u{f703}", isRepeat: index > 0), atStart: false)
+                await settle(0.05)
+                forwardIcons = forwardIcons && model.indicator?.symbol == "forward.fill"
+            }
+            await settle(0.4)
+            checks["heldRightAlwaysShowsForwardIncludingAtEnd"] = forwardIcons && model.position > model.duration - 0.5
+            model.seek(16, showFeedback: false)
+            await settle(0.4)
+            model.skip(-10); model.skip(10); model.skip(-10)
+            checks["rapidDirectionChangesAccumulateLatestTarget"] = abs(model.position - 6) < 0.01 && model.indicator?.symbol == "backward.fill"
+            await settle(0.5)
+            checks["decoderLandsOnLatestTarget"] = abs((model.engine.number("time-pos") ?? -99) - 6) < 0.3
+            model.togglePause()
+            for index in 0..<8 {
+                NSApp.postEvent(testKey(code: 123, characters: "\u{f702}", isRepeat: index > 0), atStart: false)
+                await settle(0.05)
+                backwardIcons = backwardIcons && model.indicator?.symbol == "backward.fill"
+            }
+            await settle(0.7)
+            checks["heldLeftDuringPlaybackKeepsBackwardIcon"] = backwardIcons
+            checks["playbackContinuesAfterRelease"] = !model.paused && model.position > 0.1 && model.position < 3
+            model.togglePause(); model.seek(8)
+            await settle(0.4)
+            checks["absoluteSeekStillWorks"] = abs(model.position - 8) < 0.3
+            model.position = 3 // The timeline binding updates before its drag-completion seek.
+            model.seek(3)
+            checks["backwardTimelineDragShowsBackward"] = model.indicator?.symbol == "backward.fill"
+            await settle(0.4)
+            checks["timelineDragReachesTarget"] = abs((model.engine.number("time-pos") ?? -99) - 3) < 0.3
+            model.setScrubbing(true)
+            let framesBeforeScrub = model.engine.renderedFrames
+            model.scrub(to: 7)
+            await settle(0.25)
+            checks["pausedScrubUpdatesVideoBeforeRelease"] = model.isSeeking && model.paused
+                && abs((model.engine.number("time-pos") ?? -99) - 7) < 0.3 && model.engine.renderedFrames > framesBeforeScrub
+            model.scrub(to: 11); model.scrub(to: 15); model.scrub(to: 9)
+            // A native slider runs the event-tracking run loop until the mouse is released.
+            let framesBeforeTracking = model.engine.renderedFrames
+            trackMouse(for: 0.35)
+            checks["scrubCoalescesToLatestPositionWhileTracking"] = model.isSeeking && abs(model.position - 9) < 0.01
+                && abs((model.engine.number("time-pos") ?? -99) - 9) < 0.3
+            checks["videoRendersDuringMouseTracking"] = model.engine.renderedFrames > framesBeforeTracking
+            model.scrub(to: 12); model.scrub(to: 14.25)
+            model.setScrubbing(false)
+            await settle(0.4)
+            checks["scrubReleaseCommitsExactFinalPosition"] = !model.isSeeking && model.paused
+                && abs((model.engine.number("time-pos") ?? -99) - 14.25) < 0.15
+            model.togglePause()
+            model.setScrubbing(true); model.scrub(to: 5)
+            await settle(0.3)
+            checks["playingScrubPausesButUpdatesPreview"] = model.paused && model.isSeeking
+                && abs((model.engine.number("time-pos") ?? -99) - 5) < 0.15
+            let heldPosition = model.engine.number("time-pos") ?? -99
+            await settle(0.6)
+            checks["holdingSliderKeepsVideoStill"] = model.engine.flag("pause")
+                && abs((model.engine.number("time-pos") ?? -99) - heldPosition) < 0.05
+            model.scrub(to: 10); model.setScrubbing(false)
+            await settle(0.8)
+            checks["scrubReleasePreservesPlayback"] = !model.paused && model.position > 10 && model.position < 11.5
+            let result = ["seekChecks": checks]
+            if let path = ProcessInfo.processInfo.environment["PLAYER_SMOKE_OUTPUT"],
+               let data = try? JSONSerialization.data(withJSONObject: result, options: [.prettyPrinted, .sortedKeys]) {
+                try? data.write(to: URL(fileURLWithPath: path))
+            }
+            NSApp.terminate(nil)
+        }
+    }
+
     private func runTranscriptSmokeTest() {
         model.volume = 0; model.showSubtitles = true
         Task { @MainActor in
@@ -192,10 +289,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             checks["seekUpdatesHighlightWithoutChangingSelection"] = model.currentCueID == 1 && model.selectedCueID == 0
             model.seek(6)
             await settle()
-            checks["gapClearsHighlight"] = model.activeCueIDs.isEmpty
+            checks["gapRetainsPreviousHighlight"] = model.currentCueID == 0
             model.nudge(0.5); model.seek(8.25)
             await settle()
-            checks["highlightRespectsDelay"] = model.activeCueIDs.isEmpty
+            checks["highlightRespectsDelay"] = model.currentCueID == 0
             model.seek(8.75)
             await settle()
             checks["delayedCueBecomesActive"] = model.currentCueID == 1
@@ -239,6 +336,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             model.showSubtitles = true
             await settle(0.7)
             checks["reopeningPanelFollowsCurrentCue"] = (scrollView(in: window.contentView)?.documentVisibleRect.minY ?? 0) > followedY + 1_000
+            let environment = ProcessInfo.processInfo.environment
+            if let path = environment["PLAYER_TRANSCRIPT_FILE"] {
+                model.addSubtitle(URL(fileURLWithPath: path))
+                await settle(1)
+                checks["externalFileLoadsEveryExpectedCue"] = model.cues.count == Int(environment["PLAYER_TRANSCRIPT_EXPECTED_CUES"] ?? "")
+                model.position = Double(environment["PLAYER_TRANSCRIPT_POSITION"] ?? "") ?? 0
+                await settle()
+                checks["externalFileHighlightsExpectedText"] = model.cues.first(where: { $0.id == model.currentCueID })?.plainText
+                    == environment["PLAYER_TRANSCRIPT_EXPECTED_TEXT"]
+                await captureLayouts("subtitle-file")
+            }
             model.isSeeking = false
             let result: [String: Any] = ["transcriptChecks": checks,
                 "searchBenchmark": ["uncachedSeconds": uncachedSeconds, "cachedSeconds": cachedSeconds, "iterations": 30, "cues": 1000]]
@@ -527,11 +635,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
-    private func testKey(code: UInt16, characters: String, modifiers: NSEvent.ModifierFlags = []) -> NSEvent {
+    private func testKey(code: UInt16, characters: String, modifiers: NSEvent.ModifierFlags = [], isRepeat: Bool = false) -> NSEvent {
         NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers,
                          timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
                          context: nil, characters: characters, charactersIgnoringModifiers: characters,
-                         isARepeat: false, keyCode: code)!
+                         isARepeat: isRepeat, keyCode: code)!
     }
 
     private func findVideo(in view: NSView?) -> VideoView? {

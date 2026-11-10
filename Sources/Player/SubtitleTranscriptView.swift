@@ -69,6 +69,11 @@ struct SubtitleTranscriptView: View, Equatable {
                     .background(SubtitleScrollObserver { following.wrappedValue = false })
                 }
             }
+            .background(GeometryReader { geometry in
+                Color.clear.onChange(of: geometry.size) { _, _ in
+                    DispatchQueue.main.async { scrollToCurrent(proxy) }
+                }
+            })
             .onAppear { DispatchQueue.main.async { scrollToCurrent(proxy) } }
             .onChange(of: currentID) { _, _ in scrollToCurrent(proxy) }
             .onChange(of: rows) { _, _ in scrollToCurrent(proxy) }

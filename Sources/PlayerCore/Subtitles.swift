@@ -38,10 +38,25 @@ public struct SubtitleSync: Codable, Equatable, Sendable {
 }
 
 public enum Subtitles {
+    /// Transcript focus follows cue starts, retaining the last line through gaps.
     public static func activeCueIDs(_ cues: [SubtitleCue], at videoTime: Double, sync: SubtitleSync) -> Set<Int> {
         guard videoTime.isFinite, sync.rate > 0 else { return [] }
         let subtitleTime = (videoTime - sync.offset) / sync.rate
-        return Set(cues.lazy.filter { $0.start <= subtitleTime && subtitleTime < $0.end }.map(\.id))
+        guard let latestStart = cues.lazy.filter({ $0.start <= subtitleTime }).map(\.start).max() else { return [] }
+        return Set(cues.lazy.filter { $0.start == latestStart }.map(\.id))
+    }
+
+    /// Read common Unicode subtitle files and older Western-language SRT encodings.
+    public static func decode(_ data: Data) -> String? {
+        if data.starts(with: [0xFF, 0xFE, 0x00, 0x00]) || data.starts(with: [0x00, 0x00, 0xFE, 0xFF]) {
+            return String(data: data, encoding: .utf32)
+        }
+        if data.starts(with: [0xFF, 0xFE]) || data.starts(with: [0xFE, 0xFF]) {
+            return String(data: data, encoding: .utf16)
+        }
+        return String(data: data, encoding: .utf8)
+            ?? String(data: data, encoding: .windowsCP1252)
+            ?? String(data: data, encoding: .isoLatin1)
     }
 
     /// Match every search term against visible subtitle text, in any order.

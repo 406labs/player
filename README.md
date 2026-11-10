@@ -36,11 +36,11 @@ Select audio and subtitle tracks from the adjacent waveform and captions menus i
 
 The correction applies immediately and saves for that media file and subtitle track. Use **−0.1s** for earlier subtitles and **+0.1s** for later ones. The original subtitle file is never edited automatically.
 
-The current subtitle is highlighted with **Now**, using its saved offset and drift correction. The transcript follows playback once per subtitle change. Scrolling or selecting a line pauses following; click **Follow playback** to resume. Search results stay in place while you search. Your selected sync line stays separate from the currently playing line. Subtitle text and search results are cached so playback updates do not repeatedly rebuild them.
+The latest subtitle is highlighted with **Now**, using its saved offset and drift correction. It stays highlighted through gaps until the next subtitle starts; the video still uses the original cue end times to hide subtitle text. The transcript follows playback once per subtitle change. Scrolling or selecting a line pauses following; click **Follow playback** to resume. Search results stay in place while you search. Your selected sync line stays separate from the currently playing line. Subtitle text and search results are cached so playback updates do not repeatedly rebuild them.
 
 For gradual drift, match one line near the start, then pause at another line farther into the video, select it, and click **Match second point to fix drift**. This fits a linear timing correction through both points. It cannot fix differing cuts with missing or added scenes.
 
-**Export synced SRT** bakes the offset and drift correction into a separate file that works in other players. Text extraction/export works with text subtitles; image-based subtitles can still be nudged and saved, but have no searchable transcript. ASS-to-SRT export does not preserve ASS styling.
+**Export synced SRT** bakes the offset and drift correction into a separate file that works in other players. External SRT/VTT files support UTF-8, Unicode files with a byte-order mark, and older Windows-1252/Latin-1 text. Text extraction/export works with text subtitles; image-based subtitles can still be nudged and saved, but have no searchable transcript. ASS-to-SRT export does not preserve ASS styling.
 
 Corrections and resume positions are stored in `com.carlos.player.playback` extended metadata on the media file and in `~/Library/Application Support/Player/Playback/`. Finder moves on the same filesystem retain this state. Copies depend on the copying tool preserving extended attributes. Read-only media saves locally. External subtitle locations are remembered as paths; if moved separately, reopen them in the player.
 
@@ -77,7 +77,7 @@ macOS asks permission for Player to control Finder when it first writes a commen
 | Audio earlier / later (0.1 seconds) | ⇧[ / ⇧] |
 | Show media in Finder | ⌘R |
 
-Double-click the video for full screen. Shortcuts leave text entry alone.
+Hold the timeline to pause playback and drag to preview frames live. Playback stays paused while held, even when the pointer stops moving. Releasing commits the final position and resumes only if the video was playing before the drag. Double-click the video for full screen. Shortcuts leave text entry alone.
 
 **A** cycles through audio tracks and wraps to the first. **S** cycles through subtitle tracks, then Off, then back to the first. The selected track appears briefly on screen. Each subtitle track keeps its own saved timing. **⌘S** still opens the subtitle timing panel.
 
@@ -94,6 +94,7 @@ Fullscreen hides the header, playback controls, subtitle panel, and status messa
 swift run Player /absolute/path/to/video.mkv
 ./scripts/smoke-test.sh
 ./scripts/smoke-test.sh --interaction-test
+./scripts/smoke-test.sh --seek-test
 ./scripts/smoke-test.sh --folder-test
 ./scripts/smoke-test.sh --sync-test
 ./scripts/smoke-test.sh --history-test

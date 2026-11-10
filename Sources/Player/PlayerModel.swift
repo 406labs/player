@@ -17,6 +17,12 @@ final class PlayerModel: ObservableObject {
     private var record = PlaybackRecord()
     private var loaded = false
     private var pendingMedia: URL?
+    private var seekTracker = SeekTracker()
+    private var scrubTimer: Timer?
+    private var scrubTarget: Double?
+    private var lastScrubSeekTime: TimeInterval = -.infinity
+    private var scrubForward = true
+    private var resumeAfterScrub: Bool?
     private var timer: Timer?
     private var indicatorTimer: Timer?
     private var lastSave = Date()
@@ -55,7 +61,6 @@ final class PlayerModel: ObservableObject {
     @Published var showSubtitles = false
     @Published var search = "" { didSet { filterTranscript() } }
     @Published var notice: String?
-    @Published var saveStatus = "Timing saves automatically"
     @Published var transcriptStatus = "Choose a subtitle track or open a subtitle file."
     @Published var hasFirstAnchor = false
     @Published var isSeeking = false
@@ -110,7 +115,7 @@ final class PlayerModel: ObservableObject {
         engine.onTracksChanged = { [weak self] in self?.refreshTracks() }
         engine.onEnd = { [weak self] ended, error in
             guard let self, self.media != nil else { return }
-            if ended { self.position = self.duration; self.paused = true; self.save() }
+            if ended && !self.isSeeking && self.seekTracker.target == nil { self.position = self.duration; self.paused = true; self.save() }
             if let error { self.loaded = false; self.notice = "Could not play this file: \(error)" }
         }
         finder.onError = { [weak self] in self?.notice = $0 }
@@ -149,6 +154,9 @@ final class PlayerModel: ObservableObject {
     func showHistory() {
         sample(); save()
         loaded = false; pendingMedia = nil; media = nil
+        cancelScrubPreview()
+        seekTracker = SeekTracker()
+        resumeAfterScrub = nil
         engine.command(["stop"])
         transcriptGeneration = UUID(); cancelExtraction()
         indicatorTimer?.invalidate(); indicator = nil
@@ -196,6 +204,9 @@ final class PlayerModel: ObservableObject {
         sample(); save()
         indicatorTimer?.invalidate(); indicator = nil
         loaded = false; media = url; record = store.load(for: url)
+        cancelScrubPreview()
+        seekTracker = SeekTracker()
+        resumeAfterScrub = nil
         position = 0; duration = 0; paused = false; isSeeking = false; cues = []; tracks = []; selectedSubtitleID = 0
         selectedAudioID = 0; audioDelay = 0
         folderQueue = try? FolderQueue(current: url)
@@ -329,17 +340,77 @@ final class PlayerModel: ObservableObject {
         if paused { sample(); save() }
         showIndicator(symbol: paused ? "pause.fill" : "play.fill", text: paused ? "Paused" : "Playing")
     }
-    func seek(_ seconds: Double, showFeedback: Bool = true) {
-        guard loaded else { return }
+    func seek(_ seconds: Double, showFeedback: Bool = true, forward: Bool? = nil) {
+        guard loaded, seconds.isFinite else { return }
         let target = max(0, min(duration, seconds))
-        let forward = target >= (engine.number("time-pos") ?? position)
-        engine.command(["seek", "\(target)", "absolute+exact"]); position = target
+        let forward = forward ?? (target >= (seekTracker.target ?? engine.number("time-pos") ?? position))
+        if seekTracker.target != target {
+            guard engine.command(["seek", "\(target)", "absolute+exact"]) >= 0 else { return }
+            seekTracker.request(target, at: ProcessInfo.processInfo.systemUptime)
+        }
+        position = target
         if showFeedback {
             showIndicator(symbol: forward ? "forward.fill" : "backward.fill",
                           text: "\(clockTime(target)) / \(clockTime(duration))", progress: duration > 0 ? target / duration : 0)
         }
     }
-    func skip(_ seconds: Double) { seek(position + seconds) }
+    func skip(_ seconds: Double) {
+        guard seconds != 0 else { return }
+        seek((seekTracker.target ?? position) + seconds, forward: seconds > 0)
+    }
+
+    func setScrubbing(_ editing: Bool) {
+        guard loaded else { return }
+        if editing {
+            if resumeAfterScrub == nil { resumeAfterScrub = !engine.flag("pause") }
+            cancelScrubPreview()
+            isSeeking = true
+            engine.set("pause", "yes")
+            paused = true
+            lastScrubSeekTime = -.infinity
+        } else {
+            let target = position
+            cancelScrubPreview()
+            isSeeking = false
+            seek(target, forward: scrubForward)
+            if let resume = resumeAfterScrub {
+                engine.set("pause", resume ? "no" : "yes")
+                paused = !resume
+                resumeAfterScrub = nil
+            }
+            save()
+        }
+    }
+
+    func scrub(to seconds: Double) {
+        guard loaded, seconds.isFinite else { return }
+        guard isSeeking else { seek(seconds); save(); return }
+        let target = max(0, min(duration, seconds))
+        if target != position { scrubForward = target > position }
+        position = target
+        scrubTarget = target
+        guard scrubTimer == nil else { return }
+        // Keep only the latest pointer position instead of queuing every mouse movement.
+        let delay = max(0, 0.08 - (ProcessInfo.processInfo.systemUptime - lastScrubSeekTime))
+        if delay == 0 { previewScrub() }
+        else {
+            let timer = Timer(timeInterval: delay, repeats: false) { [weak self] _ in self?.previewScrub() }
+            scrubTimer = timer
+            RunLoop.main.add(timer, forMode: .common)
+        }
+    }
+
+    private func previewScrub() {
+        let target = scrubTarget
+        cancelScrubPreview()
+        guard isSeeking, let target else { return }
+        seek(target, showFeedback: false)
+        lastScrubSeekTime = ProcessInfo.processInfo.systemUptime
+    }
+
+    private func cancelScrubPreview() {
+        scrubTimer?.invalidate(); scrubTimer = nil; scrubTarget = nil
+    }
 
     func nudge(_ amount: Double) {
         guard selectedTrack != nil else { return }
@@ -398,7 +469,7 @@ final class PlayerModel: ObservableObject {
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             var parsed: [SubtitleCue] = []
             if track.externalFile != nil, ["srt", "vtt"].contains(input.pathExtension.lowercased()),
-               let text = try? String(contentsOf: input) { parsed = Subtitles.parse(text) }
+               let data = try? Data(contentsOf: input), let text = Subtitles.decode(data) { parsed = Subtitles.parse(text) }
             else {
                 let executable = ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"].first { FileManager.default.isExecutableFile(atPath: $0) }
                 if let executable {
@@ -427,13 +498,14 @@ final class PlayerModel: ObservableObject {
 
     private func sample() {
         guard loaded else { return }
-        let nextPosition = engine.number("time-pos") ?? position
+        let nextPosition = seekTracker.sample(engine.number("time-pos") ?? position,
+            seeking: engine.flag("seeking"), at: ProcessInfo.processInfo.systemUptime)
         if !isSeeking && position != nextPosition { position = nextPosition }
         let nextDuration = engine.number("duration") ?? duration
         if duration != nextDuration { duration = nextDuration }
         let wasPaused = paused, nextPaused = engine.flag("pause")
         if paused != nextPaused { paused = nextPaused }
-        if engine.flag("eof-reached") && position != duration { position = duration }
+        if !isSeeking && seekTracker.target == nil && engine.flag("eof-reached") && position != duration { position = duration }
         if (!wasPaused && paused) || Date().timeIntervalSince(lastSave) >= 15 { save() }
     }
     private func cancelExtraction() {
@@ -447,15 +519,15 @@ final class PlayerModel: ObservableObject {
             record.position = position; record.duration = duration
         }
         do {
-            let portable = try store.save(record, for: media)
-            saveStatus = portable ? "Saved with this media file" : "Saved on this Mac"
-        } catch { saveStatus = "Could not save"; notice = "Playback settings could not be saved: \(error.localizedDescription)" }
+            _ = try store.save(record, for: media)
+        } catch { notice = "Playback settings could not be saved: \(error.localizedDescription)" }
         if metadataEnabled { finder.saveProgress(media: media, position: position, duration: duration) }
         changeHistory { try $0.updateProgress(for: media, position: record.position, duration: duration > 0 ? duration : record.duration) }
         lastSave = Date()
     }
     func shutdown(completion: @escaping () -> Void) {
         sample(); save(); timer?.invalidate(); indicatorTimer?.invalidate(); cancelExtraction()
+        cancelScrubPreview()
         finder.flush(completion: completion)
     }
 }
