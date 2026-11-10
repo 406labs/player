@@ -14,7 +14,7 @@ struct ShortcutSheet: View {
             HStack(alignment: .top, spacing: 32) {
                 VStack(alignment: .leading, spacing: 24) {
                     section("Playback", rows: [
-                        ("Play / pause", "Space"),
+                        ("Play / pause", "Space / F8"),
                         ("Seek backward / forward 10s", "← / →"),
                         ("Volume up / down", "↑ / ↓"),
                         ("Mute / unmute", "M"),
@@ -24,7 +24,8 @@ struct ShortcutSheet: View {
                     ])
                     section("Files", rows: [
                         ("Open media", "⌘ O"),
-                        ("Previous / next file", "P / N"),
+                        ("Playback history", "⇧ ⌘ H"),
+                        ("Previous / next file", "P / N · F7 / F9"),
                         ("Show in Finder", "⌘ R"),
                         ("Close window", "⌘ W")
                     ])

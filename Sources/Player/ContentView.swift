@@ -63,8 +63,8 @@ struct ContentView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if !model.isFullscreen {
-                header
+            if model.media == nil && !model.isFullscreen {
+                homeHeader
                 hairline.frame(height: 1)
             }
             HStack(spacing: 0) {
@@ -154,32 +154,16 @@ struct ContentView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var header: some View {
+    private var homeHeader: some View {
         HStack(spacing: 10) {
-            if model.media != nil {
-                iconButton("clock.arrow.circlepath", help: "Playback history") { model.showHistory() }
-            } else {
-                Image(systemName: "play.rectangle.fill").font(.system(size: 20)).foregroundStyle(accent)
-            }
-            HStack(spacing: 10) {
-                Text(model.media?.deletingPathExtension().lastPathComponent ?? "Player")
-                    .font(.system(size: 13, weight: .semibold)).lineLimit(1).layoutPriority(1)
-                if let media = model.media {
-                    Text(media.deletingLastPathComponent().lastPathComponent)
-                        .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
-                }
-            }
+            Image(systemName: "play.rectangle.fill").font(.system(size: 20)).foregroundStyle(accent)
+            Text("Player").font(.system(size: 13, weight: .semibold))
             Spacer(minLength: 12)
-            if let queue = model.folderQueue, model.media != nil, queue.files.count > 1 {
-                Text("\(queue.currentIndex + 1) / \(queue.files.count)")
-                    .font(.system(size: 11)).monospacedDigit().foregroundStyle(.secondary)
-                    .help("Position in folder")
-            }
-            if model.media == nil && !model.history.isEmpty {
+            if !model.history.isEmpty {
                 openFileButton
             }
         }
-        .frame(height: model.media == nil ? 56 : 44).padding(.horizontal, 14)
+        .frame(height: 56).padding(.horizontal, 14)
     }
 
     private func iconButton(_ symbol: String, help: String, selected: Bool = false, action: @escaping () -> Void) -> some View {

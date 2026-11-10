@@ -22,7 +22,7 @@ final class PlayerModel: ObservableObject {
     private let historyStore: PlaybackHistoryStore?
     let finder = FinderTracking()
     private var record = PlaybackRecord()
-    private var loaded = false
+    @Published private(set) var loaded = false
     private var handledEOF = false
     private var lastUnmutedVolume: Double = 80
     private var preferencesSubscription: AnyCancellable?

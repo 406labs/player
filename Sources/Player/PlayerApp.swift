@@ -1,6 +1,8 @@
 import AppKit
 import SwiftUI
 import PlayerCore
+import MediaPlayer
+import IOKit.pwr_mgt
 
 @main
 enum PlayerApp {
@@ -19,6 +21,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var preferencesWindow: NSWindow?
     private var chapterMenu: NSMenu?
     private var keyMonitor: Any?
+    private var mediaRemote: MediaRemoteController?
+    private var playbackPower: PlaybackPowerController?
+    private var playbackTitlebar: PlaybackTitlebar?
     private var hiddenRenderTimer: Timer?
     private var pendingFiles: [URL] = []
     private var terminating = false
@@ -36,7 +41,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             NSAlert(error: error).runModal(); NSApp.terminate(nil); return
         }
         PlayerPreferences.shared.updateAppIcon()
-        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1120, height: 740),
+        mediaRemote = MediaRemoteController(model: model, publishesToSystem: !CommandLine.arguments.contains("--smoke-test"))
+        if !CommandLine.arguments.contains("--smoke-test") || CommandLine.arguments.contains("--sleep-test") {
+            playbackPower = PlaybackPowerController(model: model)
+        }
+        window = PlayerWindow(contentRect: NSRect(x: 0, y: 0, width: 1120, height: 740),
             styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.title = "Player"
         window.titleVisibility = .hidden
@@ -47,6 +56,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         window.minSize = NSSize(width: 800, height: 540)
         window.contentView = NSHostingView(rootView: ContentView(model: model))
         window.delegate = self; window.isReleasedWhenClosed = false
+        playbackTitlebar = PlaybackTitlebar(model: model, window: window)
         pictureInPicture = PictureInPictureController(model: model, window: window)
         model.onTogglePictureInPicture = { [weak self] in self?.togglePictureInPicture() }
         let hiddenTest = CommandLine.arguments.contains("--smoke-test") && CommandLine.arguments.contains("--headless")
@@ -69,7 +79,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let files = pendingFiles + CommandLine.arguments.dropFirst().filter { !$0.hasPrefix("-") }.map { URL(fileURLWithPath: $0) }
         if let first = files.first { model.open(first) }
         if CommandLine.arguments.contains("--smoke-test") {
-            if CommandLine.arguments.contains("--completion-test") { runCompletionSmokeTest() }
+            if CommandLine.arguments.contains("--sleep-test") { runSleepSmokeTest() }
+            else if CommandLine.arguments.contains("--media-keys-test") { runMediaKeysSmokeTest() }
+            else if CommandLine.arguments.contains("--completion-test") { runCompletionSmokeTest() }
             else if CommandLine.arguments.contains("--pip-test") { runPictureInPictureSmokeTest() }
             else if CommandLine.arguments.contains("--preview-test") { runPreviewSmokeTest() }
             else if CommandLine.arguments.contains("--features-test") { runFeaturesSmokeTest() }
@@ -93,6 +105,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         window?.makeKeyAndOrderFront(nil); return true
     }
     func windowShouldClose(_ sender: NSWindow) -> Bool { NSApp.terminate(nil); return false }
+    func windowWillUseStandardFrame(_ window: NSWindow, defaultFrame newFrame: NSRect) -> NSRect {
+        window.screen?.visibleFrame ?? newFrame
+    }
     func windowWillEnterFullScreen(_ notification: Notification) {
         pictureInPicture?.stop(activateMain: false)
         fullscreenTransition = true
@@ -122,6 +137,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         guard model != nil else { return .terminateNow }
         if terminating { return .terminateLater }
         terminating = true
+        mediaRemote?.stop()
+        playbackPower?.stop()
         pictureInPicture?.stop(activateMain: false)
         hiddenRenderTimer?.invalidate()
         model.shutdown { sender.reply(toApplicationShouldTerminate: true) }
@@ -170,7 +187,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         playback.addItem(withTitle: "Automatically Play Next File", action: #selector(toggleAutoplay), keyEquivalent: "").target = self
         let view = NSMenu(title: "View"); let viewItem = NSMenuItem(title: "View", action: nil, keyEquivalent: "")
         viewItem.submenu = view; menu.addItem(viewItem)
-        view.addItem(withTitle: "Playback History", action: #selector(showHistory), keyEquivalent: "").target = self
+        let history = view.addItem(withTitle: "Playback History", action: #selector(showHistory), keyEquivalent: "H")
+        history.target = self; history.keyEquivalentModifierMask = [.command, .shift]
         view.addItem(withTitle: "Subtitle Timing", action: #selector(toggleSubtitles), keyEquivalent: "s").target = self
         let full = view.addItem(withTitle: "Toggle Full Screen", action: #selector(fullscreen), keyEquivalent: "f")
         full.target = self; full.keyEquivalentModifierMask = [.command]
@@ -204,6 +222,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             case 45: self.model.navigateFolder(1)
             case 35: self.model.navigateFolder(-1)
             case 49: self.model.togglePause()
+            case 100: if !event.isARepeat { self.model.togglePause() }
+            case 98: if !event.isARepeat { self.model.navigateFolder(-1) }
+            case 101: if !event.isARepeat { self.model.navigateFolder(1) }
             case 123: self.model.skip(-10)
             case 124: self.model.skip(10)
             case 126: self.model.volume = min(100, self.model.volume + 5)
@@ -284,7 +305,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc private func openFile() { model.openPanel() }
     @objc private func openSubtitles() { model.openPanel(subtitles: true) }
     @objc private func toggleSubtitles() { model.showSubtitles.toggle() }
-    @objc private func showHistory() { model.showHistory() }
+    @objc private func showHistory() {
+        pictureInPicture?.stop(activateMain: false)
+        if !CommandLine.arguments.contains("--headless") { window.makeKeyAndOrderFront(nil) }
+        model.showHistory()
+    }
     @objc private func fullscreen() {
         pictureInPicture?.stop(activateMain: false)
         guard !fullscreenTransition else { return }
@@ -379,6 +404,148 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             window.appearance = PlayerPreferences.shared.nativeAppearance
             let data = try? JSONSerialization.data(withJSONObject: checks, options: [.prettyPrinted, .sortedKeys])
             try? data?.write(to: URL(fileURLWithPath: "/tmp/player-preferences-checks.json"))
+            NSApp.terminate(nil)
+        }
+    }
+
+    private func runSleepSmokeTest() {
+        model.volume = 0
+        Task { @MainActor in
+            func settle() async { try? await Task.sleep(nanoseconds: 300_000_000) }
+            func hasSystemAssertion(_ id: IOPMAssertionID?) -> Bool {
+                guard let id, let properties = IOPMAssertionCopyProperties(id)?.takeRetainedValue() as? [String: Any] else { return false }
+                return properties[kIOPMAssertionTypeKey] as? String == kIOPMAssertionTypePreventUserIdleDisplaySleep
+                    && properties[kIOPMAssertionLevelKey] as? Int == Int(kIOPMAssertionLevelOn)
+            }
+            for _ in 0..<20 { await settle(); if model.loaded { break } }
+            guard let power = playbackPower, let video = model.media else { NSApp.terminate(nil); return }
+            let initial = power.assertionID
+            var checks = ["playingVideoHoldsSystemDisplayAssertion": hasSystemAssertion(initial)]
+            await settle()
+            checks["playbackKeepsOneAssertion"] = initial != nil && power.assertionID == initial
+            model.togglePause(); await settle()
+            checks["pauseReleasesSystemAssertion"] = power.assertionID == nil && !hasSystemAssertion(initial)
+            model.togglePause(); await settle()
+            checks["resumeReacquiresSystemAssertion"] = hasSystemAssertion(power.assertionID)
+            model.seek(model.duration - 0.3)
+            for _ in 0..<20 { await settle(); if model.paused { break } }
+            await settle()
+            checks["endOfVideoReleasesAssertion"] = model.engine.flag("eof-reached") && power.assertionID == nil
+            model.togglePause(); await settle()
+            checks["replayKeepsDisplayAwake"] = hasSystemAssertion(power.assertionID)
+            model.showHistory(); await settle()
+            checks["historyReleasesAssertion"] = power.assertionID == nil
+            model.open(video.deletingLastPathComponent().appendingPathComponent("Audio only.m4a"))
+            for _ in 0..<20 { await settle(); if model.loaded { break } }
+            checks["audioOnlyAllowsDisplaySleep"] = model.loaded && !model.paused && power.assertionID == nil
+            model.open(video)
+            for _ in 0..<20 { await settle(); if model.loaded { break } }
+            let beforeStop = power.assertionID
+            checks["videoAfterAudioReacquiresAssertion"] = hasSystemAssertion(beforeStop)
+            power.stop(); await settle()
+            checks["shutdownReleasesSystemAssertion"] = power.assertionID == nil && !hasSystemAssertion(beforeStop)
+            checks["headlessKeepsWindowsHidden"] = !NSApp.windows.contains(where: { $0.isVisible })
+            if let path = ProcessInfo.processInfo.environment["PLAYER_SMOKE_OUTPUT"],
+               let data = try? JSONSerialization.data(withJSONObject: ["sleepChecks": checks], options: [.prettyPrinted, .sortedKeys]) {
+                try? data.write(to: URL(fileURLWithPath: path))
+            }
+            NSApp.terminate(nil)
+        }
+    }
+
+    private func runMediaKeysSmokeTest() {
+        model.volume = 0
+        Task { @MainActor in
+            func settle() async { try? await Task.sleep(nanoseconds: 300_000_000) }
+            for _ in 0..<30 { await settle(); if model.loaded { break } }
+            guard let remote = mediaRemote else { NSApp.terminate(nil); return }
+            var checks = ["loadedFileHasNowPlayingInfo": remote.info != nil && remote.state == .playing]
+            checks["nativeTitlebarShowsCurrentFile"] = window.title == model.media?.deletingPathExtension().lastPathComponent
+                && window.subtitle == model.media?.deletingLastPathComponent().lastPathComponent && window.toolbar?.isVisible == true
+            if let video = findVideo(in: window.contentView), let content = window.contentView {
+                let frame = video.convert(video.bounds, to: content)
+                let topInset = content.isFlipped ? frame.minY - content.bounds.minY : content.bounds.maxY - frame.maxY
+                checks["videoUsesFormerHeaderSpace"] = abs(topInset) < 2
+            } else { checks["videoUsesFormerHeaderSpace"] = false }
+            if let playerWindow = window as? PlayerWindow {
+                func mouse(_ point: NSPoint, clicks: Int = 2) -> NSEvent {
+                    NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: [],
+                        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                        context: nil, eventNumber: 0, clickCount: clicks, pressure: 1)!
+                }
+                func titlePoint() -> NSPoint {
+                    NSPoint(x: window.frame.width / 2, y: (window.contentLayoutRect.maxY + window.frame.height) / 2)
+                }
+                let originalFrame = window.frame
+                let desktop = window.screen?.visibleFrame
+                checks["singleTitlebarClickDoesNotZoom"] = !playerWindow.handleTitlebarDoubleClick(mouse(titlePoint(), clicks: 1))
+                checks["titlebarDoubleClickHandled"] = playerWindow.handleTitlebarDoubleClick(mouse(titlePoint()))
+                await settle()
+                checks["titlebarFillsDesktopWithoutFullscreen"] = window.frame == desktop && !window.styleMask.contains(.fullScreen) && !model.isFullscreen
+                _ = playerWindow.handleTitlebarDoubleClick(mouse(titlePoint()))
+                await settle()
+                checks["titlebarDoubleClickRestoresSize"] = window.frame == originalFrame
+                checks["videoDoubleClickIsNotConsumedByTitlebar"] = !playerWindow.handleTitlebarDoubleClick(mouse(NSPoint(x: 300, y: 200)))
+                if let button = window.standardWindowButton(.closeButton) {
+                    let point = button.convert(NSPoint(x: button.bounds.midX, y: button.bounds.midY), to: nil)
+                    checks["titlebarDoesNotInterceptTrafficLights"] = !playerWindow.handleTitlebarDoubleClick(mouse(point))
+                }
+            } else { checks["titlebarDoubleClickHandled"] = false }
+            checks["mediaKeyPauses"] = remote.handle(.toggle) == .success && model.paused
+            checks["pauseCommandIsIdempotent"] = remote.handle(.pause) == .success && model.paused
+            checks["mediaKeyResumes"] = remote.handle(.toggle) == .success && !model.paused
+            checks["playCommandIsIdempotent"] = remote.handle(.play) == .success && !model.paused
+            NSApp.sendEvent(testKey(code: 100, characters: String(UnicodeScalar(NSF8FunctionKey)!)))
+            checks["standardF8Pauses"] = model.paused
+            NSApp.sendEvent(testKey(code: 100, characters: String(UnicodeScalar(NSF8FunctionKey)!), isRepeat: true))
+            checks["holdingF8DoesNotToggleRepeatedly"] = model.paused
+            _ = remote.handle(.pause)
+            await settle()
+            checks["pausedStatePublished"] = remote.state == .paused
+            model.seek(8)
+            await settle()
+            checks["seekUpdatesNowPlayingTime"] = abs((remote.info?[MPNowPlayingInfoPropertyElapsedPlaybackTime] as? Double ?? -1) - model.position) < 0.3
+            model.togglePause()
+            await settle()
+            checks["ordinaryPlaybackUpdatesState"] = remote.state == .playing
+            let original = model.media
+            checks["remoteNextOpensFollowingFile"] = remote.handle(.next) == .success && model.media?.lastPathComponent == "Z next.mkv"
+            for _ in 0..<20 { await settle(); if model.loaded { break } }
+            checks["lastFileDisablesNext"] = !remote.canHandle(.next) && remote.canHandle(.previous)
+            checks["nativeTitlebarFollowsNavigation"] = window.title == "Z next"
+                && (window.toolbar?.items.first(where: { $0.itemIdentifier.rawValue == "PlayerFolderPosition" })?.view as? NSTextField)?.stringValue == "3 / 3"
+            checks["nextDoesNotWrapAtFolderEnd"] = remote.handle(.next) == .noSuchContent && model.media?.lastPathComponent == "Z next.mkv"
+            checks["remotePreviousOpensPreviousFile"] = remote.handle(.previous) == .success && model.media == original
+            for _ in 0..<20 { await settle(); if model.loaded { break } }
+            NSApp.sendEvent(testKey(code: 98, characters: String(UnicodeScalar(NSF7FunctionKey)!)))
+            checks["standardF7OpensPreviousFile"] = model.media?.lastPathComponent == "A previous.mkv"
+            for _ in 0..<20 { await settle(); if model.loaded { break } }
+            checks["firstFileDisablesPrevious"] = !remote.canHandle(.previous) && remote.canHandle(.next)
+            checks["previousDoesNotWrapAtFolderStart"] = remote.handle(.previous) == .noSuchContent && model.media?.lastPathComponent == "A previous.mkv"
+            NSApp.sendEvent(testKey(code: 101, characters: String(UnicodeScalar(NSF9FunctionKey)!)))
+            checks["standardF9OpensNextFile"] = model.media == original
+            for _ in 0..<20 { await settle(); if model.loaded { break } }
+            NSApp.sendEvent(testKey(code: 101, characters: String(UnicodeScalar(NSF9FunctionKey)!), isRepeat: true))
+            NSApp.sendEvent(testKey(code: 98, characters: String(UnicodeScalar(NSF7FunctionKey)!), isRepeat: true))
+            checks["holdingNavigationKeysDoesNotSkipFiles"] = model.media == original
+            model.isFullscreen = true
+            await settle()
+            checks["fullscreenStateHidesTitlebar"] = window.toolbar?.isVisible == false && window.titleVisibility == .hidden
+            model.isFullscreen = false
+            await settle()
+            checks["windowedStateRestoresTitlebar"] = window.toolbar?.isVisible == true && window.titleVisibility == .visible
+            checks["historyShortcutWorks"] = NSApp.mainMenu?.performKeyEquivalent(with:
+                testKey(code: 4, characters: "H", modifiers: [.command, .shift])) == true && model.media == nil
+            await settle()
+            checks["homeClearsNativePlaybackTitle"] = window.title == "Player" && window.subtitle.isEmpty && window.toolbar?.isVisible == false
+            checks["historyReleasesNowPlaying"] = remote.info == nil && remote.state == .stopped
+            checks["emptyPlayerIgnoresMediaKey"] = remote.handle(.toggle) == .noActionableNowPlayingItem
+            checks["emptyPlayerIgnoresNavigation"] = remote.handle(.previous) == .noActionableNowPlayingItem && remote.handle(.next) == .noActionableNowPlayingItem
+            checks["headlessKeepsWindowsHidden"] = !NSApp.windows.contains(where: { $0.isVisible })
+            if let path = ProcessInfo.processInfo.environment["PLAYER_SMOKE_OUTPUT"],
+               let data = try? JSONSerialization.data(withJSONObject: ["mediaKeyChecks": checks], options: [.prettyPrinted, .sortedKeys]) {
+                try? data.write(to: URL(fileURLWithPath: path))
+            }
             NSApp.terminate(nil)
         }
     }

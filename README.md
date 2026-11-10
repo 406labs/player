@@ -22,11 +22,11 @@ The default 48-point Rail strip uses the Mineral dark skin and includes previous
 
 The default glacier-blue accent complements Mineral. The running app’s Dock icon follows your selected accent on change and relaunch. Finder uses the bundled blue icon so the signed app bundle stays intact. **Use skin color** restores the current appearance’s background; choosing a skin clears custom backgrounds.
 
-The compact Rail controls keep back/play/forward on the left, the timeline in the middle, and volume, audio, subtitles, and fullscreen on the right. Click the speaker for the volume slider and mute button; the arrow-key volume and M shortcuts also work.
+The compact Rail controls keep back/play/forward on the left, the timeline in the middle, and volume, audio, subtitles, and fullscreen on the right. Click the speaker for the volume slider and mute button; the arrow-key volume and M shortcuts also work. During playback, the filename, folder, and folder position share the native window title bar. Fullscreen hides the playback chrome.
 
 ## Playback history
 
-The home screen shows the 50 most recently opened playable files, newest first, with progress and the last-played date. Click a file to resume it; completed files restart. The **History** button in the title area or **View → Playback History** saves the current position, stops playback, and returns home.
+The home screen shows the 50 most recently opened playable files, newest first, with progress and the last-played date. Click a file to resume it; completed files restart. **⇧⌘H** or **View → Playback History** saves the current position, stops playback, and returns home.
 
 Use a row's menu to reveal the file in Finder or remove it from history. **History options → Clear history** removes the recent-file list; media files, resume positions, Finder metadata, and saved subtitle/audio timing remain untouched. Missing files remain listed as unavailable, and bookmarks can follow moved files when macOS resolves them.
 
@@ -35,6 +35,8 @@ History is stored locally in `~/Library/Application Support/Player/History.json`
 ## Playback preferences and navigation
 
 Playback settings remember volume (including mute and the last unmuted level) by default. Optional **Automatically play the next file** is off by default; when enabled, a file finishing opens the next naturally ordered file in its folder and restores that file’s resume point. The last file stops without wrapping.
+
+Video playback keeps the display awake, including in fullscreen and picture in picture. Pausing, finishing, returning to history, or quitting releases the sleep assertion. Audio-only playback allows the display to sleep normally.
 
 Hover over the timeline for a timestamp and a sharp, aspect-fitted thumbnail. The card stays within the player window; a dimmed frame and spinner indicate that the latest hover position is loading. Preview extraction coalesces rapid pointer movement using a separate cancellable FFmpeg job and bounded memory cache, leaving playback untouched. Disable thumbnails in Playback settings. Audio-only files and undecodable frames still show the timestamp.
 
@@ -94,20 +96,21 @@ macOS asks permission for Player to control Finder when it first writes a commen
 | Close window and save progress | ⌘W |
 | Open subtitle file | ⇧⌘O |
 | Subtitle panel | ⌘S |
-| Play / pause | Space |
+| Play / pause | Space or F8 / media play-pause key |
 | Seek 10 seconds | ← / → |
 | Volume | ↑ / ↓ |
 | Mute | M |
 | Next audio track | A |
 | Next subtitle track (including Off) | S |
-| Next / previous file in the folder | N / P |
+| Next / previous file in the folder | N / P or F9 / F7 (media next / previous) |
 | Toggle full screen | ⌘F, F, or ⌃⌘F |
 | Exit full screen | Esc |
 | Subtitles earlier / later | [ / ] |
 | Audio earlier / later (0.1 seconds) | ⇧[ / ⇧] |
 | Show media in Finder | ⌘R |
+| Playback history | ⇧⌘H |
 
-Hold the timeline to pause playback and drag to preview frames live. Playback stays paused while held, even when the pointer stops moving. Releasing commits the final position and resumes only if the video was playing before the drag. Double-click the video for full screen. Shortcuts leave text entry alone.
+Hold the timeline to pause playback and drag to preview frames live. Playback stays paused while held, even when the pointer stops moving. Releasing commits the final position and resumes only if the video was playing before the drag. Double-click the video for full screen. Double-click the title bar to fill the available desktop; double-click it again to restore the previous window size. Shortcuts leave text entry alone.
 
 Press **⌘/** or choose **Help → Keyboard Shortcuts…** for the shortcut sheet. Press **⌘/** again, **Esc**, or **Done** to dismiss it.
 
@@ -128,6 +131,8 @@ swift run Player /absolute/path/to/video.mkv
 ./scripts/smoke-test.sh --interaction-test
 ./scripts/smoke-test.sh --seek-test
 ./scripts/smoke-test.sh --completion-test
+./scripts/smoke-test.sh --media-keys-test
+./scripts/smoke-test.sh --sleep-test
 ./scripts/smoke-test.sh --features-test
 ./scripts/smoke-test.sh --preview-test
 ./scripts/smoke-test.sh --pip-test
