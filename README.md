@@ -26,9 +26,11 @@ The compact Rail controls keep back/play/forward on the left, the timeline in th
 
 ## Playback history
 
-The home screen shows the 50 most recently opened playable files, newest first, with progress and the last-played date. Click a file to resume it; completed files restart. **⇧⌘H** or **View → Playback History** saves the current position, stops playback, and returns home.
+The home screen shows the 50 most recently opened playable files in one list, grouped by date and ordered newest first. The last-played file gets a prominent resume card when it has saved progress and hasn't finished. Click anywhere in a card’s main area to play or continue it; completed files restart. Unfinished files show their time and progress bar to the right of the title, keeping rows compact. **⇧⌘H** or **View → Playback History** saves the current position, stops playback, and returns home.
 
-Use a row's menu to reveal the file in Finder or remove it from history. **History options → Clear history** removes the recent-file list; media files, resume positions, Finder metadata, and saved subtitle/audio timing remain untouched. Missing files remain listed as unavailable, and bookmarks can follow moved files when macOS resolves them.
+History search matches displayed titles (without file extensions) and folder names using the same rules as subtitle search: all words in any order, partial words supported, with punctuation, accents, and capitalization ignored. Clear the search to restore the full list.
+
+Use the separate **folder** and **×** icon buttons to reveal the file in Finder or remove it from history. The **trash** button beside the History heading removes the recent-file list; media files, resume positions, Finder metadata, and saved subtitle/audio timing remain untouched. Missing files remain listed as unavailable, and bookmarks can follow moved files when macOS resolves them.
 
 History is stored locally in `~/Library/Application Support/Player/History.json`. It starts with files played in this version: earlier builds did not retain a file list. Playback test fixtures use isolated history and never appear in your recent files.
 
@@ -122,7 +124,7 @@ The native **Window** menu provides macOS window arrangement commands. On macOS 
 
 Opening media builds a temporary queue of playable video and audio files in that same folder, ordered naturally by filename (Episode 2 before Episode 10). **N** opens the next file and **P** the previous one, saving progress and restoring each file's subtitle timing and resume position. The header shows your position in the folder, and changes also appear on screen in fullscreen. Navigation stops at the first or last file without wrapping. Hidden files, subtitle files, and subfolders are excluded; the currently open file stays in the queue. The folder is refreshed when navigating to pick up added or removed files.
 
-Fullscreen hides the header, playback controls, subtitle panel, and status messages, leaving only the video and its subtitles. Leaving fullscreen restores the window controls and the previous subtitle-panel setting. Brief on-screen indicators show volume/mute, play/pause, seek position, audio-track changes, and subtitle timing. They disappear after 1.5 seconds, including while paused; repeated adjustments keep the latest value visible.
+Fullscreen hides the title bar, subtitle panel, and status messages. Moving the pointer reveals the playback controls over the bottom of the video. After three seconds of inactivity, the controls and cursor hide; hovering over controls, scrubbing, or using a popover keeps them visible. Leaving fullscreen restores the window controls and the previous subtitle-panel setting. Brief on-screen indicators show volume/mute, play/pause, seek position, audio-track changes, and subtitle timing. They disappear after 1.5 seconds, including while paused; repeated adjustments keep the latest value visible.
 
 ## Development
 

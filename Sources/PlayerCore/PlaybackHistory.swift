@@ -11,6 +11,14 @@ public struct PlaybackHistoryEntry: Codable, Identifiable, Equatable {
     public var isAvailable: Bool { FileManager.default.isReadableFile(atPath: url.path) }
     public var percent: Int { WatchProgress.percent(position: position, duration: duration) ?? 0 }
     public var isFinished: Bool { duration > 0 && duration - position <= 5 && percent == 100 }
+
+    public static func search(_ entries: [Self], query: String) -> [Self] {
+        let search = WordSearch(query)
+        guard !search.isEmpty else { return entries }
+        return entries.filter {
+            search.matches($0.url.deletingPathExtension().lastPathComponent + " " + $0.url.deletingLastPathComponent().lastPathComponent)
+        }
+    }
 }
 
 /// Local recent-file index. Removing entries never alters playback records or media.

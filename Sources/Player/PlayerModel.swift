@@ -87,6 +87,9 @@ final class PlayerModel: ObservableObject {
     @Published var isSeeking = false
     @Published var dropTargeted = false
     @Published var isFullscreen = false
+    @Published var fullscreenControlsVisible = false
+    var fullscreenControlsHovered = false
+    var fullscreenPopoverOpen = false
     @Published private(set) var indicator: PlaybackIndicator?
 
     private func showIndicator(symbol: String, text: String, progress: Double? = nil, chapterName: String? = nil) {

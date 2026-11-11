@@ -7,19 +7,6 @@ private var surface: Color { PlayerPreferences.shared.surface }
 private var canvas: Color { PlayerPreferences.shared.canvas }
 private var hairline: Color { Color.primary.opacity(0.09) }
 
-private struct HistoryCardSurface: ViewModifier {
-    private var hovered = State<Bool>(initialValue: false)
-
-    func body(content: Content) -> some View {
-        content
-            .background(Color.primary.opacity(hovered.wrappedValue ? 0.085 : 0.025), in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).stroke(hairline).allowsHitTesting(false))
-            .contentShape(RoundedRectangle(cornerRadius: 10))
-            .onHover { hovered.wrappedValue = $0 }
-            .animation(.easeOut(duration: 0.12), value: hovered.wrappedValue)
-    }
-}
-
 private struct PlayerButtonStyle: ButtonStyle {
     var prominent = false
     var selected = false
@@ -88,6 +75,13 @@ struct ContentView: View {
                             indicatorView(indicator).padding(28).allowsHitTesting(false)
                         }
                     }
+                    .overlay(alignment: .bottom) {
+                        if model.isFullscreen && model.fullscreenControlsVisible && model.media != nil {
+                            controls
+                                .onHover { model.fullscreenControlsHovered = $0 }
+                                .onDisappear { model.fullscreenControlsHovered = false }
+                        }
+                    }
                     if !model.isFullscreen && model.media != nil { controls }
                 }
                 if model.showSubtitles && !model.isFullscreen && model.media != nil {
@@ -113,9 +107,12 @@ struct ContentView: View {
         .foregroundStyle(Color.primary)
         .tint(accent)
         .preferredColorScheme(preferences.colorScheme)
-        .onChange(of: model.isFullscreen) { _, fullscreen in
-            if fullscreen { volumePopover.wrappedValue = false }
+        .onChange(of: model.isFullscreen) { _, _ in
+            volumePopover.wrappedValue = false
+            model.fullscreenControlsHovered = false
+            model.fullscreenControlsVisible = false
         }
+        .onChange(of: volumePopover.wrappedValue) { _, open in model.fullscreenPopoverOpen = open }
         .overlay { if model.dropTargeted { RoundedRectangle(cornerRadius: 8).stroke(accent, lineWidth: 3).padding(5).allowsHitTesting(false) } }
         .onDrop(of: [.fileURL], isTargeted: $model.dropTargeted) { providers in
             guard let provider = providers.first else { return false }
@@ -184,7 +181,7 @@ struct ContentView: View {
 
     @ViewBuilder private var welcome: some View {
         if model.history.isEmpty { firstLaunch }
-        else { historyScreen }
+        else { HistoryView(model: model) }
     }
 
     private var firstLaunch: some View {
@@ -200,77 +197,6 @@ struct ContentView: View {
             Text("Recently played files will appear here.")
                 .font(.system(size: 11)).foregroundStyle(.secondary).padding(.top, 32)
         }.frame(maxWidth: .infinity, maxHeight: .infinity).background(canvas)
-    }
-
-    private var historyScreen: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                HStack(alignment: .bottom) {
-                    VStack(alignment: .leading, spacing: 7) {
-                        Text("Recently played").font(.system(size: 25, weight: .semibold))
-                        Text("Continue where you left off.").font(.system(size: 13)).foregroundStyle(.secondary)
-                    }
-                    Spacer(minLength: 20)
-                    Menu {
-                        Button("Clear history") { model.clearHistory() }
-                    } label: { Image(systemName: "ellipsis").frame(width: 28, height: 28) }
-                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                    .help("History options").accessibilityLabel("History options")
-                }
-                LazyVStack(spacing: 8) {
-                    ForEach(model.history) { entry in historyRow(entry) }
-                }
-                Text("\(model.history.count) recent \(model.history.count == 1 ? "file" : "files") · Stored on this Mac")
-                    .font(.system(size: 11)).foregroundStyle(.secondary)
-            }
-            .frame(maxWidth: 820).padding(32).frame(maxWidth: .infinity)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity).background(canvas)
-    }
-
-    private func historyRow(_ entry: PlaybackHistoryEntry) -> some View {
-        let available = entry.isAvailable
-        return HStack(spacing: 2) {
-            Button { model.openHistory(entry) } label: {
-                HStack(spacing: 14) {
-                    Image(systemName: available ? (entry.isFinished ? "arrow.counterclockwise" : "play.fill") : "externaldrive.badge.questionmark")
-                        .font(.system(size: 15)).foregroundStyle(available ? accent : Color.secondary)
-                        .frame(width: 40, height: 40).background(.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10))
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(entry.url.deletingPathExtension().lastPathComponent)
-                            .font(.system(size: 14, weight: .medium)).lineLimit(1).foregroundStyle(.primary)
-                        Text(entry.url.deletingLastPathComponent().lastPathComponent)
-                            .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
-                    }.frame(maxWidth: .infinity, alignment: .leading)
-                    VStack(alignment: .trailing, spacing: 6) {
-                        Text(!available ? "Unavailable" : entry.isFinished ? "Watched" : entry.position >= 1 ? "Resume · \(clockTime(entry.position))" : "Play")
-                            .font(.system(size: 11, weight: .medium)).monospacedDigit()
-                            .foregroundStyle(available && !entry.isFinished ? accent : Color.secondary)
-                        if entry.duration > 0 && available {
-                            GeometryReader { geometry in
-                                Capsule().fill(.primary.opacity(0.1))
-                                    .overlay(alignment: .leading) {
-                                        Capsule().fill(entry.isFinished ? Color.secondary : accent.opacity(0.8))
-                                            .frame(width: geometry.size.width * Double(entry.percent) / 100)
-                                    }
-                            }.frame(width: 108, height: 3)
-                            .accessibilityLabel("\(entry.percent) percent watched")
-                        }
-                        Text(entry.lastPlayed, format: .dateTime.month(.abbreviated).day())
-                            .font(.system(size: 10)).foregroundStyle(.secondary)
-                    }
-                    .frame(width: 120, alignment: .trailing)
-                }.padding(14).contentShape(Rectangle())
-            }.buttonStyle(.plain).disabled(!available)
-                .help(available ? entry.url.path : "Reconnect the drive or reopen the file from its new location")
-            Menu {
-                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([entry.url]) }.disabled(!available)
-                Button("Remove from history") { model.removeHistory(entry) }
-            } label: { Image(systemName: "ellipsis").frame(width: 24, height: 32) }
-            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().padding(.trailing, 10)
-            .help("File options").accessibilityLabel("Options for \(entry.url.lastPathComponent)")
-        }
-        .modifier(HistoryCardSurface())
     }
 
     private var controls: some View {

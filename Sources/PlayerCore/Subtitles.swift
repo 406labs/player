@@ -61,17 +61,9 @@ public enum Subtitles {
 
     /// Match every search term against visible subtitle text, in any order.
     public static func search(_ cues: [SubtitleCue], query: String) -> [SubtitleCue] {
-        let words = normalizedSearchText(query).split(whereSeparator: { $0.isWhitespace }).map(String.init)
-        guard !words.isEmpty else { return cues }
-        return cues.filter { cue in
-            let text = normalizedSearchText(cue.plainText)
-            return words.allSatisfy { text.contains($0) }
-        }
-    }
-
-    private static func normalizedSearchText(_ text: String) -> String {
-        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US_POSIX"))
-            .filter { $0.isLetter || $0.isNumber || $0.isWhitespace }
+        let search = WordSearch(query)
+        guard !search.isEmpty else { return cues }
+        return cues.filter { search.matches($0.plainText) }
     }
 
     public static func parse(_ source: String) -> [SubtitleCue] {

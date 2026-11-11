@@ -93,6 +93,9 @@ import json, subprocess, sys
 with open(sys.argv[1]) as f:
     result = json.load(f)
 print(json.dumps(result, indent=2))
+if "fullscreenControlsChecks" in result:
+    assert result["fullscreenControlsChecks"] and all(result["fullscreenControlsChecks"].values()), result
+    sys.exit(0)
 if "sleepChecks" in result:
     assert result["sleepChecks"] and all(result["sleepChecks"].values()), result
     sys.exit(0)

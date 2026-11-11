@@ -24,6 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var mediaRemote: MediaRemoteController?
     private var playbackPower: PlaybackPowerController?
     private var playbackTitlebar: PlaybackTitlebar?
+    private var fullscreenControls: FullscreenControls?
     private var hiddenRenderTimer: Timer?
     private var pendingFiles: [URL] = []
     private var terminating = false
@@ -60,6 +61,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         pictureInPicture = PictureInPictureController(model: model, window: window)
         model.onTogglePictureInPicture = { [weak self] in self?.togglePictureInPicture() }
         let hiddenTest = CommandLine.arguments.contains("--smoke-test") && CommandLine.arguments.contains("--headless")
+        if !CommandLine.arguments.contains("--smoke-test") {
+            fullscreenControls = FullscreenControls(model: model, window: window)
+        }
         installMenu(); installKeys()
         if hiddenTest {
             window.contentView?.layoutSubtreeIfNeeded()
@@ -79,7 +83,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let files = pendingFiles + CommandLine.arguments.dropFirst().filter { !$0.hasPrefix("-") }.map { URL(fileURLWithPath: $0) }
         if let first = files.first { model.open(first) }
         if CommandLine.arguments.contains("--smoke-test") {
-            if CommandLine.arguments.contains("--sleep-test") { runSleepSmokeTest() }
+            if CommandLine.arguments.contains("--fullscreen-controls-test") { runFullscreenControlsSmokeTest() }
+            else if CommandLine.arguments.contains("--sleep-test") { runSleepSmokeTest() }
             else if CommandLine.arguments.contains("--media-keys-test") { runMediaKeysSmokeTest() }
             else if CommandLine.arguments.contains("--completion-test") { runCompletionSmokeTest() }
             else if CommandLine.arguments.contains("--pip-test") { runPictureInPictureSmokeTest() }
@@ -139,6 +144,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         terminating = true
         mediaRemote?.stop()
         playbackPower?.stop()
+        fullscreenControls?.stop()
         pictureInPicture?.stop(activateMain: false)
         hiddenRenderTimer?.invalidate()
         model.shutdown { sender.reply(toApplicationShouldTerminate: true) }
@@ -457,6 +463,79 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             checks["headlessKeepsWindowsHidden"] = !NSApp.windows.contains(where: { $0.isVisible })
             if let path = ProcessInfo.processInfo.environment["PLAYER_SMOKE_OUTPUT"],
                let data = try? JSONSerialization.data(withJSONObject: ["sleepChecks": checks], options: [.prettyPrinted, .sortedKeys]) {
+                try? data.write(to: URL(fileURLWithPath: path))
+            }
+            NSApp.terminate(nil)
+        }
+    }
+
+    private func runFullscreenControlsSmokeTest() {
+        model.volume = 0
+        Task { @MainActor in
+            func settle() async { try? await Task.sleep(nanoseconds: 150_000_000) }
+            for _ in 0..<60 { await settle(); if model.loaded { break } }
+            var time: TimeInterval = 0
+            var active = true
+            var hides = 0
+            var shows = 0
+            let controller = FullscreenControls(model: model, window: window,
+                now: { time }, isActive: { active }, hideCursor: { hides += 1 }, showCursor: { shows += 1 })
+            model.isFullscreen = true
+            await settle()
+            controller.update()
+            let initialVideoSize = findVideo(in: window.contentView)?.bounds.size
+            var checks = ["fullscreenStartsWithUnobstructedVideo": !model.fullscreenControlsVisible]
+            if let movement = NSEvent.mouseEvent(with: .mouseMoved, location: NSPoint(x: 400, y: 300),
+                modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0) {
+                NSApp.sendEvent(movement)
+            }
+            await settle()
+            checks["movementRevealsControls"] = model.fullscreenControlsVisible && !controller.cursorHidden
+            checks["controlsOverlayWithoutResizingVideo"] = initialVideoSize != nil && findVideo(in: window.contentView)?.bounds.size == initialVideoSize
+            time = 2.9; controller.update()
+            checks["visibleBeforeIdleDeadline"] = model.fullscreenControlsVisible && hides == 0
+            time = 3.1; controller.update(); controller.update()
+            checks["idleHidesControlsAndCursorOnce"] = !model.fullscreenControlsVisible && controller.cursorHidden && hides == 1
+            controller.pointerActivity()
+            checks["movementRestoresCursor"] = model.fullscreenControlsVisible && !controller.cursorHidden && shows == 1
+            model.fullscreenControlsHovered = true
+            time = 10; controller.update()
+            checks["hoverKeepsControlsVisible"] = model.fullscreenControlsVisible && !controller.cursorHidden
+            model.fullscreenControlsHovered = false
+            model.isSeeking = true
+            time = 20; controller.update()
+            checks["heldScrubKeepsControlsVisible"] = model.fullscreenControlsVisible && !controller.cursorHidden
+            model.isSeeking = false
+            model.fullscreenPopoverOpen = true
+            time = 30; controller.update()
+            checks["popoverKeepsControlsVisible"] = model.fullscreenControlsVisible && !controller.cursorHidden
+            model.fullscreenPopoverOpen = false
+            NotificationCenter.default.post(name: NSMenu.didBeginTrackingNotification, object: NSMenu())
+            time = 35; controller.update()
+            checks["openMenuKeepsControlsVisible"] = model.fullscreenControlsVisible && !controller.cursorHidden
+            NotificationCenter.default.post(name: NSMenu.didEndTrackingNotification, object: NSMenu())
+            model.showShortcuts = true
+            time = 40; controller.update()
+            checks["sheetKeepsCursorVisible"] = !controller.cursorHidden
+            model.showShortcuts = false
+            time = 44; controller.update()
+            active = false; controller.update()
+            checks["leavingWindowRestoresCursor"] = !controller.cursorHidden && !model.fullscreenControlsVisible && shows == hides
+            active = true; controller.update()
+            time = 48; controller.update()
+            model.isFullscreen = false; controller.update()
+            checks["exitingFullscreenRestoresCursor"] = !controller.cursorHidden && !model.fullscreenControlsVisible && shows == hides
+            controller.pointerActivity()
+            checks["windowedMovementDoesNotRevealOverlay"] = !model.fullscreenControlsVisible
+            model.isFullscreen = true; controller.update()
+            time = 52; controller.update()
+            controller.stop()
+            checks["shutdownBalancesCursorHiding"] = shows == hides && !controller.cursorHidden
+            model.isFullscreen = false
+            checks["headlessKeepsWindowsHidden"] = !NSApp.windows.contains(where: { $0.isVisible })
+            if let path = ProcessInfo.processInfo.environment["PLAYER_SMOKE_OUTPUT"],
+               let data = try? JSONSerialization.data(withJSONObject: ["fullscreenControlsChecks": checks], options: [.prettyPrinted, .sortedKeys]) {
                 try? data.write(to: URL(fileURLWithPath: path))
             }
             NSApp.terminate(nil)
@@ -1080,6 +1159,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                         && FileManager.default.fileExists(atPath: previous.url.path)
                         && RecordStore().load(for: previous.url).position >= 5.9
                     await captureLayouts("empty")
+                    if CommandLine.arguments.contains("--headless"),
+                       ProcessInfo.processInfo.environment["PLAYER_HEADLESS_LAYOUT_DIR"] != nil,
+                       let historyPath = ProcessInfo.processInfo.environment["PLAYER_HISTORY_FILE"] {
+                        // Render a completed file using only the isolated test history.
+                        let store = PlaybackHistoryStore(file: URL(fileURLWithPath: historyPath))
+                        try? store.recordOpened(previous.url, position: 24, duration: 24)
+                        model.showHistory()
+                        await captureLayouts("history-all-watched")
+                    }
                 } else { checks["historyClickResumes"] = false }
             } else {
                 await settle(4)
@@ -1108,7 +1196,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     @MainActor private func captureLayouts(_ name: String) async {
-        guard let directory = ProcessInfo.processInfo.environment["PLAYER_UI_SCREENSHOT_DIR"] else { return }
+        let environment = ProcessInfo.processInfo.environment
+        let headlessDirectory = CommandLine.arguments.contains("--headless") ? environment["PLAYER_HEADLESS_LAYOUT_DIR"] : nil
+        guard let directory = headlessDirectory ?? environment["PLAYER_UI_SCREENSHOT_DIR"] else { return }
         let folder = URL(fileURLWithPath: directory)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let original = window.frame
