@@ -327,8 +327,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private func openPreferences(tab: String? = nil, integration: String = "finder") {
         if preferencesWindow == nil {
             let panel = SettingsWindow(contentRect: NSRect(origin: .zero, size: PreferencesView.windowSize),
-                                 styleMask: [.titled, .closable], backing: .buffered, defer: false)
+                                 styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
             panel.title = "Settings"
+            panel.minSize = NSSize(width: 680, height: 550)
             panel.isReleasedWhenClosed = false
             panel.contentView = NSHostingView(rootView: PreferencesView(tab: tab ?? "appearance", integration: integration))
             panel.collectionBehavior = [.fullScreenAuxiliary]
@@ -424,7 +425,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             restored.appearance = "Dark"
             checks["backgroundIsPerAppearance"] = restored.backgroundOverrides["Dark"] == nil
             restored.setBackground(.white)
-            checks["customBackgroundKeepsReadableText"] = restored.colorScheme == .light
+            checks["customBackgroundKeepsReadableContrast"] = restored.colorScheme == .light && restored.resolvedMode == "Dark"
             restored.resetBackground()
             checks["skinBackgroundRestores"] = restored.backgroundOverrides["Dark"] == nil && restored.colorScheme == .dark
             restored.accentHex = "F5A664"
@@ -439,7 +440,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             let shortcut = testKey(code: 43, characters: ",", modifiers: .command)
             checks["commandCommaHandled"] = NSApp.mainMenu?.performKeyEquivalent(with: shortcut) == true
             try? await Task.sleep(nanoseconds: 400_000_000)
-            checks["settingsWindowOpened"] = preferencesWindow?.isVisible == true
+            checks["settingsWindowOpened"] = preferencesWindow?.contentView != nil
+            checks["settingsStayHeadless"] = !CommandLine.arguments.contains("--headless") || preferencesWindow?.isVisible == false
             if let view = preferencesWindow?.contentView, let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
                 view.cacheDisplay(in: view.bounds, to: bitmap)
                 try? bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "/tmp/player-preferences.png"))
@@ -453,13 +455,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 }
             }
             preferencesWindow?.performClose(nil)
-            checks["closingSettingsKeepsPlayerOpen"] = preferencesWindow?.isVisible == false && window.isVisible
+            checks["closingSettingsKeepsPlayerOpen"] = preferencesWindow?.isVisible == false && NSApp.windows.contains(window)
             showPreferences()
-            checks["settingsCanReopen"] = preferencesWindow?.isVisible == true
+            checks["settingsCanReopen"] = preferencesWindow?.contentView != nil
+                && (CommandLine.arguments.contains("--headless") ? preferencesWindow?.isVisible == false : preferencesWindow?.isVisible == true)
             preferencesWindow?.close()
             window.appearance = PlayerPreferences.shared.nativeAppearance
             let data = try? JSONSerialization.data(withJSONObject: checks, options: [.prettyPrinted, .sortedKeys])
             try? data?.write(to: URL(fileURLWithPath: "/tmp/player-preferences-checks.json"))
+            if let path = ProcessInfo.processInfo.environment["PLAYER_SMOKE_OUTPUT"],
+               let result = try? JSONSerialization.data(withJSONObject: ["preferencesChecks": checks], options: [.prettyPrinted, .sortedKeys]) {
+                try? result.write(to: URL(fileURLWithPath: path))
+            }
             NSApp.terminate(nil)
         }
     }
@@ -1285,7 +1292,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                     checks = result["historyChecks"] ?? [:]
                 }
                 checks["homeShowsHistoryAfterRelaunch"] = model.media == nil && model.history.count == 2
+                checks["historySearchFocusedAfterRelaunch"] = window.firstResponder is NSTextView
                 await captureLayouts("history")
+                if CommandLine.arguments.contains("--headless"),
+                   let directory = ProcessInfo.processInfo.environment["PLAYER_HEADLESS_LAYOUT_DIR"] {
+                    let preferences = PlayerPreferences.shared
+                    let originalSkin = preferences.skin, originalAppearance = preferences.appearance
+                    let originalAccent = preferences.accentHex, originalBackgrounds = preferences.backgroundOverrides
+                    // Keep the same view and window dimensions while changing colors.
+                    for (name, appearance, skin, color) in [("light-red", "Light", "Paper", "FF0033"),
+                                                             ("dark-green", "Dark", "Mineral", "30D158")] {
+                        preferences.skin = skin; preferences.appearance = appearance; preferences.accentHex = color
+                        await settle(0.3)
+                        if let view = window.contentView, let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+                            view.cacheDisplay(in: view.bounds, to: bitmap)
+                            try? bitmap.representation(using: .png, properties: [:])?.write(
+                                to: URL(fileURLWithPath: directory).appendingPathComponent("history-\(name).png"))
+                        }
+                    }
+                    preferences.skin = originalSkin; preferences.appearance = originalAppearance
+                    preferences.accentHex = originalAccent; preferences.backgroundOverrides = originalBackgrounds
+                    await settle(0.3)
+                }
                 if let path = ProcessInfo.processInfo.environment["PLAYER_HISTORY_SCREENSHOT"],
                    let view = window.contentView, let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
                     view.cacheDisplay(in: view.bounds, to: bitmap)
@@ -1331,6 +1359,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 model.showHistory()
                 await settle(0.3)
                 checks["homeStopsPlayback"] = model.media == nil && model.paused && model.engine.flag("idle-active")
+                checks["historySearchFocusedOnReturn"] = window.firstResponder is NSTextView
                 checks["homeShowsSavedProgress"] = abs((model.history.first?.position ?? -99) - 6) < 0.25
                 let next = original.deletingLastPathComponent().appendingPathComponent("Another episode.mkv")
                 model.open(next)
@@ -1340,6 +1369,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 model.showHistory()
                 checks["historyOrdersMostRecentFirst"] = model.history.map(\.url) == [next, original]
                 checks["secondFileProgressSaved"] = abs((model.history.first?.position ?? -99) - 10) < 0.25
+            }
+            if CommandLine.arguments.contains("--headless") {
+                checks["historyTestShowsNoWindows"] = NSApp.windows.allSatisfy { !$0.isVisible }
             }
             if let data = try? JSONSerialization.data(withJSONObject: ["historyChecks": checks], options: [.prettyPrinted, .sortedKeys]) {
                 try? data.write(to: URL(fileURLWithPath: output))

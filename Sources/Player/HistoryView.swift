@@ -5,6 +5,7 @@ struct HistoryView: View {
     @ObservedObject var model: PlayerModel
     @ObservedObject private var preferences = PlayerPreferences.shared
     private var query = State<String>(initialValue: "")
+    private var searchFocused = FocusState<Bool>()
 
     private var searching: Bool { !WordSearch(query.wrappedValue).isEmpty }
     private var results: [PlaybackHistoryEntry] { PlaybackHistoryEntry.search(model.history, query: query.wrappedValue) }
@@ -37,6 +38,7 @@ struct HistoryView: View {
                     Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                     TextField("Search history · words in any order", text: query.projectedValue)
                         .textFieldStyle(.plain).accessibilityLabel("Search history")
+                        .focused(searchFocused.projectedValue)
                         .help("Search filenames and folders. Matches all words in any order, ignoring punctuation, accents, and capitalization.")
                     if !query.wrappedValue.isEmpty {
                         Button { query.wrappedValue = "" } label: { Image(systemName: "xmark.circle.fill") }
@@ -71,6 +73,7 @@ struct HistoryView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(preferences.canvas)
+        .onAppear { searchFocused.wrappedValue = true }
     }
 
     private func dayTitle(_ date: Date) -> String {
@@ -184,10 +187,13 @@ struct HistoryView: View {
 
 private struct HistorySurface: ViewModifier {
     var featured = false
+    @ObservedObject private var preferences = PlayerPreferences.shared
     private var hovered = State<Bool>(initialValue: false)
 
     func body(content: Content) -> some View {
-        content
+        // Capture the observed color so the GeometryReader overlay updates with the skin.
+        let accent = preferences.accentColor
+        return content
             .background {
                 RoundedRectangle(cornerRadius: featured ? 14 : 9)
                     .fill(featured ? accent.opacity(hovered.wrappedValue ? 0.1 : 0.055) : Color.primary.opacity(hovered.wrappedValue ? 0.065 : 0.025))

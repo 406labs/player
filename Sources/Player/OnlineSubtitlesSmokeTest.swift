@@ -14,6 +14,8 @@ func runOnlineSubtitlesSmokeTest(model: PlayerModel) {
         func settle() async { try? await Task.sleep(nanoseconds: 200_000_000) }
         for _ in 0..<40 { if model.loaded { break }; await settle() }
         var checks = ["mediaLoaded": model.loaded]
+        checks.merge(skinPreferenceChecks()) { _, new in new }
+        checks.merge(await captureAppearanceTransitions()) { _, new in new }
         guard let media = model.media else { NSApp.terminate(nil); return }
         if !model.paused { model.togglePause() }
         let firstSession = model.mediaSession
@@ -78,11 +80,14 @@ func runOnlineSubtitlesSmokeTest(model: PlayerModel) {
 
         func capture<V: View>(_ view: V, name: String, size: NSSize) {
             let host = NSHostingView(rootView: view)
+            host.appearance = PlayerPreferences.shared.nativeAppearance
             host.frame = NSRect(origin: .zero, size: size)
             host.layoutSubtreeIfNeeded()
-            if let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
-                host.cacheDisplay(in: host.bounds, to: bitmap)
-                try? bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "/tmp/player-\(name).png"))
+            host.effectiveAppearance.performAsCurrentDrawingAppearance {
+                if let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+                    host.cacheDisplay(in: host.bounds, to: bitmap)
+                    try? bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "/tmp/player-\(name).png"))
+                }
             }
         }
         OpenSubtitlesSettings.shared.language = "es"
@@ -95,6 +100,15 @@ func runOnlineSubtitlesSmokeTest(model: PlayerModel) {
         capture(OpenSubtitlesLimitsHelp().background(PlayerPreferences.shared.surface)
             .preferredColorScheme(PlayerPreferences.shared.colorScheme), name: "online-limits-help", size: NSSize(width: 400, height: 640))
         capture(PreferencesView(tab: "appearance"), name: "appearance-settings", size: PreferencesView.windowSize)
+        let appearancePreferences = PlayerPreferences.shared
+        appearancePreferences.appearance = "Light"
+        var rose = appearancePreferences.draftTheme()
+        rose.name = "Rose"
+        rose.light = ThemePalette(accent: "FF0033", background: "F0EBFA")
+        rose.dark = ThemePalette(accent: "FF6688", background: "23191F")
+        appearancePreferences.saveTheme(rose)
+        capture(PreferencesView(tab: "appearance"), name: "appearance-custom-skin", size: PreferencesView.windowSize)
+        appearancePreferences.deleteTheme(id: rose.id); appearancePreferences.reset()
         capture(PreferencesView(tab: "playback"), name: "playback-settings", size: PreferencesView.windowSize)
         capture(PreferencesView(tab: "subtitles"), name: "subtitle-settings", size: PreferencesView.windowSize)
         capture(PreferencesView(tab: "integrations"), name: "finder-settings", size: PreferencesView.windowSize)

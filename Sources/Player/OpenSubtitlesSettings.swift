@@ -133,13 +133,13 @@ struct OpenSubtitlesSettingsView: View {
     private var showLimits = State<Bool>(initialValue: false)
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("OpenSubtitles").font(.headline)
-            Text("Find and download subtitles for the video you’re watching.").font(.callout)
+            Text("OpenSubtitles").font(.title2.weight(.semibold))
+            Text("Find and download subtitles for the video you’re watching.").font(.body)
             OpenSubtitlesLanguagePicker(language: $settings.language, title: "Default language")
             GroupBox {
                 VStack(alignment: .leading, spacing: 14) {
                     credentialControls
-                }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                }.frame(maxWidth: .infinity, alignment: .leading)
             } label: {
                 HStack(spacing: 6) {
                     Text("Credentials")

@@ -82,7 +82,7 @@ PLAYER_SMOKE_OUTPUT="$fixture_dir/result.json" python3 - "$media_file" "$@" <<'P
 import os, subprocess, sys
 visible = "--interaction-test" in sys.argv or "--next-file-test" in sys.argv or "--visible" in sys.argv or any(
     key.startswith("PLAYER_") and "SCREENSHOT" in key for key in os.environ)
-if "--online-subtitles-test" in sys.argv:
+if "--online-subtitles-test" in sys.argv or "--preferences-test" in sys.argv or "--headless" in sys.argv:
     visible = False
 mode = [] if visible else ["--headless"]
 args = [arg for arg in sys.argv[1:] if arg != "--visible"]
@@ -96,6 +96,9 @@ import json, subprocess, sys
 with open(sys.argv[1]) as f:
     result = json.load(f)
 print(json.dumps(result, indent=2))
+if "preferencesChecks" in result:
+    assert result["preferencesChecks"] and all(result["preferencesChecks"].values()), result
+    sys.exit(0)
 if "onlineSubtitleChecks" in result:
     assert result["onlineSubtitleChecks"] and all(result["onlineSubtitleChecks"].values()), result
     sys.exit(0)

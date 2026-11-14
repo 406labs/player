@@ -15,14 +15,36 @@ enum NextFileBehavior: String, CaseIterable {
 }
 
 final class PlayerPreferences: ObservableObject {
+    static let builtInSkins = PlayerTheme.builtIns.map(\.id)
+    static func defaultAccent(for skin: String) -> String {
+        switch skin {
+        case "Graphite": return "B9A7E8"
+        case "Paper": return "DDA76B"
+        default: return AppIcon.defaultAccent
+        }
+    }
     static let shared = PlayerPreferences()
     private let defaults: UserDefaults
+    private let appliesToApplication: Bool
+    private var systemAppearanceObservation: NSKeyValueObservation?
     private var appliedIconAccent: String?
+    @Published private(set) var systemIsDark = true
     @Published var controllerHeight: Double { didSet { save() } }
-    @Published var skin: String { didSet { if skin != oldValue { backgroundOverrides = [:] }; save() } }
+    @Published var skin: String {
+        didSet {
+            if skin != oldValue {
+                backgroundOverrides = [:]
+                accentOverrides = [:]
+            }
+            save()
+        }
+    }
+    @Published private(set) var customThemes: [PlayerTheme] {
+        didSet { if let data = try? JSONEncoder().encode(customThemes) { defaults.set(data, forKey: "themes") }; save() }
+    }
     @Published var appearance: String { didSet { save() } }
     @Published var previousNext: Bool { didSet { save() } }
-    @Published var accentHex: String { didSet { save() } }
+    @Published var accentOverrides: [String: String] { didSet { save() } }
     @Published var backgroundOverrides: [String: String] { didSet { save() } }
 
     @Published var rememberVolume: Bool { didSet { savePlayback() } }
@@ -41,6 +63,7 @@ final class PlayerPreferences: ObservableObject {
     @Published var finderTagColor: FinderTagColor { didSet { saveFinder() } }
 
     init(defaults: UserDefaults? = nil) {
+        appliesToApplication = defaults == nil
         // UI smoke tests never change the user's preferences.
         self.defaults = defaults ?? (CommandLine.arguments.contains("--smoke-test")
             ? UserDefaults(suiteName: "com.carlos.player.smoke-preferences")! : .standard)
@@ -64,72 +87,153 @@ final class PlayerPreferences: ObservableObject {
         subtitleBackground = min(1, max(0, playback["subtitleBackground"] as? Double ?? 0))
         subtitlePosition = min(100, max(0, playback["subtitlePosition"] as? Double ?? 100))
         overrideASS = playback["overrideASS"] as? Bool ?? false
-        var stored = self.defaults.dictionary(forKey: "appearancePreferences") ?? [:]
+        let stored = self.defaults.dictionary(forKey: "appearancePreferences") ?? [:]
         controllerHeight = min(140, max(48, stored["height"] as? Double ?? 48))
-        skin = ["Graphite", "Mineral", "Paper"].contains(stored["skin"] as? String ?? "") ? stored["skin"] as! String : "Mineral"
-        appearance = ["Dark", "Light"].contains(stored["appearance"] as? String ?? "") ? stored["appearance"] as! String : "Dark"
+        let migrated = stored["themeVersion"] as? Int == 3
+        let legacy = (self.defaults.data(forKey: "customSkins").flatMap { try? JSONDecoder().decode([LegacySkin].self, from: $0) } ?? [])
+        let loadedThemes = (migrated
+            ? (self.defaults.data(forKey: "themes").flatMap { try? JSONDecoder().decode([PlayerTheme].self, from: $0) } ?? [])
+            : legacy.map(\.theme)).filter { $0.id.hasPrefix("custom:") && $0.isValid }
+        customThemes = loadedThemes
+        let savedSkin = stored["skin"] as? String ?? "Mineral"
+        skin = Self.builtInSkins.contains(savedSkin) || loadedThemes.contains(where: { $0.id == savedSkin }) ? savedSkin : "Mineral"
+        appearance = ["Dark", "Light", "System"].contains(stored["appearance"] as? String ?? "") ? stored["appearance"] as! String : "Dark"
         previousNext = stored["previousNext"] as? Bool ?? true
-        let oldAccent = stored["accent"] as? String
-        accentHex = oldAccent == nil || (oldAccent == "F5A664" && stored["paletteVersion"] == nil) ? AppIcon.defaultAccent : oldAccent!
-        backgroundOverrides = stored["backgrounds"] as? [String: String] ?? [:]
-        if stored["paletteVersion"] == nil {
-            stored["paletteVersion"] = 2; stored["accent"] = accentHex
-            self.defaults.set(stored, forKey: "appearancePreferences")
+        accentOverrides = (stored["accents"] as? [String: String] ?? [:]).filter { ThemePalette.isHex($0.value) }
+        backgroundOverrides = (stored["backgrounds"] as? [String: String] ?? [:]).filter { ThemePalette.isHex($0.value) }
+        systemIsDark = NSApp?.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        if !migrated {
+            if let old = legacy.first(where: { $0.id == skin }), old.appearance == nil {
+                appearance = ThemePalette(accent: old.accent, background: old.background).isDark ? "Dark" : "Light"
+            }
+            var active = selectedTheme
+            // A legacy custom skin showed the same background in either mode.
+            if let old = legacy.first(where: { $0.id == skin }), active.isValid {
+                active.setPalette(.init(accent: old.accent, background: old.background), for: resolvedMode)
+            }
+            let originalAccent = legacy.first(where: { $0.id == skin })?.accent ?? Self.defaultAccent(for: skin)
+            if let oldAccent = stored["accent"] as? String, ThemePalette.isHex(oldAccent), oldAccent != originalAccent,
+               !(oldAccent == "F5A664" && stored["paletteVersion"] == nil) {
+                active.light.accent = oldAccent; active.dark.accent = oldAccent
+            }
+            for (mode, background) in backgroundOverrides {
+                var palette = active.palette(for: mode); palette.background = background
+                active.setPalette(palette, for: mode)
+            }
+            if active != selectedTheme {
+                // Keep the saved original and capture pending customizations as a new theme.
+                var name = "\(active.name) Custom", suffix = 2
+                while allThemes.contains(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) {
+                    name = "\(active.name) Custom \(suffix)"; suffix += 1
+                }
+                let preserved = PlayerTheme(id: "custom:" + UUID().uuidString, name: name, light: active.light, dark: active.dark)
+                customThemes.append(preserved); skin = preserved.id
+            }
+            backgroundOverrides = [:]; accentOverrides = [:]
+        }
+        if let data = try? JSONEncoder().encode(customThemes) { self.defaults.set(data, forKey: "themes") }
+        save()
+        if appliesToApplication {
+            systemAppearanceObservation = NSApp?.observe(\.effectiveAppearance, options: [.new]) { [weak self] app, _ in
+                DispatchQueue.main.async { self?.updateSystemAppearance(app.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua) }
+            }
         }
     }
-    var colorScheme: ColorScheme {
-        if backgroundOverrides[appearance] != nil { return luminance(surface) > 0.179 ? .light : .dark }
-        return appearance == "Light" ? .light : .dark
+    var resolvedMode: String { appearance == "System" ? (systemIsDark ? "Dark" : "Light") : appearance }
+    var allThemes: [PlayerTheme] { PlayerTheme.builtIns + customThemes }
+    var selectedTheme: PlayerTheme { allThemes.first { $0.id == skin } ?? PlayerTheme.builtIns[0] }
+    var currentPalette: ThemePalette {
+        var palette = selectedTheme.palette(for: resolvedMode)
+        if let accent = accentOverrides[resolvedMode] { palette.accent = accent }
+        if let background = backgroundOverrides[resolvedMode] { palette.background = background }
+        return palette
     }
+    var colorScheme: ColorScheme { currentPalette.colorScheme }
     var nativeAppearance: NSAppearance? { NSAppearance(named: colorScheme == .light ? .aqua : .darkAqua) }
-    var accentColor: Color {
-        let value = UInt32(accentHex, radix: 16) ?? 0xA8D4E0
-        return Color(red: Double((value >> 16) & 255) / 255, green: Double((value >> 8) & 255) / 255, blue: Double(value & 255) / 255)
+    var accentHex: String {
+        get { currentPalette.accent }
+        set { if ThemePalette.isHex(newValue) { accentOverrides[resolvedMode] = newValue } }
     }
-    private func luminance(_ color: Color) -> Double {
-        let rgb = NSColor(color).usingColorSpace(.deviceRGB)!
-        func linear(_ value: Double) -> Double { value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4) }
-        return 0.2126 * linear(rgb.redComponent) + 0.7152 * linear(rgb.greenComponent) + 0.0722 * linear(rgb.blueComponent)
-    }
-    var accentForeground: Color { luminance(accentColor) > 0.179 ? .black : .white }
-    private func hex(_ color: Color) -> String? {
-        guard let rgb = NSColor(color).usingColorSpace(.deviceRGB) else { return nil }
-        return String(format: "%02X%02X%02X", Int((rgb.redComponent * 255).rounded()), Int((rgb.greenComponent * 255).rounded()), Int((rgb.blueComponent * 255).rounded()))
-    }
-    func setBackground(_ color: Color) {
-        if let value = hex(color) { backgroundOverrides[appearance] = value }
-    }
-    func resetBackground() { backgroundOverrides[appearance] = nil }
-    func setAccent(_ color: Color) {
-        if let value = hex(color) { accentHex = value }
-    }
-    var surface: Color {
-        if let custom = backgroundOverrides[appearance], let value = UInt32(custom, radix: 16) { return color(value) }
-        let light = appearance == "Light"
-        switch skin {
-        case "Mineral": return color(light ? 0xE9EEF0 : 0x152126)
-        case "Paper": return color(light ? 0xEEECE7 : 0x25231F)
-        default: return color(light ? 0xF0F1F3 : 0x17191C)
-        }
-    }
+    var accentColor: Color { currentPalette.accentColor }
+    var accentForeground: Color { currentPalette.accentForeground }
+    var surface: Color { currentPalette.surface }
     var canvas: Color { surface }
-    private func color(_ hex: UInt32) -> Color {
-        Color(red: Double((hex >> 16) & 255) / 255, green: Double((hex >> 8) & 255) / 255, blue: Double(hex & 255) / 255)
+    func setBackground(_ color: Color) {
+        if let value = ThemePalette.hex(color) { backgroundOverrides[resolvedMode] = value }
     }
+    func setAccent(_ color: Color) {
+        if let value = ThemePalette.hex(color) { accentHex = value }
+    }
+    func resetAccent() { accentOverrides[resolvedMode] = nil }
+    func resetBackground() { backgroundOverrides[resolvedMode] = nil }
+
+    func updateSystemAppearance(_ dark: Bool) {
+        guard systemIsDark != dark else { return }
+        systemIsDark = dark
+        if appearance == "System" { applyAppearance() }
+    }
+    func themeNameError(_ name: String, excluding id: String? = nil) -> String? {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty { return "Enter a name for this theme." }
+        if trimmed.count > 60 { return "Use a name with 60 characters or fewer." }
+        if allThemes.contains(where: { $0.id != id && $0.name.caseInsensitiveCompare(trimmed) == .orderedSame }) {
+            return "A theme with this name already exists."
+        }
+        return nil
+    }
+    func draftTheme(copy: Bool = false) -> PlayerTheme {
+        var theme = selectedTheme
+        for mode in ["Light", "Dark"] {
+            var palette = theme.palette(for: mode)
+            if let accent = accentOverrides[mode] { palette.accent = accent }
+            if let background = backgroundOverrides[mode] { palette.background = background }
+            theme.setPalette(palette, for: mode)
+        }
+        if theme.isBuiltIn || copy {
+            let base = theme.name + " Copy"
+            var name = base, suffix = 2
+            while themeNameError(name) != nil { name = "\(base) \(suffix)"; suffix += 1 }
+            theme = PlayerTheme(id: "custom:" + UUID().uuidString, name: name, light: theme.light, dark: theme.dark)
+        }
+        return theme
+    }
+    @discardableResult func saveTheme(_ draft: PlayerTheme) -> Bool {
+        guard !draft.isBuiltIn, draft.isValid, themeNameError(draft.name, excluding: draft.id) == nil else { return false }
+        var theme = draft
+        theme.name = theme.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let index = customThemes.firstIndex(where: { $0.id == theme.id }) { customThemes[index] = theme }
+        else { customThemes.append(theme) }
+        skin = theme.id
+        accentOverrides = [:]; backgroundOverrides = [:]
+        save()
+        return true
+    }
+    func deleteTheme(id: String) {
+        guard customThemes.contains(where: { $0.id == id }) else { return }
+        if skin == id { skin = "Mineral" }
+        customThemes.removeAll { $0.id == id }
+    }
+    func resetController() { controllerHeight = 48; previousNext = true }
+    func resetTheme() { skin = "Mineral"; appearance = "Dark"; accentOverrides = [:]; backgroundOverrides = [:] }
     func updateAppIcon() {
-        guard appliedIconAccent != accentHex else { return }
+        guard appliesToApplication, appliedIconAccent != accentHex else { return }
         appliedIconAccent = accentHex
-        let image = AppIcon.image(accent: NSColor(accentColor))
-        NSApp?.applicationIconImage = image
+        NSApp?.applicationIconImage = AppIcon.image(accent: NSColor(accentColor))
     }
-    private func save() {
-        defaults.set(["paletteVersion": 2, "height": controllerHeight, "skin": skin, "appearance": appearance,
-                      "previousNext": previousNext, "accent": accentHex, "backgrounds": backgroundOverrides], forKey: "appearancePreferences")
+    private func applyAppearance() {
+        guard appliesToApplication else { return }
         updateAppIcon()
         for window in NSApp?.windows ?? [] {
+            // Native color panels and alerts retain their own presentation.
+            guard window is PlayerWindow || window is SettingsWindow else { continue }
             window.appearance = nativeAppearance
             window.backgroundColor = NSColor(surface)
         }
+    }
+    private func save() {
+        defaults.set(["themeVersion": 3, "height": controllerHeight, "skin": skin, "appearance": appearance,
+                      "previousNext": previousNext, "accents": accentOverrides, "backgrounds": backgroundOverrides], forKey: "appearancePreferences")
+        applyAppearance()
     }
     private func savePlayback() {
         defaults.set(["rememberVolume": rememberVolume, "volume": storedVolume, "unmutedVolume": unmutedVolume,
@@ -148,55 +252,13 @@ final class PlayerPreferences: ObservableObject {
         subtitleFont = "sans-serif"; subtitleSize = 40; subtitleOutline = 2; subtitleBackground = 0; subtitlePosition = 100; overrideASS = false
     }
     func reset() {
-        controllerHeight = 48; skin = "Mineral"; appearance = "Dark"; previousNext = true; accentHex = AppIcon.defaultAccent; backgroundOverrides = [:]
+        resetController(); resetTheme()
     }
 }
 
-private struct AppearancePreferencesView: View {
-    @ObservedObject var preferences = PlayerPreferences.shared
-    var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            GroupBox("Rail layout") {
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack {
-                        Text("Controller height")
-                        Slider(value: $preferences.controllerHeight, in: 48...140, step: 4)
-                        Text("\(Int(preferences.controllerHeight)) pt").monospacedDigit().frame(width: 48)
-                    }
-                    Toggle("Show previous and next file buttons", isOn: $preferences.previousNext)
-                }.padding(10).frame(maxWidth: .infinity, alignment: .leading)
-            }
-            GroupBox("Appearance") {
-                VStack(alignment: .leading, spacing: 14) {
-                    Picker("Skin", selection: $preferences.skin) {
-                        ForEach(["Graphite", "Mineral", "Paper"], id: \.self) { Text($0) }
-                    }
-                    Picker("Appearance", selection: $preferences.appearance) {
-                        Text("Dark").tag("Dark")
-                        Text("Light").tag("Light")
-                    }.pickerStyle(.segmented)
-                    HStack {
-                        ColorPicker("Background color", selection: Binding(get: { preferences.surface }, set: { preferences.setBackground($0) }), supportsOpacity: false)
-                        Button("Use skin color") { preferences.resetBackground() }
-                            .disabled(preferences.backgroundOverrides[preferences.appearance] == nil)
-                    }
-                    ColorPicker("Accent color", selection: Binding(get: { preferences.accentColor }, set: { preferences.setAccent($0) }), supportsOpacity: false)
-                }.padding(10)
-            }
-            HStack {
-                Text("Changes apply immediately.").font(.body).foregroundStyle(.secondary)
-                Spacer()
-                Button("Restore defaults") { preferences.reset() }
-            }
-        }
-        .padding(20)
-        .background(preferences.surface)
-        .tint(preferences.accentColor).preferredColorScheme(preferences.colorScheme)
-    }
-}
 
 struct PreferencesView: View {
-    static let windowSize = NSSize(width: 540, height: 620)
+    static let windowSize = NSSize(width: 720, height: 780)
     private var tab: State<String>
     private var integration: State<String>
     init(tab: String = "appearance", integration: String = "finder") {
@@ -216,10 +278,12 @@ struct PreferencesView: View {
             .padding(.horizontal, 20).padding(.vertical, 14)
             Divider()
             if tab.wrappedValue == "appearance" {
-                AppearancePreferencesView().frame(maxHeight: .infinity, alignment: .top)
+                ScrollView { AppearancePreferencesView() }.frame(maxHeight: .infinity, alignment: .top)
             } else if tab.wrappedValue == "playback" {
+            ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                GroupBox("Playback") {
+                Text("Playback").font(.title2.weight(.semibold))
+                SettingsSection(title: "Playback behavior") {
                     VStack(alignment: .leading, spacing: 16) {
                         Toggle("Remember volume between launches", isOn: $preferences.rememberVolume)
                         Divider()
@@ -233,13 +297,13 @@ struct PreferencesView: View {
                         }
                         Divider()
                         Toggle("Show timeline thumbnails on hover", isOn: $preferences.timelinePreviews)
-                    }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
                 }
                 Text("Jump to Time, chapters, and frame stepping are in the Playback menu.")
-                    .font(.callout).foregroundStyle(.secondary)
-                Spacer()
+                    .font(.body).foregroundStyle(.secondary)
                 Button("Restore playback defaults") { preferences.resetPlayback() }
             }.padding(20)
+            }
             } else if tab.wrappedValue == "integrations" {
                 Picker("Integration", selection: integration.projectedValue) {
                     Text("Finder").tag("finder")
@@ -250,7 +314,8 @@ struct PreferencesView: View {
                     OpenSubtitlesSettingsView().padding(20)
                 } else {
                 VStack(alignment: .leading, spacing: 20) {
-                    GroupBox("Finder integration") {
+                    Text("Finder").font(.title2.weight(.semibold))
+                    SettingsSection(title: "File metadata") {
                         VStack(alignment: .leading, spacing: 18) {
                             VStack(alignment: .leading, spacing: 6) {
                                 Toggle("Tag the last file played in each folder", isOn: $preferences.finderTags)
@@ -275,7 +340,7 @@ struct PreferencesView: View {
                                     Link("Open Automation Settings…", destination: URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation")!)
                                 }.padding(.top, 6)
                             }
-                        }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                        }.frame(maxWidth: .infinity, alignment: .leading)
                     }
                     Text("Turning these off leaves existing tags and comments in place. Player still remembers your playback position and subtitle timing.")
                         .font(.body).foregroundStyle(.secondary)
@@ -283,7 +348,10 @@ struct PreferencesView: View {
                 }
                 }.frame(maxHeight: .infinity, alignment: .top)
             } else {
+            ScrollView {
             VStack(alignment: .leading, spacing: 16) {
+              Text("Subtitles").font(.title2.weight(.semibold))
+              SettingsSection(title: "Subtitle appearance") {
                 HStack {
                     Text("Font").frame(width: 145, alignment: .leading)
                     TextField("Font family", text: $preferences.subtitleFont)
@@ -296,12 +364,16 @@ struct PreferencesView: View {
                 Toggle("Override ASS/SSA file styling", isOn: $preferences.overrideASS)
                 Text("Styled subtitles keep their original appearance unless overridden. Image subtitles cannot be restyled.")
                     .font(.body).foregroundStyle(.secondary)
-                Spacer()
+              }
                 Button("Restore subtitle defaults") { preferences.resetSubtitles() }
             }.padding(20)
             }
+            }
+            Spacer(minLength: 0)
         }
-        .frame(width: Self.windowSize.width, height: Self.windowSize.height)
+        .font(.system(size: 13))
+        .groupBoxStyle(SettingsGroupBoxStyle())
+        .frame(minWidth: 680, minHeight: 520, maxHeight: .infinity, alignment: .top)
         .background(preferences.surface).tint(preferences.accentColor).preferredColorScheme(preferences.colorScheme)
     }
     private func settingSlider(_ title: String, value: Binding<Double>, range: ClosedRange<Double>, suffix: String, scale: Double = 1) -> some View {
