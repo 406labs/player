@@ -53,12 +53,12 @@ struct SubtitleTranscriptView: View, Equatable {
                     .disabled(!canFollow)
                     .help(canFollow ? "Keep the current subtitle in view. Scrolling or selecting a line pauses following." : "Clear search to follow playback")
                 }
-                .font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary)
+                .font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
                 .padding(.top, 16).padding(.bottom, 10)
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 5) {
                         if rows.isEmpty {
-                            Text(emptyMessage).font(.system(size: 12)).foregroundStyle(.secondary)
+                            Text(emptyMessage).font(.body).foregroundStyle(.secondary)
                                 .padding(.vertical, 25).frame(maxWidth: .infinity, alignment: .leading)
                         }
                         ForEach(rows) { row in
@@ -99,8 +99,8 @@ struct SubtitleTranscriptView: View, Equatable {
                 HStack {
                     Text(clockTime(row.time)).monospacedDigit()
                     if active { Label("Now", systemImage: "speaker.wave.2.fill") }
-                }.font(.system(size: 10)).foregroundStyle(active ? accent : Color.secondary)
-                Text(row.text).font(.system(size: 12)).lineSpacing(3).frame(maxWidth: .infinity, alignment: .leading)
+                }.font(.system(size: 12)).foregroundStyle(active ? accent : Color.secondary)
+                Text(row.text).font(.body).lineSpacing(3).frame(maxWidth: .infinity, alignment: .leading)
             }
             Button { seek(row.time) } label: {
                 Image(systemName: "play.circle").foregroundStyle(active ? accent : Color.secondary)

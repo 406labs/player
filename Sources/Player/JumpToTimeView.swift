@@ -10,8 +10,8 @@ struct JumpToTimeView: View {
             Text("Jump to time").font(.headline)
             TextField("hh:mm:ss, mm:ss, or seconds", text: input.projectedValue).onSubmit { jump() }
                 .accessibilityLabel("Time to jump to")
-            Text("Duration: \(clockTime(model.duration))").font(.caption).foregroundStyle(.secondary)
-            if let error = error.wrappedValue { Text(error).font(.caption).foregroundStyle(.red) }
+            Text("Duration: \(clockTime(model.duration))").font(.body).foregroundStyle(.secondary)
+            if let error = error.wrappedValue { Text(error).font(.body).foregroundStyle(.red) }
             HStack {
                 Spacer()
                 Button("Cancel") { model.showJumpToTime = false }.keyboardShortcut(.cancelAction)

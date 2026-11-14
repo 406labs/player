@@ -8,13 +8,14 @@ final class FinderTracking {
     private let settingsLock = NSLock()
     private var tagsEnabled = false
     private var commentsEnabled = false
+    private var tagColor: FinderTagColor = .blue
     var onError: ((String) -> Void)?
 
     /// Update immediately so queued work honors newly disabled integrations.
-    func configure(tags: Bool, comments: Bool) -> (tags: Bool, comments: Bool) {
+    func configure(tags: Bool, comments: Bool, color: FinderTagColor = .blue) -> (tags: Bool, comments: Bool) {
         let enabled = settingsLock.withLock {
-            let enabled = (tags: tags && !tagsEnabled, comments: comments && !commentsEnabled)
-            tagsEnabled = tags; commentsEnabled = comments
+            let enabled = (tags: tags && (!tagsEnabled || color != tagColor), comments: comments && !commentsEnabled)
+            tagsEnabled = tags; commentsEnabled = comments; tagColor = color
             return enabled
         }
         if enabled.comments {
@@ -25,9 +26,9 @@ final class FinderTracking {
 
     func markOpened(_ media: URL) {
         queue.async { [self] in
-            guard settingsLock.withLock({ tagsEnabled }) else { return }
+            guard let color = settingsLock.withLock({ tagsEnabled ? tagColor : nil }) else { return }
             do {
-                try FinderTags.markLastSeen(media)
+                try FinderTags.markLastSeen(media, color: color)
             } catch { report("Finder tags: \(error.localizedDescription)") }
         }
     }

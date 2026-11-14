@@ -51,7 +51,7 @@ struct HistoryView: View {
                     VStack(spacing: 8) {
                         Text("No matching files").font(.system(size: 16, weight: .medium))
                         Text("Try fewer words or a different filename or folder.")
-                            .font(.system(size: 12)).foregroundStyle(.secondary)
+                            .font(.body).foregroundStyle(.secondary)
                         Button("Clear search") { query.wrappedValue = "" }.buttonStyle(.bordered).padding(.top, 6)
                     }.frame(maxWidth: .infinity).padding(.vertical, 32)
                 }
@@ -85,9 +85,9 @@ struct HistoryView: View {
                 VStack(alignment: .leading, spacing: 18) {
                     HStack {
                         Text("LAST PLAYED")
-                            .font(.system(size: 10, weight: .semibold)).tracking(1.2).foregroundStyle(accent)
+                            .font(.system(size: 12, weight: .semibold)).tracking(1.2).foregroundStyle(accent)
                         Spacer()
-                        Text(dayTitle(entry.lastPlayed)).font(.system(size: 11)).foregroundStyle(.secondary)
+                        Text(dayTitle(entry.lastPlayed)).font(.system(size: 12)).foregroundStyle(.secondary)
                     }
                     VStack(alignment: .leading, spacing: 7) {
                         Text(entry.url.deletingPathExtension().lastPathComponent)
@@ -130,15 +130,15 @@ struct HistoryView: View {
                         Text(entry.url.deletingPathExtension().lastPathComponent)
                             .font(.system(size: 13, weight: .medium)).foregroundStyle(.primary).lineLimit(1)
                         Text(entry.url.deletingLastPathComponent().lastPathComponent)
-                            .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                            .font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
                         if !available {
-                            Text("Unavailable").font(.system(size: 11)).foregroundStyle(.secondary)
+                            Text("Unavailable").font(.system(size: 12)).foregroundStyle(.secondary)
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading)
                     if available && !entry.isFinished && entry.position >= 1 {
                         VStack(alignment: .trailing, spacing: 7) {
                             Text(clockTime(entry.position) + (entry.duration > 0 ? " / \(clockTime(entry.duration))" : ""))
-                                .font(.system(size: 11)).monospacedDigit().foregroundStyle(.secondary)
+                                .font(.system(size: 12)).monospacedDigit().foregroundStyle(.secondary)
                             if entry.duration > 0 { progress(entry, height: 4) }
                         }.frame(width: 140, alignment: .trailing)
                     }

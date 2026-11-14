@@ -42,6 +42,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             NSAlert(error: error).runModal(); NSApp.terminate(nil); return
         }
         PlayerPreferences.shared.updateAppIcon()
+        model.onOpenOpenSubtitlesSettings = { [weak self] in
+            self?.openPreferences(tab: "integrations", integration: "opensubtitles")
+        }
         mediaRemote = MediaRemoteController(model: model, publishesToSystem: !CommandLine.arguments.contains("--smoke-test"))
         if !CommandLine.arguments.contains("--smoke-test") || CommandLine.arguments.contains("--sleep-test") {
             playbackPower = PlaybackPowerController(model: model)
@@ -89,7 +92,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             else if CommandLine.arguments.contains("--completion-test") { runCompletionSmokeTest() }
             else if CommandLine.arguments.contains("--pip-test") { runPictureInPictureSmokeTest() }
             else if CommandLine.arguments.contains("--preview-test") { runPreviewSmokeTest() }
+            else if CommandLine.arguments.contains("--next-file-test") { runNextFileSmokeTest() }
             else if CommandLine.arguments.contains("--features-test") { runFeaturesSmokeTest() }
+            else if CommandLine.arguments.contains("--online-subtitles-test") { runOnlineSubtitlesSmokeTest(model: model) }
             else if CommandLine.arguments.contains("--preferences-test") { runPreferencesSmokeTest() }
             else if CommandLine.arguments.contains("--seek-test") { runSeekSmokeTest() }
             else if CommandLine.arguments.contains("--transcript-test") { runTranscriptSmokeTest() }
@@ -164,6 +169,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         fileItem.submenu = file; menu.addItem(fileItem)
         file.addItem(withTitle: "Open…", action: #selector(openFile), keyEquivalent: "o").target = self
         let subtitle = file.addItem(withTitle: "Open Subtitles…", action: #selector(openSubtitles), keyEquivalent: "O"); subtitle.target = self
+        file.addItem(withTitle: "Find Subtitles Online…", action: #selector(findSubtitlesOnline), keyEquivalent: "").target = self
         file.addItem(withTitle: "Show in Finder", action: #selector(revealFile), keyEquivalent: "r").target = self
         file.addItem(.separator())
         file.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
@@ -190,7 +196,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let chapters = NSMenu(title: "Chapters"); chapters.delegate = self; chapterMenu = chapters
         let chaptersItem = NSMenuItem(title: "Chapters", action: nil, keyEquivalent: ""); chaptersItem.submenu = chapters; playback.addItem(chaptersItem)
         playback.addItem(.separator())
-        playback.addItem(withTitle: "Automatically Play Next File", action: #selector(toggleAutoplay), keyEquivalent: "").target = self
+        let nextFileMenu = NSMenu(title: "When a File Finishes")
+        let nextFileItem = playback.addItem(withTitle: "When a File Finishes", action: nil, keyEquivalent: "")
+        nextFileItem.submenu = nextFileMenu
+        for behavior in NextFileBehavior.allCases {
+            let item = nextFileMenu.addItem(withTitle: behavior.title, action: #selector(selectNextFileBehavior(_:)), keyEquivalent: "")
+            item.target = self; item.representedObject = behavior.rawValue
+        }
         let view = NSMenu(title: "View"); let viewItem = NSMenuItem(title: "View", action: nil, keyEquivalent: "")
         viewItem.submenu = view; menu.addItem(viewItem)
         let history = view.addItem(withTitle: "Playback History", action: #selector(showHistory), keyEquivalent: "H")
@@ -274,7 +286,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             item.state = model.isPictureInPicture ? .on : .off
             return !fullscreenTransition && (model.isPictureInPicture || model.canPictureInPicture)
         case #selector(toggleShortcuts): return window.attachedSheet == nil || model.showShortcuts
-        case #selector(toggleAutoplay): item.state = PlayerPreferences.shared.autoplayNext ? .on : .off; return true
+        case #selector(selectNextFileBehavior(_:)):
+            item.state = item.representedObject as? String == PlayerPreferences.shared.nextFileBehavior.rawValue ? .on : .off
+            return true
         case #selector(previousChapter), #selector(nextChapter), #selector(selectChapter(_:)): return model.media != nil && !model.chapters.isEmpty
         case #selector(previousFrame), #selector(nextFrame): return model.media != nil && !(NSApp.keyWindow?.firstResponder is NSTextView)
         case #selector(jumpToTime): return model.media != nil && model.duration > 0
@@ -293,7 +307,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc private func selectChapter(_ sender: NSMenuItem) {
         if let chapter = model.chapters.first(where: { $0.id == sender.tag }) { model.seek(chapter.time); model.save() }
     }
-    @objc private func toggleAutoplay() { PlayerPreferences.shared.autoplayNext.toggle() }
+    @objc private func selectNextFileBehavior(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let behavior = NextFileBehavior(rawValue: raw) else { return }
+        PlayerPreferences.shared.nextFileBehavior = behavior
+    }
     @objc private func togglePictureInPicture() {
         guard !fullscreenTransition else { return }
         if model.isPictureInPicture { pictureInPicture?.stop() }
@@ -304,22 +321,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     @objc private func showPreferences() {
+        openPreferences()
+    }
+
+    private func openPreferences(tab: String? = nil, integration: String = "finder") {
         if preferencesWindow == nil {
-            let panel = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 540, height: 480),
+            let panel = SettingsWindow(contentRect: NSRect(origin: .zero, size: PreferencesView.windowSize),
                                  styleMask: [.titled, .closable], backing: .buffered, defer: false)
             panel.title = "Settings"
             panel.isReleasedWhenClosed = false
-            panel.contentView = NSHostingView(rootView: PreferencesView())
+            panel.contentView = NSHostingView(rootView: PreferencesView(tab: tab ?? "appearance", integration: integration))
             panel.collectionBehavior = [.fullScreenAuxiliary]
             panel.center()
             preferencesWindow = panel
+        } else if let tab {
+            preferencesWindow?.contentView = NSHostingView(rootView: PreferencesView(tab: tab, integration: integration))
         }
         preferencesWindow?.appearance = PlayerPreferences.shared.nativeAppearance
-        preferencesWindow?.makeKeyAndOrderFront(nil)
+        if !(CommandLine.arguments.contains("--smoke-test") && CommandLine.arguments.contains("--headless")) {
+            preferencesWindow?.makeKeyAndOrderFront(nil)
+        }
     }
 
     @objc private func openFile() { model.openPanel() }
     @objc private func openSubtitles() { model.openPanel(subtitles: true) }
+    @objc private func findSubtitlesOnline() {
+        guard model.loaded else { model.notice = "Open a video before searching for subtitles."; return }
+        model.showOnlineSubtitles = true
+    }
     @objc private func toggleSubtitles() { model.showSubtitles.toggle() }
     @objc private func showHistory() {
         pictureInPicture?.stop(activateMain: false)
@@ -346,6 +375,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             var checks = ["selectedDefaults": settings.controllerHeight == 48 && settings.skin == "Mineral"
                 && settings.appearance == "Dark" && settings.previousNext]
             checks["finderDefaultsPreserveExistingBehavior"] = settings.finderTags && settings.finderComments
+            checks["nextFileDefaultsToAsk"] = settings.nextFileBehavior == .ask
+            for behavior in NextFileBehavior.allCases {
+                settings.nextFileBehavior = behavior
+                checks["nextFilePersists-\(behavior.rawValue)"] = PlayerPreferences(defaults: store).nextFileBehavior == behavior
+            }
+            settings.resetPlayback()
+            checks["resetPlaybackRestoresAsk"] = PlayerPreferences(defaults: store).nextFileBehavior == .ask
+            store.set(["autoplayNext": true], forKey: "playbackPreferences")
+            checks["legacyAutoplayRequiresConsent"] = PlayerPreferences(defaults: store).nextFileBehavior == .ask
+            store.set(["nextFileBehavior": "invalid"], forKey: "playbackPreferences")
+            checks["invalidNextFileSettingAsks"] = PlayerPreferences(defaults: store).nextFileBehavior == .ask
             settings.finderTags = false; settings.finderComments = false
             let finderRestored = PlayerPreferences(defaults: store)
             checks["finderPreferencesPersist"] = !finderRestored.finderTags && !finderRestored.finderComments
@@ -367,11 +407,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 _ = tracking.configure(tags: true, comments: false)
                 tracking.markOpened(second)
                 await withCheckedContinuation { continuation in tracking.flush { continuation.resume() } }
-                checks["taggingWorksWithoutComments"] = try FinderTags.read(first) == ["Favorite"] && FinderTags.read(second) == ["last-seen"]
+                checks["taggingWorksWithoutComments"] = try FinderTags.read(first) == ["Favorite"] && FinderTags.read(second) == ["last-seen\n4"]
                 _ = tracking.configure(tags: false, comments: false)
                 tracking.markOpened(first)
                 await withCheckedContinuation { continuation in tracking.flush { continuation.resume() } }
-                checks["disablingTagsPreservesExistingMark"] = try FinderTags.read(first) == ["Favorite"] && FinderTags.read(second) == ["last-seen"]
+                checks["disablingTagsPreservesExistingMark"] = try FinderTags.read(first) == ["Favorite"] && FinderTags.read(second) == ["last-seen\n4"]
             } catch { checks["finderSettingsFixture"] = false }
             settings.controllerHeight = 72; settings.skin = "Paper"; settings.appearance = "Light"
             settings.previousNext = false; settings.accentHex = "337799"
@@ -404,7 +444,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 view.cacheDisplay(in: view.bounds, to: bitmap)
                 try? bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "/tmp/player-preferences.png"))
             }
-            for tab in ["appearance", "playback", "subtitles", "finder"] {
+            for tab in ["appearance", "playback", "subtitles", "integrations"] {
                 preferencesWindow?.contentView = NSHostingView(rootView: PreferencesView(tab: tab))
                 try? await Task.sleep(nanoseconds: 150_000_000)
                 if let view = preferencesWindow?.contentView, let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
@@ -529,7 +569,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             controller.pointerActivity()
             checks["windowedMovementDoesNotRevealOverlay"] = !model.fullscreenControlsVisible
             model.isFullscreen = true; controller.update()
+            await settle()
             time = 52; controller.update()
+            toggleSubtitles()
+            await settle()
+            controller.update()
+            let panelVideoSize = findVideo(in: window.contentView)?.bounds.size
+            checks["subtitleShortcutOpensPanelInFullscreen"] = model.showSubtitles
+                && initialVideoSize != nil && panelVideoSize != nil
+                && abs(initialVideoSize!.width - panelVideoSize!.width - 321) < 1
+            checks["openingSubtitlePanelRestoresCursor"] = !controller.cursorHidden && model.fullscreenControlsVisible
+            time = 60; controller.update()
+            checks["subtitlePanelKeepsControlsAndCursorVisible"] = !controller.cursorHidden && model.fullscreenControlsVisible
+            await captureLayouts("fullscreen-subtitle-timing")
+            toggleSubtitles()
+            await settle()
+            checks["closingSubtitlePanelRestoresVideoWidth"] = !model.showSubtitles
+                && findVideo(in: window.contentView)?.bounds.size == initialVideoSize
+            time = 64; controller.update()
+            checks["closingSubtitlePanelRestoresIdleHiding"] = controller.cursorHidden && !model.fullscreenControlsVisible
             controller.stop()
             checks["shutdownBalancesCursorHiding"] = shows == hides && !controller.cursorHidden
             model.isFullscreen = false
@@ -842,6 +900,101 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
     }
 
+    private func runNextFileSmokeTest() {
+        model.volume = 0
+        Task { @MainActor in
+            func settle(_ seconds: Double = 0.1) async { try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000)) }
+            @MainActor func waitForLoad(_ url: URL) async {
+                for _ in 0..<40 {
+                    if model.loaded && model.media == url && model.duration > 0 { return }
+                    await settle()
+                }
+            }
+            @MainActor func finish() async {
+                if !model.paused { model.togglePause() }
+                model.seek(model.duration - 0.3)
+                await settle(0.3)
+                model.togglePause()
+                for _ in 0..<30 {
+                    await settle()
+                    if model.paused || model.nextFilePrompt != nil { break }
+                }
+                await settle(0.3)
+            }
+            let preferences = PlayerPreferences.shared
+            let original = model.media!
+            let next = original.deletingLastPathComponent().appendingPathComponent("Episode 2.mkv")
+            await waitForLoad(original)
+            var checks: [String: Bool] = [:]
+            await finish()
+            checks["defaultAsksAndHoldsCompletedFile"] = model.nextFilePrompt?.next == next && model.media == original
+                && model.paused && abs(model.position - model.duration) < 0.001
+            checks["promptSheetPresented"] = window.attachedSheet != nil
+            if let view = window.attachedSheet?.contentView, let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+                view.cacheDisplay(in: view.bounds, to: bitmap)
+                try? bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "/tmp/player-next-file-prompt.png"))
+            }
+            let firstPrompt = model.nextFilePrompt
+            await settle(0.5)
+            checks["eofPollingDoesNotRepeatPrompt"] = firstPrompt != nil && model.nextFilePrompt?.id == firstPrompt?.id
+            if let prompt = model.nextFilePrompt { model.respondToNextFile(prompt, loadNext: false, remember: false) }
+            await settle(0.3)
+            checks["stayOnceDoesNotRememberOrReprompt"] = preferences.nextFileBehavior == .ask && model.media == original
+                && model.nextFilePrompt == nil && window.attachedSheet == nil
+            await finish()
+            var record = PlaybackRecord(); record.position = 8; record.duration = 24
+            _ = try? RecordStore().save(record, for: next)
+            if let prompt = model.nextFilePrompt { model.respondToNextFile(prompt, loadNext: true, remember: false) }
+            await waitForLoad(next)
+            for _ in 0..<30 {
+                if model.position >= 8 && !model.paused { break }
+                await settle()
+            }
+            checks["loadOnceResumesWithoutRemembering"] = model.media == next && model.position >= 8
+                && !model.paused && preferences.nextFileBehavior == .ask
+            await finish()
+            checks["lastFileDoesNotPromptOrWrap"] = model.media == next && model.nextFilePrompt == nil && model.paused
+
+            model.open(original); await waitForLoad(original); await finish()
+            let stalePrompt = model.nextFilePrompt
+            model.seek(2)
+            if let stalePrompt { model.respondToNextFile(stalePrompt, loadNext: true, remember: true) }
+            checks["seekInvalidatesPromptAndDecision"] = stalePrompt != nil && model.nextFilePrompt == nil
+                && model.media == original && preferences.nextFileBehavior == .ask
+            await finish()
+            let navigationPrompt = model.nextFilePrompt
+            model.open(next); await waitForLoad(next)
+            if let navigationPrompt { model.respondToNextFile(navigationPrompt, loadNext: false, remember: true) }
+            checks["openingAnotherFileInvalidatesPrompt"] = navigationPrompt != nil && model.nextFilePrompt == nil
+                && model.media == next && preferences.nextFileBehavior == .ask
+
+            model.open(original); await waitForLoad(original); await finish()
+            if let prompt = model.nextFilePrompt { model.respondToNextFile(prompt, loadNext: false, remember: true) }
+            checks["rememberStayPersists"] = preferences.nextFileBehavior == .never
+                && PlayerPreferences(defaults: UserDefaults(suiteName: "com.carlos.player.smoke-preferences")!).nextFileBehavior == .never
+            await finish()
+            checks["neverStopsWithoutPrompt"] = model.media == original && model.paused && model.nextFilePrompt == nil
+            preferences.nextFileBehavior = .ask
+            await finish()
+            checks["settingsCanRestorePrompt"] = model.nextFilePrompt != nil
+            if let prompt = model.nextFilePrompt { model.respondToNextFile(prompt, loadNext: true, remember: true) }
+            await waitForLoad(next)
+            checks["rememberLoadPersists"] = model.media == next && preferences.nextFileBehavior == .always
+                && PlayerPreferences(defaults: UserDefaults(suiteName: "com.carlos.player.smoke-preferences")!).nextFileBehavior == .always
+            model.open(original); await waitForLoad(original); await finish(); await waitForLoad(next)
+            checks["alwaysAdvancesWithoutPrompt"] = model.media == next && !model.paused && model.nextFilePrompt == nil
+            await finish()
+            checks["alwaysStopsAtFolderEnd"] = model.media == next && model.paused && model.nextFilePrompt == nil
+            preferences.resetPlayback()
+            checks["resetRestoresPrompt"] = preferences.nextFileBehavior == .ask
+            if let path = ProcessInfo.processInfo.environment["PLAYER_SMOKE_OUTPUT"],
+               let data = try? JSONSerialization.data(withJSONObject: ["nextFileChecks": checks], options: [.prettyPrinted, .sortedKeys]) {
+                try? data.write(to: URL(fileURLWithPath: path))
+            }
+            NSApp.terminate(nil)
+        }
+    }
+
     private func runFeaturesSmokeTest() {
         model.volume = 0
         Task { @MainActor in
@@ -903,7 +1056,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             let next = original.deletingLastPathComponent().appendingPathComponent("Episode 2.mkv")
             var record = PlaybackRecord(); record.position = 8; record.duration = 24
             _ = try? RecordStore().save(record, for: next)
-            preferences.autoplayNext = true
+            preferences.nextFileBehavior = .always
             model.seek(model.duration - 0.25); model.togglePause()
             // File loading and decoder startup vary; wait for observable playback
             // instead of assuming the next file will be ready after 1.5 seconds.

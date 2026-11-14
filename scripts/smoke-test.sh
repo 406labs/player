@@ -51,7 +51,7 @@ for argument in "$@"; do
         mkdir "$fixture_dir/Subfolder.mkv"
     fi
 done
-if [[ " $* " == *" --features-test "* ]]; then
+if [[ " $* " == *" --features-test "* || " $* " == *" --next-file-test "* ]]; then
     cat > "$fixture_dir/chapters.txt" <<'CHAPTERS'
 ;FFMETADATA1
 [CHAPTER]
@@ -80,11 +80,14 @@ fi
 ./scripts/build-app.sh
 PLAYER_SMOKE_OUTPUT="$fixture_dir/result.json" python3 - "$media_file" "$@" <<'PY'
 import os, subprocess, sys
-visible = "--interaction-test" in sys.argv or "--visible" in sys.argv or any(
+visible = "--interaction-test" in sys.argv or "--next-file-test" in sys.argv or "--visible" in sys.argv or any(
     key.startswith("PLAYER_") and "SCREENSHOT" in key for key in os.environ)
+if "--online-subtitles-test" in sys.argv:
+    visible = False
 mode = [] if visible else ["--headless"]
 args = [arg for arg in sys.argv[1:] if arg != "--visible"]
-subprocess.run(["dist/Player.app/Contents/MacOS/Player", "--smoke-test", *mode, *args], check=True, timeout=30)
+subprocess.run(["dist/Player.app/Contents/MacOS/Player", "--smoke-test", *mode, *args], check=True,
+               timeout=60 if "--next-file-test" in sys.argv else 30)
 if "--history-test" in sys.argv:
     subprocess.run(["dist/Player.app/Contents/MacOS/Player", "--smoke-test", *mode, "--history-relaunch-test"], check=True, timeout=30)
 PY
@@ -93,6 +96,12 @@ import json, subprocess, sys
 with open(sys.argv[1]) as f:
     result = json.load(f)
 print(json.dumps(result, indent=2))
+if "onlineSubtitleChecks" in result:
+    assert result["onlineSubtitleChecks"] and all(result["onlineSubtitleChecks"].values()), result
+    sys.exit(0)
+if "nextFileChecks" in result:
+    assert result["nextFileChecks"] and all(result["nextFileChecks"].values()), result
+    sys.exit(0)
 if "fullscreenControlsChecks" in result:
     assert result["fullscreenControlsChecks"] and all(result["fullscreenControlsChecks"].values()), result
     sys.exit(0)

@@ -16,6 +16,12 @@ struct PlaybackIndicator {
     var chapterName: String? = nil
 }
 
+struct NextFilePrompt: Identifiable {
+    let id = UUID()
+    let current: URL
+    let next: URL
+}
+
 final class PlayerModel: ObservableObject {
     let engine: MPVEngine
     private let store = RecordStore()
@@ -24,6 +30,7 @@ final class PlayerModel: ObservableObject {
     private var record = PlaybackRecord()
     @Published private(set) var loaded = false
     private var handledEOF = false
+    @Published var nextFilePrompt: NextFilePrompt?
     private var lastUnmutedVolume: Double = 80
     private var preferencesSubscription: AnyCancellable?
     private var finderPreferencesSubscription: AnyCancellable?
@@ -75,6 +82,9 @@ final class PlayerModel: ObservableObject {
     @Published var selectedCueID: Int?
     @Published var sync = SubtitleSync() { didSet { rebuildTranscriptRows(); updateActiveCue() } }
     @Published var showSubtitles = false
+    @Published var showOnlineSubtitles = false
+    var onOpenOpenSubtitlesSettings: (() -> Void)?
+    @Published private(set) var mediaSession = UUID()
     @Published var showJumpToTime = false
     @Published var showShortcuts = false
     @Published var isPictureInPicture = false
@@ -152,10 +162,10 @@ final class PlayerModel: ObservableObject {
             if let error { self.loaded = false; self.notice = "Could not play this file: \(error)" }
         }
         finder.onError = { [weak self] in self?.notice = $0 }
-        finderPreferencesSubscription = preferences.$finderTags.combineLatest(preferences.$finderComments)
-            .sink { [weak self] tags, comments in
+        finderPreferencesSubscription = preferences.$finderTags.combineLatest(preferences.$finderComments, preferences.$finderTagColor)
+            .sink { [weak self] tags, comments, color in
                 guard let self else { return }
-                let enabled = self.finder.configure(tags: self.metadataEnabled && tags, comments: self.metadataEnabled && comments)
+                let enabled = self.finder.configure(tags: self.metadataEnabled && tags, comments: self.metadataEnabled && comments, color: color)
                 guard self.loaded, let media = self.media else { return }
                 if enabled.tags { self.finder.markOpened(media) }
                 if enabled.comments { self.finder.saveProgress(media: media, position: self.position, duration: self.duration) }
@@ -194,6 +204,8 @@ final class PlayerModel: ObservableObject {
 
     func showHistory() {
         sample(); save()
+        mediaSession = UUID(); showOnlineSubtitles = false
+        nextFilePrompt = nil
         loaded = false; pendingMedia = nil; media = nil
         cancelScrubPreview()
         seekTracker = SeekTracker()
@@ -243,6 +255,8 @@ final class PlayerModel: ObservableObject {
         }
         guard FileManager.default.isReadableFile(atPath: url.path) else { notice = "This file is not readable."; return }
         sample(); save()
+        mediaSession = UUID(); showOnlineSubtitles = false
+        nextFilePrompt = nil
         indicatorTimer?.invalidate(); indicator = nil
         loaded = false; handledEOF = false; chapters = []; media = url; record = store.load(for: url)
         cancelScrubPreview()
@@ -307,14 +321,16 @@ final class PlayerModel: ObservableObject {
         if selected != selectedSubtitleID { activateSubtitle(selected) }
     }
 
-    func addSubtitle(_ url: URL) {
-        guard loaded else { notice = "Open a video before adding subtitles."; return }
+    @discardableResult
+    func addSubtitle(_ url: URL) -> Bool {
+        guard loaded else { notice = "Open a video before adding subtitles."; return false }
         let result = engine.command(["sub-add", url.path, "select"])
-        guard result >= 0 else { notice = "Could not load these subtitles."; return }
+        guard result >= 0 else { notice = "Could not load these subtitles."; return false }
         if !record.externalSubtitles.contains(url.path) { record.externalSubtitles.append(url.path) }
         showSubtitles = true
         refreshTracks()
         save()
+        return true
     }
 
     func chooseSubtitle(_ id: Int, showFeedback: Bool = true) {
@@ -385,13 +401,24 @@ final class PlayerModel: ObservableObject {
 
     private func finishPlayback() {
         guard loaded, !handledEOF else { return }
-        handledEOF = true; position = duration; paused = true; save()
-        guard PlayerPreferences.shared.autoplayNext, let current = media else { return }
+        handledEOF = true; position = duration; paused = true
+        engine.set("pause", "yes"); save()
+        let behavior = PlayerPreferences.shared.nextFileBehavior
+        guard behavior != .never, let current = media else { return }
         do {
             let queue = try FolderQueue(current: current)
             folderQueue = queue
-            if let next = queue.adjacent(1) { open(next) }
+            guard let next = queue.adjacent(1) else { return }
+            if behavior == .always { open(next) }
+            else { nextFilePrompt = NextFilePrompt(current: current, next: next) }
         } catch { notice = "Could not read the next file: \(error.localizedDescription)" }
+    }
+
+    func respondToNextFile(_ prompt: NextFilePrompt, loadNext: Bool, remember: Bool) {
+        guard nextFilePrompt?.id == prompt.id, media == prompt.current, handledEOF else { return }
+        nextFilePrompt = nil
+        if remember { PlayerPreferences.shared.nextFileBehavior = loadNext ? .always : .never }
+        if loadNext { open(prompt.next) }
     }
     func stepFrame(backward: Bool) {
         guard loaded, !isSeeking else { return }
@@ -425,6 +452,7 @@ final class PlayerModel: ObservableObject {
     }
     func seek(_ seconds: Double, showFeedback: Bool = true, forward: Bool? = nil) {
         guard loaded, seconds.isFinite else { return }
+        nextFilePrompt = nil
         handledEOF = false
         let target = max(0, min(duration, seconds))
         let forward = forward ?? (target >= (seekTracker.target ?? engine.number("time-pos") ?? position))
@@ -641,6 +669,7 @@ final class PlayerModel: ObservableObject {
     }
     func shutdown(completion: @escaping () -> Void) {
         sample(); save(); timer?.invalidate(); indicatorTimer?.invalidate(); cancelExtraction()
+        nextFilePrompt = nil
         cancelScrubPreview()
         finder.flush(completion: completion)
     }

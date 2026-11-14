@@ -84,7 +84,7 @@ struct ContentView: View {
                     }
                     if !model.isFullscreen && model.media != nil { controls }
                 }
-                if model.showSubtitles && !model.isFullscreen && model.media != nil {
+                if model.showSubtitles && model.media != nil {
                     hairline.frame(width: 1)
                     subtitlePanel.frame(width: 320)
                 }
@@ -92,7 +92,7 @@ struct ContentView: View {
             if let notice = model.notice, !model.isFullscreen {
                 HStack(alignment: .top) {
                     Image(systemName: "info.circle").foregroundStyle(accent)
-                    Text(notice).font(.system(size: 12)).textSelection(.enabled)
+                    Text(notice).font(.body).textSelection(.enabled)
                     Spacer()
                     Button { model.notice = nil } label: { Image(systemName: "xmark").frame(width: 24, height: 24) }
                         .buttonStyle(PlayerButtonStyle()).accessibilityLabel("Dismiss message")
@@ -102,6 +102,13 @@ struct ContentView: View {
         }
         .sheet(isPresented: $model.showJumpToTime) { JumpToTimeView(model: model) }
         .sheet(isPresented: $model.showShortcuts) { ShortcutSheet(model: model) }
+        .sheet(isPresented: $model.showOnlineSubtitles) {
+            if let media = model.media { SubtitleSearchView(player: model, media: media) }
+        }
+        .sheet(item: $model.nextFilePrompt) { prompt in NextFilePromptView(model: model, prompt: prompt) }
+        .onChange(of: model.nextFilePrompt?.id) { _, id in
+            if id != nil && model.isPictureInPicture { model.onTogglePictureInPicture?() }
+        }
         .background(surface)
         .ignoresSafeArea(.container, edges: model.isFullscreen ? .all : [])
         .foregroundStyle(Color.primary)
@@ -195,7 +202,7 @@ struct ContentView: View {
                 .font(.system(size: 13)).foregroundStyle(.secondary).padding(.top, 8)
             openFileButton.padding(.top, 22)
             Text("Recently played files will appear here.")
-                .font(.system(size: 11)).foregroundStyle(.secondary).padding(.top, 32)
+                .font(.body).foregroundStyle(.secondary).padding(.top, 32)
         }.frame(maxWidth: .infinity, maxHeight: .infinity).background(canvas)
     }
 
@@ -253,6 +260,7 @@ struct ContentView: View {
                     }
                     Divider()
                     Button("Open subtitle file…") { model.openPanel(subtitles: true) }
+                    Button("Find subtitles online…") { model.showOnlineSubtitles = true }.disabled(!model.loaded)
                     Toggle("Subtitle timing", isOn: $model.showSubtitles)
                 } label: {
                     Image(systemName: "captions.bubble").font(.system(size: 14)).frame(width: 32, height: 32)
@@ -304,9 +312,9 @@ struct ContentView: View {
                 iconButton("xmark", help: "Close subtitle panel") { model.showSubtitles = false }
             }.padding(.bottom, 4)
             Text("Pause on a spoken line, then match it below.")
-                .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .font(.body).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Label(model.selectedTrack?.title ?? "Subtitles off", systemImage: "captions.bubble")
-                .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(2)
+                .font(.body).foregroundStyle(.secondary).lineLimit(2)
                 .help(model.selectedTrack?.title ?? "Select a subtitle track in the playback bar")
                 .padding(.top, 14).padding(.bottom, 4)
             HStack(spacing: 7) {
@@ -362,9 +370,9 @@ struct ContentView: View {
                         .disabled(!model.canExportStyledSubtitles)
                 } label: {
                     Text(model.exportingSubtitles ? "Exporting…" : "Export synced subtitles…")
-                        .padding(.horizontal, 12).padding(.vertical, 8)
                 }.menuStyle(.borderlessButton).fixedSize()
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.primary.opacity(0.22)))
+                    .padding(.horizontal, 12).padding(.vertical, 8)
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.primary.opacity(0.22)).allowsHitTesting(false))
                     .disabled(model.exportingSubtitles || model.selectedTrack == nil)
             }.font(.system(size: 11)).buttonStyle(PlayerButtonStyle(outlined: true))
         }

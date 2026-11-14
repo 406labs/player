@@ -2,7 +2,7 @@
 
 A small, macOS-only player for local video and audio. Native SwiftUI controls, mpv playback, saved subtitle timing, and Finder watch progress.
 
-This is a working first version, built for one job: open a file and watch it. The home screen keeps a small local playback history. No library scanning, account, streaming UI, network browser, or plugin system.
+This is a working first version, built for one job: open a file and watch it. The home screen keeps a small local playback history. No library scanning, streaming UI, network browser, or plugin system. Optional OpenSubtitles integration finds subtitles for the current file.
 
 ## Run
 
@@ -18,7 +18,7 @@ The development app links to Homebrew's libmpv and uses its FFmpeg for subtitle 
 
 Open a file with ⌘O, drag it into the window, or use Finder's **Open With**. MKV, MP4, MOV, AVI, WebM, and common audio formats are accepted; actual decoding support comes from the installed mpv/FFmpeg build.
 
-The default 48-point Rail strip uses the Mineral dark skin and includes previous/next file buttons. Choose **Player → Settings…** or press **⌘,** for the Appearance, Playback, Subtitles, and Finder tabs. Appearance controls controller height, navigation buttons, skin, accent color, and separate custom backgrounds for light and dark mode. Changes apply immediately and persist across launches; Restore Defaults returns to this setup.
+The default 48-point Rail strip uses the Mineral dark skin and includes previous/next file buttons. Choose **Player → Settings…** or press **⌘,** for the Appearance, Playback, Subtitles, and Integrations tabs. Integrations groups Finder and OpenSubtitles settings. Appearance controls controller height, navigation buttons, skin, accent color, and separate custom backgrounds for light and dark mode. Changes apply immediately and persist across launches; Restore Defaults returns to this setup.
 
 The default glacier-blue accent complements Mineral. The running app’s Dock icon follows your selected accent on change and relaunch. Finder uses the bundled blue icon so the signed app bundle stays intact. **Use skin color** restores the current appearance’s background; choosing a skin clears custom backgrounds.
 
@@ -36,7 +36,7 @@ History is stored locally in `~/Library/Application Support/Player/History.json`
 
 ## Playback preferences and navigation
 
-Playback settings remember volume (including mute and the last unmuted level) by default. Optional **Automatically play the next file** is off by default; when enabled, a file finishing opens the next naturally ordered file in its folder and restores that file’s resume point. The last file stops without wrapping.
+Playback settings remember volume (including mute and the last unmuted level) by default. When a file finishes, Player asks whether to load and play the next naturally ordered file in its folder. Choose **Load next** or **Stay here**, and optionally check **Remember this decision** to stop being asked. Change the choice in **Settings → Playback → When a file finishes** (Ask every time, Always load next, or Never load next), or in the Playback menu. Asking is the default, including when upgrading from the old autoplay setting. The next file restores its saved resume point; the last file stops without a prompt or wrapping.
 
 Video playback keeps the display awake, including in fullscreen and picture in picture. Pausing, finishing, returning to history, or quitting releases the sleep assertion. Audio-only playback allows the display to sleep normally.
 
@@ -51,6 +51,16 @@ The **Subtitles** settings tab controls font, font size, outline, background opa
 Click the **PiP** button beside fullscreen, choose **View → Picture in Picture**, or press **⌥⌘P**. The video moves into a resizable floating window that stays above other apps and follows Spaces. Drag the video to reposition it; hover for play/pause, 10-second skips, and return controls. Subtitles, track selections, and timing use the same playback session.
 
 Click **Return to player**, close the floating window, double-click its video, or press **Esc** while PiP has keyboard focus to return. **⌥⌘P** also toggles it off. Minimizing the main window keeps PiP playing. Entering PiP from fullscreen first exits fullscreen; opening an audio-only file or returning to history closes PiP.
+
+## Find subtitles online
+
+The **Default language** in OpenSubtitles settings initializes every new search. Changing the language for one search does not overwrite that preference. Once configured, the API key is shown only as saved, with **Change API key…** and **Remove** actions; changing it starts with an empty field. Signed-in accounts show their account name and **Sign out** instead of login inputs. Settings opens at a taller default size, and **Esc** closes it when focused.
+
+Choose **Find subtitles online…** from the captions menu or **File → Find Subtitles Online…**. In **Settings → Integrations → OpenSubtitles**, add your application API key from [OpenSubtitles](https://www.opensubtitles.com/consumers) and choose a preferred language. Account login is optional and uses your account’s download allowance. Keys and login tokens are saved in macOS Keychain; passwords are never saved. Expired sessions require signing in again.
+
+Search starts from the video filename and can also use its OpenSubtitles fingerprint. Episode searches such as `Suits S03E06` or `Suits 3x06` use separate series, season, and episode filters and exclude unrelated series from the returned results. Edit the search text to narrow down a movie or episode, or turn off **Prefer file matches** to search by title alone. The preference ranks exact file matches first and also allows title matches. Results identify file matches, releases, languages, hearing-impaired subtitles, and download counts. Choose a release and click **Download & Use**. **More results** retrieves another page. Search sends the fingerprint and/or search text to OpenSubtitles, never the video itself.
+
+Downloads are saved as SRT under `~/Library/Application Support/Player/Subtitles/` with stable provider file IDs. Existing downloads are reused without spending another download. The API’s remaining allowance appears after downloading. Subtitles load immediately and support the existing transcript, timing correction, export, and playback restoration. Changing files or closing the search sheet cancels pending work.
 
 ## Subtitle timing
 
@@ -72,17 +82,17 @@ Corrections and resume positions are stored in `com.carlos.player.playback` exte
 
 ## Finder integration
 
-In **Settings → Finder**, independently enable or disable the last-seen tag and watch-progress comments. Both default to on. Enabling one applies it to the currently loaded file; disabling one stops future updates and leaves existing metadata in place. Player’s own resume history and subtitle timing continue to save either way.
+In **Settings → Integrations → Finder**, independently enable or disable the last-seen tag and watch-progress comments. Both default to on. Enabling one applies it to the currently loaded file; disabling one stops future updates and leaves existing metadata in place. Player’s own resume history and subtitle timing continue to save either way.
 
 The behavior follows [vlc-last-seen](../vlc-last-seen):
 
-- Opening a playable file moves the `last-seen` tag within its folder, preserving other tags.
+- Opening a playable file moves the `last-seen` tag within its folder, preserving other tags. Choose its color (blue by default, or None for an uncolored tag) in Finder integration settings; changes apply to the current file and files opened next. When moving or recoloring the tag, Player clears a matching legacy Finder label unless another tag uses that color. Standalone labels without a `last-seen` tag are left untouched.
 - Watch percentage is the first line of the file's Finder comment; other comment lines remain.
 - Progress saves on pause, file changes, quit, and every 15 seconds.
 - Positions below 1% don't erase prior progress; the last five seconds count as complete.
 - Reopening an unfinished file resumes it. Completed files restart.
 
-macOS asks permission for Player to control Finder when it first writes a comment. If denied, in-app resume and subtitle saves continue. Use **Open Automation Settings…** in the Finder tab, enable Player’s Finder permission, then turn progress comments off and on to retry (or restart Player). Tagging does not require Finder automation.
+macOS asks permission for Player to control Finder when it first writes a comment. If denied, in-app resume and subtitle saves continue. Use **Open Automation Settings…** under **Integrations → Finder**, enable Player’s Finder permission, then turn progress comments off and on to retry (or restart Player). Tagging does not require Finder automation.
 
 ## Keyboard
 
@@ -124,7 +134,7 @@ The native **Window** menu provides macOS window arrangement commands. On macOS 
 
 Opening media builds a temporary queue of playable video and audio files in that same folder, ordered naturally by filename (Episode 2 before Episode 10). **N** opens the next file and **P** the previous one, saving progress and restoring each file's subtitle timing and resume position. The header shows your position in the folder, and changes also appear on screen in fullscreen. Navigation stops at the first or last file without wrapping. Hidden files, subtitle files, and subfolders are excluded; the currently open file stays in the queue. The folder is refreshed when navigating to pick up added or removed files.
 
-Fullscreen hides the title bar, subtitle panel, and status messages. Moving the pointer reveals the playback controls over the bottom of the video. After three seconds of inactivity, the controls and cursor hide; hovering over controls, scrubbing, or using a popover keeps them visible. Leaving fullscreen restores the window controls and the previous subtitle-panel setting. Brief on-screen indicators show volume/mute, play/pause, seek position, audio-track changes, and subtitle timing. They disappear after 1.5 seconds, including while paused; repeated adjustments keep the latest value visible.
+Fullscreen hides the title bar and status messages. Moving the pointer reveals the playback controls over the bottom of the video. After three seconds of inactivity, the controls and cursor hide; hovering over controls, scrubbing, or using a popover keeps them visible. Subtitle timing remains available in fullscreen through Cmd+S or the subtitle menu. Its panel appears beside the video and keeps the controls and cursor visible until closed. Leaving fullscreen restores the window controls. Brief on-screen indicators show volume/mute, play/pause, seek position, audio-track changes, and subtitle timing. They disappear after 1.5 seconds, including while paused; repeated adjustments keep the latest value visible.
 
 ## Development
 
@@ -138,6 +148,8 @@ swift run Player /absolute/path/to/video.mkv
 ./scripts/smoke-test.sh --media-keys-test
 ./scripts/smoke-test.sh --sleep-test
 ./scripts/smoke-test.sh --features-test
+./scripts/smoke-test.sh --online-subtitles-test
+./scripts/smoke-test.sh --next-file-test
 ./scripts/smoke-test.sh --preview-test
 ./scripts/smoke-test.sh --pip-test
 ./scripts/smoke-test.sh --folder-test
@@ -148,7 +160,7 @@ swift run Player /absolute/path/to/video.mkv
 
 `PlayerCore` contains subtitle parsing, timing transforms, SRT export, progress rules, and durable records. `Player` contains the native interface, mpv controller, video surface, and Finder integration. `MPVBridge` is a small C adapter for mpv's OpenGL render API. Playback runs in-process; no IPC server or listening socket is created. The UI accepts local file URLs only and disables mpv scripts and URL resolver integration.
 
-Routine smoke tests run with a hidden window and no Dock activation. Add `--visible` for debugging; `--interaction-test` and screenshot captures use visible windows. Hidden playback tests still require a macOS WindowServer session and OpenGL; `scripts/test.sh` is fully headless.
+Routine smoke tests run with a hidden window and no Dock activation. The OpenSubtitles smoke test also verifies that no windows become visible and uses offscreen view captures. Add `--visible` for debugging other modes; `--interaction-test`, `--next-file-test`, and screenshot captures use visible windows. Hidden playback tests still require a macOS WindowServer session and OpenGL; `scripts/test.sh` is fully headless.
 
 The smoke test creates synthetic media, uses the real playback renderer, and checks decoding, rendered pixels, playback progression, seeking, pause, subtitle discovery/extraction, and delay application. It also reopens the file to verify saved timing and resume, and checks that the app exits. It suppresses Finder tag/comment changes. Tests use disposable files, not your media collection.
 

@@ -65,7 +65,7 @@ final class FullscreenControls {
         if !wasActive { lastActivity = now() }
         wasActive = true
         let interacting = model.fullscreenControlsHovered || model.fullscreenPopoverOpen || model.isSeeking
-            || model.showShortcuts || model.showJumpToTime || window?.attachedSheet != nil || menuTracking
+            || model.showSubtitles || model.showShortcuts || model.showJumpToTime || window?.attachedSheet != nil || menuTracking
         if interacting || reveal {
             lastActivity = now()
             setControlsVisible(true)

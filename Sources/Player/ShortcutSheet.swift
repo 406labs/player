@@ -51,24 +51,24 @@ struct ShortcutSheet: View {
             }
             Divider()
             HStack {
-                Text("Timing adjustments are 0.1 seconds.").font(.caption).foregroundStyle(.secondary)
+                Text("Timing adjustments are 0.1 seconds.").font(.body).foregroundStyle(.secondary)
                 Spacer()
                 Button("Done") { model.showShortcuts = false }.keyboardShortcut(.cancelAction)
             }
         }
-        .padding(28).frame(width: 700)
+        .padding(28).frame(width: 760)
         .background(preferences.surface).tint(preferences.accentColor).preferredColorScheme(preferences.colorScheme)
     }
 
     private func section(_ title: String, rows: [(String, String)]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(preferences.accentColor)
+            Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(preferences.accentColor)
                 .padding(.bottom, 2)
             ForEach(rows.indices, id: \.self) { index in
                 HStack(spacing: 8) {
-                    Text(rows[index].0).font(.system(size: 12))
+                    Text(rows[index].0).font(.system(size: 13))
                     Spacer(minLength: 4)
-                    Text(rows[index].1).font(.system(size: 11, weight: .medium, design: .monospaced))
+                    Text(rows[index].1).font(.system(size: 12, weight: .medium, design: .monospaced))
                         .padding(.horizontal, 7).padding(.vertical, 4)
                         .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 5))
                 }
