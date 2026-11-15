@@ -50,8 +50,9 @@ final class MPVEngine {
         var value = Double(0)
         return mpv_get_property(handle, key, MPV_FORMAT_DOUBLE, &value) >= 0 ? value : nil
     }
-    var path: String? {
-        guard let value = mpv_get_property_string(handle, "path") else { return nil }
+    var path: String? { string("path") }
+    func string(_ property: String) -> String? {
+        guard let value = mpv_get_property_string(handle, property) else { return nil }
         defer { mpv_free(value) }
         return String(cString: value)
     }

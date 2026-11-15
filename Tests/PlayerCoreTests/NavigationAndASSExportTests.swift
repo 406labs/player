@@ -14,6 +14,14 @@ import Testing
         let output = try ASSExport.retime(source, sync: .init(offset: 1.25))
         #expect(output == source.replacingOccurrences(of: "0:00:02.00,0:00:04.00", with: "0:00:03.25,0:00:05.25"))
     }
+    @Test func followingShiftPreservesStylesAndEarlierCueEnd() throws {
+        let input = source + "Dialogue: 0,0:00:03.00,0:00:05.00,Default,,0,0,0,,{\\b1}Later\n"
+        var sync = SubtitleSync()
+        sync.shiftFollowing(from: 3, by: 2)
+        let output = try ASSExport.retime(input, sync: sync)
+        #expect(output.hasPrefix(source))
+        #expect(output.contains("0:00:05.00,0:00:07.00,Default,,0,0,0,,{\\b1}Later"))
+    }
     @Test func driftScalesKaraokeAndAnimation() throws {
         let input = source.replacingOccurrences(of: "{\\i1}", with: "{\\k20\\fad(100,200)\\t(0,500,\\fs40)}")
         let output = try ASSExport.retime(input, sync: .init(offset: 1, rate: 2))

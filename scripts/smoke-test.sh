@@ -96,6 +96,9 @@ import json, subprocess, sys
 with open(sys.argv[1]) as f:
     result = json.load(f)
 print(json.dumps(result, indent=2))
+if "visualSyncChecks" in result:
+    assert result["visualSyncChecks"] and all(result["visualSyncChecks"].values()), result
+    sys.exit(0)
 if "preferencesChecks" in result:
     assert result["preferencesChecks"] and all(result["preferencesChecks"].values()), result
     sys.exit(0)

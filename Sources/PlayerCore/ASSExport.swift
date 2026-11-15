@@ -24,7 +24,7 @@ public enum ASSExport {
                 guard fields.count == format.count, let start = PlaybackNavigation.time(fields[startIndex]),
                       let end = PlaybackNavigation.time(fields[endIndex]), end > start else { throw ExportError.invalid }
                 found = true
-                let shiftedStart = sync.videoTime(for: start), shiftedEnd = sync.videoTime(for: end)
+                let shiftedStart = sync.videoTime(for: start), shiftedEnd = sync.videoTime(for: end, cueStart: start)
                 if shiftedEnd <= 0 { continue }
                 guard shiftedEnd < 360_000_000, shiftedStart.isFinite else { throw ExportError.invalid }
                 fields[startIndex] = stamp(max(0, shiftedStart))

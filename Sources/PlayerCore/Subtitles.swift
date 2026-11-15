@@ -16,14 +16,39 @@ public struct SubtitleCue: Identifiable, Equatable, Sendable {
     }
 }
 
-/// The subtitle's original time maps to video time as: original * rate + offset.
+/// Original time * rate + global offset, plus cumulative shifts based on cue start.
 public struct SubtitleSync: Codable, Equatable, Sendable {
+    public struct Shift: Codable, Equatable, Sendable {
+        public let start: Double
+        public var offset: Double
+    }
     public var offset: Double
     public var rate: Double
+    public private(set) var shifts: [Shift] = []
     public init(offset: Double = 0, rate: Double = 1) {
         self.offset = offset; self.rate = rate
     }
-    public func videoTime(for subtitleTime: Double) -> Double { subtitleTime * rate + offset }
+    private enum CodingKeys: String, CodingKey { case offset, rate, shifts }
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        offset = try values.decode(Double.self, forKey: .offset)
+        rate = try values.decode(Double.self, forKey: .rate)
+        shifts = try values.decodeIfPresent([Shift].self, forKey: .shifts) ?? []
+    }
+    public func shift(at start: Double) -> Double {
+        shifts.reduce(0) { $0 + (start >= $1.start ? $1.offset : 0) }
+    }
+    /// Use the cue's start for both boundaries so overlaps retain their duration.
+    public func videoTime(for subtitleTime: Double, cueStart: Double? = nil) -> Double {
+        subtitleTime * rate + offset + shift(at: cueStart ?? subtitleTime)
+    }
+    public mutating func shiftFollowing(from start: Double, by delta: Double) {
+        guard start.isFinite, delta.isFinite else { return }
+        if let index = shifts.firstIndex(where: { $0.start == start }) { shifts[index].offset += delta }
+        else { shifts.append(Shift(start: start, offset: delta)) }
+        shifts.removeAll { abs($0.offset) < 0.000001 }
+        shifts.sort { $0.start < $1.start }
+    }
     public static func matching(subtitle: Double, video: Double) -> Self {
         Self(offset: video - subtitle)
     }
@@ -41,9 +66,8 @@ public enum Subtitles {
     /// Transcript focus follows cue starts, retaining the last line through gaps.
     public static func activeCueIDs(_ cues: [SubtitleCue], at videoTime: Double, sync: SubtitleSync) -> Set<Int> {
         guard videoTime.isFinite, sync.rate > 0 else { return [] }
-        let subtitleTime = (videoTime - sync.offset) / sync.rate
-        guard let latestStart = cues.lazy.filter({ $0.start <= subtitleTime }).map(\.start).max() else { return [] }
-        return Set(cues.lazy.filter { $0.start == latestStart }.map(\.id))
+        guard let latestStart = cues.lazy.map({ sync.videoTime(for: $0.start) }).filter({ $0 <= videoTime }).max() else { return [] }
+        return Set(cues.lazy.filter { sync.videoTime(for: $0.start) == latestStart }.map(\.id))
     }
 
     /// Read common Unicode subtitle files and older Western-language SRT encodings.
@@ -94,8 +118,8 @@ public enum Subtitles {
     }
 
     public static func exportSRT(_ cues: [SubtitleCue], sync: SubtitleSync) -> String {
-        cues.filter { sync.videoTime(for: $0.end) > 0 }.enumerated().map { index, cue in
-            "\(index + 1)\n\(timestamp(max(0, sync.videoTime(for: cue.start)))) --> \(timestamp(max(0, sync.videoTime(for: cue.end))))\n\(cue.text)"
+        cues.filter { sync.videoTime(for: $0.end, cueStart: $0.start) > 0 }.enumerated().map { index, cue in
+            "\(index + 1)\n\(timestamp(max(0, sync.videoTime(for: cue.start)))) --> \(timestamp(max(0, sync.videoTime(for: cue.end, cueStart: cue.start))))\n\(cue.text)"
         }.joined(separator: "\n\n") + "\n"
     }
 

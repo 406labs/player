@@ -47,6 +47,8 @@ final class PlayerModel: ObservableObject {
     private var lastSave = Date()
     private var transcriptGeneration = UUID()
     private var extraction: Process?
+    private var styledTranscript: String?
+    private var renderedSubtitle: (id: Int, file: URL)?
     private var firstAnchor: (subtitle: Double, video: Double)?
     private let metadataEnabled: Bool
 
@@ -84,6 +86,15 @@ final class PlayerModel: ObservableObject {
     let subtitlePanelVisibility = HUDVisibility()
     @Published var showSubtitles = false {
         didSet { subtitlePanelVisibility.setVisible(showSubtitles, animated: media != nil) }
+    }
+    let visualSubtitlePanelVisibility = HUDVisibility()
+    @Published var showVisualSubtitleSync = false {
+        didSet { visualSubtitlePanelVisibility.setVisible(showVisualSubtitleSync, animated: media != nil) }
+    }
+    @Published private var visualSyncUndo: (before: SubtitleSync, after: SubtitleSync, session: UUID, track: Int)?
+    var canUndoVisualSubtitleSync: Bool {
+        guard let undo = visualSyncUndo else { return false }
+        return undo.session == mediaSession && undo.track == selectedSubtitleID && undo.after == sync
     }
     @Published var showOnlineSubtitles = false
     var onOpenOpenSubtitlesSettings: (() -> Void)?
@@ -220,6 +231,7 @@ final class PlayerModel: ObservableObject {
 
     func showHistory() {
         sample(); save()
+        removeRenderedSubtitle()
         mediaSession = UUID(); showOnlineSubtitles = false
         nextFilePrompt = nil
         loaded = false; pendingMedia = nil; media = nil
@@ -231,7 +243,8 @@ final class PlayerModel: ObservableObject {
         indicatorTimer?.invalidate(); indicator = nil
         position = 0; duration = 0; paused = true; isSeeking = false
         tracks = []; cues = []; selectedCueID = nil; selectedAudioID = 0; selectedSubtitleID = 0
-        chapters = []; folderQueue = nil; showSubtitles = false; sync = SubtitleSync(); audioDelay = 0; resetAnchor()
+        chapters = []; folderQueue = nil; showSubtitles = false; showVisualSubtitleSync = false
+        sync = SubtitleSync(); audioDelay = 0; resetAnchor()
         if let window = NSApp.keyWindow {
             window.title = "Player"
             if window.styleMask.contains(.fullScreen) { window.toggleFullScreen(nil) }
@@ -271,6 +284,7 @@ final class PlayerModel: ObservableObject {
         }
         guard FileManager.default.isReadableFile(atPath: url.path) else { notice = "This file is not readable."; return }
         sample(); save()
+        removeRenderedSubtitle()
         mediaSession = UUID(); showOnlineSubtitles = false
         nextFilePrompt = nil
         indicatorTimer?.invalidate(); indicator = nil
@@ -330,7 +344,16 @@ final class PlayerModel: ObservableObject {
 
     func refreshTracks() {
         guard loaded else { return }
-        tracks = engine.tracks().map(MediaTrack.init)
+        let rawTracks = engine.tracks()
+        let renderedSelected = rawTracks.contains { ($0["type"] as? String) == "sub"
+            && ($0["id"] as? Int) == renderedSubtitle?.id && ($0["selected"] as? Bool) == true }
+        tracks = rawTracks.filter { !(($0["type"] as? String) == "sub" && ($0["id"] as? Int) == renderedSubtitle?.id) }.map {
+            var raw = $0
+            if renderedSelected, (raw["type"] as? String) == "sub" {
+                raw["selected"] = (raw["id"] as? Int) == selectedSubtitleID
+            }
+            return MediaTrack(raw)
+        }
         let audio = audioTracks.first(where: \.selected)?.id ?? 0
         if audio != selectedAudioID { activateAudio(audio) }
         let selected = subtitleTracks.first(where: \.selected)?.id ?? 0
@@ -370,10 +393,12 @@ final class PlayerModel: ObservableObject {
         chooseSubtitle(ids[(index + 1) % ids.count])
     }
     private func activateSubtitle(_ id: Int) {
+        removeRenderedSubtitle()
+        styledTranscript = nil; cues = []
         selectedSubtitleID = id; selectedCueID = nil; resetAnchor()
         record.subtitleKey = selectedTrack?.key ?? "off"
         sync = selectedTrack.flatMap { record.syncByTrack[$0.key] } ?? SubtitleSync()
-        applySync()
+        _ = applySync()
         loadTranscript()
         save()
     }
@@ -569,29 +594,83 @@ final class PlayerModel: ObservableObject {
         showIndicator(symbol: "captions.bubble", text: String(format: "Subtitles %+.2f s", sync.offset))
     }
     func resetSync() { sync = SubtitleSync(); resetAnchor(); saveSync() }
+    func applyVisualSubtitleSync(_ value: SubtitleSync) {
+        guard selectedTrack != nil, value.offset.isFinite, value.rate.isFinite, (0.1...10).contains(value.rate), value != sync else { return }
+        visualSyncUndo = (sync, value, mediaSession, selectedSubtitleID)
+        sync = value; resetAnchor(); saveSync()
+    }
+    func undoVisualSubtitleSync() {
+        guard canUndoVisualSubtitleSync, let undo = visualSyncUndo else { return }
+        sync = undo.before; visualSyncUndo = nil; resetAnchor(); saveSync()
+    }
     func matchSelected(secondPoint: Bool = false) {
         guard let cue = selectedCue else { return }
         let now = engine.number("time-pos") ?? position
         if secondPoint, let first = firstAnchor {
             guard let correction = SubtitleSync.matching(firstSubtitle: first.subtitle, firstVideo: first.video,
-                secondSubtitle: cue.start, secondVideo: now) else {
+                secondSubtitle: cue.start, secondVideo: now - sync.shift(at: cue.start)) else {
                 notice = "Choose a different line farther into the video, and pause at the moment it is spoken."; return
             }
-            sync = correction
+            var value = sync
+            value.rate = correction.rate; value.offset = correction.offset
+            sync = value
         } else {
-            firstAnchor = (cue.start, now); hasFirstAnchor = true
-            sync = .matching(subtitle: cue.start, video: now)
+            firstAnchor = (cue.start, now - sync.shift(at: cue.start)); hasFirstAnchor = true
+            var value = sync
+            value.rate = 1; value.offset = now - cue.start - sync.shift(at: cue.start)
+            sync = value
         }
         saveSync()
     }
     private func resetAnchor() { firstAnchor = nil; hasFirstAnchor = false }
-    private func applySync() {
-        engine.set("sub-delay", "\(sync.offset)"); engine.set("sub-speed", "\(sync.rate)")
+    private func removeRenderedSubtitle() {
+        guard let renderedSubtitle else { return }
+        self.renderedSubtitle = nil
+        engine.command(["sub-remove", "\(renderedSubtitle.id)"])
+        try? FileManager.default.removeItem(at: renderedSubtitle.file)
+    }
+    @discardableResult private func applySync() -> Bool {
+        guard !sync.shifts.isEmpty else {
+            if renderedSubtitle != nil {
+                engine.set("sid", selectedSubtitleID == 0 ? "no" : "\(selectedSubtitleID)")
+                removeRenderedSubtitle()
+            }
+            engine.set("sub-delay", "\(sync.offset)"); engine.set("sub-speed", "\(sync.rate)")
+            return true
+        }
+        // Restoring a track waits for its original cues and styled source.
+        guard !cues.isEmpty else { return true }
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("player-sync-\(UUID().uuidString)")
+            .appendingPathExtension(canExportStyledSubtitles ? "ass" : "srt")
+        do {
+            let contents: String
+            if canExportStyledSubtitles {
+                guard let styledTranscript else { throw PlayerError.message("Could not read the styled subtitles. Try selecting the track again.") }
+                contents = try ASSExport.retime(styledTranscript, sync: sync)
+            } else { contents = Subtitles.exportSRT(cues, sync: sync) }
+            try contents.write(to: file, atomically: true, encoding: .utf8)
+            guard engine.command(["sub-add", file.path, "select"]) >= 0,
+                  let raw = engine.tracks().first(where: { ($0["external-filename"] as? String) == file.path }),
+                  let id = raw["id"] as? Int else { throw PlayerError.message("Could not apply the subtitle shift.") }
+            removeRenderedSubtitle()
+            renderedSubtitle = (id, file)
+            engine.set("sub-delay", "0"); engine.set("sub-speed", "1")
+            return true
+        } catch {
+            try? FileManager.default.removeItem(at: file)
+            notice = error.localizedDescription
+            return false
+        }
     }
     private func saveSync() {
         guard let track = selectedTrack else { return }
+        guard applySync() else {
+            sync = record.syncByTrack[track.key] ?? SubtitleSync()
+            visualSyncUndo = nil
+            return
+        }
         record.syncByTrack[track.key] = sync
-        applySync(); save()
+        save()
     }
 
     @Published private(set) var exportingSubtitles = false
@@ -638,6 +717,7 @@ final class PlayerModel: ObservableObject {
             transcriptStatus = "Choose a subtitle track or open a subtitle file."; return
         }
         transcriptStatus = "Reading subtitle lines…"
+        let styled = canExportStyledSubtitles
         let input = track.externalFile.map { URL(fileURLWithPath: $0) } ?? media
         let process = Process(); extraction = process
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
@@ -660,9 +740,11 @@ final class PlayerModel: ObservableObject {
                 }
             }
             let result = parsed
+            let styledSource = styled ? try? SubtitleFileExport.styledSource(media: media, track: track) : nil
             DispatchQueue.main.async {
                 guard let self, self.transcriptGeneration == generation else { return }
-                self.extraction = nil; self.cues = result
+                self.extraction = nil; self.styledTranscript = styledSource; self.cues = result
+                if !self.sync.shifts.isEmpty { self.applySync() }
                 self.transcriptStatus = result.isEmpty
                     ? "No readable text in this track. You can still adjust and save its timing below. Image subtitles cannot be exported as SRT."
                     : "\(result.count) lines"
@@ -707,6 +789,7 @@ final class PlayerModel: ObservableObject {
     }
     func shutdown(completion: @escaping () -> Void) {
         sample(); save(); timer?.invalidate(); indicatorTimer?.invalidate(); cancelExtraction()
+        removeRenderedSubtitle()
         nextFilePrompt = nil
         cancelScrubPreview()
         finder.flush(completion: completion)

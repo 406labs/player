@@ -86,7 +86,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let files = pendingFiles + CommandLine.arguments.dropFirst().filter { !$0.hasPrefix("-") }.map { URL(fileURLWithPath: $0) }
         if let first = files.first { model.open(first) }
         if CommandLine.arguments.contains("--smoke-test") {
-            if CommandLine.arguments.contains("--fullscreen-controls-test") { runFullscreenControlsSmokeTest() }
+            if CommandLine.arguments.contains("--visual-sync-test") { runVisualSubtitleSyncSmokeTest(model: model, window: window) }
+            else if CommandLine.arguments.contains("--fullscreen-controls-test") { runFullscreenControlsSmokeTest() }
             else if CommandLine.arguments.contains("--sleep-test") { runSleepSmokeTest() }
             else if CommandLine.arguments.contains("--media-keys-test") { runMediaKeysSmokeTest() }
             else if CommandLine.arguments.contains("--completion-test") { runCompletionSmokeTest() }
@@ -208,6 +209,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let history = view.addItem(withTitle: "Playback History", action: #selector(showHistory), keyEquivalent: "H")
         history.target = self; history.keyEquivalentModifierMask = [.command, .shift]
         view.addItem(withTitle: "Subtitle Timing", action: #selector(toggleSubtitles), keyEquivalent: "s").target = self
+        let visualSync = view.addItem(withTitle: "Visual Subtitle Sync", action: #selector(toggleVisualSubtitleSync), keyEquivalent: "s")
+        visualSync.target = self; visualSync.keyEquivalentModifierMask = [.command, .option]
         let full = view.addItem(withTitle: "Toggle Full Screen", action: #selector(fullscreen), keyEquivalent: "f")
         full.target = self; full.keyEquivalentModifierMask = [.command]
         let pip = view.addItem(withTitle: "Picture in Picture", action: #selector(togglePictureInPicture), keyEquivalent: "p")
@@ -232,6 +235,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, let eventWindow = event.window, eventWindow === self.window || eventWindow === self.pictureInPicture?.window,
                   event.window?.attachedSheet == nil else { return event }
+            if self.model.showVisualSubtitleSync, let timeline = event.window?.firstResponder as? SubtitleTimelineCanvas,
+               [123, 124].contains(event.keyCode) || (event.keyCode == 53 && timeline.isDragging),
+               event.modifierFlags.intersection([.control, .option]).isEmpty {
+                timeline.keyDown(with: event); return nil
+            }
             if event.keyCode == 53 && event.window === self.pictureInPicture?.window {
                 self.pictureInPicture?.stop(); return nil
             }
@@ -282,6 +290,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
+        case #selector(toggleVisualSubtitleSync):
+            item.state = model.showVisualSubtitleSync ? .on : .off
+            return model.media != nil
         case #selector(togglePictureInPicture):
             item.state = model.isPictureInPicture ? .on : .off
             return !fullscreenTransition && (model.isPictureInPicture || model.canPictureInPicture)
@@ -351,6 +362,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         model.showOnlineSubtitles = true
     }
     @objc private func toggleSubtitles() { model.showSubtitles.toggle() }
+    @objc private func toggleVisualSubtitleSync() { model.showVisualSubtitleSync.toggle() }
     @objc private func showHistory() {
         pictureInPicture?.stop(activateMain: false)
         if !CommandLine.arguments.contains("--headless") { window.makeKeyAndOrderFront(nil) }
@@ -1542,7 +1554,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             if let data = try? JSONSerialization.data(withJSONObject: ["syncChecks": checks], options: [.prettyPrinted, .sortedKeys]) {
                 try? data.write(to: URL(fileURLWithPath: output))
             }
-            NSApp.postEvent(testKey(code: 13, characters: "w", modifiers: .command), atStart: false)
+            if CommandLine.arguments.contains("--headless") { NSApp.terminate(nil) }
+            else { NSApp.postEvent(testKey(code: 13, characters: "w", modifiers: .command), atStart: false) }
         }
     }
 

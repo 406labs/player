@@ -29,6 +29,20 @@ private struct SubtitlePanelPresentation<Content: View>: View {
     }
 }
 
+private struct SubtitleCompanionLayout<Content: View>: View {
+    @ObservedObject var drawer: HUDVisibility
+    @ViewBuilder var content: () -> Content
+    var body: some View {
+        Group {
+            if drawer.isVisible || drawer.progress > 0 {
+                GeometryReader { geometry in
+                    ScrollView { content().frame(height: max(480, geometry.size.height)) }
+                }
+            } else { content() }
+        }.frame(width: 320)
+    }
+}
+
 private struct PlayerButtonStyle: ButtonStyle {
     var prominent = false
     var selected = false
@@ -129,10 +143,13 @@ struct ContentView: View {
                     SubtitlePanelPresentation(visibility: model.subtitlePanelVisibility) {
                         HStack(spacing: 0) {
                             hairline.frame(width: 1)
-                            subtitlePanel.frame(width: 320)
+                            SubtitleCompanionLayout(drawer: model.visualSubtitlePanelVisibility) { subtitlePanel }
                         }
                     }
                 }
+            }
+            if model.media != nil {
+                VisualSubtitleDrawer(model: model, visibility: model.visualSubtitlePanelVisibility)
             }
             if let notice = model.notice, !model.isFullscreen {
                 HStack(alignment: .top) {
@@ -368,6 +385,7 @@ struct ContentView: View {
         Button("Open subtitle file…") { model.openPanel(subtitles: true) }
         Button("Find subtitles online…") { model.showOnlineSubtitles = true }.disabled(!model.loaded)
         Toggle("Subtitle timing", isOn: $model.showSubtitles)
+        Toggle("Visual subtitle sync", isOn: $model.showVisualSubtitleSync)
     }
 
     private func railSymbol(_ symbol: String) -> some View {
@@ -415,6 +433,9 @@ struct ContentView: View {
             }.padding(.bottom, 4)
             Text("Pause on a spoken line, then match it below.")
                 .font(.body).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Button { model.showVisualSubtitleSync.toggle() } label: {
+                Label(model.showVisualSubtitleSync ? "Hide visual timeline" : "Open visual timeline", systemImage: "waveform")
+            }.buttonStyle(.borderless).font(.system(size: 11)).padding(.top, 8)
             Label(model.selectedTrack?.title ?? "Subtitles off", systemImage: "captions.bubble")
                 .font(.body).foregroundStyle(.secondary).lineLimit(2)
                 .help(model.selectedTrack?.title ?? "Select a subtitle track in the playback bar")
