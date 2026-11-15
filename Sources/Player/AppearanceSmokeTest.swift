@@ -40,8 +40,18 @@ func captureAppearanceTransitions() async -> [String: Bool] {
         checks["themeCapture-\(name)"] = capture(name)
     }
     preferences.controllerHeight = 140; preferences.previousNext = false
+    window.contentView = NSHostingView(rootView: PreferencesView(appearancePage: "controller"))
     try? await Task.sleep(nanoseconds: 200_000_000)
     checks["tallControllerCapture"] = capture("controller-tall")
+    preferences.controllerHeight = 48; preferences.previousNext = true
+    preferences.controllerOptions.arrangement = .timelineAbove
+    preferences.controllerOptions.size = .large
+    preferences.controllerOptions.spacing = 6
+    preferences.controllerOptions.progressHeight = 12
+    preferences.controllerOptions.timeDisplay = .remaining
+    try? await Task.sleep(nanoseconds: 200_000_000)
+    checks["controllerOptionsCapture"] = capture("controller-options")
+    preferences.resetController()
     for mode in ["Light", "Dark"] {
         window.contentView = NSHostingView(rootView: ThemeEditor(theme: rose, mode: mode, preferences: preferences))
         window.setContentSize(NSSize(width: 700, height: 460))

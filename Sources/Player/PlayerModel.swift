@@ -81,13 +81,16 @@ final class PlayerModel: ObservableObject {
     private var cueText: [Int: String] = [:]
     @Published var selectedCueID: Int?
     @Published var sync = SubtitleSync() { didSet { rebuildTranscriptRows(); updateActiveCue() } }
-    @Published var showSubtitles = false
+    let subtitlePanelVisibility = HUDVisibility()
+    @Published var showSubtitles = false {
+        didSet { subtitlePanelVisibility.setVisible(showSubtitles, animated: media != nil) }
+    }
     @Published var showOnlineSubtitles = false
     var onOpenOpenSubtitlesSettings: (() -> Void)?
     @Published private(set) var mediaSession = UUID()
     @Published var showJumpToTime = false
     @Published var showShortcuts = false
-    @Published var isPictureInPicture = false
+    @Published var isPictureInPicture = false { didSet { updateSubtitlePosition() } }
     var onTogglePictureInPicture: (() -> Void)?
     var canPictureInPicture: Bool { media != nil && tracks.contains(where: { $0.kind == "video" }) }
     @Published var search = "" { didSet { filterTranscript() } }
@@ -96,8 +99,20 @@ final class PlayerModel: ObservableObject {
     @Published var hasFirstAnchor = false
     @Published var isSeeking = false
     @Published var dropTargeted = false
-    @Published var isFullscreen = false
-    @Published var fullscreenControlsVisible = false
+    @Published var isFullscreen = false {
+        didSet {
+            if !isFullscreen { fullscreenHUD.setVisible(false, animated: false) }
+            updateSubtitlePosition()
+        }
+    }
+    let fullscreenHUD = HUDVisibility()
+    @Published var fullscreenControlsVisible = false {
+        didSet { fullscreenHUD.setVisible(fullscreenControlsVisible, animated: isFullscreen) }
+    }
+    var fullscreenVideoHeight: CGFloat = 0 { didSet { updateSubtitlePosition() } }
+    var fullscreenHUDHeight: CGFloat = 0 { didSet { updateSubtitlePosition() } }
+    private var pictureInPictureVideoHeight: CGFloat = 0
+    private var pictureInPictureHUDHeight: CGFloat = 0
     var fullscreenControlsHovered = false
     var fullscreenPopoverOpen = false
     @Published private(set) var indicator: PlaybackIndicator?
@@ -142,6 +157,7 @@ final class PlayerModel: ObservableObject {
         // Automated playback fixtures must not appear in the user's recent files.
         historyStore = metadataEnabled || historyFile != nil ? PlaybackHistoryStore(file: historyFile) : nil
         engine = try MPVEngine()
+        fullscreenHUD.onChange = { [weak self] _ in self?.updateSubtitlePosition() }
         changeHistory { try $0.load() }
         let preferences = PlayerPreferences.shared
         if preferences.rememberVolume {
@@ -437,10 +453,32 @@ final class PlayerModel: ObservableObject {
         engine.set("sub-font", p.subtitleFont.isEmpty ? "sans-serif" : p.subtitleFont)
         engine.set("sub-font-size", "\(p.subtitleSize)")
         engine.set("sub-outline-size", "\(p.subtitleOutline)")
-        engine.set("sub-pos", "\(p.subtitlePosition)")
         engine.set("sub-border-style", p.subtitleBackground > 0 ? "background-box" : "outline-and-shadow")
         engine.set("sub-back-color", "0.0/0.0/0.0/\(p.subtitleBackground)")
-        engine.set("sub-ass-override", p.overrideASS ? "force" : "no")
+        updateSubtitlePosition()
+    }
+
+    func setPictureInPictureSubtitleClearance(height: CGFloat, visibility: Double, controlsHeight: CGFloat) {
+        pictureInPictureVideoHeight = height
+        pictureInPictureHUDHeight = visibility * (controlsHeight + 8)
+        updateSubtitlePosition()
+    }
+
+    private func updateSubtitlePosition() {
+        let preferences = PlayerPreferences.shared
+        let height = isPictureInPicture ? pictureInPictureVideoHeight : fullscreenVideoHeight
+        let obstruction = isPictureInPicture ? pictureInPictureHUDHeight
+            : isFullscreen ? fullscreenHUD.progress * (fullscreenHUDHeight + 8) : 0
+        // sub-pos uses screen-height percentages. Leave an extra 8 points above
+        // the HUD, and never lower subtitles the user has already placed higher.
+        let avoidingHUD = height > 0 && obstruction > 0
+        let ceiling = avoidingHUD ? max(0, 100 * (1 - obstruction / height)) : 100
+        let position = min(preferences.subtitlePosition, ceiling)
+        engine.set("sub-pos", "\(position)")
+        // ASS ignores sub-pos with overrides disabled. "yes" enables placement
+        // while retaining script fonts/styles; restore the user's mode on hide.
+        engine.set("sub-ass-override", preferences.overrideASS ? "force"
+                   : avoidingHUD ? "yes" : "no")
     }
 
     func togglePause() {

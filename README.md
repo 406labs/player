@@ -14,11 +14,13 @@ brew install mpv pkgconf
 open dist/Player.app
 ```
 
-The development app links to Homebrew's libmpv and uses its FFmpeg for subtitle text extraction. It is not yet a standalone, notarized distribution. The build script signs it locally. No full Xcode installation is required.
+The development app links to Homebrew's libmpv and uses its FFmpeg for subtitle text extraction. It is not yet a standalone, notarized distribution. The build script reuses the **Player Local Development** signing identity from the login Keychain when available; `PLAYER_SIGNING_IDENTITY` can select another certificate. Otherwise it uses ad-hoc signing and warns that updates may trigger Keychain prompts. Keep the same signing identity across rebuilds. A self-signed local certificate stabilizes the code-signing requirement, but macOS still assigns it a per-build Keychain partition. Avoiding authorization prompts across updates requires an Apple-issued development or Developer ID identity with a stable Team ID. No full Xcode installation is required.
 
 Open a file with ⌘O, drag it into the window, or use Finder's **Open With**. MKV, MP4, MOV, AVI, WebM, and common audio formats are accepted; actual decoding support comes from the installed mpv/FFmpeg build.
 
-The default 48-point Rail strip uses the Mineral dark theme and includes previous/next file buttons. Choose **Player → Settings…** or press **⌘,** for the Appearance, Playback, Subtitles, and Integrations tabs. Integrations groups Finder and OpenSubtitles settings. Appearance includes a theme gallery and an actual-height controller preview that responds to the height slider and navigation-button toggle. Settings can be resized; longer pages scroll on smaller displays.
+The default 48-point Rail strip uses the Mineral dark theme and includes previous/next file buttons. Choose **Player → Settings…** or press **⌘,** for the Appearance, Playback, Subtitles, and Integrations tabs. Integrations groups Finder and OpenSubtitles settings. Appearance has separate **Themes** and **Controller** sections. Settings can be resized; longer pages scroll on smaller displays.
+
+**Appearance → Controller** has a live preview that stays visible while you adjust the settings. Choose **Inline** or **Timeline above**, small/regular/large controls, controller height, button spacing, and progress height (2–16 pt). Time display supports elapsed + duration, elapsed + remaining, elapsed only, or hidden. Choose which navigation, skip, volume, audio, subtitle, Picture in Picture, and full-screen buttons appear. Play/pause and progress stay available. Narrow windows move the timeline above the buttons and put utility controls in a **More** menu when needed. These settings apply immediately to both windowed and full-screen playback, persist across launches, and reset together with **Reset layout**.
 
 Every theme contains light and dark palettes, each with an accent and background. **System / Light / Dark** stays available for built-in and custom themes; changing mode keeps your selected theme. Mineral uses blue, Graphite uses lavender, and Paper uses warm gold, with stronger accents in their light palettes. The running app’s Dock icon follows the active accent. Finder uses the bundled blue icon so the signed app bundle stays intact.
 
@@ -42,17 +44,29 @@ Playback settings remember volume (including mute and the last unmuted level) by
 
 Video playback keeps the display awake, including in fullscreen and picture in picture. Pausing, finishing, returning to history, or quitting releases the sleep assertion. Audio-only playback allows the display to sleep normally.
 
-Hover over the timeline for a timestamp and a sharp, aspect-fitted thumbnail. The card stays within the player window; a dimmed frame and spinner indicate that the latest hover position is loading. Preview extraction coalesces rapid pointer movement using a separate cancellable FFmpeg job and bounded memory cache, leaving playback untouched. Disable thumbnails in Playback settings. Audio-only files and undecodable frames still show the timestamp.
+Hover over the timeline for a timestamp and an aspect-fitted thumbnail. A small keyframe preview appears first, then sharpens to a higher-resolution frame. The ≈ marker identifies an approximate draft; it disappears when the accurate frame arrives. Cached frames appear immediately, and nearby drafts are prepared in the background. The card stays within the player window. Preview extraction coalesces pointer movement using one cancellable FFmpeg job at a time and a bounded memory cache, leaving playback untouched. The first uncached preview still needs a short decode. Disable thumbnails in Playback settings. Audio-only files and undecodable frames still show the timestamp.
 
 The **Playback** menu provides **Jump to Time…** (⌘J), chapters (⌥← / ⌥→), and frame stepping (`,` / `.`). Jump accepts seconds, `mm:ss`, or `hh:mm:ss`, including fractional seconds. Frame stepping pauses playback; stepping backward may be slower on files with long keyframe intervals.
 
 The **Subtitles** settings tab controls font, font size, outline, background opacity, and vertical position. Changes apply immediately. ASS/SSA retains its own styling by default; enable **Override ASS/SSA file styling** to apply these controls to styled subtitles. Image subtitles cannot be restyled.
 
+In fullscreen and PiP, subtitles rise above the playback controls while the HUD is visible and return to their saved position when it hides. Clearance follows the control height and window size; subtitles already positioned higher stay there. ASS dialogue keeps its font and styling, while explicitly positioned signs remain under the subtitle script's control.
+
+Both HUDs fade and slide in or out over 200 ms, with subtitle clearance moving in sync. Moving the pointer back during a fade reverses it smoothly. Reduce Motion uses immediate transitions.
+
+The subtitle timing panel uses the same transition in windowed and fullscreen playback, smoothly making room beside the video as it opens and closes.
+
 ## Picture in picture
 
-Click the **PiP** button beside fullscreen, choose **View → Picture in Picture**, or press **⌥⌘P**. The video moves into a resizable floating window that stays above other apps and follows Spaces. Drag the video to reposition it; hover for play/pause, 10-second skips, and return controls. Subtitles, track selections, and timing use the same playback session.
+Click the **PiP** button beside fullscreen, choose **View → Picture in Picture**, or press **⌥⌘P**. The video moves into a resizable floating window that stays above other apps and follows Spaces. Drag any edge or corner to resize it while preserving the video's proportions; a grip in the bottom-right corner marks the resize area. Drag the middle of the video to reposition it; hover for play/pause, 10-second skips, and return controls. Subtitles, track selections, and timing use the same playback session.
 
-Click **Return to player**, close the floating window, double-click its video, or press **Esc** while PiP has keyboard focus to return. **⌥⌘P** also toggles it off. Minimizing the main window keeps PiP playing. Entering PiP from fullscreen first exits fullscreen; opening an audio-only file or returning to history closes PiP.
+The main window hides when PiP opens. Resize cursors and drag targets work even while PiP is unfocused. Click **Return to player**, close the floating window, double-click its video, or press **Esc** while PiP has keyboard focus to restore the main window. **⌥⌘P** also toggles it off. Entering PiP from fullscreen first exits fullscreen; opening an audio-only file or returning to history closes PiP and restores the main window.
+
+PiP remembers its size, display, and position across launches. If the display or video proportions change, it adjusts to fit the available screen. Release the window near a screen corner to snap to a consistent 20-point inset; other positions remain free. Hover to reveal a compact timeline with remaining time, plus mute and volume controls. Scrubbing temporarily pauses playback and restores its previous playing/paused state on release; controls stay visible throughout the drag.
+
+PiP controls follow the selected theme and light/dark appearance, including the control surface, play button, slider tracks and thumbs, and keyboard focus outlines. Theme changes apply while PiP is open.
+
+The same themed tracks and circular thumbs are used throughout Player: playback timelines, volume controls, controller settings, and subtitle settings. The timeline still respects its configured progress height, and stepped settings show tick marks and retain their keyboard and accessibility increments.
 
 ## Find subtitles online
 
@@ -164,8 +178,14 @@ swift run Player /absolute/path/to/video.mkv
 
 Routine smoke tests run with a hidden window and no Dock activation. The OpenSubtitles smoke test also verifies that no windows become visible and uses offscreen view captures. Add `--visible` for debugging other modes; `--interaction-test`, `--next-file-test`, and screenshot captures use visible windows. Hidden playback tests still require a macOS WindowServer session and OpenGL; `scripts/test.sh` is fully headless.
 
+The opt-in PiP pointer test moves the actual pointer, activates Finder, compares the system cursor with its focused appearance, and drags an unfocused PiP window. It requires event-posting permission and restores the pointer afterward. The regular PiP test only checks application cursor selection; it cannot prove that macOS displays that cursor over an inactive app.
+
+Inactive PiP cursors use the undocumented WindowServer `SetsCursorInBackground` connection property, dynamically resolved through CoreGraphics. It is enabled only over resize targets and released on exit or PiP closure. If the hook is unavailable, focused resizing still works. Revalidate this compatibility behavior on macOS upgrades and before distribution.
+
 The smoke test creates synthetic media, uses the real playback renderer, and checks decoding, rendered pixels, playback progression, seeking, pause, subtitle discovery/extraction, and delay application. It also reopens the file to verify saved timing and resume, and checks that the app exits. It suppresses Finder tag/comment changes. Tests use disposable files, not your media collection.
 
 Before distributing: bundle and audit the codec dependencies and licenses, replace the compatibility OpenGL surface with a modern rendering path if required, add Developer ID signing/notarization, and validate HDR, external displays, sleep/wake, accessibility, and large real-world subtitle collections.
 
 Playback API reference: [mpv manual](https://mpv.io/manual/stable/) and [render API](https://github.com/mpv-player/mpv/blob/master/include/mpv/render.h).
+
+Player stores its secrets in one versioned JSON Keychain item named **Player credentials**, cached for the running session. Existing OpenSubtitles credentials are read in place and upgraded on the next save; passwords are never stored. Non-secret preferences stay in UserDefaults. Existing items may require Keychain approval after a signing change; locally self-signed builds can still prompt after each rebuild.

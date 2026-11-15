@@ -87,7 +87,7 @@ if "--online-subtitles-test" in sys.argv or "--preferences-test" in sys.argv or 
 mode = [] if visible else ["--headless"]
 args = [arg for arg in sys.argv[1:] if arg != "--visible"]
 subprocess.run(["dist/Player.app/Contents/MacOS/Player", "--smoke-test", *mode, *args], check=True,
-               timeout=60 if "--next-file-test" in sys.argv else 30)
+               timeout=60 if "--next-file-test" in sys.argv or "--pip-pointer-test" in sys.argv else 30)
 if "--history-test" in sys.argv:
     subprocess.run(["dist/Player.app/Contents/MacOS/Player", "--smoke-test", *mode, "--history-relaunch-test"], check=True, timeout=30)
 PY

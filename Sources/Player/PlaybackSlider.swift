@@ -8,12 +8,14 @@ struct PlaybackSlider: NSViewRepresentable {
     var media: URL?
     var previewsEnabled: Bool
     var accent: Color
+    var progressHeight: Double = 8
+    var controlSize: NSControl.ControlSize = .regular
     var onChange: (Double) -> Void
     var onEditingChanged: (Bool) -> Void
 
     func makeNSView(context: Context) -> TimelineSlider {
         let slider = TimelineSlider()
-        slider.cell = TimelineCell()
+        slider.cell = PlayerSliderCell()
         slider.isContinuous = true
         slider.target = slider
         slider.action = #selector(TimelineSlider.changed)
@@ -22,6 +24,9 @@ struct PlaybackSlider: NSViewRepresentable {
     }
 
     func updateNSView(_ slider: TimelineSlider, context: Context) {
+        slider.isEnabled = context.environment.isEnabled
+        slider.controlSize = controlSize
+        slider.focusRingType = .none
         if slider.media != media || slider.previewsEnabled != previewsEnabled { slider.hidePreview() }
         slider.media = media; slider.previewsEnabled = previewsEnabled
         slider.onChange = onChange
@@ -31,9 +36,11 @@ struct PlaybackSlider: NSViewRepresentable {
         // During tracking, the native thumb owns its position; queued playback
         // samples must not pull it back while the mouse is held down.
         if !slider.tracking { slider.doubleValue = min(slider.maxValue, max(0, value)) }
-        (slider.cell as? TimelineCell)?.accent = NSColor(accent)
+        (slider.cell as? PlayerSliderCell)?.accent = NSColor(accent)
+        (slider.cell as? PlayerSliderCell)?.progressHeight = progressHeight
         slider.setAccessibilityValueDescription("\(clockTime(value)) of \(clockTime(duration))")
         slider.needsDisplay = true
+        slider.preparePreviewsIfNeeded()
     }
 }
 
@@ -51,7 +58,8 @@ final class TimelineSlider: NSSlider {
     private var previewBucket: Int?
     private var previewTime: Double = 0
     private var previewAnchor = NSPoint.zero
-    private var previewInFlight = false
+    private var preparedMedia: URL?
+    private var previewApproximate = false
     private var resignObserver: NSObjectProtocol?
 
     override func updateTrackingAreas() {
@@ -63,6 +71,8 @@ final class TimelineSlider: NSSlider {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         hidePreview()
+        preparedMedia = nil
+        preparePreviewsIfNeeded()
         if let resignObserver { NotificationCenter.default.removeObserver(resignObserver) }
         resignObserver = window.map { window in
             NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: window, queue: .main) { [weak self] _ in self?.hidePreview() }
@@ -73,11 +83,11 @@ final class TimelineSlider: NSSlider {
     override func mouseMoved(with event: NSEvent) {
         guard !tracking, previewsEnabled, media != nil, let window, window.attachedSheet == nil, maxValue > 1 else { return }
         let point = convert(event.locationInWindow, from: nil)
-        let track = (cell as? NSSliderCell)?.barRect(flipped: isFlipped) ?? bounds
+        let track = (cell as? PlayerSliderCell)?.paintedTrackRect(flipped: isFlipped) ?? bounds
         let fraction = max(0, min(1, (point.x - track.minX) / max(1, track.width)))
         let time = fraction * maxValue
         let panel = previewPanel ?? TimelinePreviewPanel(); previewPanel = panel
-        panel.timestamp.stringValue = clockTime(time)
+        panel.timestamp.stringValue = (previewApproximate ? "≈ " : "") + clockTime(time)
         previewAnchor = convert(NSPoint(x: point.x, y: isFlipped ? bounds.minY : bounds.maxY), to: nil)
         positionPreview()
         if panel.parent !== window { window.addChildWindow(panel, ordered: .above) }
@@ -86,8 +96,29 @@ final class TimelineSlider: NSSlider {
         guard previewBucket != bucket else { return }
         previewBucket = bucket
         previewTime = min(time, max(0, maxValue - 0.1))
-        panel.setLoading(true)
+        hoverID = UUID(); hoverRequest?.cancel(); hoverRequest = nil; previewProvider.cancel()
+        if let media, let cached = previewProvider.cached(media: media, time: previewTime) {
+            displayPreview(cached)
+        } else {
+            previewApproximate = true
+            panel.timestamp.stringValue = "≈ " + clockTime(time)
+            panel.setLoading(true)
+        }
         schedulePreview()
+    }
+    func preparePreviewsIfNeeded() {
+        guard previewsEnabled else { preparedMedia = nil; return }
+        guard let media, window != nil, maxValue > 1, preparedMedia != media else { return }
+        preparedMedia = media
+        previewProvider.prepare(media: media, time: doubleValue, duration: maxValue)
+    }
+    private func displayPreview(_ frame: TimelinePreviewFrame) {
+        guard let panel = previewPanel else { return }
+        previewApproximate = frame.approximate
+        panel.display(image: frame.image)
+        panel.timestamp.stringValue = (frame.approximate ? "≈ " : "") + clockTime(previewTime)
+        panel.setLoading(!frame.isFinal, dimImage: false)
+        positionPreview()
     }
     private func positionPreview() {
         guard let window, let panel = previewPanel else { return }
@@ -99,28 +130,23 @@ final class TimelineSlider: NSSlider {
         panel.setFrameOrigin(origin)
     }
     private func schedulePreview() {
-        guard hoverRequest == nil, !previewInFlight, let media else { return }
+        guard hoverRequest == nil, let media else { return }
         let id = hoverID
         let request = DispatchWorkItem { [weak self] in
             guard let self, self.hoverID == id else { return }
-            self.hoverRequest = nil; self.previewInFlight = true
-            let bucket = self.previewBucket
-            self.previewProvider.request(media: media, time: self.previewTime) { [weak self] image in
+            self.hoverRequest = nil
+            self.previewProvider.requestProgressive(media: media, time: self.previewTime, duration: self.maxValue) { [weak self] frame in
                 guard let self, self.hoverID == id else { return }
-                self.previewInFlight = false
-                if self.previewBucket == bucket {
-                    self.previewPanel?.display(image: image)
-                    self.positionPreview()
-                } else { self.schedulePreview() }
+                self.displayPreview(frame)
             }
         }
         hoverRequest = request
-        // Coalesce movement without repeatedly killing an almost-decoded frame.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08, execute: request)
+        // Cached drafts display immediately; coalesce only uncached decoder work.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.035, execute: request)
     }
     func hidePreview() {
         previewBucket = nil
-        previewInFlight = false
+        previewApproximate = false
         hoverID = UUID(); hoverRequest?.cancel(); hoverRequest = nil; previewProvider.cancel()
         if let panel = previewPanel { panel.parent?.removeChildWindow(panel) }
         previewPanel?.orderOut(nil)
@@ -144,19 +170,5 @@ final class TimelineSlider: NSSlider {
             onEditingChanged?(false)
         }
         super.mouseDown(with: event)
-    }
-}
-
-private final class TimelineCell: NSSliderCell {
-    var accent = NSColor.controlAccentColor
-
-    override func drawBar(inside rect: NSRect, flipped: Bool) {
-        let track = NSRect(x: rect.minX, y: rect.midY - 4, width: rect.width, height: 8)
-        NSColor.labelColor.withAlphaComponent(0.18).setFill()
-        NSBezierPath(roundedRect: track, xRadius: 4, yRadius: 4).fill()
-        let fraction = maxValue > minValue ? (doubleValue - minValue) / (maxValue - minValue) : 0
-        let fill = NSRect(x: track.minX, y: track.minY, width: track.width * min(1, max(0, fraction)), height: track.height)
-        accent.setFill()
-        NSBezierPath(roundedRect: fill, xRadius: 4, yRadius: 4).fill()
     }
 }

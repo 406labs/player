@@ -16,5 +16,16 @@ iconutil -c icns .build/Player.iconset -o "$app/Contents/Resources/Player.icns"
 cat Sources/Player/AppIcon.swift Support/CreateDocumentIcon.swift > .build/CreateDocumentIcon.swift
 swift .build/CreateDocumentIcon.swift .build/PlayerDocument.iconset
 iconutil -c icns .build/PlayerDocument.iconset -o "$app/Contents/Resources/PlayerDocument.icns"
-codesign --force --sign - "$app"
+# Reuse a stable designated requirement across builds. Self-signed identities
+# still have per-build Keychain partitions; use an Apple-issued identity to avoid that.
+# A developer/distribution identity can also be supplied explicitly.
+signing_identity="${PLAYER_SIGNING_IDENTITY:-}"
+if [ -z "$signing_identity" ]; then
+    signing_identity="$(security find-identity -v -p codesigning | awk '/"Player Local Development"/ { print $2; exit }')"
+fi
+if [ -z "$signing_identity" ]; then
+    signing_identity="-"
+    printf 'No persistent signing identity found; ad-hoc builds may prompt for Keychain access after updates.\n' >&2
+fi
+codesign --force --sign "$signing_identity" "$app"
 printf 'Built %s\n' "$app"

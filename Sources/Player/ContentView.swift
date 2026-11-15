@@ -7,6 +7,28 @@ private var surface: Color { PlayerPreferences.shared.surface }
 private var canvas: Color { PlayerPreferences.shared.canvas }
 private var hairline: Color { Color.primary.opacity(0.09) }
 
+/// Keep the contents at their full width while the video gives the panel room.
+private struct SubtitlePanelPresentation<Content: View>: View {
+    @ObservedObject var visibility: HUDVisibility
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        Group {
+            if visibility.isVisible || visibility.progress > 0 {
+                content()
+                    .frame(width: 321)
+                    .opacity(visibility.progress)
+                    .offset(x: (1 - visibility.progress) * 8)
+            }
+        }
+        .frame(width: 321 * visibility.progress, alignment: .trailing)
+        .clipped()
+        .allowsHitTesting(visibility.isVisible)
+        .disabled(!visibility.isVisible)
+        .accessibilityHidden(!visibility.isVisible)
+    }
+}
+
 private struct PlayerButtonStyle: ButtonStyle {
     var prominent = false
     var selected = false
@@ -70,23 +92,46 @@ struct ContentView: View {
                         if model.media == nil && !model.isFullscreen { welcome }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background {
+                        GeometryReader { geometry in
+                            Color.clear.onChange(of: geometry.size.height, initial: true) { _, height in
+                                model.fullscreenVideoHeight = height
+                            }
+                        }
+                    }
                     .overlay(alignment: .topLeading) {
                         if let indicator = model.indicator {
                             indicatorView(indicator).padding(28).allowsHitTesting(false)
                         }
                     }
                     .overlay(alignment: .bottom) {
-                        if model.isFullscreen && model.fullscreenControlsVisible && model.media != nil {
-                            controls
-                                .onHover { model.fullscreenControlsHovered = $0 }
-                                .onDisappear { model.fullscreenControlsHovered = false }
+                        if model.isFullscreen && model.media != nil {
+                            HUDPresentation(visibility: model.fullscreenHUD) {
+                                controls
+                                    .background {
+                                        GeometryReader { geometry in
+                                            Color.clear.onChange(of: geometry.size.height, initial: true) { _, height in
+                                                model.fullscreenHUDHeight = height
+                                            }
+                                        }
+                                    }
+                                    .onHover { model.fullscreenControlsHovered = $0 && model.fullscreenControlsVisible }
+                                    .onChange(of: model.fullscreenControlsVisible) { _, visible in
+                                        if !visible { model.fullscreenControlsHovered = false }
+                                    }
+                                    .onDisappear { model.fullscreenControlsHovered = false }
+                            }
                         }
                     }
                     if !model.isFullscreen && model.media != nil { controls }
                 }
-                if model.showSubtitles && model.media != nil {
-                    hairline.frame(width: 1)
-                    subtitlePanel.frame(width: 320)
+                if model.media != nil {
+                    SubtitlePanelPresentation(visibility: model.subtitlePanelVisibility) {
+                        HStack(spacing: 0) {
+                            hairline.frame(width: 1)
+                            subtitlePanel.frame(width: 320)
+                        }
+                    }
                 }
             }
             if let notice = model.notice, !model.isFullscreen {
@@ -206,84 +251,141 @@ struct ContentView: View {
         }.frame(maxWidth: .infinity, maxHeight: .infinity).background(canvas)
     }
 
+    private var layout: ControllerLayoutOptions { preferences.controllerOptions }
+
     private var controls: some View {
-        HStack(spacing: 10) {
-            HStack(spacing: 0) {
-                if preferences.previousNext {
-                    iconButton("backward.end.fill", help: "Previous file · P") { model.navigateFolder(-1) }
-                        .disabled(model.folderQueue?.adjacent(-1) == nil)
-                }
-                iconButton("gobackward.10", help: "Back 10 seconds · ←") { model.skip(-10) }
-                Button { model.togglePause() } label: {
-                    Image(systemName: model.paused ? "play.fill" : "pause.fill")
-                        .font(.system(size: 16, weight: .semibold)).offset(x: model.paused ? 1 : 0)
-                        .frame(width: 38, height: 38)
-                        .background(.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
-                }.buttonStyle(PlayerButtonStyle()).help("Play / pause · Space")
-                    .accessibilityLabel(model.paused ? "Play" : "Pause")
-                iconButton("goforward.10", help: "Forward 10 seconds · →") { model.skip(10) }
-                if preferences.previousNext {
-                    iconButton("forward.end.fill", help: "Next file · N") { model.navigateFolder(1) }
-                        .disabled(model.folderQueue?.adjacent(1) == nil)
-                }
-            }.fixedSize()
+        ControllerRail(options: layout, height: preferences.displayedControllerHeight, previousNext: preferences.previousNext) {
+            transportControls
+        } tools: {
+            utilityControls
+        } overflow: {
+            overflowControls
+        } timeline: {
             ViewThatFits(in: .horizontal) {
-                playbackTimeline(showDuration: true)
-                playbackTimeline(showDuration: false)
-            }.frame(maxWidth: .infinity)
-            HStack(spacing: 3) {
-                iconButton(model.volume == 0 ? "speaker.slash" : "speaker.wave.2", help: "Volume", selected: volumePopover.wrappedValue) {
-                    volumePopover.wrappedValue.toggle()
-                }
-                .popover(isPresented: volumePopover.projectedValue, arrowEdge: .bottom) {
-                    volumeControls
-                }
-                Menu {
-                    Section("Audio track") {
-                        ForEach(model.audioTracks) { track in
-                            Toggle(track.title, isOn: Binding(get: { model.selectedAudioID == track.id }, set: { if $0 { model.chooseAudio(track.id) } }))
-                        }
-                    }
-                    Section("Audio sync · ⇧[ / ⇧]") {
-                        Text(String(format: "Audio timing: %+.2f s", model.audioDelay))
-                        Button("Reset audio timing") { model.resetAudioSync() }.disabled(model.audioDelay == 0)
-                    }
-                } label: { Image(systemName: "waveform").font(.system(size: 14)).frame(width: 32, height: 32) }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().disabled(model.audioTracks.isEmpty)
-                .help("Audio track and timing · A").accessibilityLabel("Audio track and timing")
-                Menu {
-                    Section("Subtitle track") {
-                        Toggle("Off", isOn: Binding(get: { model.selectedSubtitleID == 0 }, set: { if $0 { model.chooseSubtitle(0) } }))
-                        ForEach(model.subtitleTracks) { track in
-                            Toggle(track.title, isOn: Binding(get: { model.selectedSubtitleID == track.id }, set: { if $0 { model.chooseSubtitle(track.id) } }))
-                        }
-                    }
-                    Divider()
-                    Button("Open subtitle file…") { model.openPanel(subtitles: true) }
-                    Button("Find subtitles online…") { model.showOnlineSubtitles = true }.disabled(!model.loaded)
-                    Toggle("Subtitle timing", isOn: $model.showSubtitles)
-                } label: {
-                    Image(systemName: "captions.bubble").font(.system(size: 14)).frame(width: 32, height: 32)
-                }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                .help("Subtitle track · S").accessibilityLabel("Subtitle track")
-                iconButton("pip", help: "Picture in Picture · ⌥⌘P", selected: model.isPictureInPicture) { model.onTogglePictureInPicture?() }
-                    .disabled(!model.canPictureInPicture)
-                iconButton("arrow.up.left.and.arrow.down.right", help: "Full screen · ⌘F") { NSApp.keyWindow?.toggleFullScreen(nil) }
-            }.fixedSize()
+                playbackTimeline(detail: 2)
+                playbackTimeline(detail: 1)
+                playbackTimeline(detail: 0)
+            }
         }
-        .padding(.horizontal, 10).frame(height: preferences.controllerHeight).background(surface)
+        .background(surface)
         .overlay(alignment: .top) { hairline.frame(height: 1) }
         .disabled(model.media == nil)
     }
 
-    private func playbackTimeline(showDuration: Bool) -> some View {
+    private var transportControls: some View {
+        HStack(spacing: layout.spacing) {
+            if preferences.previousNext {
+                railButton("backward.end.fill", help: "Previous file · P") { model.navigateFolder(-1) }
+                    .disabled(model.folderQueue?.adjacent(-1) == nil)
+            }
+            if layout.visibleButtons.contains(.seek) {
+                railButton("gobackward.10", help: "Back 10 seconds · ←") { model.skip(-10) }
+            }
+            Button { model.togglePause() } label: {
+                Image(systemName: model.paused ? "play.fill" : "pause.fill")
+                    .font(.system(size: layout.size.icon + 2, weight: .semibold)).offset(x: model.paused ? 1 : 0)
+                    .frame(width: layout.size.play, height: layout.size.play)
+                    .background(.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+            }.buttonStyle(PlayerButtonStyle()).help("Play / pause · Space")
+                .accessibilityLabel(model.paused ? "Play" : "Pause")
+            if layout.visibleButtons.contains(.seek) {
+                railButton("goforward.10", help: "Forward 10 seconds · →") { model.skip(10) }
+            }
+            if preferences.previousNext {
+                railButton("forward.end.fill", help: "Next file · N") { model.navigateFolder(1) }
+                    .disabled(model.folderQueue?.adjacent(1) == nil)
+            }
+        }
+    }
+
+    private var utilityControls: some View {
+        HStack(spacing: layout.spacing) {
+            if layout.visibleButtons.contains(.volume) {
+                railButton(model.volume == 0 ? "speaker.slash" : "speaker.wave.2", help: "Volume", selected: volumePopover.wrappedValue) {
+                    volumePopover.wrappedValue.toggle()
+                }.popover(isPresented: volumePopover.projectedValue, arrowEdge: .bottom) { volumeControls }
+            }
+            if layout.visibleButtons.contains(.audio) {
+                Menu { audioMenuContent } label: { railSymbol("waveform") }
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().disabled(model.audioTracks.isEmpty)
+                    .help("Audio track and timing · A").accessibilityLabel("Audio track and timing")
+            }
+            if layout.visibleButtons.contains(.subtitles) {
+                Menu { subtitleMenuContent } label: { railSymbol("captions.bubble") }
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                    .help("Subtitle track · S").accessibilityLabel("Subtitle track")
+            }
+            if layout.visibleButtons.contains(.pictureInPicture) {
+                railButton("pip", help: "Picture in Picture · ⌥⌘P", selected: model.isPictureInPicture) { model.onTogglePictureInPicture?() }
+                    .disabled(!model.canPictureInPicture)
+            }
+            if layout.visibleButtons.contains(.fullscreen) {
+                railButton("arrow.up.left.and.arrow.down.right", help: "Full screen · ⌘F") { NSApp.keyWindow?.toggleFullScreen(nil) }
+            }
+        }
+    }
+
+    private var overflowControls: some View {
+        Menu {
+            if layout.visibleButtons.contains(.volume) {
+                Button("Volume…") { volumePopover.wrappedValue = true }
+                Button(model.volume == 0 ? "Unmute" : "Mute") { model.toggleMute() }
+            }
+            if layout.visibleButtons.contains(.audio) { Menu("Audio") { audioMenuContent } }
+            if layout.visibleButtons.contains(.subtitles) { Menu("Subtitles") { subtitleMenuContent } }
+            if layout.visibleButtons.contains(.pictureInPicture) {
+                Button("Picture in Picture") { model.onTogglePictureInPicture?() }.disabled(!model.canPictureInPicture)
+            }
+            if layout.visibleButtons.contains(.fullscreen) {
+                Button("Full screen") { NSApp.keyWindow?.toggleFullScreen(nil) }
+            }
+        } label: { railSymbol("ellipsis.circle") }
+        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+        .help("More controls").accessibilityLabel("More controls")
+        .popover(isPresented: volumePopover.projectedValue, arrowEdge: .bottom) { volumeControls }
+    }
+
+    @ViewBuilder private var audioMenuContent: some View {
+        Section("Audio track") {
+            ForEach(model.audioTracks) { track in
+                Toggle(track.title, isOn: Binding(get: { model.selectedAudioID == track.id }, set: { if $0 { model.chooseAudio(track.id) } }))
+            }
+        }
+        Section("Audio sync · ⇧[ / ⇧]") {
+            Text(String(format: "Audio timing: %+.2f s", model.audioDelay))
+            Button("Reset audio timing") { model.resetAudioSync() }.disabled(model.audioDelay == 0)
+        }
+    }
+
+    @ViewBuilder private var subtitleMenuContent: some View {
+        Section("Subtitle track") {
+            Toggle("Off", isOn: Binding(get: { model.selectedSubtitleID == 0 }, set: { if $0 { model.chooseSubtitle(0) } }))
+            ForEach(model.subtitleTracks) { track in
+                Toggle(track.title, isOn: Binding(get: { model.selectedSubtitleID == track.id }, set: { if $0 { model.chooseSubtitle(track.id) } }))
+            }
+        }
+        Divider()
+        Button("Open subtitle file…") { model.openPanel(subtitles: true) }
+        Button("Find subtitles online…") { model.showOnlineSubtitles = true }.disabled(!model.loaded)
+        Toggle("Subtitle timing", isOn: $model.showSubtitles)
+    }
+
+    private func railSymbol(_ symbol: String) -> some View {
+        Image(systemName: symbol).font(.system(size: layout.size.icon)).frame(width: layout.size.button, height: layout.size.button)
+    }
+    private func railButton(_ symbol: String, help: String, selected: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) { railSymbol(symbol) }
+            .buttonStyle(PlayerButtonStyle(selected: selected)).help(help).accessibilityLabel(help)
+    }
+    private func playbackTimeline(detail: Int) -> some View {
         HStack(spacing: 8) {
-            Text(clockTime(model.position)).fixedSize()
-            PlaybackSlider(value: model.position, duration: model.duration, media: model.media, previewsEnabled: preferences.timelinePreviews, accent: accent,
+            if detail > 0 && layout.timeDisplay != .hidden { Text(clockTime(model.position)).fixedSize() }
+            PlaybackSlider(value: model.position, duration: model.duration, media: model.media, previewsEnabled: preferences.timelinePreviews, accent: accent, progressHeight: layout.progressHeight,
                            onChange: { model.scrub(to: $0) }, onEditingChanged: { model.setScrubbing($0) })
                 .frame(minWidth: 48, idealWidth: 140, maxWidth: .infinity).frame(height: 32)
-            if showDuration { Text(clockTime(model.duration)).fixedSize() }
+            if detail > 1 && (layout.timeDisplay == .duration || layout.timeDisplay == .remaining) {
+                Text(layout.timeDisplay == .remaining ? "−" + clockTime(max(0, model.duration - model.position)) : clockTime(model.duration)).fixedSize()
+            }
         }.font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
     }
 
@@ -298,7 +400,7 @@ struct ContentView: View {
                 iconButton(model.volume == 0 ? "speaker.slash" : "speaker.wave.2", help: "Mute · M") {
                     model.toggleMute()
                 }
-                Slider(value: $model.volume, in: 0...100).controlSize(.small).accessibilityLabel("Volume level")
+                PlayerSlider(value: $model.volume, range: 0...100, accent: accent, label: "Volume level").frame(height: 20)
             }
         }
         .padding(14).frame(width: 220).tint(accent).preferredColorScheme(preferences.colorScheme)

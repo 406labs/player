@@ -26,10 +26,21 @@ final class PlayerPreferences: ObservableObject {
     static let shared = PlayerPreferences()
     private let defaults: UserDefaults
     private let appliesToApplication: Bool
+    var pictureInPicturePlacement: PictureInPicturePlacement? {
+        get {
+            guard let data = defaults.data(forKey: "pictureInPicturePlacement"),
+                  let value = try? JSONDecoder().decode(PictureInPicturePlacement.self, from: data), value.isValid else { return nil }
+            return value
+        }
+        set { defaults.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: "pictureInPicturePlacement") }
+    }
     private var systemAppearanceObservation: NSKeyValueObservation?
-    private var appliedIconAccent: String?
+    private var appliedIconPalette: ThemePalette?
     @Published private(set) var systemIsDark = true
     @Published var controllerHeight: Double { didSet { save() } }
+    @Published var controllerOptions = ControllerLayoutOptions() {
+        didSet { if let data = try? JSONEncoder().encode(controllerOptions) { defaults.set(data, forKey: "controllerLayout") } }
+    }
     @Published var skin: String {
         didSet {
             if skin != oldValue {
@@ -99,6 +110,8 @@ final class PlayerPreferences: ObservableObject {
         skin = Self.builtInSkins.contains(savedSkin) || loadedThemes.contains(where: { $0.id == savedSkin }) ? savedSkin : "Mineral"
         appearance = ["Dark", "Light", "System"].contains(stored["appearance"] as? String ?? "") ? stored["appearance"] as! String : "Dark"
         previousNext = stored["previousNext"] as? Bool ?? true
+        controllerOptions = (self.defaults.data(forKey: "controllerLayout")
+            .flatMap { try? JSONDecoder().decode(ControllerLayoutOptions.self, from: $0) } ?? .init()).normalized()
         accentOverrides = (stored["accents"] as? [String: String] ?? [:]).filter { ThemePalette.isHex($0.value) }
         backgroundOverrides = (stored["backgrounds"] as? [String: String] ?? [:]).filter { ThemePalette.isHex($0.value) }
         systemIsDark = NSApp?.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
@@ -213,12 +226,15 @@ final class PlayerPreferences: ObservableObject {
         if skin == id { skin = "Mineral" }
         customThemes.removeAll { $0.id == id }
     }
-    func resetController() { controllerHeight = 48; previousNext = true }
+    var minimumControllerHeight: Double { ceil(controllerOptions.minimumHeight / 4) * 4 }
+    var displayedControllerHeight: Double { max(controllerHeight, minimumControllerHeight) }
+    func resetController() { controllerOptions = .init(); controllerHeight = 48; previousNext = true }
     func resetTheme() { skin = "Mineral"; appearance = "Dark"; accentOverrides = [:]; backgroundOverrides = [:] }
     func updateAppIcon() {
-        guard appliesToApplication, appliedIconAccent != accentHex else { return }
-        appliedIconAccent = accentHex
-        NSApp?.applicationIconImage = AppIcon.image(accent: NSColor(accentColor))
+        let palette = currentPalette
+        guard appliesToApplication, appliedIconPalette != palette else { return }
+        appliedIconPalette = palette
+        NSApp?.applicationIconImage = AppIcon.image(accent: NSColor(palette.accentColor), background: NSColor(palette.surface))
     }
     private func applyAppearance() {
         guard appliesToApplication else { return }
@@ -261,9 +277,11 @@ struct PreferencesView: View {
     static let windowSize = NSSize(width: 720, height: 780)
     private var tab: State<String>
     private var integration: State<String>
-    init(tab: String = "appearance", integration: String = "finder") {
+    private let appearancePage: String
+    init(tab: String = "appearance", integration: String = "finder", appearancePage: String = "themes") {
         self.tab = State(initialValue: tab)
         self.integration = State(initialValue: integration)
+        self.appearancePage = appearancePage
     }
     @ObservedObject var preferences = PlayerPreferences.shared
     var body: some View {
@@ -278,7 +296,7 @@ struct PreferencesView: View {
             .padding(.horizontal, 20).padding(.vertical, 14)
             Divider()
             if tab.wrappedValue == "appearance" {
-                ScrollView { AppearancePreferencesView() }.frame(maxHeight: .infinity, alignment: .top)
+                AppearancePreferencesView(page: appearancePage).frame(maxHeight: .infinity, alignment: .top)
             } else if tab.wrappedValue == "playback" {
             ScrollView {
             VStack(alignment: .leading, spacing: 20) {
@@ -308,7 +326,7 @@ struct PreferencesView: View {
                 Picker("Integration", selection: integration.projectedValue) {
                     Text("Finder").tag("finder")
                     Text("OpenSubtitles").tag("opensubtitles")
-                }.pickerStyle(.segmented).padding(.horizontal, 20).padding(.top, 14)
+                }.labelsHidden().pickerStyle(.segmented).padding(.horizontal, 20).padding(.top, 14)
                 ScrollView {
                 if integration.wrappedValue == "opensubtitles" {
                     OpenSubtitlesSettingsView().padding(20)
@@ -379,7 +397,7 @@ struct PreferencesView: View {
     private func settingSlider(_ title: String, value: Binding<Double>, range: ClosedRange<Double>, suffix: String, scale: Double = 1) -> some View {
         HStack {
             Text(title).frame(width: 145, alignment: .leading)
-            Slider(value: value, in: range)
+            PlayerSlider(value: value, range: range, accent: preferences.accentColor, label: title).frame(height: 20)
             Text("\(Int((value.wrappedValue * scale).rounded())) \(suffix)").monospacedDigit().frame(width: 55, alignment: .trailing)
         }
     }

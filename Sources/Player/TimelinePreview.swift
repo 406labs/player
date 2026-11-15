@@ -1,57 +1,135 @@
 import AppKit
 
-/// One cancellable FFmpeg job at a time; cache is bounded and lives only in memory.
+struct TimelinePreviewFrame {
+    let image: NSImage?
+    let approximate: Bool
+    let isFinal: Bool
+}
+
+/// Progressive frames with one decoder at a time and a bounded, memory-only cache.
 final class TimelinePreviewProvider {
     private let queue = DispatchQueue(label: "player.timeline-preview", qos: .utility)
     private let lock = NSLock()
     private var generation = 0
     private var process: Process?
     private let cache = NSCache<NSString, NSImage>()
-    init() { cache.countLimit = 80; cache.totalCostLimit = 8 * 1024 * 1024 }
+    init() { cache.countLimit = 160; cache.totalCostLimit = 16 * 1024 * 1024 }
 
     func cancel() {
         lock.lock(); generation += 1
         if let process, process.isRunning { process.terminate() }
         lock.unlock()
     }
-    func request(media: URL, time: Double, completion: @escaping (NSImage?) -> Void) {
-        cancel()
-        let bucket = floor(max(0, time))
-        let modified = (try? media.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)?.timeIntervalSince1970 ?? 0
-        let key = "\(media.path):\(modified):\(bucket)" as NSString
-        if let image = cache.object(forKey: key) { completion(image); return }
-        lock.lock(); let token = generation; lock.unlock()
-        queue.async { [weak self] in
-            guard let self else { return }
-            let job = Process()
-            guard let executable = ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"].first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else {
-                DispatchQueue.main.async { completion(nil) }; return
-            }
-            let file = FileManager.default.temporaryDirectory.appendingPathComponent("player-thumbnail-\(UUID().uuidString).jpg")
-            defer { try? FileManager.default.removeItem(at: file) }
-            job.executableURL = URL(fileURLWithPath: executable)
-            job.arguments = ["-nostdin", "-v", "error", "-threads", "1", "-ss", String(bucket), "-i", media.path,
-                             "-map", "0:v:0", "-frames:v", "1", "-vf", "scale=448:300:force_original_aspect_ratio=decrease", "-q:v", "5", "-y", file.path]
-            job.standardOutput = FileHandle.nullDevice; job.standardError = FileHandle.nullDevice
-            self.lock.lock()
-            guard token == self.generation else { self.lock.unlock(); return }
-            self.process = job
-            do { try job.run() } catch { self.process = nil; self.lock.unlock(); DispatchQueue.main.async { completion(nil) }; return }
-            self.lock.unlock()
-            // Bound a damaged file/decoder stall as well as cancelling hover changes.
-            let timeout = DispatchWorkItem { [weak self, weak job] in
-                guard let self, let job else { return }
-                self.lock.lock(); defer { self.lock.unlock() }
-                if self.process === job, job.isRunning { job.terminate() }
-            }
-            DispatchQueue.global().asyncAfter(deadline: .now() + 4, execute: timeout)
-            job.waitUntilExit(); timeout.cancel()
-            self.lock.lock(); let valid = token == self.generation; self.process = nil; self.lock.unlock()
-            guard valid else { return }
-            let image = job.terminationStatus == 0 ? NSImage(contentsOf: file) : nil
-            if let image { self.cache.setObject(image, forKey: key, cost: 448 * 300 * 4) }
-            DispatchQueue.main.async { completion(image) }
+    private func valid(_ token: Int) -> Bool {
+        lock.lock(); defer { lock.unlock() }; return token == generation
+    }
+    private func identity(_ media: URL) -> String {
+        let values = try? media.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
+        return "\(media.path):\(values?.contentModificationDate?.timeIntervalSince1970 ?? 0):\(values?.fileSize ?? 0)"
+    }
+    private func key(_ identity: String, time: Double, draft: Bool) -> NSString {
+        "\(identity):\(draft ? "draft" : "sharp"):\(draft ? floor(time / 2) * 2 : floor(time))" as NSString
+    }
+    func cached(media: URL, time: Double) -> TimelinePreviewFrame? {
+        guard time.isFinite else { return nil }
+        let id = identity(media), time = max(0, time)
+        if let image = cache.object(forKey: key(id, time: time, draft: false)) {
+            return .init(image: image, approximate: false, isFinal: true)
         }
+        if let image = cache.object(forKey: key(id, time: time, draft: true)) {
+            return .init(image: image, approximate: true, isFinal: false)
+        }
+        return nil
+    }
+    // Compatibility for callers that only need the final frame.
+    func request(media: URL, time: Double, completion: @escaping (NSImage?) -> Void) {
+        requestProgressive(media: media, time: time) { if $0.isFinal { completion($0.image) } }
+    }
+    func requestProgressive(media: URL, time: Double, duration: Double? = nil, update: @escaping (TimelinePreviewFrame) -> Void) {
+        cancel()
+        guard time.isFinite else { update(.init(image: nil, approximate: false, isFinal: true)); return }
+        let time = max(0, time), id = identity(media)
+        lock.lock(); let token = generation; lock.unlock()
+        if let hit = cached(media: media, time: time) {
+            update(hit)
+            if hit.isFinal { prefetch(media: media, time: time, duration: duration, identity: id, token: token); return }
+        }
+        queue.async { [weak self] in
+            guard let self, self.valid(token) else { return }
+            let draftKey = self.key(id, time: time, draft: true)
+            var draft = self.cache.object(forKey: draftKey)
+            if draft == nil {
+                draft = self.decode(media: media, time: floor(time / 2) * 2, draft: true, token: token)
+                if let draft, self.valid(token) {
+                    self.cache.setObject(draft, forKey: draftKey, cost: 160 * 108 * 4)
+                    self.deliver(.init(image: draft, approximate: true, isFinal: false), token: token, update: update)
+                }
+            }
+            guard self.valid(token) else { return }
+            let sharp = self.decode(media: media, time: floor(time), draft: false, token: token)
+            guard self.valid(token) else { return }
+            if let sharp { self.cache.setObject(sharp, forKey: self.key(id, time: time, draft: false), cost: 448 * 300 * 4) }
+            self.deliver(.init(image: sharp ?? draft, approximate: sharp == nil && draft != nil, isFinal: true), token: token, update: update)
+            if sharp != nil || draft != nil { self.prefetch(media: media, time: time, duration: duration, identity: id, token: token) }
+        }
+    }
+    /// Warm the first hover area when media becomes ready, without scanning the whole video.
+    func prepare(media: URL, time: Double, duration: Double) {
+        cancel()
+        guard time.isFinite, duration.isFinite, duration > 0 else { return }
+        lock.lock(); let token = generation; lock.unlock()
+        prefetch(media: media, time: max(0, time), duration: duration, identity: identity(media), token: token, includeCenter: true)
+    }
+    private func prefetch(media: URL, time: Double, duration: Double?, identity: String, token: Int, includeCenter: Bool = false) {
+        queue.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+            guard let self else { return }
+            for offset in includeCenter ? [0.0, 2, -2] : [2.0, -2] {
+                guard self.valid(token) else { return }
+                let target = floor((time + offset) / 2) * 2
+                guard target >= 0, duration.map({ target < $0 }) ?? true else { continue }
+                let key = self.key(identity, time: target, draft: true)
+                guard self.cache.object(forKey: key) == nil else { continue }
+                if let image = self.decode(media: media, time: target, draft: true, token: token), self.valid(token) {
+                    self.cache.setObject(image, forKey: key, cost: 160 * 108 * 4)
+                }
+            }
+        }
+    }
+    private func deliver(_ frame: TimelinePreviewFrame, token: Int, update: @escaping (TimelinePreviewFrame) -> Void) {
+        DispatchQueue.main.async { [weak self] in
+            guard self?.valid(token) == true else { return }
+            update(frame)
+        }
+    }
+    private func decode(media: URL, time: Double, draft: Bool, token: Int) -> NSImage? {
+        guard valid(token), let executable = ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"].first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else { return nil }
+        let job = Process()
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("player-thumbnail-\(UUID().uuidString).jpg")
+        defer { try? FileManager.default.removeItem(at: file) }
+        job.executableURL = URL(fileURLWithPath: executable)
+        // Drafts seek directly to a nearby keyframe, avoiding decoding the intervening frames.
+        job.arguments = ["-nostdin", "-v", "error", "-threads", "1"]
+            + (draft ? ["-skip_frame", "nokey", "-noaccurate_seek"] : [])
+            + ["-ss", String(time), "-i", media.path, "-map", "0:v:0", "-frames:v", "1",
+               "-vf", "scale=\(draft ? "160:108" : "448:300"):force_original_aspect_ratio=decrease",
+               "-fps_mode", "passthrough", "-q:v", draft ? "8" : "5", "-y", file.path]
+        job.standardOutput = FileHandle.nullDevice; job.standardError = FileHandle.nullDevice
+        lock.lock()
+        guard token == generation else { lock.unlock(); return nil }
+        process = job
+        do { try job.run() } catch { process = nil; lock.unlock(); return nil }
+        lock.unlock()
+        let timeout = DispatchWorkItem { [weak self, weak job] in
+            guard let self, let job else { return }
+            self.lock.lock(); defer { self.lock.unlock() }
+            if self.process === job, job.isRunning { job.terminate() }
+        }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 4, execute: timeout)
+        job.waitUntilExit(); timeout.cancel()
+        lock.lock(); let current = token == generation; process = nil; lock.unlock()
+        guard current, job.terminationStatus == 0, let data = try? Data(contentsOf: file) else { return nil }
+        // Own the data before deleting the temporary JPEG.
+        return NSImage(data: data)
     }
     deinit { cancel() }
 }
@@ -96,9 +174,9 @@ final class TimelinePreviewPanel: NSPanel {
         setLoading(false)
     }
 
-    func setLoading(_ loading: Bool) {
+    func setLoading(_ loading: Bool, dimImage: Bool = true) {
         // Keep the last image in place while decoding, but visibly mark it as pending.
-        imageView.alphaValue = loading ? 0.35 : 1
+        imageView.alphaValue = loading && dimImage ? 0.35 : 1
         if loading { spinner.startAnimation(nil) } else { spinner.stopAnimation(nil) }
     }
 }

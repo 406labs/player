@@ -150,7 +150,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         mediaRemote?.stop()
         playbackPower?.stop()
         fullscreenControls?.stop()
-        pictureInPicture?.stop(activateMain: false)
+        pictureInPicture?.stop(activateMain: false, restoreMain: false)
         hiddenRenderTimer?.invalidate()
         model.shutdown { sender.reply(toApplicationShouldTerminate: true) }
         return .terminateLater
@@ -375,6 +375,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             let settings = PlayerPreferences(defaults: store)
             var checks = ["selectedDefaults": settings.controllerHeight == 48 && settings.skin == "Mineral"
                 && settings.appearance == "Dark" && settings.previousNext]
+            checks.merge(await sharedSliderChecks()) { _, new in new }
             checks["finderDefaultsPreserveExistingBehavior"] = settings.finderTags && settings.finderComments
             checks["nextFileDefaultsToAsk"] = settings.nextFileBehavior == .ask
             for behavior in NextFileBehavior.allCases {
@@ -460,6 +461,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             checks["settingsCanReopen"] = preferencesWindow?.contentView != nil
                 && (CommandLine.arguments.contains("--headless") ? preferencesWindow?.isVisible == false : preferencesWindow?.isVisible == true)
             preferencesWindow?.close()
+            checks.merge(await captureAppearanceTransitions()) { _, new in new }
+            checks.merge(await captureControllerLayouts(model: model)) { _, new in new }
             window.appearance = PlayerPreferences.shared.nativeAppearance
             let data = try? JSONSerialization.data(withJSONObject: checks, options: [.prettyPrinted, .sortedKeys])
             try? data?.write(to: URL(fileURLWithPath: "/tmp/player-preferences-checks.json"))
@@ -519,7 +522,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private func runFullscreenControlsSmokeTest() {
         model.volume = 0
         Task { @MainActor in
-            func settle() async { try? await Task.sleep(nanoseconds: 150_000_000) }
+            func settle() async { try? await Task.sleep(nanoseconds: 300_000_000) }
             for _ in 0..<60 { await settle(); if model.loaded { break } }
             var time: TimeInterval = 0
             var active = true
@@ -532,6 +535,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             controller.update()
             let initialVideoSize = findVideo(in: window.contentView)?.bounds.size
             var checks = ["fullscreenStartsWithUnobstructedVideo": !model.fullscreenControlsVisible]
+            checks.merge(hudVisibilityChecks()) { _, new in new }
             if let movement = NSEvent.mouseEvent(with: .mouseMoved, location: NSPoint(x: 400, y: 300),
                 modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                 windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0) {
@@ -539,11 +543,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             }
             await settle()
             checks["movementRevealsControls"] = model.fullscreenControlsVisible && !controller.cursorHidden
+            let savedSubtitlePosition = PlayerPreferences.shared.subtitlePosition
+            let raisedSubtitlePosition = model.engine.number("sub-pos") ?? 100
+            checks["fullscreenHUDRaisesSubtitles"] = raisedSubtitlePosition < savedSubtitlePosition
+                && model.fullscreenHUDHeight > 0 && model.fullscreenVideoHeight > model.fullscreenHUDHeight
+            checks["fullscreenSubtitlesClearMeasuredHUD"] = (1 - raisedSubtitlePosition / 100) * model.fullscreenVideoHeight
+                >= model.fullscreenHUDHeight + 7.9
+            checks["fullscreenHUDPreservesSubtitlePreference"] = PlayerPreferences.shared.subtitlePosition == savedSubtitlePosition
             checks["controlsOverlayWithoutResizingVideo"] = initialVideoSize != nil && findVideo(in: window.contentView)?.bounds.size == initialVideoSize
+            let preferences = PlayerPreferences.shared
+            let savedControllerHeight = preferences.controllerHeight
+            preferences.controllerHeight = 120
+            await settle()
+            checks["fullscreenSubtitlesFollowTallerHUD"] = model.fullscreenHUDHeight >= 120
+                && (model.engine.number("sub-pos") ?? 100) < raisedSubtitlePosition
+            preferences.subtitlePosition = 30
+            await settle()
+            checks["fullscreenHUDPreservesAlreadyRaisedSubtitles"] = model.engine.number("sub-pos") == 30
+            preferences.subtitlePosition = savedSubtitlePosition
+            preferences.controllerHeight = savedControllerHeight
+            await settle()
             time = 2.9; controller.update()
             checks["visibleBeforeIdleDeadline"] = model.fullscreenControlsVisible && hides == 0
             time = 3.1; controller.update(); controller.update()
             checks["idleHidesControlsAndCursorOnce"] = !model.fullscreenControlsVisible && controller.cursorHidden && hides == 1
+            if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                checks["fullscreenHUDStaysPresentForFadeOut"] = model.fullscreenHUD.progress == 1
+                try? await Task.sleep(nanoseconds: 80_000_000)
+                let intermediate = model.fullscreenHUD.progress
+                checks["fullscreenHUDAndSubtitlesTweenTogether"] = intermediate > 0 && intermediate < 1
+                    && (model.engine.number("sub-pos") ?? 100) > raisedSubtitlePosition
+                    && (model.engine.number("sub-pos") ?? 100) < savedSubtitlePosition
+            }
+            await settle()
+            checks["fullscreenIdleRestoresSubtitlePosition"] = model.engine.number("sub-pos") == savedSubtitlePosition
             controller.pointerActivity()
             checks["movementRestoresCursor"] = model.fullscreenControlsVisible && !controller.cursorHidden && shows == 1
             model.fullscreenControlsHovered = true
@@ -573,12 +606,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             time = 48; controller.update()
             model.isFullscreen = false; controller.update()
             checks["exitingFullscreenRestoresCursor"] = !controller.cursorHidden && !model.fullscreenControlsVisible && shows == hides
+            checks["exitingFullscreenRestoresSubtitlePosition"] = model.engine.number("sub-pos") == savedSubtitlePosition
             controller.pointerActivity()
             checks["windowedMovementDoesNotRevealOverlay"] = !model.fullscreenControlsVisible
             model.isFullscreen = true; controller.update()
             await settle()
             time = 52; controller.update()
             toggleSubtitles()
+            if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                try? await Task.sleep(nanoseconds: 80_000_000)
+                let width = findVideo(in: window.contentView)?.bounds.width ?? 0
+                checks["fullscreenSubtitlePanelAnimatesVideoWidth"] = width < (initialVideoSize?.width ?? 0)
+                    && width > (initialVideoSize?.width ?? 0) - 321
+                    && model.subtitlePanelVisibility.progress > 0 && model.subtitlePanelVisibility.progress < 1
+            }
             await settle()
             controller.update()
             let panelVideoSize = findVideo(in: window.contentView)?.bounds.size
@@ -598,6 +639,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             controller.stop()
             checks["shutdownBalancesCursorHiding"] = shows == hides && !controller.cursorHidden
             model.isFullscreen = false
+            await settle()
+            let windowedVideoSize = findVideo(in: window.contentView)?.bounds.size
+            toggleSubtitles()
+            if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                try? await Task.sleep(nanoseconds: 80_000_000)
+                let progress = model.subtitlePanelVisibility.progress
+                let width = findVideo(in: window.contentView)?.bounds.width ?? 0
+                checks["windowedSubtitlePanelAnimatesVideoWidth"] = progress > 0 && progress < 1
+                    && width < (windowedVideoSize?.width ?? 0) && width > (windowedVideoSize?.width ?? 0) - 321
+                toggleSubtitles()
+                checks["subtitlePanelReversesWithoutJump"] = model.subtitlePanelVisibility.progress == progress
+                toggleSubtitles()
+            }
+            await settle()
+            checks["windowedSubtitlePanelFinishesOpening"] = model.subtitlePanelVisibility.progress == 1
+                && abs((windowedVideoSize?.width ?? 0) - (findVideo(in: window.contentView)?.bounds.width ?? 0) - 321) < 1
+            toggleSubtitles()
+            if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                try? await Task.sleep(nanoseconds: 80_000_000)
+                checks["subtitlePanelRemainsPresentWhileClosing"] = !model.showSubtitles
+                    && model.subtitlePanelVisibility.progress > 0 && model.subtitlePanelVisibility.progress < 1
+            }
+            await settle()
+            checks["windowedSubtitlePanelRestoresVideoSize"] = model.subtitlePanelVisibility.progress == 0
+                && findVideo(in: window.contentView)?.bounds.size == windowedVideoSize
             checks["headlessKeepsWindowsHidden"] = !NSApp.windows.contains(where: { $0.isVisible })
             if let path = ProcessInfo.processInfo.environment["PLAYER_SMOKE_OUTPUT"],
                let data = try? JSONSerialization.data(withJSONObject: ["fullscreenControlsChecks": checks], options: [.prettyPrinted, .sortedKeys]) {
@@ -774,11 +840,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             await settle()
             let panel = pictureInPicture?.window
             checks["sameRendererMovesIntoPiP"] = model.isPictureInPicture && panel != nil && original?.window === panel && pictureInPicture?.video === original
+            checks["enteringPiPHidesMainWindow"] = !window.isVisible
             checks["videoRendersInPiP"] = model.engine.rendererReady && model.engine.renderedVideo
             checks["pauseAndTimingPreserved"] = model.paused && abs(model.position - 8) < 0.2 && model.selectedSubtitleID == subtitle && model.sync.offset == delay
             checks["floatsAcrossSpaces"] = panel?.level == .floating && panel?.hidesOnDeactivate == false
                 && panel?.collectionBehavior.contains(.canJoinAllSpaces) == true && panel?.collectionBehavior.contains(.fullScreenAuxiliary) == true
             checks["resizesWithVideoAspect"] = panel?.styleMask.contains(.resizable) == true && abs((panel?.contentAspectRatio.width ?? 0) - 16.0 / 9.0) < 0.02
+            if let panel { checks.merge(pictureInPictureResizeChecks(panel)) { _, new in new } }
+            checks.merge(pictureInPicturePlacementChecks()) { _, new in new }
+            if let panel { checks.merge(await pictureInPictureControlsChecks(panel: panel, model: model)) { _, new in new } }
+            if let panel, CommandLine.arguments.contains("--pip-pointer-test"), !CommandLine.arguments.contains("--headless") {
+                checks.merge(await pictureInPicturePointerChecks(panel)) { _, new in new }
+            }
             if let directory = ProcessInfo.processInfo.environment["PLAYER_UI_SCREENSHOT_DIR"], let view = panel?.contentView,
                let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
                 try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
@@ -792,15 +865,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 checks["spacePlaysInPiP"] = !model.paused && model.position > 8.2
                 model.togglePause()
                 let position = model.position
+                if let screen = panel.screen?.visibleFrame {
+                    panel.setFrameOrigin(NSPoint(x: screen.maxX - panel.frame.width - 8, y: screen.maxY - panel.frame.height - 10))
+                    pictureInPicture?.finishMoving()
+                    checks["piPDragCompletionSnapsToCorner"] = abs(panel.frame.maxX - screen.maxX + 20) < 1
+                        && abs(panel.frame.maxY - screen.maxY + 20) < 1
+                }
                 model.engine.renderedVideo = false
                 panel.performClose(nil); await settle()
+                checks["closingPiPReleasesBackgroundCursor"] = !PictureInPictureBackgroundCursor.isEnabled
+                checks["closingPiPRestoresSubtitlePosition"] = model.engine.number("sub-pos") == PlayerPreferences.shared.subtitlePosition
                 checks["closeReturnsVideoWithoutStopping"] = !model.isPictureInPicture && original?.window === window && model.media == media && abs(model.position - position) < 0.2
+                if !CommandLine.arguments.contains("--headless") { checks["closingPiPRestoresMainWindow"] = window.isVisible }
                 checks["videoRendersAfterReturn"] = model.engine.renderedVideo && model.engine.rendererReady
             }
             var repeats = true
             for _ in 0..<3 {
                 togglePictureInPicture(); await settle(0.15)
                 repeats = repeats && model.isPictureInPicture && pictureInPicture?.video === original
+                if let expected = panel?.frame, let actual = pictureInPicture?.window?.frame {
+                    checks["piPReopensAtSavedSizeAndPosition"] = abs(expected.minX - actual.minX) < 1
+                        && abs(expected.minY - actual.minY) < 1 && abs(expected.width - actual.width) < 1 && abs(expected.height - actual.height) < 1
+                }
                 togglePictureInPicture(); await settle(0.15)
                 repeats = repeats && !model.isPictureInPicture && findVideo(in: window.contentView) === original
             }
@@ -815,8 +901,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 togglePictureInPicture()
                 for _ in 0..<40 { await settle(0.1); if model.isPictureInPicture { break } }
                 checks["piPLeavesFullscreenCleanly"] = model.isPictureInPicture && !model.isFullscreen && original?.window === pictureInPicture?.window
-                window.miniaturize(nil); await settle()
-                checks["piPSurvivesMainWindowMinimize"] = pictureInPicture?.window?.isVisible == true
+                checks["fullscreenPiPHidesMainWindow"] = !window.isVisible && pictureInPicture?.window?.isVisible == true
                 pictureInPicture?.stop(); await settle()
             }
             togglePictureInPicture(); await settle()
@@ -824,6 +909,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 model.open(media.deletingLastPathComponent().appendingPathComponent("Audio only.m4a"))
                 await settle(1.2)
                 checks["audioOnlyReturnsToMainWindow"] = !model.canPictureInPicture && !model.isPictureInPicture && pictureInPicture?.window == nil && original?.window === window
+                if !CommandLine.arguments.contains("--headless") { checks["audioOnlyRestoresMainWindow"] = window.isVisible }
                 model.open(media); await settle(1.2)
             }
             togglePictureInPicture(); await settle()
@@ -858,9 +944,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             if !model.paused { model.togglePause() }
             let initialPosition = model.position
             var checks: [String: Bool] = [:]
+            var timings: [String: Double] = [:]
+            if let media = model.media {
+                let progressive = await progressivePreviewChecks(media: media)
+                checks.merge(progressive.checks) { _, new in new }
+                timings = progressive.timings
+            }
             if let slider = findSlider(window.contentView) {
                 @MainActor func hover(_ fraction: Double) {
-                    let bar = (slider.cell as! NSSliderCell).barRect(flipped: slider.isFlipped)
+                    let bar = (slider.cell as! PlayerSliderCell).paintedTrackRect(flipped: slider.isFlipped)
                     let point = slider.convert(NSPoint(x: bar.minX + bar.width * fraction, y: slider.bounds.midY), to: nil)
                     let event = NSEvent.mouseEvent(with: .mouseMoved, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                                                   windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0)!
@@ -900,7 +992,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             await settle(0.5)
             checks["commandSlashClosesSheet"] = !model.showShortcuts && window.attachedSheet == nil
             let output = ProcessInfo.processInfo.environment["PLAYER_SMOKE_OUTPUT"] ?? "/tmp/player-preview-checks.json"
-            if let data = try? JSONSerialization.data(withJSONObject: ["previewChecks": checks], options: [.prettyPrinted, .sortedKeys]) {
+            if let data = try? JSONSerialization.data(withJSONObject: ["previewChecks": checks, "previewTimings": timings], options: [.prettyPrinted, .sortedKeys]) {
                 try? data.write(to: URL(fileURLWithPath: output))
             }
             NSApp.terminate(nil)
@@ -1253,7 +1345,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             checks["cachedSearchMatchesRepeatedWork"] = cachedCount == uncachedCount
             model.search = ""
             model.showSubtitles = false
-            await settle(0.2)
+            await settle(0.35)
             model.showSubtitles = true
             await settle(0.7)
             checks["reopeningPanelFollowsCurrentCue"] = (scrollView(in: window.contentView)?.documentVisibleRect.minY ?? 0) > followedY + 1_000

@@ -1,5 +1,4 @@
 import SwiftUI
-import Security
 import PlayerCore
 
 @MainActor
@@ -17,11 +16,8 @@ final class OpenSubtitlesSettings: ObservableObject {
     }
     private let defaults: UserDefaults
     @Published private var credentials = Credentials(apiKey: "", login: nil, username: "")
-    private struct Credentials: Codable {
-        var apiKey: String
-        var login: OpenSubtitlesLogin?
-        var username: String
-    }
+    private typealias Credentials = OpenSubtitlesCredentials
+    private let store: AppCredentialStore?
     static let languages = [("en", "English"), ("es", "Spanish"), ("fr", "French"), ("de", "German"),
                             ("it", "Italian"), ("pt-br", "Portuguese (Brazil)"), ("pt-pt", "Portuguese (Portugal)"),
                             ("ar", "Arabic"), ("ja", "Japanese"), ("ko", "Korean"), ("zh-cn", "Chinese (simplified)"),
@@ -30,54 +26,33 @@ final class OpenSubtitlesSettings: ObservableObject {
     var signedIn: Bool { credentials.login != nil }
     var showsAPIKeyInput: Bool { !configured || editingAPIKey }
 
-    init(defaults: UserDefaults? = nil) {
+    init(defaults: UserDefaults? = nil, store: AppCredentialStore? = nil) {
         let testing = CommandLine.arguments.contains("--smoke-test")
         self.defaults = defaults ?? (testing ? UserDefaults(suiteName: "com.carlos.player.smoke-preferences")! : .standard)
+        self.store = store ?? (testing ? nil : .shared)
         language = self.defaults.string(forKey: "openSubtitlesLanguage") ?? "en"
-        // Synthetic playback tests never read or modify the user's saved credentials.
-        if testing { return }
-        var query = Self.keychainQuery
-        query[kSecReturnData as String] = true
-        query[kSecMatchLimit as String] = kSecMatchLimitOne
-        var value: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &value)
-        if status == errSecSuccess, let data = value as? Data {
-            do {
-                try restoreCredentials(data)
-            } catch { message = "Could not read saved OpenSubtitles settings. Save your API key again." }
-        } else if status != errSecItemNotFound {
-            message = "Could not read OpenSubtitles credentials from Keychain (\(status))."
-        }
+        // Synthetic tests use only injected stores, never the user's Keychain.
+        do {
+            if let store = self.store { apply(try store.load().openSubtitles) }
+        } catch { message = error.localizedDescription }
+    }
+
+    private func apply(_ value: Credentials) {
+        credentials = value
+        accountName = value.username; username = value.username
+        apiKeyDraft = ""; editingAPIKey = false
     }
 
     func restoreCredentials(_ data: Data) throws {
-        credentials = try JSONDecoder().decode(Credentials.self, from: data)
-        accountName = credentials.username; username = credentials.username
-        apiKeyDraft = ""; editingAPIKey = false
+        apply(try AppCredentials.decode(data).openSubtitles)
     }
 
     func changeKey() { apiKeyDraft = ""; editingAPIKey = true; message = nil }
     func cancelKeyChange() { apiKeyDraft = ""; editingAPIKey = false }
 
-    private static var keychainQuery: [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "com.carlos.player.opensubtitles",
-         kSecAttrAccount as String: "credentials"]
-    }
     private func persist(_ value: Credentials) throws {
-        if CommandLine.arguments.contains("--smoke-test") {
-            credentials = value; accountName = value.username; return
-        }
-        let data = try JSONEncoder().encode(value)
-        let query = Self.keychainQuery
-        var status = SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
-        if status == errSecItemNotFound {
-            var item = query
-            item[kSecValueData as String] = data
-            item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-            status = SecItemAdd(item as CFDictionary, nil)
-        }
-        guard status == errSecSuccess else { throw OpenSubtitlesError.message("Could not save credentials in Keychain (\(status)).") }
-        credentials = value; accountName = value.username
+        try store?.saveOpenSubtitles(value)
+        apply(value)
     }
     func saveKey() {
         do {

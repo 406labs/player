@@ -31,6 +31,8 @@ struct SettingsGroupBoxStyle: GroupBoxStyle {
 
 struct AppearancePreferencesView: View {
     @ObservedObject var preferences = PlayerPreferences.shared
+    private var page: State<String>
+    init(page: String = "themes") { self.page = State(initialValue: page) }
     private var draftState = State<PlayerTheme?>(initialValue: nil)
     private var confirmingDelete = State(initialValue: false)
     private var draft: PlayerTheme? {
@@ -39,6 +41,24 @@ struct AppearancePreferencesView: View {
     }
 
     var body: some View {
+        VStack(spacing: 0) {
+            Picker("Appearance settings", selection: page.projectedValue) {
+                Text("Themes").tag("themes")
+                Text("Controller").tag("controller")
+            }.pickerStyle(.segmented).labelsHidden().padding(.horizontal, 20).padding(.top, 14)
+            if page.wrappedValue == "controller" { ControllerSettingsView() }
+            else { ScrollView { themeSettings } }
+        }
+        .sheet(item: draftState.projectedValue) { theme in
+            ThemeEditor(theme: theme, mode: preferences.resolvedMode, preferences: preferences)
+        }
+        .alert("Delete “\(preferences.selectedTheme.name)”?", isPresented: confirmingDelete.projectedValue) {
+            Button("Cancel", role: .cancel) { }
+            Button("Delete", role: .destructive) { preferences.deleteTheme(id: preferences.skin) }
+        } message: { Text("Player will switch to Mineral. This saved theme will be removed.") }
+    }
+
+    private var themeSettings: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
@@ -74,36 +94,13 @@ struct AppearancePreferencesView: View {
                 Text("Selecting a theme applies it immediately. Customize both palettes before saving.")
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
-            SettingsSection(title: "Controller layout") {
-                ControllerPreview(palette: preferences.currentPalette, height: preferences.controllerHeight,
-                                  previousNext: preferences.previousNext)
-                HStack(spacing: 12) {
-                    Text("Controller height")
-                    Slider(value: $preferences.controllerHeight, in: 48...140, step: 4)
-                        .accessibilityLabel("Controller height").accessibilityIdentifier("controller-height")
-                    Text("\(Int(preferences.controllerHeight)) pt").monospacedDigit().frame(width: 48, alignment: .trailing)
-                }
-                HStack {
-                    Toggle("Show previous and next file buttons", isOn: $preferences.previousNext)
-                    Spacer()
-                    Button("Reset layout") { preferences.resetController() }
-                }
-            }
             HStack {
-                Text("Layout changes apply immediately.").foregroundStyle(.secondary)
                 Spacer()
                 Button("Reset appearance") { preferences.resetTheme() }
                     .help("Use Mineral in Dark mode. Your saved themes and controller layout are kept.")
             }
         }
         .padding(20)
-        .sheet(item: draftState.projectedValue) { theme in
-            ThemeEditor(theme: theme, mode: preferences.resolvedMode, preferences: preferences)
-        }
-        .alert("Delete “\(preferences.selectedTheme.name)”?", isPresented: confirmingDelete.projectedValue) {
-            Button("Cancel", role: .cancel) { }
-            Button("Delete", role: .destructive) { preferences.deleteTheme(id: preferences.skin) }
-        } message: { Text("Player will switch to Mineral. This saved theme will be removed.") }
     }
 }
 
@@ -147,54 +144,6 @@ struct ThemeCard: View {
     }
 }
 
-/// Uses the rail's actual point height and control sizes, with a shortened timeline.
-struct ControllerPreview: View {
-    let palette: ThemePalette
-    let height: Double
-    let previousNext: Bool
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text("Controller preview").font(.system(size: 12))
-                Spacer()
-                Text("Actual height").font(.system(size: 12))
-            }.foregroundStyle(palette.secondary).padding(.horizontal, 12)
-                .frame(maxHeight: .infinity)
-            HStack(spacing: 10) {
-                HStack(spacing: 0) {
-                    if previousNext { symbol("backward.end.fill") }
-                    symbol("gobackward.10")
-                    Image(systemName: "play.fill").font(.system(size: 16, weight: .semibold))
-                        .frame(width: 38, height: 38).background(palette.control, in: RoundedRectangle(cornerRadius: 8))
-                    symbol("goforward.10")
-                    if previousNext { symbol("forward.end.fill") }
-                }
-                Text("1:24").font(.system(size: 11, design: .monospaced)).foregroundStyle(palette.secondary)
-                GeometryReader { geometry in
-                    Capsule().fill(palette.foreground.opacity(0.15)).frame(height: 4)
-                        .overlay(alignment: .leading) { Capsule().fill(palette.accentColor).frame(width: geometry.size.width * 0.36, height: 4) }
-                        .frame(maxHeight: .infinity)
-                }.frame(height: 32)
-                symbol("speaker.wave.2")
-                symbol("captions.bubble")
-                symbol("arrow.up.left.and.arrow.down.right")
-            }
-            .padding(.horizontal, 10).frame(height: height)
-            .background(palette.surface)
-            .overlay(alignment: .top) { palette.border.frame(height: 1) }
-        }
-        .foregroundStyle(palette.foreground)
-        .frame(height: 164).background(palette.control)
-        .background(palette.surface)
-        .clipShape(RoundedRectangle(cornerRadius: 8))
-        .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(palette.border) }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Controller preview, \(Int(height)) points tall, previous and next buttons \(previousNext ? "shown" : "hidden")")
-    }
-    private func symbol(_ name: String) -> some View {
-        Image(systemName: name).font(.system(size: 14)).frame(width: 32, height: 32)
-    }
-}
 
 struct ThemeEditor: View {
     @Environment(\.dismiss) private var dismiss
