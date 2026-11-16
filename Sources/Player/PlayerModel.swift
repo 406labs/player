@@ -124,6 +124,8 @@ final class PlayerModel: ObservableObject {
     var fullscreenHUDHeight: CGFloat = 0 { didSet { updateSubtitlePosition() } }
     private var pictureInPictureVideoHeight: CGFloat = 0
     private var pictureInPictureHUDHeight: CGFloat = 0
+    private var appliedSubtitlePosition: Double?
+    private var appliedASSOverride: String?
     var fullscreenControlsHovered = false
     var fullscreenPopoverOpen = false
     @Published private(set) var indicator: PlaybackIndicator?
@@ -499,11 +501,17 @@ final class PlayerModel: ObservableObject {
         let avoidingHUD = height > 0 && obstruction > 0
         let ceiling = avoidingHUD ? max(0, 100 * (1 - obstruction / height)) : 100
         let position = min(preferences.subtitlePosition, ceiling)
-        engine.set("sub-pos", "\(position)")
+        if appliedSubtitlePosition != position {
+            appliedSubtitlePosition = position
+            engine.setAsync("sub-pos", "\(position)")
+        }
         // ASS ignores sub-pos with overrides disabled. "yes" enables placement
         // while retaining script fonts/styles; restore the user's mode on hide.
-        engine.set("sub-ass-override", preferences.overrideASS ? "force"
-                   : avoidingHUD ? "yes" : "no")
+        let override = preferences.overrideASS ? "force" : avoidingHUD ? "yes" : "no"
+        if appliedASSOverride != override {
+            appliedASSOverride = override
+            engine.setAsync("sub-ass-override", override)
+        }
     }
 
     func togglePause() {

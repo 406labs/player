@@ -7,39 +7,15 @@ private var surface: Color { PlayerPreferences.shared.surface }
 private var canvas: Color { PlayerPreferences.shared.canvas }
 private var hairline: Color { Color.primary.opacity(0.09) }
 
-/// Keep the contents at their full width while the video gives the panel room.
-private struct SubtitlePanelPresentation<Content: View>: View {
-    @ObservedObject var visibility: HUDVisibility
-    @ViewBuilder var content: () -> Content
-
-    var body: some View {
-        Group {
-            if visibility.isVisible || visibility.progress > 0 {
-                content()
-                    .frame(width: 321)
-                    .opacity(visibility.progress)
-                    .offset(x: (1 - visibility.progress) * 8)
-            }
-        }
-        .frame(width: 321 * visibility.progress, alignment: .trailing)
-        .clipped()
-        .allowsHitTesting(visibility.isVisible)
-        .disabled(!visibility.isVisible)
-        .accessibilityHidden(!visibility.isVisible)
-    }
-}
-
 private struct SubtitleCompanionLayout<Content: View>: View {
     @ObservedObject var drawer: HUDVisibility
-    @ViewBuilder var content: () -> Content
+    @ObservedObject var sidebar: HUDVisibility
+    @ViewBuilder var content: (Bool) -> Content
     var body: some View {
-        Group {
-            if drawer.isVisible || drawer.progress > 0 {
-                GeometryReader { geometry in
-                    ScrollView { content().frame(height: max(480, geometry.size.height)) }
-                }
-            } else { content() }
-        }.frame(width: 320)
+        GeometryReader { geometry in
+            ScrollView { content(drawer.isAnimating || sidebar.isAnimating).frame(height: max(480, geometry.size.height)) }
+        }
+        .frame(width: 320)
     }
 }
 
@@ -83,6 +59,7 @@ struct ContentView: View {
     @ObservedObject var model: PlayerModel
     @ObservedObject private var preferences = PlayerPreferences.shared
     private var volumePopover = State<Bool>(initialValue: false)
+    private var subtitleSearchFocused = FocusState<Bool>()
 
     var body: some View {
         VStack(spacing: 0) {
@@ -94,7 +71,8 @@ struct ContentView: View {
                 VStack(spacing: 0) {
                     ZStack {
                         Color.black
-                        VideoSurface(model: model)
+                        VideoSurface(model: model, sidebar: model.subtitlePanelVisibility,
+                                     drawer: model.visualSubtitlePanelVisibility)
                         if model.isPictureInPicture {
                             VStack(spacing: 12) {
                                 Image(systemName: "pip").font(.system(size: 30))
@@ -140,10 +118,13 @@ struct ContentView: View {
                     if !model.isFullscreen && model.media != nil { controls }
                 }
                 if model.media != nil {
-                    SubtitlePanelPresentation(visibility: model.subtitlePanelVisibility) {
+                    SubtitlePanePresentation(visibility: model.subtitlePanelVisibility, axis: .horizontal) {
                         HStack(spacing: 0) {
                             hairline.frame(width: 1)
-                            SubtitleCompanionLayout(drawer: model.visualSubtitlePanelVisibility) { subtitlePanel }
+                            SubtitleCompanionLayout(drawer: model.visualSubtitlePanelVisibility,
+                                                    sidebar: model.subtitlePanelVisibility) { resizing in
+                                subtitlePanel(isResizing: resizing)
+                            }
                         }
                     }
                 }
@@ -182,6 +163,9 @@ struct ContentView: View {
             model.fullscreenControlsVisible = false
         }
         .onChange(of: volumePopover.wrappedValue) { _, open in model.fullscreenPopoverOpen = open }
+        .onChange(of: model.showSubtitles) { _, visible in
+            if !visible { subtitleSearchFocused.wrappedValue = false }
+        }
         .overlay { if model.dropTargeted { RoundedRectangle(cornerRadius: 8).stroke(accent, lineWidth: 3).padding(5).allowsHitTesting(false) } }
         .onDrop(of: [.fileURL], isTargeted: $model.dropTargeted) { providers in
             guard let provider = providers.first else { return false }
@@ -424,18 +408,20 @@ struct ContentView: View {
         .padding(14).frame(width: 220).tint(accent).preferredColorScheme(preferences.colorScheme)
     }
 
-    private var subtitlePanel: some View {
+    private func subtitlePanel(isResizing: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text("Subtitle timing").font(.system(size: 15, weight: .semibold))
                 Spacer()
-                iconButton("xmark", help: "Close subtitle panel") { model.showSubtitles = false }
+                Button { model.showSubtitles = false } label: { Image(systemName: "xmark") }
+                    .buttonStyle(SubtitleButtonStyle(iconOnly: true))
+                    .help("Close subtitle panel").accessibilityLabel("Close subtitle panel")
             }.padding(.bottom, 4)
             Text("Pause on a spoken line, then match it below.")
                 .font(.body).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Button { model.showVisualSubtitleSync.toggle() } label: {
                 Label(model.showVisualSubtitleSync ? "Hide visual timeline" : "Open visual timeline", systemImage: "waveform")
-            }.buttonStyle(.borderless).font(.system(size: 11)).padding(.top, 8)
+            }.buttonStyle(SubtitleButtonStyle(selected: model.showVisualSubtitleSync)).padding(.top, 8)
             Label(model.selectedTrack?.title ?? "Subtitles off", systemImage: "captions.bubble")
                 .font(.body).foregroundStyle(.secondary).lineLimit(2)
                 .help(model.selectedTrack?.title ?? "Select a subtitle track in the playback bar")
@@ -443,6 +429,7 @@ struct ContentView: View {
             HStack(spacing: 7) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                 TextField("Search words in any order", text: $model.search).textFieldStyle(.plain).accessibilityLabel("Find a subtitle line")
+                    .focused(subtitleSearchFocused.projectedValue)
                     .help("Matches all words in any order. Punctuation, accents, and capitalization are ignored.")
                 if !model.search.isEmpty {
                     Button { model.search = "" } label: { Image(systemName: "xmark.circle.fill") }
@@ -454,6 +441,7 @@ struct ContentView: View {
                 currentID: model.currentCueID, selectedID: model.selectedCueID,
                 sourceID: "\(model.media?.path ?? ""):\(model.selectedSubtitleID)", search: model.search,
                 emptyMessage: model.cues.isEmpty ? model.transcriptStatus : "No matching lines.",
+                visible: model.showSubtitles, isResizing: isResizing,
                 select: { model.selectedCueID = $0 }, seek: { model.seek($0) })
                 .equatable().frame(maxHeight: .infinity)
             hairline.frame(height: 1).padding(.top, 12)
@@ -467,11 +455,11 @@ struct ContentView: View {
         VStack(alignment: .leading, spacing: 12) {
             Button { model.matchSelected() } label: {
                 Label("Match to \(clockTime(model.position))", systemImage: "scope")
-                    .font(.system(size: 12, weight: .medium)).monospacedDigit().frame(maxWidth: .infinity).padding(.vertical, 10)
-            }.buttonStyle(PlayerButtonStyle(prominent: true)).disabled(model.selectedCue == nil)
+                    .monospacedDigit().frame(maxWidth: .infinity)
+            }.buttonStyle(SubtitleButtonStyle(prominent: true)).disabled(model.selectedCue == nil)
             if model.hasFirstAnchor {
                 Button("Match second point to fix drift") { model.matchSelected(secondPoint: true) }
-                    .font(.system(size: 11)).disabled(model.selectedCue == nil)
+                    .buttonStyle(SubtitleButtonStyle()).disabled(model.selectedCue == nil)
             }
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
@@ -481,10 +469,10 @@ struct ContentView: View {
                 Spacer()
                 Button("−0.1s") { model.nudge(-0.1) }.help("Show earlier · [")
                 Button("+0.1s") { model.nudge(0.1) }.help("Show later · ]")
-            }.disabled(model.selectedTrack == nil)
+            }.buttonStyle(SubtitleButtonStyle()).disabled(model.selectedTrack == nil)
             HStack {
                 Button { model.resetSync() } label: {
-                    Text("Reset").padding(.horizontal, 12).padding(.vertical, 8)
+                    Text("Reset")
                 }.disabled(model.selectedTrack == nil)
                 Spacer()
                 Menu {
@@ -493,11 +481,11 @@ struct ContentView: View {
                         .disabled(!model.canExportStyledSubtitles)
                 } label: {
                     Text(model.exportingSubtitles ? "Exporting…" : "Export synced subtitles…")
-                }.menuStyle(.borderlessButton).fixedSize()
-                    .padding(.horizontal, 12).padding(.vertical, 8)
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.primary.opacity(0.22)).allowsHitTesting(false))
+                        .font(.system(size: 11, weight: .medium))
+                }.menuStyle(.borderlessButton).controlSize(.small).tint(.primary).fixedSize()
+                    .modifier(SubtitleButtonSurface())
                     .disabled(model.exportingSubtitles || model.selectedTrack == nil)
-            }.font(.system(size: 11)).buttonStyle(PlayerButtonStyle(outlined: true))
+            }.buttonStyle(SubtitleButtonStyle())
         }
     }
 }

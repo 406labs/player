@@ -54,7 +54,9 @@ In fullscreen and PiP, subtitles rise above the playback controls while the HUD 
 
 Both HUDs fade and slide in or out over 200 ms, with subtitle clearance moving in sync. Moving the pointer back during a fade reverses it smoothly. Reduce Motion uses immediate transitions.
 
-The subtitle timing panel uses the same transition in windowed and fullscreen playback, smoothly making room beside the video as it opens and closes.
+Both subtitle sync panes use the same interruptible transition in windowed and fullscreen playback. They reveal at their measured size and retain their contents when closed, so reopening keeps the visual timeline's zoom and cached waveform. Opening the visual pane keeps the sidebar mounted; transcript following waits until resizing finishes instead of recentering on every animation frame.
+
+During pane transitions, the video scales without changing its aspect ratio and continues playing into a stable backing surface. Its native resolution updates when the transition finishes, avoiding repeated video-buffer resizing during the animation.
 
 ### Visual subtitle sync (POC)
 

@@ -7,7 +7,7 @@ struct SubtitleTranscriptRow: Identifiable, Equatable {
     let text: String
 }
 
-/// Playback position changes do not rebuild the list unless the active subtitle changes.
+/// Only cue changes and the beginning/end of a pane resize update the list.
 struct SubtitleTranscriptView: View, Equatable {
     let rows: [SubtitleTranscriptRow]
     let activeIDs: Set<Int>
@@ -16,22 +16,28 @@ struct SubtitleTranscriptView: View, Equatable {
     let sourceID: String
     let search: String
     let emptyMessage: String
+    let visible: Bool
+    let paneIsResizing: Bool
     let select: (Int) -> Void
     let seek: (Double) -> Void
     @ObservedObject private var preferences = PlayerPreferences.shared
     private var following = State<Bool>(initialValue: true)
 
     init(rows: [SubtitleTranscriptRow], activeIDs: Set<Int>, currentID: Int?, selectedID: Int?,
-         sourceID: String, search: String, emptyMessage: String, select: @escaping (Int) -> Void, seek: @escaping (Double) -> Void) {
+         sourceID: String, search: String, emptyMessage: String, visible: Bool = true, isResizing: Bool = false,
+         select: @escaping (Int) -> Void, seek: @escaping (Double) -> Void) {
         self.rows = rows; self.activeIDs = activeIDs; self.currentID = currentID; self.selectedID = selectedID
         self.sourceID = sourceID; self.search = search; self.emptyMessage = emptyMessage
         self.select = select; self.seek = seek
+        self.visible = visible
+        paneIsResizing = isResizing
     }
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.rows == rhs.rows && lhs.activeIDs == rhs.activeIDs && lhs.currentID == rhs.currentID
             && lhs.selectedID == rhs.selectedID && lhs.sourceID == rhs.sourceID
             && lhs.search == rhs.search && lhs.emptyMessage == rhs.emptyMessage
+            && lhs.visible == rhs.visible && lhs.paneIsResizing == rhs.paneIsResizing
     }
 
     private var canFollow: Bool { search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -49,7 +55,7 @@ struct SubtitleTranscriptView: View, Equatable {
                         Label(following.wrappedValue && canFollow ? "Following" : "Follow playback",
                               systemImage: following.wrappedValue && canFollow ? "location.fill" : "location")
                     }
-                    .buttonStyle(.plain).foregroundStyle(following.wrappedValue && canFollow ? accent : Color.secondary)
+                    .buttonStyle(SubtitleButtonStyle(selected: following.wrappedValue && canFollow))
                     .disabled(!canFollow)
                     .help(canFollow ? "Keep the current subtitle in view. Scrolling or selecting a line pauses following." : "Clear search to follow playback")
                 }
@@ -72,11 +78,22 @@ struct SubtitleTranscriptView: View, Equatable {
             }
             .background(GeometryReader { geometry in
                 Color.clear.onChange(of: geometry.size) { _, _ in
-                    DispatchQueue.main.async { scrollToCurrent(proxy) }
+                    if visible && !paneIsResizing { DispatchQueue.main.async { scrollToCurrent(proxy) } }
                 }
             })
             .onAppear { DispatchQueue.main.async { scrollToCurrent(proxy) } }
             .onChange(of: currentID) { _, _ in scrollToCurrent(proxy) }
+            .onChange(of: paneIsResizing) { _, resizing in
+                // The last animation tick arrives before SwiftUI commits the
+                // final pane geometry. Recenter once that layout has settled.
+                if !resizing { DispatchQueue.main.async { scrollToCurrent(proxy) } }
+            }
+            .onChange(of: visible) { _, visible in
+                if visible {
+                    following.wrappedValue = true
+                    DispatchQueue.main.async { scrollToCurrent(proxy) }
+                }
+            }
             .onChange(of: rows) { _, _ in scrollToCurrent(proxy) }
             .onChange(of: sourceID) { _, _ in
                 following.wrappedValue = true
@@ -86,7 +103,8 @@ struct SubtitleTranscriptView: View, Equatable {
     }
 
     private func scrollToCurrent(_ proxy: ScrollViewProxy) {
-        guard following.wrappedValue, canFollow, let currentID, rows.contains(where: { $0.id == currentID }) else { return }
+        guard visible, !paneIsResizing, following.wrappedValue, canFollow, let currentID,
+              rows.contains(where: { $0.id == currentID }) else { return }
         // Scroll once per cue, without queuing animations as playback advances or seeks.
         proxy.scrollTo(currentID, anchor: .center)
     }
@@ -103,8 +121,8 @@ struct SubtitleTranscriptView: View, Equatable {
                 Text(row.text).font(.body).lineSpacing(3).frame(maxWidth: .infinity, alignment: .leading)
             }
             Button { seek(row.time) } label: {
-                Image(systemName: "play.circle").foregroundStyle(active ? accent : Color.secondary)
-            }.buttonStyle(.plain).help("Jump to this subtitle")
+                Image(systemName: "play.fill")
+            }.buttonStyle(SubtitleButtonStyle(iconOnly: true)).help("Jump to this subtitle")
                 .accessibilityLabel("Jump to subtitle at \(clockTime(row.time))")
         }
         .padding(11)
@@ -118,7 +136,11 @@ struct SubtitleTranscriptView: View, Equatable {
 /// Native live-scroll notifications distinguish browsing from programmatic scrollTo calls.
 private struct SubtitleScrollObserver: NSViewRepresentable {
     let onScroll: () -> Void
-    func makeNSView(context: Context) -> ObserverView { ObserverView() }
+    func makeNSView(context: Context) -> ObserverView {
+        let view = ObserverView()
+        view.identifier = NSUserInterfaceItemIdentifier("subtitle.transcript-scroll-observer")
+        return view
+    }
     func updateNSView(_ view: ObserverView, context: Context) { view.onScroll = onScroll }
     static func dismantleNSView(_ view: ObserverView, coordinator: ()) { view.stopObserving() }
 

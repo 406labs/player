@@ -23,9 +23,13 @@ void player_render(mpv_render_context *context, int width, int height) {
     glGetIntegerv(GL_FRAMEBUFFER_BINDING, &framebuffer);
     mpv_opengl_fbo fbo = { .fbo = framebuffer, .w = width, .h = height };
     int flip = 1;
+    // AppKit renders on the UI thread. The core schedules frames with zero
+    // video-timing-offset, so rendering must not wait for their target time.
+    int block_for_target_time = 0;
     mpv_render_param params[] = {
         { MPV_RENDER_PARAM_OPENGL_FBO, &fbo },
         { MPV_RENDER_PARAM_FLIP_Y, &flip },
+        { MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME, &block_for_target_time },
         { MPV_RENDER_PARAM_INVALID, NULL }
     };
     mpv_render_context_render(context, params);

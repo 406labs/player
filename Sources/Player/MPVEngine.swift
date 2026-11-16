@@ -22,7 +22,8 @@ final class MPVEngine {
         for (key, value) in ["vo": "libmpv", "hwdec": "auto-safe", "idle": "yes", "keep-open": "yes",
                              "terminal": "no", "input-default-bindings": "no", "input-vo-keyboard": "no",
                              "osc": "no", "config": "no", "ytdl": "no", "load-scripts": "no",
-                             "sub-auto": "fuzzy", "osd-level": "0", "audio-display": "no"] {
+                             "sub-auto": "fuzzy", "osd-level": "0", "audio-display": "no",
+                             "video-timing-offset": "0"] {
             mpv_set_option_string(handle, key, value)
         }
         let status = mpv_initialize(handle)
@@ -46,6 +47,13 @@ final class MPVEngine {
         return pointers.withUnsafeMutableBufferPointer { mpv_command(handle, $0.baseAddress) }
     }
     func set(_ key: String, _ value: String) { mpv_set_property_string(handle, key, value) }
+    /// Animation-driven properties must not wait for the playback thread.
+    func setAsync(_ key: String, _ value: String) {
+        value.withCString { string in
+            var pointer: UnsafePointer<CChar>? = string
+            _ = mpv_set_property_async(handle, 0, key, MPV_FORMAT_STRING, &pointer)
+        }
+    }
     func number(_ key: String) -> Double? {
         var value = Double(0)
         return mpv_get_property(handle, key, MPV_FORMAT_DOUBLE, &value) >= 0 ? value : nil
@@ -113,6 +121,7 @@ final class VideoView: NSOpenGLView {
     private let engine: MPVEngine
     var onError: ((String) -> Void)?
     var onFullscreen: (() -> Void)?
+    var onFrameRendered: ((CGSize) -> Void)?
     var dragWindowOnMouseDown = false
 
     init?(engine: MPVEngine) {
@@ -158,8 +167,15 @@ final class VideoView: NSOpenGLView {
         }
         openGLContext?.flushBuffer()
         mpv_render_context_report_swap(renderer)
+        onFrameRendered?(bounds.size)
     }
     override func reshape() { super.reshape(); needsDisplay = true }
+    override func viewWillMove(toSuperview newSuperview: NSView?) {
+        // PiP reparents this same renderer. Never carry a pane-resize transform
+        // into the floating window.
+        layer?.setAffineTransform(.identity)
+        super.viewWillMove(toSuperview: newSuperview)
+    }
     override func mouseDown(with event: NSEvent) {
         if event.clickCount == 2 { onFullscreen?() }
         else if dragWindowOnMouseDown { window?.performDrag(with: event) }
@@ -178,22 +194,72 @@ final class VideoView: NSOpenGLView {
 final class VideoContainer: NSView {
     let video: VideoView
     var onDismantle: (() -> Void)?
+    private(set) var animatingResize = false
+    private var videoAspect: CGFloat = 16 / 9
+    var onViewportChanged: ((CGSize) -> Void)?
     init(video: VideoView) {
         self.video = video
         super.init(frame: .zero)
+        wantsLayer = true
+        layer?.masksToBounds = true
         attachVideo()
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
     func attachVideo() {
+        animatingResize = false
         video.removeFromSuperview()
-        video.frame = bounds; video.autoresizingMask = [.width, .height]
+        video.frame = bounds; video.autoresizingMask = []
         addSubview(video)
         video.openGLContext?.update(); video.needsDisplay = true
+    }
+
+    func setAnimatingResize(_ active: Bool, aspect: () -> CGFloat) {
+        guard active != animatingResize else { return }
+        animatingResize = active
+        if active { videoAspect = max(0.01, aspect()) }
+        needsLayout = true
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        needsLayout = true
+    }
+
+    override func layout() {
+        super.layout()
+        guard video.superview === self else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if animatingResize, let videoLayer = video.layer, video.bounds.width > 0, video.bounds.height > 0 {
+            // Keep decoding into one backing surface during the transition.
+            // Uniform scaling preserves the video's aspect ratio, including
+            // when the viewport crosses from letterboxing to pillarboxing.
+            let originalHeight = min(video.bounds.height, video.bounds.width / videoAspect)
+            let fittedHeight = min(bounds.height, bounds.width / videoAspect)
+            let scale = fittedHeight / originalHeight
+            videoLayer.setAffineTransform(CGAffineTransform(scaleX: scale, y: scale))
+            // AppKit backing layers use their own anchor point (often 0,0).
+            // Center the scaled frame without changing that anchor.
+            videoLayer.position = CGPoint(
+                x: bounds.midX + (videoLayer.anchorPoint.x - 0.5) * video.bounds.width * scale,
+                y: bounds.midY + (videoLayer.anchorPoint.y - 0.5) * video.bounds.height * scale)
+        } else {
+            video.layer?.setAffineTransform(.identity)
+            if video.frame != bounds {
+                video.frame = bounds
+                video.openGLContext?.update()
+                video.needsDisplay = true
+            }
+        }
+        CATransaction.commit()
+        onViewportChanged?(bounds.size)
     }
 }
 
 struct VideoSurface: NSViewRepresentable {
     let model: PlayerModel
+    @ObservedObject var sidebar: HUDVisibility
+    @ObservedObject var drawer: HUDVisibility
     func makeNSView(context: Context) -> NSView {
         guard let view = VideoView(engine: model.engine) else {
             DispatchQueue.main.async { model.notice = "Could not create the video surface on this Mac." }
@@ -203,7 +269,14 @@ struct VideoSurface: NSViewRepresentable {
         view.onFullscreen = { NSApp.keyWindow?.toggleFullScreen(nil) }
         return VideoContainer(video: view)
     }
-    func updateNSView(_ nsView: NSView, context: Context) {}
+    func updateNSView(_ nsView: NSView, context: Context) {
+        guard let container = nsView as? VideoContainer else { return }
+        container.setAnimatingResize(sidebar.isAnimating || drawer.isAnimating) {
+            let width = model.engine.number("video-out-params/dw") ?? 16
+            let height = model.engine.number("video-out-params/dh") ?? 9
+            return CGFloat(width / max(1, height))
+        }
+    }
     static func dismantleNSView(_ nsView: NSView, coordinator: ()) {
         guard let container = nsView as? VideoContainer else { return }
         container.onDismantle?()

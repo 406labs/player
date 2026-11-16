@@ -13,6 +13,16 @@ func runVisualSubtitleSyncSmokeTest(model: PlayerModel, window: NSWindow) {
             for child in view?.subviews ?? [] { if let found = canvas(child) { return found } }
             return nil
         }
+        func video(_ view: NSView?) -> VideoView? {
+            if let found = view as? VideoView { return found }
+            for child in view?.subviews ?? [] { if let found = video(child) { return found } }
+            return nil
+        }
+        func transcript(_ view: NSView?) -> NSView? {
+            if view?.identifier?.rawValue == "subtitle.transcript-scroll-observer" { return view }
+            for child in view?.subviews ?? [] { if let found = transcript(child) { return found } }
+            return nil
+        }
         func finish(_ checks: [String: Bool]) {
             if let path = ProcessInfo.processInfo.environment["PLAYER_SMOKE_OUTPUT"],
                let data = try? JSONSerialization.data(withJSONObject: ["visualSyncChecks": checks], options: [.prettyPrinted, .sortedKeys]) {
@@ -285,8 +295,129 @@ func runVisualSubtitleSyncSmokeTest(model: PlayerModel, window: NSWindow) {
         checks["visualDrawerReversesWithoutJumping"] = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
             || model.visualSubtitlePanelVisibility.progress == reversal
         await settle()
-        checks["closingVisualEditorKeepsOriginalPanel"] = model.showSubtitles && canvas(window.contentView) == nil
+        checks["closingVisualEditorKeepsOriginalPanel"] = model.showSubtitles && model.visualSubtitlePanelVisibility.progress == 0
         checks["closingVisualEditorReleasesKeyboardFocus"] = !(window.firstResponder is SubtitleTimelineCanvas)
+        let retainedCanvas = canvas(window.contentView)
+        let retainedTranscript = transcript(window.contentView)
+        let retainedRange = retainedCanvas?.visibleRange
+        let hiddenPosition = model.position
+        retainedCanvas?.mouseDown(with: event(.leftMouseDown, cursorPoint(5)))
+        retainedCanvas?.handleScroll(deltaX: 100, deltaY: 0, precise: true, command: false, anchor: 0.5)
+        await settle(0.05)
+        checks["closedTimelineIgnoresPointerAndScrollInput"] = !model.isSeeking && model.position == hiddenPosition
+            && retainedCanvas?.visibleRange.start == retainedRange?.start
+        model.showVisualSubtitleSync = true; await settle()
+        checks["reopeningReusesWaveformCanvasAndViewport"] = retainedCanvas != nil && canvas(window.contentView) === retainedCanvas
+            && canvas(window.contentView)?.visibleRange.start == retainedRange?.start
+            && canvas(window.contentView)?.visibleRange.span == retainedRange?.span
+        checks["drawerToggleKeepsTranscriptMounted"] = retainedTranscript != nil && transcript(window.contentView) === retainedTranscript
+        // Sample actual native video geometry through simultaneous transitions.
+        // No visible window, synthetic pointer movement, or screenshots required.
+        model.showSubtitles = false; model.showVisualSubtitleSync = false; await settle()
+        let closedSize = video(window.contentView)?.superview?.bounds.size ?? .zero
+        model.showSubtitles = true; model.showVisualSubtitleSync = true
+        var opening: [(Double, Double, CGSize)] = []
+        for _ in 0..<12 {
+            await settle(0.025)
+            opening.append((model.subtitlePanelVisibility.progress, model.visualSubtitlePanelVisibility.progress,
+                            video(window.contentView)?.superview?.bounds.size ?? .zero))
+        }
+        let openSize = video(window.contentView)?.superview?.bounds.size ?? .zero
+        let drawerHeight = closedSize.height - openSize.height
+        checks["bothPanesUseMeasuredGeometryThroughoutOpening"] = drawerHeight > 200 && opening.allSatisfy { side, drawer, size in
+            abs(size.width - (closedSize.width - 321 * side)) < 2
+                && abs(size.height - (closedSize.height - drawerHeight * drawer)) < 2
+        }
+        checks["openingSamplesIncludeIntermediateFrames"] = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            || opening.filter { $0.0 > 0 && $0.0 < 1 && $0.1 > 0 && $0.1 < 1 }.count >= 3
+        model.showSubtitles = false; model.showVisualSubtitleSync = false
+        var closing: [(Double, Double, CGSize)] = []
+        for _ in 0..<12 {
+            await settle(0.025)
+            closing.append((model.subtitlePanelVisibility.progress, model.visualSubtitlePanelVisibility.progress,
+                            video(window.contentView)?.superview?.bounds.size ?? .zero))
+        }
+        checks["bothPanesUseMeasuredGeometryThroughoutClosing"] = closing.allSatisfy { side, drawer, size in
+            abs(size.width - (closedSize.width - 321 * side)) < 2
+                && abs(size.height - (closedSize.height - drawerHeight * drawer)) < 2
+        }
+        checks["bothPanesRestoreVideoWithoutRebuildingContents"] = video(window.contentView)?.superview?.bounds.size == closedSize
+            && canvas(window.contentView) === retainedCanvas && transcript(window.contentView) === retainedTranscript
+        model.isFullscreen = false
+        // A paused player hides render-time waits. Sample the composited viewport
+        // while audio/video plays, and verify its backing surface stays stable
+        // until the transition finishes. Do not force layout on every sample.
+        window.setContentSize(NSSize(width: 1512, height: 920))
+        if model.paused { model.togglePause() }
+        if let video = video(window.contentView), let viewport = video.superview as? VideoContainer {
+            var viewportHeights: [CGFloat] = []
+            var frameTimes: [TimeInterval] = []
+            var fittedCorrectly = true
+            viewport.onViewportChanged = {
+                if viewportHeights.last != $0.height { frameTimes.append(ProcessInfo.processInfo.systemUptime) }
+                viewportHeights.append($0.height)
+                if viewport.animatingResize, let layer = video.layer {
+                    let scaledVideoHeight = min(video.bounds.height, video.bounds.width * 9 / 16) * layer.affineTransform().d
+                    fittedCorrectly = fittedCorrectly
+                        && abs(scaledVideoHeight - min($0.height, $0.width * 9 / 16)) < 1
+                        && abs(layer.frame.midX - $0.width / 2) < 1 && abs(layer.frame.midY - $0.height / 2) < 1
+                }
+            }
+            for fullscreen in [false, true] {
+                model.isFullscreen = fullscreen
+                model.fullscreenControlsVisible = fullscreen
+                await settle()
+                for visible in [true, false] {
+                    let initialHeight = viewport.bounds.height
+                    let backingSize = video.bounds.size
+                    let renderedBefore = model.engine.renderedFrames
+                    var backingStable = true
+                    var aspectPreserved = true
+                    video.onFrameRendered = { size in
+                        if viewport.animatingResize { backingStable = backingStable && size == backingSize }
+                        if let transform = video.layer?.affineTransform() {
+                            aspectPreserved = aspectPreserved && abs(transform.a - transform.d) < 0.0001
+                        }
+                    }
+                    viewportHeights.removeAll()
+                    frameTimes.removeAll()
+                    fittedCorrectly = true
+                    model.showVisualSubtitleSync = visible
+                    await settle(0.35)
+                    let finalHeight = viewport.bounds.height
+                    let lower = min(initialHeight, finalHeight), upper = max(initialHeight, finalHeight)
+                    let intermediate = Set(viewportHeights.filter { $0 > lower + 1 && $0 < upper - 1 })
+                    let name = "playingDrawer\(fullscreen ? "Fullscreen" : "Windowed")\(visible ? "Open" : "Close")"
+                    checks[name + "PresentsIntermediateFrames"] = upper - lower > 200
+                        && (NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || intermediate.count >= 9)
+                    checks[name + "MovesInOrder"] = zip(viewportHeights, viewportHeights.dropFirst()).allSatisfy {
+                        visible ? $0.1 <= $0.0 + 1 : $0.1 >= $0.0 - 1
+                    }
+                    checks[name + "KeepsVideoBackingStable"] = backingStable
+                    checks[name + "PreservesAspectAndPlayback"] = fittedCorrectly && aspectPreserved && model.engine.renderedFrames > renderedBefore
+                        && video.bounds.size == viewport.bounds.size && video.layer?.affineTransform() == .identity
+                    print("\(name): \(intermediate.count) distinct intermediate viewport heights")
+                    print("Frame gaps: \(zip(frameTimes, frameTimes.dropFirst()).map { Int(($0.1 - $0.0) * 1000) }) ms")
+                }
+            }
+            video.onFrameRendered = nil
+            viewport.onViewportChanged = nil
+            model.showVisualSubtitleSync = true
+            await settle(0.08)
+            let reversedBacking = video.bounds.size
+            let reversedFrame = video.layer?.frame
+            model.showVisualSubtitleSync = false
+            window.contentView?.layoutSubtreeIfNeeded()
+            checks["drawerReversalKeepsCurrentVideoPresentation"] = video.bounds.size == reversedBacking
+                && video.layer?.frame == reversedFrame
+            await settle()
+            checks["drawerReversalRestoresNativeVideoSize"] = video.bounds.size == viewport.bounds.size
+                && video.layer?.affineTransform() == .identity
+        } else {
+            checks["playingDrawerVideoAvailable"] = false
+        }
+        checks["drawerTransitionsKeepPlaybackRunning"] = !model.paused && !model.engine.flag("pause")
+            && abs(model.engine.number("avsync") ?? .infinity) < 0.1
         model.isFullscreen = false
         checks["headlessKeepsAllWindowsHidden"] = !NSApp.windows.contains(where: { $0.isVisible })
         finish(checks)

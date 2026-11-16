@@ -3,31 +3,14 @@ import PlayerCore
 
 struct VisualSubtitleDrawer: View {
     let model: PlayerModel
-    @ObservedObject var visibility: HUDVisibility
-    private var height = State(initialValue: CGFloat(280))
-
+    let visibility: HUDVisibility
     var body: some View {
-        Group {
-            if visibility.isVisible || visibility.progress > 0 {
-                VStack(spacing: 0) {
-                    Color.primary.opacity(0.09).frame(height: 1)
-                    VisualSubtitleTimeline(model: model)
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                .background {
-                    GeometryReader { geometry in
-                        Color.clear.onChange(of: geometry.size.height, initial: true) { _, value in height.wrappedValue = value }
-                    }
-                }
-                .opacity(visibility.progress)
-                .offset(y: (1 - visibility.progress) * 8)
+        SubtitlePanePresentation(visibility: visibility, axis: .vertical) {
+            VStack(spacing: 0) {
+                Color.primary.opacity(0.09).frame(height: 1)
+                VisualSubtitleTimeline(model: model)
             }
         }
-        .frame(height: height.wrappedValue * visibility.progress, alignment: .top)
-        .clipped()
-        .allowsHitTesting(visibility.isVisible)
-        .disabled(!visibility.isVisible)
-        .accessibilityHidden(!visibility.isVisible)
     }
 }
 
@@ -56,12 +39,15 @@ struct VisualSubtitleTimeline: View {
                     .disabled(!model.canUndoVisualSubtitleSync || dragging.wrappedValue)
                     .help("Restore the timing before your last shift")
                 Button { model.showVisualSubtitleSync = false } label: { Image(systemName: "xmark") }
-                    .buttonStyle(.borderless).help("Close visual sync")
-            }.font(.system(size: 11)).buttonStyle(.bordered).controlSize(.small)
+                    .buttonStyle(SubtitleButtonStyle(iconOnly: true)).help("Close visual sync")
+                    .accessibilityLabel("Close visual sync")
+            }.font(.system(size: 11)).buttonStyle(SubtitleButtonStyle())
             HStack(spacing: 8) {
                 Button { pan(-span.wrappedValue * 0.75) } label: { Image(systemName: "chevron.left") }
+                    .buttonStyle(SubtitleButtonStyle(iconOnly: true)).accessibilityLabel("Earlier section")
                     .disabled(rangeStart.wrappedValue <= 0 || dragging.wrappedValue).help("Earlier section")
                 Button { pan(span.wrappedValue * 0.75) } label: { Image(systemName: "chevron.right") }
+                    .buttonStyle(SubtitleButtonStyle(iconOnly: true)).accessibilityLabel("Later section")
                     .disabled(rangeStart.wrappedValue + span.wrappedValue >= model.duration || dragging.wrappedValue).help("Later section")
                 Button { following.wrappedValue = true; center(on: model.position) } label: {
                     Label("Center on cursor", systemImage: "scope")
@@ -77,7 +63,7 @@ struct VisualSubtitleTimeline: View {
                 Spacer(minLength: 8)
                 Text(String(format: "%.1f s", span.wrappedValue)).monospacedDigit().frame(width: 48, alignment: .trailing)
                 Text("⌘ scroll to zoom").foregroundStyle(.secondary).fixedSize()
-            }.font(.system(size: 11)).buttonStyle(.bordered).controlSize(.small)
+            }.font(.system(size: 11)).buttonStyle(SubtitleButtonStyle()).controlSize(.small)
             ZStack(alignment: .topLeading) {
                 SubtitleTimelineSurface(model: model, waveform: provider.wrappedValue.waveform,
                     start: rangeStart.wrappedValue, span: span.wrappedValue, snapping: snapping.wrappedValue,
@@ -103,12 +89,15 @@ struct VisualSubtitleTimeline: View {
         .onChange(of: requestKey, initial: true) { _, _ in loadWaveform() }
         .onChange(of: model.mediaSession) { _, _ in following.wrappedValue = true; center(on: model.position) }
         .onChange(of: model.position) { _, position in
-            guard following.wrappedValue, !dragging.wrappedValue else { return }
+            guard model.showVisualSubtitleSync, following.wrappedValue, !dragging.wrappedValue else { return }
             if position < rangeStart.wrappedValue || position > rangeStart.wrappedValue + span.wrappedValue * 0.9 { center(on: position) }
         }
         .onChange(of: following.wrappedValue) { _, enabled in if enabled { center(on: model.position) } }
         .onChange(of: model.showVisualSubtitleSync) { _, visible in
-            if visible { loadWaveform() } else { provider.wrappedValue.cancel() }
+            if visible {
+                if following.wrappedValue { center(on: model.position) }
+                loadWaveform()
+            } else { provider.wrappedValue.cancel() }
         }
         .onDisappear { provider.wrappedValue.cancel() }
     }
@@ -129,7 +118,7 @@ struct VisualSubtitleTimeline: View {
         span.wrappedValue = range.span; rangeStart.wrappedValue = range.start
     }
     private func loadWaveform() {
-        guard let media = model.media else { return }
+        guard model.showVisualSubtitleSync, let media = model.media else { return }
         provider.wrappedValue.load(media: media, track: model.audioTracks.first { $0.id == model.selectedAudioID },
                                   start: rangeStart.wrappedValue, span: span.wrappedValue, audioDelay: model.audioDelay,
                                   mediaSession: model.mediaSession)
@@ -207,6 +196,7 @@ final class SubtitleTimelineCanvas: NSView {
                    accent: NSColor, foreground: NSColor, onPan: @escaping (Double) -> Void,
                    onZoom: @escaping (Double, Double) -> Void, onDragging: @escaping (Bool) -> Void) {
         self.model = model
+        if !model.showVisualSubtitleSync, window?.firstResponder === self { window?.makeFirstResponder(nil) }
         if let drag, !model.showVisualSubtitleSync || drag.session != model.mediaSession || drag.track != model.selectedSubtitleID || drag.original != model.sync
             || self.start != start || self.span != span { cancelDrag() }
         if let cursorDrag, !model.showVisualSubtitleSync || cursorDrag.session != model.mediaSession
@@ -301,12 +291,13 @@ final class SubtitleTimelineCanvas: NSView {
     }
     override func resetCursorRects() {
         super.resetCursorRects()
+        guard model?.showVisualSubtitleSync == true else { return }
         addCursorRect(NSRect(x: 0, y: 0, width: bounds.width, height: 90), cursor: .crosshair)
         for (_, rect) in blocks() { addCursorRect(rect.intersection(bounds), cursor: .openHand) }
         if let cursorHitRect { addCursorRect(cursorHitRect, cursor: .resizeLeftRight) }
     }
     override func mouseDown(with event: NSEvent) {
-        guard let model else { return }
+        guard let model, model.showVisualSubtitleSync else { return }
         window?.makeFirstResponder(self)
         let point = convert(event.locationInWindow, from: nil)
         let grabsCursor = cursorHitRect?.contains(point) == true
@@ -377,6 +368,7 @@ final class SubtitleTimelineCanvas: NSView {
     }
     override func cancelOperation(_ sender: Any?) { cancelDrag() }
     override func keyDown(with event: NSEvent) {
+        guard model?.showVisualSubtitleSync == true else { super.keyDown(with: event); return }
         if event.keyCode == 53 { cancelDrag(); return }
         if (event.keyCode == 123 || event.keyCode == 124), let model, let cue = model.selectedCue, !isDragging {
             var sync = model.sync
@@ -394,7 +386,7 @@ final class SubtitleTimelineCanvas: NSView {
                      anchor: point.x / max(1, bounds.width))
     }
     func handleScroll(deltaX: Double, deltaY: Double, precise: Bool, command: Bool, anchor: Double) {
-        guard !isDragging else { return }
+        guard model?.showVisualSubtitleSync == true, !isDragging else { return }
         let delta = abs(deltaX) > abs(deltaY) ? deltaX : deltaY
         if command { onZoom(delta * (precise ? 1 : 10), anchor) }
         else { onPan(delta / max(1, bounds.width) * span) }

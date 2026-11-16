@@ -627,7 +627,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             toggleSubtitles()
             if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
                 try? await Task.sleep(nanoseconds: 80_000_000)
-                let width = findVideo(in: window.contentView)?.bounds.width ?? 0
+                window.contentView?.layoutSubtreeIfNeeded()
+                let width = findVideo(in: window.contentView)?.superview?.bounds.width ?? 0
                 checks["fullscreenSubtitlePanelAnimatesVideoWidth"] = width < (initialVideoSize?.width ?? 0)
                     && width > (initialVideoSize?.width ?? 0) - 321
                     && model.subtitlePanelVisibility.progress > 0 && model.subtitlePanelVisibility.progress < 1
@@ -656,10 +657,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             toggleSubtitles()
             if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
                 try? await Task.sleep(nanoseconds: 80_000_000)
+                window.contentView?.layoutSubtreeIfNeeded()
                 let progress = model.subtitlePanelVisibility.progress
-                let width = findVideo(in: window.contentView)?.bounds.width ?? 0
+                let width = findVideo(in: window.contentView)?.superview?.bounds.width ?? 0
                 checks["windowedSubtitlePanelAnimatesVideoWidth"] = progress > 0 && progress < 1
                     && width < (windowedVideoSize?.width ?? 0) && width > (windowedVideoSize?.width ?? 0) - 321
+                print("Windowed pane transition: progress=\(progress), width=\(width), closedWidth=\(windowedVideoSize?.width ?? 0)")
                 toggleSubtitles()
                 checks["subtitlePanelReversesWithoutJump"] = model.subtitlePanelVisibility.progress == progress
                 toggleSubtitles()
@@ -1295,7 +1298,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         Task { @MainActor in
             func settle(_ seconds: Double = 0.4) async { try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000)) }
             @MainActor func scrollView(in view: NSView?) -> NSScrollView? {
-                if let scroll = view as? NSScrollView { return scroll }
+                if view?.identifier?.rawValue == "subtitle.transcript-scroll-observer" { return view?.enclosingScrollView }
                 for child in view?.subviews ?? [] { if let scroll = scrollView(in: child) { return scroll } }
                 return nil
             }
@@ -1361,6 +1364,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             model.showSubtitles = true
             await settle(0.7)
             checks["reopeningPanelFollowsCurrentCue"] = (scrollView(in: window.contentView)?.documentVisibleRect.minY ?? 0) > followedY + 1_000
+            print("Transcript reopen: before=\(followedY) after=\(scrollView(in: window.contentView)?.documentVisibleRect.minY ?? -1) progress=\(model.subtitlePanelVisibility.progress)")
             let environment = ProcessInfo.processInfo.environment
             if let path = environment["PLAYER_TRANSCRIPT_FILE"] {
                 model.addSubtitle(URL(fileURLWithPath: path))
