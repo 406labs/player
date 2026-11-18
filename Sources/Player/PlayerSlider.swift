@@ -73,6 +73,8 @@ final class PlayerSliderCell: NSSliderCell {
     var accent = NSColor.controlAccentColor
     var progressHeight: CGFloat = 8
     var tickStep: Double?
+    var bookmarkTimes: [Double] = []
+    private let bookmarkSymbol = NSImage(systemSymbolName: "bookmark.fill", accessibilityDescription: nil)
 
     override func drawKnob(_ knobRect: NSRect) {
         // Native mini-slider thumbs have an optical vertical offset; our circular thumb follows the track instead.
@@ -109,6 +111,23 @@ final class PlayerSliderCell: NSSliderCell {
         let fill = NSRect(x: track.minX, y: track.minY, width: fillWidth, height: track.height)
         accent.withAlphaComponent(isEnabled ? 1 : 0.35).setFill()
         NSBezierPath(roundedRect: fill, xRadius: progressHeight / 2, yRadius: progressHeight / 2).fill()
+        if maxValue > minValue, !bookmarkTimes.isEmpty,
+           let symbol = bookmarkSymbol?.withSymbolConfiguration(.init(paletteColors: [.labelColor])) {
+            // Use the thumb's actual travel so markers stay aligned at both ends.
+            let height = max(12, progressHeight + 6)
+            let width = height * symbol.size.width / symbol.size.height
+            NSGraphicsContext.saveGraphicsState()
+            let shadow = NSShadow()
+            shadow.shadowColor = NSColor.windowBackgroundColor
+            shadow.shadowBlurRadius = 2; shadow.shadowOffset = .zero; shadow.set()
+            for time in bookmarkTimes where time.isFinite && time >= minValue && time <= maxValue {
+                let x = track.minX + track.width * CGFloat((time - minValue) / (maxValue - minValue))
+                let marker = NSRect(x: x - width / 2, y: track.midY - height / 2, width: width, height: height)
+                symbol.draw(in: marker, from: .zero, operation: .sourceOver,
+                            fraction: isEnabled ? 0.95 : 0.35, respectFlipped: true, hints: nil)
+            }
+            NSGraphicsContext.restoreGraphicsState()
+        }
         if let step = tickStep, step.isFinite, step > 0, maxValue > minValue {
             let intervals = (maxValue - minValue) / step
             guard intervals.isFinite, intervals <= 200 else { return }

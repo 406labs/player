@@ -160,6 +160,8 @@ The native **Window** menu provides macOS window arrangement commands. On macOS 
 
 Opening media builds a temporary queue of playable video and audio files in that same folder, ordered naturally by filename (Episode 2 before Episode 10). **N** opens the next file and **P** the previous one, saving progress and restoring each file's subtitle timing and resume position. The header shows your position in the folder, and changes also appear on screen in fullscreen. Navigation stops at the first or last file without wrapping. Hidden files, subtitle files, and subfolders are excluded; the currently open file stays in the queue. The folder is refreshed when navigating to pick up added or removed files.
 
+**B** bookmarks the current playback time. **⌘B** opens a time-entry dialog accepting seconds, `mm:ss`, or `hh:mm:ss`, including fractional seconds; adding a bookmark leaves playback in place. **Shift+N** jumps to the next bookmark and **Shift+P** to the previous one, ordered by time without wrapping. Bookmarks exist only for the current media session: opening media or returning to history clears them, and returning to a file does not restore them. Bookmark commands are also available in the **Playback** menu.
+
 Fullscreen hides the title bar and status messages. Moving the pointer reveals the playback controls over the bottom of the video. After three seconds of inactivity, the controls and cursor hide; hovering over controls, scrubbing, or using a popover keeps them visible. Subtitle timing remains available in fullscreen through Cmd+S or the subtitle menu. Its panel appears beside the video and keeps the controls and cursor visible until closed. Leaving fullscreen restores the window controls. Brief on-screen indicators show volume/mute, play/pause, seek position, audio-track changes, and subtitle timing. They disappear after 1.5 seconds, including while paused; repeated adjustments keep the latest value visible.
 
 ## Development
@@ -170,6 +172,7 @@ swift run Player /absolute/path/to/video.mkv
 ./scripts/smoke-test.sh
 ./scripts/smoke-test.sh --interaction-test
 ./scripts/smoke-test.sh --seek-test
+./scripts/smoke-test.sh --bookmarks-test --headless
 ./scripts/smoke-test.sh --completion-test
 ./scripts/smoke-test.sh --media-keys-test
 ./scripts/smoke-test.sh --sleep-test

@@ -144,6 +144,7 @@ struct ContentView: View {
             }
         }
         .sheet(isPresented: $model.showJumpToTime) { JumpToTimeView(model: model) }
+        .sheet(isPresented: $model.showBookmarkTime) { JumpToTimeView(model: model, bookmarking: true) }
         .sheet(isPresented: $model.showShortcuts) { ShortcutSheet(model: model) }
         .sheet(isPresented: $model.showOnlineSubtitles) {
             if let media = model.media { SubtitleSearchView(player: model, media: media) }
@@ -383,6 +384,7 @@ struct ContentView: View {
         HStack(spacing: 8) {
             if detail > 0 && layout.timeDisplay != .hidden { Text(clockTime(model.position)).fixedSize() }
             PlaybackSlider(value: model.position, duration: model.duration, media: model.media, previewsEnabled: preferences.timelinePreviews, accent: accent, progressHeight: layout.progressHeight,
+                           bookmarks: model.bookmarks,
                            onChange: { model.scrub(to: $0) }, onEditingChanged: { model.setScrubbing($0) })
                 .frame(minWidth: 48, idealWidth: 140, maxWidth: .infinity).frame(height: 32)
             if detail > 1 && (layout.timeDisplay == .duration || layout.timeDisplay == .remaining) {

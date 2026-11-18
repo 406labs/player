@@ -95,6 +95,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             else if CommandLine.arguments.contains("--preview-test") { runPreviewSmokeTest() }
             else if CommandLine.arguments.contains("--next-file-test") { runNextFileSmokeTest() }
             else if CommandLine.arguments.contains("--features-test") { runFeaturesSmokeTest() }
+            else if CommandLine.arguments.contains("--bookmarks-test") { runBookmarksSmokeTest() }
             else if CommandLine.arguments.contains("--online-subtitles-test") { runOnlineSubtitlesSmokeTest(model: model) }
             else if CommandLine.arguments.contains("--preferences-test") { runPreferencesSmokeTest() }
             else if CommandLine.arguments.contains("--seek-test") { runSeekSmokeTest() }
@@ -184,6 +185,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let playbackItem = NSMenuItem(title: "Playback", action: nil, keyEquivalent: "")
         playbackItem.submenu = playback; menu.addItem(playbackItem)
         playback.addItem(withTitle: "Jump to Time…", action: #selector(jumpToTime), keyEquivalent: "j").target = self
+        let bookmark = playback.addItem(withTitle: "Bookmark Current Time", action: #selector(addBookmark), keyEquivalent: "b")
+        bookmark.target = self; bookmark.keyEquivalentModifierMask = []
+        playback.addItem(withTitle: "Bookmark a Time…", action: #selector(bookmarkTime), keyEquivalent: "b").target = self
+        let previousBookmark = playback.addItem(withTitle: "Previous Bookmark", action: #selector(previousBookmark), keyEquivalent: "p")
+        previousBookmark.target = self; previousBookmark.keyEquivalentModifierMask = [.shift]
+        let nextBookmark = playback.addItem(withTitle: "Next Bookmark", action: #selector(nextBookmark), keyEquivalent: "n")
+        nextBookmark.target = self; nextBookmark.keyEquivalentModifierMask = [.shift]
         playback.addItem(.separator())
         let backFrame = playback.addItem(withTitle: "Previous Frame", action: #selector(previousFrame), keyEquivalent: ",")
         backFrame.target = self; backFrame.keyEquivalentModifierMask = []
@@ -255,8 +263,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             switch event.keyCode {
             case 0: self.model.cycleAudio()
             case 1: self.model.cycleSubtitle()
-            case 45: self.model.navigateFolder(1)
-            case 35: self.model.navigateFolder(-1)
+            case 11: if !event.isARepeat { self.model.addBookmark() }
+            case 45:
+                if event.modifierFlags.contains(.shift) { self.model.navigateBookmark(1) }
+                else { self.model.navigateFolder(1) }
+            case 35:
+                if event.modifierFlags.contains(.shift) { self.model.navigateBookmark(-1) }
+                else { self.model.navigateFolder(-1) }
             case 49: self.model.togglePause()
             case 100: if !event.isARepeat { self.model.togglePause() }
             case 98: if !event.isARepeat { self.model.navigateFolder(-1) }
@@ -303,6 +316,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         case #selector(previousChapter), #selector(nextChapter), #selector(selectChapter(_:)): return model.media != nil && !model.chapters.isEmpty
         case #selector(previousFrame), #selector(nextFrame): return model.media != nil && !(NSApp.keyWindow?.firstResponder is NSTextView)
         case #selector(jumpToTime): return model.media != nil && model.duration > 0
+        case #selector(addBookmark), #selector(previousBookmark), #selector(nextBookmark):
+            return model.loaded && window.attachedSheet == nil && !(NSApp.keyWindow?.firstResponder is NSTextView)
+        case #selector(bookmarkTime): return model.loaded && model.duration > 0 && window.attachedSheet == nil
         default: return true
         }
     }
@@ -311,6 +327,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         model.showShortcuts.toggle()
     }
     @objc private func jumpToTime() { model.showJumpToTime = true }
+    @objc private func addBookmark() { model.addBookmark() }
+    @objc private func bookmarkTime() {
+        if model.isPictureInPicture { pictureInPicture?.stop() }
+        model.showBookmarkTime = true
+    }
+    @objc private func previousBookmark() { model.navigateBookmark(-1) }
+    @objc private func nextBookmark() { model.navigateBookmark(1) }
     @objc private func previousFrame() { model.stepFrame(backward: true) }
     @objc private func nextFrame() { model.stepFrame(backward: false) }
     @objc private func previousChapter() { model.navigateChapter(-1) }
@@ -1615,6 +1638,92 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 try? data.write(to: URL(fileURLWithPath: output))
             }
             NSApp.postEvent(testKey(code: 13, characters: "w", modifiers: .command), atStart: false)
+        }
+    }
+
+    private func runBookmarksSmokeTest() {
+        model.volume = 0
+        Task { @MainActor in
+            func settle(_ seconds: Double = 0.25) async {
+                try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            }
+            await settle(4)
+            var checks: [String: Bool] = [:]
+            let original = model.media!
+            checks["loaded"] = model.loaded
+            checks["startsEmpty"] = model.bookmarks.isEmpty
+            model.togglePause()
+            model.navigateBookmark(1)
+            checks["emptyFeedback"] = model.indicator?.text == "No bookmarks"
+            model.seek(6, showFeedback: false)
+            window.makeFirstResponder(nil)
+            NSApp.postEvent(testKey(code: 11, characters: "b"), atStart: false)
+            await settle()
+            checks["bBookmarksCurrentTime"] = model.bookmarks.count == 1 && abs((model.bookmarks.first ?? -1) - 6) < 0.1
+                && model.indicator?.text.hasPrefix("Bookmarked") == true
+            model.addBookmark(at: 6)
+            checks["duplicatesIgnored"] = model.bookmarks.count == 1
+            model.addBookmark(at: 12); model.addBookmark(at: 2)
+            checks["bookmarksSorted"] = model.bookmarks.count == 3 && model.bookmarks == model.bookmarks.sorted()
+            checks["addingTimeDoesNotSeek"] = abs(model.position - 6) < 0.1 && model.paused
+            if let capture = ProcessInfo.processInfo.environment["PLAYER_BOOKMARK_SCREENSHOT"] {
+                await settle()
+                if let view = window.contentView {
+                    view.layoutSubtreeIfNeeded()
+                    view.effectiveAppearance.performAsCurrentDrawingAppearance {
+                        if let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+                            view.cacheDisplay(in: view.bounds, to: bitmap)
+                            try? bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: capture))
+                        }
+                    }
+                }
+            }
+            let before = model.bookmarks
+            for invalid in [-1, Double.nan, Double.infinity, model.duration + 1] { model.addBookmark(at: invalid) }
+            checks["invalidTimesRejected"] = model.bookmarks == before
+            NSApp.postEvent(testKey(code: 45, characters: "N", modifiers: .shift), atStart: false)
+            await settle()
+            checks["shiftNSeeksNextBookmark"] = abs(model.position - 12) < 0.1 && model.media == original && model.paused
+            model.togglePause()
+            await settle(0.6)
+            NSApp.postEvent(testKey(code: 35, characters: "P", modifiers: .shift), atStart: false)
+            await settle()
+            model.togglePause()
+            checks["shiftPSeeksPreviousBookmarkDuringPlayback"] = model.position >= 5.9 && model.position < 7 && model.media == original
+            model.navigateBookmark(-1); model.navigateBookmark(-1)
+            checks["previousDoesNotWrap"] = abs(model.position - 2) < 0.1 && model.indicator?.text == "No previous bookmark"
+            model.navigateBookmark(1); model.navigateBookmark(1); model.navigateBookmark(1)
+            checks["rapidNavigationAndLastBoundary"] = model.position == 12 && model.indicator?.text == "No next bookmark"
+            let playbackMenu = NSApp.mainMenu?.items.first(where: { $0.title == "Playback" })?.submenu
+            let inputItem = playbackMenu?.items.first(where: { $0.action == #selector(bookmarkTime) })
+            checks["commandBMenuAvailable"] = inputItem?.keyEquivalent == "b"
+                && inputItem?.keyEquivalentModifierMask == [.command] && inputItem.map(validateMenuItem) == true
+            let editor = NSTextView(frame: NSRect(x: 0, y: 0, width: 100, height: 30))
+            window.contentView?.addSubview(editor); window.makeFirstResponder(editor)
+            NSApp.postEvent(testKey(code: 11, characters: "b"), atStart: false)
+            await settle()
+            checks["typingDoesNotBookmark"] = model.bookmarks == before
+            window.makeFirstResponder(nil); editor.removeFromSuperview()
+            model.addBookmark(at: 0); model.addBookmark(at: model.duration)
+            checks["startAndEndAllowed"] = model.bookmarks.first == 0 && model.bookmarks.last == model.duration
+            model.open(original.deletingLastPathComponent().appendingPathComponent("Another episode.mkv"))
+            checks["switchingMediaClearsImmediately"] = model.bookmarks.isEmpty && model.media != original
+            await settle(1)
+            model.addBookmark(at: 4)
+            checks["newMediaCanBeBookmarked"] = model.bookmarks == [4]
+            model.open(original)
+            await settle(1)
+            checks["returningDoesNotRestoreBookmarks"] = model.bookmarks.isEmpty && model.loaded
+            model.addBookmark(at: 4); model.showHistory()
+            checks["historyClearsBookmarks"] = model.bookmarks.isEmpty
+            model.addBookmark(at: 1)
+            checks["unloadedMediaCannotBeBookmarked"] = model.bookmarks.isEmpty
+            checks["headlessKeepsWindowsHidden"] = !NSApp.windows.contains(where: { $0.isVisible })
+            let output = ProcessInfo.processInfo.environment["PLAYER_SMOKE_OUTPUT"]!
+            if let data = try? JSONSerialization.data(withJSONObject: ["bookmarkChecks": checks], options: [.prettyPrinted, .sortedKeys]) {
+                try? data.write(to: URL(fileURLWithPath: output))
+            }
+            NSApp.terminate(nil)
         }
     }
 

@@ -417,6 +417,7 @@ private struct FloatingVideoControls: View {
                 HStack(spacing: 8) {
                     PlaybackSlider(value: model.position, duration: model.duration, media: model.media,
                                    previewsEnabled: false, accent: preferences.accentColor, progressHeight: 3, controlSize: .mini,
+                                   bookmarks: model.bookmarks,
                                    onChange: { model.scrub(to: $0) },
                                    onEditingChanged: { model.setScrubbing($0); onInteractionChanged($0) })
                         .frame(height: 20).disabled(model.duration <= 0)

@@ -29,6 +29,11 @@ struct ShortcutSheet: View {
                         ("Show in Finder", "⌘ R"),
                         ("Close window", "⌘ W")
                     ])
+                    section("Bookmarks", rows: [
+                        ("Bookmark current time", "B"),
+                        ("Bookmark a time", "⌘ B"),
+                        ("Previous / next bookmark", "⇧ P / ⇧ N")
+                    ])
                 }
                 VStack(alignment: .leading, spacing: 24) {
                     section("Audio & subtitles", rows: [

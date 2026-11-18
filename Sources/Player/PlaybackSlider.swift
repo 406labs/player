@@ -10,6 +10,7 @@ struct PlaybackSlider: NSViewRepresentable {
     var accent: Color
     var progressHeight: Double = 8
     var controlSize: NSControl.ControlSize = .regular
+    var bookmarks: [Double] = []
     var onChange: (Double) -> Void
     var onEditingChanged: (Bool) -> Void
 
@@ -38,6 +39,7 @@ struct PlaybackSlider: NSViewRepresentable {
         if !slider.tracking { slider.doubleValue = min(slider.maxValue, max(0, value)) }
         (slider.cell as? PlayerSliderCell)?.accent = NSColor(accent)
         (slider.cell as? PlayerSliderCell)?.progressHeight = progressHeight
+        (slider.cell as? PlayerSliderCell)?.bookmarkTimes = bookmarks
         slider.setAccessibilityValueDescription("\(clockTime(value)) of \(clockTime(duration))")
         slider.needsDisplay = true
         slider.preparePreviewsIfNeeded()

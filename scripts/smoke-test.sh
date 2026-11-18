@@ -22,6 +22,9 @@ ffmpeg -nostdin -v error -f lavfi -i 'testsrc2=size=960x540:rate=24:duration=24'
     -metadata:s:a:0 language=eng -metadata:s:a:1 language=spa \
     -metadata:s:s:0 language=eng -metadata:s:s:1 language=spa -y "$fixture_dir/Playback test.mkv"
 media_file="$fixture_dir/Playback test.mkv"
+if [[ " $* " == *" --bookmarks-test "* ]]; then
+    cp "$media_file" "$fixture_dir/Another episode.mkv"
+fi
 if [[ " $* " == *" --media-keys-test "* ]]; then
     cp "$media_file" "$fixture_dir/A previous.mkv"
     cp "$media_file" "$fixture_dir/Z next.mkv"
@@ -96,6 +99,9 @@ import json, subprocess, sys
 with open(sys.argv[1]) as f:
     result = json.load(f)
 print(json.dumps(result, indent=2))
+if "bookmarkChecks" in result:
+    assert result["bookmarkChecks"] and all(result["bookmarkChecks"].values()), result
+    sys.exit(0)
 if "visualSyncChecks" in result:
     assert result["visualSyncChecks"] and all(result["visualSyncChecks"].values()), result
     sys.exit(0)

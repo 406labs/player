@@ -35,6 +35,7 @@ final class PlayerModel: ObservableObject {
     private var preferencesSubscription: AnyCancellable?
     private var finderPreferencesSubscription: AnyCancellable?
     @Published private(set) var chapters: [MediaChapter] = []
+    @Published private(set) var bookmarks: [Double] = []
     private var pendingMedia: URL?
     private var seekTracker = SeekTracker()
     private var scrubTimer: Timer?
@@ -65,7 +66,7 @@ final class PlayerModel: ObservableObject {
             let preferences = PlayerPreferences.shared
             preferences.storedVolume = volume
             preferences.unmutedVolume = lastUnmutedVolume
-            if loaded, volume != oldValue {
+            if loaded {
                 showIndicator(symbol: volume == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill",
                               text: volume == 0 ? "Muted" : "Volume \(Int(volume.rounded()))%", progress: volume / 100)
             }
@@ -100,6 +101,7 @@ final class PlayerModel: ObservableObject {
     var onOpenOpenSubtitlesSettings: (() -> Void)?
     @Published private(set) var mediaSession = UUID()
     @Published var showJumpToTime = false
+    @Published var showBookmarkTime = false
     @Published var showShortcuts = false
     @Published var isPictureInPicture = false { didSet { updateSubtitlePosition() } }
     var onTogglePictureInPicture: (() -> Void)?
@@ -233,6 +235,7 @@ final class PlayerModel: ObservableObject {
 
     func showHistory() {
         sample(); save()
+        bookmarks = []; showBookmarkTime = false
         removeRenderedSubtitle()
         mediaSession = UUID(); showOnlineSubtitles = false
         nextFilePrompt = nil
@@ -286,6 +289,7 @@ final class PlayerModel: ObservableObject {
         }
         guard FileManager.default.isReadableFile(atPath: url.path) else { notice = "This file is not readable."; return }
         sample(); save()
+        bookmarks = []; showBookmarkTime = false
         removeRenderedSubtitle()
         mediaSession = UUID(); showOnlineSubtitles = false
         nextFilePrompt = nil
@@ -474,6 +478,35 @@ final class PlayerModel: ObservableObject {
         let target = direction > 0 ? chapters.first(where: { $0.time > position + 0.1 })
             : chapters.last(where: { $0.time < position - 1 })
         if let target { seek(target.time); save() }
+    }
+
+    func addBookmark(at time: Double? = nil) {
+        guard loaded else { return }
+        let time = time ?? seekTracker.target ?? engine.number("time-pos") ?? position
+        guard time.isFinite, time >= 0, time <= duration else { return }
+        if let existing = bookmarks.first(where: { abs($0 - time) < 0.1 }) {
+            showIndicator(symbol: "bookmark.fill", text: "Already bookmarked at \(clockTime(existing))")
+            return
+        }
+        bookmarks.append(time)
+        bookmarks.sort()
+        showIndicator(symbol: "bookmark.fill", text: "Bookmarked \(clockTime(time))")
+    }
+
+    func navigateBookmark(_ direction: Int) {
+        guard loaded, direction == -1 || direction == 1 else { return }
+        let current = seekTracker.target ?? engine.number("time-pos") ?? position
+        // Allow time to press Previous again while playback continues after a jump.
+        let target = direction > 0 ? bookmarks.first(where: { $0 > current + 0.1 })
+            : bookmarks.last(where: { $0 < current - 3 })
+        guard let target else {
+            showIndicator(symbol: "bookmark", text: bookmarks.isEmpty ? "No bookmarks"
+                          : direction > 0 ? "No next bookmark" : "No previous bookmark")
+            return
+        }
+        seek(target, showFeedback: false); save()
+        showIndicator(symbol: "bookmark.fill", text: "Bookmark \(clockTime(target))",
+                      progress: duration > 0 ? target / duration : 0)
     }
     func applySubtitleAppearance() {
         let p = PlayerPreferences.shared
