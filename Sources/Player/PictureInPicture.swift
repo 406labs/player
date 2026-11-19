@@ -403,10 +403,14 @@ private struct FloatingVideoControls: View {
             HStack(spacing: 8) {
                 button("xmark", label: "Close picture in picture", action: onReturn)
                 Spacer(minLength: 0)
-                Text(model.media?.deletingPathExtension().lastPathComponent ?? "Player")
+                if let segment = model.skippableSegment {
+                    EpisodeSkipButton(model: model, kind: segment)
+                } else {
+                    Text(model.media?.deletingPathExtension().lastPathComponent ?? "Player")
                     .font(.system(size: 11, weight: .medium)).lineLimit(1)
                     .padding(.horizontal, 10).padding(.vertical, 5)
                     .background(preferences.surface.opacity(0.92), in: Capsule())
+                }
                 Spacer(minLength: 0)
                 button("pip.exit", label: "Return to player", action: onReturn)
             }.padding(.horizontal, 24).padding(.vertical, 10)
@@ -417,7 +421,7 @@ private struct FloatingVideoControls: View {
                 HStack(spacing: 8) {
                     PlaybackSlider(value: model.position, duration: model.duration, media: model.media,
                                    previewsEnabled: false, accent: preferences.accentColor, progressHeight: 3, controlSize: .mini,
-                                   bookmarks: model.bookmarks,
+                                   bookmarks: model.bookmarks, intro: model.playbackIntro, outro: model.playbackOutro,
                                    onChange: { model.scrub(to: $0) },
                                    onEditingChanged: { model.setScrubbing($0); onInteractionChanged($0) })
                         .frame(height: 20).disabled(model.duration <= 0)

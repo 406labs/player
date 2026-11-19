@@ -9,6 +9,7 @@ public struct MediaTrack: Identifiable, Equatable {
     public let streamIndex: Int?
     public let codec: String
     public let selected: Bool
+    public let language: String?
 
     public init(_ raw: [String: Any]) {
         id = raw["id"] as? Int ?? 0
@@ -18,6 +19,7 @@ public struct MediaTrack: Identifiable, Equatable {
         selected = raw["selected"] as? Bool ?? false
         let name = raw["title"] as? String
         let language = raw["lang"] as? String
+        self.language = language
         codec = raw["codec"] as? String ?? ""
         let fallback = "\(kind == "sub" ? "Subtitle" : "Audio") \(id)"
 

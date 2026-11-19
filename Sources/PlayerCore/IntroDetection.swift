@@ -1,0 +1,170 @@
+import Foundation
+
+public enum EpisodeSegmentKind: String, CaseIterable, Sendable {
+    case intro, outro
+    public var title: String { self == .intro ? "Intro" : "Outro" }
+    public var scanSeconds: Double { self == .intro ? 900 : 600 }
+    public func scanStart(duration: Double) -> Double { self == .intro ? 0 : max(duration / 2, duration - scanSeconds) }
+}
+
+public struct IntroInterval: Codable, Equatable, Sendable {
+    public var start: Double
+    public var end: Double
+    public init(start: Double, end: Double) { self.start = start; self.end = end }
+    public func isValid(duration: Double) -> Bool {
+        start.isFinite && end.isFinite && duration.isFinite && start >= 0 && end > start && end <= duration
+    }
+    public func contains(_ time: Double) -> Bool { time >= start && time < end }
+}
+
+/// Only explicit episode naming establishes an automatic group.
+public struct IntroEpisode: Equatable {
+    public let group: String
+    public let number: Int
+    public init?(filename: String) {
+        let name = URL(fileURLWithPath: filename).deletingPathExtension().lastPathComponent
+            .replacingOccurrences(of: #"\[[^\]]*\]"#, with: "", options: .regularExpression)
+        let patterns = [#"(?i)^(.+?)[ ._-]+s(\d{1,2})e(\d{1,3})(?!\d|e\d|[-+]\d)"#,
+                        #"(?i)^(.+?)[ ._-]+(\d{1,2})x(\d{1,3})(?!\d|[-+]\d)"#,
+                        #"(?i)^(.+?)\s+-\s+()(\d{1,3})(?:\s|$)"#]
+        for pattern in patterns {
+            guard let regex = try? NSRegularExpression(pattern: pattern),
+                  let match = regex.firstMatch(in: name, range: NSRange(name.startIndex..., in: name)),
+                  let titleRange = Range(match.range(at: 1), in: name),
+                  let seasonRange = Range(match.range(at: 2), in: name),
+                  let episodeRange = Range(match.range(at: 3), in: name),
+                  let episode = Int(name[episodeRange]), episode > 0 else { continue }
+            let title = name[titleRange].lowercased().replacingOccurrences(of: #"[\W_]+"#, with: " ", options: .regularExpression)
+                .trimmingCharacters(in: .whitespaces)
+            guard !title.isEmpty else { return nil }
+            group = "\(title)|\(Int(name[seasonRange]) ?? 1)"; number = episode
+            return
+        }
+        return nil
+    }
+}
+
+public enum IntroDetection {
+    // Chromaprint algorithm 2: 1365-sample hop at 11025 Hz; its filters
+    // cover ~2.6 seconds. Map items to the center of that support so matching
+    // windows that straddle a transition do not skip into the following scene.
+    public static let step = 1365.0 / 11025
+    public static let delay = (19 * 1365.0 + 2731) / 11025
+    public static let scanSeconds: Double = 900
+
+    public static func chapter(_ chapters: [(title: String, time: Double)], duration: Double, kind: EpisodeSegmentKind = .intro) -> IntroInterval? {
+        let names: Set<String> = kind == .intro ? ["intro", "opening", "op", "opening credits", "opening theme"]
+            : ["outro", "ending", "ed", "credits", "end credits", "ending credits", "ending theme", "closing credits"]
+        var candidates: [IntroInterval] = []
+        for (index, chapter) in chapters.enumerated() {
+            guard names.contains(chapter.title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()) else { continue }
+            guard index + 1 < chapters.count || kind == .outro else { continue }
+            let interval = IntroInterval(start: chapter.time, end: index + 1 < chapters.count ? chapters[index + 1].time : duration)
+            let inWindow = kind == .intro ? interval.start < min(scanSeconds, duration / 2)
+                : interval.start >= kind.scanStart(duration: duration)
+            if interval.isValid(duration: duration), interval.end - interval.start <= (kind == .intro ? 240 : 600),
+               inWindow { candidates.append(interval) }
+        }
+        return candidates.count == 1 ? candidates[0] : nil
+    }
+
+    /// Match fingerprints by candidate time offsets, then verify bit distances
+    /// across the entire segment. Short logos, silence, and scan-edge fragments
+    /// cannot establish an opening. This runs on the analysis queue.
+    public static func matches(_ a: [UInt32], _ b: [UInt32], kind: EpisodeSegmentKind = .intro,
+                               endTimes: (Double, Double)? = nil) -> [IntroInterval] {
+        guard a.count > 180, b.count > 180 else { return [] }
+        var index: [UInt32: [Int]] = [:]
+        for (j, word) in b.enumerated() {
+            for key in [word & 65535, (word >> 16) | 65536] {
+                // Highly repetitive values (silence/tones) provide no useful alignment.
+                if index[key, default: []].count < 40 { index[key, default: []].append(j) }
+            }
+        }
+        var votes: [Int: Int] = [:]
+        for i in stride(from: 0, to: a.count, by: 3) {
+            for key in [a[i] & 65535, (a[i] >> 16) | 65536] {
+                let positions = index[key] ?? []
+                guard positions.count < 40 else { continue }
+                for j in positions { votes[i - j, default: 0] += 1 }
+            }
+        }
+        let offsets = votes.sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }.prefix(12).map(\.key)
+        var results: [IntroInterval] = []
+        for offset in offsets {
+            let lower = max(0, offset), upper = min(a.count, b.count + offset)
+            guard upper - lower > 180 else { continue }
+            var first: Int?, last = 0
+            func appendRun(terminalEnd: Double? = nil) {
+                guard let runStart = first, terminalEnd != nil || last < upper - 9 else { return }
+                // A few isolated similar words can extend a match into the
+                // preceding scene. Anchor both boundaries with a stable run.
+                let distances = (runStart...last).map { (a[$0] ^ b[$0 - offset]).nonzeroBitCount }
+                guard distances.count >= 8 else { return }
+                let windows = 0...(distances.count - 8)
+                guard let firstWindow = windows.first(where: { distances[$0..<($0 + 8)].allSatisfy { $0 <= 8 } }),
+                      let lastWindow = windows.reversed().first(where: { distances[$0..<($0 + 8)].allSatisfy { $0 <= 8 } }) else { return }
+                let first = runStart + firstWindow, last = runStart + lastWindow + 7
+                guard terminalEnd == nil || last >= upper - 9 else { return }
+                // Tail scans must establish a start, not start in mid-song.
+                guard kind == .intro || first > lower + 8 else { return }
+                let length = Double(last - first + 1) * step
+                guard (20...(kind == .intro ? 180.0 : 300.0)).contains(length) else { return }
+                let words = a[first...last]
+                guard Set(words).count > 50 else { return }
+                let distance = (first...last).reduce(0) { $0 + (a[$1] ^ b[$1 - offset]).nonzeroBitCount }
+                guard Double(distance) / Double(words.count) < 6 else { return }
+                let interval = IntroInterval(start: Double(first) * step + delay / 2,
+                                             end: terminalEnd ?? Double(last + 1) * step + delay / 2)
+                if !results.contains(where: { abs($0.start - interval.start) < 3 && abs($0.end - interval.end) < 3 }) {
+                    results.append(interval)
+                }
+            }
+            for i in lower..<upper {
+                if (a[i] ^ b[i - offset]).nonzeroBitCount <= 8 {
+                    if first == nil { first = i }
+                    last = i
+                } else if first != nil && i - last > 8 {
+                    appendRun(); first = nil
+                }
+            }
+            // Only matching physical file ends establish a terminal outro.
+            // Intro scan limits and a shorter reference are not end boundaries.
+            if kind == .outro, let ends = endTimes, last >= upper - 9,
+               upper >= a.count - 8, upper - offset >= b.count - 8,
+               abs(ends.0 - (Double(a.count) * step + delay)) <= 3,
+               abs(ends.1 - (Double(b.count) * step + delay)) <= 3,
+               abs(ends.0 - ends.1 - Double(offset) * step) <= 3 {
+                appendRun(terminalEnd: ends.0)
+            }
+        }
+        // Repeated musical phrases can align at several offsets, yielding a
+        // short match inside an already verified full opening. These are the
+        // same candidate, not separate footage that makes consensus ambiguous.
+        return results.filter { candidate in
+            !results.contains { other in
+                other.end - other.start > candidate.end - candidate.start + 3 &&
+                other.start <= candidate.start + 3 && other.end >= candidate.end - 3
+            }
+        }.sorted { $0.start < $1.start }
+    }
+
+    /// Two distinct reference episodes must agree. Multiple shared segments are
+    /// ambiguous (e.g. a recurring scene plus an opening), so offer neither.
+    public static func consensus(_ references: [[IntroInterval]]) -> IntroInterval? {
+        var agreed: [IntroInterval] = []
+        for i in references.indices {
+            for j in references.indices where j > i {
+                for a in references[i] {
+                    for b in references[j] where abs(a.start - b.start) <= 3 && abs(a.end - b.end) <= 3 {
+                        let interval = IntroInterval(start: max(a.start, b.start), end: min(a.end, b.end))
+                        if !agreed.contains(where: { abs($0.start - interval.start) <= 3 && abs($0.end - interval.end) <= 3 }) {
+                            agreed.append(interval)
+                        }
+                    }
+                }
+            }
+        }
+        return agreed.count == 1 ? agreed[0] : nil
+    }
+}

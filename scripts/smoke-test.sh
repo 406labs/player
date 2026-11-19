@@ -54,7 +54,7 @@ for argument in "$@"; do
         mkdir "$fixture_dir/Subfolder.mkv"
     fi
 done
-if [[ " $* " == *" --features-test "* || " $* " == *" --next-file-test "* ]]; then
+if [[ " $* " == *" --features-test "* || " $* " == *" --next-file-test "* || " $* " == *" --intro-test "* ]]; then
     cat > "$fixture_dir/chapters.txt" <<'CHAPTERS'
 ;FFMETADATA1
 [CHAPTER]
@@ -73,6 +73,15 @@ START=16000
 END=24000
 title=Ending
 CHAPTERS
+    if [[ " $* " == *" --intro-test "* ]]; then
+        python3 - "$fixture_dir/chapters.txt" <<'PY'
+from pathlib import Path
+import sys
+path = Path(sys.argv[1])
+path.write_text(path.read_text().replace("START=16000\nEND=24000", "START=16000\nEND=20000")
+                + "[CHAPTER]\nTIMEBASE=1/1000\nSTART=20000\nEND=24000\ntitle=After credits\n")
+PY
+    fi
     ffmpeg -nostdin -v error -i "$fixture_dir/subtitles.srt" -c:s ass -y "$fixture_dir/styled.ass"
     ffmpeg -nostdin -v error -i "$media_file" -i "$fixture_dir/chapters.txt" -i "$fixture_dir/styled.ass" \
         -map 0 -map 2:s -map_chapters 1 -c copy -y "$fixture_dir/Episode 1.mkv"
@@ -99,6 +108,9 @@ import json, subprocess, sys
 with open(sys.argv[1]) as f:
     result = json.load(f)
 print(json.dumps(result, indent=2))
+if "introChecks" in result:
+    assert result["introChecks"] and all(result["introChecks"].values()), result
+    sys.exit(0)
 if "bookmarkChecks" in result:
     assert result["bookmarkChecks"] and all(result["bookmarkChecks"].values()), result
     sys.exit(0)

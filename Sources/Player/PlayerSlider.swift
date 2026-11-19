@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import PlayerCore
 
 struct PlayerSlider: NSViewRepresentable {
     @Binding var value: Double
@@ -74,6 +75,8 @@ final class PlayerSliderCell: NSSliderCell {
     var progressHeight: CGFloat = 8
     var tickStep: Double?
     var bookmarkTimes: [Double] = []
+    var introInterval: IntroInterval?
+    var outroInterval: IntroInterval?
     private let bookmarkSymbol = NSImage(systemSymbolName: "bookmark.fill", accessibilityDescription: nil)
 
     override func drawKnob(_ knobRect: NSRect) {
@@ -105,12 +108,36 @@ final class PlayerSliderCell: NSSliderCell {
 
     override func drawBar(inside rect: NSRect, flipped: Bool) {
         let track = paintedTrackRect(flipped: flipped)
+        // Cut gaps out of the track, preserving its played/unplayed colors.
+        // The thumb and bookmarks are drawn after restoring the clip.
+        NSGraphicsContext.saveGraphicsState()
+        let clip = NSBezierPath(rect: track.insetBy(dx: -1, dy: -1)); clip.windingRule = .evenOdd
+        var segments: [IntroInterval] = []
+        for interval in [introInterval, outroInterval].compactMap({ $0 })
+            .filter({ $0.isValid(duration: maxValue) && $0.start >= minValue && maxValue > minValue })
+            .sorted(by: { $0.start < $1.start }) {
+            if let last = segments.last, interval.start <= last.end {
+                segments[segments.count - 1].end = max(last.end, interval.end)
+            } else { segments.append(interval) }
+        }
+        for interval in segments {
+            let start = track.minX + track.width * CGFloat((interval.start - minValue) / (maxValue - minValue))
+            let end = track.minX + track.width * CGFloat((interval.end - minValue) / (maxValue - minValue))
+            let dash = min(5, max(1, (end - start) / 3)), gap = min(3, dash * 0.6)
+            var x = start + dash
+            while x < end {
+                clip.appendRect(NSRect(x: x, y: track.minY - 1, width: min(gap, end - x), height: track.height + 2))
+                x += dash + gap
+            }
+        }
+        clip.addClip()
         NSColor.labelColor.withAlphaComponent(isEnabled ? 0.18 : 0.08).setFill()
         NSBezierPath(roundedRect: track, xRadius: progressHeight / 2, yRadius: progressHeight / 2).fill()
         let fillWidth = min(track.width, max(0, knobRect(flipped: flipped).midX - track.minX))
         let fill = NSRect(x: track.minX, y: track.minY, width: fillWidth, height: track.height)
         accent.withAlphaComponent(isEnabled ? 1 : 0.35).setFill()
         NSBezierPath(roundedRect: fill, xRadius: progressHeight / 2, yRadius: progressHeight / 2).fill()
+        NSGraphicsContext.restoreGraphicsState()
         if maxValue > minValue, !bookmarkTimes.isEmpty,
            let symbol = bookmarkSymbol?.withSymbolConfiguration(.init(paletteColors: [.labelColor])) {
             // Use the thumb's actual travel so markers stay aligned at both ends.

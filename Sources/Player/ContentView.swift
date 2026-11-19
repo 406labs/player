@@ -96,6 +96,13 @@ struct ContentView: View {
                             indicatorView(indicator).padding(28).allowsHitTesting(false)
                         }
                     }
+                    .overlay(alignment: .bottomTrailing) {
+                        if let segment = model.skippableSegment, !model.isPictureInPicture {
+                            EpisodeSkipButton(model: model, kind: segment)
+                                .padding(.trailing, 24)
+                                .padding(.bottom, model.isFullscreen ? max(24, model.fullscreenHUDHeight + 16) : 24)
+                        }
+                    }
                     .overlay(alignment: .bottom) {
                         if model.isFullscreen && model.media != nil {
                             HUDPresentation(visibility: model.fullscreenHUD) {
@@ -384,7 +391,7 @@ struct ContentView: View {
         HStack(spacing: 8) {
             if detail > 0 && layout.timeDisplay != .hidden { Text(clockTime(model.position)).fixedSize() }
             PlaybackSlider(value: model.position, duration: model.duration, media: model.media, previewsEnabled: preferences.timelinePreviews, accent: accent, progressHeight: layout.progressHeight,
-                           bookmarks: model.bookmarks,
+                           bookmarks: model.bookmarks, intro: model.playbackIntro, outro: model.playbackOutro,
                            onChange: { model.scrub(to: $0) }, onEditingChanged: { model.setScrubbing($0) })
                 .frame(minWidth: 48, idealWidth: 140, maxWidth: .infinity).frame(height: 32)
             if detail > 1 && (layout.timeDisplay == .duration || layout.timeDisplay == .remaining) {

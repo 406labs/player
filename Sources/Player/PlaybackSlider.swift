@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import PlayerCore
 
 /// A more substantial timeline, retaining AppKit's tracking and accessibility.
 struct PlaybackSlider: NSViewRepresentable {
@@ -11,6 +12,8 @@ struct PlaybackSlider: NSViewRepresentable {
     var progressHeight: Double = 8
     var controlSize: NSControl.ControlSize = .regular
     var bookmarks: [Double] = []
+    var intro: IntroInterval? = nil
+    var outro: IntroInterval? = nil
     var onChange: (Double) -> Void
     var onEditingChanged: (Bool) -> Void
 
@@ -40,6 +43,15 @@ struct PlaybackSlider: NSViewRepresentable {
         (slider.cell as? PlayerSliderCell)?.accent = NSColor(accent)
         (slider.cell as? PlayerSliderCell)?.progressHeight = progressHeight
         (slider.cell as? PlayerSliderCell)?.bookmarkTimes = bookmarks
+        let interval = intro.flatMap { $0.isValid(duration: duration) ? $0 : nil }
+        (slider.cell as? PlayerSliderCell)?.introInterval = interval
+        let ending = outro.flatMap { $0.isValid(duration: duration) ? $0 : nil }
+        (slider.cell as? PlayerSliderCell)?.outroInterval = ending
+        let descriptions = [("Intro", interval), ("Outro", ending)].compactMap { name, range in
+            range.map { "\(name) from \(clockTime($0.start)) to \(clockTime($0.end))" }
+        }.joined(separator: "; ")
+        slider.toolTip = descriptions.isEmpty ? nil : descriptions
+        slider.setAccessibilityHelp(descriptions.isEmpty ? nil : descriptions)
         slider.setAccessibilityValueDescription("\(clockTime(value)) of \(clockTime(duration))")
         slider.needsDisplay = true
         slider.preparePreviewsIfNeeded()
@@ -89,7 +101,7 @@ final class TimelineSlider: NSSlider {
         let fraction = max(0, min(1, (point.x - track.minX) / max(1, track.width)))
         let time = fraction * maxValue
         let panel = previewPanel ?? TimelinePreviewPanel(); previewPanel = panel
-        panel.timestamp.stringValue = (previewApproximate ? "≈ " : "") + clockTime(time)
+        panel.timestamp.stringValue = previewTimestamp(time)
         previewAnchor = convert(NSPoint(x: point.x, y: isFlipped ? bounds.minY : bounds.maxY), to: nil)
         positionPreview()
         if panel.parent !== window { window.addChildWindow(panel, ordered: .above) }
@@ -103,7 +115,7 @@ final class TimelineSlider: NSSlider {
             displayPreview(cached)
         } else {
             previewApproximate = true
-            panel.timestamp.stringValue = "≈ " + clockTime(time)
+            panel.timestamp.stringValue = previewTimestamp(time)
             panel.setLoading(true)
         }
         schedulePreview()
@@ -118,7 +130,7 @@ final class TimelineSlider: NSSlider {
         guard let panel = previewPanel else { return }
         previewApproximate = frame.approximate
         panel.display(image: frame.image)
-        panel.timestamp.stringValue = (frame.approximate ? "≈ " : "") + clockTime(previewTime)
+        panel.timestamp.stringValue = previewTimestamp(previewTime)
         panel.setLoading(!frame.isFinal, dimImage: false)
         positionPreview()
     }
@@ -130,6 +142,11 @@ final class TimelineSlider: NSSlider {
         origin.x = min(limits.maxX - panel.frame.width, max(limits.minX, origin.x - panel.frame.width / 2))
         origin.y = min(screen.maxY - panel.frame.height, origin.y + 10)
         panel.setFrameOrigin(origin)
+    }
+    private func previewTimestamp(_ time: Double) -> String {
+        let cell = cell as? PlayerSliderCell
+        let label = cell?.introInterval?.contains(time) == true ? "Intro · " : cell?.outroInterval?.contains(time) == true ? "Outro · " : ""
+        return label + (previewApproximate ? "≈ " : "") + clockTime(time)
     }
     private func schedulePreview() {
         guard hoverRequest == nil, let media else { return }

@@ -36,6 +36,31 @@ final class PlayerModel: ObservableObject {
     private var finderPreferencesSubscription: AnyCancellable?
     @Published private(set) var chapters: [MediaChapter] = []
     @Published private(set) var bookmarks: [Double] = []
+    private let introStore = IntroStore()
+    private lazy var segmentAnalyses: [EpisodeSegmentKind: IntroAnalysis] = [
+        .intro: IntroAnalysis(store: introStore), .outro: IntroAnalysis(store: introStore)
+    ]
+    private struct SegmentState {
+        var interval: IntroInterval?
+        var usesAudioTiming = false
+        var dismissed = false
+        var analyzing = false
+    }
+    @Published private var episodeSegments: [EpisodeSegmentKind: SegmentState] = [:]
+    var introDismissed: Bool { episodeSegments[.intro]?.dismissed == true }
+    var outroDismissed: Bool { episodeSegments[.outro]?.dismissed == true }
+    var analyzingIntro: Bool { episodeSegments[.intro]?.analyzing == true }
+    var playbackIntro: IntroInterval? { playbackSegment(.intro) }
+    var playbackOutro: IntroInterval? { playbackSegment(.outro) }
+    private func playbackSegment(_ kind: EpisodeSegmentKind) -> IntroInterval? {
+        guard let state = episodeSegments[kind], let interval = state.interval else { return nil }
+        let delay = state.usesAudioTiming ? audioDelay : 0
+        let adjusted = IntroInterval(start: max(0, interval.start + delay), end: min(duration, interval.end + delay))
+        return adjusted.isValid(duration: duration) ? adjusted : nil
+    }
+    var canSkipIntro: Bool { loaded && !isSeeking && playbackIntro?.contains(position) == true }
+    var canSkipOutro: Bool { loaded && !isSeeking && playbackOutro?.contains(position) == true }
+    var skippableSegment: EpisodeSegmentKind? { canSkipIntro ? .intro : canSkipOutro ? .outro : nil }
     private var pendingMedia: URL?
     private var seekTracker = SeekTracker()
     private var scrubTimer: Timer?
@@ -235,6 +260,7 @@ final class PlayerModel: ObservableObject {
 
     func showHistory() {
         sample(); save()
+        resetIntro()
         bookmarks = []; showBookmarkTime = false
         removeRenderedSubtitle()
         mediaSession = UUID(); showOnlineSubtitles = false
@@ -289,6 +315,7 @@ final class PlayerModel: ObservableObject {
         }
         guard FileManager.default.isReadableFile(atPath: url.path) else { notice = "This file is not readable."; return }
         sample(); save()
+        resetIntro()
         bookmarks = []; showBookmarkTime = false
         removeRenderedSubtitle()
         mediaSession = UUID(); showOnlineSubtitles = false
@@ -421,6 +448,7 @@ final class PlayerModel: ObservableObject {
         audioDelay = record.audioKey.flatMap { record.audioDelayByTrack[$0] } ?? 0
         engine.set("audio-delay", "\(audioDelay)")
         save()
+        detectIntro(); detectOutro()
     }
     func nudgeAudio(_ amount: Double) { setAudioDelay(((audioDelay + amount) * 10).rounded() / 10) }
     func resetAudioSync() { setAudioDelay(0) }
@@ -829,12 +857,59 @@ final class PlayerModel: ObservableObject {
         lastSave = Date()
     }
     func shutdown(completion: @escaping () -> Void) {
+        segmentAnalyses.values.forEach { $0.cancel() }
         sample(); save(); timer?.invalidate(); indicatorTimer?.invalidate(); cancelExtraction()
         removeRenderedSubtitle()
         nextFilePrompt = nil
         cancelScrubPreview()
         finder.flush(completion: completion)
     }
+
+    private func resetIntro() {
+        segmentAnalyses.values.forEach { $0.cancel() }; episodeSegments = [:]
+    }
+    func detectIntro(reset: Bool = false) { detectSegment(.intro, reset: reset) }
+    func detectOutro(reset: Bool = false) { detectSegment(.outro, reset: reset) }
+    private func detectSegment(_ kind: EpisodeSegmentKind, reset: Bool) {
+        guard let analysis = segmentAnalyses[kind] else { return }
+        analysis.cancel(); episodeSegments[kind] = SegmentState()
+        guard loaded, let media, IntroAnalysis.isVideo(media), let identity = IntroMediaIdentity(url: media) else { return }
+        if reset {
+            do { try introStore.clearOverride(for: identity, kind: kind) }
+            catch { return }
+        }
+        if introStore.override(for: identity, kind: kind)?.source == .dismissed {
+            episodeSegments[kind] = SegmentState(dismissed: true); return
+        }
+        if let chapter = IntroDetection.chapter(chapters.map { ($0.title, $0.time) }, duration: duration, kind: kind) {
+            episodeSegments[kind] = SegmentState(interval: chapter); return
+        }
+        guard let track = audioTracks.first(where: { $0.id == selectedAudioID }), let stream = track.streamIndex,
+              track.externalFile == nil else { return }
+        let session = mediaSession, trackKey = track.key
+        episodeSegments[kind] = SegmentState(analyzing: true)
+        analysis.analyze(.init(media: media, stream: stream, audioOrdinal: audioTracks.firstIndex(where: { $0.id == track.id }) ?? 0,
+                              language: track.language, trackKey: trackKey, duration: duration, kind: kind)) { [weak self] result in
+            guard let self, self.mediaSession == session, self.audioTracks.first(where: { $0.id == self.selectedAudioID })?.key == trackKey else { return }
+            self.episodeSegments[kind] = SegmentState(interval: result.interval, usesAudioTiming: true)
+        }
+    }
+    func skipIntro() { skipSegment(.intro) }
+    func skipOutro() { skipSegment(.outro) }
+    func skipSegment(_ kind: EpisodeSegmentKind) {
+        guard loaded, !isSeeking, let interval = playbackSegment(kind), interval.contains(position) else { return }
+        seek(interval.end); save()
+        showIndicator(symbol: "forward.end.fill", text: "\(kind.title) skipped")
+    }
+    func dismissIntro() { dismissSegment(.intro) }
+    func dismissOutro() { dismissSegment(.outro) }
+    func dismissSegment(_ kind: EpisodeSegmentKind) {
+        guard let media, let identity = IntroMediaIdentity(url: media) else { return }
+        do { try introStore.saveOverride(.init(interval: nil, source: .dismissed), for: identity, kind: kind) }
+        catch { return }
+        segmentAnalyses[kind]?.cancel(); episodeSegments[kind] = SegmentState(dismissed: true)
+    }
+
 }
 
 func clockTime(_ seconds: Double) -> String {

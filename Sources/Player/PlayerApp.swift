@@ -86,7 +86,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let files = pendingFiles + CommandLine.arguments.dropFirst().filter { !$0.hasPrefix("-") }.map { URL(fileURLWithPath: $0) }
         if let first = files.first { model.open(first) }
         if CommandLine.arguments.contains("--smoke-test") {
-            if CommandLine.arguments.contains("--visual-sync-test") { runVisualSubtitleSyncSmokeTest(model: model, window: window) }
+            if CommandLine.arguments.contains("--intro-test") { runIntroSmokeTest(model: model, window: window) }
+            else if CommandLine.arguments.contains("--visual-sync-test") { runVisualSubtitleSyncSmokeTest(model: model, window: window) }
             else if CommandLine.arguments.contains("--fullscreen-controls-test") { runFullscreenControlsSmokeTest() }
             else if CommandLine.arguments.contains("--sleep-test") { runSleepSmokeTest() }
             else if CommandLine.arguments.contains("--media-keys-test") { runMediaKeysSmokeTest() }
@@ -185,6 +186,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let playbackItem = NSMenuItem(title: "Playback", action: nil, keyEquivalent: "")
         playbackItem.submenu = playback; menu.addItem(playbackItem)
         playback.addItem(withTitle: "Jump to Time…", action: #selector(jumpToTime), keyEquivalent: "j").target = self
+        let skipIntro = playback.addItem(withTitle: "Skip Intro", action: #selector(skipIntro), keyEquivalent: "i")
+        skipIntro.target = self; skipIntro.keyEquivalentModifierMask = []
+        playback.addItem(withTitle: "Dismiss Intro", action: #selector(toggleIntroDismissal), keyEquivalent: "").target = self
+        let skipOutro = playback.addItem(withTitle: "Skip Outro", action: #selector(skipOutro), keyEquivalent: "o")
+        skipOutro.target = self; skipOutro.keyEquivalentModifierMask = []
+        playback.addItem(withTitle: "Dismiss Outro", action: #selector(toggleOutroDismissal), keyEquivalent: "").target = self
         let bookmark = playback.addItem(withTitle: "Bookmark Current Time", action: #selector(addBookmark), keyEquivalent: "b")
         bookmark.target = self; bookmark.keyEquivalentModifierMask = []
         playback.addItem(withTitle: "Bookmark a Time…", action: #selector(bookmarkTime), keyEquivalent: "b").target = self
@@ -264,6 +271,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             case 0: self.model.cycleAudio()
             case 1: self.model.cycleSubtitle()
             case 11: if !event.isARepeat { self.model.addBookmark() }
+            case 34: self.model.skipIntro()
+            case 31: self.model.skipOutro()
             case 45:
                 if event.modifierFlags.contains(.shift) { self.model.navigateBookmark(1) }
                 else { self.model.navigateFolder(1) }
@@ -316,6 +325,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         case #selector(previousChapter), #selector(nextChapter), #selector(selectChapter(_:)): return model.media != nil && !model.chapters.isEmpty
         case #selector(previousFrame), #selector(nextFrame): return model.media != nil && !(NSApp.keyWindow?.firstResponder is NSTextView)
         case #selector(jumpToTime): return model.media != nil && model.duration > 0
+        case #selector(skipIntro): return model.canSkipIntro && window.attachedSheet == nil && !(NSApp.keyWindow?.firstResponder is NSTextView)
+        case #selector(toggleIntroDismissal):
+            item.title = model.introDismissed ? "Restore Intro Detection" : "Dismiss Intro"
+            return model.loaded && (model.introDismissed || model.playbackIntro != nil)
+        case #selector(skipOutro): return model.canSkipOutro && window.attachedSheet == nil && !(NSApp.keyWindow?.firstResponder is NSTextView)
+        case #selector(toggleOutroDismissal):
+            item.title = model.outroDismissed ? "Restore Outro Detection" : "Dismiss Outro"
+            return model.loaded && (model.outroDismissed || model.playbackOutro != nil)
         case #selector(addBookmark), #selector(previousBookmark), #selector(nextBookmark):
             return model.loaded && window.attachedSheet == nil && !(NSApp.keyWindow?.firstResponder is NSTextView)
         case #selector(bookmarkTime): return model.loaded && model.duration > 0 && window.attachedSheet == nil
@@ -327,6 +344,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         model.showShortcuts.toggle()
     }
     @objc private func jumpToTime() { model.showJumpToTime = true }
+    @objc private func skipIntro() { model.skipIntro() }
+    @objc private func skipOutro() { model.skipOutro() }
+    @objc private func toggleOutroDismissal() {
+        if model.outroDismissed { model.detectOutro(reset: true) }
+        else { model.dismissOutro() }
+    }
+    @objc private func toggleIntroDismissal() {
+        if model.introDismissed { model.detectIntro(reset: true) }
+        else { model.dismissIntro() }
+    }
     @objc private func addBookmark() { model.addBookmark() }
     @objc private func bookmarkTime() {
         if model.isPictureInPicture { pictureInPicture?.stop() }

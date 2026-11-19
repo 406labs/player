@@ -48,6 +48,20 @@ Hover over the timeline for a timestamp and an aspect-fitted thumbnail. A small 
 
 The **Playback** menu provides **Jump to Time…** (⌘J), chapters (⌥← / ⌥→), and frame stepping (`,` / `.`). Jump accepts seconds, `mm:ss`, or `hh:mm:ss`, including fractional seconds. Frame stepping pauses playback; stepping backward may be slower on files with long keyframe intervals.
 
+### Episode intros and outros
+
+Player automatically recognizes explicitly labeled **Intro**, **Opening**, **OP**, **Opening Credits**, and **Opening Theme** chapters when a following chapter supplies a valid end. Otherwise it compares local audio fingerprints with nearby episodes, requiring two other episodes to agree. It works outward through the season when earlier candidates have no matching opening or cannot be read, stopping once a confident match is found. Install the optional audio detector with `brew install chromaprint` (FFmpeg is also required).
+
+Outros use the same automatic matching. Explicit **Outro**, **Ending**, **ED**, **Credits**, **End Credits**, **Ending Credits**, **Ending Theme**, and **Closing Credits** chapters near the end are recognized. The next chapter marks the outro's end, preserving a following scene or preview; a final credits chapter can end at the file's end. Audio matching scans the last ten minutes, limited to the episode's second half, and looks for repeated endings lasting 20–300 seconds. It only extends a match to the file's end when both files' audio fingerprints confirm that boundary.
+
+Automatic grouping recognizes names such as `Suits S04E01`, `Show 1x02`, and `[Group] Anime Name - 03`. It compares video files from the same folder and season, scans the first 15 minutes, and looks for repeated openings lasting 20–180 seconds. Uncertain filenames, silence, short logos, incomplete matches, and ambiguous repeated segments produce no button. Changed themes or dialogue over the opening can prevent a match.
+
+**Skip Intro** appears during an identified opening; press **I** or click it to seek to its end. **Skip Outro** works the same way with **O**, stopping at the detected end rather than jumping over a following scene. Both work in fullscreen and in PiP's hover controls. There is no episode picker or timing setup. If detection is uncertain, playback continues normally. Dismiss an incorrect result through the button's context menu or **Playback → Dismiss Intro/Outro**; the corresponding menu changes to **Restore Intro/Outro Detection** so dismissal can be undone. Intro and outro dismissals are independent. Automatic skipping is not enabled.
+
+The playback bar draws intro and outro segments as dashes, including fullscreen and PiP. The pattern remains distinct with any accent color while preserving the usual played/unplayed fill. Dashes remain visible after you pass a segment, and timeline previews identify it as **Intro** or **Outro**. Dismissing a segment removes its markings too.
+
+Analysis runs locally on a shared background queue, processes one file at a time, and is cancelled when you switch files or audio tracks. Each segment search has a two-minute time budget. Fingerprints, results, and dismissals are cached separately for intros and outros in `~/Library/Application Support/Player/Intros`; source videos are not modified. Changed files invalidate cached data. Audio-derived markers follow the selected track's audio delay; chapter times use the video timeline. Chapter detection remains available without fingerprint tooling or matching episodes.
+
 The **Subtitles** settings tab controls font, font size, outline, background opacity, and vertical position. Changes apply immediately. ASS/SSA retains its own styling by default; enable **Override ASS/SSA file styling** to apply these controls to styled subtitles. Image subtitles cannot be restyled.
 
 In fullscreen and PiP, subtitles rise above the playback controls while the HUD is visible and return to their saved position when it hides. Clearance follows the control height and window size; subtitles already positioned higher stay there. ASS dialogue keeps its font and styling, while explicitly positioned signs remain under the subtitle script's control.
@@ -130,6 +144,8 @@ macOS asks permission for Player to control Finder when it first writes a commen
 | Jump to time | ⌘J |
 | Picture in picture | ⌥⌘P |
 | Previous / next chapter | ⌥← / ⌥→ |
+| Skip intro | I |
+| Skip outro | O |
 | Previous / next frame | , / . |
 | Close window and save progress | ⌘W |
 | Open subtitle file | ⇧⌘O |
@@ -173,6 +189,7 @@ swift run Player /absolute/path/to/video.mkv
 ./scripts/smoke-test.sh --interaction-test
 ./scripts/smoke-test.sh --seek-test
 ./scripts/smoke-test.sh --bookmarks-test --headless
+./scripts/smoke-test.sh --intro-test --headless
 ./scripts/smoke-test.sh --completion-test
 ./scripts/smoke-test.sh --media-keys-test
 ./scripts/smoke-test.sh --sleep-test
