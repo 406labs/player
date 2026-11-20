@@ -94,6 +94,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             else if CommandLine.arguments.contains("--completion-test") { runCompletionSmokeTest() }
             else if CommandLine.arguments.contains("--pip-test") { runPictureInPictureSmokeTest() }
             else if CommandLine.arguments.contains("--preview-test") { runPreviewSmokeTest() }
+            else if CommandLine.arguments.contains("--next-file-keys-test") { runNextFileKeysSmokeTest() }
             else if CommandLine.arguments.contains("--next-file-test") { runNextFileSmokeTest() }
             else if CommandLine.arguments.contains("--features-test") { runFeaturesSmokeTest() }
             else if CommandLine.arguments.contains("--bookmarks-test") { runBookmarksSmokeTest() }
@@ -246,9 +247,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         NSApp.mainMenu = menu
         NSApp.windowsMenu = windows
     }
+    private func handleNextFilePromptKey(_ event: NSEvent, sheet: NSWindow?) -> Bool {
+        // The completion sheet owns keyboard focus, but file navigation
+        // should still work while the user decides what to play next.
+        guard model.nextFilePrompt != nil, let sheet, let eventWindow = event.window,
+              eventWindow === sheet || eventWindow === window,
+              sheet.attachedSheet == nil,
+              !(eventWindow.firstResponder is NSTextView),
+              event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
+              event.keyCode == 45 || event.keyCode == 35 else { return false }
+        if !event.isARepeat { model.navigateFolder(event.keyCode == 45 ? 1 : -1) }
+        return true
+    }
+
     private func installKeys() {
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self, let eventWindow = event.window, eventWindow === self.window || eventWindow === self.pictureInPicture?.window,
+            guard let self, let eventWindow = event.window else { return event }
+            if self.handleNextFilePromptKey(event, sheet: self.window.attachedSheet) { return nil }
+            guard eventWindow === self.window || eventWindow === self.pictureInPicture?.window,
                   event.window?.attachedSheet == nil else { return event }
             if self.model.showVisualSubtitleSync, let timeline = event.window?.firstResponder as? SubtitleTimelineCanvas,
                [123, 124].contains(event.keyCode) || (event.keyCode == 53 && timeline.isDragging),
@@ -1064,6 +1080,68 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
     }
 
+    private func runNextFileKeysSmokeTest() {
+        model.volume = 0
+        Task { @MainActor in
+            @MainActor func waitForLoad(_ url: URL) async {
+                for _ in 0..<40 {
+                    if model.loaded && model.media == url && model.duration > 0 { return }
+                    try? await Task.sleep(nanoseconds: 100_000_000)
+                }
+            }
+            let original = model.media!
+            let next = original.deletingLastPathComponent().appendingPathComponent("Episode 2.mkv")
+            await waitForLoad(original)
+            let preferences = PlayerPreferences.shared
+            preferences.nextFileBehavior = .ask
+            let prompt = NextFilePrompt(current: original, next: next)
+            model.nextFilePrompt = prompt
+            // AppKit does not attach SwiftUI sheets to an ordered-out parent.
+            // Exercise the same handler with a real offscreen prompt window.
+            let sheet = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 448, height: 240),
+                                 styleMask: [.titled], backing: .buffered, defer: false)
+            sheet.contentView = NSHostingView(rootView: NextFilePromptView(model: model, prompt: prompt))
+            sheet.contentView?.layoutSubtreeIfNeeded()
+            @MainActor func key(_ code: UInt16, _ characters: String,
+                                modifiers: NSEvent.ModifierFlags = [], repeatKey: Bool = false) -> NSEvent {
+                NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers,
+                                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: sheet.windowNumber,
+                                 context: nil, characters: characters, charactersIgnoringModifiers: characters,
+                                 isARepeat: repeatKey, keyCode: code)!
+            }
+            var checks: [String: Bool] = [:]
+            checks["promptPreviousAtFolderStartDoesNotWrap"] = handleNextFilePromptKey(key(35, "p"), sheet: sheet)
+                && model.media == original && model.nextFilePrompt?.id == prompt.id
+                && model.indicator?.text == "First file in this folder"
+            checks["promptIgnoresModifiedKeys"] = [NSEvent.ModifierFlags.shift, .command, .option, .control].allSatisfy {
+                !handleNextFilePromptKey(key(45, "n", modifiers: $0), sheet: sheet)
+                    && !handleNextFilePromptKey(key(35, "p", modifiers: $0), sheet: sheet)
+            }
+            checks["promptLeavesSpaceAndEscapeToSheet"] = !handleNextFilePromptKey(key(49, " "), sheet: sheet)
+                && !handleNextFilePromptKey(key(53, "\u{1b}"), sheet: sheet)
+            checks["promptIgnoresKeyRepeat"] = handleNextFilePromptKey(key(45, "n", repeatKey: true), sheet: sheet)
+                && model.media == original
+            checks["promptRequiresSheet"] = !handleNextFilePromptKey(key(45, "n"), sheet: nil)
+            let handledNext = handleNextFilePromptKey(key(45, "n"), sheet: sheet)
+            await waitForLoad(next)
+            checks["promptNLoadsNextAndClearsPrompt"] = handledNext && model.media == next && model.loaded
+                && !model.paused && model.nextFilePrompt == nil && preferences.nextFileBehavior == .ask
+            checks["unrelatedSheetDoesNotNavigate"] = !handleNextFilePromptKey(key(35, "p"), sheet: sheet)
+                && model.media == next
+            model.nextFilePrompt = NextFilePrompt(current: next, next: next)
+            let handledPrevious = handleNextFilePromptKey(key(35, "p"), sheet: sheet)
+            await waitForLoad(original)
+            checks["promptPLoadsPreviousAndClearsPrompt"] = handledPrevious && model.media == original && model.loaded
+                && !model.paused && model.nextFilePrompt == nil && preferences.nextFileBehavior == .ask
+            checks["headlessKeepsWindowsHidden"] = !NSApp.windows.contains(where: { $0.isVisible })
+            if let path = ProcessInfo.processInfo.environment["PLAYER_SMOKE_OUTPUT"],
+               let data = try? JSONSerialization.data(withJSONObject: ["nextFileChecks": checks], options: [.prettyPrinted, .sortedKeys]) {
+                try? data.write(to: URL(fileURLWithPath: path))
+            }
+            NSApp.terminate(nil)
+        }
+    }
+
     private func runNextFileSmokeTest() {
         model.volume = 0
         Task { @MainActor in
@@ -1151,6 +1229,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             checks["alwaysStopsAtFolderEnd"] = model.media == next && model.paused && model.nextFilePrompt == nil
             preferences.resetPlayback()
             checks["resetRestoresPrompt"] = preferences.nextFileBehavior == .ask
+
             if let path = ProcessInfo.processInfo.environment["PLAYER_SMOKE_OUTPUT"],
                let data = try? JSONSerialization.data(withJSONObject: ["nextFileChecks": checks], options: [.prettyPrinted, .sortedKeys]) {
                 try? data.write(to: URL(fileURLWithPath: path))

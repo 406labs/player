@@ -54,7 +54,7 @@ for argument in "$@"; do
         mkdir "$fixture_dir/Subfolder.mkv"
     fi
 done
-if [[ " $* " == *" --features-test "* || " $* " == *" --next-file-test "* || " $* " == *" --intro-test "* ]]; then
+if [[ " $* " == *" --features-test "* || " $* " == *" --next-file-test "* || " $* " == *" --next-file-keys-test "* || " $* " == *" --intro-test "* ]]; then
     cat > "$fixture_dir/chapters.txt" <<'CHAPTERS'
 ;FFMETADATA1
 [CHAPTER]
