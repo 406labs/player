@@ -7,13 +7,16 @@ public final class IntroAnalysis {
         public let media: URL
         public let stream: Int
         public let audioOrdinal: Int
+        public let audioTrackCount: Int
+        public let captureOnly: Bool
         public let language: String?
         public let trackKey: String
         public let duration: Double
         public let kind: EpisodeSegmentKind
-        public init(media: URL, stream: Int, audioOrdinal: Int, language: String?, trackKey: String, duration: Double, kind: EpisodeSegmentKind = .intro) {
+        public init(media: URL, stream: Int, audioOrdinal: Int, language: String?, trackKey: String, duration: Double, kind: EpisodeSegmentKind = .intro, audioTrackCount: Int = 1, captureOnly: Bool = false) {
             self.media = media; self.stream = stream; self.audioOrdinal = audioOrdinal; self.language = language
             self.trackKey = trackKey; self.duration = duration; self.kind = kind
+            self.audioTrackCount = audioTrackCount; self.captureOnly = captureOnly
         }
     }
     public struct Result {
@@ -40,17 +43,16 @@ public final class IntroAnalysis {
         ["/opt/homebrew/bin/", "/usr/local/bin/"].map { $0 + name }.first { FileManager.default.isExecutableFile(atPath: $0) }
     }
     public static func candidates(for media: URL) -> [URL] {
-        guard let episode = IntroEpisode(filename: media.lastPathComponent), let queue = try? FolderQueue(current: media) else { return [] }
-        let candidates = queue.files.compactMap { url -> (url: URL, episode: Int, distance: Int)? in
-            guard url != media.standardizedFileURL, isVideo(url), let other = IntroEpisode(filename: url.lastPathComponent),
-                  other.group == episode.group, other.number != episode.number else { return nil }
-            return (url, other.number, abs(other.number - episode.number))
-        }.sorted { $0.distance == $1.distance ? $0.url.path < $1.url.path : $0.distance < $1.distance }
-        var result: [URL] = [], episodes: Set<Int> = []
-        for item in candidates where episodes.insert(item.episode).inserted {
-            result.append(item.url)
+        guard let queue = try? FolderQueue(current: media) else { return [] }
+        let episode = IntroEpisode(filename: media.lastPathComponent)
+        func rank(_ url: URL) -> Int {
+            guard let episode, let other = IntroEpisode(filename: url.lastPathComponent), other.group == episode.group else { return Int.max }
+            return abs(other.number - episode.number)
         }
-        return result
+        return queue.files.filter { $0 != media.standardizedFileURL && isVideo($0) }.sorted {
+            let a = rank($0), b = rank($1)
+            return a == b ? $0.path < $1.path : a < b
+        }
     }
     public static func isVideo(_ url: URL) -> Bool {
         ["mkv", "mp4", "m4v", "mov", "avi", "webm", "mpg", "mpeg", "ts", "m2ts", "wmv", "flv", "ogv"].contains(url.pathExtension.lowercased())
@@ -70,49 +72,100 @@ public final class IntroAnalysis {
     private func perform(_ request: Request, token: UUID) -> Result {
         guard request.duration.isFinite, request.duration > 0 else { return Result(interval: nil, message: "Duration is unavailable.") }
         guard let identity = IntroMediaIdentity(url: request.media) else { return Result(interval: nil, message: "This file cannot be analyzed.") }
-        if let saved = store.detection(for: identity, track: request.trackKey, kind: request.kind),
-           let interval = saved.interval, interval.isValid(duration: request.duration) {
-            return Result(interval: interval, message: "\(request.kind.title) found by audio matching.")
+        let episode = IntroEpisode(filename: request.media.lastPathComponent)
+        if store.override(for: identity, kind: request.kind)?.source == .dismissed {
+            return Result(interval: nil, message: "This segment was dismissed.")
         }
         var seen: Set<URL> = [request.media.standardizedFileURL.resolvingSymlinksInPath()]
         let references = Self.candidates(for: request.media)
             .map { $0.standardizedFileURL.resolvingSymlinksInPath() }
             .filter { seen.insert($0).inserted }
-        guard references.count >= 2 else { return Result(interval: nil, message: "Not enough episodes for automatic \(request.kind.rawValue) detection.") }
+        var liveFiles: [String: IntroMediaIdentity] = [identity.path: identity]
+        for url in references {
+            if let media = IntroMediaIdentity(url: url) {
+                liveFiles[media.path] = media
+            }
+        }
         guard Self.executable("ffmpeg") != nil, Self.executable("ffprobe") != nil, Self.executable("fpcalc") != nil else {
+            if !request.captureOnly, let saved = store.detection(for: identity, track: request.trackKey, kind: request.kind),
+               let interval = saved.interval, interval.isValid(duration: request.duration) {
+                return Result(interval: interval, message: "\(request.kind.title) found in the cache.")
+            }
             return Result(interval: nil, message: "Audio detection needs FFmpeg and Chromaprint. Chapter detection remains available.")
         }
         do {
-            // Search progressively, with one decoder at a time and a total time
-            // budget so a large season or damaged file cannot scan indefinitely.
             let deadline = Date().addingTimeInterval(120)
             let start = request.kind.scanStart(duration: request.duration)
             let primary = try fingerprint(identity, stream: request.stream, kind: request.kind, duration: request.duration, token: token, deadline: deadline)
-            var matches: [[IntroInterval]] = [], evidence: [IntroMediaIdentity] = []
+            let observation = IntroFingerprintSnapshot(episode: episode, kind: request.kind, identity: identity, stream: request.stream,
+                audioOrdinal: request.audioOrdinal, audioTrackCount: request.audioTrackCount, language: request.language,
+                duration: request.duration, words: primary)
+            let library = store.library
+            // Keep observations even when there is no match yet. Later standalone
+            // releases can establish a new theme without the earlier files.
+            guard current(token), identity.isCurrent else { throw Failure.cancelled }
+            try? store.saveObservation(observation)
+            if request.captureOnly { return Result(interval: nil, message: "Episode fingerprint retained.") }
+            var matches: [[IntroInterval]] = [], evidence: [IntroFingerprintSnapshot] = []
+            var usedSources: Set<String> = [identity.path]
+            var usedFingerprints: Set<String> = [observation.fingerprintID]
+            func consider(_ snapshot: IntroFingerprintSnapshot) throws -> Result? {
+                guard current(token), Date() < deadline else { throw Failure.cancelled }
+                guard !usedSources.contains(snapshot.identity.path), usedFingerprints.insert(snapshot.fingerprintID).inserted else { return nil }
+                guard !([observation] + evidence).contains(where: { IntroDetection.sameRecording($0.words, snapshot.words) }) else { return nil }
+                library.markUsed(snapshot)
+                let endTimes = request.kind == .outro ? (request.duration - start,
+                    snapshot.duration - request.kind.scanStart(duration: snapshot.duration)) : nil
+                let found = IntroDetection.matches(primary, snapshot.words, kind: request.kind, endTimes: endTimes)
+                    .map { IntroInterval(start: $0.start + start, end: min(request.duration, $0.end + start)) }
+                guard !found.isEmpty else { return nil }
+                usedSources.insert(snapshot.identity.path); matches.append(found); evidence.append(snapshot)
+                var strongInterval: IntroInterval?
+                if let pair = IntroDetection.strongPair(primary, snapshot.words, kind: request.kind, endTimes: endTimes),
+                   request.kind == .outro || pair.reference.start < snapshot.duration / 2 {
+                    let interval = IntroInterval(start: pair.primary.start + start, end: min(request.duration, pair.primary.end + start))
+                    if matches.flatMap({ $0 }).allSatisfy({ abs($0.start - interval.start) <= 3 && abs($0.end - interval.end) <= 3 }) {
+                        strongInterval = interval
+                    }
+                }
+                guard let interval = strongInterval ?? IntroDetection.consensus(matches), interval.isValid(duration: request.duration),
+                      (request.kind == .intro ? interval.start < request.duration / 2 : interval.start >= start) else { return nil }
+                guard current(token), identity.isCurrent else { throw Failure.cancelled }
+                let supporting = zip(matches, evidence).compactMap { ranges, snapshot in
+                    ranges.contains { abs($0.start - interval.start) <= 3 && abs($0.end - interval.end) <= 3 } ? snapshot : nil
+                }
+                do { try store.saveDetection(IntroRecord(interval: interval, source: .audio, references: supporting.map(\.identity),
+                                                         strongPair: strongInterval != nil ? true : nil), for: identity,
+                                             track: request.trackKey, kind: request.kind) }
+                catch { return Result(interval: interval, message: "\(request.kind.title) found, but it could not be cached for next time.") }
+                return Result(interval: interval, message: "\(request.kind.title) found by audio matching.")
+            }
+            for snapshot in library.references(for: episode, kind: request.kind) {
+                guard current(token) else { throw Failure.cancelled }
+                guard Date() < deadline else { break }
+                // A replacement visible in the current folder supersedes its old
+                // observation. Missing/disconnected sources remain usable.
+                if let live = liveFiles[snapshot.identity.path], live != snapshot.identity {
+                    library.remove(snapshot); continue
+                }
+                guard store.override(for: snapshot.identity, kind: request.kind)?.source != .dismissed,
+                      snapshot.accepts(language: request.language, ordinal: request.audioOrdinal) else { continue }
+                if let result = try consider(snapshot) { return result }
+            }
             for url in references {
                 guard current(token) else { throw Failure.cancelled }
                 guard Date() < deadline else { break }
-                guard let reference = IntroMediaIdentity(url: url) else { continue }
+                guard let reference = IntroMediaIdentity(url: url), !usedSources.contains(reference.path),
+                      store.override(for: reference, kind: request.kind)?.source != .dismissed else { continue }
                 do {
                     let metadata = try referenceStream(url, request: request, token: token, deadline: deadline)
-                    let referenceDuration = metadata.duration ?? 0
-                    guard request.kind == .intro || referenceDuration > 0 else { continue }
-                    let words = try fingerprint(reference, stream: metadata.stream, kind: request.kind, duration: referenceDuration, token: token, deadline: deadline)
-                    let endTimes = request.kind == .outro ? (request.duration - start, referenceDuration - request.kind.scanStart(duration: referenceDuration)) : nil
-                    let found = IntroDetection.matches(primary, words, kind: request.kind, endTimes: endTimes)
-                        .map { IntroInterval(start: $0.start + start, end: min(request.duration, $0.end + start)) }
-                    guard !found.isEmpty else { continue }
-                    matches.append(found); evidence.append(reference)
-                    guard let interval = IntroDetection.consensus(matches), interval.isValid(duration: request.duration),
-                          (request.kind == .intro ? interval.start < request.duration / 2 : interval.start >= start) else { continue }
-                    guard current(token), identity.isCurrent, evidence.allSatisfy(\.isCurrent) else { throw Failure.cancelled }
-                    // Cache only the episodes that actually support this range.
-                    let supporting = zip(matches, evidence).compactMap { ranges, identity in
-                        ranges.contains { abs($0.start - interval.start) <= 3 && abs($0.end - interval.end) <= 3 } ? identity : nil
-                    }
-                    do { try store.saveDetection(IntroRecord(interval: interval, source: .audio, references: supporting), for: identity, track: request.trackKey, kind: request.kind) }
-                    catch { return Result(interval: interval, message: "\(request.kind.title) found, but it could not be cached for next time.") }
-                    return Result(interval: interval, message: "\(request.kind.title) found by audio matching.")
+                    guard let duration = metadata.duration, duration.isFinite, duration > 0 else { continue }
+                    let words = try fingerprint(reference, stream: metadata.stream, kind: request.kind, duration: duration, token: token, deadline: deadline)
+                    let snapshot = IntroFingerprintSnapshot(episode: IntroEpisode(filename: url.lastPathComponent), kind: request.kind, identity: reference, stream: metadata.stream,
+                        audioOrdinal: metadata.ordinal, audioTrackCount: metadata.count, language: metadata.language, duration: duration, words: words)
+                    guard current(token), reference.isCurrent else { throw Failure.cancelled }
+                    try? store.saveObservation(snapshot)
+                    if let result = try consider(snapshot) { return result }
                 } catch Failure.cancelled { throw Failure.cancelled }
                 catch { continue }
             }
@@ -120,7 +173,7 @@ public final class IntroAnalysis {
         } catch Failure.cancelled { return Result(interval: nil, message: "Analysis cancelled.") }
         catch { return Result(interval: nil, message: "Could not analyze this audio.") }
     }
-    private func referenceStream(_ url: URL, request: Request, token: UUID, deadline: Date) throws -> (stream: Int, duration: Double?) {
+    private func referenceStream(_ url: URL, request: Request, token: UUID, deadline: Date) throws -> (stream: Int, duration: Double?, language: String?, ordinal: Int, count: Int) {
         struct Probe: Decodable {
             struct Stream: Decodable { let index: Int; let tags: [String: String]? }
             struct Format: Decodable { let duration: String? }
@@ -131,17 +184,27 @@ public final class IntroAnalysis {
         let probe = try JSONDecoder().decode(Probe.self, from: data)
         let streams = probe.streams
         let duration = probe.format?.duration.flatMap(Double.init)
+        func selected(_ stream: Probe.Stream) -> (stream: Int, duration: Double?, language: String?, ordinal: Int, count: Int) {
+            (stream.index, duration, stream.tags?["language"], streams.firstIndex(where: { $0.index == stream.index }) ?? 0, streams.count)
+        }
         if let language = request.language, !["", "und"].contains(language) {
             let matching = streams.filter { $0.tags?["language"] == language }
-            if matching.count == 1 { return (matching[0].index, duration) }
+            if matching.count == 1 { return selected(matching[0]) }
             // Multiple same-language tracks may include commentary; retain ordinal only if it agrees.
             if streams.indices.contains(request.audioOrdinal), streams[request.audioOrdinal].tags?["language"] == language {
-                return (streams[request.audioOrdinal].index, duration)
+                return selected(streams[request.audioOrdinal])
+            }
+            // Releases often omit language metadata. A single untagged track
+            // has no competing audio choice; fingerprint agreement still has
+            // to confirm the segment. Never substitute a known other language.
+            if streams.count == 1 {
+                let tag = streams[0].tags?["language"]?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+                if ["", "und", "unknown"].contains(tag) { return selected(streams[0]) }
             }
             throw Failure.unavailable
         }
         guard streams.indices.contains(request.audioOrdinal) else { throw Failure.unavailable }
-        return (streams[request.audioOrdinal].index, duration)
+        return selected(streams[request.audioOrdinal])
     }
     private func fingerprint(_ identity: IntroMediaIdentity, stream: Int, kind: EpisodeSegmentKind, duration: Double, token: UUID, deadline: Date) throws -> [UInt32] {
         guard current(token), identity.isCurrent else { throw Failure.cancelled }

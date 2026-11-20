@@ -63,6 +63,24 @@ final class PlayerPreferences: ObservableObject {
     @Published var unmutedVolume: Double { didSet { savePlayback() } }
     @Published var nextFileBehavior: NextFileBehavior { didSet { savePlayback() } }
     @Published var timelinePreviews: Bool { didSet { savePlayback() } }
+    @Published var autoSkipIntros: Bool { didSet { savePlayback() } }
+    @Published var autoSkipOutros: Bool { didSet { savePlayback() } }
+    @Published var fingerprintStorageMB: Int {
+        didSet {
+            savePlayback()
+            if appliesToApplication {
+                IntroCacheStorage.maximumBytes = fingerprintStorageMB * 1_000_000
+                refreshFingerprintStorage(enforceLimit: true)
+            }
+        }
+    }
+    @Published private(set) var fingerprintStorageBytes = 0
+    @Published private(set) var updatingFingerprintStorage = false
+    static let fingerprintStorageOptions = [0, 25, 50, 100, 250, 500, 1000]
+    static let episodeCacheDirectory = CommandLine.arguments.contains("--smoke-test")
+        ? FileManager.default.temporaryDirectory.appendingPathComponent("player-segments-smoke-\(ProcessInfo.processInfo.processIdentifier)")
+        : IntroCacheStorage.defaultDirectory
+    private static let cacheQueue = DispatchQueue(label: "player.fingerprint-cache-maintenance", qos: .utility)
     @Published var subtitleFont: String { didSet { savePlayback() } }
     @Published var subtitleSize: Double { didSet { savePlayback() } }
     @Published var subtitleOutline: Double { didSet { savePlayback() } }
@@ -92,6 +110,10 @@ final class PlayerPreferences: ObservableObject {
         // Ask for consent on upgrade as well as on a fresh install.
         nextFileBehavior = (playback["nextFileBehavior"] as? String).flatMap(NextFileBehavior.init(rawValue:)) ?? .ask
         timelinePreviews = playback["timelinePreviews"] as? Bool ?? true
+        autoSkipIntros = playback["autoSkipIntros"] as? Bool ?? false
+        autoSkipOutros = playback["autoSkipOutros"] as? Bool ?? false
+        let storageMB = playback["fingerprintStorageMB"] as? Int ?? 100
+        fingerprintStorageMB = Self.fingerprintStorageOptions.contains(storageMB) ? storageMB : 100
         subtitleFont = playback["subtitleFont"] as? String ?? "sans-serif"
         subtitleSize = min(80, max(16, playback["subtitleSize"] as? Double ?? 40))
         subtitleOutline = min(6, max(0, playback["subtitleOutline"] as? Double ?? 2))
@@ -147,6 +169,8 @@ final class PlayerPreferences: ObservableObject {
         if let data = try? JSONEncoder().encode(customThemes) { self.defaults.set(data, forKey: "themes") }
         save()
         if appliesToApplication {
+            IntroCacheStorage.maximumBytes = fingerprintStorageMB * 1_000_000
+            refreshFingerprintStorage(enforceLimit: true)
             systemAppearanceObservation = NSApp?.observe(\.effectiveAppearance, options: [.new]) { [weak self] app, _ in
                 DispatchQueue.main.async { self?.updateSystemAppearance(app.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua) }
             }
@@ -254,6 +278,7 @@ final class PlayerPreferences: ObservableObject {
     private func savePlayback() {
         defaults.set(["rememberVolume": rememberVolume, "volume": storedVolume, "unmutedVolume": unmutedVolume,
                       "nextFileBehavior": nextFileBehavior.rawValue, "timelinePreviews": timelinePreviews,
+                      "autoSkipIntros": autoSkipIntros, "autoSkipOutros": autoSkipOutros, "fingerprintStorageMB": fingerprintStorageMB,
                       "subtitleFont": subtitleFont, "subtitleSize": subtitleSize, "subtitleOutline": subtitleOutline,
                       "subtitleBackground": subtitleBackground, "subtitlePosition": subtitlePosition,
                       "overrideASS": overrideASS], forKey: "playbackPreferences")
@@ -263,6 +288,20 @@ final class PlayerPreferences: ObservableObject {
     }
     func resetPlayback() {
         rememberVolume = true; storedVolume = 80; unmutedVolume = 80; nextFileBehavior = .ask; timelinePreviews = true
+        autoSkipIntros = false; autoSkipOutros = false; fingerprintStorageMB = 100
+    }
+    func refreshFingerprintStorage(enforceLimit: Bool = false, clear: Bool = false) {
+        updatingFingerprintStorage = true
+        Self.cacheQueue.async { [weak self] in
+            let storage = IntroCacheStorage(directory: Self.episodeCacheDirectory)
+            if clear { storage.clear() }
+            if enforceLimit { storage.enforceLimit() }
+            let bytes = storage.usageBytes
+            DispatchQueue.main.async {
+                self?.fingerprintStorageBytes = bytes
+                self?.updatingFingerprintStorage = false
+            }
+        }
     }
     func resetSubtitles() {
         subtitleFont = "sans-serif"; subtitleSize = 40; subtitleOutline = 2; subtitleBackground = 0; subtitlePosition = 100; overrideASS = false
@@ -277,11 +316,11 @@ struct PreferencesView: View {
     static let windowSize = NSSize(width: 720, height: 780)
     private var tab: State<String>
     private var integration: State<String>
-    private let appearancePage: String
+    private var appearancePage: State<String>
     init(tab: String = "appearance", integration: String = "finder", appearancePage: String = "themes") {
         self.tab = State(initialValue: tab)
         self.integration = State(initialValue: integration)
-        self.appearancePage = appearancePage
+        self.appearancePage = State(initialValue: appearancePage)
     }
     @ObservedObject var preferences = PlayerPreferences.shared
     var body: some View {
@@ -296,7 +335,7 @@ struct PreferencesView: View {
             .padding(.horizontal, 20).padding(.vertical, 14)
             Divider()
             if tab.wrappedValue == "appearance" {
-                AppearancePreferencesView(page: appearancePage).frame(maxHeight: .infinity, alignment: .top)
+                AppearancePreferencesView(page: appearancePage.wrappedValue).frame(maxHeight: .infinity, alignment: .top)
             } else if tab.wrappedValue == "playback" {
             ScrollView {
             VStack(alignment: .leading, spacing: 20) {
@@ -317,8 +356,11 @@ struct PreferencesView: View {
                         Toggle("Show timeline thumbnails on hover", isOn: $preferences.timelinePreviews)
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }
-                Text("Jump to Time, chapters, and frame stepping are in the Playback menu.")
-                    .font(.body).foregroundStyle(.secondary)
+                EpisodePreferencesView()
+                settingsHint("Customize playback controls in [Appearance → Controller](player-settings://controller).") {
+                    appearancePage.wrappedValue = "controller"
+                    tab.wrappedValue = "appearance"
+                }
                 Button("Restore playback defaults") { preferences.resetPlayback() }
             }.padding(20)
             }
@@ -329,7 +371,12 @@ struct PreferencesView: View {
                 }.labelsHidden().pickerStyle(.segmented).padding(.horizontal, 20).padding(.top, 14)
                 ScrollView {
                 if integration.wrappedValue == "opensubtitles" {
-                    OpenSubtitlesSettingsView().padding(20)
+                    VStack(alignment: .leading, spacing: 16) {
+                        OpenSubtitlesSettingsView()
+                        settingsHint("Change how subtitles look in [Subtitles settings](player-settings://subtitles).") {
+                            tab.wrappedValue = "subtitles"
+                        }
+                    }.padding(20)
                 } else {
                 VStack(alignment: .leading, spacing: 20) {
                     Text("Finder").font(.title2.weight(.semibold))
@@ -383,6 +430,10 @@ struct PreferencesView: View {
                 Text("Styled subtitles keep their original appearance unless overridden. Image subtitles cannot be restyled.")
                     .font(.body).foregroundStyle(.secondary)
               }
+                settingsHint("Set up subtitle downloads in [OpenSubtitles settings](player-settings://opensubtitles).") {
+                    integration.wrappedValue = "opensubtitles"
+                    tab.wrappedValue = "integrations"
+                }
                 Button("Restore subtitle defaults") { preferences.resetSubtitles() }
             }.padding(20)
             }
@@ -393,6 +444,10 @@ struct PreferencesView: View {
         .groupBoxStyle(SettingsGroupBoxStyle())
         .frame(minWidth: 680, minHeight: 520, maxHeight: .infinity, alignment: .top)
         .background(preferences.surface).tint(preferences.accentColor).preferredColorScheme(preferences.colorScheme)
+    }
+    private func settingsHint(_ text: LocalizedStringKey, action: @escaping () -> Void) -> some View {
+        Text(text).font(.body).foregroundStyle(.secondary)
+            .environment(\.openURL, OpenURLAction { _ in action(); return .handled })
     }
     private func settingSlider(_ title: String, value: Binding<Double>, range: ClosedRange<Double>, suffix: String, scale: Double = 1) -> some View {
         HStack {

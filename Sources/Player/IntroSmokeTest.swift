@@ -74,6 +74,71 @@ func runIntroSmokeTest(model: PlayerModel, window: NSWindow) {
         checks["outroDismissalSurvivesReopen"] = model.outroDismissed && model.playbackOutro == nil
         if let outroDismissalIndex { playback?.performActionForItem(at: outroDismissalIndex) }
         checks["outroRestoreWorks"] = !model.outroDismissed && model.playbackOutro == IntroInterval(start: 16, end: 20)
+        let preferences = PlayerPreferences.shared
+        checks["autoSkipDefaultsOff"] = !preferences.autoSkipIntros && !preferences.autoSkipOutros && preferences.fingerprintStorageMB == 100
+        let suite = "player-segment-preferences-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        let saved = PlayerPreferences(defaults: defaults)
+        saved.autoSkipIntros = true; saved.autoSkipOutros = false; saved.fingerprintStorageMB = 25
+        let restored = PlayerPreferences(defaults: defaults)
+        checks["segmentSettingsPersistIndependently"] = restored.autoSkipIntros && !restored.autoSkipOutros && restored.fingerprintStorageMB == 25
+        restored.resetPlayback()
+        let reset = PlayerPreferences(defaults: defaults)
+        checks["segmentSettingsReset"] = !reset.autoSkipIntros && !reset.autoSkipOutros && reset.fingerprintStorageMB == 100
+        defaults.removePersistentDomain(forName: suite)
+
+        // A new media session resets the once-per-segment guard.
+        model.open(media)
+        for _ in 0..<60 { if model.loaded { break }; await settle(0.1) }
+        if !model.paused { model.togglePause() }
+        model.seek(2); await settle()
+        preferences.autoSkipIntros = true
+        await settle(0.4)
+        checks["autoSkipDoesNotMovePausedPlayback"] = abs(model.position - 2) < 0.4 && model.paused
+        model.togglePause(); await settle(0.8)
+        checks["introAutomaticallySkipsDuringPlayback"] = model.position >= 8 && model.position < 10 && !model.paused
+        model.togglePause(); model.seek(2); await settle()
+        model.togglePause(); await settle(0.6)
+        checks["seekBackCanWatchAutomaticallySkippedIntro"] = model.position > 2 && model.position < 4
+        model.togglePause(); model.seek(17); await settle()
+        model.togglePause(); await settle(0.6)
+        checks["introOptionDoesNotEnableOutroSkipping"] = model.position > 17 && model.position < 19
+        model.togglePause(); preferences.autoSkipOutros = true
+        model.togglePause(); await settle(0.6)
+        checks["outroAutomaticallySkipsAndPreservesFollowingScene"] = model.position >= 20 && model.position < 22 && !model.paused
+        model.togglePause(); model.seek(17); await settle()
+        model.togglePause(); await settle(0.6)
+        checks["seekBackCanWatchAutomaticallySkippedOutro"] = model.position > 17 && model.position < 19
+        model.togglePause()
+        preferences.autoSkipIntros = false; preferences.autoSkipOutros = false
+        model.open(media)
+        for _ in 0..<60 { if model.loaded { break }; await settle(0.1) }
+        if !model.paused { model.togglePause() }
+        model.dismissIntro(); model.seek(2); await settle()
+        preferences.autoSkipIntros = true
+        model.togglePause(); await settle(0.6)
+        checks["dismissedIntroNeverAutoSkips"] = model.position > 2 && model.position < 4 && model.introDismissed
+        model.togglePause(); model.detectIntro(reset: true)
+        model.togglePause(); await settle(0.6)
+        checks["restoredDetectionCanAutoSkipInNewSession"] = model.position >= 8 && model.position < 10
+        model.togglePause(); preferences.resetPlayback()
+
+        let settings = SettingsWindow(contentRect: NSRect(origin: .zero, size: PreferencesView.windowSize),
+            styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        settings.isReleasedWhenClosed = false
+        settings.contentView = NSHostingView(rootView: PreferencesView(tab: "playback"))
+        await settle()
+        if let view = settings.contentView {
+            view.layoutSubtreeIfNeeded()
+            if let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+                view.cacheDisplay(in: view.bounds, to: bitmap)
+                if let data = bitmap.representation(using: .png, properties: [:]) {
+                    try? data.write(to: URL(fileURLWithPath: "/tmp/player-episode-settings.png"))
+                    checks["playbackSettingsRenderHeadlessly"] = true
+                }
+            }
+        }
+        settings.close()
         model.showHistory()
         checks["historyClearsIntroState"] = model.playbackIntro == nil && model.playbackOutro == nil && !model.canSkipIntro && !model.canSkipOutro && !model.analyzingIntro
         checks["allWindowsStayHidden"] = !NSApp.windows.contains(where: { $0.isVisible })

@@ -24,17 +24,21 @@ public struct IntroRecord: Codable, Equatable, Sendable {
     public let interval: IntroInterval?
     public let source: Source
     public let references: [IntroMediaIdentity]
-    public init(interval: IntroInterval?, source: Source, references: [IntroMediaIdentity] = []) {
+    public let strongPair: Bool?
+    public init(interval: IntroInterval?, source: Source, references: [IntroMediaIdentity] = [], strongPair: Bool? = nil) {
         self.interval = interval; self.source = source; self.references = references
+        self.strongPair = strongPair
     }
 }
 
 /// Intro data is local-only. Existing playback records and source files are untouched.
 public final class IntroStore {
     private let directory: URL
-    public init(directory: URL? = nil) {
-        self.directory = directory ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Player/Intros", isDirectory: true)
+    public let storage: IntroCacheStorage
+    public var library: IntroFingerprintLibrary { IntroFingerprintLibrary(directory: directory.appendingPathComponent("Library-v1"), storage: storage) }
+    public init(directory: URL? = nil, maximumBytes: Int? = nil) {
+        self.directory = directory ?? IntroCacheStorage.defaultDirectory
+        storage = IntroCacheStorage(directory: self.directory, maximumBytes: maximumBytes)
     }
     private func url(_ identity: IntroMediaIdentity, _ kind: String) -> URL {
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
@@ -42,19 +46,30 @@ public final class IntroStore {
         let key = SHA256.hash(data: bytes + Data(kind.utf8)).map { String(format: "%02x", $0) }.joined()
         return directory.appendingPathComponent(key + ".json")
     }
-    private func read<T: Decodable>(_ type: T.Type, identity: IntroMediaIdentity, kind: String) -> T? {
+    private func read<T: Decodable>(_ type: T.Type, identity: IntroMediaIdentity, kind: String, markUsed: Bool = false) -> T? {
         guard let data = try? Data(contentsOf: url(identity, kind)), data.count < 1_048_576 else { return nil }
-        return try? JSONDecoder().decode(type, from: data)
+        guard let value = try? JSONDecoder().decode(type, from: data) else { return nil }
+        if markUsed { storage.touch(url(identity, kind)) }
+        return value
     }
     private func write<T: Encodable>(_ value: T, identity: IntroMediaIdentity, kind: String) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        try JSONEncoder().encode(value).write(to: url(identity, kind), options: .atomic)
+        let data = try JSONEncoder().encode(value)
+        if kind.contains("override-v1") {
+            // User actions stay independent of background cache maintenance.
+            try data.write(to: url(identity, kind), options: .atomic)
+        } else {
+            try storage.write(data, to: url(identity, kind))
+        }
     }
     public func override(for identity: IntroMediaIdentity, kind: EpisodeSegmentKind = .intro) -> IntroRecord? {
         read(IntroRecord.self, identity: identity, kind: kind == .intro ? "override-v1" : "outro-override-v1")
     }
     public func saveOverride(_ record: IntroRecord, for identity: IntroMediaIdentity, kind: EpisodeSegmentKind = .intro) throws {
         try write(record, identity: identity, kind: kind == .intro ? "override-v1" : "outro-override-v1")
+        if record.source == .dismissed {
+            library.remove(identity: identity, kind: kind)
+        }
     }
     public func clearOverride(for identity: IntroMediaIdentity, kind: EpisodeSegmentKind = .intro) throws {
         let file = url(identity, kind == .intro ? "override-v1" : "outro-override-v1")
@@ -62,16 +77,25 @@ public final class IntroStore {
     }
     public func detection(for identity: IntroMediaIdentity, track: String, kind: EpisodeSegmentKind = .intro) -> IntroRecord? {
         guard let record = read(IntroRecord.self, identity: identity, kind: (kind == .intro ? "detected-v1-" : "outro-detected-v1-") + track),
-              record.references.count >= 2, record.references.allSatisfy(\.isCurrent) else { return nil }
+              record.references.count >= (record.strongPair == true ? 1 : 2),
+              record.references.allSatisfy({ $0.isCurrent && self.override(for: $0, kind: kind)?.source != .dismissed }) else { return nil }
+        storage.touch(url(identity, (kind == .intro ? "detected-v1-" : "outro-detected-v1-") + track))
         return record
     }
     public func saveDetection(_ record: IntroRecord, for identity: IntroMediaIdentity, track: String, kind: EpisodeSegmentKind = .intro) throws {
         try write(record, identity: identity, kind: (kind == .intro ? "detected-v1-" : "outro-detected-v1-") + track)
     }
     public func fingerprint(for identity: IntroMediaIdentity, stream: Int, kind: EpisodeSegmentKind = .intro, start: Double = 0) -> [UInt32]? {
-        read([UInt32].self, identity: identity, kind: kind == .intro ? "chromaprint2-900-v1-\(stream)" : "chromaprint2-outro-600-v1-\(start)-\(stream)")
+        library.fingerprint(for: identity, stream: stream, kind: kind) ??
+        read([UInt32].self, identity: identity, kind: kind == .intro ? "chromaprint2-900-v1-\(stream)" : "chromaprint2-outro-600-v1-\(start)-\(stream)", markUsed: true)
     }
     public func saveFingerprint(_ words: [UInt32], for identity: IntroMediaIdentity, stream: Int, kind: EpisodeSegmentKind = .intro, start: Double = 0) throws {
         try write(words, identity: identity, kind: kind == .intro ? "chromaprint2-900-v1-\(stream)" : "chromaprint2-outro-600-v1-\(start)-\(stream)")
+    }
+    public func saveObservation(_ snapshot: IntroFingerprintSnapshot) throws {
+        try library.save(snapshot)
+        let key = snapshot.kind == .intro ? "chromaprint2-900-v1-\(snapshot.stream)"
+            : "chromaprint2-outro-600-v1-\(snapshot.kind.scanStart(duration: snapshot.duration))-\(snapshot.stream)"
+        try? FileManager.default.removeItem(at: url(snapshot.identity, key))
     }
 }

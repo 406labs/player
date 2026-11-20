@@ -30,16 +30,17 @@ struct IntroAnalysisTests {
         #expect(store.fingerprint(for: replacement, stream: 1) == nil)
     }
 
-    @Test func groupingRequiresDistinctEpisodesAndVideoFiles() throws {
+    @Test func namesPrioritizeCandidatesWithoutExcludingOtherVideoFiles() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
-        for name in ["Show S01E01.mkv", "Show S01E02.mp4", "Show S01E02.alt.mkv", "Show S01E03.mkv", "Other S01E04.mkv", "Show S02E04.mkv", "Show S01E05.mp3"] {
+        for name in ["Show S01E01.mkv", "Show S01E02.mp4", "Show S01E02.alt.mkv", "Show S01E03.mkv", "Other S01E04.mkv", "Show S02E04.mkv", "Show S01E05.mp3", "unlabelled download.mp4"] {
             try Data().write(to: root.appendingPathComponent(name))
         }
         let candidates = IntroAnalysis.candidates(for: root.appendingPathComponent("Show S01E01.mkv"))
-        #expect(candidates.count == 2)
-        #expect(Set(candidates.compactMap { IntroEpisode(filename: $0.lastPathComponent)?.number }) == [2, 3])
+        #expect(candidates.count == 6)
+        #expect(candidates.prefix(3).compactMap { IntroEpisode(filename: $0.lastPathComponent)?.number } == [2, 2, 3])
+        #expect(candidates.contains { $0.lastPathComponent == "unlabelled download.mp4" })
     }
 
     private func run(_ executable: String, _ arguments: [String]) throws {
@@ -50,13 +51,13 @@ struct IntroAnalysisTests {
 
     /// Deterministic changing chords provide a musical fingerprint with precise,
     /// known boundaries. Each episode has unrelated material around the same OP.
-    private func fixture(_ root: URL, episode: Int, start: Int, length: Int, tail: Int = 20) throws -> URL {
+    private func fixture(_ root: URL, episode: Int, start: Int, length: Int, tail: Int = 20, language: String = "eng", theme: Int = 10000) throws -> URL {
         let rate = 11025, seconds = start + length + tail
         var pcm = Data(capacity: seconds * rate * 2)
         for sample in 0..<(seconds * rate) {
             let t = Double(sample) / Double(rate), inTheme = t >= Double(start) && t < Double(start + length)
             let local = inTheme ? t - Double(start) : t
-            var seed = UInt64(Int(local * 4) + (inTheme ? 10000 : episode * 100000))
+            var seed = UInt64(Int(local * 4) + (inTheme ? theme : episode * 100000))
             seed = seed &* 6364136223846793005 &+ 1442695040888963407
             let note = Double((seed >> 32) % 36)
             let frequency = 110 * pow(2, note / 12)
@@ -68,7 +69,7 @@ struct IntroAnalysisTests {
         let raw = root.appendingPathComponent("\(episode).pcm"); try pcm.write(to: raw)
         let url = root.appendingPathComponent("Anime S01E0\(episode).mkv")
         try run(try #require(IntroAnalysis.executable("ffmpeg")), ["-nostdin", "-v", "error", "-f", "s16le", "-ar", "11025", "-ac", "1", "-i", raw.path,
-                                                                  "-c:a", "aac", "-b:a", "64k", "-metadata:s:a:0", "language=eng", "-y", url.path])
+                                                                  "-c:a", "aac", "-b:a", "64k", "-metadata:s:a:0", "language=\(language)", "-y", url.path])
         return url
     }
 
@@ -98,6 +99,11 @@ struct IntroAnalysisTests {
         let uncached = await withCheckedContinuation { continuation in uncachedAnalysis.analyze(request) { continuation.resume(returning: $0) } }
         #expect(uncached.interval == interval)
         #expect(uncached.message.contains("could not be cached"))
+        let disabledStore = IntroStore(directory: root.appendingPathComponent("disabled-cache"), maximumBytes: 0)
+        let disabledAnalysis = IntroAnalysis(store: disabledStore)
+        let unsaved = await withCheckedContinuation { continuation in disabledAnalysis.analyze(request) { continuation.resume(returning: $0) } }
+        #expect(unsaved.interval == interval, "Disabling storage must preserve matching against nearby files")
+        #expect(disabledStore.storage.usageBytes == 0)
         // Cancel before callback delivery on the same main queue used by the app.
         await MainActor.run {
             analysis.analyze(request) { _ in Issue.record("Cancelled result was delivered") }
@@ -107,7 +113,7 @@ struct IntroAnalysisTests {
         try FileManager.default.removeItem(at: root.appendingPathComponent("Anime S01E02.mkv"))
         #expect(store.detection(for: identity, track: "eng") == nil)
         let missing = await withCheckedContinuation { continuation in analysis.analyze(request) { continuation.resume(returning: $0) } }
-        #expect(missing.interval == nil)
+        #expect(missing.interval == interval) // Retained reference fingerprints survive source removal.
     }
 
     @Test(.enabled(if: IntroAnalysis.executable("fpcalc") != nil && IntroAnalysis.executable("ffmpeg") != nil))
@@ -162,7 +168,191 @@ struct IntroAnalysisTests {
             #expect(store.override(for: identity) == nil)
             #expect(store.override(for: identity, kind: .outro)?.source == .dismissed)
             let cached = await withCheckedContinuation { continuation in analysis.analyze(request) { continuation.resume(returning: $0) } }
-            #expect(cached.interval == interval)
+            #expect(cached.interval == nil) // Explicit dismissal also applies to direct analysis requests.
+            try store.clearOverride(for: identity, kind: .outro)
+            let restored = await withCheckedContinuation { continuation in analysis.analyze(request) { continuation.resume(returning: $0) } }
+            #expect(restored.interval == interval)
+        }
+    }
+
+    @Test(.enabled(if: IntroAnalysis.executable("fpcalc") != nil && IntroAnalysis.executable("ffmpeg") != nil))
+    func taggedAudioCanMatchSingleUntaggedReferencesButNotOtherLanguagesOrAmbiguousTracks() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let media = try fixture(root, episode: 1, start: 12, length: 90)
+        _ = try fixture(root, episode: 2, start: 25, length: 90, language: "und")
+        let reference = try fixture(root, episode: 3, start: 35, length: 90, language: "und")
+        let analysis = IntroAnalysis(store: IntroStore(directory: root.appendingPathComponent("cache")))
+        let request = IntroAnalysis.Request(media: media, stream: 0, audioOrdinal: 0, language: "eng", trackKey: "eng", duration: 122)
+        func analyze() async -> IntroAnalysis.Result {
+            await withCheckedContinuation { continuation in analysis.analyze(request) { continuation.resume(returning: $0) } }
+        }
+        let initial = await analyze()
+        let interval = try #require(initial.interval, Comment(rawValue: initial.message))
+        #expect(abs(interval.start - 12) <= 3 && abs(interval.end - 102) <= 3)
+
+        let ffmpeg = try #require(IntroAnalysis.executable("ffmpeg"))
+        let replacement = root.appendingPathComponent("replacement.mka")
+        try run(ffmpeg, ["-nostdin", "-v", "error", "-i", reference.path, "-map", "0:a:0", "-c", "copy",
+                         "-metadata:s:a:0", "language=spa", "-y", replacement.path])
+        try FileManager.default.removeItem(at: reference)
+        try FileManager.default.moveItem(at: replacement, to: reference)
+        let differentLanguage = await analyze()
+        #expect(differentLanguage.interval == nil)
+
+        try run(ffmpeg, ["-nostdin", "-v", "error", "-i", reference.path, "-map", "0:a:0", "-map", "0:a:0", "-c", "copy",
+                         "-metadata:s:a:0", "language=und", "-metadata:s:a:1", "language=und", "-y", replacement.path])
+        try FileManager.default.removeItem(at: reference)
+        try FileManager.default.moveItem(at: replacement, to: reference)
+        let ambiguous = await analyze()
+        #expect(ambiguous.interval == nil)
+    }
+
+    @Test(.enabled(if: IntroAnalysis.executable("fpcalc") != nil && IntroAnalysis.executable("ffmpeg") != nil))
+    func standaloneEpisodesLearnMultipleThemesWithoutOriginalFiles() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let cache = root.appendingPathComponent("cache")
+        for kind in EpisodeSegmentKind.allCases {
+            for number in 1...7 {
+                let folder = root.appendingPathComponent("\(kind.rawValue)-download-\(number)")
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                let start = (kind == .intro ? 12 : 100) + number * 3, length = 45
+                let generated = try fixture(folder, episode: number, start: start, length: length,
+                                            theme: (4...6).contains(number) ? 34567 : 10000)
+                let media = folder.appendingPathComponent("download-\(number).mkv")
+                try FileManager.default.moveItem(at: generated, to: media)
+                let duration = Double(start + length + 20)
+                // A fresh service/store represents relaunching between weekly downloads.
+                let analysis = IntroAnalysis(store: IntroStore(directory: cache))
+                func analyze(_ url: URL) async -> IntroAnalysis.Result {
+                    await withCheckedContinuation { continuation in
+                        analysis.analyze(.init(media: url, stream: 0, audioOrdinal: 0, language: "eng", trackKey: "eng",
+                                               duration: duration, kind: kind)) { continuation.resume(returning: $0) }
+                    }
+                }
+                let result = await analyze(media)
+                if [3, 6, 7].contains(number) {
+                    let interval = try #require(result.interval, Comment(rawValue: "\(kind) episode \(number): \(result.message)"))
+                    #expect(abs(interval.start - Double(start)) <= 3 && abs(interval.end - Double(start + length)) <= 3)
+                } else if [1, 4].contains(number) {
+                    #expect(result.interval == nil, "A first appearance must not establish a theme")
+                } else if let interval = result.interval {
+                    #expect(abs(interval.start - Double(start)) <= 3 && abs(interval.end - Double(start + length)) <= 3)
+                }
+                if number == 1 {
+                    let copies = root.appendingPathComponent("\(kind.rawValue)-copies")
+                    try FileManager.default.createDirectory(at: copies, withIntermediateDirectories: true)
+                    let copy = copies.appendingPathComponent(media.lastPathComponent)
+                    try FileManager.default.copyItem(at: media, to: copy)
+                    #expect(await analyze(copy).interval == nil)
+                    let renamed = copies.appendingPathComponent("Anime S01E99.mkv")
+                    try FileManager.default.moveItem(at: copy, to: renamed)
+                    #expect(await analyze(renamed).interval == nil)
+                    try FileManager.default.removeItem(at: renamed)
+                }
+                if number == 7 {
+                    for filename in ["Other S01E08.mkv", "Anime S02E08.mkv"] {
+                        let unrelated = folder.appendingPathComponent(filename)
+                        try FileManager.default.copyItem(at: media, to: unrelated)
+                        #expect(await analyze(unrelated).interval != nil, "Changing the title or season label cannot block an audio match")
+                        try FileManager.default.removeItem(at: unrelated)
+                    }
+                }
+                try FileManager.default.removeItem(at: media)
+            }
+        }
+    }
+
+    @Test(.enabled(if: IntroAnalysis.executable("fpcalc") != nil && IntroAnalysis.executable("ffmpeg") != nil))
+    func chapterCaptureFeedsStandaloneMatchingAndDismissalWithdrawsEvidence() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = IntroStore(directory: root.appendingPathComponent("cache"))
+        let analysis = IntroAnalysis(store: store)
+        var identities: [IntroMediaIdentity] = []
+        for number in 1...3 {
+            let folder = root.appendingPathComponent("download-\(number)")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let start = 12 + number * 3
+            let media = try fixture(folder, episode: number, start: start, length: 45)
+            identities.append(try #require(IntroMediaIdentity(url: media)))
+            let request = IntroAnalysis.Request(media: media, stream: 0, audioOrdinal: 0, language: "eng",
+                trackKey: "eng", duration: Double(start + 65), captureOnly: number < 3)
+            func analyze() async -> IntroAnalysis.Result {
+                await withCheckedContinuation { continuation in
+                    analysis.analyze(request) { continuation.resume(returning: $0) }
+                }
+            }
+            let result = await analyze()
+            if number < 3 {
+                #expect(result.interval == nil)
+                #expect(result.message == "Episode fingerprint retained.")
+            } else {
+                let interval = try #require(result.interval)
+                #expect(abs(interval.start - Double(start)) <= 3 && abs(interval.end - Double(start + 45)) <= 3)
+                try store.saveOverride(.init(interval: nil, source: .dismissed), for: identities[0])
+                #expect(await analyze().interval == nil, "Dismissed episodes cannot confirm future matches")
+            }
+            try FileManager.default.removeItem(at: media)
+        }
+    }
+
+    @Test(.enabled(if: IntroAnalysis.executable("fpcalc") != nil && IntroAnalysis.executable("ffmpeg") != nil))
+    func strongCachedPairWorksOfflineButWeakerPairsNeedIndependentConsensus() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        func noise(_ count: Int, _ seed: UInt64) -> [UInt32] {
+            var state = seed
+            return (0..<count).map { _ in
+                state = state &* 6364136223846793005 &+ 1442695040888963407
+                return UInt32(truncatingIfNeeded: state >> 16)
+            }
+        }
+        let theme = noise(600, 99), primary = noise(300, 1) + theme + noise(400, 2)
+        let media = root.appendingPathComponent("watch.mkv")
+        try Data([1]).write(to: media)
+        let identity = try #require(IntroMediaIdentity(url: media))
+        for strong in [true, false] {
+            let store = IntroStore(directory: root.appendingPathComponent(strong ? "strong" : "weaker"))
+            try store.saveFingerprint(primary, for: identity, stream: 0)
+            func reference(_ name: String, words: [UInt32]) throws -> IntroMediaIdentity {
+                let file = root.appendingPathComponent(name)
+                try Data([2]).write(to: file)
+                let id = try #require(IntroMediaIdentity(url: file))
+                try store.saveObservation(.init(episode: nil, kind: .intro, identity: id, stream: 0,
+                    audioOrdinal: 0, audioTrackCount: 1, language: "eng", duration: 300, words: words))
+                return id
+            }
+            let words = noise(400, 3) + theme.map { $0 ^ (strong ? 1 : 31) } + noise(300, 4)
+            let ref = try reference("reference.mkv", words: words)
+            let request = IntroAnalysis.Request(media: media, stream: 0, audioOrdinal: 0, language: "eng", trackKey: "eng", duration: 300)
+            func analyze() async -> IntroAnalysis.Result {
+                let service = IntroAnalysis(store: store)
+                let result = await withCheckedContinuation { continuation in service.analyze(request) { continuation.resume(returning: $0) } }
+                withExtendedLifetime(service) {}
+                return result
+            }
+            let result = await analyze()
+            if strong {
+                let interval = try #require(result.interval)
+                #expect(store.detection(for: identity, track: "eng")?.strongPair == true)
+                #expect(store.detection(for: identity, track: "eng")?.references.count == 1)
+                try FileManager.default.removeItem(atPath: ref.path)
+                #expect(await analyze().interval == interval, "A retained strong reference works without its video")
+            } else {
+                #expect(result.interval == nil)
+                _ = try reference("copy.mkv", words: words.map { $0 ^ 1 })
+                #expect(await analyze().interval == nil, "A re-encoded copy cannot provide the second weak reference")
+                _ = try reference("independent.mkv", words: noise(450, 5) + theme.map { $0 ^ 31 } + noise(350, 6))
+                #expect(await analyze().interval != nil)
+                #expect(store.detection(for: identity, track: "eng")?.references.count == 2)
+                #expect(store.detection(for: identity, track: "eng")?.strongPair != true)
+            }
         }
     }
 
@@ -175,19 +365,20 @@ struct IntroAnalysisTests {
         let start = Date()
         let probe = Process(); let pipe = Pipe()
         probe.executableURL = URL(fileURLWithPath: try #require(IntroAnalysis.executable("ffprobe")))
-        probe.arguments = ["-v", "error", "-select_streams", "a:0", "-show_entries", "stream=index:format=duration", "-of", "json", path]
+        probe.arguments = ["-v", "error", "-select_streams", "a", "-show_entries", "stream=index:stream_tags=language:format=duration", "-of", "json", path]
         probe.standardOutput = pipe
         try probe.run()
         let data = pipe.fileHandleForReading.readDataToEndOfFile(); probe.waitUntilExit()
         struct Metadata: Decodable {
-            struct Stream: Decodable { let index: Int }
+            struct Stream: Decodable { let index: Int; let tags: [String: String]? }
             struct Format: Decodable { let duration: String }
             let streams: [Stream]; let format: Format
         }
         let metadata = try JSONDecoder().decode(Metadata.self, from: data)
         let kind: EpisodeSegmentKind = ProcessInfo.processInfo.environment["PLAYER_SEGMENT_KIND"] == "outro" ? .outro : .intro
         let request = IntroAnalysis.Request(media: URL(fileURLWithPath: path), stream: try #require(metadata.streams.first?.index), audioOrdinal: 0,
-                                            language: nil, trackKey: "sample", duration: try #require(Double(metadata.format.duration)), kind: kind)
+                                            language: metadata.streams.first?.tags?["language"], trackKey: "sample",
+                                            duration: try #require(Double(metadata.format.duration)), kind: kind, audioTrackCount: metadata.streams.count)
         let result = await withCheckedContinuation { continuation in analysis.analyze(request) { continuation.resume(returning: $0) } }
         if ProcessInfo.processInfo.environment["PLAYER_INTRO_EXPECT_ABSENT"] == "1" {
             #expect(result.interval == nil)

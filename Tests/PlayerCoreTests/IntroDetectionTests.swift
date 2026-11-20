@@ -31,6 +31,13 @@ struct IntroDetectionTests {
         #expect(IntroEpisode(filename: "Movie 2026.mp4") == nil)
         #expect(IntroEpisode(filename: "Suits S04E01E02.mkv") == nil)
         #expect(IntroEpisode(filename: "Episode 01.mkv") == nil)
+        let apothecary = try #require(IntroEpisode(filename: "🇯🇵_THE_APOTHECARY_DIARIES_S3_Episodio_56_Sub_Es_Latino_🇲🇽.mp4"))
+        #expect(apothecary.group == IntroEpisode(filename: "The Apothecary Diaries S03E08.mp4")?.group)
+        #expect(apothecary.number == 56) // Preserve the explicit number; do not guess absolute/season offsets.
+        #expect(IntroEpisode(filename: "The Apothecary Diaries S3 Episode 57.mp4")?.group == apothecary.group)
+        #expect(IntroEpisode(filename: "The Apothecary Diaries S2 Episodio 56.mp4")?.group != apothecary.group)
+        #expect(IntroEpisode(filename: "The Apothecary Diaries Episodio 56.mp4") == nil)
+        #expect(IntroEpisode(filename: "The Apothecary Diaries S3 Episodio 56-57.mp4") == nil)
     }
 
     private func noise(_ count: Int, seed: UInt64) -> [UInt32] {
@@ -50,6 +57,14 @@ struct IntroDetectionTests {
         #expect(abs(intro.start - 400 * IntroDetection.step) < 2)
         #expect(abs(intro.end - (1000 * IntroDetection.step + IntroDetection.delay)) < 2)
         #expect(matches.count == 1)
+    }
+    @Test func duplicateRecordingCheckRejectsReencodesButNotSharedThemes() {
+        let original = noise(2000, seed: 1)
+        #expect(IntroDetection.sameRecording(original, original.map { $0 ^ 3 }))
+        #expect(IntroDetection.sameRecording(original, noise(40, seed: 2) + original.map { $0 ^ 7 }))
+        let theme = noise(600, seed: 3)
+        #expect(!IntroDetection.sameRecording(noise(700, seed: 4) + theme + noise(700, seed: 5),
+                                             noise(720, seed: 6) + theme + noise(680, seed: 7)))
     }
 
     @Test func rejectsLogosSilenceDifferentThemesAndTruncatedMatches() {
@@ -103,5 +118,25 @@ struct IntroDetectionTests {
         #expect(IntroDetection.consensus([[a], [b]]) == IntroInterval(start: 61, end: 150))
         let scene = IntroInterval(start: 200, end: 230)
         #expect(IntroDetection.consensus([[a, scene], [b, scene]]) == nil)
+    }
+    @Test func strongPairsRequireQualityAndUnambiguousMatchesInBothDirections() throws {
+        let theme = noise(600, seed: 91)
+        let a = noise(300, seed: 1) + theme + noise(400, seed: 2)
+        let b = noise(450, seed: 3) + theme.map { $0 ^ 1 } + noise(350, seed: 4)
+        #expect(try #require(IntroDetection.strongPair(a, b)).primary == IntroDetection.matches(a, b).first)
+        let weaker = noise(450, seed: 3) + theme.map { $0 ^ 31 } + noise(350, seed: 4)
+        #expect(IntroDetection.matches(a, weaker).count == 1)
+        #expect(IntroDetection.strongPair(a, weaker) == nil)
+        let candidates = IntroDetection.matches(a, weaker)
+        #expect(IntroDetection.consensus([candidates]) == nil)
+        #expect(IntroDetection.consensus([candidates, candidates]) != nil)
+        let repeated = noise(450, seed: 3) + theme + noise(350, seed: 4) + theme + noise(300, seed: 5)
+        #expect(IntroDetection.strongPair(a, repeated) == nil)
+        let scene = noise(220, seed: 6)
+        #expect(IntroDetection.strongPair(a + scene + noise(200, seed: 7), b + scene + noise(200, seed: 8)) == nil)
+        let logo = noise(200, seed: 9)
+        #expect(IntroDetection.strongPair(noise(200, seed: 1) + logo + noise(200, seed: 2),
+                                         noise(300, seed: 3) + logo + noise(200, seed: 4)) == nil)
+        #expect(IntroDetection.strongPair(a, a.map { $0 ^ 1 }) == nil)
     }
 }

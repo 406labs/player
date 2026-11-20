@@ -36,7 +36,8 @@ final class PlayerModel: ObservableObject {
     private var finderPreferencesSubscription: AnyCancellable?
     @Published private(set) var chapters: [MediaChapter] = []
     @Published private(set) var bookmarks: [Double] = []
-    private let introStore = IntroStore()
+    private let introStore = IntroStore(directory: PlayerPreferences.episodeCacheDirectory)
+    private var automaticallySkipped: Set<EpisodeSegmentKind> = []
     private lazy var segmentAnalyses: [EpisodeSegmentKind: IntroAnalysis] = [
         .intro: IntroAnalysis(store: introStore), .outro: IntroAnalysis(store: introStore)
     ]
@@ -837,6 +838,7 @@ final class PlayerModel: ObservableObject {
         if paused != nextPaused { paused = nextPaused }
         if finished { finishPlayback() }
         else if !atEnd { handledEOF = false }
+        if !finished { autoSkipDetectedSegment() }
         if (!wasPaused && paused) || Date().timeIntervalSince(lastSave) >= 15 { save() }
     }
     private func cancelExtraction() {
@@ -867,6 +869,7 @@ final class PlayerModel: ObservableObject {
 
     private func resetIntro() {
         segmentAnalyses.values.forEach { $0.cancel() }; episodeSegments = [:]
+        automaticallySkipped = []
     }
     func detectIntro(reset: Bool = false) { detectSegment(.intro, reset: reset) }
     func detectOutro(reset: Bool = false) { detectSegment(.outro, reset: reset) }
@@ -881,25 +884,37 @@ final class PlayerModel: ObservableObject {
         if introStore.override(for: identity, kind: kind)?.source == .dismissed {
             episodeSegments[kind] = SegmentState(dismissed: true); return
         }
-        if let chapter = IntroDetection.chapter(chapters.map { ($0.title, $0.time) }, duration: duration, kind: kind) {
-            episodeSegments[kind] = SegmentState(interval: chapter); return
-        }
+        let chapter = IntroDetection.chapter(chapters.map { ($0.title, $0.time) }, duration: duration, kind: kind)
+        if let chapter { episodeSegments[kind] = SegmentState(interval: chapter) }
+        let embeddedTracks = audioTracks.filter { $0.externalFile == nil }
         guard let track = audioTracks.first(where: { $0.id == selectedAudioID }), let stream = track.streamIndex,
               track.externalFile == nil else { return }
         let session = mediaSession, trackKey = track.key
-        episodeSegments[kind] = SegmentState(analyzing: true)
-        analysis.analyze(.init(media: media, stream: stream, audioOrdinal: audioTracks.firstIndex(where: { $0.id == track.id }) ?? 0,
-                              language: track.language, trackKey: trackKey, duration: duration, kind: kind)) { [weak self] result in
+        episodeSegments[kind] = SegmentState(interval: chapter, analyzing: chapter == nil)
+        analysis.analyze(.init(media: media, stream: stream, audioOrdinal: embeddedTracks.firstIndex(where: { $0.id == track.id }) ?? 0,
+                              language: track.language, trackKey: trackKey, duration: duration, kind: kind,
+                              audioTrackCount: embeddedTracks.count, captureOnly: chapter != nil)) { [weak self] result in
             guard let self, self.mediaSession == session, self.audioTracks.first(where: { $0.id == self.selectedAudioID })?.key == trackKey else { return }
-            self.episodeSegments[kind] = SegmentState(interval: result.interval, usesAudioTiming: true)
+            self.episodeSegments[kind] = SegmentState(interval: chapter ?? result.interval, usesAudioTiming: chapter == nil)
         }
     }
     func skipIntro() { skipSegment(.intro) }
     func skipOutro() { skipSegment(.outro) }
     func skipSegment(_ kind: EpisodeSegmentKind) {
         guard loaded, !isSeeking, let interval = playbackSegment(kind), interval.contains(position) else { return }
+        automaticallySkipped.insert(kind)
         seek(interval.end); save()
         showIndicator(symbol: "forward.end.fill", text: "\(kind.title) skipped")
+    }
+    private func autoSkipDetectedSegment() {
+        guard loaded, !paused, !isSeeking, seekTracker.target == nil, !engine.flag("seeking") else { return }
+        let preferences = PlayerPreferences.shared
+        for kind in EpisodeSegmentKind.allCases {
+            let enabled = kind == .intro ? preferences.autoSkipIntros : preferences.autoSkipOutros
+            guard enabled, !automaticallySkipped.contains(kind), playbackSegment(kind)?.contains(position) == true else { continue }
+            skipSegment(kind)
+            return
+        }
     }
     func dismissIntro() { dismissSegment(.intro) }
     func dismissOutro() { dismissSegment(.outro) }

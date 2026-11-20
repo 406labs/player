@@ -1,6 +1,6 @@
 import Foundation
 
-public enum EpisodeSegmentKind: String, CaseIterable, Sendable {
+public enum EpisodeSegmentKind: String, Codable, CaseIterable, Sendable {
     case intro, outro
     public var title: String { self == .intro ? "Intro" : "Outro" }
     public var scanSeconds: Double { self == .intro ? 900 : 600 }
@@ -25,6 +25,7 @@ public struct IntroEpisode: Equatable {
         let name = URL(fileURLWithPath: filename).deletingPathExtension().lastPathComponent
             .replacingOccurrences(of: #"\[[^\]]*\]"#, with: "", options: .regularExpression)
         let patterns = [#"(?i)^(.+?)[ ._-]+s(\d{1,2})e(\d{1,3})(?!\d|e\d|[-+]\d)"#,
+                        #"(?i)^(.+?)[ ._-]+s(\d{1,2})[ ._-]+(?:episode|episodio)[ ._-]+(\d{1,3})(?!\d|[-+]\d)"#,
                         #"(?i)^(.+?)[ ._-]+(\d{1,2})x(\d{1,3})(?!\d|[-+]\d)"#,
                         #"(?i)^(.+?)\s+-\s+()(\d{1,3})(?:\s|$)"#]
         for pattern in patterns {
@@ -45,6 +46,24 @@ public struct IntroEpisode: Equatable {
 }
 
 public enum IntroDetection {
+    /// Reject copies/re-encodes as independent evidence, even with unrelated names.
+    /// Whole-window agreement differs from a short shared opening or ending.
+    public static func sameRecording(_ a: [UInt32], _ b: [UInt32]) -> Bool {
+        guard min(a.count, b.count) > 180 else { return false }
+        for offset in -96...96 {
+            let lower = max(0, offset), upper = min(a.count, b.count + offset)
+            guard Double(upper - lower) >= Double(max(a.count, b.count)) * 0.85 else { continue }
+            let samples = (upper - lower + 7) / 8
+            let allowedMisses = samples / 10
+            var misses = 0
+            for index in stride(from: lower, to: upper, by: 8) {
+                if (a[index] ^ b[index - offset]).nonzeroBitCount > 8 { misses += 1 }
+                if misses > allowedMisses { break }
+            }
+            if misses <= allowedMisses { return true }
+        }
+        return false
+    }
     // Chromaprint algorithm 2: 1365-sample hop at 11025 Hz; its filters
     // cover ~2.6 seconds. Map items to the center of that support so matching
     // windows that straddle a transition do not skip into the following scene.
@@ -72,7 +91,7 @@ public enum IntroDetection {
     /// across the entire segment. Short logos, silence, and scan-edge fragments
     /// cannot establish an opening. This runs on the analysis queue.
     public static func matches(_ a: [UInt32], _ b: [UInt32], kind: EpisodeSegmentKind = .intro,
-                               endTimes: (Double, Double)? = nil) -> [IntroInterval] {
+                               endTimes: (Double, Double)? = nil, strongOnly: Bool = false) -> [IntroInterval] {
         guard a.count > 180, b.count > 180 else { return [] }
         var index: [UInt32: [Int]] = [:]
         for (j, word) in b.enumerated() {
@@ -114,6 +133,13 @@ public enum IntroDetection {
                 guard Set(words).count > 50 else { return }
                 let distance = (first...last).reduce(0) { $0 + (a[$1] ^ b[$1 - offset]).nonzeroBitCount }
                 guard Double(distance) / Double(words.count) < 6 else { return }
+                if strongOnly {
+                    let close = (first...last).filter { (a[$0] ^ b[$0 - offset]).nonzeroBitCount <= 4 }.count
+                    guard length >= 28, Set(words).count >= 150,
+                          Double(distance) / Double(words.count) <= 2,
+                          Double(close) / Double(words.count) >= 0.98,
+                          min(a.count, b.count) - words.count >= Int(15 / step) else { return }
+                }
                 let interval = IntroInterval(start: Double(first) * step + delay / 2,
                                              end: terminalEnd ?? Double(last + 1) * step + delay / 2)
                 if !results.contains(where: { abs($0.start - interval.start) < 3 && abs($0.end - interval.end) < 3 }) {
@@ -149,6 +175,23 @@ public enum IntroDetection {
         }.sorted { $0.start < $1.start }
     }
 
+    /// One reference suffices only for near-identical audio with one candidate
+    /// in each direction. Check ambiguity before applying the stricter score.
+    public static func strongPair(_ a: [UInt32], _ b: [UInt32], kind: EpisodeSegmentKind = .intro,
+                                  endTimes: (Double, Double)? = nil) -> (primary: IntroInterval, reference: IntroInterval)? {
+        func agrees(_ a: IntroInterval, _ b: IntroInterval) -> Bool {
+            abs(a.start - b.start) <= 3 && abs(a.end - b.end) <= 3
+        }
+        guard !sameRecording(a, b), let fullForward = matches(a, b, kind: kind, endTimes: endTimes).only,
+              let forward = matches(a, b, kind: kind, endTimes: endTimes, strongOnly: true).only,
+              agrees(fullForward, forward) else { return nil }
+        let reversedEnds = endTimes.map { ($0.1, $0.0) }
+        guard let fullReverse = matches(b, a, kind: kind, endTimes: reversedEnds).only,
+              let reverse = matches(b, a, kind: kind, endTimes: reversedEnds, strongOnly: true).only,
+              agrees(fullReverse, reverse) else { return nil }
+        return (forward, reverse)
+    }
+
     /// Two distinct reference episodes must agree. Multiple shared segments are
     /// ambiguous (e.g. a recurring scene plus an opening), so offer neither.
     public static func consensus(_ references: [[IntroInterval]]) -> IntroInterval? {
@@ -167,4 +210,8 @@ public enum IntroDetection {
         }
         return agreed.count == 1 ? agreed[0] : nil
     }
+}
+
+private extension Array {
+    var only: Element? { count == 1 ? first : nil }
 }

@@ -169,3 +169,77 @@ Installed the signed bundle, verified its executable hash against the build, and
 ### 2026-11-19 — Accepted for commit
 
 The user chose to keep the dashed segments unchanged and requested a local commit of the completed intro/outro feature. No additional timeline labels were implemented.
+
+### 2026-11-20 — Suits S04E09 language-metadata mismatch
+
+Investigated a missing intro match in the real S04E09 file. It has one English-tagged audio track; all other episodes in the season folder have a single track with missing/undefined language metadata. The reference selector rejected them when the request specified English. Verified no saved dismissal or detection existed. The former real-file test omitted the language, which incorrectly allowed that test to pass while the actual app failed.
+
+Allow a sole reference audio track with missing/undefined language metadata, while still rejecting explicitly different languages and ambiguous untagged multi-track references. Two matching reference episodes remain required. Updated the real-file test to pass its probed language, and added a generated-audio regression that reproduced the failure before the fix and verifies those exclusions after it.
+
+The full suite passed 82 tests in 16 suites. The actual English-tagged S04E09 request now detects 400.091–429.681 s (6:40–7:10), with boundary frames visually checked at two-second spacing. No source media or existing user cache entries were modified during diagnosis.
+
+All 25 headless playback checks passed. Installed the signed release build, verified its executable hash, and preserved the running playback process. The fix is uncommitted; pre-existing next-file keyboard changes were left intact.
+
+### 2026-11-20 — Persistent fingerprints for standalone episodes
+
+Added a versioned local library under `Player/Intros/Library-v1`, retaining bounded fingerprints and episode/audio metadata independently of the source media. Each recognized episode contributes an observation even when no match exists; chaptered episodes also capture fingerprints while keeping their immediate chapter markers. Searches try remembered episodes first, then live neighbors. No manual episode selection, drive scan, or source-media modification is required. Older raw caches lack sufficient grouping/audio metadata for blind migration; opening/analyzing episodes starts populating the library.
+
+Keep separate observations across opening/ending changes. The current episode must match two distinct other episodes before an audio marker appears; first and second appearances of an unknown theme stay unmarked. Rewatching/copying the same episode cannot add votes, and identical fingerprint windows under different episode numbers are excluded. Show/season and audio-track compatibility remain conservative. Current-folder replacements supersede old observations; disconnected/missing source paths do not invalidate retained fingerprints. Dismissal withdraws that episode's observation for the selected segment kind.
+
+Validation: the full 83-test suite passed, including Suits S04E09 with its actual English-tagged audio. A subsequent additional targeted test passed for chapter-only capture feeding a later standalone match, and for withdrawing dismissed evidence (84 tests total across these runs). The standalone regression covers both intros and outros, fresh service/store instances between downloads, deletion of every source video, two themes followed by a return to the old theme, duplicate copies, and show/season separation.
+
+Real offline diagnostic: hardlinked Suits E01, E02, and E09 into separate temporary download folders one at a time, with zero sibling candidates. Removed each temporary link after analysis; original media was untouched. E01/E02 stayed unmarked. E09 matched 400.957–429.681 s in 1.97 seconds using only retained fingerprints whose recorded source paths no longer existed. Logs: `/tmp/player-library-offline/result.log`, `/tmp/player-library-full.log`, `/tmp/player-library-capture.log`.
+
+All 25 headless intro/outro playback checks passed (`./scripts/smoke-test.sh --intro-test --headless`), including chapter display, independent dismissal/restore, skipping, and PiP. Release build and `git diff --check` passed. Installed the signed bundle, verified its executable SHA-256 matches the build, and preserved the running playback process. Changes remain uncommitted; pre-existing next-file keyboard edits remain intact.
+
+### 2026-11-20 — Storage settings and optional automatic skipping
+
+Added Settings → Playback → Intros and outros with independent automatic intro/outro skipping (both off by default), fingerprint storage limits of 25/50/100/250/500/1,000 MB or Don't save, current usage, and Clear stored fingerprints. Default budget is 100 MB. Preference persistence and Restore playback defaults cover the new options.
+
+The budget covers retained observations plus expendable analysis caches/results, with explicit dismissals and legacy manual overrides excluded from eviction and clearing. Maintenance runs in the background; each cache write enforces the budget. Raw caches are evicted first, then older unconfirmed observations, then older confirmed observations. Binary property lists reduce new library storage; legacy JSON stays readable and is replaced on reuse. Saving a library observation removes its duplicate raw fingerprint cache. Zero storage continues to permit local-file matching without retaining evidence for future episodes. No automatic drive backfill was added.
+
+Auto-skip checks the existing detected/chapter interval only during active playback after seeks settle. It skips each kind at most once per media session; seeking back after an automatic or manual skip lets the user watch it. Pause/scrubbing and dismissal prevent automatic skipping. Audio-delay adjustment, conservative matching thresholds, and outro end boundaries remain in effect. Source videos and following scenes are preserved.
+
+Validation: 87 tests in 17 suites passed, including new budget enforcement, zero-storage matching, legacy JSON migration, duplicate removal, priority eviction, and dismissal preservation. All 37 headless intro/outro checks passed, covering independent settings persistence/reset, pause safety, active playback skipping, seeking back without repeat skipping, dismissal/restore, following scenes, and existing fullscreen/PiP behavior. Inspected the offscreen Settings capture at `/tmp/player-episode-settings.png`; controls and help text fit the existing Playback page. Logs: `/tmp/player-segment-settings-full.log` and `/tmp/player-segment-settings-smoke.log`.
+
+Installed the signed release and verified its executable hash matches `dist/Player.app`, preserving the existing playback process. Changes remain uncommitted. Pre-existing next-file keyboard edits remain intact.
+
+### 2026-11-20 — Least-recently-used eviction and shorter Settings copy
+
+Replaced category/confirmation priority with LRU across retained fingerprints, raw fingerprint caches, and detection records. Cache writes and usable reads refresh persistent file timestamps. Reference fingerprints are touched when actually considered for matching, after audio compatibility and duplicate checks; passive enumeration, usage inspection, and budget enforcement do not refresh them. Invalid detection records do not become recent merely because they were inspected. Explicit dismissals/manual overrides remain outside eviction and clearing. Removed the unused confirmation-priority metadata and associated snapshot rewrites; legacy records still decode.
+
+Shortened the automatic-skip and storage explanations in Settings, removing drive-specific wording. The storage explanation now states that fingerprints recognize intros/outros and least recently used data is removed when full.
+
+Validation: 22 focused cache/detection/analysis tests passed across the targeted runs, including persistent LRU ordering, reference-use refresh, raw fingerprint/detection hits, invalid-detection non-refresh, budget/zero-storage enforcement, dismissal preservation, migration, and existing standalone/theme regressions. All 37 headless playback checks passed. Inspected the updated offscreen Settings image. Storage maintenance now inspects library file metadata without reading fingerprint payloads; all five cache tests passed again after that cleanup. Logs: `/tmp/player-lru-tests.log`, `/tmp/player-lru-hits.log`, `/tmp/player-lru-final-cache.log`, `/tmp/player-lru-smoke.log`.
+
+Final release build and whitespace checks passed. Installed the signed bundle, verified its executable hash against the build, and preserved the running playback process. Changes remain uncommitted.
+
+### 2026-11-20 — Related Settings links
+
+Replaced Playback's menu hint with an inline link to Appearance → Controller, following the user's clarification. Added reciprocal hint links between Subtitles and Integrations → OpenSubtitles. Links update the existing Settings view's selected category/subpage without opening another window or browser. Appearance's initial subpage is now state-backed so the Controller destination is explicit.
+
+Validation: all 73 existing Settings checks passed headlessly on the final build; inspected updated Playback and Subtitles captures. Build and whitespace checks passed. Installed the signed bundle and verified its executable hash, preserving the current playback process. Log: `/tmp/player-settings-links-final.log`. No new tests were added for these small navigation/copy changes; changes remain uncommitted.
+
+### 2026-11-20 — Apothecary diagnosis and filename-independent matching
+
+Inspected the two Apothecary files directly in Movies. Both are 1440.043 seconds, have one Japanese AAC track, and have no chapter markers. They are different recordings: full-episode fingerprints disagree through the story and agree around the opening/ending. The app cache initially held only the S03E08 file's intro/outro observations. The other file's `S3_Episodio_56` filename was unrecognized. Even after correcting that parsing, two files provide only one reference per target; consensus still requires two independent references.
+
+Following the user's feedback, removed filenames as an eligibility gate instead of relying only on additional parsing patterns. Parsing now only prioritizes candidates. Every nearby video and retained compatible audio fingerprint can be considered, including arbitrary names and different title/season labels. Unknown-name observations persist locally too. Library keys include source paths so multiple unlabelled recordings (or distinct files with the same parsed number) coexist. Legacy JSON/plist library records stay readable. Dismissals remove only the target file's observations. Whole-window similarity rejects copies/re-encodes as extra votes even under unrelated filenames; exact fingerprint deduplication remains in place.
+
+Real-file diagnosis with the updated matching path: each Apothecary file is eligible and can compare with the other. Their pairwise intro match is 1.300–92.176 seconds and outro match is 1335.467–1434.267 seconds. Both correctly remain unmarked without a second matching reference. No confidence thresholds were lowered and no source files or user-cache entries were modified during diagnosis. Logs: `/tmp/player-apothecary/after.log`; diagnostic cache isolated in `/tmp/player-apothecary/cache`. Temporary decoded audio was removed.
+
+Validation: the full suite passed 90 tests in 17 suites. Added one further anonymous-cache coexistence/dismissal regression; all seven targeted cache and chapter-capture checks passed afterward (91 distinct tests covered). Existing weekly-download intro/outro regressions now run with unrecognized filenames, deleted source files, relaunches, and theme changes; changing show/season labels no longer blocks the same audio. Added near-copy/re-encode rejection coverage and real Spanish filename parsing checks. All 37 headless playback checks, the release build, and whitespace checks passed. Installed the signed bundle and verified its executable hash while preserving the running playback process. Changes remain uncommitted. Logs: `/tmp/player-filename-independent-tests.log`, `/tmp/player-filename-cache-tests.log`, `/tmp/player-filename-smoke.log`.
+
+### 2026-11-20 — Strong matches from two episodes
+
+Added a stricter single-reference path for intros and outros. It requires at least 28 seconds of matching audio, mean fingerprint bit distance ≤2, at least 98% of frames within four bits, at least 150 distinct fingerprint words, and at least 15 seconds of fingerprint context outside the match in both windows. The ordinary candidate search must be unambiguous in both directions, and strict/ordinary boundaries must agree within three seconds; a cleaner nested phrase cannot replace a longer weak candidate. Existing boundary anchors, incomplete-tail/EOF checks, compatible audio selection, and whole-recording duplicate rejection remain active. Previously encountered competing candidates block the single-reference path. Weaker matches still require consensus from two distinct references.
+
+Cache records explicitly distinguish a verified strong pair. Only those records may be reused with one reference; legacy one-reference records remain invalid. Dismissed reference recordings invalidate cached results. A retained strong fingerprint still works when its original source file is gone. First appearances of a new theme remain unmarked; a sufficiently strong second appearance can now be detected.
+
+The actual Apothecary pair passes this policy for both openings and endings: approximately 1.300–92.176 and 1335.467–1434.267 seconds. The initial weekly-download regression correctly exposed outdated expectations that all second appearances remain absent; those expectations now allow a validated strong second appearance. Added explicit strong/weak cached matching, re-encoded duplicate exclusion, bidirectional ambiguity, short-logo rejection, and cache-provenance/dismissal coverage.
+
+Final validation: all 94 tests in 17 suites and all 37 headless playback checks passed. A cold-cache diagnostic on both actual Apothecary files returned the intro and outro ranges above, each saved with exactly one reference and explicit strong-pair evidence. Tests also verify offline strong-reference reuse, weak-pair rejection until an independent third recording is available, rejection of a re-encoded weak reference as another vote, and legacy cache restrictions. Logs: `/tmp/player-strong-pair-final-tests.log`, `/tmp/player-strong-pair-smoke.log`, `/tmp/player-apothecary/strong-pair-cold.log`. A temporary async test-helper lifetime issue was fixed before the final passing run. Release build and whitespace checks passed; installed the signed bundle, verified its executable hash, and preserved current playback. Changes remain uncommitted.
+
+### 2026-11-20 — Accepted for commit
+
+The user requested committing the completed work. Saved the separately pending next-file keyboard fix in its own commit after all nine targeted headless checks passed. The fingerprint library, conservative strong-pair matching, LRU budget, automatic-skip preferences, Settings links, regression coverage, and documentation form the feature commit. No push was requested.
