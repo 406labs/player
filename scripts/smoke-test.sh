@@ -54,7 +54,7 @@ for argument in "$@"; do
         cp "$media_file" "$fixture_dir/Another episode.mkv"
         export PLAYER_HISTORY_FILE="$fixture_dir/History.json"
     fi
-    if [ "$argument" = "--folder-test" ]; then
+    if [ "$argument" = "--folder-test" ] || [ "$argument" = "--episodes-test" ]; then
         mv "$media_file" "$fixture_dir/Episode 2.mkv"
         media_file="$fixture_dir/Episode 2.mkv"
         cp "$media_file" "$fixture_dir/Episode 1.mkv"
@@ -128,6 +128,9 @@ import json, subprocess, sys
 with open(sys.argv[1]) as f:
     result = json.load(f)
 print(json.dumps(result, indent=2))
+if "episodeSidebarChecks" in result:
+    assert result["episodeSidebarChecks"] and all(result["episodeSidebarChecks"].values()), result
+    sys.exit(0)
 if "clipExportChecks" in result:
     assert result["clipExportChecks"] and all(result["clipExportChecks"].values()), result
     sys.exit(0)

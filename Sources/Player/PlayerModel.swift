@@ -88,6 +88,44 @@ final class PlayerModel: ObservableObject {
     @Published var media: URL?
     @Published private(set) var history: [PlaybackHistoryEntry] = []
     @Published private(set) var folderQueue: FolderQueue?
+    let episodePanelVisibility = HUDVisibility()
+    @Published var showEpisodes = false {
+        didSet {
+            episodePanelVisibility.setVisible(showEpisodes, animated: media != nil)
+            if showEpisodes { showSubtitles = false; refreshEpisodes() }
+        }
+    }
+    @Published private(set) var episodeRecords: [URL: PlaybackRecord] = [:]
+    @Published private(set) var episodesLoading = false
+    @Published private(set) var episodesError: String?
+    private var episodeLoadID = UUID()
+
+    func refreshEpisodes() {
+        guard let media else { return }
+        let id = UUID(); episodeLoadID = id
+        do { folderQueue = try FolderQueue(current: media) }
+        catch { episodesLoading = false; episodesError = "Could not read this folder: \(error.localizedDescription)"; return }
+        episodesError = nil; episodesLoading = true
+        let files = folderQueue?.files ?? []
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let store = RecordStore()
+            let records = Dictionary(uniqueKeysWithValues: files.map { ($0, store.load(for: $0)) })
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.episodeLoadID == id else { return }
+                self.episodeRecords = records
+                if let current = self.media { self.episodeRecords[current] = self.record }
+                self.episodesLoading = false
+            }
+        }
+    }
+    func openEpisode(_ url: URL) {
+        guard url != media, folderQueue?.files.contains(url) == true else { return }
+        open(url)
+    }
+    func episodes(matching query: String) -> [URL] {
+        let search = WordSearch(query)
+        return (folderQueue?.files ?? []).filter { search.isEmpty || search.matches($0.deletingPathExtension().lastPathComponent) }
+    }
     @Published var position: Double = 0 { didSet { updateActiveCue() } }
     @Published var duration: Double = 0
     @Published var paused = true
@@ -118,7 +156,10 @@ final class PlayerModel: ObservableObject {
     @Published var sync = SubtitleSync() { didSet { rebuildTranscriptRows(); updateActiveCue() } }
     let subtitlePanelVisibility = HUDVisibility()
     @Published var showSubtitles = false {
-        didSet { subtitlePanelVisibility.setVisible(showSubtitles, animated: media != nil) }
+        didSet {
+            subtitlePanelVisibility.setVisible(showSubtitles, animated: media != nil)
+            if showSubtitles { showEpisodes = false }
+        }
     }
     let visualSubtitlePanelVisibility = HUDVisibility()
     @Published var showVisualSubtitleSync = false {
@@ -375,6 +416,7 @@ final class PlayerModel: ObservableObject {
         position = 0; duration = 0; paused = true; isSeeking = false
         tracks = []; cues = []; selectedCueID = nil; selectedAudioID = 0; selectedSubtitleID = 0
         chapters = []; folderQueue = nil; showSubtitles = false; showVisualSubtitleSync = false
+        showEpisodes = false; episodeLoadID = UUID(); episodeRecords = [:]; episodesLoading = false
         sync = SubtitleSync(); audioDelay = 0; resetAnchor()
         if let window = NSApp.keyWindow {
             window.title = "Player"
@@ -429,6 +471,8 @@ final class PlayerModel: ObservableObject {
         position = 0; duration = 0; paused = false; isSeeking = false; cues = []; tracks = []; selectedSubtitleID = 0
         selectedAudioID = 0; audioDelay = 0
         folderQueue = try? FolderQueue(current: url)
+        episodeLoadID = UUID(); episodesLoading = false
+        if showEpisodes { refreshEpisodes() }
         sync = SubtitleSync(); resetAnchor(); selectedCueID = nil; search = ""; notice = nil
         transcriptGeneration = UUID(); cancelExtraction()
         engine.set("sub-delay", "0"); engine.set("sub-speed", "1"); engine.set("sid", "auto")
@@ -968,6 +1012,7 @@ final class PlayerModel: ObservableObject {
         if WatchProgress.percent(position: position, duration: duration) != nil {
             record.position = position; record.duration = duration
         }
+        if showEpisodes { episodeRecords[media] = record }
         do {
             _ = try store.save(record, for: media)
         } catch { notice = "Playback settings could not be saved: \(error.localizedDescription)" }

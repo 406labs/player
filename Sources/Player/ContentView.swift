@@ -69,11 +69,15 @@ struct ContentView: View {
                 hairline.frame(height: 1)
             }
             HStack(spacing: 0) {
+                if model.media != nil {
+                    EpisodeSidebar(model: model, visibility: model.episodePanelVisibility)
+                }
                 VStack(spacing: 0) {
                     ZStack {
                         Color.black
                         VideoSurface(model: model, sidebar: model.subtitlePanelVisibility,
-                                     drawer: model.visualSubtitlePanelVisibility, clip: model.clipPanelVisibility)
+                                     drawer: model.visualSubtitlePanelVisibility, clip: model.clipPanelVisibility,
+                                     episodes: model.episodePanelVisibility)
                         if model.isPictureInPicture {
                             VStack(spacing: 12) {
                                 Image(systemName: "pip").font(.system(size: 30))
@@ -293,6 +297,7 @@ struct ContentView: View {
 
     private var transportControls: some View {
         HStack(spacing: layout.spacing) {
+            railButton("sidebar.left", help: "Episodes · ⌘ E", selected: model.showEpisodes) { model.showEpisodes.toggle() }
             if preferences.previousNext {
                 railButton("backward.end.fill", help: "Previous file · P") { model.navigateFolder(-1) }
                     .disabled(model.folderQueue?.adjacent(-1) == nil)

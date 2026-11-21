@@ -5,13 +5,15 @@ import SwiftUI
 struct SubtitlePanePresentation<Content: View>: View {
     @ObservedObject var visibility: HUDVisibility
     let axis: Axis
+    var leading = false
+    var width: CGFloat = 321
     @ViewBuilder var content: () -> Content
 
     var body: some View {
-        SubtitlePaneRevealLayout(axis: axis, progress: visibility.progress) {
+        SubtitlePaneRevealLayout(axis: axis, progress: visibility.progress, leading: leading, width: width) {
             content()
                 .opacity(visibility.progress)
-                .offset(x: axis == .horizontal ? (1 - visibility.progress) * 8 : 0,
+                .offset(x: axis == .horizontal ? (1 - visibility.progress) * (leading ? -8 : 8) : 0,
                         y: axis == .vertical ? (1 - visibility.progress) * 8 : 0)
         }
         .clipped()
@@ -26,10 +28,12 @@ struct SubtitlePanePresentation<Content: View>: View {
 private struct SubtitlePaneRevealLayout: Layout {
     let axis: Axis
     let progress: Double
+    let leading: Bool
+    let width: CGFloat
 
     private func fullSize(_ proposal: ProposedViewSize, subviews: Subviews) -> CGSize {
         subviews.first?.sizeThatFits(ProposedViewSize(
-            width: axis == .horizontal ? 321 : proposal.width,
+            width: axis == .horizontal ? width : proposal.width,
             height: axis == .horizontal ? proposal.height : nil)) ?? .zero
     }
 
@@ -41,7 +45,7 @@ private struct SubtitlePaneRevealLayout: Layout {
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         let size = fullSize(proposal, subviews: subviews)
-        subviews.first?.place(at: CGPoint(x: axis == .horizontal ? bounds.maxX - size.width : bounds.minX,
+        subviews.first?.place(at: CGPoint(x: axis == .horizontal && !leading ? bounds.maxX - size.width : bounds.minX,
                                          y: bounds.minY),
                              proposal: ProposedViewSize(size))
     }

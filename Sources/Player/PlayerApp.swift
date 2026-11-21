@@ -93,6 +93,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             if CommandLine.arguments.contains("--intro-test") { runIntroSmokeTest(model: model, window: window) }
             else if CommandLine.arguments.contains("--track-preferences-test") { runTrackPreferencesSmokeTest(model: model) }
             else if CommandLine.arguments.contains("--clip-export-test") { runClipExportSmokeTest(model: model, window: window) }
+            else if CommandLine.arguments.contains("--episodes-test") { runEpisodeSidebarSmokeTest(model: model, window: window) }
             else if CommandLine.arguments.contains("--visual-sync-test") { runVisualSubtitleSyncSmokeTest(model: model, window: window) }
             else if CommandLine.arguments.contains("--fullscreen-controls-test") { runFullscreenControlsSmokeTest() }
             else if CommandLine.arguments.contains("--sleep-test") { runSleepSmokeTest() }
@@ -234,6 +235,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         viewItem.submenu = view; menu.addItem(viewItem)
         let history = view.addItem(withTitle: "Playback History", action: #selector(showHistory), keyEquivalent: "H")
         history.target = self; history.keyEquivalentModifierMask = [.command, .shift]
+        let episodes = view.addItem(withTitle: "Episodes", action: #selector(toggleEpisodes), keyEquivalent: "e")
+        episodes.target = self; episodes.keyEquivalentModifierMask = [.command]
         view.addItem(withTitle: "Subtitle Timing", action: #selector(toggleSubtitles), keyEquivalent: "s").target = self
         let visualSync = view.addItem(withTitle: "Visual Subtitle Sync", action: #selector(toggleVisualSubtitleSync), keyEquivalent: "s")
         visualSync.target = self; visualSync.keyEquivalentModifierMask = [.command, .option]
@@ -344,6 +347,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
+        case #selector(toggleEpisodes):
+            item.state = model.showEpisodes ? .on : .off
+            return model.media != nil
         case #selector(toggleVisualSubtitleSync):
             item.state = model.showVisualSubtitleSync ? .on : .off
             return model.media != nil
@@ -449,6 +455,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
     @objc private func toggleSubtitles() { model.showSubtitles.toggle() }
     @objc private func toggleVisualSubtitleSync() { model.showVisualSubtitleSync.toggle() }
+    @objc private func toggleEpisodes() { model.showEpisodes.toggle() }
     @objc private func showHistory() {
         pictureInPicture?.stop(activateMain: false)
         if !CommandLine.arguments.contains("--headless") { window.makeKeyAndOrderFront(nil) }

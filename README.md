@@ -28,6 +28,12 @@ Select a gallery card to apply a theme immediately. **Customize…** makes a cop
 
 The compact Rail controls keep back/play/forward on the left, the timeline in the middle, and volume, audio, subtitles, and fullscreen on the right. Click the speaker for the volume slider and mute button; the arrow-key volume and M shortcuts also work. During playback, the filename, folder, and folder position share the native window title bar. Fullscreen hides the playback chrome.
 
+## Episode sidebar
+
+Use the sidebar button beside the playback controls or **View → Episodes** (**⌘E**) to toggle the episode list. It shows playable files in the current folder in natural filename order, highlights the current episode, and displays saved progress and watched status. Click an episode to resume it; completed episodes play again from the beginning. Clicking the current episode keeps its position.
+
+Search by filename, use **Current episode** to return to the playing row, and refresh to pick up added or removed files. The sidebar stays open while moving between episodes and works in fullscreen. It shares the side space with Subtitle Timing; opening either sidebar closes the other. Progress loads locally in the background from playback records, including episodes no longer in recent history.
+
 ## Playback history
 
 The home screen shows the 50 most recently opened playable files in one list, grouped by date and ordered newest first. The last-played file gets a prominent resume card when it has saved progress and hasn't finished. Click anywhere in a card’s main area to play or continue it; completed files restart. Unfinished files show their time and progress bar to the right of the title, keeping rows compact. **⇧⌘H** or **View → Playback History** saves the current position, stops playback, and returns home.
@@ -186,6 +192,7 @@ macOS asks permission for Player to control Finder when it first writes a commen
 | Audio earlier / later (0.1 seconds) | ⇧[ / ⇧] |
 | Show media in Finder | ⌘R |
 | Playback history | ⇧⌘H |
+| Toggle episode sidebar | ⌘E |
 
 Hold the timeline to pause playback and drag to preview frames live. Playback stays paused while held, even when the pointer stops moving. Releasing commits the final position and resumes only if the video was playing before the drag. Double-click the video for full screen. Double-click the title bar to fill the available desktop; double-click it again to restore the previous window size. Shortcuts leave text entry alone.
 
@@ -224,6 +231,7 @@ swift run Player /absolute/path/to/video.mkv
 ./scripts/smoke-test.sh --next-file-keys-test --headless
 ./scripts/smoke-test.sh --preview-test
 ./scripts/smoke-test.sh --pip-test
+./scripts/smoke-test.sh --episodes-test --headless
 ./scripts/smoke-test.sh --folder-test
 ./scripts/smoke-test.sh --sync-test
 ./scripts/smoke-test.sh --history-test

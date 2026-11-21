@@ -26,6 +26,7 @@ struct ShortcutSheet: View {
                     section("Files", rows: [
                         ("Open media", "⌘ O"),
                         ("Playback history", "⇧ ⌘ H"),
+                        ("Episode sidebar", "⌘ E"),
                         ("Previous / next file", "P / N · F7 / F9"),
                         ("Show in Finder", "⌘ R"),
                         ("Close window", "⌘ W")
