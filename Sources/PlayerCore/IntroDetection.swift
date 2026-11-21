@@ -93,22 +93,7 @@ public enum IntroDetection {
     public static func matches(_ a: [UInt32], _ b: [UInt32], kind: EpisodeSegmentKind = .intro,
                                endTimes: (Double, Double)? = nil, strongOnly: Bool = false) -> [IntroInterval] {
         guard a.count > 180, b.count > 180 else { return [] }
-        var index: [UInt32: [Int]] = [:]
-        for (j, word) in b.enumerated() {
-            for key in [word & 65535, (word >> 16) | 65536] {
-                // Highly repetitive values (silence/tones) provide no useful alignment.
-                if index[key, default: []].count < 40 { index[key, default: []].append(j) }
-            }
-        }
-        var votes: [Int: Int] = [:]
-        for i in stride(from: 0, to: a.count, by: 3) {
-            for key in [a[i] & 65535, (a[i] >> 16) | 65536] {
-                let positions = index[key] ?? []
-                guard positions.count < 40 else { continue }
-                for j in positions { votes[i - j, default: 0] += 1 }
-            }
-        }
-        let offsets = votes.sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }.prefix(12).map(\.key)
+        let offsets = candidateOffsets(a, b, limit: 12)
         var results: [IntroInterval] = []
         for offset in offsets {
             let lower = max(0, offset), upper = min(a.count, b.count + offset)
@@ -173,6 +158,58 @@ public enum IntroDetection {
                 other.start <= candidate.start + 3 && other.end >= candidate.end - 3
             }
         }.sorted { $0.start < $1.start }
+    }
+
+    private static func candidateOffsets(_ a: [UInt32], _ b: [UInt32], limit: Int) -> [Int] {
+        var index: [UInt32: [Int]] = [:]
+        for (j, word) in b.enumerated() {
+            for key in [word & 65535, (word >> 16) | 65536] {
+                // Highly repetitive values (silence/tones) provide no useful alignment.
+                if index[key, default: []].count < 40 { index[key, default: []].append(j) }
+            }
+        }
+        var votes: [Int: Int] = [:]
+        for i in stride(from: 0, to: a.count, by: 3) {
+            for key in [a[i] & 65535, (a[i] >> 16) | 65536] {
+                let positions = index[key] ?? []
+                guard positions.count < 40 else { continue }
+                for j in positions { votes[i - j, default: 0] += 1 }
+            }
+        }
+        return votes.sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }.prefix(limit).map(\.key)
+    }
+
+    /// A known segment can survive noisier audio without rediscovering its
+    /// boundaries from short runs. This is only for independently confirmed
+    /// templates: every part of the entire sequence must align, including its
+    /// edges, and a second plausible occurrence makes the result ambiguous.
+    static func matchConfirmed(_ a: [UInt32], _ b: [UInt32], interval: IntroInterval) -> IntroInterval? {
+        guard interval.start.isFinite, interval.end.isFinite, interval.start >= 0,
+              (40...300).contains(interval.end - interval.start),
+              interval.end <= Double(b.count) * step + delay + 3 else { return nil }
+        let first = max(0, Int(((interval.start - delay / 2) / step).rounded()))
+        let last = min(b.count, Int(((interval.end - delay / 2) / step).rounded()))
+        guard first < last, last - first >= Int(38 / step), Set(b[first..<last]).count >= 150 else { return nil }
+        var candidates: [(interval: IntroInterval, distance: Double)] = []
+        for offset in candidateOffsets(a, b, limit: 24) {
+            guard first + offset >= 0, last + offset <= a.count else { continue }
+            let distances = (first..<last).map { (a[$0 + offset] ^ b[$0]).nonzeroBitCount }
+            let mean = Double(distances.reduce(0, +)) / Double(distances.count)
+            guard mean <= 7.5,
+                  Double(distances.filter { $0 <= 10 }.count) / Double(distances.count) >= 0.9,
+                  Double(distances.filter { $0 <= 12 }.count) / Double(distances.count) >= 0.95 else { continue }
+            func close(_ range: Range<Int>) -> Bool {
+                Double(distances[range].reduce(0, +)) / Double(range.count) <= 9.5
+            }
+            let edge = min(distances.count, Int(5 / step)), block = Int(8 / step)
+            guard close(0..<edge), close((distances.count - edge)..<distances.count),
+                  stride(from: 0, to: distances.count, by: block).allSatisfy({ close($0..<min($0 + block, distances.count)) }) else { continue }
+            let shift = Double(offset) * step
+            candidates.append((IntroInterval(start: interval.start + shift, end: interval.end + shift), mean))
+        }
+        guard let best = candidates.min(by: { $0.distance < $1.distance }),
+              candidates.allSatisfy({ abs($0.interval.start - best.interval.start) <= 3 }) else { return nil }
+        return best.interval
     }
 
     /// One reference suffices only for near-identical audio with one candidate

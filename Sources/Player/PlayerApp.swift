@@ -188,11 +188,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let playbackItem = NSMenuItem(title: "Playback", action: nil, keyEquivalent: "")
         playbackItem.submenu = playback; menu.addItem(playbackItem)
         playback.addItem(withTitle: "Jump to Time…", action: #selector(jumpToTime), keyEquivalent: "j").target = self
-        let skipIntro = playback.addItem(withTitle: "Skip Intro", action: #selector(skipIntro), keyEquivalent: "i")
-        skipIntro.target = self; skipIntro.keyEquivalentModifierMask = []
+        let skipSegment = playback.addItem(withTitle: "Skip Intro or Outro", action: #selector(skipCurrentSegment), keyEquivalent: "i")
+        skipSegment.target = self; skipSegment.keyEquivalentModifierMask = []
         playback.addItem(withTitle: "Dismiss Intro", action: #selector(toggleIntroDismissal), keyEquivalent: "").target = self
-        let skipOutro = playback.addItem(withTitle: "Skip Outro", action: #selector(skipOutro), keyEquivalent: "o")
-        skipOutro.target = self; skipOutro.keyEquivalentModifierMask = []
         playback.addItem(withTitle: "Dismiss Outro", action: #selector(toggleOutroDismissal), keyEquivalent: "").target = self
         let bookmark = playback.addItem(withTitle: "Bookmark Current Time", action: #selector(addBookmark), keyEquivalent: "b")
         bookmark.target = self; bookmark.keyEquivalentModifierMask = []
@@ -288,8 +286,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             case 0: self.model.cycleAudio()
             case 1: self.model.cycleSubtitle()
             case 11: if !event.isARepeat { self.model.addBookmark() }
-            case 34: self.model.skipIntro()
-            case 31: self.model.skipOutro()
+            case 34: self.model.skipCurrentSegment()
             case 45:
                 if event.modifierFlags.contains(.shift) { self.model.navigateBookmark(1) }
                 else { self.model.navigateFolder(1) }
@@ -342,11 +339,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         case #selector(previousChapter), #selector(nextChapter), #selector(selectChapter(_:)): return model.media != nil && !model.chapters.isEmpty
         case #selector(previousFrame), #selector(nextFrame): return model.media != nil && !(NSApp.keyWindow?.firstResponder is NSTextView)
         case #selector(jumpToTime): return model.media != nil && model.duration > 0
-        case #selector(skipIntro): return model.canSkipIntro && window.attachedSheet == nil && !(NSApp.keyWindow?.firstResponder is NSTextView)
+        case #selector(skipCurrentSegment): return model.skippableSegment != nil && window.attachedSheet == nil && !(NSApp.keyWindow?.firstResponder is NSTextView)
         case #selector(toggleIntroDismissal):
             item.title = model.introDismissed ? "Restore Intro Detection" : "Dismiss Intro"
             return model.loaded && (model.introDismissed || model.playbackIntro != nil)
-        case #selector(skipOutro): return model.canSkipOutro && window.attachedSheet == nil && !(NSApp.keyWindow?.firstResponder is NSTextView)
         case #selector(toggleOutroDismissal):
             item.title = model.outroDismissed ? "Restore Outro Detection" : "Dismiss Outro"
             return model.loaded && (model.outroDismissed || model.playbackOutro != nil)
@@ -361,8 +357,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         model.showShortcuts.toggle()
     }
     @objc private func jumpToTime() { model.showJumpToTime = true }
-    @objc private func skipIntro() { model.skipIntro() }
-    @objc private func skipOutro() { model.skipOutro() }
+    @objc private func skipCurrentSegment() { model.skipCurrentSegment() }
     @objc private func toggleOutroDismissal() {
         if model.outroDismissed { model.detectOutro(reset: true) }
         else { model.dismissOutro() }
@@ -603,17 +598,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         Task { @MainActor in
             func settle() async { try? await Task.sleep(nanoseconds: 300_000_000) }
             for _ in 0..<60 { await settle(); if model.loaded { break } }
+            var energyChecks: [String: Bool] = [:]
+            if let idleEngine = try? MPVEngine() {
+                var trackNotifications = 0
+                idleEngine.onTracksChanged = { trackNotifications += 1 }
+                await settle()
+                energyChecks["engineDeliversInitialEvents"] = trackNotifications > 0
+                let drains = idleEngine.eventDrainCount
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                energyChecks["idleEngineDoesNotPoll"] = idleEngine.eventDrainCount == drains
+                // Queue a wakeup and destroy its owner before the run loop drains it.
+                for _ in 0..<20 { _ = try? MPVEngine() }
+                await settle()
+                energyChecks["queuedWakeupTeardownSurvives"] = true
+            }
             var time: TimeInterval = 0
             var active = true
             var hides = 0
             var shows = 0
             let controller = FullscreenControls(model: model, window: window,
                 now: { time }, isActive: { active }, hideCursor: { hides += 1 }, showCursor: { shows += 1 })
+            energyChecks["windowedControlsDoNotPoll"] = !controller.isPolling
             model.isFullscreen = true
+            energyChecks["fullscreenControlsStartPolling"] = controller.isPolling
             await settle()
             controller.update()
             let initialVideoSize = findVideo(in: window.contentView)?.bounds.size
             var checks = ["fullscreenStartsWithUnobstructedVideo": !model.fullscreenControlsVisible]
+            checks.merge(energyChecks) { _, new in new }
             checks.merge(hudVisibilityChecks()) { _, new in new }
             if let movement = NSEvent.mouseEvent(with: .mouseMoved, location: NSPoint(x: 400, y: 300),
                 modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
@@ -684,6 +696,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             active = true; controller.update()
             time = 48; controller.update()
             model.isFullscreen = false; controller.update()
+            checks["leavingFullscreenStopsPolling"] = !controller.isPolling
             checks["exitingFullscreenRestoresCursor"] = !controller.cursorHidden && !model.fullscreenControlsVisible && shows == hides
             checks["exitingFullscreenRestoresSubtitlePosition"] = model.engine.number("sub-pos") == savedSubtitlePosition
             controller.pointerActivity()

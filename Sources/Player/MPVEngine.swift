@@ -10,7 +10,8 @@ final class MPVEngine {
     var onEnd: ((Bool, String?) -> Void)?
     var onTracksChanged: (() -> Void)?
     var onRendererReady: (() -> Void)?
-    private var timer: Timer?
+    private let eventWakeup = MPVEventWakeup()
+    private(set) var eventDrainCount = 0
     var validateFrames = false
     var renderedVideo = false
     var renderedFrames = 0
@@ -33,12 +34,20 @@ final class MPVEngine {
         }
         mpv_observe_property(handle, 1, "track-list", MPV_FORMAT_NONE)
         mpv_request_log_messages(handle, "warn")
-        let timer = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in self?.poll() }
-        self.timer = timer
-        RunLoop.main.add(timer, forMode: .common)
+        eventWakeup.onWakeup = { [weak self] in self?.poll() }
+        mpv_set_wakeup_callback(handle, { context in
+            guard let context else { return }
+            Unmanaged<MPVEventWakeup>.fromOpaque(context).takeUnretainedValue().schedule()
+        }, Unmanaged.passUnretained(eventWakeup).toOpaque())
+        eventWakeup.schedule()
     }
 
-    deinit { timer?.invalidate(); mpv_terminate_destroy(handle) }
+    deinit {
+        mpv_set_wakeup_callback(handle, nil, nil)
+        mpv_terminate_destroy(handle)
+        // The callback's userdata must outlive mpv's worker threads.
+        withExtendedLifetime(eventWakeup) {}
+    }
 
     @discardableResult func command(_ arguments: [String]) -> Int32 {
         let allocated = arguments.map { strdup($0) }
@@ -93,6 +102,7 @@ final class MPVEngine {
         }
     }
     private func poll() {
+        eventDrainCount += 1
         while let event = mpv_wait_event(handle, 0)?.pointee, event.event_id != MPV_EVENT_NONE {
             switch event.event_id {
             case MPV_EVENT_LOG_MESSAGE:
@@ -107,6 +117,30 @@ final class MPVEngine {
                 }
             default: break
             }
+        }
+    }
+}
+
+/// mpv calls this from arbitrary threads, including inside client API calls.
+/// Coalesce notifications and drain events only on the main run loop, including
+/// while a slider or menu is tracking. Never call mpv from its wakeup callback.
+private final class MPVEventWakeup {
+    var onWakeup: (() -> Void)?
+    private let lock = NSLock()
+    private var pending = false
+
+    func schedule() {
+        lock.lock()
+        let shouldSchedule = !pending
+        pending = true
+        lock.unlock()
+        guard shouldSchedule else { return }
+        RunLoop.main.perform(inModes: [.common]) { [weak self] in
+            guard let self else { return }
+            self.lock.lock()
+            self.pending = false
+            self.lock.unlock()
+            self.onWakeup?()
         }
     }
 }

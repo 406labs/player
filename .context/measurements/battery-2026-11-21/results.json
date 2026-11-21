@@ -1,0 +1,170 @@
+[
+  {
+    "trial": 0,
+    "version": "old",
+    "playing_per_second": {
+      "idle_wakeups": 11.530854653364141,
+      "interrupt_wakeups": 141.15356558428516,
+      "energy_nj": 100837763.70660895,
+      "instructions": 447104723.76235497,
+      "cpu_mach_ticks": 4093974.6760977376,
+      "cpu_percent_one_core": 17.058227817073906,
+      "cpu_power_watts": 0.10083776370660895
+    },
+    "paused_per_second": {
+      "idle_wakeups": 1.9972289530825096,
+      "interrupt_wakeups": 69.90301335788784,
+      "energy_nj": 7730191.278597062,
+      "instructions": 50664269.671963,
+      "cpu_mach_ticks": 1250064.2036740757,
+      "cpu_percent_one_core": 5.208600848641982,
+      "cpu_power_watts": 0.007730191278597062
+    },
+    "battery": {
+      "voltage_mv": 12207,
+      "current_ma": -515,
+      "percent": 78,
+      "external": false
+    }
+  },
+  {
+    "trial": 1,
+    "version": "new",
+    "playing_per_second": {
+      "idle_wakeups": 11.927081203308486,
+      "interrupt_wakeups": 116.09025704553592,
+      "energy_nj": 162447847.46631327,
+      "instructions": 678151601.5626332,
+      "cpu_mach_ticks": 5101651.944812695,
+      "cpu_percent_one_core": 21.256883103386226,
+      "cpu_power_watts": 0.16244784746631327
+    },
+    "paused_per_second": {
+      "idle_wakeups": 0.9976184520109952,
+      "interrupt_wakeups": 55.467585931811335,
+      "energy_nj": 6511595.701906429,
+      "instructions": 50618088.81282044,
+      "cpu_mach_ticks": 1384675.0575932923,
+      "cpu_percent_one_core": 5.769479406638718,
+      "cpu_power_watts": 0.006511595701906429
+    },
+    "battery": {
+      "voltage_mv": 12207,
+      "current_ma": -515,
+      "percent": 78,
+      "external": false
+    }
+  },
+  {
+    "trial": 2,
+    "version": "new",
+    "playing_per_second": {
+      "idle_wakeups": 7.567962043837599,
+      "interrupt_wakeups": 120.68907890962065,
+      "energy_nj": 84233724.58139446,
+      "instructions": 433167066.69828564,
+      "cpu_mach_ticks": 4821014.8776479475,
+      "cpu_percent_one_core": 20.08756199019978,
+      "cpu_power_watts": 0.08423372458139447
+    },
+    "paused_per_second": {
+      "idle_wakeups": 1.796129729655355,
+      "interrupt_wakeups": 53.08561200981382,
+      "energy_nj": 5607933.3189413585,
+      "instructions": 50809698.3106432,
+      "cpu_mach_ticks": 1391867.6268829056,
+      "cpu_percent_one_core": 5.79944844534544,
+      "cpu_power_watts": 0.005607933318941358
+    },
+    "battery": {
+      "voltage_mv": 12207,
+      "current_ma": -515,
+      "percent": 78,
+      "external": false
+    }
+  },
+  {
+    "trial": 3,
+    "version": "old",
+    "playing_per_second": {
+      "idle_wakeups": 8.760973368068791,
+      "interrupt_wakeups": 134.20218295632648,
+      "energy_nj": 87802790.09160061,
+      "instructions": 435137954.8679434,
+      "cpu_mach_ticks": 4269856.696376983,
+      "cpu_percent_one_core": 17.79106956823743,
+      "cpu_power_watts": 0.08780279009160061
+    },
+    "paused_per_second": {
+      "idle_wakeups": 2.1951306056528006,
+      "interrupt_wakeups": 66.55236881683719,
+      "energy_nj": 6918986.014656786,
+      "instructions": 50617836.22680838,
+      "cpu_mach_ticks": 1339415.5135414838,
+      "cpu_percent_one_core": 5.580897973089516,
+      "cpu_power_watts": 0.006918986014656786
+    },
+    "battery": {
+      "voltage_mv": 12190,
+      "current_ma": -584,
+      "percent": 78,
+      "external": false
+    }
+  },
+  {
+    "trial": 4,
+    "version": "old",
+    "playing_per_second": {
+      "idle_wakeups": 13.154281201183325,
+      "interrupt_wakeups": 132.73865575739538,
+      "energy_nj": 121593394.83905849,
+      "instructions": 511521480.1346475,
+      "cpu_mach_ticks": 4330662.422418121,
+      "cpu_percent_one_core": 18.044426760075503,
+      "cpu_power_watts": 0.12159339483905848
+    },
+    "paused_per_second": {
+      "idle_wakeups": 1.8950836712250334,
+      "interrupt_wakeups": 67.2255997055617,
+      "energy_nj": 5513003.068630114,
+      "instructions": 51518249.065942176,
+      "cpu_mach_ticks": 1580974.8493556802,
+      "cpu_percent_one_core": 6.587395205648668,
+      "cpu_power_watts": 0.0055130030686301144
+    },
+    "battery": {
+      "voltage_mv": 12190,
+      "current_ma": -584,
+      "percent": 78,
+      "external": false
+    }
+  },
+  {
+    "trial": 5,
+    "version": "new",
+    "playing_per_second": {
+      "idle_wakeups": 10.329044287422132,
+      "interrupt_wakeups": 117.98946743709128,
+      "energy_nj": 108525067.04969831,
+      "instructions": 434891420.9487174,
+      "cpu_mach_ticks": 3636467.1680858834,
+      "cpu_percent_one_core": 15.151946533691179,
+      "cpu_power_watts": 0.1085250670496983
+    },
+    "paused_per_second": {
+      "idle_wakeups": 1.0978284632429949,
+      "interrupt_wakeups": 49.00307049566459,
+      "energy_nj": 7013322.54321973,
+      "instructions": 51297030.17643216,
+      "cpu_mach_ticks": 1264415.6489253512,
+      "cpu_percent_one_core": 5.268398537188963,
+      "cpu_power_watts": 0.00701332254321973
+    },
+    "battery": {
+      "voltage_mv": 12189,
+      "current_ma": -507,
+      "percent": 78,
+      "external": false
+    }
+  }
+]

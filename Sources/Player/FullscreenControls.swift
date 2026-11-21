@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 
 /// Reveals the fullscreen rail on pointer activity and balances cursor hiding.
 final class FullscreenControls {
@@ -9,6 +10,7 @@ final class FullscreenControls {
     private let hideCursor: () -> Void
     private let showCursor: () -> Void
     private var timer: Timer?
+    private var fullscreenSubscription: AnyCancellable?
     private var monitor: Any?
     private var observers: [NSObjectProtocol] = []
     private var lastActivity: TimeInterval
@@ -45,10 +47,26 @@ final class FullscreenControls {
                 self?.pointerActivity()
             })
         }
+        fullscreenSubscription = model.$isFullscreen.removeDuplicates().sink { [weak self] fullscreen in
+            self?.setPolling(fullscreen)
+        }
+    }
+
+    private func setPolling(_ fullscreen: Bool) {
+        timer?.invalidate(); timer = nil
+        guard fullscreen else {
+            wasActive = false
+            setControlsVisible(false)
+            setCursorHidden(false)
+            return
+        }
         let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in self?.update() }
+        timer.tolerance = 0.02
         self.timer = timer
         RunLoop.main.add(timer, forMode: .common)
     }
+
+    var isPolling: Bool { timer != nil }
 
     func pointerActivity() {
         lastActivity = now()
@@ -86,6 +104,7 @@ final class FullscreenControls {
     }
 
     func stop() {
+        fullscreenSubscription?.cancel(); fullscreenSubscription = nil
         timer?.invalidate(); timer = nil
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil

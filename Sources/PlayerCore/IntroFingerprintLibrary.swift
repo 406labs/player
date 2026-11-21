@@ -42,8 +42,8 @@ public struct IntroFingerprintSnapshot: Codable {
 }
 
 public final class IntroFingerprintLibrary {
-    private let directory: URL
-    private let storage: IntroCacheStorage
+    let directory: URL
+    let storage: IntroCacheStorage
     public init(directory: URL, storage: IntroCacheStorage? = nil) {
         self.directory = directory
         self.storage = storage ?? IntroCacheStorage(directory: directory.deletingLastPathComponent())
@@ -86,6 +86,14 @@ public final class IntroFingerprintLibrary {
             if let saved = read(file), saved.identity == snapshot.identity { storage.touch(file) }
         }
     }
+    func fingerprintWithoutTouch(_ snapshot: IntroFingerprintSnapshot) -> Bool {
+        ([url(snapshot)] + legacyURLs(snapshot)).contains { read($0)?.identity == snapshot.identity }
+    }
+    func observationRecency(_ snapshot: IntroFingerprintSnapshot) -> Date {
+        ([url(snapshot)] + legacyURLs(snapshot)).compactMap {
+            (try? FileManager.default.attributesOfItem(atPath: $0.path)[.modificationDate]) as? Date
+        }.max() ?? .distantPast
+    }
     public func remove(_ snapshot: IntroFingerprintSnapshot) {
         for file in [url(snapshot)] + legacyURLs(snapshot) {
             if let saved = read(file), saved.identity == snapshot.identity { try? FileManager.default.removeItem(at: file) }
@@ -110,7 +118,7 @@ public final class IntroFingerprintLibrary {
         let preferred = episode.map { folder(group: $0.group, kind: kind) }
         let files = FileManager.default.enumerator(at: directory, includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey])
         let ordered = (files?.compactMap { $0 as? URL } ?? []).filter {
-            ["json", "plist"].contains($0.pathExtension) && $0.deletingLastPathComponent().lastPathComponent == kind.rawValue
+            !$0.path.contains("/Templates-v1/") && ["json", "plist"].contains($0.pathExtension) && $0.deletingLastPathComponent().lastPathComponent == kind.rawValue
         }.sorted { a, b in
             let aPreferred = a.deletingLastPathComponent() == preferred, bPreferred = b.deletingLastPathComponent() == preferred
             if aPreferred != bPreferred { return aPreferred }

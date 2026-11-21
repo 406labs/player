@@ -19,8 +19,7 @@ struct ShortcutSheet: View {
                         ("Volume up / down", "↑ / ↓"),
                         ("Mute / unmute", "M"),
                         ("Jump to time", "⌘ J"),
-                        ("Skip intro", "I"),
-                        ("Skip outro", "O"),
+                        ("Skip intro or outro", "I"),
                         ("Previous / next frame", ", / ."),
                         ("Previous / next chapter", "⌥ ← / →")
                     ])

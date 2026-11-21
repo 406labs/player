@@ -163,7 +163,8 @@ struct IntroAnalysisTests {
             #expect(store.detection(for: identity, track: "eng", kind: .outro)?.interval == interval)
             #expect(store.detection(for: identity, track: "eng") == nil)
             #expect(store.fingerprint(for: identity, stream: 0) == nil)
-            #expect(store.fingerprint(for: identity, stream: 0, kind: .outro, start: request.kind.scanStart(duration: request.duration)) != nil)
+            #expect(store.fingerprint(for: identity, stream: 0, kind: .outro, start: request.kind.scanStart(duration: request.duration)) == nil)
+            #expect(!store.library.templates(kind: .outro).isEmpty)
             try store.saveOverride(.init(interval: nil, source: .dismissed), for: identity, kind: .outro)
             #expect(store.override(for: identity) == nil)
             #expect(store.override(for: identity, kind: .outro)?.source == .dismissed)
@@ -343,7 +344,8 @@ struct IntroAnalysisTests {
                 #expect(store.detection(for: identity, track: "eng")?.strongPair == true)
                 #expect(store.detection(for: identity, track: "eng")?.references.count == 1)
                 try FileManager.default.removeItem(atPath: ref.path)
-                #expect(await analyze().interval == interval, "A retained strong reference works without its video")
+                let offline = await analyze()
+                #expect(offline.interval == interval, Comment(rawValue: "Offline: \(offline.message), templates=\(store.library.templates(kind: .intro).count), files=\((try? FileManager.default.subpathsOfDirectory(atPath: store.storage.directory.path)) ?? [])"))
             } else {
                 #expect(result.interval == nil)
                 _ = try reference("copy.mkv", words: words.map { $0 ^ 1 })
@@ -361,6 +363,9 @@ struct IntroAnalysisTests {
         let path = try #require(ProcessInfo.processInfo.environment["PLAYER_INTRO_SAMPLE"])
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
+        if let cache = ProcessInfo.processInfo.environment["PLAYER_INTRO_SAMPLE_CACHE"] {
+            try FileManager.default.copyItem(at: URL(fileURLWithPath: cache), to: root)
+        }
         let analysis = IntroAnalysis(store: IntroStore(directory: root))
         let start = Date()
         let probe = Process(); let pipe = Pipe()
@@ -389,5 +394,11 @@ struct IntroAnalysisTests {
         let interval = try #require(result.interval, Comment(rawValue: result.message))
         print("Local \(kind.rawValue): \(interval.start)–\(interval.end), analysis \(Date().timeIntervalSince(start)) seconds")
         #expect((20...(kind == .intro ? 180.0 : 303.0)).contains(interval.end - interval.start))
+        if let expected = ProcessInfo.processInfo.environment["PLAYER_INTRO_EXPECT_START"].flatMap(Double.init) {
+            #expect(abs(interval.start - expected) < 1)
+        }
+        if let expected = ProcessInfo.processInfo.environment["PLAYER_INTRO_EXPECT_END"].flatMap(Double.init) {
+            #expect(abs(interval.end - expected) < 1)
+        }
     }
 }

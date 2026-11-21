@@ -1,0 +1,17 @@
+{
+  "date": "2026-11-21",
+  "mach_timebase": {
+    "numer": 125,
+    "denom": 3
+  },
+  "binaries": {
+    "old": {
+      "path": "/var/folders/xt/z4hy6c2x6219zl0ybryfht2h0000gn/T/player-battery-install-sg2ksnnd/Previous.app/Contents/MacOS/Player",
+      "sha256": "67e86bfd1908b0cf4fecba7e08b7e5b7e7333c666bfef243766b2b606961c4da"
+    },
+    "new": {
+      "path": "/Applications/Player.app/Contents/MacOS/Player",
+      "sha256": "7194a5fe3aac18e81694c06314df77642782be99c44259888681009e75873d89"
+    }
+  }
+}

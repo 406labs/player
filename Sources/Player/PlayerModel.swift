@@ -59,8 +59,14 @@ final class PlayerModel: ObservableObject {
         let adjusted = IntroInterval(start: max(0, interval.start + delay), end: min(duration, interval.end + delay))
         return adjusted.isValid(duration: duration) ? adjusted : nil
     }
-    var canSkipIntro: Bool { loaded && !isSeeking && playbackIntro?.contains(position) == true }
-    var canSkipOutro: Bool { loaded && !isSeeking && playbackOutro?.contains(position) == true }
+    private func canSkipSegment(_ kind: EpisodeSegmentKind) -> Bool {
+        guard loaded, !isSeeking, let interval = playbackSegment(kind), interval.contains(position) else { return false }
+        // Paused exact seeks can settle just before the requested timestamp.
+        // Do not offer another skip for the final fraction of a second.
+        return interval.end - position > 0.1
+    }
+    var canSkipIntro: Bool { canSkipSegment(.intro) }
+    var canSkipOutro: Bool { canSkipSegment(.outro) }
     var skippableSegment: EpisodeSegmentKind? { canSkipIntro ? .intro : canSkipOutro ? .outro : nil }
     private var pendingMedia: URL?
     private var seekTracker = SeekTracker()
@@ -228,6 +234,7 @@ final class PlayerModel: ObservableObject {
                 if enabled.comments { self.finder.saveProgress(media: media, position: self.position, duration: self.duration) }
             }
         let timer = Timer(timeInterval: 0.2, repeats: true) { [weak self] _ in self?.sample() }
+        timer.tolerance = 0.02
         self.timer = timer
         RunLoop.main.add(timer, forMode: .common)
     }
@@ -912,10 +919,12 @@ final class PlayerModel: ObservableObject {
             self.episodeSegments[kind] = SegmentState(interval: chapter ?? result.interval, usesAudioTiming: chapter == nil)
         }
     }
-    func skipIntro() { skipSegment(.intro) }
-    func skipOutro() { skipSegment(.outro) }
+    func skipCurrentSegment() {
+        guard let kind = skippableSegment else { return }
+        skipSegment(kind)
+    }
     func skipSegment(_ kind: EpisodeSegmentKind) {
-        guard loaded, !isSeeking, let interval = playbackSegment(kind), interval.contains(position) else { return }
+        guard canSkipSegment(kind), let interval = playbackSegment(kind) else { return }
         automaticallySkipped.insert(kind)
         seek(interval.end); save()
         showIndicator(symbol: "forward.end.fill", text: "\(kind.title) skipped")
@@ -925,7 +934,7 @@ final class PlayerModel: ObservableObject {
         let preferences = PlayerPreferences.shared
         for kind in EpisodeSegmentKind.allCases {
             let enabled = kind == .intro ? preferences.autoSkipIntros : preferences.autoSkipOutros
-            guard enabled, !automaticallySkipped.contains(kind), playbackSegment(kind)?.contains(position) == true else { continue }
+            guard enabled, !automaticallySkipped.contains(kind), canSkipSegment(kind) else { continue }
             skipSegment(kind)
             return
         }

@@ -93,7 +93,16 @@ public final class IntroStore {
         try write(words, identity: identity, kind: kind == .intro ? "chromaprint2-900-v1-\(stream)" : "chromaprint2-outro-600-v1-\(start)-\(stream)")
     }
     public func saveObservation(_ snapshot: IntroFingerprintSnapshot) throws {
+        if knownCompactMatch(identity: snapshot.identity, stream: snapshot.stream, kind: snapshot.kind,
+                             language: snapshot.language, ordinal: snapshot.audioOrdinal,
+                             liveFiles: [snapshot.identity.path: snapshot.identity]) != nil {
+            library.remove(snapshot); removeRawFingerprint(snapshot)
+            return
+        }
         try library.save(snapshot)
+        removeRawFingerprint(snapshot)
+    }
+    func removeRawFingerprint(_ snapshot: IntroFingerprintSnapshot) {
         let key = snapshot.kind == .intro ? "chromaprint2-900-v1-\(snapshot.stream)"
             : "chromaprint2-outro-600-v1-\(snapshot.kind.scanStart(duration: snapshot.duration))-\(snapshot.stream)"
         try? FileManager.default.removeItem(at: url(snapshot.identity, key))

@@ -20,10 +20,11 @@ public final class IntroCacheStorage {
     static func synchronized<T>(_ work: () throws -> T) rethrows -> T {
         lock.lock(); defer { lock.unlock() }; return try work()
     }
-    func write(_ data: Data, to file: URL) throws {
+    func write(_ data: Data, to file: URL, lastUsed: Date? = nil) throws {
         try Self.synchronized {
             try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
             try data.write(to: file, options: .atomic)
+            if let lastUsed { try FileManager.default.setAttributes([.modificationDate: lastUsed], ofItemAtPath: file.path) }
             enforceLimit()
         }
     }
