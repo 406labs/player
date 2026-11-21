@@ -59,6 +59,12 @@ final class PlayerPreferences: ObservableObject {
     @Published var backgroundOverrides: [String: String] { didSet { save() } }
 
     @Published var rememberVolume: Bool { didSet { savePlayback() } }
+    @Published var rememberTrackChoices: Bool { didSet { savePlayback() } }
+    @Published var trackPreferences: TrackPreferences {
+        didSet {
+            if let data = try? JSONEncoder().encode(trackPreferences) { defaults.set(data, forKey: "trackPreferences") }
+        }
+    }
     @Published var storedVolume: Double { didSet { savePlayback() } }
     @Published var unmutedVolume: Double { didSet { savePlayback() } }
     @Published var nextFileBehavior: NextFileBehavior { didSet { savePlayback() } }
@@ -105,6 +111,9 @@ final class PlayerPreferences: ObservableObject {
         finderTagColor = (finder["tagColor"] as? Int).flatMap(FinderTagColor.init(rawValue:)) ?? .blue
         let playback = self.defaults.dictionary(forKey: "playbackPreferences") ?? [:]
         rememberVolume = playback["rememberVolume"] as? Bool ?? true
+        rememberTrackChoices = playback["rememberTrackChoices"] as? Bool ?? true
+        trackPreferences = self.defaults.data(forKey: "trackPreferences")
+            .flatMap { try? JSONDecoder().decode(TrackPreferences.self, from: $0) } ?? TrackPreferences()
         storedVolume = min(100, max(0, playback["volume"] as? Double ?? 80))
         unmutedVolume = min(100, max(1, playback["unmutedVolume"] as? Double ?? 80))
         // Ask for consent on upgrade as well as on a fresh install.
@@ -277,6 +286,7 @@ final class PlayerPreferences: ObservableObject {
     }
     private func savePlayback() {
         defaults.set(["rememberVolume": rememberVolume, "volume": storedVolume, "unmutedVolume": unmutedVolume,
+                      "rememberTrackChoices": rememberTrackChoices,
                       "nextFileBehavior": nextFileBehavior.rawValue, "timelinePreviews": timelinePreviews,
                       "autoSkipIntros": autoSkipIntros, "autoSkipOutros": autoSkipOutros, "fingerprintStorageMB": fingerprintStorageMB,
                       "subtitleFont": subtitleFont, "subtitleSize": subtitleSize, "subtitleOutline": subtitleOutline,
@@ -288,6 +298,7 @@ final class PlayerPreferences: ObservableObject {
     }
     func resetPlayback() {
         rememberVolume = true; storedVolume = 80; unmutedVolume = 80; nextFileBehavior = .ask; timelinePreviews = true
+        rememberTrackChoices = true; trackPreferences = TrackPreferences()
         autoSkipIntros = false; autoSkipOutros = false; fingerprintStorageMB = 100
     }
     func refreshFingerprintStorage(enforceLimit: Bool = false, clear: Bool = false) {
@@ -354,6 +365,19 @@ struct PreferencesView: View {
                         }
                         Divider()
                         Toggle("Show timeline thumbnails on hover", isOn: $preferences.timelinePreviews)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }
+                SettingsSection(title: "Audio and subtitle choices") {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Toggle("Remember choices for new files", isOn: $preferences.rememberTrackChoices)
+                        Text("Choosing an audio or subtitle track remembers its language and type for other files, including the next episode. Subtitles Off is remembered too. Each file’s saved choices take priority; files without a matching track use their defaults.")
+                            .font(.body).foregroundStyle(.secondary)
+                        Text("Audio: \(preferences.trackPreferences.audio?.summary ?? "File default")")
+                        Text("Subtitles: \(preferences.trackPreferences.subtitlesOff ? "Off" : preferences.trackPreferences.subtitles?.summary ?? "File default")")
+                        Text("Tracks without a language tag cannot be matched across files.")
+                            .font(.caption).foregroundStyle(.secondary)
+                        Button("Clear remembered choices") { preferences.trackPreferences = TrackPreferences() }
+                            .disabled(preferences.trackPreferences.isEmpty)
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }
                 EpisodePreferencesView()

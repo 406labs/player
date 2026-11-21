@@ -87,6 +87,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if let first = files.first { model.open(first) }
         if CommandLine.arguments.contains("--smoke-test") {
             if CommandLine.arguments.contains("--intro-test") { runIntroSmokeTest(model: model, window: window) }
+            else if CommandLine.arguments.contains("--track-preferences-test") { runTrackPreferencesSmokeTest(model: model) }
             else if CommandLine.arguments.contains("--visual-sync-test") { runVisualSubtitleSyncSmokeTest(model: model, window: window) }
             else if CommandLine.arguments.contains("--fullscreen-controls-test") { runFullscreenControlsSmokeTest() }
             else if CommandLine.arguments.contains("--sleep-test") { runSleepSmokeTest() }

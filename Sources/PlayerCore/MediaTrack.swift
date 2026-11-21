@@ -10,6 +10,12 @@ public struct MediaTrack: Identifiable, Equatable {
     public let codec: String
     public let selected: Bool
     public let language: String?
+    public let name: String?
+    public let isDefault: Bool
+    public let isForced: Bool
+    public let isHearingImpaired: Bool
+    public let isVisualImpaired: Bool
+    public let isCommentary: Bool
 
     public init(_ raw: [String: Any]) {
         id = raw["id"] as? Int ?? 0
@@ -18,6 +24,15 @@ public struct MediaTrack: Identifiable, Equatable {
         streamIndex = raw["ff-index"] as? Int
         selected = raw["selected"] as? Bool ?? false
         let name = raw["title"] as? String
+        self.name = name
+        isDefault = raw["default"] as? Bool ?? false
+        isForced = raw["forced"] as? Bool ?? false
+        isHearingImpaired = raw["hearing-impaired"] as? Bool == true
+            || name?.range(of: #"\b(SDH|CC|hearing.impaired)\b"#, options: [.regularExpression, .caseInsensitive]) != nil
+        isVisualImpaired = raw["visual-impaired"] as? Bool == true
+            || name?.range(of: #"\b(audio.description|descriptive.audio)\b"#, options: [.regularExpression, .caseInsensitive]) != nil
+        isCommentary = raw["commentary"] as? Bool == true
+            || name?.range(of: #"\bcommentary\b"#, options: [.regularExpression, .caseInsensitive]) != nil
         let language = raw["lang"] as? String
         self.language = language
         codec = raw["codec"] as? String ?? ""

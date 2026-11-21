@@ -22,6 +22,15 @@ ffmpeg -nostdin -v error -f lavfi -i 'testsrc2=size=960x540:rate=24:duration=24'
     -metadata:s:a:0 language=eng -metadata:s:a:1 language=spa \
     -metadata:s:s:0 language=eng -metadata:s:s:1 language=spa -y "$fixture_dir/Playback test.mkv"
 media_file="$fixture_dir/Playback test.mkv"
+if [[ " $* " == *" --track-preferences-test "* ]]; then
+    mv "$media_file" "$fixture_dir/Episode 1.mkv"
+    media_file="$fixture_dir/Episode 1.mkv"
+    ffmpeg -nostdin -v error -i "$media_file" -map 0:v -map 0:a:1 -map 0:a:0 -map 0:s:1 -map 0:s:0 \
+        -c copy -y "$fixture_dir/Episode 2.mkv"
+    ffmpeg -nostdin -v error -i "$media_file" -map 0:v -map 0:a:0 -map 0:s:0 \
+        -c copy -y "$fixture_dir/English only.mkv"
+    for episode in 3 4 5; do cp "$media_file" "$fixture_dir/Episode $episode.mkv"; done
+fi
 if [[ " $* " == *" --bookmarks-test "* ]]; then
     cp "$media_file" "$fixture_dir/Another episode.mkv"
 fi
@@ -108,6 +117,9 @@ import json, subprocess, sys
 with open(sys.argv[1]) as f:
     result = json.load(f)
 print(json.dumps(result, indent=2))
+if "trackPreferenceChecks" in result:
+    assert result["trackPreferenceChecks"] and all(result["trackPreferenceChecks"].values()), result
+    sys.exit(0)
 if "introChecks" in result:
     assert result["introChecks"] and all(result["introChecks"].values()), result
     sys.exit(0)

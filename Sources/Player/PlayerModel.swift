@@ -363,13 +363,17 @@ final class PlayerModel: ObservableObject {
             engine.command(["sub-add", path, "auto"])
         }
         tracks = engine.tracks().map(MediaTrack.init)
-        if record.subtitleKey == "off" { chooseSubtitle(0, showFeedback: false) }
-        else if let saved = subtitleTracks.first(where: { $0.key == record.subtitleKey }) { chooseSubtitle(saved.id, showFeedback: false) }
-        else { chooseSubtitle(subtitleTracks.first(where: \.selected)?.id ?? 0, showFeedback: false) }
-        if let savedAudio = audioTracks.first(where: { $0.key == record.audioKey }) {
-            chooseAudio(savedAudio.id, showFeedback: false)
+        let preferences = PlayerPreferences.shared
+        let choices = preferences.rememberTrackChoices ? preferences.trackPreferences : TrackPreferences()
+        let subtitleID = choices.subtitleID(in: subtitleTracks, savedKey: record.subtitleKey)
+            ?? subtitleTracks.first(where: \.selected)?.id ?? 0
+        let audioID = choices.audioID(in: audioTracks, savedKey: record.audioKey)
+            ?? audioTracks.first(where: \.selected)?.id ?? 0
+        chooseSubtitle(subtitleID, showFeedback: false, rememberChoice: false)
+        if audioID != 0 {
+            chooseAudio(audioID, showFeedback: false, rememberChoice: false)
         } else {
-            activateAudio(audioTracks.first(where: \.selected)?.id ?? 0)
+            activateAudio(0)
         }
         if metadataEnabled { finder.markOpened(media) }
         changeHistory { try $0.recordOpened(media, position: record.position, duration: duration > 0 ? duration : record.duration) }
@@ -402,13 +406,20 @@ final class PlayerModel: ObservableObject {
         if !record.externalSubtitles.contains(url.path) { record.externalSubtitles.append(url.path) }
         showSubtitles = true
         refreshTracks()
+        if let selectedTrack, PlayerPreferences.shared.rememberTrackChoices {
+            PlayerPreferences.shared.trackPreferences.rememberSubtitles(selectedTrack)
+        }
         save()
         return true
     }
 
-    func chooseSubtitle(_ id: Int, showFeedback: Bool = true) {
+    func chooseSubtitle(_ id: Int, showFeedback: Bool = true, rememberChoice: Bool = true) {
+        guard loaded, id == 0 || subtitleTracks.contains(where: { $0.id == id }) else { return }
         engine.set("sid", id == 0 ? "no" : "\(id)")
         activateSubtitle(id)
+        if rememberChoice, PlayerPreferences.shared.rememberTrackChoices {
+            PlayerPreferences.shared.trackPreferences.rememberSubtitles(selectedTrack)
+        }
         if showFeedback {
             let label: String
             if let index = subtitleTracks.firstIndex(where: { $0.id == id }) {
@@ -436,9 +447,12 @@ final class PlayerModel: ObservableObject {
         loadTranscript()
         save()
     }
-    func chooseAudio(_ id: Int, showFeedback: Bool = true) {
+    func chooseAudio(_ id: Int, showFeedback: Bool = true, rememberChoice: Bool = true) {
         guard loaded, audioTracks.contains(where: { $0.id == id }) else { return }
         engine.set("aid", "\(id)"); activateAudio(id)
+        if rememberChoice, let track = audioTracks.first(where: { $0.id == id }), PlayerPreferences.shared.rememberTrackChoices {
+            PlayerPreferences.shared.trackPreferences.rememberAudio(track)
+        }
         if showFeedback, let index = audioTracks.firstIndex(where: { $0.id == id }) {
             showIndicator(symbol: "waveform", text: "Audio \(index + 1)/\(audioTracks.count) · \(audioTracks[index].title)")
         }

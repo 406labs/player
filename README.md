@@ -44,6 +44,10 @@ Playback settings remember volume (including mute and the last unmuted level) by
 
 Video playback keeps the display awake, including in fullscreen and picture in picture. Pausing, finishing, returning to history, or quitting releases the sleep assertion. Audio-only playback allows the display to sleep normally.
 
+Choosing an audio or subtitle track remembers its language and type for newly opened files, including subsequent episodes. This is enabled by default and applies across folders and app launches. Matching uses language rather than track number, so changed track order or codecs do not select another language. Full subtitles, forced subtitles, SDH/CC, commentary, and audio description are kept distinct when identified by track metadata or descriptive titles. **Subtitles Off** is also remembered. Each file’s saved selection takes priority; when no matching track exists, the file uses its default without changing your preference. Audio/subtitle timing stays specific to each file and track.
+
+Under **Settings → Playback → Audio and subtitle choices**, turn off **Remember choices for new files** or use **Clear remembered choices** to return to file defaults for new files. Neither changes existing files’ saved selections. Choosing a track without a language tag clears that remembered language because it cannot be safely matched across files. No language is inferred from a track number or external subtitle filename.
+
 Hover over the timeline for a timestamp and an aspect-fitted thumbnail. A small keyframe preview appears first, then sharpens to a higher-resolution frame. The ≈ marker identifies an approximate draft; it disappears when the accurate frame arrives. Cached frames appear immediately, and nearby drafts are prepared in the background. The card stays within the player window. Preview extraction coalesces pointer movement using one cancellable FFmpeg job at a time and a bounded memory cache, leaving playback untouched. The first uncached preview still needs a short decode. Disable thumbnails in Playback settings. Audio-only files and undecodable frames still show the timestamp.
 
 The **Playback** menu provides **Jump to Time…** (⌘J), chapters (⌥← / ⌥→), and frame stepping (`,` / `.`). Jump accepts seconds, `mm:ss`, or `hh:mm:ss`, including fractional seconds. Frame stepping pauses playback; stepping backward may be slower on files with long keyframe intervals.
@@ -196,6 +200,7 @@ swift run Player /absolute/path/to/video.mkv
 ./scripts/smoke-test.sh --seek-test
 ./scripts/smoke-test.sh --bookmarks-test --headless
 ./scripts/smoke-test.sh --intro-test --headless
+./scripts/smoke-test.sh --track-preferences-test --headless
 ./scripts/smoke-test.sh --completion-test
 ./scripts/smoke-test.sh --media-keys-test
 ./scripts/smoke-test.sh --sleep-test
