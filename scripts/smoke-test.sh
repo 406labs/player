@@ -31,7 +31,7 @@ if [[ " $* " == *" --track-preferences-test "* ]]; then
         -c copy -y "$fixture_dir/English only.mkv"
     for episode in 3 4 5; do cp "$media_file" "$fixture_dir/Episode $episode.mkv"; done
 fi
-if [[ " $* " == *" --bookmarks-test "* ]]; then
+if [[ " $* " == *" --bookmarks-test "* || " $* " == *" --clip-export-test "* ]]; then
     cp "$media_file" "$fixture_dir/Another episode.mkv"
 fi
 if [[ " $* " == *" --media-keys-test "* ]]; then
@@ -128,6 +128,9 @@ import json, subprocess, sys
 with open(sys.argv[1]) as f:
     result = json.load(f)
 print(json.dumps(result, indent=2))
+if "clipExportChecks" in result:
+    assert result["clipExportChecks"] and all(result["clipExportChecks"].values()), result
+    sys.exit(0)
 if "trackPreferenceChecks" in result:
     assert result["trackPreferenceChecks"] and all(result["trackPreferenceChecks"].values()), result
     sys.exit(0)

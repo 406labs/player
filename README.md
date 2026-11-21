@@ -112,6 +112,18 @@ Search starts from the video filename and can also use its OpenSubtitles fingerp
 
 Downloads are saved as SRT under `~/Library/Application Support/Player/Subtitles/` with stable provider file IDs. Existing downloads are reused without spending another download. The API’s remaining allowance appears after downloading. Subtitles load immediately and support the existing transcript, timing correction, export, and playback restoration. Changing files or closing the search sheet cancels pending work.
 
+## Clip export
+
+Choose **File → Export Clip…** (⌥⌘E) to toggle an inline trim panel below the video. It opens and closes with the same smooth transition as the subtitle panes. Playback pauses so you can see the cut while dragging the start/end handles on a thumbnail timeline. Click or drag the pictures to scrub, or drag the top of the highlighted range to move the entire selection. **Fit selection**, **Full video**, and zoom buttons make short clips easy to select in long episodes. Scroll over the timeline to pan, or hold ⌘ while scrolling to zoom around the pointer, just like visual subtitle sync. **Play selection** plays the chosen range and stops at its end; trimming suppresses automatic intro skips and next-episode playback.
+
+Start/end fields show `mm:ss.mmm` (or `hh:mm:ss.mmm`) and still accept seconds. The **− / +** controls adjust one frame; the crosshair buttons set a boundary to the playhead. After selecting a handle, left/right arrow keys adjust it by one frame, or one second with Shift. You can also use **Playback → Mark Clip Start** (⌥[) and **Mark Clip End** (⌥]) before opening the panel. Closing the panel keeps the chosen range for the current file; opening another file clears it.
+
+Choose **Video + audio · one file**, **Video only**, **Audio only**, or **Video and audio · separate files**. Available choices depend on the source tracks. Audio uses the track selected in Player when opening export. Video is encoded as H.264 MP4; audio as AAC, in M4A for audio-only outputs. Audio uses source timing without playback volume changes or audio timing corrections.
+
+The **Subtitle track** section defaults to your current supported subtitle track. Choose another embedded or external text track, or **No subtitles**, without changing playback. Subtitles are always a separate **SRT** alongside the media output, even when video and audio are joined. Export applies that subtitle track’s saved offset, drift, and scoped timing shifts, keeps only lines overlapping the clip, clips lines at both boundaries, and shifts timestamps to the clip’s start. A range with no lines produces an empty SRT. SRT retains text rather than ASS styling; image-based subtitle tracks are unavailable as SRT.
+
+Give the clip a name and choose a destination folder. Player creates a new subfolder containing the output file(s); repeated names receive a numeric suffix, leaving existing exports untouched. All outputs use the same range and only appear once every selected file is ready. Export runs locally in the background through FFmpeg. Closing the panel lets playback continue, with progress and cancellation in the status bar. **Show exported files** reveals the finished files. Cancelling, export failure, or quitting removes unfinished output. The source file is never modified.
+
 ## Subtitle timing
 
 Select audio and subtitle tracks from the adjacent waveform and captions menus in the playback bar. Track labels show language metadata, descriptive titles or external filenames, with numbered fallbacks when metadata is missing. Open subtitle timing from the captions dropdown or with ⌘S. Add an SRT, VTT, ASS, SSA, or SUB file from the captions menu or with ⇧⌘O.
@@ -152,6 +164,8 @@ macOS asks permission for Player to control Finder when it first writes a commen
 | Settings | ⌘, |
 | Keyboard shortcut sheet | ⌘/ |
 | Jump to time | ⌘J |
+| Mark clip start / end | ⌥[ / ⌥] |
+| Export clip | ⌥⌘E |
 | Picture in picture | ⌥⌘P |
 | Previous / next chapter | ⌥← / ⌥→ |
 | Skip intro or outro | I |
@@ -200,6 +214,7 @@ swift run Player /absolute/path/to/video.mkv
 ./scripts/smoke-test.sh --bookmarks-test --headless
 ./scripts/smoke-test.sh --intro-test --headless
 ./scripts/smoke-test.sh --track-preferences-test --headless
+./scripts/smoke-test.sh --clip-export-test --headless
 ./scripts/smoke-test.sh --completion-test
 ./scripts/smoke-test.sh --media-keys-test
 ./scripts/smoke-test.sh --sleep-test

@@ -10,10 +10,11 @@ private var hairline: Color { Color.primary.opacity(0.09) }
 private struct SubtitleCompanionLayout<Content: View>: View {
     @ObservedObject var drawer: HUDVisibility
     @ObservedObject var sidebar: HUDVisibility
+    @ObservedObject var clip: HUDVisibility
     @ViewBuilder var content: (Bool) -> Content
     var body: some View {
         GeometryReader { geometry in
-            ScrollView { content(drawer.isAnimating || sidebar.isAnimating).frame(height: max(480, geometry.size.height)) }
+            ScrollView { content(drawer.isAnimating || sidebar.isAnimating || clip.isAnimating).frame(height: max(480, geometry.size.height)) }
         }
         .frame(width: 320)
     }
@@ -72,7 +73,7 @@ struct ContentView: View {
                     ZStack {
                         Color.black
                         VideoSurface(model: model, sidebar: model.subtitlePanelVisibility,
-                                     drawer: model.visualSubtitlePanelVisibility)
+                                     drawer: model.visualSubtitlePanelVisibility, clip: model.clipPanelVisibility)
                         if model.isPictureInPicture {
                             VStack(spacing: 12) {
                                 Image(systemName: "pip").font(.system(size: 30))
@@ -129,7 +130,7 @@ struct ContentView: View {
                         HStack(spacing: 0) {
                             hairline.frame(width: 1)
                             SubtitleCompanionLayout(drawer: model.visualSubtitlePanelVisibility,
-                                                    sidebar: model.subtitlePanelVisibility) { resizing in
+                                                    sidebar: model.subtitlePanelVisibility, clip: model.clipPanelVisibility) { resizing in
                                 subtitlePanel(isResizing: resizing)
                             }
                         }
@@ -138,6 +139,14 @@ struct ContentView: View {
             }
             if model.media != nil {
                 VisualSubtitleDrawer(model: model, visibility: model.visualSubtitlePanelVisibility)
+            }
+            if model.media != nil {
+                SubtitlePanePresentation(visibility: model.clipPanelVisibility, axis: .vertical) {
+                    VStack(spacing: 0) {
+                        Divider()
+                        ClipExportView(model: model, exporter: model.clipExporter)
+                    }
+                }
             }
             if let notice = model.notice, !model.isFullscreen {
                 HStack(alignment: .top) {
@@ -149,6 +158,7 @@ struct ContentView: View {
                 }
                 .padding(12).background(Color.primary.opacity(0.06))
             }
+            ClipExportStatusView(model: model, exporter: model.clipExporter)
         }
         .sheet(isPresented: $model.showJumpToTime) { JumpToTimeView(model: model) }
         .sheet(isPresented: $model.showBookmarkTime) { JumpToTimeView(model: model, bookmarking: true) }

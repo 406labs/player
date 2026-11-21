@@ -134,6 +134,97 @@ final class PlayerModel: ObservableObject {
     @Published private(set) var mediaSession = UUID()
     @Published var showJumpToTime = false
     @Published var showBookmarkTime = false
+    let clipPanelVisibility = HUDVisibility()
+    @Published var showClipExport = false {
+        didSet {
+            clipPanelVisibility.setVisible(showClipExport, animated: media != nil)
+            if oldValue && !showClipExport {
+                stopClipPreview()
+                if clipExporter.source?.media == media, let selection = clipExporter.selection {
+                    clipStart = selection.start; clipEnd = selection.end
+                }
+            }
+        }
+    }
+    @Published private(set) var isPreviewingClip = false
+    private var clipPreviewTimer: Timer?
+    var clipFrameStep: Double {
+        let fps = engine.number("estimated-vf-fps") ?? 30
+        return fps.isFinite && fps >= 1 && fps <= 240 ? 1 / fps : 1 / 30
+    }
+    func stopClipPreview() {
+        clipPreviewTimer?.invalidate(); clipPreviewTimer = nil
+        if isPreviewingClip { engine.set("pause", "yes"); paused = true }
+        isPreviewingClip = false
+    }
+    func previewClip() {
+        if isPreviewingClip { stopClipPreview(); return }
+        guard showClipExport, clipExporter.source?.media == media, let selection = clipExporter.selection else { return }
+        seek(selection.start, showFeedback: false)
+        isPreviewingClip = true; engine.set("pause", "no"); paused = false
+        let session = mediaSession, began = Date()
+        var armed = false
+        let timer = Timer(timeInterval: 0.03, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            guard self.mediaSession == session, self.showClipExport else { self.stopClipPreview(); return }
+            guard !self.engine.flag("seeking"), let position = self.engine.number("time-pos") else { return }
+            if !armed {
+                armed = position >= selection.start - 0.1 && position <= selection.start + 0.75
+                if !armed { if Date().timeIntervalSince(began) > 3 { self.stopClipPreview() }; return }
+            }
+            if position >= selection.end - self.clipFrameStep / 2 || self.engine.flag("eof-reached") {
+                self.stopClipPreview()
+                self.seek(max(selection.start, selection.end - self.clipFrameStep), showFeedback: false)
+            }
+        }
+        clipPreviewTimer = timer; RunLoop.main.add(timer, forMode: .common)
+    }
+    func adjustClipEdge(_ edge: ClipSelection.Edge, to time: Double) {
+        guard !clipExporter.running, clipExporter.outputs.isEmpty,
+              clipExporter.source?.media == media, var selection = clipExporter.selection else { return }
+        stopClipPreview(); engine.set("pause", "yes"); paused = true
+        selection.set(edge, to: time, step: clipFrameStep); clipExporter.setSelection(selection)
+        seek(edge == .start ? selection.start : max(selection.start, selection.end - clipFrameStep), showFeedback: false)
+    }
+    @Published private(set) var clipStart: Double?
+    @Published private(set) var clipEnd: Double?
+    let clipExporter = ClipExportController()
+    var canExportClip: Bool { loaded && duration.isFinite && duration > 0 && (clipSource?.modes.isEmpty == false) }
+    private var clipSource: ClipExportSource? {
+        guard let media else { return nil }
+        let video = tracks.first { $0.kind == "video" && $0.selected && $0.externalFile == nil }
+        let audio = audioTracks.first { $0.id == selectedAudioID }
+        return ClipExportSource(media: media, duration: duration, videoStream: video?.streamIndex,
+                                audioStream: audio?.streamIndex ?? (audio?.externalFile != nil ? 0 : nil),
+                                audioFile: audio?.externalFile.map { URL(fileURLWithPath: $0) })
+    }
+    func markClipStart() {
+        guard canExportClip, position < duration else { return }
+        if showClipExport { adjustClipEdge(.start, to: position); return }
+        clipStart = max(0, position)
+        if let end = clipEnd, end <= position { clipEnd = nil }
+        showIndicator(symbol: "scissors", text: "Clip start · \(clockTime(position))")
+    }
+    func markClipEnd() {
+        if showClipExport { adjustClipEdge(.end, to: position); return }
+        guard canExportClip, position > (clipStart ?? 0) else {
+            showIndicator(symbol: "scissors", text: "Choose an end after the clip start"); return
+        }
+        clipEnd = min(position, duration)
+        if clipStart == nil { clipStart = 0 }
+        showIndicator(symbol: "scissors", text: "Clip end · \(clockTime(position))")
+    }
+    func openClipExport() {
+        if showClipExport { showClipExport = false; return }
+        if clipExporter.running { showClipExport = true; return }
+        guard canExportClip, let source = clipSource else { return }
+        if isPictureInPicture { onTogglePictureInPicture?() }
+        clipExporter.prepare(source: source, audioTitle: audioTracks.first { $0.id == selectedAudioID }?.title,
+                             start: clipStart, end: clipEnd, position: position, subtitleTracks: subtitleTracks,
+                             selectedSubtitleID: selectedSubtitleID, subtitleTiming: record.syncByTrack)
+        engine.set("pause", "yes"); paused = true
+        showClipExport = true
+    }
     @Published var showShortcuts = false
     @Published var isPictureInPicture = false { didSet { updateSubtitlePosition() } }
     var onTogglePictureInPicture: (() -> Void)?
@@ -270,6 +361,7 @@ final class PlayerModel: ObservableObject {
         sample(); save()
         resetIntro()
         bookmarks = []; showBookmarkTime = false
+        showClipExport = false; clipStart = nil; clipEnd = nil
         removeRenderedSubtitle()
         mediaSession = UUID(); showOnlineSubtitles = false
         nextFilePrompt = nil
@@ -325,6 +417,7 @@ final class PlayerModel: ObservableObject {
         sample(); save()
         resetIntro()
         bookmarks = []; showBookmarkTime = false
+        showClipExport = false; clipStart = nil; clipEnd = nil
         removeRenderedSubtitle()
         mediaSession = UUID(); showOnlineSubtitles = false
         nextFilePrompt = nil
@@ -500,6 +593,7 @@ final class PlayerModel: ObservableObject {
         guard loaded, !handledEOF else { return }
         handledEOF = true; position = duration; paused = true
         engine.set("pause", "yes"); save()
+        if showClipExport { stopClipPreview(); return }
         let behavior = PlayerPreferences.shared.nextFileBehavior
         guard behavior != .never, let current = media else { return }
         do {
@@ -599,6 +693,7 @@ final class PlayerModel: ObservableObject {
 
     func togglePause() {
         guard loaded else { return }
+        if isPreviewingClip { stopClipPreview(); return }
         if engine.flag("eof-reached") { seek(0, showFeedback: false) }
         paused = !engine.flag("pause"); engine.set("pause", paused ? "yes" : "no")
         if paused { sample(); save() }
@@ -606,6 +701,7 @@ final class PlayerModel: ObservableObject {
     }
     func seek(_ seconds: Double, showFeedback: Bool = true, forward: Bool? = nil) {
         guard loaded, seconds.isFinite else { return }
+        if isPreviewingClip { stopClipPreview() }
         nextFilePrompt = nil
         handledEOF = false
         let target = max(0, min(duration, seconds))
@@ -859,7 +955,7 @@ final class PlayerModel: ObservableObject {
         if paused != nextPaused { paused = nextPaused }
         if finished { finishPlayback() }
         else if !atEnd { handledEOF = false }
-        if !finished { autoSkipDetectedSegment() }
+        if !finished && !showClipExport { autoSkipDetectedSegment() }
         if (!wasPaused && paused) || Date().timeIntervalSince(lastSave) >= 15 { save() }
     }
     private func cancelExtraction() {
@@ -880,12 +976,13 @@ final class PlayerModel: ObservableObject {
         lastSave = Date()
     }
     func shutdown(completion: @escaping () -> Void) {
+        stopClipPreview()
         segmentAnalyses.values.forEach { $0.cancel() }
         sample(); save(); timer?.invalidate(); indicatorTimer?.invalidate(); cancelExtraction()
         removeRenderedSubtitle()
         nextFilePrompt = nil
         cancelScrubPreview()
-        finder.flush(completion: completion)
+        clipExporter.shutdown { [self] in finder.flush(completion: completion) }
     }
 
     private func resetIntro() {

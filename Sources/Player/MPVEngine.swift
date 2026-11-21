@@ -294,6 +294,7 @@ struct VideoSurface: NSViewRepresentable {
     let model: PlayerModel
     @ObservedObject var sidebar: HUDVisibility
     @ObservedObject var drawer: HUDVisibility
+    @ObservedObject var clip: HUDVisibility
     func makeNSView(context: Context) -> NSView {
         guard let view = VideoView(engine: model.engine) else {
             DispatchQueue.main.async { model.notice = "Could not create the video surface on this Mac." }
@@ -305,11 +306,16 @@ struct VideoSurface: NSViewRepresentable {
     }
     func updateNSView(_ nsView: NSView, context: Context) {
         guard let container = nsView as? VideoContainer else { return }
-        container.setAnimatingResize(sidebar.isAnimating || drawer.isAnimating) {
+        container.setAnimatingResize(sidebar.isAnimating || drawer.isAnimating || clip.isAnimating) {
             let width = model.engine.number("video-out-params/dw") ?? 16
             let height = model.engine.number("video-out-params/dh") ?? 9
             return CGFloat(width / max(1, height))
         }
+    }
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSView, context: Context) -> CGSize? {
+        // The video fills the available viewport. Its temporarily retained GL
+        // backing size must not become the window's minimum during pane reveals.
+        CGSize(width: proposal.width ?? 0, height: proposal.height ?? 0)
     }
     static func dismantleNSView(_ nsView: NSView, coordinator: ()) {
         guard let container = nsView as? VideoContainer else { return }

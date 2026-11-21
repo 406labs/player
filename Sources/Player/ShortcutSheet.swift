@@ -45,6 +45,10 @@ struct ShortcutSheet: View {
                         ("Subtitles earlier / later", "[ / ]"),
                         ("Audio earlier / later", "⇧ [ / ]")
                     ])
+                    section("Clip export", rows: [
+                        ("Mark clip start / end", "⌥ [ / ⌥ ]"),
+                        ("Export clip", "⌥ ⌘ E")
+                    ])
                     section("Window & app", rows: [
                         ("Picture in picture", "⌥ ⌘ P"),
                         ("Toggle fullscreen", "⌘ F / F"),

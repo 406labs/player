@@ -58,7 +58,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         window.appearance = PlayerPreferences.shared.nativeAppearance
         window.acceptsMouseMovedEvents = true
         window.minSize = NSSize(width: 800, height: 540)
-        window.contentView = NSHostingView(rootView: ContentView(model: model))
+        let content = NSHostingView(rootView: ContentView(model: model))
+        // Pane reveal measurements must not continuously raise the native
+        // window's minimum size. Player owns that limit above.
+        content.sizingOptions = []
+        window.contentView = content
         window.delegate = self; window.isReleasedWhenClosed = false
         playbackTitlebar = PlaybackTitlebar(model: model, window: window)
         pictureInPicture = PictureInPictureController(model: model, window: window)
@@ -88,6 +92,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if CommandLine.arguments.contains("--smoke-test") {
             if CommandLine.arguments.contains("--intro-test") { runIntroSmokeTest(model: model, window: window) }
             else if CommandLine.arguments.contains("--track-preferences-test") { runTrackPreferencesSmokeTest(model: model) }
+            else if CommandLine.arguments.contains("--clip-export-test") { runClipExportSmokeTest(model: model, window: window) }
             else if CommandLine.arguments.contains("--visual-sync-test") { runVisualSubtitleSyncSmokeTest(model: model, window: window) }
             else if CommandLine.arguments.contains("--fullscreen-controls-test") { runFullscreenControlsSmokeTest() }
             else if CommandLine.arguments.contains("--sleep-test") { runSleepSmokeTest() }
@@ -176,6 +181,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let subtitle = file.addItem(withTitle: "Open Subtitles…", action: #selector(openSubtitles), keyEquivalent: "O"); subtitle.target = self
         file.addItem(withTitle: "Find Subtitles Online…", action: #selector(findSubtitlesOnline), keyEquivalent: "").target = self
         file.addItem(withTitle: "Show in Finder", action: #selector(revealFile), keyEquivalent: "r").target = self
+        let exportClip = file.addItem(withTitle: "Export Clip…", action: #selector(exportClip), keyEquivalent: "e")
+        exportClip.target = self; exportClip.keyEquivalentModifierMask = [.command, .option]
         file.addItem(.separator())
         file.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         let edit = NSMenu(title: "Edit"); let editItem = NSMenuItem(title: "Edit", action: nil, keyEquivalent: "")
@@ -188,6 +195,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let playbackItem = NSMenuItem(title: "Playback", action: nil, keyEquivalent: "")
         playbackItem.submenu = playback; menu.addItem(playbackItem)
         playback.addItem(withTitle: "Jump to Time…", action: #selector(jumpToTime), keyEquivalent: "j").target = self
+        let clipStart = playback.addItem(withTitle: "Mark Clip Start", action: #selector(markClipStart), keyEquivalent: "[")
+        clipStart.target = self; clipStart.keyEquivalentModifierMask = [.option]
+        let clipEnd = playback.addItem(withTitle: "Mark Clip End", action: #selector(markClipEnd), keyEquivalent: "]")
+        clipEnd.target = self; clipEnd.keyEquivalentModifierMask = [.option]
         let skipSegment = playback.addItem(withTitle: "Skip Intro or Outro", action: #selector(skipCurrentSegment), keyEquivalent: "i")
         skipSegment.target = self; skipSegment.keyEquivalentModifierMask = []
         playback.addItem(withTitle: "Dismiss Intro", action: #selector(toggleIntroDismissal), keyEquivalent: "").target = self
@@ -265,6 +276,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             if self.handleNextFilePromptKey(event, sheet: self.window.attachedSheet) { return nil }
             guard eventWindow === self.window || eventWindow === self.pictureInPicture?.window,
                   event.window?.attachedSheet == nil else { return event }
+            if self.model.showClipExport, let timeline = event.window?.firstResponder as? ClipRangeCanvas,
+               [123, 124].contains(event.keyCode), event.modifierFlags.intersection([.command, .control, .option]).isEmpty {
+                timeline.keyDown(with: event); return nil
+            }
+            if self.model.showClipExport, event.keyCode == 53, !(event.window?.firstResponder is NSTextView) {
+                self.model.showClipExport = false; return nil
+            }
             if self.model.showVisualSubtitleSync, let timeline = event.window?.firstResponder as? SubtitleTimelineCanvas,
                [123, 124].contains(event.keyCode) || (event.keyCode == 53 && timeline.isDragging),
                event.modifierFlags.intersection([.control, .option]).isEmpty {
@@ -339,6 +357,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         case #selector(previousChapter), #selector(nextChapter), #selector(selectChapter(_:)): return model.media != nil && !model.chapters.isEmpty
         case #selector(previousFrame), #selector(nextFrame): return model.media != nil && !(NSApp.keyWindow?.firstResponder is NSTextView)
         case #selector(jumpToTime): return model.media != nil && model.duration > 0
+        case #selector(exportClip): return (model.showClipExport || model.canExportClip || model.clipExporter.running) && window.attachedSheet == nil
+        case #selector(markClipStart), #selector(markClipEnd):
+            return model.canExportClip && window.attachedSheet == nil && !(NSApp.keyWindow?.firstResponder is NSTextView)
         case #selector(skipCurrentSegment): return model.skippableSegment != nil && window.attachedSheet == nil && !(NSApp.keyWindow?.firstResponder is NSTextView)
         case #selector(toggleIntroDismissal):
             item.title = model.introDismissed ? "Restore Intro Detection" : "Dismiss Intro"
@@ -357,6 +378,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         model.showShortcuts.toggle()
     }
     @objc private func jumpToTime() { model.showJumpToTime = true }
+    @objc private func exportClip() { model.openClipExport() }
+    @objc private func markClipStart() { model.markClipStart() }
+    @objc private func markClipEnd() { model.markClipEnd() }
     @objc private func skipCurrentSegment() { model.skipCurrentSegment() }
     @objc private func toggleOutroDismissal() {
         if model.outroDismissed { model.detectOutro(reset: true) }
