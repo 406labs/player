@@ -399,6 +399,11 @@ private struct FloatingVideoControls: View {
     let onReturn: () -> Void
     var onInteractionChanged: (Bool) -> Void = { _ in }
     var body: some View {
+        PlaybackProgressReader(progress: model.playbackProgress, enabled: visibility.isVisible || visibility.isAnimating) {
+            controlsContent
+        }
+    }
+    private var controlsContent: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 button("xmark", label: "Close picture in picture", action: onReturn)

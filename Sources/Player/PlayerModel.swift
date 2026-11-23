@@ -28,11 +28,14 @@ final class PlayerModel: ObservableObject {
     private let historyStore: PlaybackHistoryStore?
     let finder = FinderTracking()
     private var record = PlaybackRecord()
-    @Published private(set) var loaded = false
+    @Published private(set) var loaded = false { didSet { updateSamplingTimer() } }
     private var handledEOF = false
     @Published var nextFilePrompt: NextFilePrompt?
     private var lastUnmutedVolume: Double = 80
     private var preferencesSubscription: AnyCancellable?
+    private var renderingQualitySubscription: AnyCancellable?
+    private var powerSourceFeedbackSubscription: AnyCancellable?
+    private let powerSource: PowerSourceMonitor
     private var finderPreferencesSubscription: AnyCancellable?
     @Published private(set) var chapters: [MediaChapter] = []
     @Published private(set) var bookmarks: [Double] = []
@@ -76,6 +79,14 @@ final class PlayerModel: ObservableObject {
     private var scrubForward = true
     private var resumeAfterScrub: Bool?
     private var timer: Timer?
+    private var shuttingDown = false
+    private var frameStepOrigin: Double?
+    private var frameStepDeadline: TimeInterval?
+    var isSamplingPlayback: Bool { timer != nil }
+    private(set) var sampleCount = 0
+    private(set) var saveCount = 0
+    let playbackProgress = PlaybackProgress()
+    let playbackDiscontinuity = PassthroughSubject<Void, Never>()
     private var indicatorTimer: Timer?
     private var lastSave = Date()
     private var transcriptGeneration = UUID()
@@ -126,9 +137,16 @@ final class PlayerModel: ObservableObject {
         let search = WordSearch(query)
         return (folderQueue?.files ?? []).filter { search.isEmpty || search.matches($0.deletingPathExtension().lastPathComponent) }
     }
-    @Published var position: Double = 0 { didSet { updateActiveCue() } }
+    var position: Double {
+        get { playbackProgress.position }
+        set {
+            guard playbackProgress.position != newValue else { return }
+            playbackProgress.position = newValue
+            updateActiveCue()
+        }
+    }
     @Published var duration: Double = 0
-    @Published var paused = true
+    @Published var paused = true { didSet { updateSamplingTimer() } }
     @Published var volume: Double = 80 {
         didSet {
             engine.set("volume", "\(volume)")
@@ -146,19 +164,22 @@ final class PlayerModel: ObservableObject {
     @Published var selectedSubtitleID = 0
     @Published var selectedAudioID = 0
     @Published private(set) var audioDelay: Double = 0
-    @Published var cues: [SubtitleCue] = [] { didSet { rebuildTranscript(); updateActiveCue() } }
+    @Published var cues: [SubtitleCue] = [] { didSet { rebuildTranscript(); cueIndexDirty = true; updateActiveCue() } }
     @Published private(set) var filteredCues: [SubtitleCue] = []
     @Published private(set) var transcriptRows: [SubtitleTranscriptRow] = []
     @Published private(set) var activeCueIDs: Set<Int> = []
     @Published private(set) var currentCueID: Int?
     private var cueText: [Int: String] = [:]
+    private var cueIndex = TranscriptCueIndex()
+    private var cueIndexDirty = true
+    private(set) var transcriptFocusUpdateCount = 0
     @Published var selectedCueID: Int?
-    @Published var sync = SubtitleSync() { didSet { rebuildTranscriptRows(); updateActiveCue() } }
+    @Published var sync = SubtitleSync() { didSet { rebuildTranscriptRows(); cueIndexDirty = true; updateActiveCue() } }
     let subtitlePanelVisibility = HUDVisibility()
     @Published var showSubtitles = false {
         didSet {
             subtitlePanelVisibility.setVisible(showSubtitles, animated: media != nil)
-            if showSubtitles { showEpisodes = false }
+            if showSubtitles { updateActiveCue(); showEpisodes = false }
         }
     }
     let visualSubtitlePanelVisibility = HUDVisibility()
@@ -274,7 +295,7 @@ final class PlayerModel: ObservableObject {
     @Published var notice: String?
     @Published var transcriptStatus = "Choose a subtitle track or open a subtitle file."
     @Published var hasFirstAnchor = false
-    @Published var isSeeking = false
+    @Published var isSeeking = false { didSet { updateSamplingTimer() } }
     @Published var dropTargeted = false
     @Published var isFullscreen = false {
         didSet {
@@ -325,13 +346,22 @@ final class PlayerModel: ObservableObject {
     }
 
     private func updateActiveCue() {
-        let active = Subtitles.activeCueIDs(cues, at: position, sync: sync)
-        if activeCueIDs != active { activeCueIDs = active }
-        let current = cues.filter { active.contains($0.id) }.max { $0.start < $1.start }?.id
-        if currentCueID != current { currentCueID = current }
+        // Only the transcript consumes these values. Refresh synchronously on
+        // reopening, using the latest position, cues and synchronization edits.
+        guard showSubtitles else { return }
+        if cueIndexDirty {
+            cueIndex = TranscriptCueIndex(cues: cues, sync: sync)
+            cueIndexDirty = false
+        }
+        transcriptFocusUpdateCount += 1
+        let focus = cueIndex.focus(at: position)
+        if activeCueIDs != focus.ids { activeCueIDs = focus.ids }
+        if currentCueID != focus.currentID { currentCueID = focus.currentID }
     }
 
-    init(metadataEnabled: Bool = true, historyFile: URL? = nil) throws {
+    init(metadataEnabled: Bool = true, historyFile: URL? = nil,
+         powerSource: PowerSourceMonitor = PowerSourceMonitor()) throws {
+        self.powerSource = powerSource
         self.metadataEnabled = metadataEnabled
         // Automated playback fixtures must not appear in the user's recent files.
         historyStore = metadataEnabled || historyFile != nil ? PlaybackHistoryStore(file: historyFile) : nil
@@ -339,6 +369,16 @@ final class PlayerModel: ObservableObject {
         fullscreenHUD.onChange = { [weak self] _ in self?.updateSubtitlePosition() }
         changeHistory { try $0.load() }
         let preferences = PlayerPreferences.shared
+        renderingQualitySubscription = preferences.$videoRenderingQuality.combineLatest(powerSource.$isOnACPower)
+            .map { quality, connected in quality.resolved(isOnACPower: connected) }
+            .removeDuplicates()
+            .sink { [weak self] quality in self?.engine.applyRenderingQuality(quality) }
+        powerSourceFeedbackSubscription = powerSource.$isOnACPower.dropFirst()
+            .sink { [weak self] connected in
+                guard let self, self.loaded, preferences.videoRenderingQuality == .automatic else { return }
+                let quality: VideoRenderingQuality = connected ? .highQuality : .efficient
+                self.showIndicator(symbol: connected ? "powerplug.fill" : "leaf.fill", text: quality.title)
+            }
         if preferences.rememberVolume {
             let savedVolume = preferences.storedVolume
             lastUnmutedVolume = preferences.unmutedVolume; volume = savedVolume
@@ -351,6 +391,7 @@ final class PlayerModel: ObservableObject {
         engine.onRendererReady = { [weak self] in self?.loadPendingMedia() }
         engine.onFileLoaded = { [weak self] in self?.fileLoaded() }
         engine.onTracksChanged = { [weak self] in self?.refreshTracks() }
+        engine.onPlaybackStateChanged = { [weak self] in self?.sample() }
         engine.onEnd = { [weak self] ended, error in
             guard let self, self.media != nil else { return }
             if ended && !self.isSeeking && self.seekTracker.target == nil { self.finishPlayback() }
@@ -365,10 +406,7 @@ final class PlayerModel: ObservableObject {
                 if enabled.tags { self.finder.markOpened(media) }
                 if enabled.comments { self.finder.saveProgress(media: media, position: self.position, duration: self.duration) }
             }
-        let timer = Timer(timeInterval: 0.2, repeats: true) { [weak self] _ in self?.sample() }
-        timer.tolerance = 0.02
-        self.timer = timer
-        RunLoop.main.add(timer, forMode: .common)
+        updateSamplingTimer()
     }
 
     func openPanel(subtitles: Bool = false) {
@@ -418,7 +456,8 @@ final class PlayerModel: ObservableObject {
         chapters = []; folderQueue = nil; showSubtitles = false; showVisualSubtitleSync = false
         showEpisodes = false; episodeLoadID = UUID(); episodeRecords = [:]; episodesLoading = false
         sync = SubtitleSync(); audioDelay = 0; resetAnchor()
-        if let window = NSApp.keyWindow {
+        // History belongs to the player, even when a sheet or Settings has focus.
+        if let window = NSApp.windows.first(where: { $0 is PlayerWindow }) {
             window.title = "Player"
             if window.styleMask.contains(.fullScreen) { window.toggleFullScreen(nil) }
         }
@@ -501,7 +540,7 @@ final class PlayerModel: ObservableObject {
             return MediaChapter(id: index, title: unnamed ? "Chapter \(index + 1)" : title, time: time)
         }
         applySubtitleAppearance()
-        duration = engine.number("duration") ?? 0
+        duration = engine.playbackState.duration ?? 0
         if record.resumePosition > 0 { seek(record.resumePosition, showFeedback: false) }
         for path in record.externalSubtitles where FileManager.default.isReadableFile(atPath: path) {
             engine.command(["sub-add", path, "auto"])
@@ -639,6 +678,7 @@ final class PlayerModel: ObservableObject {
         engine.set("pause", "yes"); save()
         if showClipExport { stopClipPreview(); return }
         let behavior = PlayerPreferences.shared.nextFileBehavior
+        if behavior == .history { showHistory(); return }
         guard behavior != .never, let current = media else { return }
         do {
             let queue = try FolderQueue(current: current)
@@ -652,13 +692,17 @@ final class PlayerModel: ObservableObject {
     func respondToNextFile(_ prompt: NextFilePrompt, loadNext: Bool, remember: Bool) {
         guard nextFilePrompt?.id == prompt.id, media == prompt.current, handledEOF else { return }
         nextFilePrompt = nil
-        if remember { PlayerPreferences.shared.nextFileBehavior = loadNext ? .always : .never }
+        if remember { PlayerPreferences.shared.nextFileBehavior = loadNext ? .always : .history }
         if loadNext { open(prompt.next) }
+        else { showHistory() }
     }
     func stepFrame(backward: Bool) {
         guard loaded, !isSeeking else { return }
         seekTracker = SeekTracker()
         engine.set("pause", "yes"); paused = true
+        frameStepOrigin = position
+        frameStepDeadline = ProcessInfo.processInfo.systemUptime + 3
+        updateSamplingTimer()
         engine.command([backward ? "frame-back-step" : "frame-step"])
     }
     func navigateChapter(_ direction: Int) {
@@ -755,6 +799,8 @@ final class PlayerModel: ObservableObject {
             seekTracker.request(target, at: ProcessInfo.processInfo.systemUptime)
         }
         position = target
+        updateSamplingTimer()
+        playbackDiscontinuity.send()
         if showFeedback {
             showIndicator(symbol: forward ? "forward.fill" : "backward.fill",
                           text: "\(clockTime(target)) / \(clockTime(duration))", progress: duration > 0 ? target / duration : 0,
@@ -983,24 +1029,50 @@ final class PlayerModel: ObservableObject {
         }
     }
 
+    private func updateSamplingTimer() {
+        let needed = !shuttingDown && loaded && (!paused || isSeeking || seekTracker.target != nil || frameStepDeadline != nil)
+        guard needed else { timer?.invalidate(); timer = nil; return }
+        guard timer == nil else { return }
+        let timer = Timer(timeInterval: 0.2, repeats: true) { [weak self] _ in self?.sample() }
+        timer.tolerance = 0.02
+        self.timer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
     private func sample() {
-        guard loaded else { return }
+        guard loaded, !shuttingDown else { return }
+        sampleCount += 1
+        defer { updateSamplingTimer() }
+        let wasSettling = seekTracker.target != nil
+        var completedDiscontinuity = false
+        let state = engine.playbackState
         let sampledPosition = seekTracker.sample(engine.number("time-pos") ?? position,
-            seeking: engine.flag("seeking"), at: ProcessInfo.processInfo.systemUptime)
-        let nextDuration = engine.number("duration") ?? duration
+            seeking: state.seeking, at: ProcessInfo.processInfo.systemUptime)
+        let nextDuration = state.duration ?? duration
         if duration != nextDuration { duration = nextDuration }
-        let atEnd = engine.flag("eof-reached")
+        let atEnd = state.atEnd
         let finished = !isSeeking && seekTracker.target == nil && atEnd
         // A held final frame starts before the file's duration. Keep completed
         // progress at the endpoint on every poll, not just the first EOF event.
         let nextPosition = finished ? duration : sampledPosition
         if !isSeeking && position != nextPosition { position = nextPosition }
-        let wasPaused = paused, nextPaused = engine.flag("pause")
+        let wasPaused = paused, nextPaused = state.paused
         if paused != nextPaused { paused = nextPaused }
+        if let deadline = frameStepDeadline,
+           position != frameStepOrigin || ProcessInfo.processInfo.systemUptime >= deadline {
+            frameStepDeadline = nil; frameStepOrigin = nil
+            completedDiscontinuity = true
+            playbackDiscontinuity.send()
+        }
+        if wasSettling && seekTracker.target == nil {
+            completedDiscontinuity = true
+            playbackDiscontinuity.send()
+        }
         if finished { finishPlayback() }
         else if !atEnd { handledEOF = false }
         if !finished && !showClipExport { autoSkipDetectedSegment() }
-        if (!wasPaused && paused) || Date().timeIntervalSince(lastSave) >= 15 { save() }
+        if (!wasPaused && paused) || (paused && completedDiscontinuity)
+            || (!paused && Date().timeIntervalSince(lastSave) >= 15) { save() }
     }
     private func cancelExtraction() {
         if let extraction, extraction.isRunning { extraction.terminate() }
@@ -1008,6 +1080,7 @@ final class PlayerModel: ObservableObject {
     }
     func save() {
         guard loaded, let media else { return }
+        saveCount += 1
         // Merely opening a file must not erase its previous progress.
         if WatchProgress.percent(position: position, duration: duration) != nil {
             record.position = position; record.duration = duration
@@ -1023,7 +1096,7 @@ final class PlayerModel: ObservableObject {
     func shutdown(completion: @escaping () -> Void) {
         stopClipPreview()
         segmentAnalyses.values.forEach { $0.cancel() }
-        sample(); save(); timer?.invalidate(); indicatorTimer?.invalidate(); cancelExtraction()
+        sample(); save(); shuttingDown = true; timer?.invalidate(); timer = nil; indicatorTimer?.invalidate(); cancelExtraction()
         removeRenderedSubtitle()
         nextFilePrompt = nil
         cancelScrubPreview()
@@ -1072,7 +1145,7 @@ final class PlayerModel: ObservableObject {
         showIndicator(symbol: "forward.end.fill", text: "\(kind.title) skipped")
     }
     private func autoSkipDetectedSegment() {
-        guard loaded, !paused, !isSeeking, seekTracker.target == nil, !engine.flag("seeking") else { return }
+        guard loaded, !paused, !isSeeking, seekTracker.target == nil, !engine.playbackState.seeking else { return }
         let preferences = PlayerPreferences.shared
         for kind in EpisodeSegmentKind.allCases {
             let enabled = kind == .intro ? preferences.autoSkipIntros : preferences.autoSkipOutros

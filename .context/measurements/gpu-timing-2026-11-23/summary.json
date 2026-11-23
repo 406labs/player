@@ -1,0 +1,40 @@
+{
+  "on": {
+    "cpu_percent": {
+      "mean": 11.153378183141989,
+      "min": 10.690654418135157,
+      "max": 11.484289784296875
+    },
+    "gpu_percent": {
+      "mean": 5.2732472992130965,
+      "min": 5.143997533102073,
+      "max": 5.345138770686026
+    }
+  },
+  "off": {
+    "cpu_percent": {
+      "mean": 10.009859285821795,
+      "min": 9.702072486597531,
+      "max": 10.164698076595368
+    },
+    "gpu_percent": {
+      "mean": 3.122927445258817,
+      "min": 3.0340827101485943,
+      "max": 3.192958281427768
+    }
+  },
+  "reduction_percent": {
+    "cpu_percent": 10.252668550669153,
+    "gpu_percent": 40.77790651455246
+  },
+  "stock_control": {
+    "mode": "stock",
+    "trial": "1",
+    "pid": 4016,
+    "power": "Now drawing from 'AC Power'\n -InternalBattery-0 (id=23593059)\t80%; AC attached; not charging present: true\n",
+    "preferences": "{\n    autoSkipIntros = 0;\n    autoSkipOutros = 0;\n    fingerprintStorageMB = 100;\n    nextFileBehavior = ask;\n    overrideASS = 0;\n    rememberTrackChoices = 1;\n    rememberVolume = 1;\n    subtitleBackground = 0;\n    subtitleFont = \"sans-serif\";\n    subtitleOutline = 2;\n    subtitlePosition = 100;\n    subtitleSize = 40;\n    timelinePreviews = 1;\n    unmutedVolume = 70;\n    videoRenderingQuality = efficient;\n    volume = 0;\n}\n",
+    "seconds": 40.17690216668416,
+    "cpu_percent": 11.239414642437279,
+    "gpu_percent": 5.10951425145535
+  }
+}

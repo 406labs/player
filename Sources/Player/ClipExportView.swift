@@ -24,7 +24,9 @@ struct ClipExportView: View {
                 Button { exporter.zoom(0.5) } label: { Image(systemName: "plus.magnifyingglass") }.help("Zoom in").disabled(!editable)
                 Button { model.showClipExport = false } label: { Image(systemName: "xmark") }.help(exporter.running ? "Hide export progress" : "Close clip editor")
             }
-            ClipRangeTimeline(model: model, exporter: exporter).frame(height: 82).disabled(!editable)
+            PlaybackProgressReader(progress: model.playbackProgress, enabled: model.showClipExport) {
+                ClipRangeTimeline(model: model, exporter: exporter).frame(height: 82).disabled(!editable)
+            }
             HStack(spacing: 14) {
                 edgeControls("Start", edge: .start, text: $exporter.startText)
                 edgeControls("End", edge: .end, text: $exporter.endText)

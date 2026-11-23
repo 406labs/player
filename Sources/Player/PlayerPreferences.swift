@@ -3,12 +3,13 @@ import SwiftUI
 import PlayerCore
 
 enum NextFileBehavior: String, CaseIterable {
-    case ask, always, never
+    case ask, always, history, never
 
     var title: String {
         switch self {
         case .ask: return "Ask every time"
         case .always: return "Always load next"
+        case .history: return "Return to history"
         case .never: return "Never load next"
         }
     }
@@ -69,6 +70,7 @@ final class PlayerPreferences: ObservableObject {
     @Published var unmutedVolume: Double { didSet { savePlayback() } }
     @Published var nextFileBehavior: NextFileBehavior { didSet { savePlayback() } }
     @Published var timelinePreviews: Bool { didSet { savePlayback() } }
+    @Published var videoRenderingQuality: VideoRenderingQuality { didSet { savePlayback() } }
     @Published var autoSkipIntros: Bool { didSet { savePlayback() } }
     @Published var autoSkipOutros: Bool { didSet { savePlayback() } }
     @Published var fingerprintStorageMB: Int {
@@ -119,6 +121,8 @@ final class PlayerPreferences: ObservableObject {
         // Ask for consent on upgrade as well as on a fresh install.
         nextFileBehavior = (playback["nextFileBehavior"] as? String).flatMap(NextFileBehavior.init(rawValue:)) ?? .ask
         timelinePreviews = playback["timelinePreviews"] as? Bool ?? true
+        videoRenderingQuality = (playback["videoRenderingQuality"] as? String)
+            .flatMap(VideoRenderingQuality.init(rawValue:)) ?? .efficient
         autoSkipIntros = playback["autoSkipIntros"] as? Bool ?? false
         autoSkipOutros = playback["autoSkipOutros"] as? Bool ?? false
         let storageMB = playback["fingerprintStorageMB"] as? Int ?? 100
@@ -288,6 +292,7 @@ final class PlayerPreferences: ObservableObject {
         defaults.set(["rememberVolume": rememberVolume, "volume": storedVolume, "unmutedVolume": unmutedVolume,
                       "rememberTrackChoices": rememberTrackChoices,
                       "nextFileBehavior": nextFileBehavior.rawValue, "timelinePreviews": timelinePreviews,
+                      "videoRenderingQuality": videoRenderingQuality.rawValue,
                       "autoSkipIntros": autoSkipIntros, "autoSkipOutros": autoSkipOutros, "fingerprintStorageMB": fingerprintStorageMB,
                       "subtitleFont": subtitleFont, "subtitleSize": subtitleSize, "subtitleOutline": subtitleOutline,
                       "subtitleBackground": subtitleBackground, "subtitlePosition": subtitlePosition,
@@ -299,6 +304,7 @@ final class PlayerPreferences: ObservableObject {
     func resetPlayback() {
         rememberVolume = true; storedVolume = 80; unmutedVolume = 80; nextFileBehavior = .ask; timelinePreviews = true
         rememberTrackChoices = true; trackPreferences = TrackPreferences()
+        videoRenderingQuality = .efficient
         autoSkipIntros = false; autoSkipOutros = false; fingerprintStorageMB = 100
     }
     func refreshFingerprintStorage(enforceLimit: Bool = false, clear: Bool = false) {
@@ -351,6 +357,17 @@ struct PreferencesView: View {
             ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 Text("Playback").font(.title2.weight(.semibold))
+                SettingsSection(title: "Video rendering") {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Picker("Rendering quality", selection: $preferences.videoRenderingQuality) {
+                            ForEach(VideoRenderingQuality.allCases, id: \.self) { Text($0.title).tag($0) }
+                        }
+                        Text(preferences.videoRenderingQuality.detail)
+                            .font(.body).foregroundStyle(.secondary)
+                        Text("Applies immediately, including during playback.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }
                 SettingsSection(title: "Playback behavior") {
                     VStack(alignment: .leading, spacing: 16) {
                         Toggle("Remember volume between launches", isOn: $preferences.rememberVolume)
@@ -427,6 +444,8 @@ struct PreferencesView: View {
                                     Text("Requires permission to control Finder.")
                                         .font(.body).foregroundStyle(.secondary)
                                     Link("Open Automation Settings…", destination: URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation")!)
+                                        .buttonStyle(.plain)
+                                        .foregroundStyle(preferences.accentColor)
                                 }.padding(.top, 6)
                             }
                         }.frame(maxWidth: .infinity, alignment: .leading)

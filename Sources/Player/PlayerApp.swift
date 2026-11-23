@@ -74,10 +74,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         installMenu(); installKeys()
         if hiddenTest {
             window.contentView?.layoutSubtreeIfNeeded()
-            // Occluded windows do not receive automatic OpenGL redraws. Drive
-            // the real renderer so hidden tests still validate decoded pixels.
-            let timer = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
+            // Functional smoke tests force draws for deterministic pixel checks.
+            // Rendering/energy tests use the normal AppKit layer display cycle;
+            // forcing extra draws would distort their playback measurements.
+            let timer = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] timer in
                 guard let self else { return }
+                if CommandLine.arguments.contains("--energy-benchmark") || CommandLine.arguments.contains("--render-test") {
+                    timer.invalidate(); return
+                }
+                if CommandLine.arguments.contains("--energy-paused"), self.model.loaded, self.model.paused {
+                    timer.invalidate(); return
+                }
                 self.window.contentView?.layoutSubtreeIfNeeded()
                 if let video = self.findVideo(in: self.window.contentView) ?? self.pictureInPicture?.video { video.draw(video.bounds) }
             }
@@ -90,7 +97,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let files = pendingFiles + CommandLine.arguments.dropFirst().filter { !$0.hasPrefix("-") }.map { URL(fileURLWithPath: $0) }
         if let first = files.first { model.open(first) }
         if CommandLine.arguments.contains("--smoke-test") {
-            if CommandLine.arguments.contains("--intro-test") { runIntroSmokeTest(model: model, window: window) }
+            if CommandLine.arguments.contains("--energy-benchmark") { runEnergyBenchmark(model: model, window: window) }
+            else if CommandLine.arguments.contains("--render-test") { runRenderSmokeTest(model: model, window: window) }
+            else if CommandLine.arguments.contains("--energy-behavior-test") { runEnergyBehaviorSmokeTest(model: model) }
+            else if CommandLine.arguments.contains("--intro-test") { runIntroSmokeTest(model: model, window: window) }
             else if CommandLine.arguments.contains("--track-preferences-test") { runTrackPreferencesSmokeTest(model: model) }
             else if CommandLine.arguments.contains("--clip-export-test") { runClipExportSmokeTest(model: model, window: window) }
             else if CommandLine.arguments.contains("--episodes-test") { runEpisodeSidebarSmokeTest(model: model, window: window) }
@@ -318,8 +328,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             case 100: if !event.isARepeat { self.model.togglePause() }
             case 98: if !event.isARepeat { self.model.navigateFolder(-1) }
             case 101: if !event.isARepeat { self.model.navigateFolder(1) }
-            case 123: self.model.skip(-10)
-            case 124: self.model.skip(10)
+            case 123: self.model.skip(event.modifierFlags.contains(.shift) ? -5 : -10)
+            case 124: self.model.skip(event.modifierFlags.contains(.shift) ? 5 : 10)
             case 126: self.model.volume = min(100, self.model.volume + 5)
             case 125: self.model.volume = max(0, self.model.volume - 5)
             case 33:
@@ -483,16 +493,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             checks.merge(await sharedSliderChecks()) { _, new in new }
             checks["finderDefaultsPreserveExistingBehavior"] = settings.finderTags && settings.finderComments
             checks["nextFileDefaultsToAsk"] = settings.nextFileBehavior == .ask
+            checks["renderingDefaultsToEfficient"] = settings.videoRenderingQuality == .efficient
+            for quality in VideoRenderingQuality.allCases {
+                settings.videoRenderingQuality = quality
+                checks["renderingQualityPersists-\(quality.rawValue)"] = PlayerPreferences(defaults: store).videoRenderingQuality == quality
+            }
             for behavior in NextFileBehavior.allCases {
                 settings.nextFileBehavior = behavior
                 checks["nextFilePersists-\(behavior.rawValue)"] = PlayerPreferences(defaults: store).nextFileBehavior == behavior
             }
             settings.resetPlayback()
+            checks["resetPlaybackRestoresEfficientRendering"] = PlayerPreferences(defaults: store).videoRenderingQuality == .efficient
             checks["resetPlaybackRestoresAsk"] = PlayerPreferences(defaults: store).nextFileBehavior == .ask
             store.set(["autoplayNext": true], forKey: "playbackPreferences")
+            checks["legacyPlaybackUsesEfficientRendering"] = PlayerPreferences(defaults: store).videoRenderingQuality == .efficient
             checks["legacyAutoplayRequiresConsent"] = PlayerPreferences(defaults: store).nextFileBehavior == .ask
             store.set(["nextFileBehavior": "invalid"], forKey: "playbackPreferences")
             checks["invalidNextFileSettingAsks"] = PlayerPreferences(defaults: store).nextFileBehavior == .ask
+            store.set(["videoRenderingQuality": "invalid"], forKey: "playbackPreferences")
+            checks["invalidRenderingQualityFallsBackToEfficient"] = PlayerPreferences(defaults: store).videoRenderingQuality == .efficient
             settings.finderTags = false; settings.finderComments = false
             let finderRestored = PlayerPreferences(defaults: store)
             checks["finderPreferencesPersist"] = !finderRestored.finderTags && !finderRestored.finderComments
@@ -566,7 +585,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             checks["settingsCanReopen"] = preferencesWindow?.contentView != nil
                 && (CommandLine.arguments.contains("--headless") ? preferencesWindow?.isVisible == false : preferencesWindow?.isVisible == true)
             preferencesWindow?.close()
-            checks.merge(await captureAppearanceTransitions()) { _, new in new }
+            checks.merge(await captureAppearanceTransitions(model: model)) { _, new in new }
             checks.merge(await captureControllerLayouts(model: model)) { _, new in new }
             window.appearance = PlayerPreferences.shared.nativeAppearance
             let data = try? JSONSerialization.data(withJSONObject: checks, options: [.prettyPrinted, .sortedKeys])
@@ -649,10 +668,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             var shows = 0
             let controller = FullscreenControls(model: model, window: window,
                 now: { time }, isActive: { active }, hideCursor: { hides += 1 }, showCursor: { shows += 1 })
-            energyChecks["windowedControlsDoNotPoll"] = !controller.isPolling
+            energyChecks["windowedControlsHaveNoTimer"] = !controller.hasPendingHide
             model.isFullscreen = true
-            energyChecks["fullscreenControlsStartPolling"] = controller.isPolling
             await settle()
+            energyChecks["fullscreenSchedulesSingleHide"] = controller.hasPendingHide
             controller.update()
             let initialVideoSize = findVideo(in: window.contentView)?.bounds.size
             var checks = ["fullscreenStartsWithUnobstructedVideo": !model.fullscreenControlsVisible]
@@ -727,7 +746,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             active = true; controller.update()
             time = 48; controller.update()
             model.isFullscreen = false; controller.update()
-            checks["leavingFullscreenStopsPolling"] = !controller.isPolling
+            checks["leavingFullscreenCancelsHide"] = !controller.hasPendingHide
             checks["exitingFullscreenRestoresCursor"] = !controller.cursorHidden && !model.fullscreenControlsVisible && shows == hides
             checks["exitingFullscreenRestoresSubtitlePosition"] = model.engine.number("sub-pos") == savedSubtitlePosition
             controller.pointerActivity()
@@ -1198,13 +1217,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 }
             }
             @MainActor func finish() async {
+                let finishingMedia = model.media
                 if !model.paused { model.togglePause() }
-                model.seek(model.duration - 0.3)
-                await settle(0.3)
-                model.togglePause()
-                for _ in 0..<30 {
+                model.seek(model.duration - 0.5)
+                await settle(0.4)
+                if model.paused { model.togglePause() }
+                for _ in 0..<40 {
                     await settle()
-                    if model.paused || model.nextFilePrompt != nil { break }
+                    if model.media != finishingMedia || model.nextFilePrompt != nil
+                        || (model.paused && model.engine.flag("eof-reached")) { break }
                 }
                 await settle(0.3)
             }
@@ -1216,7 +1237,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             await finish()
             checks["defaultAsksAndHoldsCompletedFile"] = model.nextFilePrompt?.next == next && model.media == original
                 && model.paused && abs(model.position - model.duration) < 0.001
-            checks["promptSheetPresented"] = window.attachedSheet != nil
+            if !CommandLine.arguments.contains("--headless") {
+                checks["promptSheetPresented"] = window.attachedSheet != nil
+            }
             if let view = window.attachedSheet?.contentView, let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
                 view.cacheDisplay(in: view.bounds, to: bitmap)
                 try? bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "/tmp/player-next-file-prompt.png"))
@@ -1226,9 +1249,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             checks["eofPollingDoesNotRepeatPrompt"] = firstPrompt != nil && model.nextFilePrompt?.id == firstPrompt?.id
             if let prompt = model.nextFilePrompt { model.respondToNextFile(prompt, loadNext: false, remember: false) }
             await settle(0.3)
-            checks["stayOnceDoesNotRememberOrReprompt"] = preferences.nextFileBehavior == .ask && model.media == original
-                && model.nextFilePrompt == nil && window.attachedSheet == nil
-            await finish()
+            checks["historyOnceDoesNotRememberOrReprompt"] = preferences.nextFileBehavior == .ask && model.media == nil
+                && !model.loaded && model.paused && model.nextFilePrompt == nil && window.attachedSheet == nil
+            let completed = RecordStore().load(for: original)
+            checks["historyPreservesCompletedProgress"] = completed.duration > 0 && completed.position == completed.duration
+            if let firstPrompt { model.respondToNextFile(firstPrompt, loadNext: true, remember: true) }
+            checks["historyInvalidatesOldPrompt"] = model.media == nil && preferences.nextFileBehavior == .ask
+            model.open(original); await waitForLoad(original); await finish()
             var record = PlaybackRecord(); record.position = 8; record.duration = 24
             _ = try? RecordStore().save(record, for: next)
             if let prompt = model.nextFilePrompt { model.respondToNextFile(prompt, loadNext: true, remember: false) }
@@ -1257,9 +1284,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
             model.open(original); await waitForLoad(original); await finish()
             if let prompt = model.nextFilePrompt { model.respondToNextFile(prompt, loadNext: false, remember: true) }
-            checks["rememberStayPersists"] = preferences.nextFileBehavior == .never
-                && PlayerPreferences(defaults: UserDefaults(suiteName: "com.carlos.player.smoke-preferences")!).nextFileBehavior == .never
-            await finish()
+            checks["rememberHistoryPersists"] = model.media == nil && preferences.nextFileBehavior == .history
+                && PlayerPreferences(defaults: UserDefaults(suiteName: "com.carlos.player.smoke-preferences")!).nextFileBehavior == .history
+            model.open(original); await waitForLoad(original); await finish()
+            checks["rememberedHistoryReturnsWithoutPrompt"] = model.media == nil && !model.loaded && model.nextFilePrompt == nil
+            model.open(next); await waitForLoad(next); await finish()
+            checks["rememberedHistoryAlsoHandlesLastFile"] = model.media == nil && !model.loaded && model.nextFilePrompt == nil
+            preferences.nextFileBehavior = .never
+            model.open(original); await waitForLoad(original); await finish()
             checks["neverStopsWithoutPrompt"] = model.media == original && model.paused && model.nextFilePrompt == nil
             preferences.nextFileBehavior = .ask
             await finish()
@@ -1274,7 +1306,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             checks["alwaysStopsAtFolderEnd"] = model.media == next && model.paused && model.nextFilePrompt == nil
             preferences.resetPlayback()
             checks["resetRestoresPrompt"] = preferences.nextFileBehavior == .ask
-
+            if CommandLine.arguments.contains("--headless") {
+                checks["headlessKeepsWindowsHidden"] = !NSApp.windows.contains(where: { $0.isVisible })
+            }
             if let path = ProcessInfo.processInfo.environment["PLAYER_SMOKE_OUTPUT"],
                let data = try? JSONSerialization.data(withJSONObject: ["nextFileChecks": checks], options: [.prettyPrinted, .sortedKeys]) {
                 try? data.write(to: URL(fileURLWithPath: path))

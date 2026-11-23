@@ -52,9 +52,11 @@ func controllerPreferenceChecks() -> [String: Bool] {
     preferences.controllerOptions.spacing = 6
     preferences.controllerOptions.progressHeight = 12
     preferences.controllerOptions.timeDisplay = .remaining
+    preferences.controllerOptions.showEpisodesButton = false
     preferences.controllerOptions.visibleButtons = [.volume, .fullscreen]
     let restored = PlayerPreferences(defaults: defaults)
     checks["controllerOptionsPersist"] = restored.controllerOptions == preferences.controllerOptions
+    checks["episodesButtonVisibilityPersists"] = !restored.controllerOptions.showEpisodesButton
     checks["controllerHeightFitsTwoRows"] = restored.displayedControllerHeight >= 86
     restored.resetTheme()
     checks["themeResetKeepsControllerOptions"] = restored.controllerOptions == preferences.controllerOptions
@@ -72,6 +74,9 @@ func controllerPreferenceChecks() -> [String: Bool] {
     checks["narrowRailUsesOverflowAndTwoRows"] = narrow.stacked && narrow.overflow && narrow.height >= 86
     checks["wideRailRetainsInlineLayout"] = !wide.stacked && !wide.overflow
     options.visibleButtons = []
+    let withEpisodes = options.plan(width: 240, height: 48, previousNext: false)
+    options.showEpisodesButton = false
+    checks["episodesButtonCountsTowardLayout"] = withEpisodes.stacked && !options.plan(width: 240, height: 48, previousNext: false).stacked
     checks["hiddenButtonsFreeTimelineSpace"] = !options.plan(width: 480, height: 48, previousNext: false).stacked
     options.spacing = -10; options.progressHeight = 999
     defaults.set(try? JSONEncoder().encode(options), forKey: "controllerLayout")
@@ -81,6 +86,7 @@ func controllerPreferenceChecks() -> [String: Bool] {
                                  "progressWidth": 55, "timeDisplay": "remaining", "visibleButtons": ["volume"]]
     defaults.set(try? JSONSerialization.data(withJSONObject: legacy), forKey: "controllerLayout")
     let migrated = PlayerPreferences(defaults: defaults).controllerOptions
+    checks["existingLayoutsKeepEpisodesButtonVisible"] = migrated.showEpisodesButton
     checks["progressWidthMigrationPreservesOtherOptions"] = migrated.arrangement == .timelineAbove && migrated.size == .large
         && migrated.spacing == 6 && migrated.timeDisplay == .remaining && migrated.visibleButtons == [.volume] && migrated.progressHeight == 8
     return checks
@@ -122,6 +128,7 @@ func captureControllerLayouts(model: PlayerModel) async -> [String: Bool] {
         }
         if name == "minimal" {
             preferences.controllerOptions.visibleButtons = []; preferences.previousNext = false
+            preferences.controllerOptions.showEpisodesButton = false
             preferences.controllerOptions.size = .small
         }
         await settle()

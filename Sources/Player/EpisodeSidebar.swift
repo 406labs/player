@@ -8,6 +8,11 @@ struct EpisodeSidebar: View {
     private var query = State(initialValue: "")
 
     var body: some View {
+        PlaybackProgressReader(progress: model.playbackProgress, enabled: visibility.isVisible || visibility.isAnimating) {
+            sidebarContent
+        }
+    }
+    private var sidebarContent: some View {
         SubtitlePanePresentation(visibility: visibility, axis: .horizontal, leading: true, width: 281) {
             HStack(spacing: 0) {
                 GeometryReader { geometry in

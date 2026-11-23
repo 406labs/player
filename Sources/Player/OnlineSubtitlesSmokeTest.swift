@@ -16,7 +16,7 @@ func runOnlineSubtitlesSmokeTest(model: PlayerModel) {
         var checks = ["mediaLoaded": model.loaded]
         checks.merge(credentialStoreChecks()) { _, new in new }
         checks.merge(skinPreferenceChecks()) { _, new in new }
-        checks.merge(await captureAppearanceTransitions()) { _, new in new }
+        checks.merge(await captureAppearanceTransitions(model: model)) { _, new in new }
         checks.merge(controllerPreferenceChecks()) { _, new in new }
         checks.merge(await captureControllerLayouts(model: model)) { _, new in new }
         guard let media = model.media else { NSApp.terminate(nil); return }

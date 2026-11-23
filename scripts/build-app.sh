@@ -1,12 +1,31 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-export PKG_CONFIG_PATH="$(brew --prefix)/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
+python3 scripts/build-mpv.py
+mpv_prefix="$PWD/.build/vendor/mpv/install"
+export PKG_CONFIG_PATH="$mpv_prefix/lib/pkgconfig:$(brew --prefix)/lib/pkgconfig:$(brew --prefix)/opt/libarchive/lib/pkgconfig:$(brew --prefix)/opt/luajit/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
 swift build -c release
 bin_dir="$(swift build -c release --show-bin-path)"
 app="$PWD/dist/Player.app"
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/Frameworks"
 cp "$bin_dir/Player" "$app/Contents/MacOS/Player"
+cp "$mpv_prefix/lib/libmpv.2.dylib" "$app/Contents/Frameworks/libmpv.2.dylib"
+cp "$mpv_prefix/player-mpv-build.json" "$app/Contents/Resources/"
+mkdir -p "$app/Contents/Resources/Licenses/mpv"
+cp "$mpv_prefix/share/player-mpv/"* "$app/Contents/Resources/Licenses/mpv/"
+# Resolve libmpv from this app even if Homebrew is upgraded or the app is moved.
+python3 - "$app/Contents/MacOS/Player" <<'PY'
+import subprocess, sys
+binary = sys.argv[1]
+loads = subprocess.check_output(['otool', '-L', binary], text=True).splitlines()[1:]
+mpv = [line.strip().split(' (compatibility', 1)[0] for line in loads
+       if line.strip().split(' (compatibility', 1)[0].endswith('/libmpv.2.dylib')]
+if len(mpv) != 1:
+    raise SystemExit(f'Expected exactly one libmpv dependency, found: {mpv}')
+subprocess.run(['install_name_tool', '-change', mpv[0],
+                '@executable_path/../Frameworks/libmpv.2.dylib', binary], check=True)
+PY
+install_name_tool -id '@rpath/libmpv.2.dylib' "$app/Contents/Frameworks/libmpv.2.dylib"
 cp Support/Info.plist "$app/Contents/Info.plist"
 cp -R "$bin_dir/Player_Player.bundle" "$app/Contents/Resources/"
 cp Sources/Player/Resources/FinderProgress.applescript "$app/Contents/Resources/"
@@ -27,5 +46,17 @@ if [ -z "$signing_identity" ]; then
     signing_identity="-"
     printf 'No persistent signing identity found; ad-hoc builds may prompt for Keychain access after updates.\n' >&2
 fi
+codesign --force --sign "$signing_identity" "$app/Contents/Frameworks/libmpv.2.dylib"
+python3 - "$app" <<'PY'
+import hashlib, json, sys
+from pathlib import Path
+app = Path(sys.argv[1])
+manifest = app / 'Contents/Resources/player-mpv-build.json'
+data = json.loads(manifest.read_text())
+data['bundled_library_sha256'] = hashlib.sha256(
+    (app / 'Contents/Frameworks/libmpv.2.dylib').read_bytes()).hexdigest()
+manifest.write_text(json.dumps(data, indent=2) + '\n')
+PY
 codesign --force --sign "$signing_identity" "$app"
+codesign --verify --deep --strict "$app"
 printf 'Built %s\n' "$app"

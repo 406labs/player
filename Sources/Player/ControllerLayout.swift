@@ -55,12 +55,13 @@ struct ControllerLayoutOptions: Codable, Equatable {
     var spacing: Double = 0
     var progressHeight: Double = 8
     var timeDisplay: ControllerTimeDisplay = .duration
+    var showEpisodesButton = true
     var visibleButtons: Set<ControllerButton> = Set(ControllerButton.allCases)
 
     init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case arrangement, size, spacing, progressHeight, timeDisplay, visibleButtons
+        case arrangement, size, spacing, progressHeight, timeDisplay, showEpisodesButton, visibleButtons
     }
 
     init(from decoder: Decoder) throws {
@@ -70,6 +71,7 @@ struct ControllerLayoutOptions: Codable, Equatable {
         spacing = try values.decodeIfPresent(Double.self, forKey: .spacing) ?? 0
         progressHeight = try values.decodeIfPresent(Double.self, forKey: .progressHeight) ?? 8
         timeDisplay = try values.decodeIfPresent(ControllerTimeDisplay.self, forKey: .timeDisplay) ?? .duration
+        showEpisodesButton = try values.decodeIfPresent(Bool.self, forKey: .showEpisodesButton) ?? true
         visibleButtons = try values.decodeIfPresent(Set<ControllerButton>.self, forKey: .visibleButtons) ?? Set(ControllerButton.allCases)
     }
 
@@ -82,7 +84,7 @@ struct ControllerLayoutOptions: Codable, Equatable {
         return copy
     }
     func plan(width: CGFloat, height: Double, previousNext: Bool) -> ControllerLayoutPlan {
-        let transportCount = (previousNext ? 2 : 0) + (visibleButtons.contains(.seek) ? 2 : 0)
+        let transportCount = (showEpisodesButton ? 1 : 0) + (previousNext ? 2 : 0) + (visibleButtons.contains(.seek) ? 2 : 0)
         let transportWidth = size.play + Double(transportCount) * (size.button + spacing)
         let toolsWidth = Double(tools.count) * size.button + Double(max(0, tools.count - 1)) * spacing
         let stacked = arrangement == .timelineAbove || width < transportWidth + toolsWidth + 180

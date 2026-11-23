@@ -2,6 +2,7 @@ import SwiftUI
 
 struct NextFilePromptView: View {
     @ObservedObject var model: PlayerModel
+    @ObservedObject private var preferences = PlayerPreferences.shared
     let prompt: NextFilePrompt
     private var remember = State<Bool>(initialValue: false)
 
@@ -16,14 +17,30 @@ struct NextFilePromptView: View {
                 .font(.body).foregroundStyle(.secondary)
             HStack {
                 Spacer()
-                Button("Stay here") { respond(loadNext: false) }.keyboardShortcut(.cancelAction)
-                Button("Load next") { respond(loadNext: true) }.keyboardShortcut(.defaultAction)
+                Button("Back to history") { respond(loadNext: false) }.keyboardShortcut(.cancelAction)
+                Button("Load next") { respond(loadNext: true) }
+                    .buttonStyle(NextFileButtonStyle())
+                    .keyboardShortcut(.defaultAction)
             }
         }
         .padding(24).frame(width: 400)
+        .tint(preferences.accentColor)
     }
 
     private func respond(loadNext: Bool) {
         model.respondToNextFile(prompt, loadNext: loadNext, remember: remember.wrappedValue)
+    }
+}
+
+private struct NextFileButtonStyle: ButtonStyle {
+    @ObservedObject private var preferences = PlayerPreferences.shared
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(preferences.accentForeground)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 2)
+            .background(preferences.accentColor, in: RoundedRectangle(cornerRadius: 5))
+            .brightness(configuration.isPressed ? -0.1 : 0)
     }
 }

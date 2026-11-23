@@ -1,0 +1,17 @@
+{
+  "confirmed_playback_seconds": 60.13658462604508,
+  "confirmed_intervals": 12,
+  "total_intervals": 12,
+  "cpu_percent": 19.820421488493412,
+  "cpu_watts": 0.027207522112776886,
+  "interrupt_wakeups_per_second": 74.59685361075725,
+  "idle_wakeups_per_second": 1.563108390417116,
+  "cpu_percent_range": [
+    18.80475654530531,
+    21.719253395274254
+  ],
+  "cpu_watts_range": [
+    0.023909872075180992,
+    0.03380642629520449
+  ]
+}

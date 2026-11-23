@@ -10,6 +10,8 @@ final class MediaRemoteController {
     private weak var model: PlayerModel?
     private let publishesToSystem: Bool
     private var subscription: AnyCancellable?
+    private var seekSubscription: AnyCancellable?
+    private(set) var refreshCount = 0
     private var targets: [(MPRemoteCommand, Any, Action)] = []
     private(set) var info: [String: Any]?
     private(set) var state: MPNowPlayingPlaybackState = .stopped
@@ -33,10 +35,12 @@ final class MediaRemoteController {
                 targets.append((command, target, action))
             }
         }
-        subscription = Publishers.CombineLatest4(model.$media, model.$paused, model.$position, model.$duration)
+        subscription = Publishers.CombineLatest3(model.$media, model.$paused, model.$duration)
             .combineLatest(model.$loaded, model.$tracks, model.$folderQueue)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.refresh() }
+        seekSubscription = model.playbackDiscontinuity.receive(on: DispatchQueue.main)
+            .sink { [weak self] in self?.refresh() }
         refresh()
     }
 
@@ -58,6 +62,7 @@ final class MediaRemoteController {
     }
 
     private func refresh() {
+        refreshCount += 1
         let available = model?.loaded == true && model?.media != nil
         if available, let model, let media = model.media {
             state = model.paused ? .paused : .playing
@@ -91,6 +96,7 @@ final class MediaRemoteController {
     func stop() {
         subscription?.cancel()
         subscription = nil
+        seekSubscription?.cancel(); seekSubscription = nil
         model = nil
         info = nil
         state = .stopped

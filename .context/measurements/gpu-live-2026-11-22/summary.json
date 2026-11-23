@@ -1,0 +1,8 @@
+{
+  "sample_seconds": 60.179663791670464,
+  "player_gpu_time_percent": 10.308976461677558,
+  "player_cpu_percent": 19.900071087897274,
+  "player_cpu_watts": 0.023583157824096,
+  "whole_gpu_watts": 0.1521505742417729,
+  "whole_gpu_utilization_percent": 12.249985917343325
+}

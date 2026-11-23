@@ -1,0 +1,26 @@
+{
+  "True": {
+    "Baseline": {
+      "cpu_percent": 26.761832416023672,
+      "cpu_watts": 0.0898386134670283,
+      "wakeups_per_second": 117.24577867614882
+    },
+    "Optimized": {
+      "cpu_percent": 25.188155546950192,
+      "cpu_watts": 0.0410242549613283,
+      "wakeups_per_second": 115.96391751171213
+    }
+  },
+  "False": {
+    "Baseline": {
+      "cpu_percent": 25.9310174891592,
+      "cpu_watts": 0.09399923676258268,
+      "wakeups_per_second": 110.79388935672709
+    },
+    "Optimized": {
+      "cpu_percent": 25.138967891727905,
+      "cpu_watts": 0.03617763113951822,
+      "wakeups_per_second": 115.64732503115991
+    }
+  }
+}

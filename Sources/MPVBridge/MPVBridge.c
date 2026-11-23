@@ -1,12 +1,31 @@
 #include "MPVBridge.h"
 #include <dlfcn.h>
 #include <OpenGL/gl3.h>
+#include <stdlib.h>
+#include <string.h>
+
+// Opt-in diagnostics, confined to the main render thread. Count actual GL
+// submissions separately from mpv frame requests and AppKit draw calls.
+static int diagnostics;
+static player_render_stats stats;
+static void diagnostic_draw_arrays(GLenum mode, GLint first, GLsizei count) {
+    stats.draw_calls++;
+    glDrawArrays(mode, first, count);
+}
+static void diagnostic_begin_query(GLenum target, GLuint query) {
+    if (target == GL_TIME_ELAPSED) stats.timer_queries++;
+    glBeginQuery(target, query);
+}
+player_render_stats player_get_render_stats(void) { return stats; }
 
 static void *get_proc(void *ctx, const char *name) {
+    if (diagnostics && !strcmp(name, "glDrawArrays")) return diagnostic_draw_arrays;
+    if (diagnostics && !strcmp(name, "glBeginQuery")) return diagnostic_begin_query;
     return dlsym(RTLD_DEFAULT, name);
 }
 
 mpv_render_context *player_create_renderer(mpv_handle *handle, int *error) {
+    diagnostics = getenv("PLAYER_RENDER_STATS") != NULL;
     mpv_opengl_init_params gl = { .get_proc_address = get_proc };
     mpv_render_param params[] = {
         { MPV_RENDER_PARAM_API_TYPE, MPV_RENDER_API_TYPE_OPENGL },
@@ -19,6 +38,16 @@ mpv_render_context *player_create_renderer(mpv_handle *handle, int *error) {
 }
 
 void player_render(mpv_render_context *context, int width, int height) {
+    if (diagnostics) {
+        mpv_render_frame_info info = {0};
+        mpv_render_param param = {MPV_RENDER_PARAM_NEXT_FRAME_INFO, &info};
+        mpv_render_context_get_info(context, param);
+        stats.renders++;
+        if (!(info.flags & MPV_RENDER_FRAME_INFO_PRESENT)) stats.empty_frames++;
+        else if (info.flags & MPV_RENDER_FRAME_INFO_REDRAW) stats.redraws++;
+        else if (info.flags & MPV_RENDER_FRAME_INFO_REPEAT) stats.repeats++;
+        else stats.new_frames++;
+    }
     GLint framebuffer = 0;
     glGetIntegerv(GL_FRAMEBUFFER_BINDING, &framebuffer);
     mpv_opengl_fbo fbo = { .fbo = framebuffer, .w = width, .h = height };

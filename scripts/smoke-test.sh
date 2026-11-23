@@ -110,6 +110,9 @@ PY
     cp "$media_file" "$fixture_dir/Episode 2.mkv"
 fi
 ./scripts/build-app.sh
+if [[ " $* " == *" --render-test "* ]]; then
+    export PLAYER_RENDER_STATS="$fixture_dir/render-stats.json"
+fi
 PLAYER_SMOKE_OUTPUT="$fixture_dir/result.json" python3 - "$media_file" "$@" <<'PY'
 import os, subprocess, sys
 visible = "--interaction-test" in sys.argv or "--next-file-test" in sys.argv or "--visible" in sys.argv or any(
@@ -128,6 +131,10 @@ import json, subprocess, sys
 with open(sys.argv[1]) as f:
     result = json.load(f)
 print(json.dumps(result, indent=2))
+for key in ("renderChecks", "energyChecks"):
+    if key in result:
+        assert result[key] and all(result[key].values()), result
+        sys.exit(0)
 if "episodeSidebarChecks" in result:
     assert result["episodeSidebarChecks"] and all(result["episodeSidebarChecks"].values()), result
     sys.exit(0)

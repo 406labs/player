@@ -1,0 +1,14 @@
+{
+  "confirmed_playing": {
+    "seconds": 10.024198665982112,
+    "cpu_percent": 26.826071153121987,
+    "cpu_watts": 0.1406647442837618,
+    "interrupt_wakeups_per_second": 79.80687800161637
+  },
+  "no_playback_assertion": {
+    "seconds": 15.032022333936766,
+    "cpu_percent": 0.6159248321784913,
+    "cpu_watts": 0.0015914871245228308,
+    "interrupt_wakeups_per_second": 16.56463744321679
+  }
+}

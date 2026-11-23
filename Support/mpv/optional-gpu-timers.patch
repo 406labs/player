@@ -1,0 +1,15 @@
+--- a/video/out/opengl/ra_gl.c
++++ b/video/out/opengl/ra_gl.c
+@@ -1114,6 +1114,12 @@
+ 
+ static ra_timer *gl_timer_create(struct ra *ra)
+ {
++    // Diagnostic queries force extra driver submissions on Apple's GL backend.
++    // Use mpv's optional-timer fallback unless explicitly profiling GPU passes.
++    const char *enabled = getenv("PLAYER_MPV_GPU_TIMERS");
++    if (!enabled || strcmp(enabled, "1") != 0)
++        return NULL;
++
+     GL *gl = ra_gl_get(ra);
+ 
+     if (!gl->GenQueries)

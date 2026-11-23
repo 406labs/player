@@ -39,6 +39,7 @@ struct ControllerSettingsView: View {
                     }
                     SettingsSection(title: "Visible buttons") {
                         LazyVGrid(columns: [GridItem(.flexible(), alignment: .leading), GridItem(.flexible(), alignment: .leading)], alignment: .leading, spacing: 12) {
+                            Toggle("Episodes pane", isOn: $preferences.controllerOptions.showEpisodesButton)
                             Toggle("Previous / next file", isOn: $preferences.previousNext)
                             ForEach(ControllerButton.allCases, id: \.self) { button in
                                 Toggle(button.title, isOn: Binding(get: { preferences.controllerOptions.visibleButtons.contains(button) }, set: { visible in
@@ -77,6 +78,7 @@ struct ControllerPreview: View {
             }.foregroundStyle(palette.secondary).padding(.horizontal, 12).frame(maxHeight: .infinity)
             ControllerRail(options: options, height: height, previousNext: previousNext) {
                 HStack(spacing: options.spacing) {
+                    if options.showEpisodesButton { symbol("sidebar.left") }
                     if previousNext { symbol("backward.end.fill") }
                     if options.visibleButtons.contains(.seek) { symbol("gobackward.10") }
                     Image(systemName: "play.fill").font(.system(size: options.size.icon + 2, weight: .semibold))

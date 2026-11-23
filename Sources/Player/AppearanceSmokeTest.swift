@@ -2,7 +2,7 @@ import Foundation
 import SwiftUI
 
 @MainActor
-func captureAppearanceTransitions() async -> [String: Bool] {
+func captureAppearanceTransitions(model: PlayerModel) async -> [String: Bool] {
     var checks: [String: Bool] = [:]
     let preferences = PlayerPreferences.shared
     var rose = preferences.draftTheme()
@@ -40,6 +40,21 @@ func captureAppearanceTransitions() async -> [String: Bool] {
         checks["themeCapture-\(name)"] = capture(name)
     }
     preferences.controllerHeight = 140; preferences.previousNext = false
+    for mode in ["Light", "Dark"] {
+        preferences.skin = rose.id; preferences.appearance = mode
+        window.setContentSize(PreferencesView.windowSize)
+        window.contentView = NSHostingView(rootView: PreferencesView(tab: "integrations"))
+        try? await Task.sleep(nanoseconds: 200_000_000)
+        checks["finderAccentCapture-\(mode)"] = capture("finder-accent-\(mode.lowercased())")
+        let current = URL(fileURLWithPath: "/tmp/Episode 1.mkv")
+        let next = URL(fileURLWithPath: "/tmp/Episode 2.mkv")
+        window.setContentSize(NSSize(width: 448, height: 240))
+        window.contentView = NSHostingView(rootView: NextFilePromptView(model: model, prompt: .init(current: current, next: next))
+            .background(preferences.surface).environment(\.controlActiveState, .key))
+        try? await Task.sleep(nanoseconds: 200_000_000)
+        checks["nextFileAccentCapture-\(mode)"] = capture("next-file-accent-\(mode.lowercased())")
+    }
+    window.setContentSize(PreferencesView.windowSize)
     window.contentView = NSHostingView(rootView: PreferencesView(appearancePage: "controller"))
     try? await Task.sleep(nanoseconds: 200_000_000)
     checks["tallControllerCapture"] = capture("controller-tall")

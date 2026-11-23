@@ -1,0 +1,41 @@
+{
+  "windowed": {
+    "Baseline": {
+      "cpu_percent": 25.46993858985081,
+      "cpu_watts": 0.04622205157476332,
+      "gpu_percent": 12.561451481586634
+    },
+    "Optimized": {
+      "cpu_percent": 25.041101392380135,
+      "cpu_watts": 0.03182555506487868,
+      "gpu_percent": 12.833025862840735
+    },
+    "cpu_relative_change_percent": -1.6836993774360987
+  },
+  "fullscreen": {
+    "Baseline": {
+      "cpu_percent": 26.182896721582207,
+      "cpu_watts": 0.04851360282174184,
+      "gpu_percent": 12.896442140329942
+    },
+    "Optimized": {
+      "cpu_percent": 23.995482576222802,
+      "cpu_watts": 0.02472179190610909,
+      "gpu_percent": 12.433430047473127
+    },
+    "cpu_relative_change_percent": -8.35436265367976
+  },
+  "paused": {
+    "Baseline": {
+      "cpu_percent": 0.24580188511483714,
+      "cpu_watts": 0.00015105526217638936,
+      "gpu_percent": 0.0
+    },
+    "Optimized": {
+      "cpu_percent": 0.08998665193148721,
+      "cpu_watts": 5.4562610981206746e-05,
+      "gpu_percent": 0.0
+    },
+    "cpu_relative_change_percent": -63.390576972407686
+  }
+}

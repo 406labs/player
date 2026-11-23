@@ -28,6 +28,11 @@ struct VisualSubtitleTimeline: View {
     }
 
     var body: some View {
+        PlaybackProgressReader(progress: model.playbackProgress, enabled: model.showVisualSubtitleSync || model.visualSubtitlePanelVisibility.isAnimating) {
+            timelineContent
+        }
+    }
+    private var timelineContent: some View {
         VStack(spacing: 8) {
             HStack(spacing: 10) {
                 Label("Visual Subtitle Sync", systemImage: "waveform").font(.headline).fixedSize()

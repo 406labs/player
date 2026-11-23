@@ -1,0 +1,36 @@
+{
+  "pid": 6760,
+  "sample_seconds": 60.18481549998978,
+  "all_samples_playing": true,
+  "power_source": "Battery Power",
+  "battery_percent_start": 68,
+  "battery_percent_end": 68,
+  "binary_sha256": "fa2b2216d936669897f99e4ac01ec860a20520f04d176ed2c95b98401a12d4e9",
+  "player_cpu_percent": 17.386083731815116,
+  "player_cpu_watts": 0.05072003640188144,
+  "player_gpu_time_percent": 8.40364377124469,
+  "whole_gpu_watts": 0.27117527373542766,
+  "whole_gpu_utilization_percent": 27.832747245555755,
+  "interval_ranges": {
+    "player_cpu_percent": {
+      "min": 14.580346465281886,
+      "max": 28.139990788816725
+    },
+    "player_cpu_watts": {
+      "min": 0.009426551291882603,
+      "max": 0.3916442608850822
+    },
+    "player_gpu_time_percent": {
+      "min": 5.557913575650555,
+      "max": 10.67729385080085
+    },
+    "whole_gpu_watts": {
+      "min": 0.1467518207785886,
+      "max": 0.6487083747150131
+    },
+    "whole_gpu_utilization_percent": {
+      "min": 11,
+      "max": 58
+    }
+  }
+}

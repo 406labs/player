@@ -102,10 +102,12 @@ struct ContentView: View {
                         }
                     }
                     .overlay(alignment: .bottomTrailing) {
-                        if let segment = model.skippableSegment, !model.isPictureInPicture {
-                            EpisodeSkipButton(model: model, kind: segment)
-                                .padding(.trailing, 24)
-                                .padding(.bottom, model.isFullscreen ? max(24, model.fullscreenHUDHeight + 16) : 24)
+                        PlaybackProgressReader(progress: model.playbackProgress, enabled: model.playbackIntro != nil || model.playbackOutro != nil) {
+                            if let segment = model.skippableSegment, !model.isPictureInPicture {
+                                EpisodeSkipButton(model: model, kind: segment)
+                                    .padding(.trailing, 24)
+                                    .padding(.bottom, model.isFullscreen ? max(24, model.fullscreenHUDHeight + 16) : 24)
+                            }
                         }
                     }
                     .overlay(alignment: .bottom) {
@@ -297,7 +299,9 @@ struct ContentView: View {
 
     private var transportControls: some View {
         HStack(spacing: layout.spacing) {
-            railButton("sidebar.left", help: "Episodes · ⌘ E", selected: model.showEpisodes) { model.showEpisodes.toggle() }
+            if layout.showEpisodesButton {
+                railButton("sidebar.left", help: "Episodes · ⌘ E", selected: model.showEpisodes) { model.showEpisodes.toggle() }
+            }
             if preferences.previousNext {
                 railButton("backward.end.fill", help: "Previous file · P") { model.navigateFolder(-1) }
                     .disabled(model.folderQueue?.adjacent(-1) == nil)
@@ -403,6 +407,7 @@ struct ContentView: View {
             .buttonStyle(PlayerButtonStyle(selected: selected)).help(help).accessibilityLabel(help)
     }
     private func playbackTimeline(detail: Int) -> some View {
+        PlaybackProgressReader(progress: model.playbackProgress, enabled: !model.isFullscreen || model.fullscreenControlsVisible) {
         HStack(spacing: 8) {
             if detail > 0 && layout.timeDisplay != .hidden { Text(clockTime(model.position)).fixedSize() }
             PlaybackSlider(value: model.position, duration: model.duration, media: model.media, previewsEnabled: preferences.timelinePreviews, accent: accent, progressHeight: layout.progressHeight,
@@ -413,6 +418,7 @@ struct ContentView: View {
                 Text(layout.timeDisplay == .remaining ? "−" + clockTime(max(0, model.duration - model.position)) : clockTime(model.duration)).fixedSize()
             }
         }.font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
+        }
     }
 
     private var volumeControls: some View {
@@ -478,8 +484,10 @@ struct ContentView: View {
     private var syncControls: some View {
         VStack(alignment: .leading, spacing: 12) {
             Button { model.matchSelected() } label: {
-                Label("Match to \(clockTime(model.position))", systemImage: "scope")
-                    .monospacedDigit().frame(maxWidth: .infinity)
+                PlaybackProgressReader(progress: model.playbackProgress, enabled: model.showSubtitles) {
+                    Label("Match to \(clockTime(model.position))", systemImage: "scope")
+                        .monospacedDigit().frame(maxWidth: .infinity)
+                }
             }.buttonStyle(SubtitleButtonStyle(prominent: true)).disabled(model.selectedCue == nil)
             if model.hasFirstAnchor {
                 Button("Match second point to fix drift") { model.matchSelected(secondPoint: true) }

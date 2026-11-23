@@ -16,6 +16,7 @@ struct ShortcutSheet: View {
                     section("Playback", rows: [
                         ("Play / pause", "Space / F8"),
                         ("Seek backward / forward 10s", "← / →"),
+                        ("Seek backward / forward 5s", "⇧ ← / ⇧ →"),
                         ("Volume up / down", "↑ / ↓"),
                         ("Mute / unmute", "M"),
                         ("Jump to time", "⌘ J"),

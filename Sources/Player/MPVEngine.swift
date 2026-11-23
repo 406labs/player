@@ -5,10 +5,20 @@ import OpenGL.GL3
 import SwiftUI
 
 final class MPVEngine {
+    struct PlaybackState {
+        var paused = true
+        var seeking = false
+        var atEnd = false
+        var duration: Double?
+    }
     let handle: OpaquePointer
+    private(set) var playbackState = PlaybackState()
+    private(set) var playbackStateQueryCount = 0
+    private(set) var positionQueryCount = 0
     var onFileLoaded: (() -> Void)?
     var onEnd: ((Bool, String?) -> Void)?
     var onTracksChanged: (() -> Void)?
+    var onPlaybackStateChanged: (() -> Void)?
     var onRendererReady: (() -> Void)?
     private let eventWakeup = MPVEventWakeup()
     private(set) var eventDrainCount = 0
@@ -33,6 +43,10 @@ final class MPVEngine {
             throw PlayerError.message(String(cString: mpv_error_string(status)))
         }
         mpv_observe_property(handle, 1, "track-list", MPV_FORMAT_NONE)
+        for (index, property) in ["pause", "seeking", "eof-reached", "duration"].enumerated() {
+            mpv_observe_property(handle, UInt64(index + 2), property,
+                                 property == "duration" ? MPV_FORMAT_DOUBLE : MPV_FORMAT_FLAG)
+        }
         mpv_request_log_messages(handle, "warn")
         eventWakeup.onWakeup = { [weak self] in self?.poll() }
         mpv_set_wakeup_callback(handle, { context in
@@ -53,9 +67,31 @@ final class MPVEngine {
         let allocated = arguments.map { strdup($0) }
         defer { allocated.forEach { free($0) } }
         var pointers = allocated.map { UnsafePointer<CChar>($0) }; pointers.append(nil)
-        return pointers.withUnsafeMutableBufferPointer { mpv_command(handle, $0.baseAddress) }
+        let result = pointers.withUnsafeMutableBufferPointer { mpv_command(handle, $0.baseAddress) }
+        if result >= 0 {
+            switch arguments.first {
+            case "seek":
+                // A seek can follow EOF before queued property events arrive.
+                playbackState.atEnd = false; playbackState.seeking = true
+            case "loadfile", "stop":
+                playbackState.duration = nil; playbackState.atEnd = false; playbackState.seeking = false
+            default: break
+            }
+        }
+        return result
     }
-    func set(_ key: String, _ value: String) { mpv_set_property_string(handle, key, value) }
+    func applyRenderingQuality(_ quality: VideoRenderingProfile) {
+        for (key, value) in quality.mpvOptions { set(key, value) }
+    }
+
+    func set(_ key: String, _ value: String) {
+        let result = mpv_set_property_string(handle, key, value)
+        // User actions may sample immediately, before the change event drains.
+        if result >= 0, key == "pause" {
+            if value == "yes" { playbackState.paused = true }
+            else if value == "no" { playbackState.paused = false }
+        }
+    }
     /// Animation-driven properties must not wait for the playback thread.
     func setAsync(_ key: String, _ value: String) {
         value.withCString { string in
@@ -64,6 +100,8 @@ final class MPVEngine {
         }
     }
     func number(_ key: String) -> Double? {
+        if key == "duration" { playbackStateQueryCount += 1 }
+        if key == "time-pos" { positionQueryCount += 1 }
         var value = Double(0)
         return mpv_get_property(handle, key, MPV_FORMAT_DOUBLE, &value) >= 0 ? value : nil
     }
@@ -74,6 +112,7 @@ final class MPVEngine {
         return String(cString: value)
     }
     func flag(_ key: String) -> Bool {
+        if key == "pause" || key == "seeking" || key == "eof-reached" { playbackStateQueryCount += 1 }
         var value: Int32 = 0
         return mpv_get_property(handle, key, MPV_FORMAT_FLAG, &value) >= 0 && value != 0
     }
@@ -101,15 +140,49 @@ final class MPVEngine {
         default: return NSNull()
         }
     }
+    private func refreshPlaybackState() {
+        // Seed each newly loaded file once. Steady playback uses event payloads.
+        playbackState = PlaybackState(paused: flag("pause"), seeking: flag("seeking"),
+                                      atEnd: flag("eof-reached"), duration: number("duration"))
+    }
+
+    private func consumePlaybackProperty(_ event: mpv_event) {
+        guard let property = event.data?.assumingMemoryBound(to: mpv_event_property.self).pointee else { return }
+        if event.reply_userdata == 5 {
+            playbackState.duration = property.format == MPV_FORMAT_DOUBLE
+                ? property.data?.assumingMemoryBound(to: Double.self).pointee : nil
+        } else if property.format == MPV_FORMAT_FLAG, let data = property.data {
+            let value = data.assumingMemoryBound(to: Int32.self).pointee != 0
+            switch event.reply_userdata {
+            case 2: playbackState.paused = value
+            case 3: playbackState.seeking = value
+            case 4: playbackState.atEnd = value
+            default: break
+            }
+        }
+    }
+
     private func poll() {
         eventDrainCount += 1
+        var playbackChanged = false
         while let event = mpv_wait_event(handle, 0)?.pointee, event.event_id != MPV_EVENT_NONE {
             switch event.event_id {
             case MPV_EVENT_LOG_MESSAGE:
                 if let log = event.data?.assumingMemoryBound(to: mpv_event_log_message.self).pointee,
                    let message = log.text { fputs(message, stderr) }
-            case MPV_EVENT_FILE_LOADED: onFileLoaded?()
-            case MPV_EVENT_PROPERTY_CHANGE: onTracksChanged?()
+            case MPV_EVENT_FILE_LOADED:
+                refreshPlaybackState()
+                onFileLoaded?()
+                playbackChanged = true
+            case MPV_EVENT_PROPERTY_CHANGE:
+                if event.reply_userdata == 1 { onTracksChanged?() }
+                else if (2...5).contains(event.reply_userdata) {
+                    consumePlaybackProperty(event); playbackChanged = true
+                }
+            case MPV_EVENT_PLAYBACK_RESTART:
+                // A very fast seek can finish before an observed seeking=true
+                // value is emitted. Restart always ends the optimistic seek.
+                playbackState.seeking = false; playbackChanged = true
             case MPV_EVENT_END_FILE:
                 if let end = event.data?.assumingMemoryBound(to: mpv_event_end_file.self).pointee {
                     onEnd?(end.reason == MPV_END_FILE_REASON_EOF,
@@ -118,6 +191,9 @@ final class MPVEngine {
             default: break
             }
         }
+        // Publish a coherent batch rather than sampling between pause/EOF and
+        // seeking changes that were already waiting together in the queue.
+        if playbackChanged { onPlaybackStateChanged?() }
     }
 }
 
@@ -150,9 +226,47 @@ enum PlayerError: LocalizedError {
     var errorDescription: String? { if case .message(let text) = self { return text }; return nil }
 }
 
+/// mpv can notify from its worker threads. Keep at most one main-run-loop
+/// delivery pending, clearing it before update() so concurrent updates survive.
+final class RenderWakeup {
+    private let lock = NSLock()
+    private var pending = false
+    private var callbacks = 0
+    private var deliveries = 0
+    var onUpdate: (() -> Void)?
+    let coalesces: Bool
+    init(coalesces: Bool = true) { self.coalesces = coalesces }
+    var counts: (callbacks: Int, deliveries: Int) {
+        lock.lock(); defer { lock.unlock() }
+        return (callbacks, deliveries)
+    }
+    func schedule() {
+        lock.lock()
+        callbacks += 1
+        if coalesces && pending { lock.unlock(); return }
+        pending = true
+        lock.unlock()
+        RunLoop.main.perform(inModes: [.default, .eventTracking, .modalPanel]) { [weak self] in
+            guard let self else { return }
+            self.lock.lock()
+            self.pending = false
+            self.deliveries += 1
+            self.lock.unlock()
+            self.onUpdate?()
+        }
+    }
+}
+
 final class VideoView: NSOpenGLView {
     private var renderer: OpaquePointer?
     private let engine: MPVEngine
+    private let renderWakeup = RenderWakeup(coalesces: !(CommandLine.arguments.contains("--smoke-test")
+        && CommandLine.arguments.contains("--energy-legacy-render")))
+    private var emptyUpdates = 0
+    var renderDiagnostics: [String: Int] {
+        let counts = renderWakeup.counts
+        return ["callbacks": counts.callbacks, "deliveries": counts.deliveries, "emptyUpdates": emptyUpdates]
+    }
     var onError: ((String) -> Void)?
     var onFullscreen: (() -> Void)?
     var onFrameRendered: ((CGSize) -> Void)?
@@ -184,11 +298,22 @@ final class VideoView: NSOpenGLView {
         guard let renderer else { onError?("Video renderer: \(String(cString: mpv_error_string(error)))"); return }
         engine.rendererReady = true
         DispatchQueue.main.async { [weak engine] in engine?.onRendererReady?() }
+        renderWakeup.onUpdate = { [weak self] in
+            guard let self, let renderer = self.renderer else { return }
+            if self.renderWakeup.coalesces {
+                self.openGLContext?.makeCurrentContext()
+                let flags = mpv_render_context_update(renderer)
+                guard flags & UInt64(MPV_RENDER_UPDATE_FRAME.rawValue) != 0 else {
+                    self.emptyUpdates += 1
+                    return
+                }
+            }
+            self.needsDisplay = true
+        }
         mpv_render_context_set_update_callback(renderer, { context in
             guard let context else { return }
-            let view = Unmanaged<VideoView>.fromOpaque(context).takeUnretainedValue()
-            RunLoop.main.perform(inModes: [.default, .eventTracking, .modalPanel]) { [weak view] in view?.needsDisplay = true }
-        }, Unmanaged.passUnretained(self).toOpaque())
+            Unmanaged<RenderWakeup>.fromOpaque(context).takeUnretainedValue().schedule()
+        }, Unmanaged.passUnretained(renderWakeup).toOpaque())
     }
     override func draw(_ dirtyRect: NSRect) {
         guard let renderer else { return }
@@ -219,6 +344,8 @@ final class VideoView: NSOpenGLView {
         mpv_render_context_set_update_callback(renderer, nil, nil)
         openGLContext?.makeCurrentContext()
         mpv_render_context_free(renderer)
+        renderWakeup.onUpdate = nil
+        withExtendedLifetime(renderWakeup) {}
         self.renderer = nil
         engine.rendererReady = false
     }

@@ -1,0 +1,78 @@
+{
+  "Player": {
+    "version": "0.1.0",
+    "sha256": "fa2b2216d936669897f99e4ac01ec860a20520f04d176ed2c95b98401a12d4e9"
+  },
+  "VLC": {
+    "version": "3.0.24",
+    "sha256": "26a122e5b2e3b3ac31634cbfd671d7c9c4648ba0618931e75424289a9c9b42b2"
+  },
+  "clip": {
+    "sha256": "b4125713a70d101c2f22c687c7ad550c6dc71a57cb9ad42b7fc74695b8518936",
+    "duration": 180.846,
+    "width": 720,
+    "height": 404,
+    "fps": "24000/1001",
+    "video": "H.264 yuv420p",
+    "audio": "AAC",
+    "subtitles": "one English SubRip track, seven cues in the excerpt",
+    "nominal_source_offset_seconds": 300,
+    "reencoded": false
+  },
+  "visible": {
+    "Player": {
+      "trials": 3,
+      "cpu_percent": {
+        "mean": 16.38723553205676,
+        "min": 16.080655675419784,
+        "max": 16.86945599730807
+      },
+      "gpu_percent": {
+        "mean": 9.51901619611151,
+        "min": 9.484273168913452,
+        "max": 9.558934651805384
+      }
+    },
+    "VLC": {
+      "trials": 3,
+      "cpu_percent": {
+        "mean": 9.971579043644196,
+        "min": 9.619748853250245,
+        "max": 10.249448988418116
+      },
+      "gpu_percent": {
+        "mean": 2.1568703692536078,
+        "min": 2.1410648207955574,
+        "max": 2.1843505766678883
+      }
+    }
+  },
+  "background": {
+    "Player": {
+      "trials": 2,
+      "cpu_percent": {
+        "mean": 9.88158967952917,
+        "min": 8.739556482078415,
+        "max": 11.023622876979926
+      },
+      "gpu_percent": {
+        "mean": 6.339703440462976,
+        "min": 5.873018019486615,
+        "max": 6.806388861439337
+      }
+    },
+    "VLC": {
+      "trials": 2,
+      "cpu_percent": {
+        "mean": 7.056117298699936,
+        "min": 7.021781431842534,
+        "max": 7.090453165557338
+      },
+      "gpu_percent": {
+        "mean": 0.0,
+        "min": 0.0,
+        "max": 0.0
+      }
+    }
+  }
+}

@@ -9,18 +9,20 @@ This is a working first version, built for one job: open a file and watch it. Th
 Requires macOS 14 or later, Xcode Command Line Tools (Swift 6+), and Homebrew.
 
 ```sh
-brew install mpv pkgconf
+brew install mpv pkgconf python
 ./scripts/build-app.sh
 open dist/Player.app
 ```
 
-The development app links to Homebrew's libmpv and uses its FFmpeg for subtitle text extraction. It is not yet a standalone, notarized distribution. The build script reuses the **Player Local Development** signing identity from the login Keychain when available; `PLAYER_SIGNING_IDENTITY` can select another certificate. Otherwise it uses ad-hoc signing and warns that updates may trigger Keychain prompts. Keep the same signing identity across rebuilds. A self-signed local certificate stabilizes the code-signing requirement, but macOS still assigns it a per-build Keychain partition. Avoiding authorization prompts across updates requires an Apple-issued development or Developer ID identity with a stable Team ID. No full Xcode installation is required.
+The build downloads and verifies pinned mpv 0.42.0 source, applies Player's GPU-timing patch, and bundles the resulting libmpv inside the app. The first build also installs pinned Meson/Ninja tools into an isolated virtual environment; later builds reuse the cache in `.build/vendor/mpv`. Homebrew still supplies codec dependencies and FFmpeg for subtitle text extraction, so this is not yet a standalone, notarized distribution. See [the libmpv build notes](Support/mpv/README.md) for the patch, dependency manifest and diagnostic opt-in. Homebrew's libmpv is not modified.
+
+The build script reuses the **Player Local Development** signing identity from the login Keychain when available; `PLAYER_SIGNING_IDENTITY` can select another certificate. Otherwise it uses ad-hoc signing and warns that updates may trigger Keychain prompts. Keep the same signing identity across rebuilds. A self-signed local certificate stabilizes the code-signing requirement, but macOS still assigns it a per-build Keychain partition. Avoiding authorization prompts across updates requires an Apple-issued development or Developer ID identity with a stable Team ID. No full Xcode installation is required.
 
 Open a file with ⌘O, drag it into the window, or use Finder's **Open With**. MKV, MP4, MOV, AVI, WebM, and common audio formats are accepted; actual decoding support comes from the installed mpv/FFmpeg build.
 
 The default 48-point Rail strip uses the Mineral dark theme and includes previous/next file buttons. Choose **Player → Settings…** or press **⌘,** for the Appearance, Playback, Subtitles, and Integrations tabs. Integrations groups Finder and OpenSubtitles settings. Appearance has separate **Themes** and **Controller** sections. Settings can be resized; longer pages scroll on smaller displays.
 
-**Appearance → Controller** has a live preview that stays visible while you adjust the settings. Choose **Inline** or **Timeline above**, small/regular/large controls, controller height, button spacing, and progress height (2–16 pt). Time display supports elapsed + duration, elapsed + remaining, elapsed only, or hidden. Choose which navigation, skip, volume, audio, subtitle, Picture in Picture, and full-screen buttons appear. Play/pause and progress stay available. Narrow windows move the timeline above the buttons and put utility controls in a **More** menu when needed. These settings apply immediately to both windowed and full-screen playback, persist across launches, and reset together with **Reset layout**.
+**Appearance → Controller** has a live preview that stays visible while you adjust the settings. Choose **Inline** or **Timeline above**, small/regular/large controls, controller height, button spacing, and progress height (2–16 pt). Time display supports elapsed + duration, elapsed + remaining, elapsed only, or hidden. Choose which episodes pane, navigation, skip, volume, audio, subtitle, Picture in Picture, and full-screen buttons appear. Play/pause and progress stay available. Narrow windows move the timeline above the buttons and put utility controls in a **More** menu when needed. These settings apply immediately to both windowed and full-screen playback, persist across launches, and reset together with **Reset layout**.
 
 Every theme contains light and dark palettes, each with an accent and background. **System / Light / Dark** stays available for built-in and custom themes; changing mode keeps your selected theme. Mineral uses blue, Graphite uses lavender, and Paper uses warm gold, with stronger accents in their light palettes. The running app’s Dock icon follows the active accent. Finder uses the bundled blue icon so the signed app bundle stays intact.
 
@@ -46,7 +48,9 @@ History is stored locally in `~/Library/Application Support/Player/History.json`
 
 ## Playback preferences and navigation
 
-Playback settings remember volume (including mute and the last unmuted level) by default. When a file finishes, Player asks whether to load and play the next naturally ordered file in its folder. Choose **Load next** or **Stay here**, and optionally check **Remember this decision** to stop being asked. **N** and **P** still navigate to the next or previous file while this prompt is open, dismissing it without changing the remembered choice. Change the choice in **Settings → Playback → When a file finishes** (Ask every time, Always load next, or Never load next), or in the Playback menu. Asking is the default, including when upgrading from the old autoplay setting. The next file restores its saved resume point; the last file stops without a prompt or wrapping.
+**Settings → Playback → Video rendering → Rendering quality** offers **Efficient** (the default), **High Quality**, and **Automatic**. Efficient uses simpler scaling to reduce processing, with a slightly softer enlarged picture. High Quality restores the previous sharper scaling. Automatic uses High Quality on AC power and Efficient on battery, switching as the power source changes—even if plugged in with charging paused or the battery already full. While media is loaded in Automatic mode, plugging or unplugging AC briefly shows the active quality in a volume-style card, including while paused. Manual choices ignore power-source changes. Changes apply immediately, including to a paused frame, and persist across launches. Restoring playback defaults selects Efficient.
+
+Playback settings remember volume (including mute and the last unmuted level) by default. When a file finishes, Player asks whether to load and play the next naturally ordered file in its folder. Choose **Load next** or **Back to history**, and optionally check **Remember this decision** to stop being asked. **N** and **P** still navigate to the next or previous file while this prompt is open, dismissing it without changing the remembered choice. Change the choice in **Settings → Playback → When a file finishes** (Ask every time, Always load next, Return to history, or Never load next), or in the Playback menu. Asking is the default, including when upgrading from the old autoplay setting. Back to history saves the completed file’s progress and returns to playback history. Remembering that choice returns to history whenever a file finishes, including the last file in a folder. The next file restores its saved resume point; otherwise, the last file stops without a prompt or wrapping.
 
 Video playback keeps the display awake, including in fullscreen and picture in picture. Pausing, finishing, returning to history, or quitting releases the sleep assertion. Audio-only playback allows the display to sleep normally.
 
@@ -181,6 +185,7 @@ macOS asks permission for Player to control Finder when it first writes a commen
 | Subtitle panel | ⌘S |
 | Play / pause | Space or F8 / media play-pause key |
 | Seek 10 seconds | ← / → |
+| Seek 5 seconds | ⇧← / ⇧→ |
 | Volume | ↑ / ↓ |
 | Mute | M |
 | Next audio track | A |
@@ -214,10 +219,13 @@ Fullscreen hides the title bar and status messages. Moving the pointer reveals t
 
 ```sh
 ./scripts/test.sh
+./scripts/test-pane-layout.sh
 swift run Player /absolute/path/to/video.mkv
 ./scripts/smoke-test.sh
 ./scripts/smoke-test.sh --interaction-test
 ./scripts/smoke-test.sh --seek-test
+./scripts/smoke-test.sh --render-test --headless
+./scripts/smoke-test.sh --energy-behavior-test --headless
 ./scripts/smoke-test.sh --bookmarks-test --headless
 ./scripts/smoke-test.sh --intro-test --headless
 ./scripts/smoke-test.sh --track-preferences-test --headless
@@ -241,6 +249,12 @@ swift run Player /absolute/path/to/video.mkv
 `PlayerCore` contains subtitle parsing, timing transforms, SRT export, progress rules, and durable records. `Player` contains the native interface, mpv controller, video surface, and Finder integration. `MPVBridge` is a small C adapter for mpv's OpenGL render API. Playback runs in-process; no IPC server or listening socket is created. The UI accepts local file URLs only and disables mpv scripts and URL resolver integration.
 
 Routine smoke tests run with a hidden window and no Dock activation. The OpenSubtitles smoke test also verifies that no windows become visible and uses offscreen view captures. Add `--visible` for debugging other modes; `--interaction-test`, `--next-file-test`, and screenshot captures use visible windows. Hidden playback tests still require a macOS WindowServer session and OpenGL; `scripts/test.sh` is fully headless.
+
+The render test checks notification-driven frame cadence and paused seek, subtitle, exposure, and resize redraws without a forced drawing timer. Hidden energy workloads (`--smoke-test --headless --energy-benchmark`) also use the normal layer display cycle. Set `PLAYER_ENERGY_READY` to a readiness-file path and optionally `PLAYER_RENDER_STATS` to a JSON-file path to record frame, GL draw-call, and GPU timer-query counters. `PLAYER_ENERGY_QUALITY` selects the actual persisted-setting path (`efficient`, `highQuality`, or `automatic`) within isolated smoke preferences; metadata includes that choice and the current AC-power status. `--energy-legacy-render` selects the previous callback policy for a matched comparison; it only takes effect in smoke-test mode. These hidden workloads do not establish visible-window battery life.
+
+For scaling experiments, `PLAYER_ENERGY_OPTIONS` accepts a JSON object of mpv property overrides (for example, `{"cscale":"bilinear"}`), `PLAYER_ENERGY_START` selects the starting time in seconds, and `PLAYER_ENERGY_LARGE_SURFACE=1` requests a 1512×949-point content area. Record the actual backing surface, active scaler options, and hardware decoder with `PLAYER_ENERGY_PASSES` (a JSON output path). `PLAYER_ENERGY_CAPTURE_DIR` instead pauses at 35, 57, and 75 seconds, saves the scaled OpenGL framebuffer as PNGs, and exits; create that directory first. Captures force an extra draw and readback, so run them separately from performance measurements. These options are read only by the smoke-test energy harness and do not change normal playback defaults.
+
+Read [Playback performance and battery findings](docs/performance.md) before changing playback efficiency or interpreting benchmark results. It records implemented optimizations, unsuccessful hypotheses, the corrected headless measurement method, visible VLC comparisons, the isolated GPU-timing experiment, and the distinction between resource counters and battery life.
 
 The opt-in PiP pointer test moves the actual pointer, activates Finder, compares the system cursor with its focused appearance, and drags an unfocused PiP window. It requires event-posting permission and restores the pointer afterward. The regular PiP test only checks application cursor selection; it cannot prove that macOS displays that cursor over an inactive app.
 
