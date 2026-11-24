@@ -1,7 +1,7 @@
 import SwiftUI
 import PlayerCore
 
-private final class MemoryCredentialStorage: CredentialStorage {
+final class MemoryCredentialStorage: CredentialStorage {
     var data: Data?
     var reads = 0
     var writes = 0

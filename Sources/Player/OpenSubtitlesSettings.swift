@@ -14,23 +14,30 @@ final class OpenSubtitlesSettings: ObservableObject {
     @Published var language: String {
         didSet { defaults.set(language, forKey: "openSubtitlesLanguage") }
     }
+    @Published var saveBesideMedia: Bool {
+        didSet { defaults.set(saveBesideMedia, forKey: "openSubtitlesSaveBesideMedia") }
+    }
     private let defaults: UserDefaults
     @Published private var credentials = Credentials(apiKey: "", login: nil, username: "")
     private typealias Credentials = OpenSubtitlesCredentials
     private let store: AppCredentialStore?
+    private let session: URLSession?
     static let languages = [("en", "English"), ("es", "Spanish"), ("fr", "French"), ("de", "German"),
                             ("it", "Italian"), ("pt-br", "Portuguese (Brazil)"), ("pt-pt", "Portuguese (Portugal)"),
                             ("ar", "Arabic"), ("ja", "Japanese"), ("ko", "Korean"), ("zh-cn", "Chinese (simplified)"),
                             ("zh-tw", "Chinese (traditional)"), ("nl", "Dutch"), ("pl", "Polish"), ("ru", "Russian"), ("tr", "Turkish")]
     var configured: Bool { !credentials.apiKey.isEmpty }
     var signedIn: Bool { credentials.login != nil }
+    var needsSignIn: Bool { !signedIn && !credentials.username.isEmpty }
     var showsAPIKeyInput: Bool { !configured || editingAPIKey }
 
-    init(defaults: UserDefaults? = nil, store: AppCredentialStore? = nil) {
+    init(defaults: UserDefaults? = nil, store: AppCredentialStore? = nil, session: URLSession? = nil) {
         let testing = CommandLine.arguments.contains("--smoke-test")
         self.defaults = defaults ?? (testing ? UserDefaults(suiteName: "com.carlos.player.smoke-preferences")! : .standard)
         self.store = store ?? (testing ? nil : .shared)
+        self.session = session
         language = self.defaults.string(forKey: "openSubtitlesLanguage") ?? "en"
+        saveBesideMedia = self.defaults.bool(forKey: "openSubtitlesSaveBesideMedia")
         // Synthetic tests use only injected stores, never the user's Keychain.
         do {
             if let store = self.store { apply(try store.load().openSubtitles) }
@@ -71,14 +78,31 @@ final class OpenSubtitlesSettings: ObservableObject {
             message = "API key removed."
         } catch { message = error.localizedDescription }
     }
-    func client() -> OpenSubtitlesClient { OpenSubtitlesClient(apiKey: credentials.apiKey, login: credentials.login) }
+    func client() -> OpenSubtitlesClient {
+        let key = credentials.apiKey, token = credentials.login?.token
+        return OpenSubtitlesClient(apiKey: key, login: credentials.login, session: session) { [weak self] in
+            await self?.authenticationRejected(apiKey: key, token: token)
+        }
+    }
+    private func authenticationRejected(apiKey: String, token: String?) {
+        guard let token, credentials.apiKey == apiKey, credentials.login?.token == token else { return }
+        let value = Credentials(apiKey: credentials.apiKey, login: nil, username: credentials.username)
+        message = "OpenSubtitles rejected your session. Sign in again to use your account."
+        do { try persist(value) }
+        catch {
+            // Even if Keychain is unavailable, stop using the rejected token in this session.
+            apply(value)
+            message = "OpenSubtitles rejected your session. \(error.localizedDescription) Sign in again to use your account."
+        }
+        password = ""
+    }
     func signIn() async {
         guard !busy else { return }
         busy = true; message = nil
         defer { busy = false; password = "" }
         do {
             let name = username.trimmingCharacters(in: .whitespacesAndNewlines)
-            let result = try await OpenSubtitlesClient(apiKey: credentials.apiKey).signIn(username: name, password: password)
+            let result = try await OpenSubtitlesClient(apiKey: credentials.apiKey, session: session).signIn(username: name, password: password)
             try Task.checkCancellation()
             try persist(Credentials(apiKey: credentials.apiKey, login: result, username: name))
             message = nil
@@ -111,6 +135,9 @@ struct OpenSubtitlesSettingsView: View {
             Text("OpenSubtitles").font(.title2.weight(.semibold))
             Text("Find and download subtitles for the video you’re watching.").font(.body)
             OpenSubtitlesLanguagePicker(language: $settings.language, title: "Default language")
+            Toggle("Save downloaded subtitles beside the media file", isOn: $settings.saveBesideMedia)
+            Text("Also available in the download panel. Existing files are kept; Player retains a local copy for reuse.")
+                .font(.callout).foregroundStyle(.secondary)
             GroupBox {
                 VStack(alignment: .leading, spacing: 14) {
                     credentialControls
@@ -163,15 +190,16 @@ struct OpenSubtitlesSettingsView: View {
                     Button("Sign out") { settings.signOut() }
                 }
             } else {
-                Text("Optional account login increases your download allowance.")
+                Text(settings.needsSignIn ? "Sign in again to use your account’s download allowance." : "Optional account login increases your download allowance.")
                     .font(.body).foregroundStyle(.secondary)
                 TextField("OpenSubtitles username", text: $settings.username)
                 SecureField("Password", text: $settings.password)
                 HStack {
-                    Button(settings.busy ? "Signing in…" : "Sign in") {
+                    Button(settings.busy ? "Signing in…" : (settings.needsSignIn ? "Sign in again" : "Sign in")) {
                         task.wrappedValue = Task { await settings.signIn() }
                     }.disabled(!settings.configured || settings.editingAPIKey || settings.username.isEmpty || settings.password.isEmpty)
                     if !settings.configured || settings.editingAPIKey { Text("Save your API key first.").font(.body) }
+                    if settings.needsSignIn { Button("Continue without account") { settings.signOut() } }
                 }
             }
             if let message = settings.message { Text(message).font(.body).textSelection(.enabled) }

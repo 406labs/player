@@ -17,6 +17,11 @@ private final class SubtitleStub: URLProtocol, @unchecked Sendable {
     override func stopLoading() {}
 }
 
+private actor AuthenticationProbe {
+    var count = 0
+    func rejected() { count += 1 }
+}
+
 @Suite(.serialized)
 struct OpenSubtitlesTests {
     private func directory() throws -> URL {
@@ -25,11 +30,13 @@ struct OpenSubtitlesTests {
         return directory
     }
     private func client(directory: URL? = nil, login: OpenSubtitlesLogin? = nil,
+                        onAuthenticationFailure: (@Sendable () async -> Void)? = nil,
                         handler: @escaping (URLRequest) throws -> (Int, Data)) -> OpenSubtitlesClient {
         SubtitleStub.handler = handler
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [SubtitleStub.self]
-        return OpenSubtitlesClient(apiKey: "test-key", login: login, session: URLSession(configuration: configuration), directory: directory)
+        return OpenSubtitlesClient(apiKey: "test-key", login: login, session: URLSession(configuration: configuration), directory: directory,
+                                   onAuthenticationFailure: onAuthenticationFailure)
     }
     private let media = URL(fileURLWithPath: "/nonexistent/movie.mkv")
     private let subtitle = OnlineSubtitle(id: 42, name: "movie.srt", release: "movie", language: "en", hashMatch: true, hearingImpaired: false, downloads: 10)
@@ -157,8 +164,37 @@ struct OpenSubtitlesTests {
         #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).isEmpty)
     }
 
+    @Test func savingBesideMediaReusesDownloadsAndPreservesExistingFiles() async throws {
+        let folder = try directory(); defer { try? FileManager.default.removeItem(at: folder) }
+        let cache = folder.appendingPathComponent("cache")
+        let client = client(directory: cache) { request in
+            (200, Data((request.url?.path == "/api/v1/download"
+                ? #"{"link":"https://files.opensubtitles.com/file"}"# : srt).utf8))
+        }
+        let download = try await client.download(subtitle)
+        let movie = folder.appendingPathComponent("Episode 1.mkv")
+        try Data("video".utf8).write(to: movie)
+        let existing = folder.appendingPathComponent("Episode 1.en.opensubtitles-42.srt")
+        try Data("My edited subtitles".utf8).write(to: existing)
+        let saved = try download.saveBesideMedia(movie, subtitle: subtitle)
+        #expect(saved.lastPathComponent == "Episode 1.en.opensubtitles-42-2.srt")
+        #expect(try String(contentsOf: existing) == "My edited subtitles")
+        #expect(try String(contentsOf: movie) == "video")
+        #expect(try String(contentsOf: saved) == srt)
+        #expect(try download.saveBesideMedia(movie, subtitle: subtitle) == saved)
+        #expect(FileManager.default.fileExists(atPath: download.url.path))
+        // A failed copy must leave the cached download available without another API call.
+        #expect(throws: (any Error).self) {
+            try download.saveBesideMedia(folder.appendingPathComponent("missing/movie.mkv"), subtitle: subtitle)
+        }
+        #expect(try String(contentsOf: download.url) == srt)
+        #expect(throws: OpenSubtitlesError.self) {
+            try download.saveBesideMedia(URL(string: "https://example.com/movie.mkv")!, subtitle: subtitle)
+        }
+    }
+
     @Test func serviceErrorsExplainRecoveryWithoutRetrying() async throws {
-        for (status, expected) in [(401, "Sign in again"), (403, "API key"), (406, "3 hours"), (429, "Wait a moment")] {
+        for (status, expected) in [(401, "API key"), (403, "API key"), (406, "3 hours"), (429, "Wait a moment")] {
             var requests = 0
             let client = client { _ in requests += 1; return (status, Data(#"{"reset_time":"3 hours"}"#.utf8)) }
             do {
@@ -167,6 +203,38 @@ struct OpenSubtitlesTests {
             } catch { #expect(error.localizedDescription.contains(expected)) }
             #expect(requests == 1)
         }
+    }
+
+    @Test func rejectedSignInDoesNotClaimAnExistingSessionExpired() async throws {
+        let client = client { _ in (401, Data()) }
+        do {
+            _ = try await client.signIn(username: "user", password: "wrong")
+            Issue.record("Expected sign-in to fail")
+        } catch {
+            #expect(error.localizedDescription.contains("username and password"))
+            #expect(!error.localizedDescription.contains("expired"))
+        }
+    }
+
+    @Test func onlyAuthenticatedAPIRejectionsInvalidateTheSession() async throws {
+        let folder = try directory(); defer { try? FileManager.default.removeItem(at: folder) }
+        for status in [401, 403, 429, 500] {
+            let probe = AuthenticationProbe()
+            let client = client(directory: folder, login: OpenSubtitlesLogin(token: "token", baseUrl: nil),
+                                onAuthenticationFailure: { await probe.rejected() }) { _ in (status, Data()) }
+            await #expect(throws: OpenSubtitlesError.self) {
+                try await client.search(media: media, query: "movie", language: "en", useHash: false)
+            }
+            await #expect(throws: OpenSubtitlesError.self) { try await client.download(subtitle) }
+            #expect(await probe.count == (status == 401 ? 2 : 0))
+        }
+        let probe = AuthenticationProbe()
+        let anonymous = client(onAuthenticationFailure: { await probe.rejected() }) { _ in (401, Data()) }
+        await #expect(throws: OpenSubtitlesError.self) {
+            try await anonymous.search(media: media, query: "movie", language: "en", useHash: false)
+        }
+        await #expect(throws: OpenSubtitlesError.self) { try await anonymous.signIn(username: "user", password: "bad") }
+        #expect(await probe.count == 0)
     }
 
     @Test func invalidLoginHostIsRejected() async throws {

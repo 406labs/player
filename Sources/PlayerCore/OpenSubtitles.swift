@@ -47,6 +47,26 @@ public struct SubtitleDownload: Sendable {
     public let url: URL
     public let remaining: Int?
     public let resetTime: String?
+
+    public func saveBesideMedia(_ media: URL, subtitle: OnlineSubtitle) throws -> URL {
+        guard media.isFileURL else {
+            throw OpenSubtitlesError.message("Saving beside media requires a local media file.")
+        }
+        let data = try Data(contentsOf: url)
+        let language = subtitle.language.lowercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }
+        let name = "\(media.deletingPathExtension().lastPathComponent).\(language.isEmpty ? "und" : language).opensubtitles-\(subtitle.id)"
+        for index in 1...1000 {
+            try Task.checkCancellation()
+            let suffix = index == 1 ? "" : "-\(index)"
+            let target = media.deletingLastPathComponent().appendingPathComponent("\(name)\(suffix).srt")
+            if (try? Data(contentsOf: target)) == data { return target }
+            do {
+                try data.write(to: target, options: .withoutOverwriting)
+                return target
+            } catch CocoaError.fileWriteFileExists { continue }
+        }
+        throw OpenSubtitlesError.message("Too many subtitle files with this name already exist beside the media.")
+    }
 }
 
 // Keep API credentials on the original host even if a server redirects a request.
@@ -66,9 +86,12 @@ public actor OpenSubtitlesClient {
     private let ownsSession: Bool
     private let directory: URL
     private let decoder: JSONDecoder
+    private let onAuthenticationFailure: (@Sendable () async -> Void)?
 
-    public init(apiKey: String, login: OpenSubtitlesLogin? = nil, session: URLSession? = nil, directory: URL? = nil) {
+    public init(apiKey: String, login: OpenSubtitlesLogin? = nil, session: URLSession? = nil, directory: URL? = nil,
+                onAuthenticationFailure: (@Sendable () async -> Void)? = nil) {
         self.apiKey = apiKey; self.login = login
+        self.onAuthenticationFailure = onAuthenticationFailure
         ownsSession = session == nil
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 30
@@ -113,7 +136,15 @@ public actor OpenSubtitlesClient {
         guard let http = response as? HTTPURLResponse else { throw OpenSubtitlesError.message("OpenSubtitles returned an invalid response.") }
         switch http.statusCode {
         case 200..<300: break
-        case 401: throw OpenSubtitlesError.message("Your OpenSubtitles login expired or was rejected. Sign in again in Settings.")
+        case 401:
+            if request.url?.lastPathComponent == "login" {
+                throw OpenSubtitlesError.message("OpenSubtitles sign-in failed. Check your username and password, and your API key.")
+            }
+            if login != nil {
+                await onAuthenticationFailure?()
+                throw OpenSubtitlesError.message("OpenSubtitles rejected your session. Sign in again in Settings.")
+            }
+            throw OpenSubtitlesError.message("OpenSubtitles rejected this request. Check your API key in Settings.")
         case 403: throw OpenSubtitlesError.message("OpenSubtitles denied access. Check your API key and account in Settings.")
         case 406:
             let info = try? decoder.decode(APIMessage.self, from: data)

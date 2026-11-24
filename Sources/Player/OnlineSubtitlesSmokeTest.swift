@@ -1,6 +1,19 @@
 import SwiftUI
 import PlayerCore
 
+private final class RejectedSubtitleSession: URLProtocol, @unchecked Sendable {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        let signingIn = request.url?.lastPathComponent == "login"
+        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: signingIn ? 200 : 401,
+            httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: signingIn ? Data(#"{"token":"new-token"}"#.utf8) : Data())
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
+
 private final class SettingsCloseProbe: NSObject, NSWindowDelegate {
     var closeRequests = 0
     func windowShouldClose(_ sender: NSWindow) -> Bool { closeRequests += 1; return true }
@@ -54,6 +67,9 @@ func runOnlineSubtitlesSmokeTest(model: PlayerModel) {
             checks["disabledFinderTrackingPreservesColor"] = try FinderTags.read(file) == ["last-seen\n2"]
         } catch { checks["finderTrackingColorChanges"] = false }
         let settings = OpenSubtitlesSettings(defaults: defaults)
+        checks["subtitleStorageDefaultsToAppFolder"] = !settings.saveBesideMedia
+        settings.saveBesideMedia = true
+        checks["subtitleStorageChoicePersists"] = OpenSubtitlesSettings(defaults: defaults).saveBesideMedia
         settings.language = "es"
         let restored = OpenSubtitlesSettings(defaults: UserDefaults(suiteName: suite)!)
         let search = SubtitleSearchModel(media: media, mediaSession: firstSession, settings: restored)
@@ -62,6 +78,37 @@ func runOnlineSubtitlesSmokeTest(model: PlayerModel) {
         checks["searchOverridePreservesDefault"] = restored.language == "es"
             && SubtitleSearchModel(media: media, mediaSession: firstSession, settings: restored).language == "es"
         let fixture = Data(#"{"apiKey":"synthetic-key","login":{"token":"synthetic-token"},"username":"Demo account"}"#.utf8)
+        do {
+            let configuration = URLSessionConfiguration.ephemeral
+            configuration.protocolClasses = [RejectedSubtitleSession.self]
+            let session = URLSession(configuration: configuration)
+            defer { session.invalidateAndCancel() }
+            let storage = MemoryCredentialStorage(); storage.data = fixture
+            let rejectedSettings = OpenSubtitlesSettings(defaults: defaults, store: AppCredentialStore(storage: storage), session: session)
+            let oldClient = rejectedSettings.client()
+            do {
+                _ = try await rejectedSettings.client().search(media: media, query: "fixture", language: "en", useHash: false)
+                checks["rejectedSessionReportsFailure"] = false
+            } catch { checks["rejectedSessionReportsFailure"] = true }
+            checks["rejectedSessionRevealsSignInWithoutSignOut"] = !rejectedSettings.signedIn
+                && rejectedSettings.needsSignIn && rejectedSettings.configured && rejectedSettings.username == "Demo account"
+            let reopened = OpenSubtitlesSettings(defaults: defaults, store: AppCredentialStore(storage: storage), session: session)
+            checks["rejectedSessionStaysClearedAfterRelaunch"] = reopened.needsSignIn && reopened.configured
+                && reopened.username == "Demo account"
+            rejectedSettings.password = "synthetic-password"
+            await rejectedSettings.signIn()
+            checks["signInAgainRecoversWithoutSignOut"] = rejectedSettings.signedIn && !rejectedSettings.needsSignIn
+                && rejectedSettings.password.isEmpty && rejectedSettings.message == nil
+            _ = try? await oldClient.search(media: media, query: "fixture", language: "en", useHash: false)
+            checks["oldRejectionPreservesNewLogin"] = rejectedSettings.signedIn && !rejectedSettings.needsSignIn
+            try rejectedSettings.restoreCredentials(Data(#"{"apiKey":"replacement-key","login":{"token":"synthetic-token"},"username":"Demo account"}"#.utf8))
+            _ = try? await oldClient.search(media: media, query: "fixture", language: "en", useHash: false)
+            checks["oldRejectionPreservesNewKey"] = rejectedSettings.signedIn
+            storage.denyWrite = true
+            _ = try? await rejectedSettings.client().search(media: media, query: "fixture", language: "en", useHash: false)
+            checks["keychainFailureStillAllowsSessionRecovery"] = rejectedSettings.needsSignIn && rejectedSettings.configured
+                && rejectedSettings.message?.contains("Keychain") == true
+        } catch { checks["rejectedSessionRecovery"] = false }
         do {
             try settings.restoreCredentials(fixture)
             checks["savedCredentialsNeverPopulateKeyInput"] = settings.configured && settings.signedIn

@@ -15,18 +15,20 @@ final class SubtitleSearchModel: ObservableObject {
     private var task: Task<Void, Never>?
     private var generation = UUID()
     private var lastSearch: (query: String, language: String, useHash: Bool)?
+    private let settings: OpenSubtitlesSettings
     let media: URL
     let mediaSession: UUID
     init(media: URL, mediaSession: UUID, settings: OpenSubtitlesSettings? = nil) {
         self.media = media; self.mediaSession = mediaSession
-        language = (settings ?? .shared).language
+        self.settings = settings ?? .shared
+        language = self.settings.language
         query = media.deletingPathExtension().lastPathComponent.replacingOccurrences(of: ".", with: " ").replacingOccurrences(of: "_", with: " ")
     }
     func cancel() { task?.cancel(); generation = UUID(); busy = false }
     func search(more: Bool = false) {
         cancel()
-        let settings = OpenSubtitlesSettings.shared
         guard settings.configured else { message = "Add an API key in OpenSubtitles settings first."; return }
+        guard !settings.needsSignIn else { message = "Sign in again in OpenSubtitles settings to use your account."; return }
         if !more {
             results = []; selection = nil; page = 0; pages = 0
             lastSearch = (query, language, useHash)
@@ -53,9 +55,11 @@ final class SubtitleSearchModel: ObservableObject {
     }
     func download(player: PlayerModel) {
         guard !busy, let selected = results.first(where: { $0.id == selection }) else { return }
+        guard !settings.needsSignIn else { message = "Sign in again in OpenSubtitles settings to use your account."; return }
         cancel()
         let id = generation
-        let client = OpenSubtitlesSettings.shared.client()
+        let client = settings.client()
+        let saveBesideMedia = settings.saveBesideMedia
         busy = true; message = "Downloading subtitles…"
         task = Task {
             do {
@@ -64,7 +68,15 @@ final class SubtitleSearchModel: ObservableObject {
                 guard player.mediaSession == mediaSession, player.media == media, player.loaded else {
                     busy = false; message = "The video changed or is no longer loaded. Reopen subtitle search for the current video."; return
                 }
-                guard player.addSubtitle(result.url) else {
+                let subtitleURL: URL
+                do {
+                    subtitleURL = try saveBesideMedia ? result.saveBesideMedia(media, subtitle: selected) : result.url
+                } catch {
+                    busy = false
+                    message = "Downloaded, but couldn’t save beside the media: \(error.localizedDescription) Turn off Save beside media and retry to use the saved local copy without another download."
+                    return
+                }
+                guard player.addSubtitle(subtitleURL) else {
                     busy = false; message = player.notice ?? "Could not load these subtitles."; return
                 }
                 if let remaining = result.remaining {
@@ -93,12 +105,12 @@ struct SubtitleSearchView: View {
             HStack {
                 Text("Find subtitles online").font(.headline)
                 Spacer()
-                Button("OpenSubtitles settings…") { player.onOpenOpenSubtitlesSettings?() }.disabled(search.busy)
+                Button(settings.needsSignIn ? "Sign in again…" : "OpenSubtitles settings…") { player.onOpenOpenSubtitlesSettings?() }.disabled(search.busy)
             }
             Text(search.media.lastPathComponent).font(.callout).foregroundStyle(.secondary).lineLimit(1)
             HStack {
                 TextField("Movie or episode title", text: $search.query).onSubmit { search.search() }
-                Button("Search") { search.search() }.disabled(search.busy || !settings.configured)
+                Button("Search") { search.search() }.disabled(search.busy || !settings.configured || settings.needsSignIn)
             }.textFieldStyle(.roundedBorder)
             HStack {
                 OpenSubtitlesLanguagePicker(language: $search.language).frame(width: 250)
@@ -126,13 +138,16 @@ struct SubtitleSearchView: View {
                 Text(settings.configured ? search.message : "Add your API key in OpenSubtitles settings to start searching.")
                     .font(.body).textSelection(.enabled)
             }
+            Toggle("Save beside media", isOn: $settings.saveBesideMedia)
+                .help("Save a copy in the media file’s folder. Existing subtitles are kept. This choice is remembered.")
+                .disabled(search.busy)
             HStack {
                 if search.page > 0 && search.page < search.pages {
                     Button("More results") { search.search(more: true) }.disabled(search.busy)
                 }
                 Spacer()
                 Button("Close") { search.cancel(); player.showOnlineSubtitles = false }.keyboardShortcut(.cancelAction)
-                Button("Download & Use") { search.download(player: player) }.disabled(search.selection == nil || search.busy)
+                Button("Download & Use") { search.download(player: player) }.disabled(search.selection == nil || search.busy || settings.needsSignIn)
             }
         }.padding(22).frame(width: 680, height: 510)
         .onDisappear { search.cancel() }
