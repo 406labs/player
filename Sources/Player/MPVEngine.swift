@@ -211,13 +211,16 @@ private final class MPVEventWakeup {
         pending = true
         lock.unlock()
         guard shouldSchedule else { return }
-        RunLoop.main.perform(inModes: [.common]) { [weak self] in
+        RunLoop.main.perform(inModes: [.common, .modalPanel]) { [weak self] in
             guard let self else { return }
             self.lock.lock()
             self.pending = false
             self.lock.unlock()
             self.onWakeup?()
         }
+        // Scheduling a block alone does not wake a sleeping run loop. At EOF
+        // there is no playback timer to deliver it on our behalf.
+        CFRunLoopWakeUp(CFRunLoopGetMain())
     }
 }
 
@@ -254,6 +257,7 @@ final class RenderWakeup {
             self.lock.unlock()
             self.onUpdate?()
         }
+        CFRunLoopWakeUp(CFRunLoopGetMain())
     }
 }
 

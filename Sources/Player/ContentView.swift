@@ -64,7 +64,7 @@ struct ContentView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if model.media == nil && !model.isFullscreen {
+            if model.media == nil {
                 homeHeader
                 hairline.frame(height: 1)
             }
@@ -86,7 +86,7 @@ struct ContentView: View {
                                     .buttonStyle(.bordered)
                             }.foregroundStyle(.white.opacity(0.75))
                         }
-                        if model.media == nil && !model.isFullscreen { welcome }
+                        if model.media == nil { welcome }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background {
@@ -154,7 +154,7 @@ struct ContentView: View {
                     }
                 }
             }
-            if let notice = model.notice, !model.isFullscreen {
+            if let notice = model.notice, !model.isFullscreen || model.media == nil {
                 HStack(alignment: .top) {
                     Image(systemName: "info.circle").foregroundStyle(accent)
                     Text(notice).font(.body).textSelection(.enabled)
@@ -177,7 +177,7 @@ struct ContentView: View {
             if id != nil && model.isPictureInPicture { model.onTogglePictureInPicture?() }
         }
         .background(surface)
-        .ignoresSafeArea(.container, edges: model.isFullscreen ? .all : [])
+        .ignoresSafeArea(.container, edges: model.isFullscreen && model.media != nil ? .all : [])
         .foregroundStyle(Color.primary)
         .tint(accent)
         .preferredColorScheme(preferences.colorScheme)

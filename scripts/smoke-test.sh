@@ -50,6 +50,9 @@ if [[ " $* " == *" --pip-test "* ]]; then
     ffmpeg -nostdin -v error -i "$media_file" -map 0:a:0 -c:a copy -y "$fixture_dir/Audio only.m4a"
 fi
 for argument in "$@"; do
+    if [ "$argument" = "--fullscreen-history-test" ]; then
+        export PLAYER_HISTORY_FILE="$fixture_dir/History.json"
+    fi
     if [ "$argument" = "--history-test" ]; then
         cp "$media_file" "$fixture_dir/Another episode.mkv"
         export PLAYER_HISTORY_FILE="$fixture_dir/History.json"
@@ -63,7 +66,7 @@ for argument in "$@"; do
         mkdir "$fixture_dir/Subfolder.mkv"
     fi
 done
-if [[ " $* " == *" --features-test "* || " $* " == *" --next-file-test "* || " $* " == *" --next-file-keys-test "* || " $* " == *" --intro-test "* ]]; then
+if [[ " $* " == *" --features-test "* || " $* " == *" --next-file-test "* || " $* " == *" --next-file-keys-test "* || " $* " == *" --fullscreen-history-test "* || " $* " == *" --intro-test "* ]]; then
     cat > "$fixture_dir/chapters.txt" <<'CHAPTERS'
 ;FFMETADATA1
 [CHAPTER]
@@ -131,7 +134,7 @@ import json, subprocess, sys
 with open(sys.argv[1]) as f:
     result = json.load(f)
 print(json.dumps(result, indent=2))
-for key in ("renderChecks", "energyChecks"):
+for key in ("renderChecks", "energyChecks", "fullscreenHistoryChecks"):
     if key in result:
         assert result[key] and all(result[key].values()), result
         sys.exit(0)

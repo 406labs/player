@@ -459,7 +459,6 @@ final class PlayerModel: ObservableObject {
         // History belongs to the player, even when a sheet or Settings has focus.
         if let window = NSApp.windows.first(where: { $0 is PlayerWindow }) {
             window.title = "Player"
-            if window.styleMask.contains(.fullScreen) { window.toggleFullScreen(nil) }
         }
         changeHistory { try $0.load() }
     }
@@ -516,7 +515,6 @@ final class PlayerModel: ObservableObject {
         transcriptGeneration = UUID(); cancelExtraction()
         engine.set("sub-delay", "0"); engine.set("sub-speed", "1"); engine.set("sid", "auto")
         engine.set("audio-delay", "0"); engine.set("aid", "auto")
-        engine.set("pause", "no")
         pendingMedia = url
         loadPendingMedia()
         NSApp.windows.first?.title = url.deletingPathExtension().lastPathComponent
@@ -560,6 +558,10 @@ final class PlayerModel: ObservableObject {
         }
         if metadataEnabled { finder.markOpened(media) }
         changeHistory { try $0.recordOpened(media, position: record.position, duration: duration > 0 ? duration : record.duration) }
+        // Resume only once this file is loaded. Unpausing the previous file
+        // at EOF lets mpv's keep-open logic pause again during the handoff.
+        engine.set("pause", "no")
+        paused = false
         lastSave = Date()
     }
 

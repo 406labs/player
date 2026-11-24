@@ -106,6 +106,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             else if CommandLine.arguments.contains("--episodes-test") { runEpisodeSidebarSmokeTest(model: model, window: window) }
             else if CommandLine.arguments.contains("--visual-sync-test") { runVisualSubtitleSyncSmokeTest(model: model, window: window) }
             else if CommandLine.arguments.contains("--fullscreen-controls-test") { runFullscreenControlsSmokeTest() }
+            else if CommandLine.arguments.contains("--fullscreen-history-test") { runFullscreenHistorySmokeTest(model: model, window: window) }
             else if CommandLine.arguments.contains("--sleep-test") { runSleepSmokeTest() }
             else if CommandLine.arguments.contains("--media-keys-test") { runMediaKeysSmokeTest() }
             else if CommandLine.arguments.contains("--completion-test") { runCompletionSmokeTest() }
@@ -1158,8 +1159,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             await waitForLoad(original)
             let preferences = PlayerPreferences.shared
             preferences.nextFileBehavior = .ask
-            let prompt = NextFilePrompt(current: original, next: next)
-            model.nextFilePrompt = prompt
+            @MainActor func finish() async -> Bool {
+                if !model.paused { model.togglePause() }
+                model.seek(model.duration - 0.3, showFeedback: false)
+                try? await Task.sleep(nanoseconds: 300_000_000)
+                if model.paused { model.togglePause() }
+                for _ in 0..<40 {
+                    if model.paused && model.engine.flag("eof-reached") { return true }
+                    try? await Task.sleep(nanoseconds: 50_000_000)
+                }
+                return false
+            }
+            let reachedEOF = await finish()
+            let prompt = model.nextFilePrompt ?? NextFilePrompt(current: original, next: next)
             // AppKit does not attach SwiftUI sheets to an ordered-out parent.
             // Exercise the same handler with a real offscreen prompt window.
             let sheet = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 448, height: 240),
@@ -1174,6 +1186,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                                  isARepeat: repeatKey, keyCode: code)!
             }
             var checks: [String: Bool] = [:]
+            // No UI tick should be needed to deliver callbacks while a sheet
+            // owns the run loop. A deadline timer keeps this mode alive only.
+            if let idleEngine = try? MPVEngine() {
+                idleEngine.command(["set", "pause", "no"])
+                try? await Task.sleep(nanoseconds: 100_000_000)
+                let wakeup = RenderWakeup()
+                var rendered = false, observedPause = false
+                func stopWhenDelivered() {
+                    if rendered && observedPause { CFRunLoopStop(CFRunLoopGetMain()) }
+                }
+                wakeup.onUpdate = { rendered = true; stopWhenDelivered() }
+                idleEngine.onPlaybackStateChanged = {
+                    observedPause = idleEngine.playbackState.paused
+                    stopWhenDelivered()
+                }
+                let deadline = Timer(fire: Date().addingTimeInterval(0.5), interval: 0, repeats: false) { _ in }
+                RunLoop.main.add(deadline, forMode: .modalPanel)
+                let started = ProcessInfo.processInfo.systemUptime
+                DispatchQueue.global().asyncAfter(deadline: .now() + 0.05) {
+                    idleEngine.command(["set", "pause", "yes"])
+                    wakeup.schedule()
+                }
+                func drainModalEvents() {
+                    // AppKit can stop a nested run-loop invocation while
+                    // processing window events; keep waiting for our callbacks.
+                    while !(rendered && observedPause) {
+                        let remaining = 0.5 - (ProcessInfo.processInfo.systemUptime - started)
+                        guard remaining > 0 else { break }
+                        CFRunLoopRunInMode(CFRunLoopMode(rawValue: RunLoop.Mode.modalPanel.rawValue as CFString), remaining, false)
+                    }
+                }
+                drainModalEvents()
+                checks["sheetReceivesPlaybackAndRenderEventsWithoutUITick"] = rendered && observedPause
+                    && ProcessInfo.processInfo.systemUptime - started < 0.3
+                if checks["sheetReceivesPlaybackAndRenderEventsWithoutUITick"] == false {
+                    fputs("Sheet callbacks: render=\(rendered), pause=\(observedPause), elapsed=\(ProcessInfo.processInfo.systemUptime - started)\n", stderr)
+                }
+                idleEngine.onPlaybackStateChanged = nil
+                deadline.invalidate()
+            } else { checks["sheetReceivesPlaybackAndRenderEventsWithoutUITick"] = false }
+            checks["promptComesFromRealEOF"] = reachedEOF && model.nextFilePrompt?.id == prompt.id
             checks["promptPreviousAtFolderStartDoesNotWrap"] = handleNextFilePromptKey(key(35, "p"), sheet: sheet)
                 && model.media == original && model.nextFilePrompt?.id == prompt.id
                 && model.indicator?.text == "First file in this folder"
@@ -1189,14 +1242,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             let handledNext = handleNextFilePromptKey(key(45, "n"), sheet: sheet)
             await waitForLoad(next)
             checks["promptNLoadsNextAndClearsPrompt"] = handledNext && model.media == next && model.loaded
-                && !model.paused && model.nextFilePrompt == nil && preferences.nextFileBehavior == .ask
+                && !model.paused && !model.engine.flag("pause")
+                && model.nextFilePrompt == nil && preferences.nextFileBehavior == .ask
+            let nextStart = model.engine.number("time-pos") ?? 0
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            checks["promptNActuallyAdvancesPlayback"] = !model.paused && !model.engine.flag("pause")
+                && (model.engine.number("time-pos") ?? 0) > nextStart + 0.2
             checks["unrelatedSheetDoesNotNavigate"] = !handleNextFilePromptKey(key(35, "p"), sheet: sheet)
                 && model.media == next
             model.nextFilePrompt = NextFilePrompt(current: next, next: next)
             let handledPrevious = handleNextFilePromptKey(key(35, "p"), sheet: sheet)
+            // Reproduce a late keep-open pause before FILE_LOADED is handled.
+            model.engine.set("pause", "yes")
             await waitForLoad(original)
             checks["promptPLoadsPreviousAndClearsPrompt"] = handledPrevious && model.media == original && model.loaded
-                && !model.paused && model.nextFilePrompt == nil && preferences.nextFileBehavior == .ask
+                && !model.paused && !model.engine.flag("pause")
+                && model.nextFilePrompt == nil && preferences.nextFileBehavior == .ask
+            for attempt in 1...6 {
+                let finished = await finish()
+                let handled = handleNextFilePromptKey(key(45, "n"), sheet: sheet)
+                await waitForLoad(next)
+                let start = model.engine.number("time-pos") ?? 0
+                try? await Task.sleep(nanoseconds: 350_000_000)
+                checks["repeatedEOFNavigationPlays-\(attempt)"] = finished && handled && model.media == next
+                    && model.loaded && !model.paused && !model.engine.flag("pause")
+                    && (model.engine.number("time-pos") ?? 0) > start + 0.1
+                model.open(original)
+                await waitForLoad(original)
+            }
             checks["headlessKeepsWindowsHidden"] = !NSApp.windows.contains(where: { $0.isVisible })
             if let path = ProcessInfo.processInfo.environment["PLAYER_SMOKE_OUTPUT"],
                let data = try? JSONSerialization.data(withJSONObject: ["nextFileChecks": checks], options: [.prettyPrinted, .sortedKeys]) {
