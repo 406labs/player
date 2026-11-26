@@ -398,6 +398,9 @@ final class PlayerModel: ObservableObject {
             if let error { self.loaded = false; self.notice = "Could not play this file: \(error)" }
         }
         finder.onError = { [weak self] in self?.notice = $0 }
+        finder.onErrorResolved = { [weak self] message in
+            if self?.notice == message { self?.notice = nil }
+        }
         finderPreferencesSubscription = preferences.$finderTags.combineLatest(preferences.$finderComments, preferences.$finderTagColor)
             .sink { [weak self] tags, comments, color in
                 guard let self else { return }

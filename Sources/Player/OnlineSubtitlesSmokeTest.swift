@@ -27,6 +27,7 @@ func runOnlineSubtitlesSmokeTest(model: PlayerModel) {
         func settle() async { try? await Task.sleep(nanoseconds: 200_000_000) }
         for _ in 0..<40 { if model.loaded { break }; await settle() }
         var checks = ["mediaLoaded": model.loaded]
+        checks.merge(await finderCommentRecoveryChecks(model: model)) { _, new in new }
         checks.merge(credentialStoreChecks()) { _, new in new }
         checks.merge(skinPreferenceChecks()) { _, new in new }
         checks.merge(await captureAppearanceTransitions(model: model)) { _, new in new }
