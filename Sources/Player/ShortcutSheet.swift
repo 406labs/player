@@ -35,6 +35,7 @@ struct ShortcutSheet: View {
                     section("Bookmarks", rows: [
                         ("Bookmark current time", "B"),
                         ("Bookmark a time", "⌘ B"),
+                        ("Remove nearest bookmark", "⇧ B"),
                         ("Previous / next bookmark", "⇧ P / ⇧ N")
                     ])
                 }

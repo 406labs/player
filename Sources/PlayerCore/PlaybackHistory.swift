@@ -8,6 +8,8 @@ public struct PlaybackHistoryEntry: Codable, Identifiable, Equatable {
     public var duration: Double
     public var chapterTitle: String?
     var bookmark: Data?
+    /// Saved timeline bookmarks (unrelated to the file `bookmark` above, which tracks renames).
+    public var bookmarkCount: Int?
 
     public var isAvailable: Bool { FileManager.default.isReadableFile(atPath: url.path) }
     public var percent: Int { WatchProgress.percent(position: position, duration: duration) ?? 0 }
@@ -103,10 +105,19 @@ public final class PlaybackHistoryStore {
         let url = url.standardizedFileURL
         let existing = entries.first { $0.url.standardizedFileURL == url }
         let entry = PlaybackHistoryEntry(id: existing?.id ?? UUID(), url: url, lastPlayed: date,
-            position: max(0, position), duration: max(0, duration), chapterTitle: chapterTitle, bookmark: try? url.bookmarkData())
+            position: max(0, position), duration: max(0, duration), chapterTitle: chapterTitle, bookmark: try? url.bookmarkData(),
+            bookmarkCount: existing?.bookmarkCount)
         entries.removeAll { $0.url.standardizedFileURL == url }
         entries.insert(entry, at: 0)
         entries = Array(entries.prefix(Self.limit))
+        try persist()
+    }
+
+    public func updateBookmarkCount(for url: URL, count: Int) throws {
+        let count = count > 0 ? count : nil
+        guard let index = entries.firstIndex(where: { $0.url.standardizedFileURL == url.standardizedFileURL }),
+              entries[index].bookmarkCount != count else { return }
+        entries[index].bookmarkCount = count
         try persist()
     }
 

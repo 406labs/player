@@ -412,7 +412,11 @@ struct ContentView: View {
             if detail > 0 && layout.timeDisplay != .hidden { Text(clockTime(model.position)).fixedSize() }
             PlaybackSlider(value: model.position, duration: model.duration, media: model.media, previewsEnabled: preferences.timelinePreviews,
                            videoStreamIndex: model.timelineVideoStream, chapters: model.chapters, accent: accent, progressHeight: layout.progressHeight,
-                           bookmarks: model.bookmarks, intro: model.playbackIntro, outro: model.playbackOutro,
+                           bookmarks: model.bookmarkList.items,
+                           bookmarkActions: TimelineBookmarkActions(clock: { model.bookmarkClock($0) }, jump: { model.jumpToBookmark($0) },
+                                                                    add: { model.addBookmark(at: $0) },
+                                                                    edit: { model.beginEditingBookmark(at: $0) }, remove: { model.removeBookmark(at: $0) }),
+                           intro: model.playbackIntro, outro: model.playbackOutro,
                            onChange: { model.scrub(to: $0) }, onEditingChanged: { model.setScrubbing($0) })
                 .frame(minWidth: 48, idealWidth: 140, maxWidth: .infinity).frame(height: 32)
             if detail > 1 && (layout.timeDisplay == .duration || layout.timeDisplay == .remaining) {

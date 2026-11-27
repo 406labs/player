@@ -20,6 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var window: NSWindow!
     private var preferencesWindow: NSWindow?
     private var chapterMenu: NSMenu?
+    private var bookmarkMenu: NSMenu?
     private var keyMonitor: Any?
     private var mediaRemote: MediaRemoteController?
     private var playbackPower: PlaybackPowerController?
@@ -195,6 +196,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         file.addItem(withTitle: "Show in Finder", action: #selector(revealFile), keyEquivalent: "r").target = self
         let exportClip = file.addItem(withTitle: "Export Clip…", action: #selector(exportClip), keyEquivalent: "e")
         exportClip.target = self; exportClip.keyEquivalentModifierMask = [.command, .option]
+        file.addItem(withTitle: "Export Clip Between Bookmarks…", action: #selector(clipBetweenBookmarks), keyEquivalent: "").target = self
         file.addItem(.separator())
         file.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         let edit = NSMenu(title: "Edit"); let editItem = NSMenuItem(title: "Edit", action: nil, keyEquivalent: "")
@@ -218,10 +220,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let bookmark = playback.addItem(withTitle: "Bookmark Current Time", action: #selector(addBookmark), keyEquivalent: "b")
         bookmark.target = self; bookmark.keyEquivalentModifierMask = []
         playback.addItem(withTitle: "Bookmark a Time…", action: #selector(bookmarkTime), keyEquivalent: "b").target = self
+        let removeBookmark = playback.addItem(withTitle: "Remove Bookmark", action: #selector(removeBookmark), keyEquivalent: "b")
+        removeBookmark.target = self; removeBookmark.keyEquivalentModifierMask = [.shift]
         let previousBookmark = playback.addItem(withTitle: "Previous Bookmark", action: #selector(previousBookmark), keyEquivalent: "p")
         previousBookmark.target = self; previousBookmark.keyEquivalentModifierMask = [.shift]
         let nextBookmark = playback.addItem(withTitle: "Next Bookmark", action: #selector(nextBookmark), keyEquivalent: "n")
         nextBookmark.target = self; nextBookmark.keyEquivalentModifierMask = [.shift]
+        let bookmarks = NSMenu(title: "Bookmarks"); bookmarks.delegate = self; bookmarkMenu = bookmarks
+        let bookmarksItem = NSMenuItem(title: "Bookmarks", action: nil, keyEquivalent: ""); bookmarksItem.submenu = bookmarks; playback.addItem(bookmarksItem)
         playback.addItem(.separator())
         let backFrame = playback.addItem(withTitle: "Previous Frame", action: #selector(previousFrame), keyEquivalent: ",")
         backFrame.target = self; backFrame.keyEquivalentModifierMask = []
@@ -317,7 +323,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             switch event.keyCode {
             case 0: self.model.cycleAudio()
             case 1: self.model.cycleSubtitle()
-            case 11: if !event.isARepeat { self.model.addBookmark() }
+            case 11:
+                if event.isARepeat { break }
+                if event.modifierFlags.contains(.shift) { self.model.removeBookmark() }
+                else { self.model.addBookmark() }
             case 34: self.model.skipCurrentSegment()
             case 45:
                 if event.modifierFlags.contains(.shift) { self.model.navigateBookmark(1) }
@@ -347,6 +356,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
     }
     func menuNeedsUpdate(_ menu: NSMenu) {
+        if menu === bookmarkMenu { updateBookmarkMenu(menu); return }
         guard menu === chapterMenu else { return }
         menu.removeAllItems()
         if model.chapters.isEmpty { let item = menu.addItem(withTitle: "No chapters", action: nil, keyEquivalent: ""); item.isEnabled = false }
@@ -355,6 +365,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             let item = menu.addItem(withTitle: "\(clockTime(chapter.time))  \(chapter.title)", action: #selector(selectChapter(_:)), keyEquivalent: "")
             item.target = self; item.tag = chapter.id; item.state = chapter.id == current ? .on : .off
         }
+    }
+    private func updateBookmarkMenu(_ menu: NSMenu) {
+        menu.removeAllItems()
+        let items = model.bookmarkList.items
+        if items.isEmpty { menu.addItem(withTitle: "No bookmarks", action: nil, keyEquivalent: "").isEnabled = false }
+        let current = items.last(where: { $0.time <= model.position + BookmarkList.tolerance })?.time
+        for bookmark in items {
+            let item = menu.addItem(withTitle: model.bookmarkTitle(bookmark), action: #selector(selectBookmark(_:)), keyEquivalent: "")
+            item.target = self; item.representedObject = bookmark.time; item.state = bookmark.time == current ? .on : .off
+        }
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Remove All Bookmarks", action: #selector(removeAllBookmarks), keyEquivalent: "").target = self
+        let removed = model.removedBookmarks.count
+        menu.addItem(withTitle: removed > 1 ? "Restore \(removed) Removed Bookmarks" : "Restore Removed Bookmark",
+                     action: #selector(restoreBookmarks), keyEquivalent: "").target = self
     }
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
@@ -384,8 +409,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         case #selector(toggleOutroDismissal):
             item.title = model.outroDismissed ? "Restore Outro Detection" : "Dismiss Outro"
             return model.loaded && (model.outroDismissed || model.playbackOutro != nil)
-        case #selector(addBookmark), #selector(previousBookmark), #selector(nextBookmark):
-            return model.loaded && window.attachedSheet == nil && !(NSApp.keyWindow?.firstResponder is NSTextView)
+        case #selector(addBookmark), #selector(removeBookmark), #selector(previousBookmark), #selector(nextBookmark):
+            // These are bare letters: never take them from a text field, even before a window is key.
+            return model.loaded && window.attachedSheet == nil && !((NSApp.keyWindow ?? window).firstResponder is NSTextView)
+        case #selector(selectBookmark(_:)): return model.loaded && window.attachedSheet == nil
+        case #selector(removeAllBookmarks): return model.loaded && !model.bookmarkList.isEmpty && window.attachedSheet == nil
+        case #selector(restoreBookmarks): return model.loaded && !model.removedBookmarks.isEmpty && window.attachedSheet == nil
+        case #selector(clipBetweenBookmarks):
+            return model.bookmarkClipRange != nil && !model.showClipExport && !model.clipExporter.running && window.attachedSheet == nil
         case #selector(bookmarkTime): return model.loaded && model.duration > 0 && window.attachedSheet == nil
         default: return true
         }
@@ -412,6 +443,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if model.isPictureInPicture { pictureInPicture?.stop() }
         model.showBookmarkTime = true
     }
+    @objc private func removeBookmark() { model.removeBookmark() }
+    @objc private func selectBookmark(_ item: NSMenuItem) { (item.representedObject as? Double).map(model.jumpToBookmark) }
+    @objc private func removeAllBookmarks() { model.removeAllBookmarks() }
+    @objc private func restoreBookmarks() { model.restoreRemovedBookmarks() }
+    @objc private func clipBetweenBookmarks() { model.clipBetweenBookmarks() }
     @objc private func previousBookmark() { model.navigateBookmark(-1) }
     @objc private func nextBookmark() { model.navigateBookmark(1) }
     @objc private func previousFrame() { model.stepFrame(backward: true) }
@@ -2101,6 +2137,65 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             checks["previousDoesNotWrap"] = abs(model.position - 2) < 0.1 && model.indicator?.text == "No previous bookmark"
             model.navigateBookmark(1); model.navigateBookmark(1); model.navigateBookmark(1)
             checks["rapidNavigationAndLastBoundary"] = model.position == 12 && model.indicator?.text == "No next bookmark"
+            // The fixture's second subtitle line is on screen from 0:08 to 0:12.
+            model.addBookmark(at: 9)
+            func label(_ time: Double) -> String? { model.bookmarkList.items.first(where: { $0.time == time })?.label }
+            checks["subtitleLineLabelsBookmark"] = label(9) == "Match this line to the moment you hear it." && label(6) == nil
+            await settle()
+            model.navigateBookmark(-1)
+            checks["previousReachesNearbyBookmark"] = abs(model.position - 9) < 0.1
+            model.seek(10.5, showFeedback: false)
+            model.navigateBookmark(-1)
+            checks["previousReturnsToBookmarkJustBehind"] = abs(model.position - 9) < 0.1
+            await settle()
+            NSApp.postEvent(testKey(code: 11, characters: "B", modifiers: .shift), atStart: false)
+            await settle()
+            checks["shiftBRemovesNearestBookmark"] = model.bookmarks == [2, 6, 12]
+                && model.indicator?.text.hasPrefix("Removed bookmark") == true
+            model.restoreRemovedBookmarks()
+            checks["removedBookmarkCanBeRestored"] = model.bookmarks == [2, 6, 9, 12] && label(9) != nil && model.removedBookmarks.isEmpty
+            model.removeBookmark(at: 9)
+            model.addBookmark(at: 9, label: "  My\n note ")
+            checks["typedLabelWins"] = label(9) == "My note"
+            model.addBookmark(at: 9, label: "Renamed")
+            checks["typedLabelRenamesExisting"] = model.bookmarks == [2, 6, 9, 12] && label(9) == "Renamed"
+            if let bookmark = model.bookmarkList.items.first(where: { $0.time == 9 }) {
+                model.editBookmark(bookmark, time: 9.5, label: "")
+            }
+            checks["editingMovesAndClearsLabel"] = model.bookmarks == [2, 6, 9.5, 12] && label(9.5) == nil
+            model.addBookmark(at: 9.7)
+            checks["sameSecondShowsTenths"] = model.bookmarkClock(9.5) == "0:09.5" && model.bookmarkClock(9.7) == "0:09.7"
+                && model.bookmarkClock(6) == "0:06"
+            model.removeBookmark(at: 9.5); model.removeBookmark(at: 9.7)
+            checks["bookmarksSaveWithTheFile"] = RecordStore().load(for: original).bookmarks.map(\.time) == [2, 6, 12]
+            func timeline(_ view: NSView?) -> TimelineSlider? {
+                guard let view else { return nil }
+                return view as? TimelineSlider ?? view.subviews.compactMap { timeline($0) }.first
+            }
+            window.contentView?.layoutSubtreeIfNeeded()
+            if let slider = timeline(window.contentView), let cell = slider.cell as? PlayerSliderCell, slider.maxValue > 0 {
+                let track = cell.paintedTrackRect(flipped: slider.isFlipped)
+                func menu(at time: Double) -> NSMenu? {
+                    let point = slider.convert(NSPoint(x: track.minX + track.width * time / slider.maxValue, y: track.midY), to: nil)
+                    return NSEvent.mouseEvent(with: .rightMouseDown, location: point, modifierFlags: [], timestamp: 0,
+                                              windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+                        .flatMap { slider.menu(for: $0) }
+                }
+                checks["markerMenuOffersJumpEditRemove"] = menu(at: 6)?.items.map(\.title) == ["Go to Bookmark 0:06", "Edit Bookmark…", "Remove Bookmark"]
+                checks["timelineMenuAddsBookmark"] = menu(at: 18.5)?.items.map(\.title) == ["Bookmark 0:18"]
+                menu(at: 6)?.performActionForItem(at: 2)
+                checks["markerMenuRemoves"] = model.bookmarks == [2, 12]
+                model.restoreRemovedBookmarks()
+                menu(at: 6)?.performActionForItem(at: 0)
+                checks["markerMenuJumps"] = abs(model.position - 6) < 0.1
+                checks["timelineDescribesBookmarksForVoiceOver"] = slider.accessibilityHelp()?.contains("Bookmarks at 0:02") == true
+            } else { checks["timelineFound"] = false }
+            model.seek(7, showFeedback: false)
+            checks["clipRangeUsesSurroundingBookmarks"] = model.bookmarkClipRange.map { $0.start == 6 && $0.end == 12 } == true
+            model.clipBetweenBookmarks()
+            checks["clipOpensBetweenBookmarks"] = model.showClipExport && model.clipStart == 6 && model.clipEnd == 12
+            model.showClipExport = false
+            await settle()
             let playbackMenu = NSApp.mainMenu?.items.first(where: { $0.title == "Playback" })?.submenu
             let inputItem = playbackMenu?.items.first(where: { $0.action == #selector(bookmarkTime) })
             checks["commandBMenuAvailable"] = inputItem?.keyEquivalent == "b"
@@ -2111,17 +2206,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             await settle()
             checks["typingDoesNotBookmark"] = model.bookmarks == before
             window.makeFirstResponder(nil); editor.removeFromSuperview()
-            model.addBookmark(at: 0); model.addBookmark(at: model.duration)
-            checks["startAndEndAllowed"] = model.bookmarks.first == 0 && model.bookmarks.last == model.duration
+            let duration = model.duration
+            model.addBookmark(at: 0); model.addBookmark(at: duration)
+            checks["startAndEndAllowed"] = model.bookmarks.first == 0 && model.bookmarks.last == duration
             model.open(original.deletingLastPathComponent().appendingPathComponent("Another episode.mkv"))
-            checks["switchingMediaClearsImmediately"] = model.bookmarks.isEmpty && model.media != original
+            checks["switchingMediaShowsOnlyItsOwnBookmarks"] = model.bookmarks.isEmpty && model.media != original
             await settle(1)
             model.addBookmark(at: 4)
             checks["newMediaCanBeBookmarked"] = model.bookmarks == [4]
+            model.open(original, at: 12)
+            await settle(1.5)
+            checks["returningRestoresBookmarks"] = model.loaded && model.bookmarks == [0, 2, 6, 12, duration]
+            checks["opensAtRequestedBookmark"] = model.position >= 11.9 && model.position < 14.5
             model.open(original)
+            checks["reopeningTheSameFileKeepsBookmarks"] = model.bookmarks == [0, 2, 6, 12, duration]
             await settle(1)
-            checks["returningDoesNotRestoreBookmarks"] = model.bookmarks.isEmpty && model.loaded
-            model.addBookmark(at: 4); model.showHistory()
+            model.removeAllBookmarks()
+            checks["removeAllClears"] = model.bookmarks.isEmpty && RecordStore().load(for: original).bookmarks.isEmpty
+            model.restoreRemovedBookmarks()
+            checks["removeAllCanBeRestored"] = model.bookmarks == [0, 2, 6, 12, duration]
+                && RecordStore().load(for: original).bookmarks.count == 5
+            model.showHistory()
             checks["historyClearsBookmarks"] = model.bookmarks.isEmpty
             model.addBookmark(at: 1)
             checks["unloadedMediaCannotBeBookmarked"] = model.bookmarks.isEmpty

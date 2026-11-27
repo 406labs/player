@@ -118,6 +118,11 @@ struct HistoryView: View {
                         HStack {
                             Text(entry.duration > 0 ? "\(clockTime(entry.position)) / \(clockTime(entry.duration))" : clockTime(entry.position))
                                 .monospacedDigit()
+                            if let count = entry.bookmarkCount, count > 0 {
+                                Label("\(count)", systemImage: "bookmark.fill").labelStyle(.titleAndIcon)
+                                    .help(count == 1 ? "1 bookmark" : "\(count) bookmarks")
+                                    .accessibilityLabel(count == 1 ? "1 bookmark" : "\(count) bookmarks")
+                            }
                             Spacer()
                             if entry.isFinished { Label("Finished", systemImage: "checkmark.circle.fill") }
                             else if entry.duration > 0 { Text("\(entry.percent)% watched") }
@@ -183,6 +188,8 @@ struct HistoryView: View {
         let filename = url.deletingPathExtension().lastPathComponent
         let action = finished ? "Play again" : position >= 1 ? "Continue" : "Play"
         let symbol = !available ? "externaldrive.badge.questionmark" : finished ? "checkmark.circle.fill" : position >= 1 ? "play.circle.fill" : "circle"
+        let bookmarks = record?.bookmarks ?? []
+        let bookmarkCount = record == nil ? entry?.bookmarkCount ?? 0 : bookmarks.count
         return HStack(spacing: 4) {
             Button { model.open(url) } label: {
                 HStack(spacing: 10) {
@@ -196,6 +203,10 @@ struct HistoryView: View {
                         Text("Last played").font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 8)
+                    if bookmarkCount > 0 {
+                        Label("\(bookmarkCount)", systemImage: "bookmark.fill").labelStyle(.titleAndIcon).monospacedDigit()
+                            .accessibilityLabel(bookmarkCount == 1 ? "1 bookmark" : "\(bookmarkCount) bookmarks")
+                    }
                     if !available {
                         Text("Unavailable")
                     } else if position >= 1 && !finished {
@@ -219,7 +230,7 @@ struct HistoryView: View {
             .accessibilityLabel("\(action) \(filename)")
             .historySmokeMarker("file.\(url.path)")
             Menu {
-                fileMenu(url, entry: entry, available: available)
+                fileMenu(url, entry: entry, available: available, bookmarks: bookmarks)
             } label: {
                 Image(systemName: "ellipsis").frame(width: 24, height: 26)
             }
@@ -228,11 +239,20 @@ struct HistoryView: View {
         }
         .padding(.horizontal, 4)
         .background(latest ? accent.opacity(0.07) : .clear, in: RoundedRectangle(cornerRadius: 6))
-        .contextMenu { fileMenu(url, entry: entry, available: available) }
+        .contextMenu { fileMenu(url, entry: entry, available: available, bookmarks: bookmarks) }
     }
 
     @ViewBuilder
-    private func fileMenu(_ url: URL, entry: PlaybackHistoryEntry?, available: Bool) -> some View {
+    private func fileMenu(_ url: URL, entry: PlaybackHistoryEntry?, available: Bool, bookmarks: [Bookmark] = []) -> some View {
+        if !bookmarks.isEmpty {
+            Menu("Open at Bookmark") {
+                ForEach(bookmarks, id: \.time) { bookmark in
+                    Button(bookmark.label.map { "\(clockTime(bookmark.time))  \($0)" } ?? clockTime(bookmark.time)) {
+                        model.open(url, at: bookmark.time)
+                    }
+                }
+            }.disabled(!available)
+        }
         Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }.disabled(!available)
         if let entry {
             Button("Remove from History") { model.removeHistory(entry) }

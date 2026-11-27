@@ -188,6 +188,9 @@ private final class FloatingVideoContent: NSView {
         video.removeFromSuperview(); video.frame = bounds; video.autoresizingMask = [.width, .height]
         addSubview(video)
         overlay.frame = bounds; overlay.autoresizingMask = [.width, .height]; overlay.alphaValue = 0; addSubview(overlay)
+        // Feedback for keyboard actions must not depend on the controls being revealed.
+        let indicator = FloatingVideoIndicatorHost(rootView: FloatingVideoIndicator(model: model))
+        indicator.frame = bounds; indicator.autoresizingMask = [.width, .height]; addSubview(indicator)
         let resize = FloatingVideoResizeView(frame: bounds)
         resize.autoresizingMask = [.width, .height]; addSubview(resize)
         updateSubtitleClearance()
@@ -392,6 +395,38 @@ private final class FloatingVideoOverlay: NSHostingView<FloatingVideoControls> {
     }
 }
 
+private final class FloatingVideoIndicatorHost: NSHostingView<FloatingVideoIndicator> {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+/// The player's brief on-screen indicator, sized for the floating window.
+private struct FloatingVideoIndicator: View {
+    let model: PlayerModel
+    // Follow only the indicator: observing the model would redraw on every playback sample.
+    private var indicator = State<PlaybackIndicator?>(initialValue: nil)
+    init(model: PlayerModel) { self.model = model }
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            Color.clear
+            if let indicator = indicator.wrappedValue {
+                VStack(alignment: .leading, spacing: 2) {
+                    Label(indicator.text, systemImage: indicator.symbol)
+                        .font(.system(size: 12, weight: .semibold)).monospacedDigit().lineLimit(1)
+                    if let detail = indicator.chapterName {
+                        Text(detail).font(.system(size: 10, weight: .medium)).opacity(0.75).lineLimit(1)
+                    }
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 10).padding(.vertical, 7)
+                .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 8))
+                .padding(.leading, 10).padding(.top, 48)
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .onReceive(model.$indicator) { indicator.wrappedValue = $0 }
+    }
+}
+
 private struct FloatingVideoControls: View {
     @ObservedObject var model: PlayerModel
     @ObservedObject var visibility: HUDVisibility
@@ -427,7 +462,7 @@ private struct FloatingVideoControls: View {
                 HStack(spacing: 8) {
                     PlaybackSlider(value: model.position, duration: model.duration, media: nil,
                                    previewsEnabled: false, accent: preferences.accentColor, progressHeight: 3, controlSize: .mini,
-                                   bookmarks: model.bookmarks, intro: model.playbackIntro, outro: model.playbackOutro,
+                                   bookmarks: model.bookmarkList.items, intro: model.playbackIntro, outro: model.playbackOutro,
                                    onChange: { model.scrub(to: $0) },
                                    onEditingChanged: { model.setScrubbing($0); onInteractionChanged($0) })
                         .frame(height: 20).disabled(model.duration <= 0)

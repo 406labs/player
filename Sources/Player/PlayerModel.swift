@@ -45,7 +45,13 @@ final class PlayerModel: ObservableObject {
     private let powerSource: PowerSourceMonitor
     private var finderPreferencesSubscription: AnyCancellable?
     @Published private(set) var chapters: [MediaChapter] = []
-    @Published private(set) var bookmarks: [Double] = []
+    @Published private(set) var bookmarkList = BookmarkList()
+    var bookmarks: [Double] { bookmarkList.times }
+    /// The last removal, kept for this media session so it can be put back.
+    @Published private(set) var removedBookmarks: [Bookmark] = []
+    /// The bookmark navigation last landed on; cleared by any other seek.
+    private var visitedBookmark: Double?
+    private var pendingStart: Double?
     private let introStore = IntroStore(directory: PlayerPreferences.episodeCacheDirectory)
     private var automaticallySkipped: Set<EpisodeSegmentKind> = []
     private lazy var segmentAnalyses: [EpisodeSegmentKind: IntroAnalysis] = [
@@ -203,7 +209,9 @@ final class PlayerModel: ObservableObject {
     var onOpenOpenSubtitlesSettings: (() -> Void)?
     @Published private(set) var mediaSession = UUID()
     @Published var showJumpToTime = false
-    @Published var showBookmarkTime = false
+    @Published var showBookmarkTime = false { didSet { if !showBookmarkTime { editingBookmark = nil } } }
+    /// Set while the bookmark sheet is renaming or moving an existing bookmark.
+    private(set) var editingBookmark: Bookmark?
     let clipPanelVisibility = HUDVisibility()
     @Published var showClipExport = false {
         didSet {
@@ -518,7 +526,8 @@ final class PlayerModel: ObservableObject {
     func showHistory() {
         sample(); save()
         resetIntro()
-        bookmarks = []; showBookmarkTime = false
+        bookmarkList = BookmarkList(); removedBookmarks = []; visitedBookmark = nil; pendingStart = nil
+        showBookmarkTime = false
         showClipExport = false; clipStart = nil; clipEnd = nil
         removeRenderedSubtitle()
         mediaSession = UUID(); showOnlineSubtitles = false
@@ -566,7 +575,8 @@ final class PlayerModel: ObservableObject {
         }
     }
 
-    func open(_ url: URL) {
+    /// `start` opens at that time instead of the saved resume position.
+    func open(_ url: URL, at start: Double? = nil) {
         guard url.isFileURL else { notice = "Player opens local files."; return }
         let url = url.standardizedFileURL
         if Self.subtitleExtensions.contains(url.pathExtension.lowercased()) { addSubtitle(url); return }
@@ -576,13 +586,15 @@ final class PlayerModel: ObservableObject {
         guard FileManager.default.isReadableFile(atPath: url.path) else { notice = "This file is not readable."; return }
         sample(); save()
         resetIntro()
-        bookmarks = []; showBookmarkTime = false
+        showBookmarkTime = false
         showClipExport = false; clipStart = nil; clipEnd = nil
         removeRenderedSubtitle()
         mediaSession = UUID(); showOnlineSubtitles = false
         nextFilePrompt = nil
         indicatorTimer?.invalidate(); indicator = nil
         loaded = false; handledEOF = false; chapters = []; media = url; record = store.load(for: url)
+        bookmarkList = BookmarkList(record.bookmarks); removedBookmarks = []; visitedBookmark = nil
+        pendingStart = start.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
         cancelScrubPreview()
         seekTracker = SeekTracker()
         resumeAfterScrub = nil
@@ -620,7 +632,9 @@ final class PlayerModel: ObservableObject {
         }
         applySubtitleAppearance()
         duration = engine.playbackState.duration ?? 0
-        if record.resumePosition > 0 { seek(record.resumePosition, showFeedback: false) }
+        if let start = pendingStart { seek(start, showFeedback: false) }
+        else if record.resumePosition > 0 { seek(record.resumePosition, showFeedback: false) }
+        pendingStart = nil
         for path in record.externalSubtitles where FileManager.default.isReadableFile(atPath: path) {
             engine.command(["sub-add", path, "auto"])
         }
@@ -640,6 +654,8 @@ final class PlayerModel: ObservableObject {
         if metadataEnabled { finder.markOpened(media) }
         let chapterTitle = chapters.last { $0.time <= record.position }?.title
         changeHistory { try $0.recordOpened(media, position: record.position, duration: duration > 0 ? duration : record.duration, chapterTitle: chapterTitle) }
+        // Bookmarks travel with the file, so its history entry may not know about them yet.
+        changeHistory { try $0.updateBookmarkCount(for: media, count: bookmarkList.items.count) }
         // Resume only once this file is loaded. Unpausing the previous file
         // at EOF lets mpv's keep-open logic pause again during the handoff.
         engine.set("pause", "no")
@@ -796,33 +812,132 @@ final class PlayerModel: ObservableObject {
         if let target { seek(target.time); save() }
     }
 
-    func addBookmark(at time: Double? = nil) {
+    /// Whole seconds, plus tenths when another bookmark shares the second.
+    func bookmarkClock(_ time: Double) -> String {
+        guard bookmarkList.needsFraction(time) else { return clockTime(time) }
+        return clockTime(time) + ".\(Int((time * 10).rounded(.down)) % 10)"
+    }
+    func bookmarkTitle(_ bookmark: Bookmark) -> String {
+        bookmark.label.map { "\(bookmarkClock(bookmark.time))  \($0)" } ?? bookmarkClock(bookmark.time)
+    }
+    private var bookmarkPosition: Double { seekTracker.target ?? engine.number("time-pos") ?? position }
+
+    /// The subtitle line on screen at that moment, otherwise a named chapter.
+    private func automaticBookmarkLabel(at time: Double) -> String? {
+        if sync.rate > 0, let cue = cues.first(where: {
+            sync.videoTime(for: $0.start) <= time && time <= sync.videoTime(for: $0.end, cueStart: $0.start)
+        }), let line = Bookmark.cleaned(cue.plainText) { return line }
+        guard let chapter = chapters.last(where: { $0.time <= time })?.title,
+              chapter.range(of: #"^Chapter \d+$"#, options: .regularExpression) == nil else { return nil }
+        return chapter
+    }
+
+    private func commitBookmarks() {
+        record.bookmarks = bookmarkList.items
+        save()
+        if let media { changeHistory { try $0.updateBookmarkCount(for: media, count: bookmarkList.items.count) } }
+    }
+
+    /// A typed `label` names a new bookmark or renames the one already at that time.
+    func addBookmark(at requested: Double? = nil, label: String? = nil) {
         guard loaded else { return }
-        let time = time ?? seekTracker.target ?? engine.number("time-pos") ?? position
-        guard time.isFinite, time >= 0, time <= duration else { return }
-        if let existing = bookmarks.first(where: { abs($0 - time) < 0.1 }) {
-            showIndicator(symbol: "bookmark.fill", text: "Already bookmarked at \(clockTime(existing))")
-            return
+        guard duration.isFinite, duration > 0 else {
+            showIndicator(symbol: "bookmark.slash", text: "Bookmarks need a known duration"); return
         }
-        bookmarks.append(time)
-        bookmarks.sort()
-        showIndicator(symbol: "bookmark.fill", text: "Bookmarked \(clockTime(time))")
+        // The decoder can report the final frame slightly past the container's duration.
+        let time = requested ?? min(duration, max(0, bookmarkPosition))
+        let typed = Bookmark.cleaned(label)
+        switch bookmarkList.add(time, label: typed ?? automaticBookmarkLabel(at: time), explicitLabel: typed != nil, duration: duration) {
+        case .invalid:
+            showIndicator(symbol: "bookmark.slash", text: "That time can't be bookmarked")
+        case .existing(let bookmark, let relabeled):
+            if relabeled { commitBookmarks() }
+            showIndicator(symbol: "bookmark.fill", text: (relabeled ? "Renamed bookmark " : "Already bookmarked at ") + bookmarkClock(bookmark.time),
+                          chapterName: bookmark.label)
+        case .added(let bookmark):
+            commitBookmarks()
+            showIndicator(symbol: "bookmark.fill", text: "Bookmarked \(bookmarkClock(bookmark.time))", chapterName: bookmark.label)
+        }
+    }
+
+    /// Without a time, removes the bookmark nearest the playhead, so a mistaken one can be taken back.
+    func removeBookmark(at requested: Double? = nil) {
+        guard loaded else { return }
+        guard let bookmark = bookmarkList.nearest(to: requested ?? bookmarkPosition, within: requested == nil ? 3 : BookmarkList.tolerance) else {
+            showIndicator(symbol: "bookmark.slash", text: bookmarkList.isEmpty ? "No bookmarks" : "No bookmark here"); return
+        }
+        let time = bookmarkClock(bookmark.time)
+        bookmarkList.remove(at: bookmark.time)
+        removedBookmarks = [bookmark]
+        commitBookmarks()
+        showIndicator(symbol: "bookmark.slash", text: "Removed bookmark \(time)", chapterName: bookmark.label)
+    }
+
+    func removeAllBookmarks() {
+        guard loaded, !bookmarkList.isEmpty else { return }
+        removedBookmarks = bookmarkList.removeAll()
+        commitBookmarks()
+        showIndicator(symbol: "bookmark.slash", text: removedBookmarks.count == 1 ? "Removed 1 bookmark" : "Removed \(removedBookmarks.count) bookmarks")
+    }
+
+    func restoreRemovedBookmarks() {
+        guard loaded, !removedBookmarks.isEmpty else { return }
+        let count = removedBookmarks.count
+        bookmarkList.restore(removedBookmarks)
+        removedBookmarks = []
+        commitBookmarks()
+        showIndicator(symbol: "bookmark.fill", text: count == 1 ? "Restored 1 bookmark" : "Restored \(count) bookmarks")
+    }
+
+    func beginEditingBookmark(at time: Double) {
+        guard loaded, !showBookmarkTime, let bookmark = bookmarkList.nearest(to: time, within: BookmarkList.tolerance) else { return }
+        editingBookmark = bookmark
+        showBookmarkTime = true
+    }
+
+    /// Applies the edit sheet. An empty label clears it.
+    func editBookmark(_ original: Bookmark, time: Double, label: String?) {
+        guard loaded else { return }
+        var edited = bookmarkList
+        guard edited.remove(at: original.time) != nil else { return }
+        guard case .added(let bookmark) = edited.add(time, label: label, duration: duration) else {
+            showIndicator(symbol: "bookmark.slash", text: "Already bookmarked at \(bookmarkClock(time))"); return
+        }
+        guard bookmark != original else { return }
+        bookmarkList = edited
+        commitBookmarks()
+        showIndicator(symbol: "bookmark.fill", text: "Bookmark \(bookmarkClock(bookmark.time))", chapterName: bookmark.label)
+    }
+
+    func jumpToBookmark(_ time: Double) {
+        guard loaded, let bookmark = bookmarkList.nearest(to: time, within: BookmarkList.tolerance) else { return }
+        seek(bookmark.time, showFeedback: false); visitedBookmark = bookmark.time; save()
+        showIndicator(symbol: "bookmark.fill", text: "Bookmark \(bookmarkClock(bookmark.time))",
+                      progress: duration > 0 ? bookmark.time / duration : 0, chapterName: bookmark.label)
     }
 
     func navigateBookmark(_ direction: Int) {
         guard loaded, direction == -1 || direction == 1 else { return }
-        let current = seekTracker.target ?? engine.number("time-pos") ?? position
-        // Allow time to press Previous again while playback continues after a jump.
-        let target = direction > 0 ? bookmarks.first(where: { $0 > current + 0.1 })
-            : bookmarks.last(where: { $0 < current - 3 })
+        let current = bookmarkPosition
+        let target = direction > 0 ? bookmarkList.next(after: current)
+            : bookmarkList.previous(before: current, visited: visitedBookmark)
         guard let target else {
-            showIndicator(symbol: "bookmark", text: bookmarks.isEmpty ? "No bookmarks"
+            showIndicator(symbol: "bookmark", text: bookmarkList.isEmpty ? "No bookmarks"
                           : direction > 0 ? "No next bookmark" : "No previous bookmark")
             return
         }
-        seek(target, showFeedback: false); save()
-        showIndicator(symbol: "bookmark.fill", text: "Bookmark \(clockTime(target))",
-                      progress: duration > 0 ? target / duration : 0)
+        jumpToBookmark(target.time)
+    }
+
+    /// The bookmarks on either side of the playhead bound a clip.
+    var bookmarkClipRange: (start: Double, end: Double)? {
+        guard canExportClip, let pair = bookmarkList.surrounding(seekTracker.target ?? position) else { return nil }
+        return (pair.start.time, pair.end.time)
+    }
+    func clipBetweenBookmarks() {
+        guard !showClipExport, !clipExporter.running, let range = bookmarkClipRange else { return }
+        clipStart = range.start; clipEnd = range.end
+        openClipExport()
     }
     func applySubtitleAppearance() {
         let p = PlayerPreferences.shared
@@ -876,6 +991,7 @@ final class PlayerModel: ObservableObject {
         if isPreviewingClip { stopClipPreview() }
         nextFilePrompt = nil
         handledEOF = false
+        visitedBookmark = nil
         let target = max(0, min(duration, seconds))
         let forward = forward ?? (target >= (seekTracker.target ?? engine.number("time-pos") ?? position))
         if seekTracker.target != target {

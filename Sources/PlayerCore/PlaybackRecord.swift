@@ -9,10 +9,11 @@ public struct PlaybackRecord: Codable, Equatable, Sendable {
     public var syncByTrack: [String: SubtitleSync] = [:]
     public var audioKey: String?
     public var audioDelayByTrack: [String: Double] = [:]
+    public var bookmarks: [Bookmark] = []
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case version, position, duration, subtitleKey, externalSubtitles, syncByTrack, audioKey, audioDelayByTrack
+        case version, position, duration, subtitleKey, externalSubtitles, syncByTrack, audioKey, audioDelayByTrack, bookmarks
     }
 
     public init(from decoder: Decoder) throws {
@@ -26,6 +27,8 @@ public struct PlaybackRecord: Codable, Equatable, Sendable {
         // Preserve records created before audio timing was supported.
         audioKey = try values.decodeIfPresent(String.self, forKey: .audioKey)
         audioDelayByTrack = try values.decodeIfPresent([String: Double].self, forKey: .audioDelayByTrack) ?? [:]
+        // Bookmarks were session-only before they were saved with the file.
+        bookmarks = BookmarkList(try values.decodeIfPresent([Bookmark].self, forKey: .bookmarks) ?? []).items
     }
 
     public var resumePosition: Double {

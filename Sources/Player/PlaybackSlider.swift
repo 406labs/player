@@ -13,7 +13,9 @@ struct PlaybackSlider: NSViewRepresentable {
     var accent: Color
     var progressHeight: Double = 8
     var controlSize: NSControl.ControlSize = .regular
-    var bookmarks: [Double] = []
+    var bookmarks: [Bookmark] = []
+    /// Jump, add and remove from the timeline itself; nil leaves markers display-only.
+    var bookmarkActions: TimelineBookmarkActions? = nil
     var intro: IntroInterval? = nil
     var outro: IntroInterval? = nil
     var onChange: (Double) -> Void
@@ -43,7 +45,9 @@ struct PlaybackSlider: NSViewRepresentable {
         if !slider.tracking { slider.doubleValue = min(slider.maxValue, max(0, value)) }
         (slider.cell as? PlayerSliderCell)?.accent = NSColor(accent)
         (slider.cell as? PlayerSliderCell)?.progressHeight = progressHeight
-        (slider.cell as? PlayerSliderCell)?.bookmarkTimes = bookmarks
+        (slider.cell as? PlayerSliderCell)?.bookmarkTimes = bookmarks.map(\.time)
+        slider.bookmarks = bookmarks
+        slider.bookmarkActions = bookmarkActions
         let interval = intro.flatMap { $0.isValid(duration: duration) ? $0 : nil }
         (slider.cell as? PlayerSliderCell)?.introInterval = interval
         let ending = outro.flatMap { $0.isValid(duration: duration) ? $0 : nil }
@@ -52,14 +56,31 @@ struct PlaybackSlider: NSViewRepresentable {
             range.map { "\(name) from \(clockTime($0.start)) to \(clockTime($0.end))" }
         }.joined(separator: "; ")
         slider.toolTip = descriptions.isEmpty ? nil : descriptions
-        slider.setAccessibilityHelp(descriptions.isEmpty ? nil : descriptions)
+        // Markers are only painted, so describe them for VoiceOver.
+        let listed = bookmarks.prefix(12).map { bookmark in
+            bookmark.label.map { "\(clockTime(bookmark.time)) \($0)" } ?? clockTime(bookmark.time)
+        }.joined(separator: ", ")
+        let marked = bookmarks.isEmpty ? "" : "Bookmarks at \(listed)" + (bookmarks.count > 12 ? " and \(bookmarks.count - 12) more" : "")
+        let help = [descriptions, marked].filter { !$0.isEmpty }.joined(separator: "; ")
+        slider.setAccessibilityHelp(help.isEmpty ? nil : help)
         slider.setAccessibilityValueDescription("\(clockTime(value)) of \(clockTime(duration))")
         slider.needsDisplay = true
         slider.configureHover(media: media, streamIndex: previewsEnabled ? videoStreamIndex : nil)
     }
 }
 
+struct TimelineBookmarkActions {
+    var clock: (Double) -> String
+    var jump: (Double) -> Void
+    var add: (Double) -> Void
+    var edit: (Double) -> Void
+    var remove: (Double) -> Void
+}
+
 final class TimelineSlider: NSSlider {
+    var bookmarks: [Bookmark] = []
+    var bookmarkActions: TimelineBookmarkActions?
+    private var hoveredBookmark: Bookmark?
     var onChange: ((Double) -> Void)?
     var onEditingChanged: ((Bool) -> Void)?
     private(set) var tracking = false
@@ -105,7 +126,9 @@ final class TimelineSlider: NSSlider {
         let point = convert(event.locationInWindow, from: nil)
         let track = (cell as? PlayerSliderCell)?.paintedTrackRect(flipped: isFlipped) ?? bounds
         let fraction = max(0, min(1, (point.x - track.minX) / max(1, track.width)))
-        pointerTime = fraction * maxValue
+        // Over a marker, preview the bookmark itself rather than a frame beside it.
+        hoveredBookmark = bookmark(near: point)
+        pointerTime = hoveredBookmark?.time ?? fraction * maxValue
         let panel = previewPanel ?? TimelinePreviewPanel(); previewPanel = panel
         refreshCaption()
         previewAnchor = convert(NSPoint(x: point.x, y: isFlipped ? bounds.minY : bounds.maxY), to: nil)
@@ -229,10 +252,48 @@ final class TimelineSlider: NSSlider {
     private func refreshCaption() {
         let time = pointerTime
         let cell = cell as? PlayerSliderCell
-        let label = cell?.introInterval?.contains(time) == true ? "Intro · " : cell?.outroInterval?.contains(time) == true ? "Outro · " : ""
+        let label = hoveredBookmark != nil ? "Bookmark · "
+            : cell?.introInterval?.contains(time) == true ? "Intro · " : cell?.outroInterval?.contains(time) == true ? "Outro · " : ""
         let text = label + (previewApproximate ? "≈ " : "") + clockTime(time)
-        previewPanel?.setCaption(text, chapter: chapters.last { $0.time <= time }?.title)
+        previewPanel?.setCaption(text, chapter: hoveredBookmark?.label ?? chapters.last { $0.time <= time }?.title)
     }
+
+    /// The bookmark whose marker is under the pointer.
+    private func bookmark(near point: NSPoint) -> Bookmark? {
+        guard maxValue > minValue, !bookmarks.isEmpty else { return nil }
+        let track = (cell as? PlayerSliderCell)?.paintedTrackRect(flipped: isFlipped) ?? bounds
+        func distance(_ bookmark: Bookmark) -> CGFloat {
+            abs(track.minX + track.width * CGFloat((bookmark.time - minValue) / (maxValue - minValue)) - point.x)
+        }
+        return bookmarks.filter { $0.time >= minValue && $0.time <= maxValue && distance($0) <= 5 }
+            .min { distance($0) < distance($1) }
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        guard isEnabled, maxValue > 0, let actions = bookmarkActions else { return nil }
+        hidePreview()
+        let point = convert(event.locationInWindow, from: nil)
+        let track = (cell as? PlayerSliderCell)?.paintedTrackRect(flipped: isFlipped) ?? bounds
+        let menu = NSMenu()
+        func add(_ title: String, _ action: Selector, _ time: Double) {
+            let item = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
+            item.target = self; item.representedObject = time
+        }
+        if let bookmark = bookmark(near: point) {
+            let title = actions.clock(bookmark.time)
+            add("Go to Bookmark \(title)", #selector(jumpToBookmark(_:)), bookmark.time)
+            add("Edit Bookmark…", #selector(editBookmark(_:)), bookmark.time)
+            add("Remove Bookmark", #selector(removeBookmark(_:)), bookmark.time)
+        } else {
+            let time = Double(max(0, min(1, (point.x - track.minX) / max(1, track.width)))) * maxValue
+            add("Bookmark \(clockTime(time))", #selector(addBookmark(_:)), time)
+        }
+        return menu
+    }
+    @objc private func jumpToBookmark(_ item: NSMenuItem) { (item.representedObject as? Double).map { bookmarkActions?.jump($0) } }
+    @objc private func editBookmark(_ item: NSMenuItem) { (item.representedObject as? Double).map { bookmarkActions?.edit($0) } }
+    @objc private func removeBookmark(_ item: NSMenuItem) { (item.representedObject as? Double).map { bookmarkActions?.remove($0) } }
+    @objc private func addBookmark(_ item: NSMenuItem) { (item.representedObject as? Double).map { bookmarkActions?.add($0) } }
     private func resetRequests() {
         settleRequest?.cancel(); settleRequest = nil
         previewProvider.cancel()
@@ -242,6 +303,7 @@ final class TimelineSlider: NSSlider {
         previewPanel?.display(image: nil)
     }
     func hidePreview() {
+        hoveredBookmark = nil
         resetRequests()
         if let panel = previewPanel { panel.parent?.removeChildWindow(panel) }
         previewPanel?.orderOut(nil)
@@ -257,6 +319,8 @@ final class TimelineSlider: NSSlider {
     override func mouseDown(with event: NSEvent) {
         guard isEnabled else { return }
         hidePreview()
+        let start = convert(event.locationInWindow, from: nil)
+        let clicked = bookmarkActions == nil ? nil : bookmark(near: start)
         tracking = true
         onEditingChanged?(true)
         defer {
@@ -264,5 +328,10 @@ final class TimelineSlider: NSSlider {
             onEditingChanged?(false)
         }
         super.mouseDown(with: event)
+        // A click on a marker lands exactly on its bookmark; a drag scrubs as usual.
+        if let clicked, let window, abs(convert(window.mouseLocationOutsideOfEventStream, from: nil).x - start.x) < 3 {
+            doubleValue = clicked.time
+            onChange?(clicked.time)
+        }
     }
 }
