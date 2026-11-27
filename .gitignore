@@ -2,3 +2,12 @@
 dist/
 .DS_Store
 .swiftpm/
+
+# Local history artwork cache
+/PlayerHistoryArtwork/
+
+# Keep reports and summaries from dated benchmark runs visible to Git.
+/.context/measurements/*-????-??-??/*
+!/.context/measurements/*-????-??-??/README.md
+!/.context/measurements/*-????-??-??/report.md
+!/.context/measurements/*-????-??-??/summary.json
