@@ -77,13 +77,19 @@ func runFullscreenHistorySmokeTest(model: PlayerModel, window: NSWindow) {
         checks["completionShowsHistoryWithoutLeavingFullscreen"] = model.media == nil && model.isFullscreen
             && model.nextFilePrompt == nil && capturesHome("completion") && window.firstResponder is NSTextView
 
-        if let entry = model.history.first {
-            model.openHistory(entry)
+        if let group = PlaybackHistoryFolder.groups(in: model.history, query: "").first {
+            let next = original.deletingLastPathComponent().appendingPathComponent("Episode 2.mkv")
+            checks["nextEpisodeIsOutsideHistory"] = group.lastPlayed.isFinished && !model.history.contains { $0.url == next }
+            checks["cardKeepsLastSeenChapterAfterEOF"] = group.lastPlayed.chapterTitle == "Ending"
+            let probe = HistoryCardSmokeProbe(window: window)
+            let playNext = "Play Next File.\(group.lastPlayed.id)"
+            checks["completedCardOffersPlayNextFile"] = probe.find(playNext) != nil
+            probe.click(playNext)
             await waitForLoad()
             await settle()
-            checks["historyCanStartPlaybackInFullscreen"] = model.loaded && model.media == entry.url
+            checks["finishedFolderEntryPlaysNextInFullscreen"] = model.loaded && model.media == next
                 && model.isFullscreen && !model.paused && model.position > 0
-        } else { checks["historyCanStartPlaybackInFullscreen"] = false }
+        } else { checks["finishedFolderEntryPlaysNextInFullscreen"] = false }
         var time: TimeInterval = 0
         var hides = 0, shows = 0
         let controller = FullscreenControls(model: model, window: window, automatic: false,

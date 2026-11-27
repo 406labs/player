@@ -6,17 +6,61 @@ public struct PlaybackHistoryEntry: Codable, Identifiable, Equatable {
     public var lastPlayed: Date
     public var position: Double
     public var duration: Double
+    public var chapterTitle: String?
     var bookmark: Data?
 
     public var isAvailable: Bool { FileManager.default.isReadableFile(atPath: url.path) }
     public var percent: Int { WatchProgress.percent(position: position, duration: duration) ?? 0 }
     public var isFinished: Bool { duration > 0 && duration - position <= 5 && percent == 100 }
 
+    public var cardTitle: (show: String, episode: String) {
+        let folder = url.deletingLastPathComponent()
+        let filename = url.deletingPathExtension().lastPathComponent
+        let seasonFolder = folder.lastPathComponent.range(of: #"(?i)^(season|temporada|s)[ ._-]*\d+$"#, options: .regularExpression) != nil
+        let name = seasonFolder ? folder.deletingLastPathComponent().lastPathComponent : folder.lastPathComponent
+        if let parsed = OpenSubtitlesEpisodeQuery(filename, fallbackTitle: name) {
+            return (parsed.title, "Season \(parsed.season) · Episode \(parsed.episode)")
+        }
+        return (name, filename)
+    }
+
+    public static func fileTitle(_ url: URL, inShow show: String) -> String {
+        let filename = url.deletingPathExtension().lastPathComponent
+        guard let parsed = OpenSubtitlesEpisodeQuery(filename, fallbackTitle: show),
+              parsed.title.localizedCaseInsensitiveCompare(show) == .orderedSame else { return filename }
+        let episode = "Season \(parsed.season) · Episode \(parsed.episode)"
+        guard !parsed.suffix.isEmpty else { return episode }
+        return "\(episode)  ·  \(parsed.suffix.replacingOccurrences(of: ".", with: " ").replacingOccurrences(of: "_", with: " "))"
+    }
+
     public static func search(_ entries: [Self], query: String) -> [Self] {
         let search = WordSearch(query)
         guard !search.isEmpty else { return entries }
         return entries.filter {
-            search.matches($0.url.deletingPathExtension().lastPathComponent + " " + $0.url.deletingLastPathComponent().lastPathComponent)
+            let title = $0.cardTitle
+            return search.matches([$0.url.deletingPathExtension().lastPathComponent, $0.url.deletingLastPathComponent().lastPathComponent,
+                                   title.show, title.episode, $0.chapterTitle ?? ""].joined(separator: " "))
+        }
+    }
+}
+
+public struct PlaybackHistoryFolder: Identifiable {
+    public let id: URL
+    public let lastPlayed: PlaybackHistoryEntry
+    public let entries: [PlaybackHistoryEntry]
+
+    /// Search only filters rows. The most recent play still determines each
+    /// folder's place in history and which file Continue Watching uses.
+    public static func groups(in history: [PlaybackHistoryEntry], query: String) -> [Self] {
+        let recent = history.sorted { $0.lastPlayed > $1.lastPlayed }
+        let byFolder = Dictionary(grouping: recent) { $0.url.deletingLastPathComponent().standardizedFileURL }
+        var seen = Set<URL>()
+        return recent.compactMap { entry in
+            let folder = entry.url.deletingLastPathComponent().standardizedFileURL
+            guard seen.insert(folder).inserted, let entries = byFolder[folder] else { return nil }
+            let matches = PlaybackHistoryEntry.search(entries, query: query)
+            guard !matches.isEmpty else { return nil }
+            return Self(id: folder, lastPlayed: entry, entries: matches)
         }
     }
 }
@@ -54,32 +98,39 @@ public final class PlaybackHistoryStore {
         entries = Array(entries.prefix(Self.limit))
     }
 
-    public func recordOpened(_ url: URL, position: Double, duration: Double, at date: Date = Date()) throws {
+    public func recordOpened(_ url: URL, position: Double, duration: Double, chapterTitle: String? = nil, at date: Date = Date()) throws {
         guard url.isFileURL, position.isFinite, duration.isFinite else { return }
         let url = url.standardizedFileURL
         let existing = entries.first { $0.url.standardizedFileURL == url }
         let entry = PlaybackHistoryEntry(id: existing?.id ?? UUID(), url: url, lastPlayed: date,
-            position: max(0, position), duration: max(0, duration), bookmark: try? url.bookmarkData())
+            position: max(0, position), duration: max(0, duration), chapterTitle: chapterTitle, bookmark: try? url.bookmarkData())
         entries.removeAll { $0.url.standardizedFileURL == url }
         entries.insert(entry, at: 0)
         entries = Array(entries.prefix(Self.limit))
         try persist()
     }
 
-    public func updateProgress(for url: URL, position: Double, duration: Double) throws {
+    public func updateProgress(for url: URL, position: Double, duration: Double, chapterTitle: String? = nil) throws {
         guard position.isFinite, duration.isFinite,
               let index = entries.firstIndex(where: { $0.url.standardizedFileURL == url.standardizedFileURL }) else { return }
         let position = max(0, position), duration = max(0, duration)
-        guard entries[index].position != position || entries[index].duration != duration else { return }
+        guard entries[index].position != position || entries[index].duration != duration || entries[index].chapterTitle != chapterTitle else { return }
+        entries[index].chapterTitle = chapterTitle
         entries[index].position = position; entries[index].duration = duration
         try persist()
     }
 
     public func remove(_ id: UUID) throws { entries.removeAll { $0.id == id }; try persist() }
+    public func removeFolder(_ folder: URL) throws {
+        let path = folder.standardizedFileURL.path
+        let remaining = entries.filter { $0.url.deletingLastPathComponent().standardizedFileURL.path != path }
+        try persist(remaining)
+        entries = remaining
+    }
     public func clear() throws { entries = []; try persist() }
 
-    private func persist() throws {
+    private func persist(_ updated: [PlaybackHistoryEntry]? = nil) throws {
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try JSONEncoder().encode(entries).write(to: file, options: .atomic)
+        try JSONEncoder().encode(updated ?? entries).write(to: file, options: .atomic)
     }
 }

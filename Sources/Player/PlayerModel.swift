@@ -22,6 +22,13 @@ struct NextFilePrompt: Identifiable {
     let next: URL
 }
 
+/// A series' authoritative episode list, held while one of its folders is open.
+struct TVmazeEpisodeOrder {
+    let folder: URL
+    let title: String
+    let catalog: EpisodeCatalog
+}
+
 final class PlayerModel: ObservableObject {
     let engine: MPVEngine
     private let store = RecordStore()
@@ -99,6 +106,7 @@ final class PlayerModel: ObservableObject {
     @Published var media: URL?
     @Published private(set) var history: [PlaybackHistoryEntry] = []
     @Published private(set) var folderQueue: FolderQueue?
+    @Published private(set) var episodeOrder: TVmazeEpisodeOrder?
     let episodePanelVisibility = HUDVisibility()
     @Published var showEpisodes = false {
         didSet {
@@ -436,7 +444,70 @@ final class PlayerModel: ObservableObject {
         guard entry.isAvailable else { notice = "This file is unavailable. Reconnect its drive or open it from its new location."; return }
         open(entry.url)
     }
+
+    /// The file before or after the current one: by TVmaze's episode order when
+    /// that is turned on and known, otherwise by name.
+    func adjacentFile(_ direction: Int, in queue: FolderQueue? = nil) -> URL? {
+        guard let queue = queue ?? folderQueue else { return nil }
+        return Self.adjacentFile(direction, in: queue, order: episodeOrder)
+    }
+
+    private static func adjacentFile(_ direction: Int, in queue: FolderQueue, order: TVmazeEpisodeOrder?) -> URL? {
+        let current = queue.files[queue.currentIndex]
+        if PlayerPreferences.shared.tvmazeEpisodeOrder, let order, order.folder == current.deletingLastPathComponent().standardizedFileURL {
+            switch order.catalog.navigate(from: current, in: queue.files, direction: direction, showTitle: order.title) {
+            case .file(let url): return url
+            case .none: return nil
+            case .unavailable: break
+            }
+        }
+        return queue.adjacent(direction)
+    }
+
+    private static func episodeOrder(for url: URL) async -> TVmazeEpisodeOrder? {
+        guard let query = TVmazeQuery(media: url),
+              let found = try? await TVmazeService.shared.catalog(for: query, options: PlayerPreferences.shared.tvmazeOptions),
+              !found.catalog.isEmpty else { return nil }
+        return TVmazeEpisodeOrder(folder: url.deletingLastPathComponent().standardizedFileURL, title: query.title, catalog: found.catalog)
+    }
+
+    /// Fetch the episode list in the background so Next never waits on the network.
+    private func prepareEpisodeOrder(for url: URL) {
+        guard PlayerPreferences.shared.tvmazeEpisodeOrder else { return }
+        let folder = url.deletingLastPathComponent().standardizedFileURL
+        guard episodeOrder?.folder != folder else { return }
+        episodeOrder = nil
+        Task { [weak self] in
+            guard let order = await Self.episodeOrder(for: url) else { return }
+            guard let self, self.media?.deletingLastPathComponent().standardizedFileURL == folder else { return }
+            self.episodeOrder = order
+        }
+    }
+
+    func continueWatching(_ folder: PlaybackHistoryFolder) {
+        let entry = folder.lastPlayed
+        guard entry.isFinished else { openHistory(entry); return }
+        guard PlayerPreferences.shared.tvmazeEpisodeOrder else { openNext(after: entry, in: folder.id, order: nil); return }
+        Task { [weak self] in
+            let order = await Self.episodeOrder(for: entry.url)
+            self?.openNext(after: entry, in: folder.id, order: order)
+        }
+    }
+
+    private func openNext(after entry: PlaybackHistoryEntry, in folder: URL, order: TVmazeEpisodeOrder?) {
+        do {
+            let queue = try FolderQueue(current: entry.url)
+            guard let next = Self.adjacentFile(1, in: queue, order: order) else {
+                notice = "There is no next media file in \(folder.lastPathComponent)."
+                return
+            }
+            open(next)
+        } catch { notice = "Could not read this folder: \(error.localizedDescription)" }
+    }
+
     func removeHistory(_ entry: PlaybackHistoryEntry) { changeHistory { try $0.remove(entry.id) } }
+    func removeHistoryFolder(_ folder: URL) { changeHistory { try $0.removeFolder(folder) } }
+    var openFolderInFinder: (URL) -> Bool = { NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: $0.path) }
     func clearHistory() { changeHistory { try $0.clear() } }
 
     func showHistory() {
@@ -472,7 +543,8 @@ final class PlayerModel: ObservableObject {
             // Refresh to account for files added or removed since opening the folder.
             let queue = try FolderQueue(current: media)
             folderQueue = queue
-            guard let next = queue.adjacent(direction) else {
+            prepareEpisodeOrder(for: media)
+            guard let next = adjacentFile(direction, in: queue) else {
                 showIndicator(symbol: direction > 0 ? "forward.end" : "backward.end",
                               text: direction > 0 ? "Last file in this folder" : "First file in this folder")
                 return
@@ -512,6 +584,7 @@ final class PlayerModel: ObservableObject {
         position = 0; duration = 0; paused = false; isSeeking = false; cues = []; tracks = []; selectedSubtitleID = 0
         selectedAudioID = 0; audioDelay = 0
         folderQueue = try? FolderQueue(current: url)
+        prepareEpisodeOrder(for: url)
         episodeLoadID = UUID(); episodesLoading = false
         if showEpisodes { refreshEpisodes() }
         sync = SubtitleSync(); resetAnchor(); selectedCueID = nil; search = ""; notice = nil
@@ -560,7 +633,8 @@ final class PlayerModel: ObservableObject {
             activateAudio(0)
         }
         if metadataEnabled { finder.markOpened(media) }
-        changeHistory { try $0.recordOpened(media, position: record.position, duration: duration > 0 ? duration : record.duration) }
+        let chapterTitle = chapters.last { $0.time <= record.position }?.title
+        changeHistory { try $0.recordOpened(media, position: record.position, duration: duration > 0 ? duration : record.duration, chapterTitle: chapterTitle) }
         // Resume only once this file is loaded. Unpausing the previous file
         // at EOF lets mpv's keep-open logic pause again during the handoff.
         engine.set("pause", "no")
@@ -688,7 +762,7 @@ final class PlayerModel: ObservableObject {
         do {
             let queue = try FolderQueue(current: current)
             folderQueue = queue
-            guard let next = queue.adjacent(1) else { return }
+            guard let next = adjacentFile(1, in: queue) else { return }
             if behavior == .always { open(next) }
             else { nextFilePrompt = NextFilePrompt(current: current, next: next) }
         } catch { notice = "Could not read the next file: \(error.localizedDescription)" }
@@ -1095,7 +1169,8 @@ final class PlayerModel: ObservableObject {
             _ = try store.save(record, for: media)
         } catch { notice = "Playback settings could not be saved: \(error.localizedDescription)" }
         if metadataEnabled { finder.saveProgress(media: media, position: position, duration: duration) }
-        changeHistory { try $0.updateProgress(for: media, position: record.position, duration: duration > 0 ? duration : record.duration) }
+        let chapterTitle = chapters.last { $0.time <= record.position }?.title
+        changeHistory { try $0.updateProgress(for: media, position: record.position, duration: duration > 0 ? duration : record.duration, chapterTitle: chapterTitle) }
         lastSave = Date()
     }
     func shutdown(completion: @escaping () -> Void) {

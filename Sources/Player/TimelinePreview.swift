@@ -7,13 +7,46 @@ struct TimelinePreviewFrame {
 }
 
 /// Progressive frames with one decoder at a time and a bounded, memory-only cache.
-final class TimelinePreviewProvider {
+// The lock protects generation and process ownership. NSCache is thread-safe.
+final class TimelinePreviewProvider: @unchecked Sendable {
     private let queue = DispatchQueue(label: "player.timeline-preview", qos: .utility)
     private let lock = NSLock()
     private var generation = 0
     private var process: Process?
     private let cache = NSCache<NSString, NSImage>()
     init() { cache.countLimit = 160; cache.totalCostLimit = 16 * 1024 * 1024 }
+
+    // History only needs one still per visible card. Serialize these requests
+    // separately from the interactive timeline and keep decoded frames bounded.
+    private static let historyQueue = DispatchQueue(label: "player.history-stills", qos: .utility)
+    private static let historyCache: NSCache<NSString, NSImage> = {
+        let cache = NSCache<NSString, NSImage>()
+        cache.countLimit = 32
+        cache.totalCostLimit = 12 * 1024 * 1024
+        return cache
+    }()
+
+    static func historyStill(media: URL, time: Double) async -> NSImage? {
+        let decoder = TimelinePreviewProvider()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                historyQueue.async {
+                    guard decoder.valid(0), FileManager.default.isReadableFile(atPath: media.path) else {
+                        continuation.resume(returning: nil)
+                        return
+                    }
+                    let key = decoder.key(decoder.identity(media), time: time, draft: false)
+                    if let image = historyCache.object(forKey: key) {
+                        continuation.resume(returning: image)
+                        return
+                    }
+                    let image = decoder.decode(media: media, time: floor(time), draft: false, token: 0)
+                    if let image { historyCache.setObject(image, forKey: key, cost: 448 * 300 * 4) }
+                    continuation.resume(returning: image)
+                }
+            }
+        } onCancel: { decoder.cancel() }
+    }
 
     func cancel() {
         lock.lock(); generation += 1

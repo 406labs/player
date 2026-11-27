@@ -20,7 +20,7 @@ The build script reuses the **Player Local Development** signing identity from t
 
 Open a file with ⌘O, drag it into the window, or use Finder's **Open With**. MKV, MP4, MOV, AVI, WebM, and common audio formats are accepted; actual decoding support comes from the installed mpv/FFmpeg build.
 
-The default 48-point Rail strip uses the Mineral dark theme and includes previous/next file buttons. Choose **Player → Settings…** or press **⌘,** for the Appearance, Playback, Subtitles, and Integrations tabs. Integrations groups Finder and OpenSubtitles settings. Appearance has separate **Themes** and **Controller** sections. Settings can be resized; longer pages scroll on smaller displays.
+The default 48-point Rail strip uses the Mineral dark theme and includes previous/next file buttons. Choose **Player → Settings…** or press **⌘,** for the Appearance, Playback, Subtitles, and Integrations tabs. Integrations groups Finder, OpenSubtitles, and TVmaze settings. Appearance has separate **Themes** and **Controller** sections. Settings can be resized; longer pages scroll on smaller displays.
 
 **Appearance → Controller** has a live preview that stays visible while you adjust the settings. Choose **Inline** or **Timeline above**, small/regular/large controls, controller height, button spacing, and progress height (2–16 pt). Time display supports elapsed + duration, elapsed + remaining, elapsed only, or hidden. Choose which episodes pane, navigation, skip, volume, audio, subtitle, Picture in Picture, and full-screen buttons appear. Play/pause and progress stay available. Narrow windows move the timeline above the buttons and put utility controls in a **More** menu when needed. These settings apply immediately to both windowed and full-screen playback, persist across launches, and reset together with **Reset layout**.
 
@@ -38,13 +38,38 @@ Search by filename, use **Current episode** to return to the playing row, and re
 
 ## Playback history
 
-The home screen shows the 50 most recently opened playable files in one list, grouped by date and ordered newest first. The last-played file gets a prominent resume card when it has saved progress and hasn't finished. Click anywhere in a card’s main area to play or continue it; completed files restart. Unfinished files show their time and progress bar to the right of the title, keeping rows compact. **⇧⌘H** or **View → Playback History** saves the current position, stops playback, and returns home.
+The home screen groups the 50 most recently opened playable files by folder, with the most recently played folder first. **Continue Watching** resumes its last-played file. Once that file is finished, the button reads **Play Next File** and opens the next media file in natural filename order. At the end of a folder, Player stays in history.
+
+Each folder has a card showing a local video still, the show and last-played episode or filename, and its playback progress. When the file includes chapter markers, Player remembers the chapter at the saved position. **See Files** lists every playable file directly in the folder in natural filename order, including unplayed episodes and files with saved progress outside recent history. Searching shows matching history entries automatically, and **See Files** still opens the full folder. **⇧⌘H** or **View → Playback History** saves the current position, stops playback, and returns home.
 
 History search matches displayed titles (without file extensions) and folder names using the same rules as subtitle search: all words in any order, partial words supported, with punctuation, accents, and capitalization ignored. Clear the search to restore the full list.
 
-Use the separate **folder** and **×** icon buttons to reveal the file in Finder or remove it from history. The **trash** button beside the History heading removes the recent-file list; media files, resume positions, Finder metadata, and saved subtitle/audio timing remain untouched. Missing files remain listed as unavailable, and bookmarks can follow moved files when macOS resolves them.
+Click the underlined path on a card to open its folder in Finder. The card’s **trash** button removes that folder from history, even if the media has been moved to the Trash. Each file’s **…** menu lets you reveal it in Finder or remove its individual history entry. The trash button beside the History heading clears the entire recent-file list. All three history removal actions preserve media files and saved playback progress.
 
 History is stored locally in `~/Library/Application Support/Player/History.json`. It starts with files played in this version: earlier builds did not retain a file list. Playback test fixtures use isolated history and never appear in your recent files.
+
+## TVmaze
+
+Everything TVmaze does is off until you turn it on under **Settings → Integrations → TVmaze**. Player sends TVmaze only the show name taken from the file or folder name, plus the season and episode when the filename has them. Data and images come from [TVmaze](https://www.tvmaze.com/).
+
+**History cards**
+- **Show series posters** shows the full series cover. Player matches the show by name and uses the season and episode to tell remakes apart. If the match is ambiguous, no poster is found, or the setting is off (the default), the card shows a local video frame. **Use high-resolution posters** downloads the original image for sharper covers.
+- **Show episode titles and summaries** adds the episode's title and a two-line summary.
+- **Use episode stills** shows TVmaze's picture of the episode when the card has no series poster.
+- **Show season progress** shows, for example, “Season 2 · 6 of 10 watched”: finished files against aired episodes.
+- **Flag missing episodes** lists aired episodes that are not in the folder. Only seasons with at least one file in the folder are checked, unaired episodes and specials are ignored, and files covering several episodes (`S01E01E02`, `S01E01-E03`) count for each.
+
+**Series details.** **Show series details** adds an info button to each card with the network, premiere year, status, rating, genres, and summary. **Include cast** adds the main cast with photos; choosing a person opens their TVmaze page.
+
+**Wrong show?** The **⋯** menu on a card has **Choose Show on TVmaze…**, which searches TVmaze and pins your pick for every folder with that name. **Use Automatic Match** undoes it. **Settings → Storage → Reset Show Matches…** forgets all manual picks.
+
+**Playback.** **Use TVmaze episode order for next and previous** moves by season and number instead of file name. It handles mixed naming schemes, files covering several episodes, specials (`S00E01` is the first special by air date), and files named only by episode title when the title identifies exactly one episode. It applies to **N** and **P**, the Rail buttons, media keys, auto-advance, and **Play Next File**. The episode list loads when you open a file; until it arrives, and for files TVmaze can't identify, name order is used.
+
+**Subtitles.** **Improve OpenSubtitles searches** searches with the series' official name and IMDb number, and with alternate titles when enabled, so localized or oddly spelled file names still find subtitles. A manually edited search title is respected: the lookup applies only when the search still names the same series.
+
+**Matching.** **Match alternate and translated titles** also recognizes a series by its other names, such as a Spanish title, at the cost of one extra lookup for shows with no exact name match.
+
+Series matches, data, and images are cached in `~/Library/Caches/Player/TVmaze` (matches and manual picks in `~/Library/Application Support/Player/TVmaze/Matches.json`), so cards load instantly and keep working offline. Requests are paced under TVmaze's rate limit, revalidated with ETags, shared between cards, and retried after a rate-limit response. **Settings → Storage** shows the cache size and clears it; manual show picks survive **Clear Cache**.
 
 ## Playback preferences and navigation
 

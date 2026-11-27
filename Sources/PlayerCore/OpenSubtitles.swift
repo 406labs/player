@@ -38,6 +38,24 @@ public struct OnlineSubtitle: Identifiable, Sendable {
     public let downloads: Int
 }
 
+/// What TVmaze says about the series a search is for. It sharpens the query
+/// (corrected name, IMDb id) and the result filter (alternate titles).
+public struct SubtitleShowHints: Sendable, Equatable {
+    public let name: String
+    public let imdbID: Int?
+    public let sourceTitle: String
+    public let alternateTitles: [String]
+    public init(name: String, imdbID: Int?, sourceTitle: String, alternateTitles: [String] = []) {
+        self.name = name; self.imdbID = imdbID; self.sourceTitle = sourceTitle; self.alternateTitles = alternateTitles
+    }
+
+    /// The hints describe the series being searched only if the query still names it.
+    func applies(to title: String) -> Bool {
+        let wanted = TVmazeQuery.normalize(title)
+        return ([name, sourceTitle] + alternateTitles).contains { TVmazeQuery.normalize($0) == wanted }
+    }
+}
+
 public struct OpenSubtitlesLogin: Codable, Sendable {
     public let token: String
     public let baseUrl: String?
@@ -163,12 +181,15 @@ public actor OpenSubtitlesClient {
         return result
     }
 
-    public func search(media: URL, query: String, language: String, useHash: Bool, page: Int = 1) async throws -> (items: [OnlineSubtitle], pages: Int) {
+    public func search(media: URL, query: String, language: String, useHash: Bool, page: Int = 1,
+                       hints: SubtitleShowHints? = nil) async throws -> (items: [OnlineSubtitle], pages: Int) {
         var parameters = ["languages": language, "page": String(page)]
         let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let episode = OpenSubtitlesEpisodeQuery(query)
+        let hints = episode.flatMap { episode in hints.flatMap { $0.applies(to: episode.title) ? $0 : nil } }
         if let episode {
-            parameters["query"] = episode.title
+            parameters["query"] = hints?.name ?? episode.title
+            if let imdb = hints?.imdbID { parameters["parent_imdb_id"] = String(imdb) }
             parameters["season_number"] = String(episode.season)
             parameters["episode_number"] = String(episode.episode)
             parameters["type"] = "episode"
@@ -182,8 +203,8 @@ public actor OpenSubtitlesClient {
         let items = result.data.flatMap { entry in
             let a = entry.attributes
             return a.files.filter { file in
-                episode?.matches(parentTitle: a.featureDetails?.parentTitle, seasonNumber: a.featureDetails?.seasonNumber,
-                                 episodeNumber: a.featureDetails?.episodeNumber, release: a.release, fileName: file.fileName) ?? true
+                guard let episode else { return true }
+                return Self.accepts(episode, hints: hints, details: a.featureDetails, release: a.release, fileName: file.fileName)
             }.map { file in
                 OnlineSubtitle(id: file.fileId, name: file.fileName, release: a.release ?? file.fileName,
                                language: a.language, hashMatch: a.moviehashMatch ?? false,
@@ -192,6 +213,22 @@ public actor OpenSubtitlesClient {
         }.sorted { $0.hashMatch != $1.hashMatch ? $0.hashMatch : $0.downloads > $1.downloads }
         var seen = Set<Int>()
         return (items.filter { seen.insert($0.id).inserted }, result.totalPages ?? 1)
+    }
+
+    private static func accepts(_ episode: OpenSubtitlesEpisodeQuery, hints: SubtitleShowHints?,
+                                details: SearchResponse.Entry.Attributes.FeatureDetails?, release: String?, fileName: String) -> Bool {
+        // A series id from TVmaze settles the title; the episode must still agree.
+        if let imdb = hints?.imdbID, details?.parentImdbId == imdb {
+            let seasonAgrees = details?.seasonNumber.map { $0 == episode.season } ?? true
+            let episodeAgrees = details?.episodeNumber.map { $0 == episode.episode } ?? true
+            return seasonAgrees && episodeAgrees
+        }
+        var names: [String] = [episode.title]
+        if let hints { names += [hints.name, hints.sourceTitle]; names += hints.alternateTitles }
+        return names.contains { name in
+            episode.retitled(name).matches(parentTitle: details?.parentTitle, seasonNumber: details?.seasonNumber,
+                                           episodeNumber: details?.episodeNumber, release: release, fileName: fileName)
+        }
     }
 
     public func download(_ subtitle: OnlineSubtitle) async throws -> SubtitleDownload {
@@ -245,6 +282,7 @@ public actor OpenSubtitlesClient {
                 struct File: Decodable { let fileId: Int; let fileName: String }
                 struct FeatureDetails: Decodable {
                     let parentTitle: String?
+                    let parentImdbId: Int?
                     let seasonNumber: Int?
                     let episodeNumber: Int?
                 }

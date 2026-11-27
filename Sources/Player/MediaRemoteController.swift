@@ -87,8 +87,8 @@ final class MediaRemoteController {
     func canHandle(_ action: Action) -> Bool {
         guard let model, model.loaded else { return false }
         switch action {
-        case .previous: return model.folderQueue?.adjacent(-1) != nil
-        case .next: return model.folderQueue?.adjacent(1) != nil
+        case .previous: return model.adjacentFile(-1) != nil
+        case .next: return model.adjacentFile(1) != nil
         default: return true
         }
     }

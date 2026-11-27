@@ -37,10 +37,17 @@ final class SubtitleSearchModel: ObservableObject {
         let nextPage = page + 1
         let id = generation
         let client = settings.client()
+        let media = media
+        let lookup = PlayerPreferences.shared.tvmazeSubtitleSearch
+        let options = PlayerPreferences.shared.tvmazeOptions
         busy = true; message = "Searching OpenSubtitles…"
         task = Task {
             do {
-                let response = try await client.search(media: media, query: search.query, language: search.language, useHash: search.useHash, page: nextPage)
+                // TVmaze only sharpens the search; without it the search still runs.
+                let hints = lookup ? try? await TVmazeService.shared.subtitleHints(for: media, options: options) : nil
+                try Task.checkCancellation()
+                let response = try await client.search(media: media, query: search.query, language: search.language, useHash: search.useHash,
+                                                       page: nextPage, hints: hints)
                 guard !Task.isCancelled, generation == id else { return }
                 let existing = Set(results.map(\.id))
                 results += response.items.filter { !existing.contains($0.id) }

@@ -6,29 +6,20 @@ struct HistoryView: View {
     @ObservedObject private var preferences = PlayerPreferences.shared
     private var query = State<String>(initialValue: "")
     private var searchFocused = FocusState<Bool>()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var searching: Bool { !WordSearch(query.wrappedValue).isEmpty }
-    private var results: [PlaybackHistoryEntry] { PlaybackHistoryEntry.search(model.history, query: query.wrappedValue) }
 
-    private var featured: PlaybackHistoryEntry? {
-        guard !searching, let latest = model.history.first, latest.isAvailable,
-              !latest.isFinished, latest.position >= 1 else { return nil }
-        return latest
-    }
-
-    private var days: [(date: Date, entries: [PlaybackHistoryEntry])] {
-        let featuredID = featured?.id
-        let entries = results.filter { $0.id != featuredID }
-        let groups = Dictionary(grouping: entries) { Calendar.current.startOfDay(for: $0.lastPlayed) }
-        return groups.keys.sorted(by: >).map { ($0, groups[$0] ?? []) }
-    }
+    private var toggledFolders = State<Set<URL>>(initialValue: [])
 
     var body: some View {
-        ScrollView {
+        let folders = PlaybackHistoryFolder.groups(in: model.history, query: query.wrappedValue)
+        let resultCount = folders.reduce(0) { $0 + $1.entries.count }
+        return ScrollView {
             VStack(alignment: .leading, spacing: 28) {
                 HStack(alignment: .firstTextBaseline) {
                     Text("History").font(.system(size: 28, weight: .semibold))
-                    Text(searching ? "\(results.count) of \(model.history.count) files" : "\(model.history.count) \(model.history.count == 1 ? "file" : "files")")
+                    Text(searching ? "\(resultCount) of \(model.history.count) files" : "\(model.history.count) \(model.history.count == 1 ? "file" : "files")")
                         .font(.system(size: 12)).foregroundStyle(.secondary)
                     Spacer()
                     historyIconButton("trash", label: "Clear all history") { model.clearHistory() }
@@ -39,7 +30,7 @@ struct HistoryView: View {
                     TextField("Search history · words in any order", text: query.projectedValue)
                         .textFieldStyle(.plain).accessibilityLabel("Search history")
                         .focused(searchFocused.projectedValue)
-                        .help("Search filenames and folders. Matches all words in any order, ignoring punctuation, accents, and capitalization.")
+                        .help("Search shows, episodes, chapters, filenames, and folders using words in any order.")
                     if !query.wrappedValue.isEmpty {
                         Button { query.wrappedValue = "" } label: { Image(systemName: "xmark.circle.fill") }
                             .buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel("Clear history search")
@@ -48,8 +39,7 @@ struct HistoryView: View {
                 .font(.system(size: 13)).padding(11)
                 .background(.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
 
-                if let entry = featured { resumeCard(entry) }
-                if results.isEmpty {
+                if folders.isEmpty {
                     VStack(spacing: 8) {
                         Text("No matching files").font(.system(size: 16, weight: .medium))
                         Text("Try fewer words or a different filename or folder.")
@@ -58,14 +48,9 @@ struct HistoryView: View {
                     }.frame(maxWidth: .infinity).padding(.vertical, 32)
                 }
 
-                LazyVStack(alignment: .leading, spacing: 24) {
-                    ForEach(days, id: \.date) { group in
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text(dayTitle(group.date)).font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
-                            VStack(spacing: 6) {
-                                ForEach(group.entries) { entry in historyRow(entry) }
-                            }
-                        }
+                LazyVStack(alignment: .leading, spacing: 16) {
+                    ForEach(folders) { group in
+                        folderCard(group)
                     }
                 }
             }
@@ -74,6 +59,7 @@ struct HistoryView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(preferences.canvas)
         .onAppear { searchFocused.wrappedValue = true }
+        .onChange(of: query.wrappedValue) { toggledFolders.wrappedValue.removeAll() }
     }
 
     private func dayTitle(_ date: Date) -> String {
@@ -82,99 +68,189 @@ struct HistoryView: View {
         return date.formatted(.dateTime.month(.wide).day().year())
     }
 
-    private func resumeCard(_ entry: PlaybackHistoryEntry) -> some View {
-        HStack(alignment: .top, spacing: 0) {
-            Button { model.openHistory(entry) } label: {
-                VStack(alignment: .leading, spacing: 18) {
-                    HStack {
-                        Text("LAST PLAYED")
-                            .font(.system(size: 12, weight: .semibold)).tracking(1.2).foregroundStyle(accent)
-                        Spacer()
-                        Text(dayTitle(entry.lastPlayed)).font(.system(size: 12)).foregroundStyle(.secondary)
-                    }
-                    VStack(alignment: .leading, spacing: 7) {
-                        Text(entry.url.deletingPathExtension().lastPathComponent)
-                            .font(.system(size: 22, weight: .semibold)).foregroundStyle(.primary)
-                            .lineLimit(2).multilineTextAlignment(.leading)
-                        Label(entry.url.deletingLastPathComponent().lastPathComponent, systemImage: "folder")
-                            .font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
-                    }
-                    VStack(spacing: 10) {
-                        progress(entry, height: 5)
-                        HStack(spacing: 8) {
-                            Text(clockTime(entry.position)).font(.system(size: 12)).monospacedDigit().foregroundStyle(.secondary)
-                            Spacer()
-                            if entry.duration > 0 {
-                                Text("\(clockTime(max(0, entry.duration - entry.position))) left")
-                                    .font(.system(size: 12)).monospacedDigit().foregroundStyle(.secondary)
+    private func folderCard(_ folder: PlaybackHistoryFolder) -> some View {
+        let entry = folder.lastPlayed
+        let title = entry.cardTitle
+        let expanded = toggledFolders.wrappedValue.contains(folder.id)
+        let playLabel = entry.isFinished ? "Play Next File" : "Continue Watching"
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        return VStack(spacing: 0) {
+            PosterRowLayout(showsPoster: preferences.onlineHistoryThumbnails) {
+                HistoryArtwork(entry: entry).id(entry.url)
+                TVmazeCardScope(entry: entry) { tv in
+                VStack(alignment: .leading, spacing: 13) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(alignment: .center) {
+                            HStack(alignment: .center, spacing: 10) {
+                                Text(title.show).font(.system(size: 24, weight: .semibold, design: .rounded))
+                                    .lineLimit(2).help(folder.id.path)
+                                TVmazeSeasonBadge(progress: tv.progress, preferences: preferences)
+                                TVmazeInfoButton(entry: entry, preferences: preferences)
                             }
+                            Spacer(minLength: 12)
+                            Text(dayTitle(entry.lastPlayed)).font(.caption).foregroundStyle(.secondary)
+                            historyIconButton("trash", label: "Remove this folder from history") {
+                                model.removeHistoryFolder(folder.id)
+                            }
+                            .historySmokeMarker("removeFolder.\(entry.id)")
                         }
+                        TVmazeEpisodeLine(base: title.episode, chapter: entry.chapterTitle,
+                                          episodeName: preferences.tvmazeEpisodeDetails ? tv.episode?.name : nil)
+                            .help(entry.url.lastPathComponent)
+                        TVmazeCardNotes(data: tv, preferences: preferences)
+                        Button {
+                            if !model.openFolderInFinder(folder.id) { model.notice = "Could not open \(folder.id.path) in Finder." }
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: "folder")
+                                Text((folder.id.path as NSString).abbreviatingWithTildeInPath)
+                                    .underline(pattern: .dot).lineLimit(1).truncationMode(.middle)
+                                Image(systemName: "arrow.up.right.square")
+                            }.font(.caption).foregroundStyle(.secondary).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain).help("Open \(folder.id.path) in Finder")
+                        .accessibilityLabel("Open \(folder.id.path) in Finder")
+                        .historySmokeMarker("finder.\(entry.id)")
                     }
+
+                    VStack(spacing: 5) {
+                        if entry.duration > 0 { progress(position: entry.position, duration: entry.duration) }
+                        HStack {
+                            Text(entry.duration > 0 ? "\(clockTime(entry.position)) / \(clockTime(entry.duration))" : clockTime(entry.position))
+                                .monospacedDigit()
+                            Spacer()
+                            if entry.isFinished { Label("Finished", systemImage: "checkmark.circle.fill") }
+                            else if entry.duration > 0 { Text("\(entry.percent)% watched") }
+                        }.font(.caption).foregroundStyle(.secondary)
+                    }
+
+                    HStack(spacing: 12) {
+                        Button { model.continueWatching(folder) } label: {
+                            Label(playLabel, systemImage: entry.isFinished ? "forward.end.fill" : "play.fill")
+                                .padding(.horizontal, 13).frame(height: 32)
+                        }
+                        .buttonStyle(PlayerButtonStyle(prominent: true))
+                        .historySmokeMarker("\(playLabel).\(entry.id)")
+                        .accessibilityLabel("\(playLabel) in \(title.show)")
+                        .help(entry.isFinished ? "Play the file after \(entry.url.lastPathComponent)" : "Resume \(entry.url.lastPathComponent)")
+                        Button {
+                            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
+                                toggledFolders.wrappedValue.formSymmetricDifference([folder.id])
+                            }
+                        } label: {
+                            HStack(spacing: 6) {
+                                Text(expanded ? "Hide Files" : "See Files")
+                                Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption2.bold())
+                            }.padding(.horizontal, 10).frame(height: 32)
+                        }
+                        .buttonStyle(PlayerButtonStyle(outlined: true))
+                        .historySmokeMarker("files.\(entry.id)")
+                        .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+                    }.font(.system(size: 12, weight: .semibold))
                 }
-                .padding(22).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                .padding(.horizontal, 22).padding(.vertical, 17)
+                }
             }
-            .buttonStyle(.plain).help(entry.url.path)
-            .accessibilityLabel("Resume \(entry.url.deletingPathExtension().lastPathComponent) at \(clockTime(entry.position))")
-            fileActions(entry).padding(.top, 14).padding(.trailing, 12)
+            if expanded {
+                Divider()
+                HistoryFolderFiles(anchor: entry.url, history: model.history.filter {
+                    $0.url.deletingLastPathComponent().standardizedFileURL == folder.id
+                }) { url, history, record in
+                    historyRow(url, history, record, lastPlayed: entry)
+                }
+            } else if searching {
+                Divider()
+                VStack(spacing: 0) {
+                    ForEach(folder.entries) { match in historyRow(match.url, match, nil, lastPlayed: entry) }
+                }.padding(.horizontal, 16).padding(.vertical, 5)
+            }
         }
-        .modifier(HistorySurface(featured: true))
+        .background(.primary.opacity(0.035))
+        .background(preferences.surface)
+        .clipShape(shape)
+        .shadow(color: .black.opacity(0.07), radius: 5, y: 2)
+        .overlay(shape.strokeBorder(.primary.opacity(0.13)).allowsHitTesting(false))
     }
 
-    private func historyRow(_ entry: PlaybackHistoryEntry) -> some View {
-        let available = entry.isAvailable
-        return HStack(spacing: 0) {
-            Button { model.openHistory(entry) } label: {
-                HStack(spacing: 14) {
-                    Image(systemName: !available ? "externaldrive.badge.questionmark" : entry.isFinished ? "checkmark" : "play.fill")
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(available && !entry.isFinished ? accent : Color.secondary)
-                        .frame(width: 36, height: 36)
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(entry.url.deletingPathExtension().lastPathComponent)
-                            .font(.system(size: 13, weight: .medium)).foregroundStyle(.primary).lineLimit(1)
-                        Text(entry.url.deletingLastPathComponent().lastPathComponent)
-                            .font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
-                        if !available {
-                            Text("Unavailable").font(.system(size: 12)).foregroundStyle(.secondary)
+    private func historyRow(_ url: URL, _ entry: PlaybackHistoryEntry?, _ record: PlaybackRecord?,
+                            lastPlayed: PlaybackHistoryEntry) -> some View {
+        let available = entry?.isAvailable ?? true
+        let position = entry?.position ?? record?.position ?? 0
+        let duration = entry?.duration ?? record?.duration ?? 0
+        let percent = WatchProgress.percent(position: position, duration: duration) ?? 0
+        let finished = percent == 100
+        let latest = entry?.id == lastPlayed.id
+        let filename = url.deletingPathExtension().lastPathComponent
+        let action = finished ? "Play again" : position >= 1 ? "Continue" : "Play"
+        let symbol = !available ? "externaldrive.badge.questionmark" : finished ? "checkmark.circle.fill" : position >= 1 ? "play.circle.fill" : "circle"
+        return HStack(spacing: 4) {
+            Button { model.open(url) } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: symbol).frame(width: 18)
+                        .foregroundStyle(latest ? accent : Color.secondary)
+                    Text(PlaybackHistoryEntry.fileTitle(url, inShow: lastPlayed.cardTitle.show))
+                        .font(.system(size: 13, weight: latest ? .semibold : .regular))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1).truncationMode(.middle)
+                    if latest {
+                        Text("Last played").font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 8)
+                    if !available {
+                        Text("Unavailable")
+                    } else if position >= 1 && !finished {
+                        if duration > 0 {
+                            progress(position: position, duration: duration).frame(width: 54)
+                            Text("\(percent)%").monospacedDigit()
+                        } else {
+                            Text(clockTime(position)).monospacedDigit()
                         }
-                    }.frame(maxWidth: .infinity, alignment: .leading)
-                    if available && !entry.isFinished && entry.position >= 1 {
-                        VStack(alignment: .trailing, spacing: 7) {
-                            Text(clockTime(entry.position) + (entry.duration > 0 ? " / \(clockTime(entry.duration))" : ""))
-                                .font(.system(size: 12)).monospacedDigit().foregroundStyle(.secondary)
-                            if entry.duration > 0 { progress(entry, height: 4) }
-                        }.frame(width: 140, alignment: .trailing)
+                    } else if let entry {
+                        Text(dayTitle(entry.lastPlayed))
+                    } else if finished {
+                        Text("Watched")
                     }
                 }
-                .padding(14).contentShape(Rectangle())
+                .font(.caption).foregroundStyle(.secondary)
+                .padding(.horizontal, 8).frame(height: 34).contentShape(Rectangle())
             }
-            .buttonStyle(.plain).disabled(!available)
-            .help(available ? "\(entry.isFinished ? "Play again" : entry.position >= 1 ? "Continue" : "Play") · \(entry.url.path)" : "Reconnect the drive or reopen the file from its new location")
-            .accessibilityLabel("\(entry.isFinished ? "Play again" : entry.position >= 1 ? "Continue" : "Play") \(entry.url.deletingPathExtension().lastPathComponent)")
-            fileActions(entry).padding(.trailing, 10)
+            .buttonStyle(PlayerButtonStyle()).disabled(!available)
+            .help(available ? "\(action) · \(url.lastPathComponent)" : "File unavailable · \(url.path)")
+            .accessibilityLabel("\(action) \(filename)")
+            .historySmokeMarker("file.\(url.path)")
+            Menu {
+                fileMenu(url, entry: entry, available: available)
+            } label: {
+                Image(systemName: "ellipsis").frame(width: 24, height: 26)
+            }
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            .accessibilityLabel("Options for \(filename)").help("File options")
         }
-        .modifier(HistorySurface())
+        .padding(.horizontal, 4)
+        .background(latest ? accent.opacity(0.07) : .clear, in: RoundedRectangle(cornerRadius: 6))
+        .contextMenu { fileMenu(url, entry: entry, available: available) }
     }
 
-    private func progress(_ entry: PlaybackHistoryEntry, height: CGFloat) -> some View {
-        GeometryReader { geometry in
+    @ViewBuilder
+    private func fileMenu(_ url: URL, entry: PlaybackHistoryEntry?, available: Bool) -> some View {
+        Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }.disabled(!available)
+        if let entry {
+            Button("Remove from History") { model.removeHistory(entry) }
+        }
+    }
+
+    private func progress(position: Double, duration: Double) -> some View {
+        let percent = WatchProgress.percent(position: position, duration: duration) ?? 0
+        let fill = percent == 100 ? Color.secondary.opacity(0.5) : preferences.accentColor
+        return GeometryReader { geometry in
             Capsule().fill(.primary.opacity(0.09))
                 .overlay(alignment: .leading) {
-                    Capsule().fill(entry.isFinished ? Color.secondary.opacity(0.5) : accent)
-                        .frame(width: geometry.size.width * min(1, max(0, entry.position / max(entry.duration, 1))))
+                    Capsule().fill(fill)
+                        .frame(width: geometry.size.width * (percent == 100 ? 1 : min(1, max(0, position / max(duration, 1)))))
                 }
         }
-        .frame(height: height)
-        .accessibilityLabel("\(entry.percent) percent watched")
-    }
-
-    private func fileActions(_ entry: PlaybackHistoryEntry) -> some View {
-        HStack(spacing: 6) {
-            historyIconButton("folder", label: "Show in Finder") {
-                NSWorkspace.shared.activateFileViewerSelecting([entry.url])
-            }.disabled(!entry.isAvailable)
-            historyIconButton("xmark", label: "Remove from history · keeps the file") { model.removeHistory(entry) }
-        }
+        .frame(height: 4)
+        .accessibilityLabel("\(percent) percent watched")
     }
 
     private func historyIconButton(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
@@ -185,42 +261,143 @@ struct HistoryView: View {
     }
 }
 
-private struct HistorySurface: ViewModifier {
-    var featured = false
-    @ObservedObject private var preferences = PlayerPreferences.shared
-    private var hovered = State<Bool>(initialValue: false)
+private struct HistoryFolderFile: Identifiable, Sendable {
+    let id: URL
+    let record: PlaybackRecord
 
-    func body(content: Content) -> some View {
-        // Capture the observed color so the GeometryReader overlay updates with the skin.
-        let accent = preferences.accentColor
-        return content
-            .background {
-                RoundedRectangle(cornerRadius: featured ? 14 : 9)
-                    .fill(featured ? accent.opacity(hovered.wrappedValue ? 0.1 : 0.055) : Color.primary.opacity(hovered.wrappedValue ? 0.065 : 0.025))
-                    .overlay {
-                        if featured {
-                            GeometryReader { geometry in
-                                Image(systemName: "play.fill")
-                                    .resizable().scaledToFit()
-                                    .foregroundStyle(accent.opacity(0.055))
-                                    .frame(width: geometry.size.height * 1.18, height: geometry.size.height * 1.18)
-                                    .position(x: geometry.size.width - geometry.size.height * 0.7, y: geometry.size.height / 2)
-                            }
-                            .clipShape(RoundedRectangle(cornerRadius: 14))
-                            .allowsHitTesting(false).accessibilityHidden(true)
-                        }
-                    }
-            }
-            .overlay {
-                RoundedRectangle(cornerRadius: featured ? 14 : 9)
-                    .stroke(featured ? accent.opacity(0.22) : Color.primary.opacity(0.07)).allowsHitTesting(false)
-            }
-            .contentShape(Rectangle())
-            .onHover { hovered.wrappedValue = $0 }
+    static func load(beside anchor: URL) async throws -> [Self] {
+        let store = RecordStore()
+        return try FolderQueue(current: anchor).files.map { url in
+            try Task.checkCancellation()
+            return Self(id: url, record: store.load(for: url))
+        }
     }
 }
 
-private struct HistoryIconButtonStyle: ButtonStyle {
+private struct HistoryFolderFiles<Row: View>: View {
+    let anchor: URL
+    let history: [PlaybackHistoryEntry]
+    let row: (URL, PlaybackHistoryEntry?, PlaybackRecord?) -> Row
+    private var files = State<[HistoryFolderFile]?>(initialValue: nil)
+    private var readError = State<String?>(initialValue: nil)
+
+    var body: some View {
+        let entries = Dictionary(grouping: history, by: { $0.url.standardizedFileURL })
+        return LazyVStack(spacing: 0) {
+            if let files = files.wrappedValue {
+                let present = Set(files.map(\.id))
+                let missing = history.filter { !present.contains($0.url.standardizedFileURL) }
+                HStack(spacing: 6) {
+                    Text("Folder files").font(.system(size: 12, weight: .semibold))
+                    Text("\(files.count + missing.count)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    Spacer()
+                }.padding(.horizontal, 12).padding(.bottom, 5)
+                ForEach(files) { file in row(file.id, entries[file.id]?.first, file.record) }
+                // Disconnected or moved files can still be removed from history.
+                ForEach(missing) { entry in
+                    row(entry.url, entry, nil)
+                }
+                if let error = readError.wrappedValue {
+                    Text(error).font(.caption).foregroundStyle(.secondary).padding(8)
+                }
+            } else {
+                ProgressView("Loading folder…").controlSize(.small).padding(8)
+            }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 10)
+        .task(id: anchor) {
+            do {
+                let listing = try await HistoryFolderFile.load(beside: anchor)
+                try Task.checkCancellation()
+                readError.wrappedValue = nil
+                files.wrappedValue = listing
+            } catch {
+                guard !Task.isCancelled else { return }
+                readError.wrappedValue = "Could not read this folder: \(error.localizedDescription)"
+                files.wrappedValue = []
+            }
+        }
+    }
+
+}
+
+struct HistoryArtwork: View {
+    let entry: PlaybackHistoryEntry
+    private let onlineThumbnail: (PlaybackHistoryEntry) async throws -> Data?
+    private let onlineStill: (PlaybackHistoryEntry) async throws -> Data?
+    private var still = State<NSImage?>(initialValue: nil)
+    private var remote = State<NSImage?>(initialValue: nil)
+    private var episodeStill = State<NSImage?>(initialValue: nil)
+    @ObservedObject private var preferences: PlayerPreferences
+
+    init(entry: PlaybackHistoryEntry, preferences: PlayerPreferences = .shared,
+         onlineThumbnail: ((PlaybackHistoryEntry) async throws -> Data?)? = nil,
+         onlineStill: ((PlaybackHistoryEntry) async throws -> Data?)? = nil) {
+        self.entry = entry
+        self.preferences = preferences
+        self.onlineThumbnail = onlineThumbnail ?? { [preferences] entry in
+            try await TVmazeService.shared.poster(for: entry, options: await MainActor.run { preferences.tvmazeOptions })
+        }
+        self.onlineStill = onlineStill ?? { [preferences] entry in
+            try await TVmazeService.shared.episodeStill(for: entry, options: await MainActor.run { preferences.tvmazeOptions })
+        }
+    }
+
+    private struct LookupKey: Hashable { var enabled: Bool; var highResolution: Bool; var aliases: Bool; var revision: Int }
+
+    var body: some View {
+        let online = preferences.onlineHistoryThumbnails
+        let stills = preferences.tvmazeEpisodeStills
+        Rectangle()
+            .fill(LinearGradient(colors: [preferences.accentColor, preferences.surface, preferences.accentColor.opacity(0.65)],
+                                 startPoint: .topLeading, endPoint: .bottomTrailing))
+            .overlay {
+                GeometryReader { bounds in
+                    if online, let poster = remote.wrappedValue {
+                        Image(nsImage: poster).resizable().scaledToFit()
+                            .frame(width: bounds.size.width, height: bounds.size.height)
+                            .background(preferences.surface)
+                    } else if stills, let episode = episodeStill.wrappedValue {
+                        Image(nsImage: episode).resizable().scaledToFill()
+                            .frame(width: bounds.size.width, height: bounds.size.height)
+                    } else if let image = still.wrappedValue {
+                        Image(nsImage: image).resizable().scaledToFill()
+                            .frame(width: bounds.size.width, height: bounds.size.height)
+                    } else {
+                        Image(systemName: "film.stack")
+                            .font(.system(size: 44, weight: .thin))
+                            .foregroundStyle(.primary.opacity(0.5))
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                }.clipped()
+            }
+            .accessibilityHidden(true)
+            .task(id: LookupKey(enabled: online, highResolution: preferences.tvmazeHighResolutionPosters,
+                                aliases: preferences.tvmazeAlternateTitles, revision: preferences.tvmazeMatchRevision)) {
+                remote.wrappedValue = nil
+                guard online else { return }
+                if let data = try? await onlineThumbnail(entry), !Task.isCancelled {
+                    remote.wrappedValue = NSImage(data: data)
+                }
+            }
+            .task(id: LookupKey(enabled: stills, highResolution: false, aliases: preferences.tvmazeAlternateTitles,
+                                revision: preferences.tvmazeMatchRevision)) {
+                episodeStill.wrappedValue = nil
+                guard stills else { return }
+                if let data = try? await onlineStill(entry), !Task.isCancelled {
+                    episodeStill.wrappedValue = NSImage(data: data)
+                }
+            }
+            .task(id: entry) {
+                still.wrappedValue = nil
+                let sample = entry.position > 1 && !entry.isFinished ? entry.position : entry.duration * 0.3
+                let image = await TimelinePreviewProvider.historyStill(media: entry.url, time: sample)
+                if !Task.isCancelled { still.wrappedValue = image }
+            }
+    }
+}
+
+struct HistoryIconButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
 
     func makeBody(configuration: Configuration) -> some View {

@@ -20,7 +20,7 @@ private struct SubtitleCompanionLayout<Content: View>: View {
     }
 }
 
-private struct PlayerButtonStyle: ButtonStyle {
+struct PlayerButtonStyle: ButtonStyle {
     var prominent = false
     var selected = false
     var outlined = false
@@ -304,7 +304,7 @@ struct ContentView: View {
             }
             if preferences.previousNext {
                 railButton("backward.end.fill", help: "Previous file · P") { model.navigateFolder(-1) }
-                    .disabled(model.folderQueue?.adjacent(-1) == nil)
+                    .disabled(model.adjacentFile(-1) == nil)
             }
             if layout.visibleButtons.contains(.seek) {
                 railButton("gobackward.10", help: "Back 10 seconds · ←") { model.skip(-10) }
@@ -321,7 +321,7 @@ struct ContentView: View {
             }
             if preferences.previousNext {
                 railButton("forward.end.fill", help: "Next file · N") { model.navigateFolder(1) }
-                    .disabled(model.folderQueue?.adjacent(1) == nil)
+                    .disabled(model.adjacentFile(1) == nil)
             }
         }
     }

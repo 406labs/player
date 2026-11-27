@@ -54,7 +54,8 @@ for argument in "$@"; do
         export PLAYER_HISTORY_FILE="$fixture_dir/History.json"
     fi
     if [ "$argument" = "--history-test" ]; then
-        cp "$media_file" "$fixture_dir/Another episode.mkv"
+        cp "$media_file" "$fixture_dir/Northern.Lights.S02E04.mkv"
+        cp "$media_file" "$fixture_dir/Northern.Lights.S02E05.mkv"
         export PLAYER_HISTORY_FILE="$fixture_dir/History.json"
     fi
     if [ "$argument" = "--folder-test" ] || [ "$argument" = "--episodes-test" ]; then

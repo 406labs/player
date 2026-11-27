@@ -70,6 +70,31 @@ final class PlayerPreferences: ObservableObject {
     @Published var unmutedVolume: Double { didSet { savePlayback() } }
     @Published var nextFileBehavior: NextFileBehavior { didSet { savePlayback() } }
     @Published var timelinePreviews: Bool { didSet { savePlayback() } }
+    @Published var onlineHistoryThumbnails: Bool { didSet { savePlayback() } }
+    // TVmaze. Every lookup is opt-in; nothing leaves the Mac until one of these is on.
+    @Published var tvmazeHighResolutionPosters: Bool { didSet { saveTVmaze() } }
+    @Published var tvmazeEpisodeDetails: Bool { didSet { saveTVmaze() } }
+    @Published var tvmazeEpisodeStills: Bool { didSet { saveTVmaze() } }
+    @Published var tvmazeSeasonProgress: Bool { didSet { saveTVmaze() } }
+    @Published var tvmazeMissingEpisodes: Bool { didSet { saveTVmaze() } }
+    @Published var tvmazeSeriesDetails: Bool { didSet { saveTVmaze() } }
+    @Published var tvmazeCast: Bool { didSet { saveTVmaze() } }
+    @Published var tvmazeEpisodeOrder: Bool { didSet { saveTVmaze() } }
+    @Published var tvmazeSubtitleSearch: Bool { didSet { saveTVmaze() } }
+    @Published var tvmazeAlternateTitles: Bool { didSet { saveTVmaze() } }
+    /// Bumped when a series choice changes so open cards look again.
+    @Published private(set) var tvmazeMatchRevision = 0
+    func tvmazeMatchesChanged() { tvmazeMatchRevision += 1 }
+    var tvmazeOptions: TVmazeOptions {
+        TVmazeOptions(highResolutionPosters: tvmazeHighResolutionPosters, matchAliases: tvmazeAlternateTitles)
+    }
+    /// True when any feature needs the series TVmaze matched to a file.
+    var tvmazeLookupsEnabled: Bool {
+        onlineHistoryThumbnails || tvmazeEpisodeDetails || tvmazeEpisodeStills || tvmazeSeasonProgress || tvmazeMissingEpisodes
+            || tvmazeSeriesDetails || tvmazeEpisodeOrder || tvmazeSubtitleSearch
+    }
+    /// True when a history card needs the series' episode list.
+    var tvmazeNeedsEpisodes: Bool { tvmazeEpisodeDetails || tvmazeSeasonProgress || tvmazeMissingEpisodes }
     @Published var videoRenderingQuality: VideoRenderingQuality { didSet { savePlayback() } }
     @Published var autoSkipIntros: Bool { didSet { savePlayback() } }
     @Published var autoSkipOutros: Bool { didSet { savePlayback() } }
@@ -121,6 +146,18 @@ final class PlayerPreferences: ObservableObject {
         // Ask for consent on upgrade as well as on a fresh install.
         nextFileBehavior = (playback["nextFileBehavior"] as? String).flatMap(NextFileBehavior.init(rawValue:)) ?? .ask
         timelinePreviews = playback["timelinePreviews"] as? Bool ?? true
+        onlineHistoryThumbnails = playback["onlineHistoryThumbnails"] as? Bool ?? false
+        let tvmaze = self.defaults.dictionary(forKey: "tvmazePreferences") ?? [:]
+        tvmazeHighResolutionPosters = tvmaze["highResolutionPosters"] as? Bool ?? false
+        tvmazeEpisodeDetails = tvmaze["episodeDetails"] as? Bool ?? false
+        tvmazeEpisodeStills = tvmaze["episodeStills"] as? Bool ?? false
+        tvmazeSeasonProgress = tvmaze["seasonProgress"] as? Bool ?? false
+        tvmazeMissingEpisodes = tvmaze["missingEpisodes"] as? Bool ?? false
+        tvmazeSeriesDetails = tvmaze["seriesDetails"] as? Bool ?? false
+        tvmazeCast = tvmaze["cast"] as? Bool ?? false
+        tvmazeEpisodeOrder = tvmaze["episodeOrder"] as? Bool ?? false
+        tvmazeSubtitleSearch = tvmaze["subtitleSearch"] as? Bool ?? false
+        tvmazeAlternateTitles = tvmaze["alternateTitles"] as? Bool ?? false
         videoRenderingQuality = (playback["videoRenderingQuality"] as? String)
             .flatMap(VideoRenderingQuality.init(rawValue:)) ?? .efficient
         autoSkipIntros = playback["autoSkipIntros"] as? Bool ?? false
@@ -292,11 +329,25 @@ final class PlayerPreferences: ObservableObject {
         defaults.set(["rememberVolume": rememberVolume, "volume": storedVolume, "unmutedVolume": unmutedVolume,
                       "rememberTrackChoices": rememberTrackChoices,
                       "nextFileBehavior": nextFileBehavior.rawValue, "timelinePreviews": timelinePreviews,
+                      "onlineHistoryThumbnails": onlineHistoryThumbnails,
                       "videoRenderingQuality": videoRenderingQuality.rawValue,
                       "autoSkipIntros": autoSkipIntros, "autoSkipOutros": autoSkipOutros, "fingerprintStorageMB": fingerprintStorageMB,
                       "subtitleFont": subtitleFont, "subtitleSize": subtitleSize, "subtitleOutline": subtitleOutline,
                       "subtitleBackground": subtitleBackground, "subtitlePosition": subtitlePosition,
                       "overrideASS": overrideASS], forKey: "playbackPreferences")
+    }
+    private func saveTVmaze() {
+        defaults.set(["highResolutionPosters": tvmazeHighResolutionPosters, "episodeDetails": tvmazeEpisodeDetails,
+                      "episodeStills": tvmazeEpisodeStills, "seasonProgress": tvmazeSeasonProgress,
+                      "missingEpisodes": tvmazeMissingEpisodes, "seriesDetails": tvmazeSeriesDetails, "cast": tvmazeCast,
+                      "episodeOrder": tvmazeEpisodeOrder, "subtitleSearch": tvmazeSubtitleSearch,
+                      "alternateTitles": tvmazeAlternateTitles], forKey: "tvmazePreferences")
+    }
+    func resetTVmaze() {
+        onlineHistoryThumbnails = false
+        tvmazeHighResolutionPosters = false; tvmazeEpisodeDetails = false; tvmazeEpisodeStills = false
+        tvmazeSeasonProgress = false; tvmazeMissingEpisodes = false; tvmazeSeriesDetails = false; tvmazeCast = false
+        tvmazeEpisodeOrder = false; tvmazeSubtitleSearch = false; tvmazeAlternateTitles = false
     }
     private func saveFinder() {
         defaults.set(["tags": finderTags, "comments": finderComments, "tagColor": finderTagColor.rawValue], forKey: "finderPreferences")
@@ -409,6 +460,7 @@ struct PreferencesView: View {
                 Picker("Integration", selection: integration.projectedValue) {
                     Text("Finder").tag("finder")
                     Text("OpenSubtitles").tag("opensubtitles")
+                    Text("TVmaze").tag("tvmaze")
                 }.labelsHidden().pickerStyle(.segmented).padding(.horizontal, 20).padding(.top, 14)
                 ScrollView {
                 if integration.wrappedValue == "opensubtitles" {
@@ -418,6 +470,8 @@ struct PreferencesView: View {
                             tab.wrappedValue = "subtitles"
                         }
                     }.padding(20)
+                } else if integration.wrappedValue == "tvmaze" {
+                    TVmazeSettingsView(preferences: preferences).padding(20)
                 } else {
                 VStack(alignment: .leading, spacing: 20) {
                     Text("Finder").font(.title2.weight(.semibold))

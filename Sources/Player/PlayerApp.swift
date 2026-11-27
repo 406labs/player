@@ -494,6 +494,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             checks.merge(await sharedSliderChecks()) { _, new in new }
             checks["finderDefaultsPreserveExistingBehavior"] = settings.finderTags && settings.finderComments
             checks["nextFileDefaultsToAsk"] = settings.nextFileBehavior == .ask
+            checks["onlineHistoryArtworkDefaultsOff"] = !settings.onlineHistoryThumbnails
+            settings.onlineHistoryThumbnails = true
+            checks["onlineHistoryArtworkPersists"] = PlayerPreferences(defaults: store).onlineHistoryThumbnails
             checks["renderingDefaultsToEfficient"] = settings.videoRenderingQuality == .efficient
             for quality in VideoRenderingQuality.allCases {
                 settings.videoRenderingQuality = quality
@@ -504,6 +507,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 checks["nextFilePersists-\(behavior.rawValue)"] = PlayerPreferences(defaults: store).nextFileBehavior == behavior
             }
             settings.resetPlayback()
+            checks["playbackResetPreservesTVmazeIntegration"] = PlayerPreferences(defaults: store).onlineHistoryThumbnails
+            let tvmazeFlags: [(String, ReferenceWritableKeyPath<PlayerPreferences, Bool>)] = [
+                ("highResolutionPosters", \.tvmazeHighResolutionPosters), ("episodeDetails", \.tvmazeEpisodeDetails),
+                ("episodeStills", \.tvmazeEpisodeStills), ("seasonProgress", \.tvmazeSeasonProgress),
+                ("missingEpisodes", \.tvmazeMissingEpisodes), ("seriesDetails", \.tvmazeSeriesDetails), ("cast", \.tvmazeCast),
+                ("episodeOrder", \.tvmazeEpisodeOrder), ("subtitleSearch", \.tvmazeSubtitleSearch), ("alternateTitles", \.tvmazeAlternateTitles)]
+            let fresh = PlayerPreferences(defaults: UserDefaults(suiteName: name + ".fresh")!)
+            defer { UserDefaults(suiteName: name + ".fresh")?.removePersistentDomain(forName: name + ".fresh") }
+            checks["tvmazeFeaturesAreOptIn"] = tvmazeFlags.allSatisfy { !fresh[keyPath: $0.1] } && !fresh.onlineHistoryThumbnails
+                && !fresh.tvmazeLookupsEnabled && !fresh.tvmazeNeedsEpisodes
+            for (label, flag) in tvmazeFlags {
+                let isolated = PlayerPreferences(defaults: UserDefaults(suiteName: name + ".flag")!)
+                isolated[keyPath: flag] = true
+                checks["tvmazePersists-\(label)"] = PlayerPreferences(defaults: UserDefaults(suiteName: name + ".flag")!)[keyPath: flag]
+                UserDefaults(suiteName: name + ".flag")?.removePersistentDomain(forName: name + ".flag")
+            }
+            let lookups = PlayerPreferences(defaults: UserDefaults(suiteName: name + ".lookups")!)
+            lookups.tvmazeAlternateTitles = true; lookups.tvmazeHighResolutionPosters = true; lookups.tvmazeCast = true
+            checks["tvmazeModifiersAloneSendNothing"] = !lookups.tvmazeLookupsEnabled
+            lookups.tvmazeMissingEpisodes = true
+            checks["tvmazeEpisodeFeaturesNeedEpisodeList"] = lookups.tvmazeLookupsEnabled && lookups.tvmazeNeedsEpisodes
+            lookups.resetPlayback()
+            checks["playbackResetPreservesTVmazeFeatures"] = lookups.tvmazeMissingEpisodes && lookups.tvmazeCast
+            lookups.resetTVmaze()
+            checks["tvmazeResetTurnsEverythingOff"] = tvmazeFlags.allSatisfy { !lookups[keyPath: $0.1] } && !lookups.onlineHistoryThumbnails
+            UserDefaults(suiteName: name + ".lookups")?.removePersistentDomain(forName: name + ".lookups")
             checks["resetPlaybackRestoresEfficientRendering"] = PlayerPreferences(defaults: store).videoRenderingQuality == .efficient
             checks["resetPlaybackRestoresAsk"] = PlayerPreferences(defaults: store).nextFileBehavior == .ask
             store.set(["autoplayNext": true], forKey: "playbackPreferences")
@@ -572,12 +601,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 view.cacheDisplay(in: view.bounds, to: bitmap)
                 try? bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "/tmp/player-preferences.png"))
             }
-            for tab in ["appearance", "playback", "subtitles", "integrations"] {
-                preferencesWindow?.contentView = NSHostingView(rootView: PreferencesView(tab: tab))
+            for (tab, integration) in [("appearance", "finder"), ("playback", "finder"), ("subtitles", "finder"),
+                                       ("integrations", "finder"), ("integrations", "tvmaze")] {
+                preferencesWindow?.contentView = NSHostingView(rootView: PreferencesView(tab: tab, integration: integration))
                 try? await Task.sleep(nanoseconds: 150_000_000)
                 if let view = preferencesWindow?.contentView, let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
                     view.cacheDisplay(in: view.bounds, to: bitmap)
-                    try? bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "/tmp/player-settings-\(tab).png"))
+                    let page = integration == "tvmaze" ? "integrations-tvmaze" : tab
+                    try? bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "/tmp/player-settings-\(page).png"))
                 }
             }
             preferencesWindow?.performClose(nil)
@@ -1703,12 +1734,74 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                     preferences.accentHex = originalAccent; preferences.backgroundOverrides = originalBackgrounds
                     await settle(0.3)
                 }
+                if ProcessInfo.processInfo.environment["PLAYER_TVMAZE_STUB"] != nil {
+                    TVmazeSmokeStub.install()
+                    let preferences = PlayerPreferences.shared
+                    preferences.onlineHistoryThumbnails = true; preferences.tvmazeEpisodeDetails = true
+                    preferences.tvmazeSeasonProgress = true; preferences.tvmazeMissingEpisodes = true
+                    preferences.tvmazeSeriesDetails = true; preferences.tvmazeCast = true
+                    preferences.tvmazeMatchesChanged()
+                    await settle(1.5)
+                    if let path = ProcessInfo.processInfo.environment["PLAYER_TVMAZE_DETAILS_SCREENSHOT"] {
+                        let host = NSHostingView(rootView: TVmazeDetailsView(query: TVmazeQuery(title: "Northern Lights", season: 2, episode: 4),
+                                                                             preferences: preferences, pinned: true)
+                            .background(preferences.surface).environment(\.colorScheme, preferences.colorScheme))
+                        host.frame = NSRect(origin: .zero, size: host.fittingSize)
+                        let popup = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
+                        popup.contentView = host
+                        await settle(1.5)
+                        host.frame = NSRect(origin: .zero, size: host.fittingSize)
+                        host.layoutSubtreeIfNeeded()
+                        if let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+                            host.cacheDisplay(in: host.bounds, to: bitmap)
+                            try? bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+                        }
+                        popup.contentView = nil
+                    }
+                }
                 if let path = ProcessInfo.processInfo.environment["PLAYER_HISTORY_SCREENSHOT"],
                    let view = window.contentView, let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
                     view.cacheDisplay(in: view.bounds, to: bitmap)
                     try? bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
                 }
                 if let previous = model.history.last {
+                    if CommandLine.arguments.contains("--headless") {
+                        checks.merge(await historyArtworkChecks(entry: previous)) { _, updated in updated }
+                    }
+                    if let folder = PlaybackHistoryFolder.groups(in: model.history, query: "").first {
+                        let probe = HistoryCardSmokeProbe(window: window)
+                        let earlierFile = "file.\(previous.url.path)", filesButton = "files.\(folder.lastPlayed.id)"
+                        let unplayed = folder.id.appendingPathComponent("Northern.Lights.S02E05.mkv")
+                        let openInFinder = model.openFolderInFinder
+                        var finderFolder: URL?
+                        model.openFolderInFinder = { finderFolder = $0; return true }
+                        probe.click("finder.\(folder.lastPlayed.id)")
+                        checks["cardPathOpensItsFolderInFinder"] = finderFolder == folder.id
+                        model.openFolderInFinder = openInFinder
+                        checks["folderFilesInitiallyCollapsed"] = probe.find(filesButton) != nil && probe.find(earlierFile) == nil
+                        probe.click(filesButton)
+                        await settle(0.3)
+                        checks["seeFilesShowsEarlierEpisode"] = probe.find(earlierFile) != nil
+                        checks["seeFilesIncludesUnplayedEpisodeWithoutRecordingIt"] = probe.find("file.\(unplayed.path)") != nil
+                            && !model.history.contains { $0.url == unplayed }
+                        await captureLayouts("history-expanded")
+                        if CommandLine.arguments.contains("--headless"), ProcessInfo.processInfo.environment["PLAYER_HEADLESS_LAYOUT_DIR"] != nil {
+                            let preferences = PlayerPreferences.shared
+                            let savedAppearance = preferences.appearance
+                            preferences.appearance = "Light"
+                            await captureLayouts("history-expanded-light")
+                            preferences.appearance = savedAppearance
+                            await settle(0.2)
+                        }
+                        probe.click(filesButton)
+                        await settle(0.3)
+                        checks["hideFilesCollapsesCard"] = probe.find(filesButton) != nil && probe.find(earlierFile) == nil
+                        probe.click("Continue Watching.\(folder.lastPlayed.id)")
+                        await settle(1.5)
+                        checks["folderResumesLatestFile"] = model.media == folder.lastPlayed.url && !model.paused
+                            && model.position >= 9.9 && model.position < 13
+                        model.showHistory()
+                    } else { checks["folderResumesLatestFile"] = false }
                     model.openHistory(previous)
                     await settle(1.5)
                     checks["historyClickResumes"] = model.media == previous.url && model.engine.path == previous.url.path
@@ -1724,8 +1817,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                     checks["replayingDoesNotDuplicateHistory"] = model.history.count == 2 && model.history.first?.id == previous.id
                     model.removeHistory(previous)
                     checks["removeFromHistory"] = model.history.count == 1 && !model.history.contains(where: { $0.id == previous.id })
+                    if let latest = model.history.first {
+                        let probe = HistoryCardSmokeProbe(window: window)
+                        let unplayed = latest.url.deletingLastPathComponent().appendingPathComponent("Northern.Lights.S02E05.mkv")
+                        await settle(0.3)
+                        probe.click("files.\(latest.id)")
+                        await settle(0.4)
+                        probe.click("file.\(unplayed.path)")
+                        await settle(1)
+                        checks["unplayedFolderRowStartsPlayback"] = model.loaded && model.media == unplayed && !model.paused
+                        model.showHistory()
+                        await settle(0.3)
+                        if let folderEntry = model.history.first {
+                            probe.click("removeFolder.\(folderEntry.id)")
+                            await settle(0.2)
+                            checks["cardTrashRemovesTheWholeFolder"] = model.history.isEmpty && FileManager.default.fileExists(atPath: unplayed.path)
+                            model.open(unplayed)
+                            await settle(0.5)
+                            model.showHistory()
+                        }
+                    }
+                    let hadHistory = !model.history.isEmpty
                     model.clearHistory()
-                    checks["clearHistoryKeepsMediaAndProgress"] = model.history.isEmpty
+                    checks["clearHistoryKeepsMediaAndProgress"] = hadHistory && model.history.isEmpty
                         && FileManager.default.fileExists(atPath: previous.url.path)
                         && RecordStore().load(for: previous.url).position >= 5.9
                     await captureLayouts("empty")
@@ -1750,7 +1864,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 checks["homeStopsPlayback"] = model.media == nil && model.paused && model.engine.flag("idle-active")
                 checks["historySearchFocusedOnReturn"] = window.firstResponder is NSTextView
                 checks["homeShowsSavedProgress"] = abs((model.history.first?.position ?? -99) - 6) < 0.25
-                let next = original.deletingLastPathComponent().appendingPathComponent("Another episode.mkv")
+                let next = original.deletingLastPathComponent().appendingPathComponent("Northern.Lights.S02E04.mkv")
                 model.open(next)
                 await settle()
                 model.togglePause(); model.seek(10)
