@@ -15,6 +15,11 @@ public struct IntroInterval: Codable, Equatable, Sendable {
         start.isFinite && end.isFinite && duration.isFinite && start >= 0 && end > start && end <= duration
     }
     public func contains(_ time: Double) -> Bool { time >= start && time < end }
+    var length: Double { end - start }
+    func agrees(with other: Self) -> Bool { abs(start - other.start) <= 3 && abs(end - other.end) <= 3 }
+    func enclosesInset(_ other: Self) -> Bool {
+        length > other.length + 3 && start <= other.start && end >= other.end
+    }
 }
 
 /// Only explicit episode naming establishes an automatic group.
@@ -46,6 +51,8 @@ public struct IntroEpisode: Equatable {
 }
 
 public enum IntroDetection {
+    /// These openings qualify for a strong pair but need the shorter recovery window.
+    static let shortOpening = 28.0..<40.0
     /// Reject copies/re-encodes as independent evidence, even with unrelated names.
     /// Whole-window agreement differs from a short shared opening or ending.
     public static func sameRecording(_ a: [UInt32], _ b: [UInt32]) -> Bool {
@@ -183,13 +190,14 @@ public enum IntroDetection {
     /// boundaries from short runs. This is only for independently confirmed
     /// templates: every part of the entire sequence must align, including its
     /// edges, and a second plausible occurrence makes the result ambiguous.
-    static func matchConfirmed(_ a: [UInt32], _ b: [UInt32], interval: IntroInterval) -> IntroInterval? {
+    static func matchConfirmed(_ a: [UInt32], _ b: [UInt32], interval: IntroInterval, kind: EpisodeSegmentKind = .intro) -> IntroInterval? {
+        let minimum = kind == .intro ? shortOpening.lowerBound : 40.0
         guard interval.start.isFinite, interval.end.isFinite, interval.start >= 0,
-              (40...300).contains(interval.end - interval.start),
+              (minimum...300).contains(interval.end - interval.start),
               interval.end <= Double(b.count) * step + delay + 3 else { return nil }
         let first = max(0, Int(((interval.start - delay / 2) / step).rounded()))
         let last = min(b.count, Int(((interval.end - delay / 2) / step).rounded()))
-        guard first < last, last - first >= Int(38 / step), Set(b[first..<last]).count >= 150 else { return nil }
+        guard first < last, last - first >= Int((minimum - 2) / step), Set(b[first..<last]).count >= 150 else { return nil }
         var candidates: [(interval: IntroInterval, distance: Double)] = []
         for offset in candidateOffsets(a, b, limit: 24) {
             guard first + offset >= 0, last + offset <= a.count else { continue }

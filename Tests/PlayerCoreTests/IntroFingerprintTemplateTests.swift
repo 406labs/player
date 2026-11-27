@@ -240,6 +240,48 @@ struct IntroFingerprintTemplateTests {
         }
     }
 
+    @Test func shortOpeningRecoversBothEdgesFromReferencesAndSupersedesCachedInset() throws {
+        let root = try root(); defer { try? FileManager.default.removeItem(at: root) }
+        let store = IntroStore(directory: root.appendingPathComponent("cache"))
+        let theme = noise(240, 99)
+        func episode(_ number: Int, noisyEdges: Bool = false) throws -> IntroFingerprintSnapshot {
+            let base = try snapshot(root, number)
+            let audio = theme.enumerated().map { index, word in
+                noisyEdges && !(36..<204).contains(index) ? word ^ 511 : word
+            }
+            return .init(episode: nil, kind: .intro, identity: base.identity, stream: 0,
+                         audioOrdinal: 0, audioTrackCount: 1, language: "eng", duration: 300,
+                         words: noise(number * 100, UInt64(number)) + audio + noise(200, UInt64(number + 10)))
+        }
+        func interval(_ number: Int, inset: Int = 0) -> IntroInterval {
+            let start = Double(number * 100) * IntroDetection.step + IntroDetection.delay / 2
+            return .init(start: start + Double(inset) * IntroDetection.step,
+                         end: start + Double(240 - inset) * IntroDetection.step)
+        }
+        let target = try episode(3, noisyEdges: true), a = try episode(1), b = try episode(2)
+        let fresh = try confirm(target, [a, b])
+        #expect(abs(fresh.interval.start - interval(3).start) < 0.01)
+        #expect(abs(fresh.interval.end - interval(3).end) < 0.01)
+
+        // Recreate the two overlapping templates retained by earlier releases.
+        #expect(try store.compact(a, confirmation: confirm(a, [b])))
+        let inset = IntroFingerprintTemplate(id: UUID(), kind: .intro, words: Array(target.words[200..<640]),
+            offset: 200 * IntroDetection.step, requiredEvidence: 3,
+            members: [.init(target, interval: interval(3, inset: 36)), .init(a, interval: interval(1, inset: 36)),
+                      .init(b, interval: interval(2, inset: 36))])
+        #expect(try store.library.saveTemplate(inset))
+        func cached() -> IntroInterval? {
+            store.knownCompactMatch(identity: target.identity, stream: 0, kind: .intro,
+                                    language: "eng", ordinal: 0, liveFiles: [:])
+        }
+        #expect(cached() == nil)
+        let (full, recovered) = try #require(store.compactMatch(target, liveFiles: [:]))
+        #expect(abs(recovered.start - interval(3).start) < 0.01)
+        #expect(abs(recovered.end - interval(3).end) < 0.01)
+        try store.attach(target, interval: recovered, to: full)
+        #expect(cached() == recovered)
+    }
+
     @Test func noisyKnownThemeRequiresBothEdgesEveryBlockAndOneOccurrence() throws {
         let root = try root(); defer { try? FileManager.default.removeItem(at: root) }
         let store = IntroStore(directory: root.appendingPathComponent("cache"))
@@ -259,6 +301,22 @@ struct IntroFingerprintTemplateTests {
             #expect(match(noise(200, 8) + changed + noise(200, 9)) == nil)
         }
         #expect(match(noise(200, 8) + Array(theme.prefix(400)) + noise(200, 9)) == nil)
+    }
+
+    @Test func visualBoundariesRequireDistinctAlignedFootageAndAVisibleTransition() {
+        let frames = noise(48, 77).map { UInt8(truncatingIfNeeded: $0) }
+        func video(_ values: [UInt8]) -> Data {
+            Data(values.flatMap { Array(repeating: $0, count: 24 * 16) })
+        }
+        let target = Array(repeating: UInt8(0), count: 16) + Array(frames[16...])
+        // The reference cuts to the same moving sequence two frames later.
+        let reference = Array(repeating: UInt8(220), count: 18) + Array(frames[16..<46])
+        #expect(IntroVideoBoundary.correction(target: video(target), reference: video(reference), atStart: true) == -1)
+        #expect(IntroVideoBoundary.correction(target: video(target.reversed()), reference: video(reference.reversed()),
+                                             atStart: false) == 1)
+        #expect(IntroVideoBoundary.correction(target: video(frames), reference: video(frames), atStart: true) == nil)
+        let staticCard = video(Array(repeating: 100, count: 48))
+        #expect(IntroVideoBoundary.correction(target: staticCard, reference: staticCard, atStart: true) == nil)
     }
 
     @Test func noisyKnownOutroStillRequiresAnActualFileEnd() throws {

@@ -111,13 +111,21 @@ public final class IntroAnalysis {
             // Keep observations even when there is no match yet. Later standalone
             // releases can establish a new theme without the earlier files.
             guard current(token), identity.isCurrent else { throw Failure.cancelled }
-            if let (template, interval) = store.compactMatch(observation, liveFiles: liveFiles) {
-                try? store.attach(observation, interval: interval, to: template)
+            let templates = store.usableTemplates(kind: observation.kind, liveFiles: liveFiles)
+            if let (template, interval) = store.compactMatch(observation, templates: templates) {
+                let reference = template.members.first {
+                    $0.identity != identity && liveFiles[$0.identity.path] == $0.identity
+                } ?? template.representative
+                let visual = try visualTiming(observation, interval: interval, reference: reference.identity,
+                                              referenceInterval: reference.interval, token: token, deadline: deadline)
+                let checked = observation.kind == .intro && interval.length < IntroDetection.shortOpening.lowerBound
+                    ? Set(templates.filter { $0.extendsOpening(in: template) }.map(\.id)) : nil
+                try? store.attach(observation, interval: interval, to: template, playbackInterval: visual, checkedLongerTemplates: checked)
                 let references = template.members.prefix(template.requiredEvidence).map(\.identity).filter { $0 != identity }
-                try? store.saveDetection(.init(interval: interval, source: .audio, references: references,
+                try? store.saveDetection(.init(interval: visual ?? interval, source: .audio, references: references,
                                                strongPair: references.count == 1 ? true : nil),
                                          for: identity, track: request.trackKey, kind: request.kind)
-                return Result(interval: request.captureOnly ? nil : interval,
+                return Result(interval: request.captureOnly ? nil : (visual ?? interval),
                               message: request.captureOnly ? "Episode fingerprint retained." : "\(request.kind.title) found by a shared fingerprint.")
             }
             try? store.saveObservation(observation)
@@ -127,15 +135,22 @@ public final class IntroAnalysis {
                 guard current(token), Date() < deadline else { throw Failure.cancelled }
                 guard let confirmed = consensus.consider(snapshot) else { return nil }
                 guard current(token), identity.isCurrent else { throw Failure.cancelled }
+                var visual: IntroInterval?
+                if let reference = confirmed.supporting.first,
+                   let range = confirmed.referenceIntervals[reference.identity.path] {
+                    visual = try visualTiming(observation, interval: confirmed.interval, reference: reference.identity,
+                                              referenceInterval: range, token: token, deadline: deadline)
+                }
+                let playback = visual ?? confirmed.interval
                 for source in confirmed.supporting { library.markUsed(source) }
                 do {
-                    try store.saveDetection(IntroRecord(interval: confirmed.interval, source: .audio,
+                    try store.saveDetection(IntroRecord(interval: playback, source: .audio,
                         references: confirmed.supporting.map(\.identity), strongPair: confirmed.strongPair ? true : nil),
                         for: identity, track: request.trackKey, kind: request.kind)
-                    _ = try store.compact(observation, confirmation: confirmed,
+                    _ = try store.compact(observation, confirmation: confirmed, playbackInterval: visual,
                                           shouldContinue: { self.current(token) && Date() < deadline })
-                } catch { return Result(interval: confirmed.interval, message: "\(request.kind.title) found, but it could not be cached for next time.") }
-                return Result(interval: confirmed.interval, message: "\(request.kind.title) found by audio matching.")
+                } catch { return Result(interval: playback, message: "\(request.kind.title) found, but it could not be cached for next time.") }
+                return Result(interval: playback, message: "\(request.kind.title) found by audio matching.")
             }
             for snapshot in library.references(for: episode, kind: request.kind) {
                 guard current(token) else { throw Failure.cancelled }
@@ -170,6 +185,30 @@ public final class IntroAnalysis {
         } catch Failure.cancelled { return Result(interval: nil, message: "Analysis cancelled.") }
         catch { return Result(interval: nil, message: "Could not analyze this audio.") }
     }
+    private func visualTiming(_ episode: IntroFingerprintSnapshot, interval: IntroInterval, reference: IntroMediaIdentity,
+                              referenceInterval: IntroInterval, token: UUID, deadline: Date) throws -> IntroInterval? {
+        guard episode.kind == .intro, IntroDetection.shortOpening.contains(interval.length),
+              reference != episode.identity, reference.isCurrent else { return nil }
+        let videoDeadline = min(deadline, Date().addingTimeInterval(5))
+        func frames(_ file: IntroMediaIdentity, around time: Double) throws -> Data {
+            let start = time - Double(IntroVideoBoundary.radius)
+            guard start >= 0 else { throw Failure.unavailable }
+            return try run("ffmpeg", ["-nostdin", "-v", "error", "-threads", "1", "-ss", String(start), "-i", file.path,
+                "-map", "0:V:0", "-t", String(2 * IntroVideoBoundary.radius), "-vf",
+                "fps=\(IntroVideoBoundary.rate),scale=24:16:flags=area,format=gray", "-threads", "1", "-f", "rawvideo", "-"],
+                token: token, deadline: videoDeadline)
+        }
+        func correction(_ time: Double, _ other: Double, atStart: Bool) -> Double {
+            guard let a = try? frames(episode.identity, around: time), let b = try? frames(reference, around: other)
+            else { return 0 }
+            return IntroVideoBoundary.correction(target: a, reference: b, atStart: atStart) ?? 0
+        }
+        let refined = IntroInterval(start: interval.start + correction(interval.start, referenceInterval.start, atStart: true),
+                                    end: interval.end + correction(interval.end, referenceInterval.end, atStart: false))
+        guard current(token), episode.identity.isCurrent else { throw Failure.cancelled }
+        return reference.isCurrent && refined != interval && refined.isValid(duration: episode.duration) ? refined : nil
+    }
+
     private func referenceStream(_ url: URL, request: Request, token: UUID, deadline: Date) throws -> (stream: Int, duration: Double?, language: String?, ordinal: Int, count: Int) {
         struct Probe: Decodable {
             struct Stream: Decodable { let index: Int; let tags: [String: String]? }

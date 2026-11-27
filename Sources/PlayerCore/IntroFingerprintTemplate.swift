@@ -10,13 +10,15 @@ struct IntroFingerprintMember: Codable {
     let language: String?
     let duration: Double
     let interval: IntroInterval
+    let playbackInterval: IntroInterval?
+    var checkedLongerTemplates: Set<UUID>?
     let fingerprintID: String
 
-    init(_ snapshot: IntroFingerprintSnapshot, interval: IntroInterval) {
+    init(_ snapshot: IntroFingerprintSnapshot, interval: IntroInterval, playbackInterval: IntroInterval? = nil) {
         identity = snapshot.identity; stream = snapshot.stream
         audioOrdinal = snapshot.audioOrdinal; audioTrackCount = snapshot.audioTrackCount
         language = snapshot.language; duration = snapshot.duration
-        self.interval = interval; fingerprintID = snapshot.fingerprintID
+        self.interval = interval; self.playbackInterval = playbackInterval; fingerprintID = snapshot.fingerprintID
     }
     func accepts(language: String?, ordinal: Int) -> Bool {
         let requested = IntroFingerprintSnapshot.normalizedLanguage(language)
@@ -38,6 +40,13 @@ struct IntroFingerprintTemplate: Codable {
     var members: [IntroFingerprintMember]
 
     var representative: IntroFingerprintMember { members[0] }
+    func extendsOpening(in shorter: Self) -> Bool {
+        kind == .intro && id != shorter.id && members.contains { full in
+            shorter.members.contains { inset in
+                full.identity == inset.identity && full.stream == inset.stream && full.interval.enclosesInset(inset.interval)
+            }
+        }
+    }
     var isValid: Bool {
         guard [2, 3].contains(requiredEvidence), members.count >= requiredEvidence,
               words.count > 180, words.count <= Int((kind == .intro ? 215.0 : 335.0) / IntroDetection.step),
@@ -75,7 +84,7 @@ struct IntroFingerprintTemplate: Codable {
             matched = forward[0]
         } else {
             let relative = IntroInterval(start: known.start - offset, end: known.end - offset)
-            guard let recovered = IntroDetection.matchConfirmed(snapshot.words, words, interval: relative),
+            guard let recovered = IntroDetection.matchConfirmed(snapshot.words, words, interval: relative, kind: kind),
                   forward.allSatisfy({ $0.start >= recovered.start - 3 && $0.end <= recovered.end + 3 }) else { return nil }
             matched = recovered
         }
@@ -98,6 +107,7 @@ struct IntroFingerprintConfirmation {
     let interval: IntroInterval
     let supporting: [IntroFingerprintSnapshot]
     let strongPair: Bool
+    var referenceIntervals: [String: IntroInterval] = [:]
 }
 
 struct IntroFingerprintConsensus {
@@ -134,6 +144,24 @@ struct IntroFingerprintConsensus {
         }
         if strong != nil, let index = supporting.firstIndex(where: { $0.identity == snapshot.identity }) {
             supporting.insert(supporting.remove(at: index), at: 0)
+        }
+        // Two references can agree on just the middle when the primary's
+        // encoding drifts. Check the opening they share with each other, then
+        // require the primary to match that entire opening against both.
+        if kind == .intro, strong == nil, interval.length < IntroDetection.shortOpening.lowerBound, supporting.count >= 2 {
+            let a = supporting[0], b = supporting[1]
+            let inA = IntroDetection.matches(a.words, b.words), inB = IntroDetection.matches(b.words, a.words)
+            if inA.count == 1, inB.count == 1, inA[0].start < a.duration / 2, inB[0].start < b.duration / 2,
+               let fromA = IntroDetection.matchConfirmed(primary.words, a.words, interval: inA[0]),
+               let fromB = IntroDetection.matchConfirmed(primary.words, b.words, interval: inB[0]),
+               fromA.agrees(with: fromB) {
+                let full = IntroInterval(start: max(fromA.start, fromB.start), end: min(fromA.end, fromB.end))
+                if full.isValid(duration: primary.duration), full.enclosesInset(interval),
+                   matches.joined().allSatisfy({ $0.start >= full.start - 3 && $0.end <= full.end + 3 }) {
+                    return .init(interval: full, supporting: [a, b], strongPair: false,
+                                 referenceIntervals: [a.identity.path: inA[0], b.identity.path: inB[0]])
+                }
+            }
         }
         return .init(interval: interval, supporting: supporting, strongPair: strong != nil)
     }
@@ -174,6 +202,18 @@ extension IntroFingerprintLibrary {
 }
 
 extension IntroStore {
+    private typealias TemplateMatch = (IntroFingerprintTemplate, IntroInterval)
+
+    private func preferredMatch(_ matches: [TemplateMatch], kind: EpisodeSegmentKind) -> TemplateMatch? {
+        guard let first = matches.first else { return nil }
+        if matches.allSatisfy({ first.1.agrees(with: $0.1) }) { return first }
+        guard let longest = matches.max(by: { $0.1.length < $1.1.length }),
+              kind == .intro, matches.allSatisfy({ longest.1.agrees(with: $0.1) ||
+                  (longest.1.enclosesInset($0.1) && longest.0.extendsOpening(in: $0.0)) })
+        else { return nil }
+        return longest
+    }
+
     private func usable(_ template: IntroFingerprintTemplate, liveFiles: [String: IntroMediaIdentity]) -> Bool {
         template.members.prefix(template.requiredEvidence).allSatisfy { member in
             let current = liveFiles[member.identity.path] ?? IntroMediaIdentity(url: URL(fileURLWithPath: member.identity.path))
@@ -184,27 +224,46 @@ extension IntroStore {
     func knownCompactMatch(identity: IntroMediaIdentity, stream: Int, kind: EpisodeSegmentKind,
                            language: String?, ordinal: Int, liveFiles: [String: IntroMediaIdentity]) -> IntroInterval? {
         guard override(for: identity, kind: kind)?.source != .dismissed else { return nil }
-        let matches = library.templates(kind: kind).filter { usable($0, liveFiles: liveFiles) }.compactMap { template -> (IntroFingerprintTemplate, IntroInterval)? in
+        let templates = usableTemplates(kind: kind, liveFiles: liveFiles)
+        let matches = templates.compactMap { template -> TemplateMatch? in
             guard let member = template.members.first(where: { $0.identity == identity && $0.stream == stream &&
                 $0.accepts(language: language, ordinal: ordinal) }) else { return nil }
             return (template, member.interval)
         }
-        guard let first = matches.first, matches.allSatisfy({ abs($0.1.start - first.1.start) <= 3 && abs($0.1.end - first.1.end) <= 3 }) else { return nil }
-        library.markUsed(first.0)
-        return first.1
+        guard let best = preferredMatch(matches, kind: kind),
+              let member = best.0.members.first(where: { $0.identity == identity && $0.stream == stream }) else { return nil }
+        // An older cache can contain both the full theme and a shorter one
+        // founded on the same episode. Recheck this file's audio before using
+        // its inset; another episode's timings alone cannot establish its cut.
+        if kind == .intro, best.1.length < IntroDetection.shortOpening.lowerBound,
+           templates.contains(where: { member.checkedLongerTemplates?.contains($0.id) != true && $0.extendsOpening(in: best.0) }) { return nil }
+        library.markUsed(best.0)
+        if let visual = member.playbackInterval, visual.isValid(duration: member.duration),
+           visual.agrees(with: best.1) { return visual }
+        return best.1
     }
     func compactMatch(_ snapshot: IntroFingerprintSnapshot, liveFiles: [String: IntroMediaIdentity]) -> (IntroFingerprintTemplate, IntroInterval)? {
-        let matches = library.templates(kind: snapshot.kind).filter { usable($0, liveFiles: liveFiles) }.compactMap { template in
+        compactMatch(snapshot, templates: usableTemplates(kind: snapshot.kind, liveFiles: liveFiles))
+    }
+    func usableTemplates(kind: EpisodeSegmentKind, liveFiles: [String: IntroMediaIdentity]) -> [IntroFingerprintTemplate] {
+        library.templates(kind: kind).filter { usable($0, liveFiles: liveFiles) }
+    }
+    func compactMatch(_ snapshot: IntroFingerprintSnapshot, templates: [IntroFingerprintTemplate]) -> (IntroFingerprintTemplate, IntroInterval)? {
+        let matches = templates.compactMap { template in
             template.match(snapshot).map { (template, $0) }
         }
-        guard let first = matches.first, matches.allSatisfy({ abs($0.1.start - first.1.start) <= 3 && abs($0.1.end - first.1.end) <= 3 }) else { return nil }
-        return first
+        return preferredMatch(matches, kind: snapshot.kind)
     }
-    func attach(_ snapshot: IntroFingerprintSnapshot, interval: IntroInterval, to template: IntroFingerprintTemplate, lastUsed: Date? = nil) throws {
+    func attach(_ snapshot: IntroFingerprintSnapshot, interval: IntroInterval, to template: IntroFingerprintTemplate,
+                playbackInterval: IntroInterval? = nil, checkedLongerTemplates: Set<UUID>? = nil, lastUsed: Date? = nil) throws {
         try IntroCacheStorage.synchronized {
             var updated = template
-            if !updated.members.contains(where: { $0.identity == snapshot.identity && $0.stream == snapshot.stream }) {
-                updated.members.append(.init(snapshot, interval: interval))
+            if let index = updated.members.firstIndex(where: { $0.identity == snapshot.identity && $0.stream == snapshot.stream }) {
+                if let checkedLongerTemplates { updated.members[index].checkedLongerTemplates = checkedLongerTemplates }
+            } else {
+                var member = IntroFingerprintMember(snapshot, interval: interval, playbackInterval: playbackInterval)
+                member.checkedLongerTemplates = checkedLongerTemplates
+                updated.members.append(member)
             }
             if try library.saveTemplate(updated, lastUsed: lastUsed) {
                 library.remove(snapshot); removeRawFingerprint(snapshot)
@@ -214,14 +273,15 @@ extension IntroStore {
     /// Only discard full windows once the shared replacement is durably written.
     @discardableResult
     func compact(_ primary: IntroFingerprintSnapshot, confirmation: IntroFingerprintConfirmation,
-                 lastUsed: Date? = nil, shouldContinue: () -> Bool = { true }) throws -> Bool {
+                 playbackInterval: IntroInterval? = nil, lastUsed: Date? = nil, shouldContinue: () -> Bool = { true }) throws -> Bool {
         let kind = primary.kind, start = kind.scanStart(duration: primary.duration)
-        var members = [IntroFingerprintMember(primary, interval: confirmation.interval)]
+        var members = [IntroFingerprintMember(primary, interval: confirmation.interval, playbackInterval: playbackInterval)]
         var sources = [primary]
         for reference in confirmation.supporting {
             let referenceStart = kind.scanStart(duration: reference.duration)
             let ends = kind == .outro ? (reference.duration - referenceStart, primary.duration - start) : nil
-            let ranges = IntroDetection.matches(reference.words, primary.words, kind: kind, endTimes: ends)
+            let ranges = confirmation.referenceIntervals[reference.identity.path].map { [$0] }
+                ?? IntroDetection.matches(reference.words, primary.words, kind: kind, endTimes: ends)
             guard ranges.count == 1 else { continue }
             let interval = IntroInterval(start: ranges[0].start + referenceStart, end: min(reference.duration, ranges[0].end + referenceStart))
             guard interval.isValid(duration: reference.duration), kind == .outro || interval.start < reference.duration / 2 else { continue }
