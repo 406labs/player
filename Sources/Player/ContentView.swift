@@ -410,7 +410,8 @@ struct ContentView: View {
         PlaybackProgressReader(progress: model.playbackProgress, enabled: !model.isFullscreen || model.fullscreenControlsVisible) {
         HStack(spacing: 8) {
             if detail > 0 && layout.timeDisplay != .hidden { Text(clockTime(model.position)).fixedSize() }
-            PlaybackSlider(value: model.position, duration: model.duration, media: model.media, previewsEnabled: preferences.timelinePreviews, accent: accent, progressHeight: layout.progressHeight,
+            PlaybackSlider(value: model.position, duration: model.duration, media: model.media, previewsEnabled: preferences.timelinePreviews,
+                           videoStreamIndex: model.timelineVideoStream, chapters: model.chapters, accent: accent, progressHeight: layout.progressHeight,
                            bookmarks: model.bookmarks, intro: model.playbackIntro, outro: model.playbackOutro,
                            onChange: { model.scrub(to: $0) }, onEditingChanged: { model.setScrubbing($0) })
                 .frame(minWidth: 48, idealWidth: 140, maxWidth: .infinity).frame(height: 32)

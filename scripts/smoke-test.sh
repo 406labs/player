@@ -22,6 +22,33 @@ ffmpeg -nostdin -v error -f lavfi -i 'testsrc2=size=960x540:rate=24:duration=24'
     -metadata:s:a:0 language=eng -metadata:s:a:1 language=spa \
     -metadata:s:s:0 language=eng -metadata:s:s:1 language=spa -y "$fixture_dir/Playback test.mkv"
 media_file="$fixture_dir/Playback test.mkv"
+if [[ " $* " == *" --preview-test "* ]]; then
+    cat > "$fixture_dir/preview-chapters.txt" <<'CHAPTERS'
+;FFMETADATA1
+[CHAPTER]
+TIMEBASE=1/1000
+START=0
+END=7500
+title=Cold open
+[CHAPTER]
+TIMEBASE=1/1000
+START=7500
+END=14000
+title=Opening credits
+[CHAPTER]
+TIMEBASE=1/1000
+START=14000
+END=65000
+title=Act two
+CHAPTERS
+    ffmpeg -nostdin -v error -f lavfi -i 'color=green:s=480x270:r=24:d=65' \
+        -f lavfi -i "color=red:s=480x270:r=24:d=65,drawbox=color=blue:t=fill:enable='gte(t,7.5)',drawbox=color=yellow:t=fill:enable='between(t,28,40)'" \
+        -i "$fixture_dir/preview-chapters.txt" -map 0:v -map 1:v -map_chapters 2 -c:v libx264 -preset ultrafast -g 24 \
+        -disposition:v:0 0 -disposition:v:1 default "$fixture_dir/Preview.mkv"
+    ffmpeg -nostdin -v error -i "$media_file" -map 0:a:0 -c copy "$fixture_dir/Preview audio.m4a"
+    ffmpeg -nostdin -v error -ss 7.25 -i "$fixture_dir/Preview.mkv" -map 0:v:1 -map_chapters -1 -t 0.5 -c:v libx264 "$fixture_dir/Preview short.mp4"
+    media_file="$fixture_dir/Preview.mkv"
+fi
 if [[ " $* " == *" --track-preferences-test "* ]]; then
     mv "$media_file" "$fixture_dir/Episode 1.mkv"
     media_file="$fixture_dir/Episode 1.mkv"

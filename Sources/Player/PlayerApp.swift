@@ -1140,20 +1140,55 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 let panel = window.childWindows?.compactMap { $0 as? TimelinePreviewPanel }.first
                 checks["hoverLoadsFrame"] = panel?.imageView.image != nil
                 checks["retinaThumbnail"] = (panel?.imageView.image?.representations.first?.pixelsWide ?? 0) >= 400
-                for index in 1...20 { hover(Double(index) / 25); await settle(0.02) }
+                slider.hidePreview()
+                var sawBlueDraft = false, sawYellowDraft = false
+                for index in 1...40 {
+                    hover(0.2 + 0.6 * Double(index) / 40)
+                    await settle(0.015)
+                    if panel?.timestamp.stringValue.contains("≈") == true, let color = previewSampleColor(panel) {
+                        sawBlueDraft = sawBlueDraft || color.blueComponent > 0.8
+                        sawYellowDraft = sawYellowDraft || (color.redComponent > 0.8 && color.greenComponent > 0.8)
+                    }
+                }
+                checks["draftsAdvanceDuringContinuousHover"] = sawBlueDraft && sawYellowDraft
                 await settle(1)
                 checks["rapidHoverEndsAtLatestTime"] = panel?.timestamp.stringValue == clockTime(slider.maxValue * 0.8) && panel?.imageView.alphaValue == 1 && panel?.imageView.image != nil
                 checks["previewDoesNotSeek"] = model.paused && abs(model.position - initialPosition) < 0.1
                 capture(panel?.contentView, name: "timeline-preview")
+                hover(7.49 / slider.maxValue); await settle(0.4)
+                checks["beforeCutShowsCurrentFrame"] = (previewSampleColor(panel)?.redComponent ?? 0) > 0.8
+                hover(7.51 / slider.maxValue); await settle(0.4)
+                checks["afterCutShowsSelectedVideoFrame"] = model.timelineVideoStream == 1 && (previewSampleColor(panel)?.blueComponent ?? 0) > 0.8
+                checks["refinementKeepsIntroAndChapter"] = panel?.timestamp.stringValue == "Intro · 0:07" && panel?.chapter.stringValue == "Opening credits"
                 hover(0); await settle(0.7)
                 checks["previewClampedAtLeftEdge"] = (panel?.frame.minX ?? 0) >= window.frame.minX
                 hover(1); await settle(0.7)
                 checks["previewClampedAtRightEdge"] = (panel?.frame.maxX ?? .infinity) <= window.frame.maxX
+                checks["endpointKeepsPointerTime"] = panel?.timestamp.stringValue == clockTime(model.duration)
+                checks["endpointShowsFinalChapterAndFrame"] = panel?.chapter.stringValue == "Act two" && (previewSampleColor(panel)?.blueComponent ?? 0) > 0.8
                 // A widescreen frame gets a shorter card without cropping or empty bands.
+                panel?.setCaption("0:00", chapter: nil)
                 panel?.display(image: NSImage(size: NSSize(width: 480, height: 200)))
                 checks["widescreenCardFitsFrame"] = abs((panel?.frame.height ?? 0) - (200 / 2.4 + 36)) < 1
                 hover(0.5); slider.hidePreview(); await settle(0.7)
                 checks["lateFrameCannotReopenPreview"] = panel?.isVisible == false && panel?.parent == nil && panel?.imageView.image == nil
+                PlayerPreferences.shared.timelinePreviews = false; await settle(0.15)
+                hover(0.8); await settle(0.3)
+                checks["disabledThumbnailsKeepTimeAndChapter"] = slider.thumbnailSource == nil && panel?.parent === window && panel?.imageView.image == nil
+                    && panel?.timestamp.stringValue == clockTime(model.duration * 0.8) && panel?.chapter.stringValue == "Act two"
+                PlayerPreferences.shared.timelinePreviews = true
+                if let directory = model.media?.deletingLastPathComponent() {
+                    model.open(directory.appendingPathComponent("Preview audio.m4a")); await settle(0.7)
+                    hover(0.6); await settle(0.3)
+                    checks["audioOnlyShowsTime"] = model.loaded && model.timelineVideoStream == nil && slider.thumbnailSource == nil && panel?.parent === window
+                        && panel?.imageView.image == nil && panel?.timestamp.stringValue == clockTime(model.duration * 0.6)
+                    model.open(directory.appendingPathComponent("Preview short.mp4")); await settle(0.7)
+                    hover(0.8); await settle(0.4)
+                    checks["subsecondClipUsesActualDuration"] = model.loaded && slider.maxValue > 0 && slider.maxValue < 1
+                        && slider.maxValue == model.duration && (previewSampleColor(panel)?.blueComponent ?? 0) > 0.8
+                        && panel?.timestamp.stringValue == "0:00"
+                }
+                slider.hidePreview()
             } else { checks["timelineFound"] = false }
             checks["commandSlashHandled"] = NSApp.mainMenu?.performKeyEquivalent(with: testKey(code: 44, characters: "/", modifiers: .command)) == true
             await settle(0.6)

@@ -9,6 +9,7 @@ public struct MediaTrack: Identifiable, Equatable {
     public let streamIndex: Int?
     public let codec: String
     public let selected: Bool
+    public let isAlbumArt: Bool
     public let language: String?
     public let name: String?
     public let isDefault: Bool
@@ -23,6 +24,7 @@ public struct MediaTrack: Identifiable, Equatable {
         externalFile = raw["external-filename"] as? String
         streamIndex = raw["ff-index"] as? Int
         selected = raw["selected"] as? Bool ?? false
+        isAlbumArt = raw["albumart"] as? Bool == true
         let name = raw["title"] as? String
         self.name = name
         isDefault = raw["default"] as? Bool ?? false

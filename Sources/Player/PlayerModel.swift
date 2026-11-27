@@ -262,7 +262,7 @@ final class PlayerModel: ObservableObject {
     var canExportClip: Bool { loaded && duration.isFinite && duration > 0 && (clipSource?.modes.isEmpty == false) }
     private var clipSource: ClipExportSource? {
         guard let media else { return nil }
-        let video = tracks.first { $0.kind == "video" && $0.selected && $0.externalFile == nil }
+        let video = selectedEmbeddedVideo
         let audio = audioTracks.first { $0.id == selectedAudioID }
         return ClipExportSource(media: media, duration: duration, videoStream: video?.streamIndex,
                                 audioStream: audio?.streamIndex ?? (audio?.externalFile != nil ? 0 : nil),
@@ -298,6 +298,11 @@ final class PlayerModel: ObservableObject {
     @Published var showShortcuts = false
     @Published var isPictureInPicture = false { didSet { updateSubtitlePosition() } }
     var onTogglePictureInPicture: (() -> Void)?
+    var selectedEmbeddedVideo: MediaTrack? { tracks.first { $0.kind == "video" && $0.selected && $0.externalFile == nil } }
+    var timelineVideoStream: Int? {
+        guard let video = selectedEmbeddedVideo, !video.isAlbumArt else { return nil }
+        return video.streamIndex
+    }
     var canPictureInPicture: Bool { media != nil && tracks.contains(where: { $0.kind == "video" }) }
     @Published var search = "" { didSet { filterTranscript() } }
     @Published var notice: String?
