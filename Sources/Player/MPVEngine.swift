@@ -339,6 +339,8 @@ final class VideoView: NSOpenGLView {
         layer?.setAffineTransform(.identity)
         super.viewWillMove(toSuperview: newSuperview)
     }
+    // In PiP the first click must start a drag even when the panel is not key.
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { dragWindowOnMouseDown || super.acceptsFirstMouse(for: event) }
     override func mouseDown(with event: NSEvent) {
         if event.clickCount == 2 { onFullscreen?() }
         else if dragWindowOnMouseDown { window?.performDrag(with: event) }

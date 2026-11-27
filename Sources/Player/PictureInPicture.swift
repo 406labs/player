@@ -382,6 +382,7 @@ private final class FloatingVideoResizeView: NSView {
 
 private final class FloatingVideoOverlay: NSHostingView<FloatingVideoControls> {
     static let bottomControlsHeight: CGFloat = 72
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? {
         let local = convert(point, from: superview)
         let fromBottom = isFlipped ? bounds.height - local.y : local.y
