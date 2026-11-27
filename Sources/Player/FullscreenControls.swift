@@ -26,8 +26,12 @@ final class FullscreenControls: NSObject {
     init(model: PlayerModel, window: NSWindow, automatic: Bool = true,
          now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
          isActive: (() -> Bool)? = nil,
-         hideCursor: @escaping () -> Void = { NSCursor.hide() },
-         showCursor: @escaping () -> Void = { NSCursor.unhide() }) {
+         // hide()/unhide() keep a process-wide counter that can drift when a call lands
+         // while the app is inactive or the pointer is elsewhere, leaving the cursor
+         // hidden for seconds after it moves. The system-managed variant has no
+         // counter and reveals the cursor on the first movement without our help.
+         hideCursor: @escaping () -> Void = { NSCursor.setHiddenUntilMouseMoves(true) },
+         showCursor: @escaping () -> Void = { NSCursor.setHiddenUntilMouseMoves(false) }) {
         self.automatic = automatic
         self.model = model
         self.window = window
