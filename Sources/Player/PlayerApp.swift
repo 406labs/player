@@ -1170,6 +1170,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                     let point = slider.convert(NSPoint(x: bar.minX + bar.width * fraction, y: slider.bounds.midY), to: nil)
                     let event = NSEvent.mouseEvent(with: .mouseMoved, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                                                   windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0)!
+                    // The pointer rests where the event put it, wherever the real one is.
+                    slider.pointerLocation = { _ in point }
                     slider.mouseMoved(with: event)
                 }
                 hover(0.1)
@@ -1207,6 +1209,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 panel?.setCaption("0:00", chapter: nil)
                 panel?.display(image: NSImage(size: NSSize(width: 480, height: 200)))
                 checks["widescreenCardFitsFrame"] = abs((panel?.frame.height ?? 0) - (200 / 2.4 + 36)) < 1
+                // A message below the controls moves the timeline under a resting pointer.
+                @MainActor func timelineTop() -> CGFloat { window.convertToScreen(slider.convert(slider.bounds, to: nil)).maxY }
+                hover(0.5); await settle(0.4)
+                let restingTop = timelineTop()
+                model.notice = "Timeline preview smoke test"; await settle(0.8)
+                checks["previewLeavesWhenTimelineMovesAway"] = abs(timelineTop() - restingTop) > 16 && panel?.parent == nil && panel?.isVisible == false
+                hover(0.5); await settle(0.4)
+                slider.pointerLocation = { _ in slider.convert(NSPoint(x: slider.bounds.midX, y: slider.bounds.midY), to: nil) }
+                let raisedTop = timelineTop()
+                model.notice = nil; await settle(0.8)
+                checks["previewFollowsMovedTimeline"] = abs(timelineTop() - raisedTop) > 16 && panel?.parent === window
+                    && abs((panel?.frame.minY ?? 0) - timelineTop() - 10) < 1
+                // Moves forwarded to a focused timeline from elsewhere in the window do not preview.
+                let outside = slider.convert(NSPoint(x: slider.bounds.midX, y: slider.bounds.midY), to: nil)
+                if let event = NSEvent.mouseEvent(with: .mouseMoved, location: NSPoint(x: outside.x, y: outside.y + 200), modifierFlags: [],
+                                                  timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                                                  context: nil, eventNumber: 0, clickCount: 0, pressure: 0) {
+                    slider.mouseMoved(with: event)
+                }
+                checks["movesOutsideTimelineHidePreview"] = panel?.parent == nil
                 hover(0.5); slider.hidePreview(); await settle(0.7)
                 checks["lateFrameCannotReopenPreview"] = panel?.isVisible == false && panel?.parent == nil && panel?.imageView.image == nil
                 PlayerPreferences.shared.timelinePreviews = false; await settle(0.15)

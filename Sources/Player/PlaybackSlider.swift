@@ -102,12 +102,20 @@ final class TimelineSlider: NSSlider {
     private var prepared = false
     private var previewApproximate = false
     private var resignObserver: NSObjectProtocol?
+    /// The pointer in window coordinates. Smoke tests replace it to hover without the real pointer.
+    var pointerLocation: (NSWindow) -> NSPoint = { $0.mouseLocationOutsideOfEventStream }
+    private var anchoredFrame = NSRect.zero
+    private var hoverWatch: Timer?
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
-        if let hoverArea { removeTrackingArea(hoverArea) }
-        let area = NSTrackingArea(rect: .zero, options: [.inVisibleRect, .mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow], owner: self)
-        addTrackingArea(area); hoverArea = area
+        // inVisibleRect keeps one area current. Replacing it mid-hover drops the exit
+        // that would hide the card once the timeline has moved away from the pointer.
+        if hoverArea == nil {
+            let area = NSTrackingArea(rect: .zero, options: [.inVisibleRect, .mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow], owner: self)
+            addTrackingArea(area); hoverArea = area
+        }
+        reconcilePreview()
     }
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
@@ -121,9 +129,15 @@ final class TimelineSlider: NSSlider {
     }
     override func mouseEntered(with event: NSEvent) { mouseMoved(with: event) }
     override func mouseExited(with event: NSEvent) { hidePreview() }
-    override func mouseMoved(with event: NSEvent) {
+    override func mouseMoved(with event: NSEvent) { hover(at: convert(event.locationInWindow, from: nil)) }
+
+    private func pointerIsOver(_ point: NSPoint) -> Bool { bounds.insetBy(dx: -1, dy: -1).contains(point) }
+    private func timelineFrame(in window: NSWindow) -> NSRect { window.convertToScreen(convert(bounds, to: nil)) }
+
+    private func hover(at point: NSPoint) {
         guard isEnabled, !tracking, media != nil, let window, window.attachedSheet == nil, maxValue > 0 else { return }
-        let point = convert(event.locationInWindow, from: nil)
+        // The window also sends moves to its first responder, wherever the pointer is.
+        guard pointerIsOver(point) else { hidePreview(); return }
         let track = (cell as? PlayerSliderCell)?.paintedTrackRect(flipped: isFlipped) ?? bounds
         let fraction = max(0, min(1, (point.x - track.minX) / max(1, track.width)))
         // Over a marker, preview the bookmark itself rather than a frame beside it.
@@ -132,13 +146,32 @@ final class TimelineSlider: NSSlider {
         let panel = previewPanel ?? TimelinePreviewPanel(); previewPanel = panel
         refreshCaption()
         previewAnchor = convert(NSPoint(x: point.x, y: isFlipped ? bounds.minY : bounds.maxY), to: nil)
+        anchoredFrame = timelineFrame(in: window)
         positionPreview()
         if panel.parent !== window { window.addChildWindow(panel, ordered: .above) }
         if window.isVisible { panel.orderFront(nil) }
+        watchHover()
         updateSample()
     }
 
+    /// Layout can move the timeline under a resting pointer, and no mouse event reports it.
+    /// Follow the timeline, or hide the card once the pointer is no longer over it.
+    private func reconcilePreview() {
+        guard let window, previewPanel?.parent != nil else { return }
+        let point = convert(pointerLocation(window), from: nil)
+        guard isEnabled, window.attachedSheet == nil, pointerIsOver(point) else { hidePreview(); return }
+        if timelineFrame(in: window) != anchoredFrame { hover(at: point) }
+    }
+    // A backstop while the card is up: an exit event lost for any reason must not strand it.
+    private func watchHover() {
+        guard hoverWatch == nil else { return }
+        let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in self?.reconcilePreview() }
+        timer.tolerance = 0.1
+        RunLoop.main.add(timer, forMode: .common); hoverWatch = timer
+    }
+
     func configureHover(media: URL?, streamIndex: Int?) {
+        let previousSize = previewPanel?.frame.size
         if self.media != media || self.streamIndex != streamIndex {
             let keepCard = self.media == media && previewPanel?.parent != nil
             if keepCard { resetRequests() } else { hidePreview() }
@@ -153,8 +186,8 @@ final class TimelineSlider: NSSlider {
             return
         }
         preparePreviewsIfNeeded()
+        reconcilePreview()
         if previewPanel?.parent != nil {
-            let previousSize = previewPanel?.frame.size
             refreshCaption()
             updateSample()
             if previewPanel?.frame.size != previousSize { positionPreview() }
@@ -304,13 +337,14 @@ final class TimelineSlider: NSSlider {
     }
     func hidePreview() {
         hoveredBookmark = nil
+        hoverWatch?.invalidate(); hoverWatch = nil
         resetRequests()
         if let panel = previewPanel { panel.parent?.removeChildWindow(panel) }
         previewPanel?.orderOut(nil)
     }
     deinit {
         if let resignObserver { NotificationCenter.default.removeObserver(resignObserver) }
-        settleRequest?.cancel(); previewProvider.cancel(); previewPanel?.close()
+        hoverWatch?.invalidate(); settleRequest?.cancel(); previewProvider.cancel(); previewPanel?.close()
     }
 
 
