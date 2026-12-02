@@ -4,6 +4,27 @@ A small, macOS-only player for local video and audio. Native SwiftUI controls, m
 
 This is a working first version, built for one job: open a file and watch it. The home screen keeps a small local playback history. No library scanning, streaming UI, network browser, or plugin system. Optional OpenSubtitles integration finds subtitles for the current file.
 
+![Player paused during an episode's opening, with the Skip Intro button and a timeline preview labeled Intro](docs/screenshots/skip-intro.webp)
+
+## Highlights
+
+**Skip intros and outros without setup.** Player compares audio fingerprints across nearby episodes to find the opening and ending theme. Labeled chapters work too. Detected segments appear as dashes on the timeline, and **Skip Intro** / **Skip Outro** appear while they play. Nothing to tag or configure. See [Episode intros and outros](#episode-intros-and-outros).
+
+**Fix out-of-sync subtitles in place.** Pause on a spoken line, find it in the transcript and match it to the current time. Fix gradual drift with a second point. The visual timeline shows the audio waveform under the subtitle blocks, so you can drag the whole track or just the later lines into place. Corrections are saved per file and can be exported as a synced SRT or ASS. See [Subtitle timing](#subtitle-timing) and [Visual subtitle sync](#visual-subtitle-sync-poc).
+
+![Subtitle timing sidebar and the Visual Subtitle Sync waveform drawer open together](docs/screenshots/subtitle-sync.webp)
+
+**Pick up where you left off.** The home screen groups recent files by folder with progress and a **Continue Watching** button. During playback, the episode sidebar lists the rest of the folder with each episode's watch progress.
+
+<table>
+  <tr>
+    <td><img src="docs/screenshots/history.webp" alt="Playback history with folder cards, progress and Continue Watching buttons"></td>
+    <td><img src="docs/screenshots/episodes.webp" alt="Episode sidebar listing the folder's episodes beside the video"></td>
+  </tr>
+</table>
+
+<sub>Screenshots use Blender Foundation open movies: <a href="https://studio.blender.org/films/tears-of-steel/">Tears of Steel</a>, <a href="https://studio.blender.org/films/big-buck-bunny/">Big Buck Bunny</a>, <a href="https://studio.blender.org/films/sintel/">Sintel</a> (CC BY 3.0) and <a href="https://studio.blender.org/films/elephants-dream/">Elephants Dream</a> (CC BY 2.5), © Blender Foundation. "Open Movie Anthology" is a demo folder cut from these films, with Big Buck Bunny's opening and credits as a shared intro and outro.</sub>
+
 ## Run
 
 Requires macOS 14 or later, Xcode Command Line Tools (Swift 6+), and Homebrew.
@@ -183,7 +204,7 @@ Corrections and resume positions are stored in `com.carlos.player.playback` exte
 
 In **Settings → Integrations → Finder**, independently enable or disable the last-seen tag and watch-progress comments. Both default to on. Enabling one applies it to the currently loaded file; disabling one stops future updates and leaves existing metadata in place. Player’s own resume history and subtitle timing continue to save either way.
 
-The behavior follows [vlc-last-seen](../vlc-last-seen):
+How it works:
 
 - Opening a playable file moves the `last-seen` tag within its folder, preserving other tags. Choose its color (blue by default, or None for an uncolored tag) in Finder integration settings; changes apply to the current file and files opened next. When moving or recoloring the tag, Player clears a matching legacy Finder label unless another tag uses that color. Standalone labels without a `last-seen` tag are left untouched.
 - Watch percentage is the first line of the file's Finder comment; other comment lines remain.
