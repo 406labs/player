@@ -80,7 +80,7 @@ for argument in "$@"; do
     if [ "$argument" = "--fullscreen-history-test" ]; then
         export PLAYER_HISTORY_FILE="$fixture_dir/History.json"
     fi
-    if [ "$argument" = "--history-test" ]; then
+    if [ "$argument" = "--history-test" ] || [ "$argument" = "--episode-order-test" ]; then
         cp "$media_file" "$fixture_dir/Northern.Lights.S02E04.mkv"
         cp "$media_file" "$fixture_dir/Northern.Lights.S02E05.mkv"
         export PLAYER_HISTORY_FILE="$fixture_dir/History.json"
@@ -162,7 +162,7 @@ import json, subprocess, sys
 with open(sys.argv[1]) as f:
     result = json.load(f)
 print(json.dumps(result, indent=2))
-for key in ("renderChecks", "energyChecks", "fullscreenHistoryChecks"):
+for key in ("renderChecks", "energyChecks", "fullscreenHistoryChecks", "episodeOrderChecks"):
     if key in result:
         assert result[key] and all(result[key].values()), result
         sys.exit(0)

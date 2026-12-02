@@ -121,6 +121,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             else if CommandLine.arguments.contains("--preferences-test") { runPreferencesSmokeTest() }
             else if CommandLine.arguments.contains("--seek-test") { runSeekSmokeTest() }
             else if CommandLine.arguments.contains("--transcript-test") { runTranscriptSmokeTest() }
+            else if CommandLine.arguments.contains("--episode-order-test") { runEpisodeOrderSmokeTest(model: model, window: window) }
             else if CommandLine.arguments.contains("--history-test") { runHistorySmokeTest(relaunch: false) }
             else if CommandLine.arguments.contains("--history-relaunch-test") { runHistorySmokeTest(relaunch: true) }
             else if CommandLine.arguments.contains("--sync-test") { runSyncSmokeTest() }

@@ -287,6 +287,7 @@ swift run Player /absolute/path/to/video.mkv
 ./scripts/smoke-test.sh --online-subtitles-test
 ./scripts/smoke-test.sh --next-file-test
 ./scripts/smoke-test.sh --next-file-keys-test --headless
+./scripts/smoke-test.sh --episode-order-test --headless
 ./scripts/smoke-test.sh --preview-test
 ./scripts/smoke-test.sh --pip-test
 ./scripts/smoke-test.sh --episodes-test --headless

@@ -477,7 +477,7 @@ final class PlayerModel: ObservableObject {
         return queue.adjacent(direction)
     }
 
-    private static func episodeOrder(for url: URL) async -> TVmazeEpisodeOrder? {
+    @MainActor private static func episodeOrder(for url: URL) async -> TVmazeEpisodeOrder? {
         guard let query = TVmazeQuery(media: url),
               let found = try? await TVmazeService.shared.catalog(for: query, options: PlayerPreferences.shared.tvmazeOptions),
               !found.catalog.isEmpty else { return nil }
@@ -490,7 +490,8 @@ final class PlayerModel: ObservableObject {
         let folder = url.deletingLastPathComponent().standardizedFileURL
         guard episodeOrder?.folder != folder else { return }
         episodeOrder = nil
-        Task { [weak self] in
+        // The service runs on its own actor; publish its result on the UI actor.
+        Task { @MainActor [weak self] in
             guard let order = await Self.episodeOrder(for: url) else { return }
             guard let self, self.media?.deletingLastPathComponent().standardizedFileURL == folder else { return }
             self.episodeOrder = order
@@ -501,7 +502,8 @@ final class PlayerModel: ObservableObject {
         let entry = folder.lastPlayed
         guard entry.isFinished else { openHistory(entry); return }
         guard PlayerPreferences.shared.tvmazeEpisodeOrder else { openNext(after: entry, in: folder.id, order: nil); return }
-        Task { [weak self] in
+        // Opening the file also updates AppKit and must resume on the main actor.
+        Task { @MainActor [weak self] in
             let order = await Self.episodeOrder(for: entry.url)
             self?.openNext(after: entry, in: folder.id, order: order)
         }
