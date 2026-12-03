@@ -33,8 +33,8 @@ struct AppearancePreferencesView: View {
     @ObservedObject var preferences = PlayerPreferences.shared
     private var page: State<String>
     init(page: String = "themes") { self.page = State(initialValue: page) }
-    private var draftState = State<PlayerTheme?>(initialValue: nil)
-    private var confirmingDelete = State(initialValue: false)
+    private let draftState = State<PlayerTheme?>(initialValue: nil)
+    private let confirmingDelete = State(initialValue: false)
     private var draft: PlayerTheme? {
         get { draftState.wrappedValue }
         nonmutating set { draftState.wrappedValue = newValue }

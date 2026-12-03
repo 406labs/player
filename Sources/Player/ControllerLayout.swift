@@ -109,7 +109,7 @@ struct ControllerRail<Transport: View, Tools: View, Overflow: View, Timeline: Vi
     @ViewBuilder var tools: () -> Tools
     @ViewBuilder var overflow: () -> Overflow
     @ViewBuilder var timeline: () -> Timeline
-    private var measuredWidth = State<CGFloat>(initialValue: 800)
+    private let measuredWidth = State<CGFloat>(initialValue: 800)
     private var plan: ControllerLayoutPlan { options.plan(width: measuredWidth.wrappedValue, height: height, previousNext: previousNext) }
 
     var body: some View {

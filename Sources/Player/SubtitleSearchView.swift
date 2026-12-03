@@ -102,7 +102,7 @@ final class SubtitleSearchModel: ObservableObject {
 struct SubtitleSearchView: View {
     @ObservedObject var player: PlayerModel
     @StateObject private var search: SubtitleSearchModel
-    @ObservedObject private var settings = OpenSubtitlesSettings.shared
+    @ObservedObject var settings = OpenSubtitlesSettings.shared
     init(player: PlayerModel, media: URL) {
         self.player = player
         _search = StateObject(wrappedValue: SubtitleSearchModel(media: media, mediaSession: player.mediaSession))

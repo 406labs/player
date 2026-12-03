@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct ControllerSettingsView: View {
-    @ObservedObject private var preferences = PlayerPreferences.shared
+    @ObservedObject var preferences = PlayerPreferences.shared
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {

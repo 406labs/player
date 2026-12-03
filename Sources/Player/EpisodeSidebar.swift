@@ -4,8 +4,8 @@ import PlayerCore
 struct EpisodeSidebar: View {
     @ObservedObject var model: PlayerModel
     @ObservedObject var visibility: HUDVisibility
-    @ObservedObject private var preferences = PlayerPreferences.shared
-    private var query = State(initialValue: "")
+    @ObservedObject var preferences = PlayerPreferences.shared
+    private let query = State(initialValue: "")
 
     var body: some View {
         PlaybackProgressReader(progress: model.playbackProgress, enabled: visibility.isVisible || visibility.isAnimating) {

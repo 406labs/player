@@ -2,9 +2,9 @@ import SwiftUI
 
 struct NextFilePromptView: View {
     @ObservedObject var model: PlayerModel
-    @ObservedObject private var preferences = PlayerPreferences.shared
+    @ObservedObject var preferences = PlayerPreferences.shared
     let prompt: NextFilePrompt
-    private var remember = State<Bool>(initialValue: false)
+    private let remember = State<Bool>(initialValue: false)
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -33,7 +33,7 @@ struct NextFilePromptView: View {
 }
 
 private struct NextFileButtonStyle: ButtonStyle {
-    @ObservedObject private var preferences = PlayerPreferences.shared
+    @ObservedObject var preferences = PlayerPreferences.shared
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label

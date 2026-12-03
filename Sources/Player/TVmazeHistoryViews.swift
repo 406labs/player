@@ -5,7 +5,7 @@ import PlayerCore
 struct TVmazeRemoteImage: View {
     let link: String?
     var circular = false
-    private var image = State<NSImage?>(initialValue: nil)
+    private let image = State<NSImage?>(initialValue: nil)
 
     init(link: String?, circular: Bool = false) { self.link = link; self.circular = circular }
 
@@ -41,7 +41,7 @@ struct TVmazeCardScope<Content: View>: View {
     let entry: PlaybackHistoryEntry
     @ObservedObject var preferences: PlayerPreferences
     private let content: (TVmazeCardData) -> Content
-    private var data = State(initialValue: TVmazeCardData())
+    private let data = State(initialValue: TVmazeCardData())
 
     init(entry: PlaybackHistoryEntry, preferences: PlayerPreferences = .shared, @ViewBuilder content: @escaping (TVmazeCardData) -> Content) {
         self.entry = entry; self.preferences = preferences; self.content = content
@@ -188,9 +188,9 @@ struct PosterRowLayout: Layout {
 struct TVmazeInfoButton: View {
     let entry: PlaybackHistoryEntry
     @ObservedObject var preferences: PlayerPreferences
-    private var showingDetails = State(initialValue: false)
-    private var choosingShow = State(initialValue: false)
-    private var pinned = State(initialValue: false)
+    private let showingDetails = State(initialValue: false)
+    private let choosingShow = State(initialValue: false)
+    private let pinned = State(initialValue: false)
 
     init(entry: PlaybackHistoryEntry, preferences: PlayerPreferences = .shared) {
         self.entry = entry; self.preferences = preferences
@@ -229,9 +229,9 @@ struct TVmazeDetailsView: View {
     let pinned: Bool
     let onChoose: () -> Void
     let onReset: () -> Void
-    private var show = State<TVmazeShow?>(initialValue: nil)
-    private var cast = State<[TVmazeCastMember]>(initialValue: [])
-    private var state = State(initialValue: "Loading…")
+    private let show = State<TVmazeShow?>(initialValue: nil)
+    private let cast = State<[TVmazeCastMember]>(initialValue: [])
+    private let state = State(initialValue: "Loading…")
 
     init(query: TVmazeQuery, preferences: PlayerPreferences = .shared, pinned: Bool = false,
          onChoose: @escaping () -> Void = {}, onReset: @escaping () -> Void = {}) {
@@ -312,10 +312,10 @@ struct TVmazeShowPicker: View {
     let query: TVmazeQuery
     @ObservedObject var preferences: PlayerPreferences
     @Environment(\.dismiss) private var dismiss
-    private var text = State(initialValue: "")
-    private var results = State<[TVmazeShow]>(initialValue: [])
-    private var message = State<String?>(initialValue: nil)
-    private var loading = State(initialValue: false)
+    private let text = State(initialValue: "")
+    private let results = State<[TVmazeShow]>(initialValue: [])
+    private let message = State<String?>(initialValue: nil)
+    private let loading = State(initialValue: false)
 
     init(query: TVmazeQuery, preferences: PlayerPreferences = .shared) { self.query = query; self.preferences = preferences }
 

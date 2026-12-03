@@ -17,10 +17,10 @@ struct SubtitleButtonSurface: ViewModifier {
     var selected = false
     var iconOnly = false
     var pressed = false
-    @ObservedObject private var preferences = PlayerPreferences.shared
+    @ObservedObject var preferences = PlayerPreferences.shared
     @Environment(\.isEnabled) private var enabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    private var hovered = State(initialValue: false)
+    private let hovered = State(initialValue: false)
 
     func body(content: Content) -> some View {
         let accent = preferences.accentColor

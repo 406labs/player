@@ -3,8 +3,8 @@ import PlayerCore
 
 struct TVmazeSettingsView: View {
     @ObservedObject var preferences: PlayerPreferences
-    private var cacheBytes = State<Int?>(initialValue: nil)
-    private var confirmReset = State(initialValue: false)
+    private let cacheBytes = State<Int?>(initialValue: nil)
+    private let confirmReset = State(initialValue: false)
 
     init(preferences: PlayerPreferences = .shared) { self.preferences = preferences }
 

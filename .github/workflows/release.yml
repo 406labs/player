@@ -37,12 +37,24 @@ jobs:
       - name: Install dependencies
         run: brew install mpv pkgconf python ffmpeg chromaprint
 
-      - name: Cache libmpv build
-        uses: actions/cache@v4
+      # Save the libmpv build on its own so a later failure doesn't discard it.
+      - name: Restore libmpv build
+        id: mpv-cache
+        uses: actions/cache/restore@v4
         with:
           path: .build/vendor/mpv
           key: mpv-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/build-mpv.py', 'Support/mpv/*.patch') }}
           restore-keys: mpv-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Build libmpv
+        run: python3 scripts/build-mpv.py
+
+      - name: Save libmpv build
+        if: steps.mpv-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .build/vendor/mpv
+          key: ${{ steps.mpv-cache.outputs.cache-primary-key }}
 
       - name: Build and package
         env:

@@ -2,7 +2,7 @@ import SwiftUI
 
 struct ShortcutSheet: View {
     @ObservedObject var model: PlayerModel
-    @ObservedObject private var preferences = PlayerPreferences.shared
+    @ObservedObject var preferences = PlayerPreferences.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {

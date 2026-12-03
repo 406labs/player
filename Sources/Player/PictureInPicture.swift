@@ -403,7 +403,7 @@ private final class FloatingVideoIndicatorHost: NSHostingView<FloatingVideoIndic
 private struct FloatingVideoIndicator: View {
     let model: PlayerModel
     // Follow only the indicator: observing the model would redraw on every playback sample.
-    private var indicator = State<PlaybackIndicator?>(initialValue: nil)
+    private let indicator = State<PlaybackIndicator?>(initialValue: nil)
     init(model: PlayerModel) { self.model = model }
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -430,8 +430,8 @@ private struct FloatingVideoIndicator: View {
 private struct FloatingVideoControls: View {
     @ObservedObject var model: PlayerModel
     @ObservedObject var visibility: HUDVisibility
-    @ObservedObject private var preferences = PlayerPreferences.shared
-    private var focusedControl = FocusState<String?>()
+    @ObservedObject var preferences = PlayerPreferences.shared
+    private let focusedControl = FocusState<String?>()
     let onReturn: () -> Void
     var onInteractionChanged: (Bool) -> Void = { _ in }
     var body: some View {
@@ -501,8 +501,8 @@ private struct FloatingVideoControls: View {
 
 private struct PictureInPictureButtonStyle: ButtonStyle {
     var prominent: Bool
-    @ObservedObject private var preferences = PlayerPreferences.shared
-    private var hovering = State(initialValue: false)
+    @ObservedObject var preferences = PlayerPreferences.shared
+    private let hovering = State(initialValue: false)
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label

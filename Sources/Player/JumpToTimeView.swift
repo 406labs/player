@@ -8,7 +8,7 @@ struct JumpToTimeView: View {
     private let editing: Bookmark?
     private var input: State<String>
     private var label: State<String>
-    private var error = State<String?>(initialValue: nil)
+    private let error = State<String?>(initialValue: nil)
 
     init(model: PlayerModel, bookmarking: Bool = false) {
         self.model = model

@@ -3,14 +3,14 @@ import PlayerCore
 
 struct HistoryView: View {
     @ObservedObject var model: PlayerModel
-    @ObservedObject private var preferences = PlayerPreferences.shared
-    private var query = State<String>(initialValue: "")
-    private var searchFocused = FocusState<Bool>()
+    @ObservedObject var preferences = PlayerPreferences.shared
+    private let query = State<String>(initialValue: "")
+    private let searchFocused = FocusState<Bool>()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var searching: Bool { !WordSearch(query.wrappedValue).isEmpty }
 
-    private var toggledFolders = State<Set<URL>>(initialValue: [])
+    private let toggledFolders = State<Set<URL>>(initialValue: [])
 
     var body: some View {
         let folders = PlaybackHistoryFolder.groups(in: model.history, query: query.wrappedValue)
@@ -298,8 +298,8 @@ private struct HistoryFolderFiles<Row: View>: View {
     let anchor: URL
     let history: [PlaybackHistoryEntry]
     let row: (URL, PlaybackHistoryEntry?, PlaybackRecord?) -> Row
-    private var files = State<[HistoryFolderFile]?>(initialValue: nil)
-    private var readError = State<String?>(initialValue: nil)
+    private let files = State<[HistoryFolderFile]?>(initialValue: nil)
+    private let readError = State<String?>(initialValue: nil)
 
     var body: some View {
         let entries = Dictionary(grouping: history, by: { $0.url.standardizedFileURL })
@@ -345,9 +345,9 @@ struct HistoryArtwork: View {
     let entry: PlaybackHistoryEntry
     private let onlineThumbnail: (PlaybackHistoryEntry) async throws -> Data?
     private let onlineStill: (PlaybackHistoryEntry) async throws -> Data?
-    private var still = State<NSImage?>(initialValue: nil)
-    private var remote = State<NSImage?>(initialValue: nil)
-    private var episodeStill = State<NSImage?>(initialValue: nil)
+    private let still = State<NSImage?>(initialValue: nil)
+    private let remote = State<NSImage?>(initialValue: nil)
+    private let episodeStill = State<NSImage?>(initialValue: nil)
     @ObservedObject private var preferences: PlayerPreferences
 
     init(entry: PlaybackHistoryEntry, preferences: PlayerPreferences = .shared,

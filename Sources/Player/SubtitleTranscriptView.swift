@@ -20,8 +20,8 @@ struct SubtitleTranscriptView: View, Equatable {
     let paneIsResizing: Bool
     let select: (Int) -> Void
     let seek: (Double) -> Void
-    @ObservedObject private var preferences = PlayerPreferences.shared
-    private var following = State<Bool>(initialValue: true)
+    @ObservedObject var preferences = PlayerPreferences.shared
+    private let following = State<Bool>(initialValue: true)
 
     init(rows: [SubtitleTranscriptRow], activeIDs: Set<Int>, currentID: Int?, selectedID: Int?,
          sourceID: String, search: String, emptyMessage: String, visible: Bool = true, isResizing: Bool = false,

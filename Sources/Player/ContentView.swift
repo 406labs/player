@@ -34,10 +34,10 @@ struct PlayerButtonStyle: ButtonStyle {
         let prominent: Bool
         let selected: Bool
         let outlined: Bool
-        @ObservedObject private var preferences = PlayerPreferences.shared
+        @ObservedObject var preferences = PlayerPreferences.shared
         @Environment(\.isEnabled) private var enabled
         // Store State directly so Command Line Tools builds do not need SwiftUIMacros.
-        private var hoverState = State<Bool>(initialValue: false)
+        private let hoverState = State<Bool>(initialValue: false)
 
         var body: some View {
             configuration.label
@@ -58,9 +58,9 @@ struct PlayerButtonStyle: ButtonStyle {
 
 struct ContentView: View {
     @ObservedObject var model: PlayerModel
-    @ObservedObject private var preferences = PlayerPreferences.shared
-    private var volumePopover = State<Bool>(initialValue: false)
-    private var subtitleSearchFocused = FocusState<Bool>()
+    @ObservedObject var preferences = PlayerPreferences.shared
+    private let volumePopover = State<Bool>(initialValue: false)
+    private let subtitleSearchFocused = FocusState<Bool>()
 
     var body: some View {
         VStack(spacing: 0) {

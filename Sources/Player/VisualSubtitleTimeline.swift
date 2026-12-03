@@ -16,13 +16,13 @@ struct VisualSubtitleDrawer: View {
 
 struct VisualSubtitleTimeline: View {
     @ObservedObject var model: PlayerModel
-    @ObservedObject private var preferences = PlayerPreferences.shared
-    private var provider = StateObject(wrappedValue: SubtitleWaveformProvider())
-    private var rangeStart = State(initialValue: 0.0)
-    private var span = State(initialValue: 30.0)
-    private var following = State(initialValue: true)
-    private var snapping = State(initialValue: true)
-    private var dragging = State(initialValue: false)
+    @ObservedObject var preferences = PlayerPreferences.shared
+    private let provider = StateObject(wrappedValue: SubtitleWaveformProvider())
+    private let rangeStart = State(initialValue: 0.0)
+    private let span = State(initialValue: 30.0)
+    private let following = State(initialValue: true)
+    private let snapping = State(initialValue: true)
+    private let dragging = State(initialValue: false)
     private var requestKey: String {
         "\(model.mediaSession):\(model.selectedAudioID):\(model.audioDelay):\(rangeStart.wrappedValue):\(span.wrappedValue)"
     }
@@ -335,7 +335,7 @@ final class SubtitleTimelineCanvas: NSView {
         let proposed = drag.original.offset + drag.original.shift(at: drag.cue.start) + delta / max(1, bounds.width) * span
         let targets = (waveform?.onsets ?? []) + [model.position]
         let snap = VisualSubtitleTiming.snappedOffset(proposed: proposed, cue: drag.cue, rate: drag.original.rate,
-            targets: targets, tolerance: snapping && !event.modifierFlags.contains(.option) ? 8 / max(1, bounds.width) * span : 0)
+            targets: targets, tolerance: snapping && !event.modifierFlags.contains(.option) ? 8 / max(1, Double(bounds.width)) * span : 0)
         drag.offset = snap.offset; drag.snap = snap.target
         self.drag = drag; needsDisplay = true
     }

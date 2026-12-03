@@ -127,9 +127,9 @@ struct OpenSubtitlesLanguagePicker: View {
 }
 
 struct OpenSubtitlesSettingsView: View {
-    @ObservedObject private var settings = OpenSubtitlesSettings.shared
-    private var task = State<Task<Void, Never>?>(initialValue: nil)
-    private var showLimits = State<Bool>(initialValue: false)
+    @ObservedObject var settings = OpenSubtitlesSettings.shared
+    private let task = State<Task<Void, Never>?>(initialValue: nil)
+    private let showLimits = State<Bool>(initialValue: false)
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("OpenSubtitles").font(.title2.weight(.semibold))

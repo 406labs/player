@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct EpisodePreferencesView: View {
-    @ObservedObject private var preferences = PlayerPreferences.shared
+    @ObservedObject var preferences = PlayerPreferences.shared
     private let refresh = Timer.publish(every: 5, on: .main, in: .common).autoconnect()
     var body: some View {
         SettingsSection(title: "Intros and outros") {

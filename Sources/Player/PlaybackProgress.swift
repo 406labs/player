@@ -12,7 +12,7 @@ struct PlaybackProgressReader<Content: View>: View {
     let progress: PlaybackProgress
     var enabled = true
     @ViewBuilder var content: () -> Content
-    private var observation = StateObject(wrappedValue: PlaybackProgressObservation())
+    private let observation = StateObject(wrappedValue: PlaybackProgressObservation())
 
     var body: some View {
         let _ = observation.wrappedValue.connect(to: progress, enabled: enabled)

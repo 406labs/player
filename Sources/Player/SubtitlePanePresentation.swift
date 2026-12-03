@@ -27,7 +27,7 @@ struct SubtitlePanePresentation<Content: View>: View {
 private struct DeferredPaneContent<Content: View>: View, Equatable {
     let suspended: Bool
     @ViewBuilder var content: () -> Content
-    private var mounted = State(initialValue: false)
+    private let mounted = State(initialValue: false)
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         // Reopening always consumes the latest content. Descendants retain
