@@ -25,7 +25,15 @@ This is a working first version, built for one job: open a file and watch it. Th
 
 <sub>Screenshots use Blender Foundation open movies: <a href="https://studio.blender.org/films/tears-of-steel/">Tears of Steel</a>, <a href="https://studio.blender.org/films/big-buck-bunny/">Big Buck Bunny</a>, <a href="https://studio.blender.org/films/sintel/">Sintel</a> (CC BY 3.0) and <a href="https://studio.blender.org/films/elephants-dream/">Elephants Dream</a> (CC BY 2.5), © Blender Foundation. "Open Movie Anthology" is a demo folder cut from these films, with Big Buck Bunny's opening and credits as a shared intro and outro.</sub>
 
-## Run
+## Download
+
+Get the latest `.dmg` from [Releases](https://github.com/406labs/player/releases/latest) and drag Player to Applications. Release builds are for Apple silicon and bundle libmpv, FFmpeg and fpcalc, so Homebrew isn't needed. Each release lists its minimum macOS version.
+
+Player isn't notarized, so macOS blocks the first launch. Open **System Settings → Privacy & Security** and click **Open Anyway**, or run `xattr -dr com.apple.quarantine /Applications/Player.app`.
+
+Releases are built by GitHub Actions when a `v*` tag is pushed (`git tag v0.2.0 && git push origin v0.2.0`). To build the same package locally, run `./scripts/package-release.sh 0.2.0`.
+
+## Build from source
 
 Requires macOS 14 or later, Xcode Command Line Tools (Swift 6+), and Homebrew.
 
@@ -313,8 +321,12 @@ Inactive PiP cursors use the undocumented WindowServer `SetsCursorInBackground` 
 
 The smoke test creates synthetic media, uses the real playback renderer, and checks decoding, rendered pixels, playback progression, seeking, pause, subtitle discovery/extraction, and delay application. It also reopens the file to verify saved timing and resume, and checks that the app exits. It suppresses Finder tag/comment changes. Tests use disposable files, not your media collection.
 
-Before distributing: bundle and audit the codec dependencies and licenses, replace the compatibility OpenGL surface with a modern rendering path if required, add Developer ID signing/notarization, and validate HDR, external displays, sleep/wake, accessibility, and large real-world subtitle collections.
+Release builds bundle the codec libraries and ship their license files under `Contents/Resources/Licenses`. Before a wider release: replace the compatibility OpenGL surface with a modern rendering path if required, add Developer ID signing/notarization, and validate HDR, external displays, sleep/wake, accessibility, and large real-world subtitle collections.
 
 Playback API reference: [mpv manual](https://mpv.io/manual/stable/) and [render API](https://github.com/mpv-player/mpv/blob/master/include/mpv/render.h).
 
 Player stores its secrets in one versioned JSON Keychain item named **Player credentials**, cached for the running session. Existing OpenSubtitles credentials are read in place and upgraded on the next save; passwords are never stored. Non-secret preferences stay in UserDefaults. Existing items may require Keychain approval after a signing change; locally self-signed builds can still prompt after each rebuild.
+
+## License
+
+Player is licensed under the [GNU General Public License v3.0 or later](LICENSE). Release builds include mpv, FFmpeg and other libraries under their own licenses; see `Player.app/Contents/Resources/Licenses`.
