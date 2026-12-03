@@ -1,4 +1,5 @@
 import AppKit
+import PlayerCore
 
 struct TimelinePreviewFrame {
     let image: NSImage?
@@ -153,7 +154,7 @@ final class TimelinePreviewProvider: @unchecked Sendable {
         }
     }
     private func decode(source: TimelinePreviewSource, time: Double, draft: Bool, token: Int) -> NSImage? {
-        guard valid(token), let executable = ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"].first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else { return nil }
+        guard valid(token), let executable = ExternalTool.path("ffmpeg") else { return nil }
         let job = Process()
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("player-thumbnail-\(UUID().uuidString).jpg")
         defer { try? FileManager.default.removeItem(at: file) }

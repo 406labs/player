@@ -1,0 +1,74 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to (re)build, for example v0.2.0
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+
+env:
+  HOMEBREW_NO_ANALYTICS: "1"
+  HOMEBREW_NO_INSTALL_CLEANUP: "1"
+  MACOSX_DEPLOYMENT_TARGET: "15.0"
+  TAG: ${{ github.event.inputs.tag || github.ref_name }}
+
+jobs:
+  release:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Install dependencies
+        run: brew install mpv pkgconf python ffmpeg chromaprint
+
+      - name: Cache libmpv build
+        uses: actions/cache@v4
+        with:
+          path: .build/vendor/mpv
+          key: mpv-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/build-mpv.py', 'Support/mpv/*.patch') }}
+          restore-keys: mpv-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Build and package
+        env:
+          PLAYER_BUILD_NUMBER: ${{ github.run_number }}
+        run: ./scripts/package-release.sh "${TAG#v}"
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${TAG#v}"
+          minimum="$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' dist/Player.app/Contents/Info.plist)"
+          cat > notes.md <<NOTES
+          ## Install
+
+          1. Download **Player-${version}-macOS-arm64.dmg** and drag Player to Applications.
+          2. Open it once. Player isn't notarized, so macOS blocks the first launch: open **System Settings → Privacy & Security** and click **Open Anyway**.
+             Or run \`xattr -dr com.apple.quarantine /Applications/Player.app\` in Terminal.
+
+          Requires an Apple silicon Mac on macOS ${minimum} or later. FFmpeg, ffprobe and fpcalc are bundled, so Homebrew isn't needed.
+          NOTES
+          prerelease=()
+          [[ "$version" == *-* ]] && prerelease=(--prerelease)
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/*.dmg dist/*.zip dist/*.sha256 --clobber
+          else
+            gh release create "$TAG" dist/*.dmg dist/*.zip dist/*.sha256 \
+              --title "Player $version" --notes-file notes.md --generate-notes "${prerelease[@]}"
+          fi

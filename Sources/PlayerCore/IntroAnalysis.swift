@@ -40,7 +40,7 @@ public final class IntroAnalysis {
     }
     private enum Failure: Error { case cancelled, unavailable, decoding }
     public static func executable(_ name: String) -> String? {
-        ["/opt/homebrew/bin/", "/usr/local/bin/"].map { $0 + name }.first { FileManager.default.isExecutableFile(atPath: $0) }
+        ExternalTool.path(name)
     }
     public static func candidates(for media: URL) -> [URL] {
         guard let queue = try? FolderQueue(current: media) else { return [] }

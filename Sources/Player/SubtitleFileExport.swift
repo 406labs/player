@@ -10,7 +10,7 @@ enum SubtitleFileExport {
             }
             return text
         }
-        guard let executable = ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"].first(where: { FileManager.default.isExecutableFile(atPath: $0) }),
+        guard let executable = ExternalTool.path("ffmpeg"),
               let index = track.streamIndex else { throw PlayerError.message("FFmpeg is required to export this embedded subtitle track.") }
         let temporary = FileManager.default.temporaryDirectory.appendingPathComponent("player-ass-\(UUID().uuidString).ass")
         defer { try? FileManager.default.removeItem(at: temporary) }

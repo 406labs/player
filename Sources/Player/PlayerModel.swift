@@ -1204,7 +1204,7 @@ final class PlayerModel: ObservableObject {
             if track.externalFile != nil, ["srt", "vtt"].contains(input.pathExtension.lowercased()),
                let data = try? Data(contentsOf: input), let text = Subtitles.decode(data) { parsed = Subtitles.parse(text) }
             else {
-                let executable = ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"].first { FileManager.default.isExecutableFile(atPath: $0) }
+                let executable = ExternalTool.path("ffmpeg")
                 if let executable {
                     let temporary = FileManager.default.temporaryDirectory.appendingPathComponent("player-\(generation).srt")
                     defer { try? FileManager.default.removeItem(at: temporary) }

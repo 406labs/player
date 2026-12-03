@@ -173,8 +173,7 @@ public final class ClipExportJob: @unchecked Sendable {
 
     public init(request: ClipExportRequest, executable: URL? = nil) {
         self.request = request
-        self.executable = executable ?? ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"]
-            .first(where: FileManager.default.isExecutableFile).map { URL(fileURLWithPath: $0) }
+        self.executable = executable ?? ExternalTool.path("ffmpeg").map { URL(fileURLWithPath: $0) }
     }
 
     public func cancel() {

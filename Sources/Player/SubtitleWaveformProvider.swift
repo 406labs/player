@@ -59,7 +59,7 @@ final class SubtitleWaveformProvider: ObservableObject {
         }
         if let pendingRange, start >= pendingRange.lower, start + span <= pendingRange.upper { return }
         cancel(); message = nil
-        guard let executable = ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"].first(where: FileManager.default.isExecutableFile) else {
+        guard let executable = ExternalTool.path("ffmpeg") else {
             message = "FFmpeg is required to show the audio waveform."; return
         }
         let source = track.externalFile.map { URL(fileURLWithPath: $0) } ?? media
