@@ -714,177 +714,180 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     private func runFullscreenControlsSmokeTest() {
         model.volume = 0
-        Task { @MainActor in
-            func settle() async { try? await Task.sleep(nanoseconds: 300_000_000) }
-            for _ in 0..<60 { await settle(); if model.loaded { break } }
-            var energyChecks: [String: Bool] = [:]
-            if let idleEngine = try? MPVEngine() {
-                var trackNotifications = 0
-                idleEngine.onTracksChanged = { trackNotifications += 1 }
-                await settle()
-                energyChecks["engineDeliversInitialEvents"] = trackNotifications > 0
-                let drains = idleEngine.eventDrainCount
-                try? await Task.sleep(nanoseconds: 1_000_000_000)
-                energyChecks["idleEngineDoesNotPoll"] = idleEngine.eventDrainCount == drains
-                // Queue a wakeup and destroy its owner before the run loop drains it.
-                for _ in 0..<20 { _ = try? MPVEngine() }
-                await settle()
-                energyChecks["queuedWakeupTeardownSurvives"] = true
-            }
-            var time: TimeInterval = 0
-            var active = true
-            var hides = 0
-            var shows = 0
-            let controller = FullscreenControls(model: model, window: window,
-                now: { time }, isActive: { active }, hideCursor: { hides += 1 }, showCursor: { shows += 1 })
-            energyChecks["windowedControlsHaveNoTimer"] = !controller.hasPendingHide
-            model.isFullscreen = true
+        Task { @MainActor in await self.fullscreenControlsSmokeTest() }
+    }
+
+    // A method rather than one long Task closure: Swift 6.2 times out type-checking the closure.
+    @MainActor private func fullscreenControlsSmokeTest() async {
+        func settle() async { try? await Task.sleep(nanoseconds: 300_000_000) }
+        for _ in 0..<60 { await settle(); if model.loaded { break } }
+        var energyChecks: [String: Bool] = [:]
+        if let idleEngine = try? MPVEngine() {
+            var trackNotifications = 0
+            idleEngine.onTracksChanged = { trackNotifications += 1 }
             await settle()
-            energyChecks["fullscreenSchedulesSingleHide"] = controller.hasPendingHide
-            controller.update()
-            let initialVideoSize = findVideo(in: window.contentView)?.bounds.size
-            var checks = ["fullscreenStartsWithUnobstructedVideo": !model.fullscreenControlsVisible]
-            checks.merge(energyChecks) { _, new in new }
-            checks.merge(hudVisibilityChecks()) { _, new in new }
-            if let movement = NSEvent.mouseEvent(with: .mouseMoved, location: NSPoint(x: 400, y: 300),
-                modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0) {
-                NSApp.sendEvent(movement)
-            }
+            energyChecks["engineDeliversInitialEvents"] = trackNotifications > 0
+            let drains = idleEngine.eventDrainCount
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            energyChecks["idleEngineDoesNotPoll"] = idleEngine.eventDrainCount == drains
+            // Queue a wakeup and destroy its owner before the run loop drains it.
+            for _ in 0..<20 { _ = try? MPVEngine() }
             await settle()
-            checks["movementRevealsControls"] = model.fullscreenControlsVisible && !controller.cursorHidden
-            let savedSubtitlePosition = PlayerPreferences.shared.subtitlePosition
-            let raisedSubtitlePosition = model.engine.number("sub-pos") ?? 100
-            checks["fullscreenHUDRaisesSubtitles"] = raisedSubtitlePosition < savedSubtitlePosition
-                && model.fullscreenHUDHeight > 0 && model.fullscreenVideoHeight > model.fullscreenHUDHeight
-            checks["fullscreenSubtitlesClearMeasuredHUD"] = (1 - raisedSubtitlePosition / 100) * model.fullscreenVideoHeight
-                >= model.fullscreenHUDHeight + 7.9
-            checks["fullscreenHUDPreservesSubtitlePreference"] = PlayerPreferences.shared.subtitlePosition == savedSubtitlePosition
-            checks["controlsOverlayWithoutResizingVideo"] = initialVideoSize != nil && findVideo(in: window.contentView)?.bounds.size == initialVideoSize
-            let preferences = PlayerPreferences.shared
-            let savedControllerHeight = preferences.controllerHeight
-            preferences.controllerHeight = 120
-            await settle()
-            checks["fullscreenSubtitlesFollowTallerHUD"] = model.fullscreenHUDHeight >= 120
-                && (model.engine.number("sub-pos") ?? 100) < raisedSubtitlePosition
-            preferences.subtitlePosition = 30
-            await settle()
-            checks["fullscreenHUDPreservesAlreadyRaisedSubtitles"] = model.engine.number("sub-pos") == 30
-            preferences.subtitlePosition = savedSubtitlePosition
-            preferences.controllerHeight = savedControllerHeight
-            await settle()
-            time = 2.9; controller.update()
-            checks["visibleBeforeIdleDeadline"] = model.fullscreenControlsVisible && hides == 0
-            time = 3.1; controller.update(); controller.update()
-            checks["idleHidesControlsAndCursorOnce"] = !model.fullscreenControlsVisible && controller.cursorHidden && hides == 1
-            if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-                checks["fullscreenHUDStaysPresentForFadeOut"] = model.fullscreenHUD.progress == 1
-                try? await Task.sleep(nanoseconds: 80_000_000)
-                let intermediate = model.fullscreenHUD.progress
-                checks["fullscreenHUDAndSubtitlesTweenTogether"] = intermediate > 0 && intermediate < 1
-                    && (model.engine.number("sub-pos") ?? 100) > raisedSubtitlePosition
-                    && (model.engine.number("sub-pos") ?? 100) < savedSubtitlePosition
-            }
-            await settle()
-            checks["fullscreenIdleRestoresSubtitlePosition"] = model.engine.number("sub-pos") == savedSubtitlePosition
-            controller.pointerActivity()
-            checks["movementRestoresCursor"] = model.fullscreenControlsVisible && !controller.cursorHidden && shows == 1
-            model.fullscreenControlsHovered = true
-            time = 10; controller.update()
-            checks["hoverKeepsControlsVisible"] = model.fullscreenControlsVisible && !controller.cursorHidden
-            model.fullscreenControlsHovered = false
-            model.isSeeking = true
-            time = 20; controller.update()
-            checks["heldScrubKeepsControlsVisible"] = model.fullscreenControlsVisible && !controller.cursorHidden
-            model.isSeeking = false
-            model.fullscreenPopoverOpen = true
-            time = 30; controller.update()
-            checks["popoverKeepsControlsVisible"] = model.fullscreenControlsVisible && !controller.cursorHidden
-            model.fullscreenPopoverOpen = false
-            NotificationCenter.default.post(name: NSMenu.didBeginTrackingNotification, object: NSMenu())
-            time = 35; controller.update()
-            checks["openMenuKeepsControlsVisible"] = model.fullscreenControlsVisible && !controller.cursorHidden
-            NotificationCenter.default.post(name: NSMenu.didEndTrackingNotification, object: NSMenu())
-            model.showShortcuts = true
-            time = 40; controller.update()
-            checks["sheetKeepsCursorVisible"] = !controller.cursorHidden
-            model.showShortcuts = false
-            time = 44; controller.update()
-            active = false; controller.update()
-            checks["leavingWindowRestoresCursor"] = !controller.cursorHidden && !model.fullscreenControlsVisible && shows == hides
-            active = true; controller.update()
-            time = 48; controller.update()
-            model.isFullscreen = false; controller.update()
-            checks["leavingFullscreenCancelsHide"] = !controller.hasPendingHide
-            checks["exitingFullscreenRestoresCursor"] = !controller.cursorHidden && !model.fullscreenControlsVisible && shows == hides
-            checks["exitingFullscreenRestoresSubtitlePosition"] = model.engine.number("sub-pos") == savedSubtitlePosition
-            controller.pointerActivity()
-            checks["windowedMovementDoesNotRevealOverlay"] = !model.fullscreenControlsVisible
-            model.isFullscreen = true; controller.update()
-            await settle()
-            time = 52; controller.update()
-            toggleSubtitles()
-            if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-                try? await Task.sleep(nanoseconds: 80_000_000)
-                window.contentView?.layoutSubtreeIfNeeded()
-                let width = findVideo(in: window.contentView)?.superview?.bounds.width ?? 0
-                checks["fullscreenSubtitlePanelAnimatesVideoWidth"] = width < (initialVideoSize?.width ?? 0)
-                    && width > (initialVideoSize?.width ?? 0) - 321
-                    && model.subtitlePanelVisibility.progress > 0 && model.subtitlePanelVisibility.progress < 1
-            }
-            await settle()
-            controller.update()
-            let panelVideoSize = findVideo(in: window.contentView)?.bounds.size
-            checks["subtitleShortcutOpensPanelInFullscreen"] = model.showSubtitles
-                && initialVideoSize != nil && panelVideoSize != nil
-                && abs(initialVideoSize!.width - panelVideoSize!.width - 321) < 1
-            checks["openingSubtitlePanelRestoresCursor"] = !controller.cursorHidden && model.fullscreenControlsVisible
-            time = 60; controller.update()
-            checks["subtitlePanelKeepsControlsAndCursorVisible"] = !controller.cursorHidden && model.fullscreenControlsVisible
-            await captureLayouts("fullscreen-subtitle-timing")
-            toggleSubtitles()
-            await settle()
-            checks["closingSubtitlePanelRestoresVideoWidth"] = !model.showSubtitles
-                && findVideo(in: window.contentView)?.bounds.size == initialVideoSize
-            time = 64; controller.update()
-            checks["closingSubtitlePanelRestoresIdleHiding"] = controller.cursorHidden && !model.fullscreenControlsVisible
-            controller.stop()
-            checks["shutdownBalancesCursorHiding"] = shows == hides && !controller.cursorHidden
-            model.isFullscreen = false
-            await settle()
-            let windowedVideoSize = findVideo(in: window.contentView)?.bounds.size
-            toggleSubtitles()
-            if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-                try? await Task.sleep(nanoseconds: 80_000_000)
-                window.contentView?.layoutSubtreeIfNeeded()
-                let progress = model.subtitlePanelVisibility.progress
-                let width = findVideo(in: window.contentView)?.superview?.bounds.width ?? 0
-                checks["windowedSubtitlePanelAnimatesVideoWidth"] = progress > 0 && progress < 1
-                    && width < (windowedVideoSize?.width ?? 0) && width > (windowedVideoSize?.width ?? 0) - 321
-                print("Windowed pane transition: progress=\(progress), width=\(width), closedWidth=\(windowedVideoSize?.width ?? 0)")
-                toggleSubtitles()
-                checks["subtitlePanelReversesWithoutJump"] = model.subtitlePanelVisibility.progress == progress
-                toggleSubtitles()
-            }
-            await settle()
-            checks["windowedSubtitlePanelFinishesOpening"] = model.subtitlePanelVisibility.progress == 1
-                && abs((windowedVideoSize?.width ?? 0) - (findVideo(in: window.contentView)?.bounds.width ?? 0) - 321) < 1
-            toggleSubtitles()
-            if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-                try? await Task.sleep(nanoseconds: 80_000_000)
-                checks["subtitlePanelRemainsPresentWhileClosing"] = !model.showSubtitles
-                    && model.subtitlePanelVisibility.progress > 0 && model.subtitlePanelVisibility.progress < 1
-            }
-            await settle()
-            checks["windowedSubtitlePanelRestoresVideoSize"] = model.subtitlePanelVisibility.progress == 0
-                && findVideo(in: window.contentView)?.bounds.size == windowedVideoSize
-            checks["headlessKeepsWindowsHidden"] = !NSApp.windows.contains(where: { $0.isVisible })
-            if let path = ProcessInfo.processInfo.environment["PLAYER_SMOKE_OUTPUT"],
-               let data = try? JSONSerialization.data(withJSONObject: ["fullscreenControlsChecks": checks], options: [.prettyPrinted, .sortedKeys]) {
-                try? data.write(to: URL(fileURLWithPath: path))
-            }
-            NSApp.terminate(nil)
+            energyChecks["queuedWakeupTeardownSurvives"] = true
         }
+        var time: TimeInterval = 0
+        var active = true
+        var hides = 0
+        var shows = 0
+        let controller = FullscreenControls(model: model, window: window,
+            now: { time }, isActive: { active }, hideCursor: { hides += 1 }, showCursor: { shows += 1 })
+        energyChecks["windowedControlsHaveNoTimer"] = !controller.hasPendingHide
+        model.isFullscreen = true
+        await settle()
+        energyChecks["fullscreenSchedulesSingleHide"] = controller.hasPendingHide
+        controller.update()
+        let initialVideoSize = findVideo(in: window.contentView)?.bounds.size
+        var checks = ["fullscreenStartsWithUnobstructedVideo": !model.fullscreenControlsVisible]
+        checks.merge(energyChecks) { _, new in new }
+        checks.merge(hudVisibilityChecks()) { _, new in new }
+        if let movement = NSEvent.mouseEvent(with: .mouseMoved, location: NSPoint(x: 400, y: 300),
+            modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0) {
+            NSApp.sendEvent(movement)
+        }
+        await settle()
+        checks["movementRevealsControls"] = model.fullscreenControlsVisible && !controller.cursorHidden
+        let savedSubtitlePosition = PlayerPreferences.shared.subtitlePosition
+        let raisedSubtitlePosition = model.engine.number("sub-pos") ?? 100
+        checks["fullscreenHUDRaisesSubtitles"] = raisedSubtitlePosition < savedSubtitlePosition
+            && model.fullscreenHUDHeight > 0 && model.fullscreenVideoHeight > model.fullscreenHUDHeight
+        checks["fullscreenSubtitlesClearMeasuredHUD"] = (1 - raisedSubtitlePosition / 100) * model.fullscreenVideoHeight
+            >= model.fullscreenHUDHeight + 7.9
+        checks["fullscreenHUDPreservesSubtitlePreference"] = PlayerPreferences.shared.subtitlePosition == savedSubtitlePosition
+        checks["controlsOverlayWithoutResizingVideo"] = initialVideoSize != nil && findVideo(in: window.contentView)?.bounds.size == initialVideoSize
+        let preferences = PlayerPreferences.shared
+        let savedControllerHeight = preferences.controllerHeight
+        preferences.controllerHeight = 120
+        await settle()
+        checks["fullscreenSubtitlesFollowTallerHUD"] = model.fullscreenHUDHeight >= 120
+            && (model.engine.number("sub-pos") ?? 100) < raisedSubtitlePosition
+        preferences.subtitlePosition = 30
+        await settle()
+        checks["fullscreenHUDPreservesAlreadyRaisedSubtitles"] = model.engine.number("sub-pos") == 30
+        preferences.subtitlePosition = savedSubtitlePosition
+        preferences.controllerHeight = savedControllerHeight
+        await settle()
+        time = 2.9; controller.update()
+        checks["visibleBeforeIdleDeadline"] = model.fullscreenControlsVisible && hides == 0
+        time = 3.1; controller.update(); controller.update()
+        checks["idleHidesControlsAndCursorOnce"] = !model.fullscreenControlsVisible && controller.cursorHidden && hides == 1
+        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            checks["fullscreenHUDStaysPresentForFadeOut"] = model.fullscreenHUD.progress == 1
+            try? await Task.sleep(nanoseconds: 80_000_000)
+            let intermediate = model.fullscreenHUD.progress
+            checks["fullscreenHUDAndSubtitlesTweenTogether"] = intermediate > 0 && intermediate < 1
+                && (model.engine.number("sub-pos") ?? 100) > raisedSubtitlePosition
+                && (model.engine.number("sub-pos") ?? 100) < savedSubtitlePosition
+        }
+        await settle()
+        checks["fullscreenIdleRestoresSubtitlePosition"] = model.engine.number("sub-pos") == savedSubtitlePosition
+        controller.pointerActivity()
+        checks["movementRestoresCursor"] = model.fullscreenControlsVisible && !controller.cursorHidden && shows == 1
+        model.fullscreenControlsHovered = true
+        time = 10; controller.update()
+        checks["hoverKeepsControlsVisible"] = model.fullscreenControlsVisible && !controller.cursorHidden
+        model.fullscreenControlsHovered = false
+        model.isSeeking = true
+        time = 20; controller.update()
+        checks["heldScrubKeepsControlsVisible"] = model.fullscreenControlsVisible && !controller.cursorHidden
+        model.isSeeking = false
+        model.fullscreenPopoverOpen = true
+        time = 30; controller.update()
+        checks["popoverKeepsControlsVisible"] = model.fullscreenControlsVisible && !controller.cursorHidden
+        model.fullscreenPopoverOpen = false
+        NotificationCenter.default.post(name: NSMenu.didBeginTrackingNotification, object: NSMenu())
+        time = 35; controller.update()
+        checks["openMenuKeepsControlsVisible"] = model.fullscreenControlsVisible && !controller.cursorHidden
+        NotificationCenter.default.post(name: NSMenu.didEndTrackingNotification, object: NSMenu())
+        model.showShortcuts = true
+        time = 40; controller.update()
+        checks["sheetKeepsCursorVisible"] = !controller.cursorHidden
+        model.showShortcuts = false
+        time = 44; controller.update()
+        active = false; controller.update()
+        checks["leavingWindowRestoresCursor"] = !controller.cursorHidden && !model.fullscreenControlsVisible && shows == hides
+        active = true; controller.update()
+        time = 48; controller.update()
+        model.isFullscreen = false; controller.update()
+        checks["leavingFullscreenCancelsHide"] = !controller.hasPendingHide
+        checks["exitingFullscreenRestoresCursor"] = !controller.cursorHidden && !model.fullscreenControlsVisible && shows == hides
+        checks["exitingFullscreenRestoresSubtitlePosition"] = model.engine.number("sub-pos") == savedSubtitlePosition
+        controller.pointerActivity()
+        checks["windowedMovementDoesNotRevealOverlay"] = !model.fullscreenControlsVisible
+        model.isFullscreen = true; controller.update()
+        await settle()
+        time = 52; controller.update()
+        toggleSubtitles()
+        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            try? await Task.sleep(nanoseconds: 80_000_000)
+            window.contentView?.layoutSubtreeIfNeeded()
+            let width = findVideo(in: window.contentView)?.superview?.bounds.width ?? 0
+            checks["fullscreenSubtitlePanelAnimatesVideoWidth"] = width < (initialVideoSize?.width ?? 0)
+                && width > (initialVideoSize?.width ?? 0) - 321
+                && model.subtitlePanelVisibility.progress > 0 && model.subtitlePanelVisibility.progress < 1
+        }
+        await settle()
+        controller.update()
+        let panelVideoSize = findVideo(in: window.contentView)?.bounds.size
+        checks["subtitleShortcutOpensPanelInFullscreen"] = model.showSubtitles
+            && initialVideoSize != nil && panelVideoSize != nil
+            && abs(initialVideoSize!.width - panelVideoSize!.width - 321) < 1
+        checks["openingSubtitlePanelRestoresCursor"] = !controller.cursorHidden && model.fullscreenControlsVisible
+        time = 60; controller.update()
+        checks["subtitlePanelKeepsControlsAndCursorVisible"] = !controller.cursorHidden && model.fullscreenControlsVisible
+        await captureLayouts("fullscreen-subtitle-timing")
+        toggleSubtitles()
+        await settle()
+        checks["closingSubtitlePanelRestoresVideoWidth"] = !model.showSubtitles
+            && findVideo(in: window.contentView)?.bounds.size == initialVideoSize
+        time = 64; controller.update()
+        checks["closingSubtitlePanelRestoresIdleHiding"] = controller.cursorHidden && !model.fullscreenControlsVisible
+        controller.stop()
+        checks["shutdownBalancesCursorHiding"] = shows == hides && !controller.cursorHidden
+        model.isFullscreen = false
+        await settle()
+        let windowedVideoSize = findVideo(in: window.contentView)?.bounds.size
+        toggleSubtitles()
+        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            try? await Task.sleep(nanoseconds: 80_000_000)
+            window.contentView?.layoutSubtreeIfNeeded()
+            let progress = model.subtitlePanelVisibility.progress
+            let width = findVideo(in: window.contentView)?.superview?.bounds.width ?? 0
+            checks["windowedSubtitlePanelAnimatesVideoWidth"] = progress > 0 && progress < 1
+                && width < (windowedVideoSize?.width ?? 0) && width > (windowedVideoSize?.width ?? 0) - 321
+            print("Windowed pane transition: progress=\(progress), width=\(width), closedWidth=\(windowedVideoSize?.width ?? 0)")
+            toggleSubtitles()
+            checks["subtitlePanelReversesWithoutJump"] = model.subtitlePanelVisibility.progress == progress
+            toggleSubtitles()
+        }
+        await settle()
+        checks["windowedSubtitlePanelFinishesOpening"] = model.subtitlePanelVisibility.progress == 1
+            && abs((windowedVideoSize?.width ?? 0) - (findVideo(in: window.contentView)?.bounds.width ?? 0) - 321) < 1
+        toggleSubtitles()
+        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            try? await Task.sleep(nanoseconds: 80_000_000)
+            checks["subtitlePanelRemainsPresentWhileClosing"] = !model.showSubtitles
+                && model.subtitlePanelVisibility.progress > 0 && model.subtitlePanelVisibility.progress < 1
+        }
+        await settle()
+        checks["windowedSubtitlePanelRestoresVideoSize"] = model.subtitlePanelVisibility.progress == 0
+            && findVideo(in: window.contentView)?.bounds.size == windowedVideoSize
+        checks["headlessKeepsWindowsHidden"] = !NSApp.windows.contains(where: { $0.isVisible })
+        if let path = ProcessInfo.processInfo.environment["PLAYER_SMOKE_OUTPUT"],
+           let data = try? JSONSerialization.data(withJSONObject: ["fullscreenControlsChecks": checks], options: [.prettyPrinted, .sortedKeys]) {
+            try? data.write(to: URL(fileURLWithPath: path))
+        }
+        NSApp.terminate(nil)
     }
 
     private func runMediaKeysSmokeTest() {
