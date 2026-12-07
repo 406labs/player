@@ -39,7 +39,7 @@ struct ClipExportTests {
     }
 
     private func tool(_ name: String) throws -> URL {
-        URL(fileURLWithPath: try #require(["/opt/homebrew/bin/\(name)", "/usr/local/bin/\(name)"].first(where: FileManager.default.isExecutableFile)))
+        URL(fileURLWithPath: try #require(["/opt/homebrew/bin/\(name)", "/usr/local/bin/\(name)", "/usr/bin/\(name)"].first(where: FileManager.default.isExecutableFile)))
     }
     private func run(_ executable: URL, _ args: [String]) throws -> Data {
         let process = Process(), pipe = Pipe()
@@ -59,7 +59,8 @@ struct ClipExportTests {
         }
     }
 
-    @Test func exportsAllModesWithAccurateCutsAndSelectedAudio() async throws {
+    @Test(.enabled(if: ExternalTool.path("ffmpeg") != nil, "Clip export needs the ffmpeg Player bundles or finds with Homebrew"))
+    func exportsAllModesWithAccurateCutsAndSelectedAudio() async throws {
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appendingPathComponent("player-clip-tests-\(UUID().uuidString)")
         try fm.createDirectory(at: root, withIntermediateDirectories: false)

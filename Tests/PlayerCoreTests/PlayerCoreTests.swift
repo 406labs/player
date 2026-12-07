@@ -48,6 +48,7 @@ struct SubtitleTests {
 }
 
 struct PlaybackTests {
+    #if os(macOS)
     @Test func lastSeenMovesAndPreservesRawColoredTags() throws {
         let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: temp) }
@@ -62,6 +63,7 @@ struct PlaybackTests {
         try FinderTags.markLastSeen(second)
         #expect(try FinderTags.read(second) == ["downloaded\n2", "last-seen\n4"])
     }
+    #endif
     @Test func progressDoesNotOverwriteOnAccidentalOpen() {
         #expect(WatchProgress.percent(position: 0, duration: 100) == nil)
         #expect(WatchProgress.percent(position: 0.5, duration: 100) == nil)

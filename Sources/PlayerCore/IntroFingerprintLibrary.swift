@@ -1,5 +1,9 @@
 import Foundation
+#if canImport(CryptoKit)
 import CryptoKit
+#else
+import Crypto
+#endif
 
 /// A bounded audio window, retained independently of the original media file.
 /// Unmatched windows are observations, not confirmed intro/outro timings.

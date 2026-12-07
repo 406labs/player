@@ -32,6 +32,8 @@ struct PlaybackHistoryTests {
         #expect(reopened.entries[0].position == 42)
     }
 
+    #if canImport(Darwin)
+    // Linux has no bookmark data, so history entries resolve by path there.
     @Test func bookmarksFollowRenamedMedia() throws {
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -44,6 +46,7 @@ struct PlaybackHistoryTests {
         #expect(store.entries.first?.url.resolvingSymlinksInPath() == moved.resolvingSymlinksInPath())
         #expect(store.entries.first?.isAvailable == true)
     }
+    #endif
 
     @Test func cardResolvesShowAndEpisodeAndRestoresTheLastChapter() throws {
         let directory = try temporaryDirectory()
