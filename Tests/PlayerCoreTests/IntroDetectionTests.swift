@@ -3,23 +3,6 @@ import Testing
 @testable import PlayerCore
 
 struct IntroDetectionTests {
-    @Test func outroChaptersPreserveFollowingScenesAndCanEndAtEOF() {
-        let chapters: [(title: String, time: Double)] = [("OP", 20), ("Story", 110), ("ED", 1200), ("After credits", 1290)]
-        #expect(IntroDetection.chapter(chapters, duration: 1400, kind: .outro) == IntroInterval(start: 1200, end: 1290))
-        #expect(IntroDetection.chapter([("Credits", 1300)], duration: 1400, kind: .outro) == IntroInterval(start: 1300, end: 1400))
-        #expect(IntroDetection.chapter([("Opening Credits", 20), ("Story", 110)], duration: 1400, kind: .outro) == nil)
-        #expect(IntroDetection.chapter([("Credits", 100), ("Story", 160)], duration: 1400, kind: .outro) == nil)
-        #expect(IntroDetection.chapter([("ED", 1200), ("Credits", 1290)], duration: 1400, kind: .outro) == nil)
-    }
-
-    @Test func chaptersRequireExplicitNamesAndAnEnd() {
-        #expect(IntroDetection.chapter([(title: "Chapter 1", time: 0), ("Story", 90)], duration: 1400) == nil)
-        #expect(IntroDetection.chapter([(title: "OP", time: 45), ("Episode", 135)], duration: 1400) == IntroInterval(start: 45, end: 135))
-        #expect(IntroDetection.chapter([(title: "Opening", time: 45)], duration: 1400) == nil)
-        #expect(IntroDetection.chapter([(title: "Intro", time: 100), ("Story", 20)], duration: 1400) == nil)
-        #expect(IntroDetection.chapter([(title: "OP", time: 0), ("Story", 90), ("Opening", 200), ("Story", 290)], duration: 1400) == nil)
-    }
-
     @Test func episodeGroupingSeparatesShowsSeasonsAndSpecials() throws {
         let a = try #require(IntroEpisode(filename: "Suits S04E01.mp4"))
         let b = try #require(IntroEpisode(filename: "Suits.S04E02.1080p.mkv"))

@@ -4,6 +4,10 @@ import PlayerCore
 
 @MainActor
 func runIntroSmokeTest(model: PlayerModel, window: NSWindow) {
+    // Sub-millisecond ends exercise paused seek timestamp rounding; the outro
+    // leaves a following scene so skipping must stop at its end, not at EOF.
+    model.smokeTestSegments = [.intro: IntroInterval(start: 0, end: 8.042236),
+                               .outro: IntroInterval(start: 16, end: 20.042236)]
     Task { @MainActor in
         func settle(_ seconds: Double = 0.2) async {
             try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
@@ -20,8 +24,8 @@ func runIntroSmokeTest(model: PlayerModel, window: NSWindow) {
         for _ in 0..<60 { if model.loaded { break }; await settle(0.1) }
         guard let media = model.media, model.loaded else { finish(["loaded": false]); return }
         if !model.paused { model.togglePause() }
-        var checks = ["chapterIntroLoaded": model.playbackIntro == IntroInterval(start: 0, end: 8.042236)]
-        checks["chapterOutroPreservesFollowingScene"] = model.playbackOutro == IntroInterval(start: 16, end: 20.042236)
+        var checks = ["introLoaded": model.playbackIntro == IntroInterval(start: 0, end: 8.042236)]
+        checks["outroPreservesFollowingScene"] = model.playbackOutro == IntroInterval(start: 16, end: 20.042236)
         model.seek(2); await settle()
         checks["buttonAvailableInsideIntro"] = model.canSkipIntro
         let playback = NSApp.mainMenu?.items.first(where: { $0.title == "Playback" })?.submenu
@@ -68,7 +72,7 @@ func runIntroSmokeTest(model: PlayerModel, window: NSWindow) {
         checks["manualSetupRemoved"] = playback?.items.contains(where: { $0.title == "Episode Intro…" || ($0.keyEquivalent == "i" && $0.keyEquivalentModifierMask.contains(.command)) }) == false
         model.seek(4); await settle()
         if model.audioTracks.count > 1 { model.chooseAudio(model.audioTracks[1].id, showFeedback: false) }
-        checks["chapterDetectionSurvivesTrackChange"] = model.playbackIntro == IntroInterval(start: 0, end: 8.042236)
+        checks["detectionSurvivesTrackChange"] = model.playbackIntro == IntroInterval(start: 0, end: 8.042236)
         model.isFullscreen = true; window.contentView?.layoutSubtreeIfNeeded()
         checks["fullscreenUsesSameIntro"] = model.canSkipIntro
         model.isFullscreen = false
@@ -92,7 +96,7 @@ func runIntroSmokeTest(model: PlayerModel, window: NSWindow) {
         if !model.paused { model.togglePause() }
         checks["dismissalSurvivesReopen"] = model.playbackIntro == nil
         if let dismissalIndex { playback?.performActionForItem(at: dismissalIndex) }
-        checks["resetRestoresChapterDetection"] = model.playbackIntro == IntroInterval(start: 0, end: 8.042236) && !model.introDismissed
+        checks["resetRestoresDetection"] = model.playbackIntro == IntroInterval(start: 0, end: 8.042236) && !model.introDismissed
         let outroDismissalIndex = playback?.items.firstIndex(where: { $0.title == "Dismiss Outro" })
         if let outroDismissalIndex { playback?.performActionForItem(at: outroDismissalIndex) }
         model.detectOutro()

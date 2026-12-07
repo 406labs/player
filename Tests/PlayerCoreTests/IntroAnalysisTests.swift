@@ -268,7 +268,7 @@ struct IntroAnalysisTests {
     }
 
     @Test(.enabled(if: IntroAnalysis.executable("fpcalc") != nil && IntroAnalysis.executable("ffmpeg") != nil))
-    func chapterCaptureFeedsStandaloneMatchingAndDismissalWithdrawsEvidence() async throws {
+    func retainedObservationsFeedStandaloneMatchingAndDismissalWithdrawsEvidence() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -276,13 +276,14 @@ struct IntroAnalysisTests {
         let analysis = IntroAnalysis(store: store)
         var identities: [IntroMediaIdentity] = []
         for number in 1...3 {
+            // Separate folders: each episode is standalone when analyzed.
             let folder = root.appendingPathComponent("download-\(number)")
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let start = 12 + number * 3
             let media = try fixture(folder, episode: number, start: start, length: 45)
             identities.append(try #require(IntroMediaIdentity(url: media)))
             let request = IntroAnalysis.Request(media: media, stream: 0, audioOrdinal: 0, language: "eng",
-                trackKey: "eng", duration: Double(start + 65), captureOnly: number < 3)
+                trackKey: "eng", duration: Double(start + 65))
             func analyze() async -> IntroAnalysis.Result {
                 await withCheckedContinuation { continuation in
                     analysis.analyze(request) { continuation.resume(returning: $0) }
@@ -290,10 +291,9 @@ struct IntroAnalysisTests {
             }
             let result = await analyze()
             if number < 3 {
-                #expect(result.interval == nil)
-                #expect(result.message == "Episode fingerprint retained.")
+                #expect(result.interval == nil, "A weaker match needs two earlier episodes")
             } else {
-                let interval = try #require(result.interval)
+                let interval = try #require(result.interval, "Both retained fingerprints confirm the opening")
                 #expect(abs(interval.start - Double(start)) <= 3 && abs(interval.end - Double(start + 45)) <= 3)
                 try store.saveOverride(.init(interval: nil, source: .dismissed), for: identities[0])
                 #expect(await analyze().interval == nil, "Dismissed episodes cannot confirm future matches")

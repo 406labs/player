@@ -59,11 +59,12 @@ final class PlayerModel: ObservableObject {
     ]
     private struct SegmentState {
         var interval: IntroInterval?
-        var usesAudioTiming = false
         var dismissed = false
         var analyzing = false
     }
     @Published private var episodeSegments: [EpisodeSegmentKind: SegmentState] = [:]
+    /// Smoke tests only: fixed segments stand in for audio detection.
+    var smokeTestSegments: [EpisodeSegmentKind: IntroInterval]?
     var introDismissed: Bool { episodeSegments[.intro]?.dismissed == true }
     var outroDismissed: Bool { episodeSegments[.outro]?.dismissed == true }
     var analyzingIntro: Bool { episodeSegments[.intro]?.analyzing == true }
@@ -71,8 +72,8 @@ final class PlayerModel: ObservableObject {
     var playbackOutro: IntroInterval? { playbackSegment(.outro) }
     private func playbackSegment(_ kind: EpisodeSegmentKind) -> IntroInterval? {
         guard let state = episodeSegments[kind], let interval = state.interval else { return nil }
-        let delay = state.usesAudioTiming ? audioDelay : 0
-        let adjusted = IntroInterval(start: max(0, interval.start + delay), end: min(duration, interval.end + delay))
+        // Segments come from audio fingerprints, so they follow the track's delay.
+        let adjusted = IntroInterval(start: max(0, interval.start + audioDelay), end: min(duration, interval.end + audioDelay))
         return adjusted.isValid(duration: duration) ? adjusted : nil
     }
     private func canSkipSegment(_ kind: EpisodeSegmentKind) -> Bool {
@@ -1323,18 +1324,19 @@ final class PlayerModel: ObservableObject {
         if introStore.override(for: identity, kind: kind)?.source == .dismissed {
             episodeSegments[kind] = SegmentState(dismissed: true); return
         }
-        let chapter = IntroDetection.chapter(chapters.map { ($0.title, $0.time) }, duration: duration, kind: kind)
-        if let chapter { episodeSegments[kind] = SegmentState(interval: chapter) }
+        if let fixed = smokeTestSegments?[kind] {
+            episodeSegments[kind] = SegmentState(interval: fixed); return
+        }
         let embeddedTracks = audioTracks.filter { $0.externalFile == nil }
         guard let track = audioTracks.first(where: { $0.id == selectedAudioID }), let stream = track.streamIndex,
               track.externalFile == nil else { return }
         let session = mediaSession, trackKey = track.key
-        episodeSegments[kind] = SegmentState(interval: chapter, analyzing: chapter == nil)
+        episodeSegments[kind] = SegmentState(analyzing: true)
         analysis.analyze(.init(media: media, stream: stream, audioOrdinal: embeddedTracks.firstIndex(where: { $0.id == track.id }) ?? 0,
                               language: track.language, trackKey: trackKey, duration: duration, kind: kind,
-                              audioTrackCount: embeddedTracks.count, captureOnly: chapter != nil)) { [weak self] result in
+                              audioTrackCount: embeddedTracks.count)) { [weak self] result in
             guard let self, self.mediaSession == session, self.audioTracks.first(where: { $0.id == self.selectedAudioID })?.key == trackKey else { return }
-            self.episodeSegments[kind] = SegmentState(interval: chapter ?? result.interval, usesAudioTiming: chapter == nil)
+            self.episodeSegments[kind] = SegmentState(interval: result.interval)
         }
     }
     func skipCurrentSegment() {

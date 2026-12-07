@@ -8,15 +8,14 @@ public final class IntroAnalysis {
         public let stream: Int
         public let audioOrdinal: Int
         public let audioTrackCount: Int
-        public let captureOnly: Bool
         public let language: String?
         public let trackKey: String
         public let duration: Double
         public let kind: EpisodeSegmentKind
-        public init(media: URL, stream: Int, audioOrdinal: Int, language: String?, trackKey: String, duration: Double, kind: EpisodeSegmentKind = .intro, audioTrackCount: Int = 1, captureOnly: Bool = false) {
+        public init(media: URL, stream: Int, audioOrdinal: Int, language: String?, trackKey: String, duration: Double, kind: EpisodeSegmentKind = .intro, audioTrackCount: Int = 1) {
             self.media = media; self.stream = stream; self.audioOrdinal = audioOrdinal; self.language = language
             self.trackKey = trackKey; self.duration = duration; self.kind = kind
-            self.audioTrackCount = audioTrackCount; self.captureOnly = captureOnly
+            self.audioTrackCount = audioTrackCount
         }
     }
     public struct Result {
@@ -92,14 +91,14 @@ public final class IntroAnalysis {
         guard current(token) else { return Result(interval: nil, message: "Analysis cancelled.") }
         if let known = store.knownCompactMatch(identity: identity, stream: request.stream, kind: request.kind,
                                                language: request.language, ordinal: request.audioOrdinal, liveFiles: liveFiles) {
-            return Result(interval: request.captureOnly ? nil : known, message: request.captureOnly ? "Episode fingerprint retained." : "\(request.kind.title) found in the cache.")
+            return Result(interval: known, message: "\(request.kind.title) found in the cache.")
         }
         guard Self.executable("ffmpeg") != nil, Self.executable("ffprobe") != nil, Self.executable("fpcalc") != nil else {
-            if !request.captureOnly, let saved = store.detection(for: identity, track: request.trackKey, kind: request.kind),
+            if let saved = store.detection(for: identity, track: request.trackKey, kind: request.kind),
                let interval = saved.interval, interval.isValid(duration: request.duration) {
                 return Result(interval: interval, message: "\(request.kind.title) found in the cache.")
             }
-            return Result(interval: nil, message: "Audio detection needs FFmpeg and Chromaprint. Chapter detection remains available.")
+            return Result(interval: nil, message: "Intro and outro detection needs FFmpeg and Chromaprint.")
         }
         do {
             let deadline = Date().addingTimeInterval(120)
@@ -125,11 +124,9 @@ public final class IntroAnalysis {
                 try? store.saveDetection(.init(interval: visual ?? interval, source: .audio, references: references,
                                                strongPair: references.count == 1 ? true : nil),
                                          for: identity, track: request.trackKey, kind: request.kind)
-                return Result(interval: request.captureOnly ? nil : (visual ?? interval),
-                              message: request.captureOnly ? "Episode fingerprint retained." : "\(request.kind.title) found by a shared fingerprint.")
+                return Result(interval: visual ?? interval, message: "\(request.kind.title) found by a shared fingerprint.")
             }
             try? store.saveObservation(observation)
-            if request.captureOnly { return Result(interval: nil, message: "Episode fingerprint retained.") }
             var consensus = IntroFingerprintConsensus(observation)
             func consider(_ snapshot: IntroFingerprintSnapshot) throws -> Result? {
                 guard current(token), Date() < deadline else { throw Failure.cancelled }

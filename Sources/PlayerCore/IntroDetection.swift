@@ -78,22 +78,6 @@ public enum IntroDetection {
     public static let delay = (19 * 1365.0 + 2731) / 11025
     public static let scanSeconds: Double = 900
 
-    public static func chapter(_ chapters: [(title: String, time: Double)], duration: Double, kind: EpisodeSegmentKind = .intro) -> IntroInterval? {
-        let names: Set<String> = kind == .intro ? ["intro", "opening", "op", "opening credits", "opening theme"]
-            : ["outro", "ending", "ed", "credits", "end credits", "ending credits", "ending theme", "closing credits"]
-        var candidates: [IntroInterval] = []
-        for (index, chapter) in chapters.enumerated() {
-            guard names.contains(chapter.title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()) else { continue }
-            guard index + 1 < chapters.count || kind == .outro else { continue }
-            let interval = IntroInterval(start: chapter.time, end: index + 1 < chapters.count ? chapters[index + 1].time : duration)
-            let inWindow = kind == .intro ? interval.start < min(scanSeconds, duration / 2)
-                : interval.start >= kind.scanStart(duration: duration)
-            if interval.isValid(duration: duration), interval.end - interval.start <= (kind == .intro ? 240 : 600),
-               inWindow { candidates.append(interval) }
-        }
-        return candidates.count == 1 ? candidates[0] : nil
-    }
-
     /// Match fingerprints by candidate time offsets, then verify bit distances
     /// across the entire segment. Short logos, silence, and scan-edge fragments
     /// cannot establish an opening. This runs on the analysis queue.

@@ -24,7 +24,7 @@ struct EpisodePreferencesView: View {
                         .disabled(preferences.updatingFingerprintStorage || preferences.fingerprintStorageBytes == 0)
                 }
                 Text(preferences.fingerprintStorageMB == 0
-                     ? "Fingerprints aren’t saved. Detection still works with nearby episodes or chapter markers."
+                     ? "Fingerprints aren’t saved. Detection still works with nearby episodes."
                      : "Save fingerprints to recognize intros and outros. Least recently used data is removed when the cache is full.")
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }.frame(maxWidth: .infinity, alignment: .leading)

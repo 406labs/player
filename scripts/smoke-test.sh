@@ -113,26 +113,6 @@ START=16000
 END=24000
 title=Ending
 CHAPTERS
-    if [[ " $* " == *" --intro-test "* ]]; then
-        python3 - "$fixture_dir/chapters.txt" <<'PY'
-from pathlib import Path
-import sys
-path = Path(sys.argv[1])
-# Use sub-millisecond boundaries to exercise paused seek timestamp rounding.
-chapters = path.read_text().replace("START=16000\nEND=24000", "START=16000\nEND=20000")
-chapters += "[CHAPTER]\nTIMEBASE=1/1000\nSTART=20000\nEND=24000\ntitle=After credits\n"
-lines = []
-for line in chapters.splitlines():
-    if line.startswith(("START=", "END=")):
-        name, value = line.split("=")
-        timestamp = int(value) * 1000
-        if value in ("8000", "20000"):
-            timestamp += 42236
-        line = f"{name}={timestamp}"
-    lines.append(line.replace("TIMEBASE=1/1000", "TIMEBASE=1/1000000"))
-path.write_text("\n".join(lines) + "\n")
-PY
-    fi
     ffmpeg -nostdin -v error -i "$fixture_dir/subtitles.srt" -c:s ass -y "$fixture_dir/styled.ass"
     ffmpeg -nostdin -v error -i "$media_file" -i "$fixture_dir/chapters.txt" -i "$fixture_dir/styled.ass" \
         -map 0 -map 2:s -map_chapters 1 -c copy -y "$fixture_dir/Episode 1.mkv"
