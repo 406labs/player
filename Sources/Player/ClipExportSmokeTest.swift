@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import PlayerCore
+import PlayerPresentation
 
 @MainActor
 func runClipExportSmokeTest(model: PlayerModel, window: NSWindow) {
@@ -14,7 +15,7 @@ func runClipExportSmokeTest(model: PlayerModel, window: NSWindow) {
             NSApp.terminate(nil)
         }
         model.volume = 0
-        model.engine.validateFrames = true
+        model.mpv.validateFrames = true
         for _ in 0..<50 { if model.loaded { break }; await settle() }
         guard model.loaded, let media = model.media else { finish(["loaded": false]); return }
         if !model.paused { model.togglePause() }
@@ -119,12 +120,12 @@ func runClipExportSmokeTest(model: PlayerModel, window: NSWindow) {
             && (window.contentView?.fittingSize.height ?? 0) <= 541
         window.setContentSize(NSSize(width: 1120, height: 740)); await settle()
         checks["windowRemainsResizableAfterTrimming"] = abs((window.contentView?.bounds.height ?? 0) - 740) < 1
-        let renderedFrames = model.engine.renderedFrames
+        let renderedFrames = model.mpv.renderedFrames
         model.previewClip()
         model.isFullscreen = true; await settle()
         checks["fullscreenKeepsInlineEditor"] = canvas(in: window.contentView) != nil && window.attachedSheet == nil
         model.isFullscreen = false; await settle()
-        checks["videoKeepsRenderingWhileTrimming"] = model.engine.renderedFrames > renderedFrames
+        checks["videoKeepsRenderingWhileTrimming"] = model.mpv.renderedFrames > renderedFrames
         model.stopClipPreview()
         func videoContainer(in view: NSView?) -> VideoContainer? {
             guard let view else { return nil }

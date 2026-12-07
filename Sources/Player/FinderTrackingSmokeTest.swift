@@ -1,4 +1,5 @@
 import Foundation
+import PlayerPresentation
 
 /// Exercise real child-process failures without automating Finder or touching media metadata.
 @MainActor

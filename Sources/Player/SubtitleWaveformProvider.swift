@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import PlayerCore
+import PlayerPresentation
 
 /// Keep buffered audio visible while panning; coalesce requests outside the cache.
 final class SubtitleWaveformProvider: ObservableObject {

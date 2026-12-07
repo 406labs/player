@@ -1,8 +1,9 @@
 import SwiftUI
 import PlayerCore
+import PlayerPresentation
 
 struct HistoryView: View {
-    @ObservedObject var model: PlayerModel
+    @Bindable var model: PlayerModel
     @ObservedObject var preferences = PlayerPreferences.shared
     private let query = State<String>(initialValue: "")
     private let searchFocused = FocusState<Bool>()

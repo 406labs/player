@@ -1,5 +1,6 @@
 import SwiftUI
 import PlayerCore
+import PlayerPresentation
 
 /// A TVmaze image fetched through the shared cache. It fills whatever frame it is given.
 struct TVmazeRemoteImage: View {

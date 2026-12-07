@@ -1,5 +1,5 @@
 import AppKit
-import Combine
+import PlayerPresentation
 
 /// Reveals the fullscreen rail on pointer activity and balances cursor hiding.
 final class FullscreenControls: NSObject {
@@ -10,7 +10,7 @@ final class FullscreenControls: NSObject {
     private let hideCursor: () -> Void
     private let showCursor: () -> Void
     private var timer: Timer?
-    private var stateSubscription: AnyCancellable?
+    private var observing = false
     private var deadline: TimeInterval?
     private let automatic: Bool
     private var wasInteracting = false
@@ -61,10 +61,19 @@ final class FullscreenControls: NSObject {
                 self?.pointerActivity()
             })
         }
-        // Observe state transitions, not a repeating clock. Delivery follows
-        // @Published's will-change notification so the model values are current.
-        stateSubscription = model.objectWillChange.receive(on: RunLoop.main)
-            .sink { [weak self] in self?.update() }
+        // Observe state transitions, not a repeating clock. The bridge re-reads the
+        // model on the next run-loop pass, so the values are current.
+        observing = true
+        ObservationBridge(scheduler: RunLoopScheduler.shared).bind({ [weak self] in
+            guard let self, self.observing else { return }
+            let model = self.model
+            _ = (model.media, model.isFullscreen, model.isSeeking, model.fullscreenControlsVisible,
+                 model.showBookmarkTime, model.showClipExport, model.showEpisodes, model.showJumpToTime,
+                 model.showShortcuts, model.showSubtitles, model.showVisualSubtitleSync)
+        }) { [weak self] _ in
+            guard let self, self.observing else { return }
+            self.update()
+        }
         for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification,
                      NSWindow.didBecomeMainNotification, NSWindow.didResignMainNotification,
                      NSWindow.didMiniaturizeNotification, NSWindow.didDeminiaturizeNotification,
@@ -149,7 +158,7 @@ final class FullscreenControls: NSObject {
     }
 
     func stop() {
-        stateSubscription?.cancel(); stateSubscription = nil
+        observing = false
         cancelHide()
         if let area = trackingArea { trackingView?.removeTrackingArea(area) }
         trackingArea = nil; trackingView = nil

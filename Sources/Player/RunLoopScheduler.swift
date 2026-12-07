@@ -1,6 +1,7 @@
 import Foundation
 import PlayerCore
 import PlayerEngine
+import PlayerPresentation
 
 /// The macOS main scheduler. Work runs in the common modes plus `.modalPanel`,
 /// so playback events keep draining while a slider tracks or a panel is open.

@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import PlayerCore
+import PlayerPresentation
 
 /// Exercise the asynchronous Play Next File path with offline TVmaze responses.
 @MainActor
@@ -10,7 +11,7 @@ func runEpisodeOrderSmokeTest(model: PlayerModel, window: NSWindow) {
         func settle() async { try? await Task.sleep(for: .milliseconds(50)) }
         func waitForPlayback(_ url: URL) async -> Bool {
             for _ in 0..<80 {
-                if model.media == url, model.loaded, model.engine.path == url.path, model.position > 0.15, !model.paused {
+                if model.media == url, model.loaded, model.mpv.path == url.path, model.position > 0.15, !model.paused {
                     return true
                 }
                 await settle()
@@ -31,11 +32,11 @@ func runEpisodeOrderSmokeTest(model: PlayerModel, window: NSWindow) {
         try? history.recordOpened(current, position: 24, duration: 24)
         let folder = PlaybackHistoryFolder.groups(in: history.entries, query: "").first!
         var checks: [String: Bool] = ["completedEntryOffersNext": folder.lastPlayed.isFinished]
-        // Combine delivers synchronously on the mutating thread. Record violations
+        // Observation reports synchronously on the mutating thread. Record violations
         // even if a hidden window happens to tolerate an off-main title update.
         let observations = EpisodeOrderThreadProbe()
-        let mediaSubscription = model.$media.dropFirst().sink { _ in observations.record() }
-        let orderSubscription = model.$episodeOrder.dropFirst().sink { _ in observations.record() }
+        let mediaSubscription = ObservationProbe({ _ = model.media }) { observations.record() }
+        let orderSubscription = ObservationProbe({ _ = model.episodeOrder }) { observations.record() }
         defer { mediaSubscription.cancel(); orderSubscription.cancel() }
 
         preferences.tvmazeEpisodeOrder = true

@@ -1,6 +1,7 @@
 import SwiftUI
 import PlayerCore
 import UniformTypeIdentifiers
+import PlayerPresentation
 
 var accent: Color { PlayerPreferences.shared.accentColor }
 private var surface: Color { PlayerPreferences.shared.surface }
@@ -8,9 +9,9 @@ private var canvas: Color { PlayerPreferences.shared.canvas }
 private var hairline: Color { Color.primary.opacity(0.09) }
 
 private struct SubtitleCompanionLayout<Content: View>: View {
-    @ObservedObject var drawer: HUDVisibility
-    @ObservedObject var sidebar: HUDVisibility
-    @ObservedObject var clip: HUDVisibility
+    let drawer: HUDVisibility
+    let sidebar: HUDVisibility
+    let clip: HUDVisibility
     @ViewBuilder var content: (Bool) -> Content
     var body: some View {
         GeometryReader { geometry in
@@ -57,7 +58,7 @@ struct PlayerButtonStyle: ButtonStyle {
 }
 
 struct ContentView: View {
-    @ObservedObject var model: PlayerModel
+    @Bindable var model: PlayerModel
     @ObservedObject var preferences = PlayerPreferences.shared
     private let volumePopover = State<Bool>(initialValue: false)
     private let subtitleSearchFocused = FocusState<Bool>()

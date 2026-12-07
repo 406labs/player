@@ -1,37 +1,12 @@
+import PlayerPresentation
 import SwiftUI
-import Combine
 
-/// The fast playback clock is separate from file, settings and pane state.
-final class PlaybackProgress: ObservableObject {
-    @Published var position: Double = 0
-}
-
-/// Subscribe only while needed, without changing the content's view identity.
-/// Keeping the same subtree preserves native sliders, focus and drag state.
+/// Observation tracks `progress.position` only where a view's body reads it, so the
+/// reader no longer subscribes on its own. It keeps the call sites' structure intact.
 struct PlaybackProgressReader<Content: View>: View {
     let progress: PlaybackProgress
     var enabled = true
     @ViewBuilder var content: () -> Content
-    private let observation = StateObject(wrappedValue: PlaybackProgressObservation())
 
-    var body: some View {
-        let _ = observation.wrappedValue.connect(to: progress, enabled: enabled)
-        content()
-    }
-}
-
-private final class PlaybackProgressObservation: ObservableObject {
-    private weak var source: PlaybackProgress?
-    private var subscription: AnyCancellable?
-
-    func connect(to progress: PlaybackProgress, enabled: Bool) {
-        guard enabled else {
-            subscription?.cancel(); subscription = nil; source = nil
-            return
-        }
-        guard source !== progress || subscription == nil else { return }
-        subscription?.cancel()
-        source = progress
-        subscription = progress.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }
-    }
+    var body: some View { content() }
 }

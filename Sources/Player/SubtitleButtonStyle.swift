@@ -1,4 +1,5 @@
 import SwiftUI
+import PlayerPresentation
 
 /// Shared chrome for actions in both subtitle sync panes, including menu labels.
 struct SubtitleButtonStyle: ButtonStyle {

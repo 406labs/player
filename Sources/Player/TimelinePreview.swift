@@ -1,5 +1,6 @@
 import AppKit
 import PlayerCore
+import PlayerPresentation
 
 struct TimelinePreviewFrame {
     let image: NSImage?

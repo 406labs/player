@@ -3,8 +3,8 @@ import PlayerCore
 import PlayerEngine
 
 /// Run on a background queue; external scripts are preserved without transcoding.
-enum SubtitleFileExport {
-    static func styledSource(media: URL, track: MediaTrack) throws -> String {
+package enum SubtitleFileExport {
+    package static func styledSource(media: URL, track: MediaTrack) throws -> String {
         if let file = track.externalFile {
             guard let text = Subtitles.decode(try Data(contentsOf: URL(fileURLWithPath: file))) else {
                 throw PlayerError.message("Could not decode this subtitle file.")

@@ -1,7 +1,8 @@
 import SwiftUI
+import PlayerPresentation
 
 struct ShortcutSheet: View {
-    @ObservedObject var model: PlayerModel
+    @Bindable var model: PlayerModel
     @ObservedObject var preferences = PlayerPreferences.shared
 
     var body: some View {

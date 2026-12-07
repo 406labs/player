@@ -1,12 +1,13 @@
 import AppKit
 import MPVBridge
 import PlayerEngine
+import PlayerPresentation
 
 /// Exercise the real layer display cycle: no synthetic draw timer.
 @MainActor
 func runRenderSmokeTest(model: PlayerModel, window: NSWindow) {
-    model.engine.set("mute", "yes")
-    model.engine.validateFrames = true
+    model.mpv.set("mute", "yes")
+    model.mpv.validateFrames = true
     Task { @MainActor in
         func settle(_ seconds: Double) async {
             try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
@@ -29,13 +30,13 @@ func runRenderSmokeTest(model: PlayerModel, window: NSWindow) {
                 : ["scale": "lanczos", "cscale": "", "dscale": "hermite", "sigmoid-upscaling": "yes", "correct-downscaling": "yes", "linear-downscaling": "yes"]
             return expected.allSatisfy { engine.string($0.key) == $0.value }
         }
-        checks["startupAppliesEfficientProfile"] = matches(.efficient, engine: model.engine)
+        checks["startupAppliesEfficientProfile"] = matches(.efficient, engine: model.mpv)
         await settle(1)
-        checks["callbackDrivenPlaybackHasPixels"] = model.engine.renderedVideo
-        let initialFrames = model.engine.renderedFrames
+        checks["callbackDrivenPlaybackHasPixels"] = model.mpv.renderedVideo
+        let initialFrames = model.mpv.renderedFrames
         let initialStats = player_get_render_stats()
         await settle(2)
-        let frames = model.engine.renderedFrames - initialFrames
+        let frames = model.mpv.renderedFrames - initialFrames
         checks["callbackDrivenPlaybackKeeps24fpsCadence"] = frames >= 43 && frames <= 55
         if ProcessInfo.processInfo.environment["PLAYER_RENDER_STATS"] != nil {
             let stats = player_get_render_stats()
@@ -46,78 +47,78 @@ func runRenderSmokeTest(model: PlayerModel, window: NSWindow) {
         }
         if !model.paused { model.togglePause() }
         await settle(0.5)
-        let pausedFrames = model.engine.renderedFrames
+        let pausedFrames = model.mpv.renderedFrames
         await settle(1)
-        checks["pausedSurfaceDoesNotKeepDrawing"] = model.engine.renderedFrames == pausedFrames
+        checks["pausedSurfaceDoesNotKeepDrawing"] = model.mpv.renderedFrames == pausedFrames
         model.seek(9, showFeedback: false)
         await settle(0.7)
         checks["pausedSeekRendersNewFrame"] = model.paused && abs(model.position - 9) < 0.2
-            && model.engine.renderedFrames > pausedFrames
-        let subtitleFrames = model.engine.renderedFrames
-        model.engine.set("sub-visibility", "no")
+            && model.mpv.renderedFrames > pausedFrames
+        let subtitleFrames = model.mpv.renderedFrames
+        model.mpv.set("sub-visibility", "no")
         await settle(0.3)
-        model.engine.set("sub-visibility", "yes")
+        model.mpv.set("sub-visibility", "yes")
         await settle(0.3)
-        checks["pausedSubtitleChangeRedraws"] = model.engine.renderedFrames > subtitleFrames
-        let exposedFrames = model.engine.renderedFrames
+        checks["pausedSubtitleChangeRedraws"] = model.mpv.renderedFrames > subtitleFrames
+        let exposedFrames = model.mpv.renderedFrames
         video(in: window.contentView)?.needsDisplay = true
         await settle(0.3)
-        checks["explicitExposureRedrawIsPreserved"] = model.engine.renderedFrames > exposedFrames
-        let resizedFrames = model.engine.renderedFrames
+        checks["explicitExposureRedrawIsPreserved"] = model.mpv.renderedFrames > exposedFrames
+        let resizedFrames = model.mpv.renderedFrames
         window.setContentSize(NSSize(width: 840, height: 560))
         window.contentView?.layoutSubtreeIfNeeded()
         await settle(0.5)
-        checks["pausedResizeRedraws"] = model.engine.renderedFrames > resizedFrames
+        checks["pausedResizeRedraws"] = model.mpv.renderedFrames > resizedFrames
         model.togglePause()
-        let resumedFrames = model.engine.renderedFrames
+        let resumedFrames = model.mpv.renderedFrames
         await settle(1)
-        checks["resumeRestartsRendering"] = model.engine.renderedFrames > resumedFrames + 18
-        let beforeSwitch = model.engine.number("time-pos") ?? 0
-        let playingFrames = model.engine.renderedFrames
+        checks["resumeRestartsRendering"] = model.mpv.renderedFrames > resumedFrames + 18
+        let beforeSwitch = model.mpv.number("time-pos") ?? 0
+        let playingFrames = model.mpv.renderedFrames
         preferences.videoRenderingQuality = .highQuality
         await settle(0.7)
-        checks["highQualityRestoresAllScalingOptions"] = matches(.highQuality, engine: model.engine)
+        checks["highQualityRestoresAllScalingOptions"] = matches(.highQuality, engine: model.mpv)
         checks["qualitySwitchKeepsPlaybackMoving"] = !model.paused
-            && (model.engine.number("time-pos") ?? 0) > beforeSwitch + 0.3
-            && model.engine.renderedFrames > playingFrames + 10
+            && (model.mpv.number("time-pos") ?? 0) > beforeSwitch + 0.3
+            && model.mpv.renderedFrames > playingFrames + 10
         if let restarted = try? PlayerModel(metadataEnabled: false) {
-            checks["newPlayerAppliesSelectedHighQuality"] = matches(.highQuality, engine: restarted.engine)
+            checks["newPlayerAppliesSelectedHighQuality"] = matches(.highQuality, engine: restarted.mpv)
         } else { checks["newPlayerAppliesSelectedHighQuality"] = false }
         model.togglePause()
         await settle(0.4)
         for quality in [VideoRenderingQuality.efficient, .highQuality, .efficient] {
-            let before = model.engine.renderedFrames
-            let position = model.engine.number("time-pos") ?? 0
+            let before = model.mpv.renderedFrames
+            let position = model.mpv.number("time-pos") ?? 0
             preferences.videoRenderingQuality = quality
             await settle(0.4)
             checks["pausedQualitySwitchRedraws-\(quality.rawValue)"] = model.paused
-                && matches(quality, engine: model.engine) && model.engine.renderedFrames > before
-                && abs((model.engine.number("time-pos") ?? -1) - position) < 0.1
+                && matches(quality, engine: model.mpv) && model.mpv.renderedFrames > before
+                && abs((model.mpv.number("time-pos") ?? -1) - position) < 0.1
         }
-        let idleFrames = model.engine.renderedFrames
+        let idleFrames = model.mpv.renderedFrames
         preferences.videoRenderingQuality = .efficient
         await settle(0.4)
-        checks["unchangedQualityDoesNotRedraw"] = model.engine.renderedFrames == idleFrames
+        checks["unchangedQualityDoesNotRedraw"] = model.mpv.renderedFrames == idleFrames
         preferences.videoRenderingQuality = .automatic
         await settle(0.4)
         checks["automaticUsesCurrentSystemPowerSource"] = matches(
-            PowerSourceMonitor.readACPower() ? .highQuality : .efficient, engine: model.engine)
+            PowerSourceMonitor.readACPower() ? .highQuality : .efficient, engine: model.mpv)
         var connected = true
         let simulatedPower = PowerSourceMonitor(readACPower: { connected }, observesChanges: false)
         if let automaticPlayer = try? PlayerModel(metadataEnabled: false, powerSource: simulatedPower) {
             checks["automaticStartupDoesNotShowQualityCard"] = automaticPlayer.indicator == nil
-            checks["automaticStartsHighQualityOnAC"] = matches(.highQuality, engine: automaticPlayer.engine)
+            checks["automaticStartsHighQualityOnAC"] = matches(.highQuality, engine: automaticPlayer.mpv)
             connected = false; simulatedPower.refresh()
             checks["powerChangeWithoutMediaDoesNotShowQualityCard"] = automaticPlayer.indicator == nil
-            checks["automaticSwitchesToEfficientOnBattery"] = matches(.efficient, engine: automaticPlayer.engine)
+            checks["automaticSwitchesToEfficientOnBattery"] = matches(.efficient, engine: automaticPlayer.mpv)
             connected = true; simulatedPower.refresh()
-            checks["automaticRestoresHighQualityOnAC"] = matches(.highQuality, engine: automaticPlayer.engine)
+            checks["automaticRestoresHighQualityOnAC"] = matches(.highQuality, engine: automaticPlayer.mpv)
             // Load the same fixture on a real, hidden surface so feedback uses
             // the normal loaded-media path, without changing the Mac's power source.
             let feedbackWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 360),
                                           styleMask: [.borderless], backing: .buffered, defer: false)
-            feedbackWindow.contentView = VideoView(engine: automaticPlayer.engine)
-            automaticPlayer.engine.set("mute", "yes")
+            feedbackWindow.contentView = VideoView(engine: automaticPlayer.mpv)
+            automaticPlayer.mpv.set("mute", "yes")
             if let media = model.media { automaticPlayer.open(media) }
             for _ in 0..<40 { if automaticPlayer.loaded { break }; await settle(0.1) }
             checks["qualityFeedbackFixtureLoaded"] = automaticPlayer.loaded
@@ -136,14 +137,14 @@ func runRenderSmokeTest(model: PlayerModel, window: NSWindow) {
             preferences.videoRenderingQuality = .efficient
             connected = false; simulatedPower.refresh()
             connected = true; simulatedPower.refresh()
-            checks["manualEfficientIgnoresPowerChanges"] = matches(.efficient, engine: automaticPlayer.engine)
+            checks["manualEfficientIgnoresPowerChanges"] = matches(.efficient, engine: automaticPlayer.mpv)
             checks["manualEfficientDoesNotShowQualityCard"] = automaticPlayer.indicator == nil
             preferences.videoRenderingQuality = .highQuality
             connected = false; simulatedPower.refresh()
-            checks["manualHighQualityIgnoresBattery"] = matches(.highQuality, engine: automaticPlayer.engine)
+            checks["manualHighQualityIgnoresBattery"] = matches(.highQuality, engine: automaticPlayer.mpv)
             checks["manualHighQualityDoesNotShowQualityCard"] = automaticPlayer.indicator == nil
             preferences.videoRenderingQuality = .automatic
-            checks["selectingAutomaticUsesLatestPowerSource"] = matches(.efficient, engine: automaticPlayer.engine)
+            checks["selectingAutomaticUsesLatestPowerSource"] = matches(.efficient, engine: automaticPlayer.mpv)
             checks["selectingAutomaticDoesNotShowPowerChangeCard"] = automaticPlayer.indicator == nil
             checks["qualityFeedbackWindowStaysHidden"] = !feedbackWindow.isVisible
             automaticPlayer.shutdown {}

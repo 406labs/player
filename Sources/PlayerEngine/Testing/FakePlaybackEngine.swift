@@ -34,7 +34,7 @@ public final class FakePlaybackEngine: PlaybackEngine {
     public func set(_ key: String, _ value: String) {
         sets.append((key, value))
         strings[key] = value
-        if key == "pause" { playbackState.paused = value == "yes" }
+        if key == "pause" { playbackState.paused = value == "yes"; flags["pause"] = value == "yes" }
     }
     public func setAsync(_ key: String, _ value: String) { set(key, value) }
     public func number(_ key: String) -> Double? {

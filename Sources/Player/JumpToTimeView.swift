@@ -1,8 +1,9 @@
 import SwiftUI
 import PlayerCore
+import PlayerPresentation
 
 struct JumpToTimeView: View {
-    @ObservedObject var model: PlayerModel
+    @Bindable var model: PlayerModel
     var bookmarking = false
     /// The bookmark being renamed or moved, when the sheet was opened from one.
     private let editing: Bookmark?

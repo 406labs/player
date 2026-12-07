@@ -1,5 +1,6 @@
 import AppKit
 import PlayerCore
+import PlayerPresentation
 
 @MainActor
 func runVisualSubtitleSyncSmokeTest(model: PlayerModel, window: NSWindow) {
@@ -30,7 +31,7 @@ func runVisualSubtitleSyncSmokeTest(model: PlayerModel, window: NSWindow) {
             }
             NSApp.terminate(nil)
         }
-        model.volume = 0; model.engine.validateFrames = true
+        model.volume = 0; model.mpv.validateFrames = true
         for _ in 0..<60 { if model.loaded { break }; await settle(0.1) }
         guard let track = model.subtitleTracks.first, let media = model.media else { finish(["loadedSubtitleTrack": false]); return }
         model.chooseSubtitle(track.id, showFeedback: false)
@@ -46,7 +47,7 @@ func runVisualSubtitleSyncSmokeTest(model: PlayerModel, window: NSWindow) {
         await settle(0.5)
         guard let timeline = canvas(window.contentView) else { finish(["visualTimelineAvailable": false]); return }
         var checks: [String: Bool] = ["visualDrawerAnimatesOpen": opensSmoothly,
-                                     "videoRendersWithVisualEditor": model.engine.rendererReady && model.engine.renderedVideo,
+                                     "videoRendersWithVisualEditor": model.mpv.rendererReady && model.mpv.renderedVideo,
                                      "bothSyncViewsCoexist": model.showSubtitles && model.showVisualSubtitleSync
                                      && timeline.bounds.width >= 750 && model.subtitlePanelVisibility.progress == 1]
         let provider = SubtitleWaveformProvider()
@@ -108,11 +109,11 @@ func runVisualSubtitleSyncSmokeTest(model: PlayerModel, window: NSWindow) {
         timeline.mouseDragged(with: event(.leftMouseDragged, cursorPoint(6)))
         checks["cursorDragUpdatesPositionImmediately"] = model.isSeeking && model.paused && abs(model.position - 6) < 0.1
         for _ in 0..<12 {
-            if abs((model.engine.number("time-pos") ?? -1) - 6) < 0.15 { break }
+            if abs((model.mpv.number("time-pos") ?? -1) - 6) < 0.15 { break }
             await settle(0.05)
         }
         checks["cursorDragPreviewsSeekWhileHeld"] = model.isSeeking && model.paused
-            && abs(model.position - 6) < 0.1 && abs((model.engine.number("time-pos") ?? -1) - 6) < 0.15
+            && abs(model.position - 6) < 0.1 && abs((model.mpv.number("time-pos") ?? -1) - 6) < 0.15
         timeline.mouseUp(with: event(.leftMouseUp, cursorPoint(6))); await settle()
         checks["cursorReleasePreservesPausedState"] = !model.isSeeking && model.paused && abs(model.position - 6) < 0.1
         model.seek(3, showFeedback: false); await settle()
@@ -140,10 +141,10 @@ func runVisualSubtitleSyncSmokeTest(model: PlayerModel, window: NSWindow) {
         let origin = point(), target = NSPoint(x: origin.x + timeline.bounds.width / 30 * 1.5, y: origin.y)
         timeline.mouseDown(with: event(.leftMouseDown, origin))
         timeline.mouseDragged(with: event(.leftMouseDragged, target))
-        checks["dragPreviewDoesNotPersistTiming"] = model.sync == original && model.engine.number("sub-delay") == original.offset
+        checks["dragPreviewDoesNotPersistTiming"] = model.sync == original && model.mpv.number("sub-delay") == original.offset
         timeline.mouseUp(with: event(.leftMouseUp, target)); await settle()
         checks["dragShiftsWholeTrackWithoutChangingRate"] = abs(model.sync.offset - 1.5) < 0.001 && model.sync.rate == original.rate
-            && abs((model.engine.number("sub-delay") ?? -1) - 1.5) < 0.001
+            && abs((model.mpv.number("sub-delay") ?? -1) - 1.5) < 0.001
             && model.transcriptRows.allSatisfy { row in model.cues.first(where: { $0.id == row.id }).map { abs(row.time - model.sync.videoTime(for: $0.start)) < 0.001 } ?? false }
         checks["dragSavesPerTrackTiming"] = RecordStore().load(for: media).syncByTrack[track.key] == model.sync
         checks["dragPreservesPauseAndPlaybackPosition"] = model.paused && abs(model.position - 8) < 0.1
@@ -166,12 +167,12 @@ func runVisualSubtitleSyncSmokeTest(model: PlayerModel, window: NSWindow) {
                 && RecordStore().load(for: media).syncByTrack[track.key] == scoped
             model.undoVisualSubtitleSync(); await settle()
             checks["undoFollowingShiftRestoresEarlierAndLaterTiming"] = model.sync == original
-                && Int(model.engine.number("sid") ?? -1) == track.id
+                && Int(model.mpv.number("sid") ?? -1) == track.id
             model.applyVisualSubtitleSync(scoped); await settle()
             model.seek(9, showFeedback: false); await settle()
-            checks["playbackDoesNotShowShiftedLineAtOldTime"] = (model.engine.string("sub-text") ?? "").isEmpty
+            checks["playbackDoesNotShowShiftedLineAtOldTime"] = (model.mpv.string("sub-text") ?? "").isEmpty
             model.seek(10.5, showFeedback: false); await settle()
-            checks["playbackShowsShiftedLineAtNewTime"] = model.engine.string("sub-text")?.contains(second.plainText) == true
+            checks["playbackShowsShiftedLineAtNewTime"] = model.mpv.string("sub-text")?.contains(second.plainText) == true
             let allOrigin = point(), allTarget = NSPoint(x: allOrigin.x + timeline.bounds.width / 30 * 0.5, y: 102)
             timeline.mouseDown(with: event(.leftMouseDown, allOrigin))
             timeline.mouseDragged(with: event(.leftMouseDragged, allTarget))
@@ -188,23 +189,23 @@ func runVisualSubtitleSyncSmokeTest(model: PlayerModel, window: NSWindow) {
             if let other = model.subtitleTracks.first(where: { $0.id != track.id }) {
                 model.chooseSubtitle(other.id, showFeedback: false); await settle()
                 checks["followingShiftDoesNotLeakIntoOtherTrack"] = model.sync.shifts.isEmpty
-                    && Int(model.engine.number("sid") ?? -1) == other.id
+                    && Int(model.mpv.number("sid") ?? -1) == other.id
                 model.chooseSubtitle(track.id, showFeedback: false)
                 for _ in 0..<40 { if !model.cues.isEmpty { break }; await settle(0.05) }
                 await settle()
                 checks["trackSwitchRestoresFollowingShiftForPlayback"] = model.sync == scoped
-                    && model.engine.string("sub-text")?.contains(second.plainText) == true
+                    && model.mpv.string("sub-text")?.contains(second.plainText) == true
             }
             model.open(media)
             for _ in 0..<60 { if model.loaded && !model.cues.isEmpty { break }; await settle(0.05) }
             if !model.paused { model.togglePause() }
             model.seek(10.5, showFeedback: false); await settle()
             checks["reopeningRestoresFollowingShiftForPlayback"] = model.sync == scoped
-                && model.engine.string("sub-text")?.contains(second.plainText) == true
+                && model.mpv.string("sub-text")?.contains(second.plainText) == true
             model.applyVisualSubtitleSync(original); await settle()
-            checks["removingFollowingShiftRestoresOriginalEngineTrack"] = Int(model.engine.number("sid") ?? -1) == model.selectedSubtitleID
-            checks["removingFollowingShiftRemovesTemporaryTrack"] = model.engine.tracks().filter { ($0["type"] as? String) == "sub" }.count == 2
-            checks["removingFollowingShiftRestoresEngineRate"] = abs((model.engine.number("sub-speed") ?? 0) - original.rate) < 0.00001
+            checks["removingFollowingShiftRestoresOriginalEngineTrack"] = Int(model.mpv.number("sid") ?? -1) == model.selectedSubtitleID
+            checks["removingFollowingShiftRemovesTemporaryTrack"] = model.mpv.tracks().filter { ($0["type"] as? String) == "sub" }.count == 2
+            checks["removingFollowingShiftRestoresEngineRate"] = abs((model.mpv.number("sub-speed") ?? 0) - original.rate) < 0.00001
             model.seek(8, showFeedback: false); await settle()
         }
         let cancelOrigin = point()
@@ -274,16 +275,16 @@ func runVisualSubtitleSyncSmokeTest(model: PlayerModel, window: NSWindow) {
         var styledSync = model.sync
         styledSync.shiftFollowing(from: 8, by: 2)
         model.applyVisualSubtitleSync(styledSync); await settle()
-        let rendered = model.engine.tracks().first { ($0["type"] as? String) == "sub" && ($0["selected"] as? Bool) == true }
+        let rendered = model.mpv.tracks().first { ($0["type"] as? String) == "sub" && ($0["selected"] as? Bool) == true }
         let renderedFile = (rendered?["external-filename"] as? String).map { URL(fileURLWithPath: $0) }
         let renderedSource = renderedFile.flatMap { try? String(contentsOf: $0) }
         checks["followingShiftPreservesASSStylesAndEarlierOverlap"] = renderedSource == (try? ASSExport.retime(styledSource, sync: styledSync))
             && renderedSource?.contains("0:00:02.00,0:00:12.00") == true
             && model.selectedSubtitleID == styledTrackID
         model.seek(10.5, showFeedback: false); await settle()
-        checks["followingShiftPlaysExternalStyledSubtitles"] = model.engine.string("sub-text")?.contains("Styled later line") == true
+        checks["followingShiftPlaysExternalStyledSubtitles"] = model.mpv.string("sub-text")?.contains("Styled later line") == true
         model.undoVisualSubtitleSync(); await settle()
-        checks["undoStyledShiftRestoresOriginalFile"] = Int(model.engine.number("sid") ?? -1) == styledTrackID
+        checks["undoStyledShiftRestoresOriginalFile"] = Int(model.mpv.number("sid") ?? -1) == styledTrackID
             && renderedFile.map { !FileManager.default.fileExists(atPath: $0.path) } == true
         model.showVisualSubtitleSync = false
         await settle(0.08)
@@ -370,7 +371,7 @@ func runVisualSubtitleSyncSmokeTest(model: PlayerModel, window: NSWindow) {
                 for visible in [true, false] {
                     let initialHeight = viewport.bounds.height
                     let backingSize = video.bounds.size
-                    let renderedBefore = model.engine.renderedFrames
+                    let renderedBefore = model.mpv.renderedFrames
                     var backingStable = true
                     var aspectPreserved = true
                     video.onFrameRendered = { size in
@@ -394,7 +395,7 @@ func runVisualSubtitleSyncSmokeTest(model: PlayerModel, window: NSWindow) {
                         visible ? $0.1 <= $0.0 + 1 : $0.1 >= $0.0 - 1
                     }
                     checks[name + "KeepsVideoBackingStable"] = backingStable
-                    checks[name + "PreservesAspectAndPlayback"] = fittedCorrectly && aspectPreserved && model.engine.renderedFrames > renderedBefore
+                    checks[name + "PreservesAspectAndPlayback"] = fittedCorrectly && aspectPreserved && model.mpv.renderedFrames > renderedBefore
                         && video.bounds.size == viewport.bounds.size && video.layer?.affineTransform() == .identity
                     print("\(name): \(intermediate.count) distinct intermediate viewport heights")
                     print("Frame gaps: \(zip(frameTimes, frameTimes.dropFirst()).map { Int(($0.1 - $0.0) * 1000) }) ms")
@@ -416,8 +417,8 @@ func runVisualSubtitleSyncSmokeTest(model: PlayerModel, window: NSWindow) {
         } else {
             checks["playingDrawerVideoAvailable"] = false
         }
-        checks["drawerTransitionsKeepPlaybackRunning"] = !model.paused && !model.engine.flag("pause")
-            && abs(model.engine.number("avsync") ?? .infinity) < 0.1
+        checks["drawerTransitionsKeepPlaybackRunning"] = !model.paused && !model.mpv.flag("pause")
+            && abs(model.mpv.number("avsync") ?? .infinity) < 0.1
         model.isFullscreen = false
         checks["headlessKeepsAllWindowsHidden"] = !NSApp.windows.contains(where: { $0.isVisible })
         finish(checks)

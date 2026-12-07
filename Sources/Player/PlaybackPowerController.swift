@@ -1,22 +1,16 @@
-import Combine
 import Foundation
 import IOKit.pwr_mgt
+import PlayerPresentation
 
 /// Hold one display-sleep assertion for active video playback, including PiP.
-/// Pausing, EOF, unloading a file, and shutdown all release the assertion.
-final class PlaybackPowerController {
-    private var subscription: AnyCancellable?
+/// The player model decides when video is playing; pausing, EOF, unloading a file,
+/// and shutdown all release the assertion.
+final class PlaybackPowerController: DisplaySleepInhibitor {
     private(set) var assertionID: IOPMAssertionID?
+    private var stopped = false
 
-    init(model: PlayerModel) {
-        subscription = Publishers.CombineLatest3(model.$loaded, model.$paused, model.$tracks)
-            .map { loaded, paused, tracks in loaded && !paused && tracks.contains(where: { $0.kind == "video" }) }
-            .removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] playingVideo in self?.setKeepingDisplayAwake(playingVideo) }
-    }
-
-    private func setKeepingDisplayAwake(_ active: Bool) {
+    func setInhibited(_ active: Bool) {
+        guard !stopped else { return }
         if active {
             guard assertionID == nil else { return }
             var id: IOPMAssertionID = 0
@@ -36,8 +30,7 @@ final class PlaybackPowerController {
     }
 
     func stop() {
-        subscription?.cancel()
-        subscription = nil
+        stopped = true
         releaseAssertion()
     }
 

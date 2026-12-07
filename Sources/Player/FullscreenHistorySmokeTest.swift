@@ -1,5 +1,6 @@
 import AppKit
 import PlayerCore
+import PlayerPresentation
 
 @MainActor
 func runFullscreenHistorySmokeTest(model: PlayerModel, window: NSWindow) {

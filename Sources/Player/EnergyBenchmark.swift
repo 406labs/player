@@ -2,6 +2,7 @@ import AppKit
 import MPVBridge
 import OpenGL.GL3
 import PlayerEngine
+import PlayerPresentation
 
 private var benchmarkFullscreen: FullscreenControls?
 
@@ -13,7 +14,7 @@ func runEnergyBenchmark(model: PlayerModel, window: NSWindow) {
         if let video = view as? VideoView { return video }
         return view.subviews.lazy.compactMap { video(in: $0) }.first
     }
-    model.engine.set("mute", "yes")
+    model.mpv.set("mute", "yes")
     Task { @MainActor in
         for _ in 0..<100 {
             if model.loaded { break }
@@ -28,7 +29,7 @@ func runEnergyBenchmark(model: PlayerModel, window: NSWindow) {
         if let encoded = environment["PLAYER_ENERGY_OPTIONS"],
            let data = encoded.data(using: .utf8),
            let options = try? JSONSerialization.jsonObject(with: data) as? [String: String] {
-            for (key, value) in options { model.engine.set(key, value) }
+            for (key, value) in options { model.mpv.set(key, value) }
         }
         if environment["PLAYER_ENERGY_LARGE_SURFACE"] == "1" {
             window.setContentSize(NSSize(width: 1512, height: 949))
@@ -54,9 +55,9 @@ func runEnergyBenchmark(model: PlayerModel, window: NSWindow) {
         if CommandLine.arguments.contains("--energy-paused"), !model.paused { model.togglePause() }
         try? await Task.sleep(nanoseconds: 4_000_000_000)
         if let directory = environment["PLAYER_ENERGY_CAPTURE_DIR"] {
-            model.engine.set("pause", "yes")
+            model.mpv.set("pause", "yes")
             for position in [35, 57, 75] {
-                model.engine.command(["seek", String(position), "absolute+exact"])
+                model.mpv.command(["seek", String(position), "absolute+exact"])
                 try? await Task.sleep(nanoseconds: 800_000_000)
                 // Read the actual scaled framebuffer. mpv's screenshot/perfdata
                 // commands need advanced control, which this renderer does not use.
@@ -92,9 +93,9 @@ func runEnergyBenchmark(model: PlayerModel, window: NSWindow) {
                 "quality": PlayerPreferences.shared.videoRenderingQuality.rawValue,
                 "isOnACPower": PowerSourceMonitor.readACPower(),
                 "surface": video(in: window.contentView).map { NSStringFromRect($0.convertToBacking($0.bounds)) } ?? "unknown",
-                "hwdec": model.engine.string("hwdec-current") ?? "unknown",
+                "hwdec": model.mpv.string("hwdec-current") ?? "unknown",
                 "options": Dictionary(uniqueKeysWithValues: ["scale", "cscale", "dscale", "sigmoid-upscaling", "linear-downscaling", "correct-downscaling"].map {
-                    ($0, model.engine.string($0) ?? "unknown")
+                    ($0, model.mpv.string($0) ?? "unknown")
                 })
             ]
             if let data = try? JSONSerialization.data(withJSONObject: metadata, options: [.prettyPrinted, .sortedKeys]) {
@@ -112,8 +113,8 @@ func runEnergyBenchmark(model: PlayerModel, window: NSWindow) {
                     "emptyFrames": Int(stats.empty_frames), "drawCalls": Int(stats.draw_calls),
                     "timerQueries": Int(stats.timer_queries)]) { _, new in new }
                 values["uptimeNanoseconds"] = Int(ProcessInfo.processInfo.systemUptime * 1_000_000_000)
-                values["droppedFrames"] = Int(model.engine.number("frame-drop-count") ?? 0)
-                values["decoderDroppedFrames"] = Int(model.engine.number("decoder-frame-drop-count") ?? 0)
+                values["droppedFrames"] = Int(model.mpv.number("frame-drop-count") ?? 0)
+                values["decoderDroppedFrames"] = Int(model.mpv.number("decoder-frame-drop-count") ?? 0)
                 if let data = try? JSONSerialization.data(withJSONObject: values) {
                     try? data.write(to: URL(fileURLWithPath: statsPath), options: .atomic)
                 }

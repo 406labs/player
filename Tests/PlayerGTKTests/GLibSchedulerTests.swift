@@ -3,6 +3,7 @@ import Foundation
 import Observation
 import Testing
 import PlayerCore
+import PlayerPresentation
 @testable import PlayerGTK
 
 /// Drains the default GLib main context, as the running app's main loop would.

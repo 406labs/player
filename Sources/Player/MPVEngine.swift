@@ -5,6 +5,7 @@ import OpenGL.GL3
 import PlayerCore
 import PlayerEngine
 import SwiftUI
+import PlayerPresentation
 
 /// mpv can notify from its worker threads. Keep at most one main-run-loop
 /// delivery pending, clearing it before update() so concurrent updates survive.
@@ -202,12 +203,12 @@ final class VideoContainer: NSView {
 
 struct VideoSurface: NSViewRepresentable {
     let model: PlayerModel
-    @ObservedObject var sidebar: HUDVisibility
-    @ObservedObject var drawer: HUDVisibility
-    @ObservedObject var clip: HUDVisibility
-    @ObservedObject var episodes: HUDVisibility
+    let sidebar: HUDVisibility
+    let drawer: HUDVisibility
+    let clip: HUDVisibility
+    let episodes: HUDVisibility
     func makeNSView(context: Context) -> NSView {
-        guard let view = VideoView(engine: model.engine) else {
+        guard let view = VideoView(engine: model.mpv) else {
             DispatchQueue.main.async { model.notice = "Could not create the video surface on this Mac." }
             return NSView()
         }
@@ -218,8 +219,8 @@ struct VideoSurface: NSViewRepresentable {
     func updateNSView(_ nsView: NSView, context: Context) {
         guard let container = nsView as? VideoContainer else { return }
         container.setAnimatingResize(sidebar.isAnimating || drawer.isAnimating || clip.isAnimating || episodes.isAnimating) {
-            let width = model.engine.number("video-out-params/dw") ?? 16
-            let height = model.engine.number("video-out-params/dh") ?? 9
+            let width = model.mpv.number("video-out-params/dw") ?? 16
+            let height = model.mpv.number("video-out-params/dh") ?? 9
             return CGFloat(width / max(1, height))
         }
     }

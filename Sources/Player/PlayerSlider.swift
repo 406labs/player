@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import PlayerCore
+import PlayerPresentation
 
 struct PlayerSlider: NSViewRepresentable {
     @Binding var value: Double

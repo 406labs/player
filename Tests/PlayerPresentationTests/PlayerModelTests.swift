@@ -1,0 +1,191 @@
+import Foundation
+import Testing
+import PlayerCore
+import PlayerEngine
+@testable import PlayerPresentation
+
+/// A player model wired to a fake engine, a manual clock and a private folder.
+private final class Harness {
+    let root: URL
+    let scheduler = ManualScheduler()
+    let engine = FakePlaybackEngine()
+    let settings: PlaybackPreferences
+    let environment: PlatformEnvironment
+    let model: PlayerModel
+    let inhibitor = RecordingInhibitor()
+
+    init(capabilities: PlatformCapabilities = .none) throws {
+        root = FileManager.default.temporaryDirectory.appendingPathComponent("player-model-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let suite = "player.tests.\(UUID().uuidString)"
+        settings = PlaybackPreferences(defaults: UserDefaults(suiteName: suite)!)
+        environment = PlatformEnvironment(scheduler: scheduler,
+                                          storage: StorageLocations(dataRoot: root.appendingPathComponent("data"),
+                                                                    cacheRoot: root.appendingPathComponent("cache"),
+                                                                    playbackAttribute: "user.player.tests"),
+                                          capabilities: capabilities, displaySleep: inhibitor)
+        model = PlayerModel(environment: environment, settings: settings, engine: engine)
+    }
+
+    deinit { try? FileManager.default.removeItem(at: root) }
+
+    func media(_ name: String, in folder: String = "Show") throws -> URL {
+        let directory = root.appendingPathComponent(folder, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let file = directory.appendingPathComponent(name)
+        try Data([0]).write(to: file)
+        return file.standardizedFileURL
+    }
+
+    static let tracks: [[String: Any]] = [
+        ["id": 1, "type": "video", "selected": true, "codec": "h264", "ff-index": 0],
+        ["id": 1, "type": "audio", "selected": true, "lang": "eng", "title": "English", "ff-index": 1],
+        ["id": 2, "type": "audio", "selected": false, "lang": "spa", "title": "Spanish", "ff-index": 2],
+        ["id": 1, "type": "sub", "selected": false, "lang": "eng", "title": "English", "codec": "subrip", "ff-index": 3]
+    ]
+
+    /// Opens `url` and plays mpv's part of loading it.
+    func play(_ url: URL, duration: Double = 1_400) {
+        model.open(url)
+        engine.finishLoading(duration: duration, tracks: Self.tracks)
+    }
+}
+
+final class RecordingInhibitor: DisplaySleepInhibitor {
+    private(set) var states: [Bool] = []
+    func setInhibited(_ inhibited: Bool) { states.append(inhibited) }
+}
+
+@Suite(.serialized)
+struct PlayerModelTests {
+    @Test func openingAFileLoadsItAndPublishesItsState() throws {
+        let harness = try Harness()
+        let file = try harness.media("Episode 1.mkv")
+        harness.play(file)
+        #expect(harness.engine.commands.contains(["loadfile", file.path]))
+        #expect(harness.model.loaded)
+        #expect(harness.model.duration == 1_400)
+        #expect(harness.model.audioTracks.count == 2)
+        #expect(harness.model.subtitleTracks.count == 1)
+        #expect(harness.engine.lastSet("pause") == "no")
+    }
+
+    @Test func savedProgressResumesAndNewProgressIsSaved() throws {
+        let harness = try Harness()
+        let file = try harness.media("Episode 1.mkv")
+        var record = PlaybackRecord(); record.position = 750; record.duration = 1_400
+        try RecordStore(directory: harness.environment.storage.playbackRecords,
+                        attribute: harness.environment.storage.playbackAttribute).save(record, for: file)
+        harness.play(file)
+        #expect(harness.engine.commands.contains(["seek", "750.0", "absolute+exact"]))
+
+        harness.engine.numbers["time-pos"] = 900
+        harness.scheduler.advance(by: 0.2)
+        harness.model.save()
+        let saved = RecordStore(directory: harness.environment.storage.playbackRecords,
+                                attribute: harness.environment.storage.playbackAttribute).load(for: file)
+        #expect(saved.position == 900)
+    }
+
+    @Test func pausingStopsSamplingAndResumingRestartsIt() throws {
+        let harness = try Harness()
+        harness.play(try harness.media("Episode 1.mkv"))
+        harness.scheduler.advance(by: 0.6)
+        let playingReads = harness.engine.readCounts["time-pos", default: 0]
+        #expect(playingReads >= 3)
+        harness.model.togglePause()
+        #expect(!harness.model.isSamplingPlayback)
+        harness.scheduler.advance(by: 1)
+        let pausedReads = harness.engine.readCounts["time-pos", default: 0]
+        harness.scheduler.advance(by: 1)
+        #expect(harness.engine.readCounts["time-pos", default: 0] == pausedReads)
+        harness.model.togglePause()
+        harness.scheduler.advance(by: 0.4)
+        #expect(harness.engine.readCounts["time-pos", default: 0] > pausedReads)
+    }
+
+    @Test func choosingTracksSendsTheirIDsWithoutStartingDetection() throws {
+        let harness = try Harness()
+        harness.play(try harness.media("Episode 1.mkv"))
+        harness.model.chooseSubtitle(0)
+        #expect(harness.engine.lastSet("sid") == "no")
+        harness.model.chooseSubtitle(1)
+        #expect(harness.engine.lastSet("sid") == "1")
+        harness.model.chooseAudio(2)
+        #expect(harness.engine.lastSet("aid") == "2")
+        #expect(!harness.model.analyzingIntro)
+    }
+
+    @Test func historyGroupsAFolderAndContinueWatchingOpensTheLastFile() throws {
+        let harness = try Harness()
+        let first = try harness.media("Episode 1.mkv"), second = try harness.media("Episode 2.mkv")
+        let model = PlayerModel(environment: harness.environment, settings: harness.settings, engine: harness.engine)
+        model.open(first); harness.engine.finishLoading(duration: 1_400, tracks: Harness.tracks)
+        model.open(second); harness.engine.finishLoading(duration: 1_400, tracks: Harness.tracks)
+        let folders = PlaybackHistoryFolder.groups(in: model.history, query: "")
+        #expect(folders.count == 1)
+        #expect(folders.first?.lastPlayed.url == second)
+        model.showHistory()
+        #expect(model.media == nil)
+        let continued = try #require(PlaybackHistoryFolder.groups(in: model.history, query: "").first)
+        model.continueWatching(continued)
+        #expect(model.media == second)
+    }
+
+    @Test func showingHistorySavesPositionAndResetsTheSession() throws {
+        let harness = try Harness()
+        let file = try harness.media("Episode 1.mkv")
+        harness.play(file)
+        harness.engine.numbers["time-pos"] = 600
+        harness.model.showHistory()
+        #expect(harness.model.media == nil)
+        #expect(!harness.model.loaded)
+        #expect(harness.engine.commands.last == ["stop"])
+        let saved = RecordStore(directory: harness.environment.storage.playbackRecords,
+                                attribute: harness.environment.storage.playbackAttribute).load(for: file)
+        #expect(saved.position == 600)
+    }
+
+    @Test func aFileTheEngineRejectsLeavesTheModelUnloaded() throws {
+        let harness = try Harness()
+        harness.model.open(try harness.media("Broken.mkv"))
+        harness.engine.onEnd?(false, "unrecognized file format")
+        #expect(!harness.model.loaded)
+        #expect(harness.model.notice?.contains("unrecognized file format") == true)
+        #expect(harness.model.history.isEmpty)
+    }
+
+    @Test func subtitleStylingIsSkippedWithoutTheCapability() throws {
+        let harness = try Harness()
+        harness.play(try harness.media("Episode 1.mkv"))
+        #expect(harness.engine.lastSet("sub-outline-size") == nil)
+        #expect(harness.engine.lastSet("sub-border-style") == nil)
+        #expect(harness.engine.lastSet("sub-font-size") != nil)
+
+        let styled = try Harness(capabilities: .all)
+        styled.play(try styled.media("Episode 1.mkv"))
+        #expect(styled.engine.lastSet("sub-outline-size") != nil)
+    }
+
+    @Test func displayStaysAwakeOnlyWhileVideoPlays() throws {
+        let harness = try Harness()
+        harness.play(try harness.media("Episode 1.mkv"))
+        #expect(harness.model.isPlayingVideo)
+        #expect(harness.inhibitor.states.last == true)
+        harness.model.togglePause()
+        #expect(harness.inhibitor.states.last == false)
+        harness.model.togglePause()
+        #expect(harness.inhibitor.states.last == true)
+        harness.model.showHistory()
+        #expect(harness.inhibitor.states.last == false)
+        #expect(harness.inhibitor.states == [true, false, true, false])
+    }
+
+    @Test func audioOnlyPlaybackLetsTheDisplaySleep() throws {
+        let harness = try Harness()
+        harness.model.open(try harness.media("Song.m4a"))
+        harness.engine.finishLoading(duration: 200, tracks: [["id": 1, "type": "audio", "selected": true, "ff-index": 0]])
+        #expect(!harness.model.isPlayingVideo)
+        #expect(harness.inhibitor.states.isEmpty)
+    }
+}

@@ -65,12 +65,11 @@ public protocol FileRevealer: AnyObject {
     func reveal(_ files: [URL])
 }
 
-/// Shows the platform's open and save panels.
+/// Shows the platform's open and save panels. Each calls `completion` with nil when cancelled.
 public protocol FilePicker: AnyObject {
-    /// Calls `completion` with the chosen media file, or nil when cancelled.
-    func pickMedia(extensions: [String], completion: @escaping (URL?) -> Void)
-    /// Calls `completion` with the chosen destination, or nil when cancelled.
+    func pickMedia(title: String, extensions: [String], completion: @escaping (URL?) -> Void)
     func pickSaveLocation(suggestedName: String, extensions: [String], completion: @escaping (URL?) -> Void)
+    func pickFolder(title: String, prompt: String, completion: @escaping (URL?) -> Void)
 }
 
 /// Shows text in the player window's title.
@@ -78,10 +77,15 @@ public protocol WindowTitleSink: AnyObject {
     func setTitle(_ title: String)
 }
 
-/// Writes watch progress where the platform's file manager shows it.
+/// Writes watch progress where the platform's file manager shows it (Finder tags and comments).
 public protocol FinderProgressService: AnyObject {
-    func saveProgress(position: Double, duration: Double, for media: URL)
-    func markLastSeen(_ media: URL)
+    var onError: ((String) -> Void)? { get set }
+    var onErrorResolved: ((String) -> Void)? { get set }
+    /// Called when tags or comments become enabled, so the open file can be marked at once.
+    var onEnabled: ((_ tags: Bool, _ comments: Bool) -> Void)? { get set }
+    func markOpened(_ media: URL)
+    func saveProgress(media: URL, position: Double, duration: Double)
+    func flush(completion: @escaping () -> Void)
 }
 
 /// Reports whether the machine runs on external power.
@@ -136,8 +140,9 @@ public final class NoFileRevealer: FileRevealer {
 
 public final class NoFilePicker: FilePicker {
     public init() {}
-    public func pickMedia(extensions: [String], completion: @escaping (URL?) -> Void) { completion(nil) }
+    public func pickMedia(title: String, extensions: [String], completion: @escaping (URL?) -> Void) { completion(nil) }
     public func pickSaveLocation(suggestedName: String, extensions: [String], completion: @escaping (URL?) -> Void) { completion(nil) }
+    public func pickFolder(title: String, prompt: String, completion: @escaping (URL?) -> Void) { completion(nil) }
 }
 
 public final class NoWindowTitle: WindowTitleSink {
@@ -147,8 +152,12 @@ public final class NoWindowTitle: WindowTitleSink {
 
 public final class NoFinderProgress: FinderProgressService {
     public init() {}
-    public func saveProgress(position: Double, duration: Double, for media: URL) {}
-    public func markLastSeen(_ media: URL) {}
+    public var onError: ((String) -> Void)?
+    public var onErrorResolved: ((String) -> Void)?
+    public var onEnabled: ((Bool, Bool) -> Void)?
+    public func markOpened(_ media: URL) {}
+    public func saveProgress(media: URL, position: Double, duration: Double) {}
+    public func flush(completion: @escaping () -> Void) { completion() }
 }
 
 public final class AlwaysOnACPower: PowerSourceService {

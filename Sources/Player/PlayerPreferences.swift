@@ -2,21 +2,13 @@ import AppKit
 import SwiftUI
 import PlayerCore
 import PlayerEngine
+import PlayerPresentation
+import Combine
 
-enum NextFileBehavior: String, CaseIterable {
-    case ask, always, history, never
-
-    var title: String {
-        switch self {
-        case .ask: return "Ask every time"
-        case .always: return "Always load next"
-        case .history: return "Return to history"
-        case .never: return "Never load next"
-        }
-    }
-}
-
-final class PlayerPreferences: ObservableObject {
+final class PlayerPreferences: ObservableObject, PlaybackSettings {
+    /// The player model reapplies engine options when any setting changes.
+    var onChange: (() -> Void)?
+    private var changeSubscription: AnyCancellable?
     static let builtInSkins = PlayerTheme.builtIns.map(\.id)
     static func defaultAccent(for skin: String) -> String {
         switch skin {
@@ -219,6 +211,7 @@ final class PlayerPreferences: ObservableObject {
         }
         if let data = try? JSONEncoder().encode(customThemes) { self.defaults.set(data, forKey: "themes") }
         save()
+        changeSubscription = objectWillChange.sink { [weak self] in self?.onChange?() }
         if appliesToApplication {
             IntroCacheStorage.maximumBytes = fingerprintStorageMB * 1_000_000
             refreshFingerprintStorage(enforceLimit: true)
