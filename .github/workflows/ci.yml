@@ -54,3 +54,9 @@ jobs:
 
       - name: Run tests
         run: ./scripts/test.sh
+
+      - name: Run pane layout checks
+        run: ./scripts/test-pane-layout.sh
+
+      - name: Run smoke tests
+        run: ./scripts/smoke-ci.sh
