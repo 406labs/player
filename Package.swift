@@ -28,8 +28,14 @@ products.append(.executable(name: "Player", targets: ["Player"]))
 targets += [
     .systemLibrary(name: "CEpoxy", pkgConfig: "epoxy", providers: [.apt(["libepoxy-dev"])]),
     // GTK hands mpv its GL context; epoxy resolves GL functions on both EGL and GLX.
-    .target(name: "MPVBridge", dependencies: ["CMpv", "CEpoxy"])
+    .target(name: "MPVBridge", dependencies: ["CMpv", "CEpoxy"]),
+    .systemLibrary(name: "CGtk4", pkgConfig: "gtk4", providers: [.apt(["libgtk-4-dev"])]),
+    .systemLibrary(name: "CAdwaita", pkgConfig: "libadwaita-1", providers: [.apt(["libadwaita-1-dev"])]),
+    .executableTarget(name: "PlayerGTK", dependencies: ["PlayerCore", "PlayerEngine", "PlayerPresentation",
+                                                         "CMpv", "MPVBridge", "CEpoxy", "CGtk4", "CAdwaita"]),
+    .testTarget(name: "PlayerGTKTests", dependencies: ["PlayerGTK", "PlayerCore", "CGtk4"])
 ]
+products.append(.executable(name: "Player", targets: ["PlayerGTK"]))
 #endif
 
 let package = Package(
