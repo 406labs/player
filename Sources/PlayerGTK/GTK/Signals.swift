@@ -1,0 +1,99 @@
+import CGtk4
+
+/// Holds a Swift closure for a GObject signal. GLib releases it when the handler is disconnected.
+private final class SignalBox<Handler> {
+    let handler: Handler
+    init(_ handler: Handler) { self.handler = handler }
+}
+
+private let releaseBox: GClosureNotify = { data, _ in
+    guard let data else { return }
+    Unmanaged<AnyObject>.fromOpaque(data).release()
+}
+
+@discardableResult
+private func connect<Handler, Thunk>(_ object: UnsafeMutableRawPointer?, _ signal: String, _ handler: Handler, thunk: Thunk) -> gulong {
+    let box = Unmanaged.passRetained(SignalBox(handler) as AnyObject).toOpaque()
+    return g_signal_connect_data(object, signal, unsafeBitCast(thunk, to: GCallback.self), box, releaseBox, GConnectFlags(rawValue: 0))
+}
+
+private func handler<Handler>(_ data: gpointer?) -> Handler {
+    (Unmanaged<AnyObject>.fromOpaque(data!).takeUnretainedValue() as! SignalBox<Handler>).handler
+}
+
+/// Signals shaped `void (*)(GObject *, gpointer)`, such as `clicked` or `activate`.
+@discardableResult
+func onSignal(_ object: UnsafeMutableRawPointer?, _ signal: String, _ action: @escaping () -> Void) -> gulong {
+    let thunk: @convention(c) (gpointer?, gpointer?) -> Void = { _, data in
+        (handler(data) as () -> Void)()
+    }
+    return connect(object, signal, action, thunk: thunk)
+}
+
+/// Signals shaped `gboolean (*)(GObject *, gpointer)`, such as `close-request`.
+@discardableResult
+func onBoolSignal(_ object: UnsafeMutableRawPointer?, _ signal: String, _ action: @escaping () -> Bool) -> gulong {
+    let thunk: @convention(c) (gpointer?, gpointer?) -> gboolean = { _, data in
+        (handler(data) as () -> Bool)() ? 1 : 0
+    }
+    return connect(object, signal, action, thunk: thunk)
+}
+
+/// Signals shaped `void (*)(GObject *, gpointer arg, gpointer)`, such as `notify` or `open`.
+@discardableResult
+func onPointerSignal(_ object: UnsafeMutableRawPointer?, _ signal: String, _ action: @escaping (UnsafeMutableRawPointer?) -> Void) -> gulong {
+    let thunk: @convention(c) (gpointer?, gpointer?, gpointer?) -> Void = { _, argument, data in
+        (handler(data) as (UnsafeMutableRawPointer?) -> Void)(argument)
+    }
+    return connect(object, signal, action, thunk: thunk)
+}
+
+/// `GApplication::open`: `void (*)(GApplication *, GFile **, gint, gchar *, gpointer)`.
+@discardableResult
+func onOpen(_ application: UnsafeMutableRawPointer?, _ action: @escaping ([String]) -> Void) -> gulong {
+    let thunk: @convention(c) (gpointer?, UnsafeMutablePointer<OpaquePointer?>?, gint, UnsafePointer<gchar>?, gpointer?) -> Void = { _, files, count, _, data in
+        var paths: [String] = []
+        for index in 0..<Int(count) {
+            guard let file = files?[index], let path = g_file_get_path(file) else { continue }
+            paths.append(String(cString: path)); g_free(path)
+        }
+        (handler(data) as ([String]) -> Void)(paths)
+    }
+    return connect(application, "open", action, thunk: thunk)
+}
+
+/// `GtkGLArea::render`: `gboolean (*)(GtkGLArea *, GdkGLContext *, gpointer)`.
+@discardableResult
+func onRender(_ area: UnsafeMutableRawPointer?, _ action: @escaping () -> Bool) -> gulong {
+    let thunk: @convention(c) (gpointer?, gpointer?, gpointer?) -> gboolean = { _, _, data in
+        (handler(data) as () -> Bool)() ? 1 : 0
+    }
+    return connect(area, "render", action, thunk: thunk)
+}
+
+/// `GtkScale::change-value`: `gboolean (*)(GtkRange *, GtkScrollType, gdouble, gpointer)`.
+@discardableResult
+func onChangeValue(_ range: UnsafeMutableRawPointer?, _ action: @escaping (Double) -> Bool) -> gulong {
+    let thunk: @convention(c) (gpointer?, GtkScrollType, gdouble, gpointer?) -> gboolean = { _, _, value, data in
+        (handler(data) as (Double) -> Bool)(value) ? 1 : 0
+    }
+    return connect(range, "change-value", action, thunk: thunk)
+}
+
+/// `GtkDropTarget::drop`: `gboolean (*)(GtkDropTarget *, const GValue *, gdouble, gdouble, gpointer)`.
+@discardableResult
+func onDrop(_ target: UnsafeMutableRawPointer?, _ action: @escaping (UnsafePointer<GValue>?) -> Bool) -> gulong {
+    let thunk: @convention(c) (gpointer?, UnsafePointer<GValue>?, gdouble, gdouble, gpointer?) -> gboolean = { _, value, _, _, data in
+        (handler(data) as (UnsafePointer<GValue>?) -> Bool)(value) ? 1 : 0
+    }
+    return connect(target, "drop", action, thunk: thunk)
+}
+
+/// `GtkEventControllerMotion::motion`: `void (*)(GtkEventControllerMotion *, gdouble, gdouble, gpointer)`.
+@discardableResult
+func onMotion(_ controller: UnsafeMutableRawPointer?, _ action: @escaping () -> Void) -> gulong {
+    let thunk: @convention(c) (gpointer?, gdouble, gdouble, gpointer?) -> Void = { _, _, _, data in
+        (handler(data) as () -> Void)()
+    }
+    return connect(controller, "motion", action, thunk: thunk)
+}
