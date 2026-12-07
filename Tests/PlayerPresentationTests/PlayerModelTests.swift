@@ -188,4 +188,14 @@ struct PlayerModelTests {
         #expect(!harness.model.isPlayingVideo)
         #expect(harness.inhibitor.states.isEmpty)
     }
+
+    @Test func everyModelSharingSettingsAppliesAQualityChange() throws {
+        let harness = try Harness()
+        var second: PlayerModel? = PlayerModel(environment: harness.environment, settings: harness.settings,
+                                               engine: FakePlaybackEngine())
+        second = nil
+        harness.settings.videoRenderingQuality = .highQuality
+        #expect(harness.engine.renderingQuality == .highQuality)
+        _ = second
+    }
 }

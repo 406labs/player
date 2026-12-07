@@ -6,8 +6,8 @@ import PlayerPresentation
 import Combine
 
 final class PlayerPreferences: ObservableObject, PlaybackSettings {
-    /// The player model reapplies engine options when any setting changes.
-    var onChange: (() -> Void)?
+    /// Every open player model reapplies engine options when any setting changes.
+    let changed = PlayerPresentation.Signal()
     private var changeSubscription: AnyCancellable?
     static let builtInSkins = PlayerTheme.builtIns.map(\.id)
     static func defaultAccent(for skin: String) -> String {
@@ -88,7 +88,7 @@ final class PlayerPreferences: ObservableObject, PlaybackSettings {
     }
     /// True when a history card needs the series' episode list.
     var tvmazeNeedsEpisodes: Bool { tvmazeEpisodeDetails || tvmazeSeasonProgress || tvmazeMissingEpisodes }
-    @Published var videoRenderingQuality: VideoRenderingQuality { didSet { savePlayback(); onChange?() } }
+    @Published var videoRenderingQuality: VideoRenderingQuality { didSet { savePlayback(); changed.send() } }
     @Published var autoSkipIntros: Bool { didSet { savePlayback() } }
     @Published var autoSkipOutros: Bool { didSet { savePlayback() } }
     @Published var fingerprintStorageMB: Int {
@@ -211,7 +211,7 @@ final class PlayerPreferences: ObservableObject, PlaybackSettings {
         }
         if let data = try? JSONEncoder().encode(customThemes) { self.defaults.set(data, forKey: "themes") }
         save()
-        changeSubscription = objectWillChange.sink { [weak self] in self?.onChange?() }
+        changeSubscription = objectWillChange.sink { [weak self] in self?.changed.send() }
         if appliesToApplication {
             IntroCacheStorage.maximumBytes = fingerprintStorageMB * 1_000_000
             refreshFingerprintStorage(enforceLimit: true)

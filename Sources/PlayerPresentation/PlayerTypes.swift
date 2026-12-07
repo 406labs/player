@@ -49,11 +49,11 @@ package func clockTime(_ seconds: Double) -> String {
 }
 
 /// A minimal multicast event. Listeners stay registered until their token is cancelled.
-package final class Signal {
+public final class Signal {
     private var listeners: [UUID: () -> Void] = [:]
-    package init() {}
-    package func send() { for listener in listeners.values { listener() } }
-    package func subscribe(_ listener: @escaping () -> Void) -> SchedulerToken {
+    public init() {}
+    public func send() { for listener in listeners.values { listener() } }
+    public func subscribe(_ listener: @escaping () -> Void) -> SchedulerToken {
         let id = UUID()
         listeners[id] = listener
         return SchedulerToken { [weak self] in self?.listeners[id] = nil }
