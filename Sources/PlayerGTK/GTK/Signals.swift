@@ -97,3 +97,35 @@ func onMotion(_ controller: UnsafeMutableRawPointer?, _ action: @escaping () -> 
     }
     return connect(controller, "motion", action, thunk: thunk)
 }
+
+/// A keyboard shortcut on `controller` that runs `action`; returning false lets the key through.
+func addShortcut(_ controller: OpaquePointer?, _ trigger: String, _ action: @escaping () -> Bool) {
+    let callback: GtkShortcutFunc = { _, _, data in
+        (handler(data) as () -> Bool)() ? 1 : 0
+    }
+    let box = Unmanaged.passRetained(SignalBox(action) as AnyObject).toOpaque()
+    let shortcut = gtk_shortcut_new(gtk_shortcut_trigger_parse_string(trigger),
+                                    gtk_callback_action_new(callback, box, { data in
+                                        guard let data else { return }
+                                        Unmanaged<AnyObject>.fromOpaque(data).release()
+                                    }))
+    gtk_shortcut_controller_add_shortcut(controller, shortcut)
+}
+
+/// `GtkGestureClick::pressed` / `released`: `void (*)(GtkGestureClick *, gint, gdouble, gdouble, gpointer)`.
+@discardableResult
+func onClickGesture(_ gesture: UnsafeMutableRawPointer?, _ signal: String, _ action: @escaping () -> Void) -> gulong {
+    let thunk: @convention(c) (gpointer?, gint, gdouble, gdouble, gpointer?) -> Void = { _, _, _, _, data in
+        (handler(data) as () -> Void)()
+    }
+    return connect(gesture, signal, action, thunk: thunk)
+}
+
+/// `GtkEventControllerMotion::enter`: `void (*)(GtkEventControllerMotion *, gdouble, gdouble, gpointer)`.
+@discardableResult
+func onEnter(_ controller: UnsafeMutableRawPointer?, _ action: @escaping () -> Void) -> gulong {
+    let thunk: @convention(c) (gpointer?, gdouble, gdouble, gpointer?) -> Void = { _, _, _, data in
+        (handler(data) as () -> Void)()
+    }
+    return connect(controller, "enter", action, thunk: thunk)
+}

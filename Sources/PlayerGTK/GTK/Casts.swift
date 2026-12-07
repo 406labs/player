@@ -23,3 +23,21 @@ func raw<U>(_ pointer: UnsafeMutablePointer<U>?) -> UnsafeMutableRawPointer? {
 func opaque<U>(_ pointer: UnsafeMutablePointer<U>?) -> OpaquePointer? {
     pointer.map { OpaquePointer($0) }
 }
+
+@inline(__always)
+func cast<U>(_ pointer: UnsafeMutablePointer<U>?) -> OpaquePointer {
+    OpaquePointer(pointer!)
+}
+
+@inline(__always)
+func cast<T>(_ pointer: OpaquePointer?) -> UnsafeMutablePointer<T> {
+    UnsafeMutablePointer<T>(pointer!)
+}
+
+@inline(__always)
+func cast(_ pointer: OpaquePointer?) -> OpaquePointer { pointer! }
+
+@inline(__always)
+func raw(_ pointer: OpaquePointer?) -> UnsafeMutableRawPointer? {
+    pointer.map { UnsafeMutableRawPointer($0) }
+}

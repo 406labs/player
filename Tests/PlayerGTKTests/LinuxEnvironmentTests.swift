@@ -1,0 +1,35 @@
+import Foundation
+import Testing
+@testable import PlayerGTK
+
+struct LinuxEnvironmentTests {
+    private let home = URL(fileURLWithPath: "/home/viewer", isDirectory: true)
+
+    @Test func xdgDirectoriesHoldPlayerData() {
+        let storage = LinuxEnvironment.storage(environment: ["XDG_DATA_HOME": "/tmp/x", "XDG_CACHE_HOME": "/tmp/c"], home: home)
+        #expect(storage.playbackRecords.path == "/tmp/x/Player/Playback")
+        #expect(storage.historyFile.path == "/tmp/x/Player/History.json")
+        #expect(storage.episodeCache.path == "/tmp/c/Player/TVmaze")
+        #expect(storage.playbackAttribute == "user.player.playback")
+    }
+
+    @Test func unsetDirectoriesFallBackToTheHomeFolder() {
+        let storage = LinuxEnvironment.storage(environment: [:], home: home)
+        #expect(storage.playbackRecords.path == "/home/viewer/.local/share/Player/Playback")
+        #expect(storage.introCache.path == "/home/viewer/.local/share/Player/Intros")
+    }
+
+    @Test func relativeXDGPathsAreIgnored() {
+        let storage = LinuxEnvironment.storage(environment: ["XDG_DATA_HOME": "relative/data"], home: home)
+        #expect(storage.historyFile.path == "/home/viewer/.local/share/Player/History.json")
+    }
+
+    @Test func featuresWithoutLinuxViewsAreOff() {
+        let capabilities = LinuxEnvironment.capabilities
+        #expect(!capabilities.introDetection)
+        #expect(!capabilities.transcriptExtraction)
+        #expect(!capabilities.episodeOrdering)
+        #expect(!capabilities.finderTracking)
+        #expect(!capabilities.subtitleStyling)
+    }
+}
