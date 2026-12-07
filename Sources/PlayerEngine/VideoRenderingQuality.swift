@@ -1,7 +1,7 @@
-enum VideoRenderingQuality: String, CaseIterable {
+public enum VideoRenderingQuality: String, CaseIterable {
     case efficient, highQuality, automatic
 
-    var title: String {
+    public var title: String {
         switch self {
         case .efficient: return "Efficient"
         case .highQuality: return "High Quality"
@@ -9,7 +9,7 @@ enum VideoRenderingQuality: String, CaseIterable {
         }
     }
 
-    var detail: String {
+    public var detail: String {
         switch self {
         case .efficient:
             return "Uses less processing power. Enlarged video may look slightly softer."
@@ -20,7 +20,7 @@ enum VideoRenderingQuality: String, CaseIterable {
         }
     }
 
-    func resolved(isOnACPower: Bool) -> VideoRenderingProfile {
+    public func resolved(isOnACPower: Bool) -> VideoRenderingProfile {
         switch self {
         case .efficient: return .efficient
         case .highQuality: return .highQuality
@@ -29,12 +29,12 @@ enum VideoRenderingQuality: String, CaseIterable {
     }
 }
 
-enum VideoRenderingProfile: Equatable {
+public enum VideoRenderingProfile: Equatable {
     case efficient, highQuality
 
     // Specify both profiles completely so switching restores every option,
     // including mpv's inherited chroma filter in the original quality profile.
-    var mpvOptions: [String: String] {
+    public var mpvOptions: [String: String] {
         switch self {
         case .efficient:
             return ["scale": "bilinear", "cscale": "bilinear", "dscale": "bilinear",

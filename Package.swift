@@ -11,18 +11,25 @@ var targets: [Target] = [
         .target(name: "CXattr", condition: .when(platforms: [.linux]))
     ]),
     .testTarget(name: "PlayerCoreTests", dependencies: ["PlayerCore", .product(name: "Crypto", package: "swift-crypto")]),
-    .target(name: "PlayerPresentation", dependencies: ["PlayerCore"]),
-    .testTarget(name: "PlayerPresentationTests", dependencies: ["PlayerPresentation", "PlayerCore"])
+    .target(name: "PlayerEngine", dependencies: ["PlayerCore", "CMpv"]),
+    .target(name: "PlayerPresentation", dependencies: ["PlayerCore", "PlayerEngine"]),
+    .testTarget(name: "PlayerPresentationTests", dependencies: ["PlayerPresentation", "PlayerEngine", "PlayerCore"])
 ]
 var products: [Product] = []
 
 #if os(macOS)
 targets += [
     .target(name: "MPVBridge", dependencies: ["CMpv"], linkerSettings: [.linkedFramework("OpenGL")]),
-    .executableTarget(name: "Player", dependencies: ["PlayerCore", "CMpv", "MPVBridge"],
+    .executableTarget(name: "Player", dependencies: ["PlayerCore", "PlayerEngine", "CMpv", "MPVBridge"],
                       resources: [.copy("Resources/FinderProgress.applescript")])
 ]
 products.append(.executable(name: "Player", targets: ["Player"]))
+#else
+targets += [
+    .systemLibrary(name: "CEpoxy", pkgConfig: "epoxy", providers: [.apt(["libepoxy-dev"])]),
+    // GTK hands mpv its GL context; epoxy resolves GL functions on both EGL and GLX.
+    .target(name: "MPVBridge", dependencies: ["CMpv", "CEpoxy"])
+]
 #endif
 
 let package = Package(

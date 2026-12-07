@@ -1,6 +1,7 @@
 import AppKit
 import MPVBridge
 import OpenGL.GL3
+import PlayerEngine
 
 private var benchmarkFullscreen: FullscreenControls?
 

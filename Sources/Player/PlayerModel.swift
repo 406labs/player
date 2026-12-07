@@ -2,6 +2,7 @@ import AppKit
 import Combine
 import PlayerCore
 import UniformTypeIdentifiers
+import PlayerEngine
 
 struct MediaChapter: Identifiable {
     let id: Int

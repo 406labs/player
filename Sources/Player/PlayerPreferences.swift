@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import PlayerCore
+import PlayerEngine
 
 enum NextFileBehavior: String, CaseIterable {
     case ask, always, history, never
