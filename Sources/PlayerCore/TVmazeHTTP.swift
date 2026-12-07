@@ -1,5 +1,12 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+#if canImport(CryptoKit)
 import CryptoKit
+#else
+import Crypto
+#endif
 
 /// Every TVmaze request goes through here: paced under the API's rate limit,
 /// revalidated with ETags, shared between concurrent callers, and cached on disk

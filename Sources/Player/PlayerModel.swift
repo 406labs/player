@@ -55,7 +55,8 @@ final class PlayerModel: ObservableObject {
     private let introStore = IntroStore(directory: PlayerPreferences.episodeCacheDirectory)
     private var automaticallySkipped: Set<EpisodeSegmentKind> = []
     private lazy var segmentAnalyses: [EpisodeSegmentKind: IntroAnalysis] = [
-        .intro: IntroAnalysis(store: introStore), .outro: IntroAnalysis(store: introStore)
+        .intro: IntroAnalysis(store: introStore, deliver: { DispatchQueue.main.async(execute: $0) }),
+        .outro: IntroAnalysis(store: introStore, deliver: { DispatchQueue.main.async(execute: $0) })
     ]
     private struct SegmentState {
         var interval: IntroInterval?

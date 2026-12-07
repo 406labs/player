@@ -1,7 +1,12 @@
 import Foundation
+#if canImport(Darwin)
 import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#endif
 
-/// Serial, cancellable local decoding. Completion is delivered on the main queue.
+/// Serial, cancellable local decoding. Completion is delivered through `deliver`,
+/// which runs it on the analysis queue unless the caller hops elsewhere.
 public final class IntroAnalysis {
     public struct Request {
         public let media: URL
@@ -27,7 +32,10 @@ public final class IntroAnalysis {
     private var generation = UUID()
     private var process: Process?
     private let store: IntroStore
-    public init(store: IntroStore = IntroStore()) { self.store = store }
+    private let deliver: (@escaping () -> Void) -> Void
+    public init(store: IntroStore = IntroStore(), deliver: @escaping (@escaping () -> Void) -> Void = { $0() }) {
+        self.store = store; self.deliver = deliver
+    }
     deinit { cancel() }
     public func cancel() {
         lock.lock(); defer { lock.unlock() }
@@ -62,7 +70,7 @@ public final class IntroAnalysis {
         Self.queue.async { [weak self] in
             guard let self, self.current(token) else { return }
             let result = self.perform(request, token: token)
-            DispatchQueue.main.async { [weak self] in
+            self.deliver { [weak self] in
                 guard let self, self.current(token) else { return }
                 completion(result)
             }

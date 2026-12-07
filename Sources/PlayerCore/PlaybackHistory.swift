@@ -85,6 +85,7 @@ public final class PlaybackHistoryStore {
         entries = decoded.filter { $0.url.isFileURL && $0.position.isFinite && $0.duration.isFinite }
             .sorted { $0.lastPlayed > $1.lastPlayed }.compactMap { original in
                 var entry = original
+                #if canImport(Darwin)
                 if let bookmark = entry.bookmark {
                     var stale = false
                     if let resolved = try? URL(resolvingBookmarkData: bookmark, options: [.withoutUI, .withoutMounting],
@@ -93,6 +94,7 @@ public final class PlaybackHistoryStore {
                         if stale { entry.bookmark = try? resolved.bookmarkData() }
                     }
                 }
+                #endif
                 guard seen.insert(entry.url.standardizedFileURL.path).inserted else { return nil }
                 entry.position = max(0, entry.position); entry.duration = max(0, entry.duration)
                 return entry
@@ -100,12 +102,21 @@ public final class PlaybackHistoryStore {
         entries = Array(entries.prefix(Self.limit))
     }
 
+    /// Bookmarks follow moved files on macOS. Linux has none, so entries resolve by path.
+    private static func bookmark(for url: URL) -> Data? {
+        #if canImport(Darwin)
+        try? url.bookmarkData()
+        #else
+        nil
+        #endif
+    }
+
     public func recordOpened(_ url: URL, position: Double, duration: Double, chapterTitle: String? = nil, at date: Date = Date()) throws {
         guard url.isFileURL, position.isFinite, duration.isFinite else { return }
         let url = url.standardizedFileURL
         let existing = entries.first { $0.url.standardizedFileURL == url }
         let entry = PlaybackHistoryEntry(id: existing?.id ?? UUID(), url: url, lastPlayed: date,
-            position: max(0, position), duration: max(0, duration), chapterTitle: chapterTitle, bookmark: try? url.bookmarkData(),
+            position: max(0, position), duration: max(0, duration), chapterTitle: chapterTitle, bookmark: Self.bookmark(for: url),
             bookmarkCount: existing?.bookmarkCount)
         entries.removeAll { $0.url.standardizedFileURL == url }
         entries.insert(entry, at: 0)

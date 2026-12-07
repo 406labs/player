@@ -1,3 +1,4 @@
+#if os(macOS)
 import Darwin
 import Foundation
 import Testing
@@ -73,3 +74,4 @@ struct FinderTagsTests {
         }
     }
 }
+#endif

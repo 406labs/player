@@ -1,3 +1,5 @@
+// The rename from the old attribute only ever happened on macOS; Linux has no legacy name.
+#if os(macOS)
 import Darwin
 import Foundation
 import Testing
@@ -102,3 +104,4 @@ struct RecordStoreAttributeTests {
         #expect(freshStore(in: directory).load(for: media) == record(at: 42))
     }
 }
+#endif

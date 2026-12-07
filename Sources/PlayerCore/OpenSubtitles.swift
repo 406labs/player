@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 public enum OpenSubtitlesError: LocalizedError {
     case message(String)
@@ -243,15 +246,23 @@ public actor OpenSubtitlesClient {
         // File requests deliberately carry neither the API key nor the account token.
         var request = URLRequest(url: url)
         request.setValue("Player v1.0", forHTTPHeaderField: "User-Agent")
+        #if canImport(FoundationNetworking)
+        // swift-corelibs URLSession has no byte stream; check the size after the download.
+        let (data, response) = try await session.data(for: request)
+        if data.count > 5_000_000 { throw OpenSubtitlesError.message("The downloaded subtitle is too large.") }
+        #else
         let (bytes, response) = try await session.bytes(for: request)
+        #endif
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             throw OpenSubtitlesError.message("The subtitle file could not be downloaded. Try again.")
         }
+        #if !canImport(FoundationNetworking)
         var data = Data()
         for try await byte in bytes {
             if data.count >= 5_000_000 { throw OpenSubtitlesError.message("The downloaded subtitle is too large.") }
             data.append(byte)
         }
+        #endif
         try Task.checkCancellation()
         guard Self.validSubtitle(data) else { throw OpenSubtitlesError.message("The download did not contain readable subtitles.") }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
