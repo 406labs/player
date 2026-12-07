@@ -1,0 +1,51 @@
+import CAdwaita
+import CGtk4
+
+typealias Widget = UnsafeMutablePointer<GtkWidget>
+
+/// Small constructors that keep the window code readable.
+enum UI {
+    static func label(_ text: String, classes: [String] = []) -> Widget {
+        let label = gtk_label_new(text)!
+        for name in classes { gtk_widget_add_css_class(label, name) }
+        return label
+    }
+
+    static func iconButton(_ icon: String, tooltip: String, flat: Bool = true, _ action: @escaping () -> Void) -> Widget {
+        let button = gtk_button_new_from_icon_name(icon)!
+        gtk_widget_set_tooltip_text(button, tooltip)
+        // Icon-only buttons need a name for screen readers.
+        setAccessibleLabel(button, tooltip)
+        if flat { gtk_widget_add_css_class(button, "flat") }
+        onSignal(raw(button), "clicked", action)
+        return button
+    }
+
+    static func textButton(_ text: String, classes: [String] = [], _ action: @escaping () -> Void) -> Widget {
+        let button = gtk_button_new_with_label(text)!
+        for name in classes { gtk_widget_add_css_class(button, name) }
+        onSignal(raw(button), "clicked", action)
+        return button
+    }
+
+    static func box(_ orientation: GtkOrientation, spacing: Int32 = 0, _ children: [Widget] = []) -> Widget {
+        let box = gtk_box_new(orientation, spacing)!
+        for child in children { gtk_box_append(cast(box), child) }
+        return box
+    }
+
+    static func append(_ box: Widget, _ child: Widget) { gtk_box_append(cast(box), child) }
+
+    static func removeAll(_ box: Widget) {
+        while let child = gtk_widget_get_first_child(box) { gtk_box_remove(cast(box), child) }
+    }
+
+    static func setAccessibleLabel(_ widget: Widget, _ text: String) {
+        var value = GValue()
+        g_value_init(&value, GType(16 << 2)) // G_TYPE_STRING
+        g_value_set_string(&value, text)
+        var property = GTK_ACCESSIBLE_PROPERTY_LABEL
+        gtk_accessible_update_property_value(OpaquePointer(widget), 1, &property, &value)
+        g_value_unset(&value)
+    }
+}
