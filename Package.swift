@@ -10,7 +10,9 @@ var targets: [Target] = [
         .product(name: "Crypto", package: "swift-crypto"),
         .target(name: "CXattr", condition: .when(platforms: [.linux]))
     ]),
-    .testTarget(name: "PlayerCoreTests", dependencies: ["PlayerCore", .product(name: "Crypto", package: "swift-crypto")])
+    .testTarget(name: "PlayerCoreTests", dependencies: ["PlayerCore", .product(name: "Crypto", package: "swift-crypto")]),
+    .target(name: "PlayerPresentation", dependencies: ["PlayerCore"]),
+    .testTarget(name: "PlayerPresentationTests", dependencies: ["PlayerPresentation", "PlayerCore"])
 ]
 var products: [Product] = []
 
