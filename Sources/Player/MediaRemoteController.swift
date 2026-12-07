@@ -1,5 +1,6 @@
 import AppKit
 import MediaPlayer
+import PlayerCore
 import PlayerPresentation
 
 /// Advertises the active file to macOS so the media key reaches Player even
@@ -93,8 +94,6 @@ final class MediaRemoteController {
     }
 
     func stop() {
-        subscription?.cancel()
-        subscription = nil
         seekSubscription?.cancel(); seekSubscription = nil
         model = nil
         info = nil
