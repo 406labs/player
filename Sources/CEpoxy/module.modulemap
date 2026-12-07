@@ -1,0 +1,5 @@
+module CEpoxy [system] {
+    header "shim.h"
+    link "epoxy"
+    export *
+}

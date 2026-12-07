@@ -3,6 +3,7 @@ import SwiftUI
 import PlayerCore
 import MediaPlayer
 import IOKit.pwr_mgt
+import PlayerEngine
 
 @main
 enum PlayerApp {

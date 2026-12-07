@@ -1,6 +1,10 @@
 #include "MPVBridge.h"
 #include <dlfcn.h>
+#ifdef __APPLE__
 #include <OpenGL/gl3.h>
+#else
+#include <epoxy/gl.h>
+#endif
 #include <stdlib.h>
 #include <string.h>
 
@@ -18,20 +22,31 @@ static void diagnostic_begin_query(GLenum target, GLuint query) {
 }
 player_render_stats player_get_render_stats(void) { return stats; }
 
+static player_proc_resolver resolver;
 static void *get_proc(void *ctx, const char *name) {
     if (diagnostics && !strcmp(name, "glDrawArrays")) return diagnostic_draw_arrays;
     if (diagnostics && !strcmp(name, "glBeginQuery")) return diagnostic_begin_query;
-    return dlsym(RTLD_DEFAULT, name);
+    return resolver ? resolver(name) : dlsym(RTLD_DEFAULT, name);
 }
 
 mpv_render_context *player_create_renderer(mpv_handle *handle, int *error) {
+    return player_create_renderer_for_display(handle, error, NULL, NULL, NULL);
+}
+
+mpv_render_context *player_create_renderer_for_display(mpv_handle *handle, int *error, player_proc_resolver procs,
+                                                       void *wayland_display, void *x11_display) {
     diagnostics = getenv("PLAYER_RENDER_STATS") != NULL;
+    resolver = procs;
     mpv_opengl_init_params gl = { .get_proc_address = get_proc };
-    mpv_render_param params[] = {
+    // mpv needs the window system's display to share it with hardware decoders.
+    mpv_render_param params[4] = {
         { MPV_RENDER_PARAM_API_TYPE, MPV_RENDER_API_TYPE_OPENGL },
         { MPV_RENDER_PARAM_OPENGL_INIT_PARAMS, &gl },
+        { MPV_RENDER_PARAM_INVALID, NULL },
         { MPV_RENDER_PARAM_INVALID, NULL }
     };
+    if (wayland_display) params[2] = (mpv_render_param){ MPV_RENDER_PARAM_WL_DISPLAY, wayland_display };
+    else if (x11_display) params[2] = (mpv_render_param){ MPV_RENDER_PARAM_X11_DISPLAY, x11_display };
     mpv_render_context *result = NULL;
     *error = mpv_render_context_create(&result, handle, params);
     return result;

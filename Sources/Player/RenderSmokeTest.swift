@@ -1,5 +1,6 @@
 import AppKit
 import MPVBridge
+import PlayerEngine
 
 /// Exercise the real layer display cycle: no synthetic draw timer.
 @MainActor

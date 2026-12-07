@@ -1,5 +1,6 @@
 import Foundation
 import PlayerCore
+import PlayerEngine
 
 /// Run on a background queue; external scripts are preserved without transcoding.
 enum SubtitleFileExport {
