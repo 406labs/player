@@ -37,15 +37,16 @@ public protocol PlaybackSettings: AnyObject {
     var overrideASS: Bool { get }
     var tvmazeEpisodeOrder: Bool { get }
     var tvmazeOptions: TVmazeOptions { get }
-    /// Called after any setting changes, so the model can reapply engine options.
-    var onChange: (() -> Void)? { get set }
+    /// Sent when any setting changes, so each open model can reapply engine options.
+    /// Several models may share one settings object, so this is a multicast signal.
+    var changed: Signal { get }
 }
 
 /// UserDefaults-backed playback settings for platforms without the macOS preferences object.
 @Observable
 public final class PlaybackPreferences: PlaybackSettings {
     @ObservationIgnored private let defaults: UserDefaults
-    @ObservationIgnored public var onChange: (() -> Void)?
+    @ObservationIgnored public let changed = Signal()
 
     public var rememberVolume: Bool { didSet { save() } }
     public var storedVolume: Double { didSet { save() } }
@@ -54,7 +55,7 @@ public final class PlaybackPreferences: PlaybackSettings {
     public var trackPreferences: TrackPreferences {
         didSet {
             if let data = try? JSONEncoder().encode(trackPreferences) { defaults.set(data, forKey: "trackPreferences") }
-            onChange?()
+            changed.send()
         }
     }
     public var nextFileBehavior: NextFileBehavior { didSet { save() } }
@@ -110,6 +111,6 @@ public final class PlaybackPreferences: PlaybackSettings {
         playback["subtitlePosition"] = subtitlePosition
         playback["overrideASS"] = overrideASS
         defaults.set(playback, forKey: "playbackPreferences")
-        onChange?()
+        changed.send()
     }
 }

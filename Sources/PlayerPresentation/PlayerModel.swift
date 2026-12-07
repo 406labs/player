@@ -21,6 +21,7 @@ package final class PlayerModel {
     package var nextFilePrompt: NextFilePrompt?
     private var lastUnmutedVolume: Double = 80
     @ObservationIgnored private var settingsCoalescer: Coalescer<Void>?
+    @ObservationIgnored private var settingsSubscription: SchedulerToken?
     @ObservationIgnored private var appliedRenderingQuality: VideoRenderingProfile?
     @ObservationIgnored private var wasOnACPower: Bool
     @ObservationIgnored private var powerSource: PowerSourceService { environment.powerSource }
@@ -392,7 +393,7 @@ package final class PlayerModel {
             self?.applyRenderingQuality()
         }
         settingsCoalescer = coalescer
-        settings.onChange = { [weak self] in
+        settingsSubscription = settings.changed.subscribe { [weak self] in
             // Quality applies at once; macOS may report before the value is stored, so it
             // also reports again afterward. Subtitle styling waits for a burst to settle.
             self?.applyRenderingQuality()
@@ -431,6 +432,8 @@ package final class PlayerModel {
         environment.displaySleep.setInhibited(playing)
         playbackActivityChanged.send()
     }
+
+    deinit { settingsSubscription?.cancel() }
 
     private func applyRenderingQuality() {
         let quality = settings.videoRenderingQuality.resolved(isOnACPower: powerSource.isOnACPower)

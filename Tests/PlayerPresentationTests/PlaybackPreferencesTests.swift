@@ -55,8 +55,10 @@ struct PlaybackPreferencesTests {
     @Test func changesNotifyTheModel() {
         let preferences = PlaybackPreferences(defaults: suite())
         var notified = 0
-        preferences.onChange = { notified += 1 }
+        let first = preferences.changed.subscribe { notified += 1 }
+        let second = preferences.changed.subscribe { notified += 10 }
         preferences.subtitleSize = 48
-        #expect(notified == 1)
+        #expect(notified == 11, "Every model sharing the settings is told")
+        first.cancel(); second.cancel()
     }
 }
