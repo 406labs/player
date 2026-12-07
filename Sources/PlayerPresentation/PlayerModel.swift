@@ -392,7 +392,12 @@ package final class PlayerModel {
             self?.applyRenderingQuality()
         }
         settingsCoalescer = coalescer
-        settings.onChange = { coalescer.submit(()) }
+        settings.onChange = { [weak self] in
+            // Quality applies at once; macOS may report before the value is stored, so it
+            // also reports again afterward. Subtitle styling waits for a burst to settle.
+            self?.applyRenderingQuality()
+            coalescer.submit(())
+        }
         environment.powerSource.onChange = { [weak self] in self?.powerSourceChanged() }
         engine.onRendererReady = { [weak self] in self?.loadPendingMedia() }
         engine.onFileLoaded = { [weak self] in self?.fileLoaded() }

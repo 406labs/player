@@ -18,6 +18,7 @@ final class ControlsBar {
     private let audioMenu: Widget
     private let subtitleMenu: Widget
     private(set) var hovered = false
+    private var clock: SchedulerToken?
     var onToggleFullscreen: (() -> Void)?
     var onActivity: (() -> Void)?
 
@@ -86,12 +87,8 @@ final class ControlsBar {
             gtk_range_set_range(cast(self.timeline), 0, max(1, duration))
             gtk_label_set_text(cast(self.total), clockTime(duration))
         }
-        bridge.bind({ [weak model] in model?.playbackProgress.position ?? 0 }) { [weak self] position in
-            guard let self, let model = self.model as PlayerModel? else { return }
-            gtk_label_set_text(cast(self.elapsed), clockTime(position))
-            // Don't fight the pointer while the user drags the timeline.
-            if !model.isSeeking { gtk_range_set_value(cast(self.timeline), position) }
-        }
+        clock = model.playbackProgress.changed.subscribe { [weak self] in self?.showPosition() }
+        showPosition()
         bridge.bind({ [weak model] in model?.volume ?? 0 }) { [weak self] volume in
             guard let self else { return }
             gtk_range_set_value(cast(self.volume), volume)
@@ -101,6 +98,13 @@ final class ControlsBar {
         bridge.bind({ [weak model] in (model?.tracks ?? [], model?.selectedAudioID ?? 0, model?.selectedSubtitleID ?? 0) }) { [weak self] _ in
             self?.rebuildMenus()
         }
+    }
+
+    private func showPosition() {
+        let position = model.playbackProgress.position
+        gtk_label_set_text(cast(elapsed), clockTime(position))
+        // Don't fight the pointer while the user drags the timeline.
+        if !model.isSeeking { gtk_range_set_value(cast(timeline), position) }
     }
 
     private func rebuildMenus() {

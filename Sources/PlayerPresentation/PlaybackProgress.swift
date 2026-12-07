@@ -1,10 +1,12 @@
 import Foundation
-import Observation
+import PlayerCore
 
-/// The fast playback clock is separate from file, settings and pane state,
-/// so 0.2-second position updates only refresh the views that show the position.
-@Observable
+/// The fast playback clock is kept out of Observation on purpose: 0.2-second position
+/// updates would otherwise refresh every view that reads the position. Views subscribe
+/// to `changed` only while they show the clock.
 package final class PlaybackProgress {
-    package var position: Double = 0
+    package var position: Double = 0 { didSet { if position != oldValue { changed.send() } } }
+    /// Sent after each position change.
+    package let changed = Signal()
     package init() {}
 }
