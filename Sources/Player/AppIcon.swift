@@ -1,5 +1,4 @@
 import AppKit
-import PlayerPresentation
 
 /// Shared drawing for the bundled icon and the user's themed Dock icon.
 enum AppIcon {
