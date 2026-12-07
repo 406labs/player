@@ -1,0 +1,115 @@
+import Foundation
+import Observation
+import PlayerCore
+import PlayerEngine
+
+public enum NextFileBehavior: String, CaseIterable {
+    case ask, always, history, never
+
+    public var title: String {
+        switch self {
+        case .ask: return "Ask every time"
+        case .always: return "Always load next"
+        case .history: return "Return to history"
+        case .never: return "Never load next"
+        }
+    }
+}
+
+/// The settings the player model reads and writes. macOS keeps them in its full
+/// preferences object; other platforms use `PlaybackPreferences`. Both store the
+/// same UserDefaults keys.
+public protocol PlaybackSettings: AnyObject {
+    var rememberVolume: Bool { get }
+    var storedVolume: Double { get set }
+    var unmutedVolume: Double { get set }
+    var rememberTrackChoices: Bool { get }
+    var trackPreferences: TrackPreferences { get set }
+    var nextFileBehavior: NextFileBehavior { get set }
+    var videoRenderingQuality: VideoRenderingQuality { get }
+    var autoSkipIntros: Bool { get }
+    var autoSkipOutros: Bool { get }
+    var subtitleFont: String { get }
+    var subtitleSize: Double { get }
+    var subtitleOutline: Double { get }
+    var subtitleBackground: Double { get }
+    var subtitlePosition: Double { get }
+    var overrideASS: Bool { get }
+    var tvmazeEpisodeOrder: Bool { get }
+    var tvmazeOptions: TVmazeOptions { get }
+    /// Called after any setting changes, so the model can reapply engine options.
+    var onChange: (() -> Void)? { get set }
+}
+
+/// UserDefaults-backed playback settings for platforms without the macOS preferences object.
+@Observable
+public final class PlaybackPreferences: PlaybackSettings {
+    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored public var onChange: (() -> Void)?
+
+    public var rememberVolume: Bool { didSet { save() } }
+    public var storedVolume: Double { didSet { save() } }
+    public var unmutedVolume: Double { didSet { save() } }
+    public var rememberTrackChoices: Bool { didSet { save() } }
+    public var trackPreferences: TrackPreferences {
+        didSet {
+            if let data = try? JSONEncoder().encode(trackPreferences) { defaults.set(data, forKey: "trackPreferences") }
+            onChange?()
+        }
+    }
+    public var nextFileBehavior: NextFileBehavior { didSet { save() } }
+    public var videoRenderingQuality: VideoRenderingQuality { didSet { save() } }
+    public var autoSkipIntros: Bool { didSet { save() } }
+    public var autoSkipOutros: Bool { didSet { save() } }
+    public var subtitleFont: String { didSet { save() } }
+    public var subtitleSize: Double { didSet { save() } }
+    public var subtitleOutline: Double { didSet { save() } }
+    public var subtitleBackground: Double { didSet { save() } }
+    public var subtitlePosition: Double { didSet { save() } }
+    public var overrideASS: Bool { didSet { save() } }
+    public var tvmazeEpisodeOrder: Bool { false }
+    public var tvmazeOptions: TVmazeOptions { TVmazeOptions() }
+
+    /// Keys and value ranges match the macOS preferences, so a shared store reads the same.
+    public init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        let playback = defaults.dictionary(forKey: "playbackPreferences") ?? [:]
+        rememberVolume = playback["rememberVolume"] as? Bool ?? true
+        storedVolume = min(100, max(0, playback["volume"] as? Double ?? 80))
+        unmutedVolume = min(100, max(1, playback["unmutedVolume"] as? Double ?? 80))
+        rememberTrackChoices = playback["rememberTrackChoices"] as? Bool ?? true
+        trackPreferences = defaults.data(forKey: "trackPreferences")
+            .flatMap { try? JSONDecoder().decode(TrackPreferences.self, from: $0) } ?? TrackPreferences()
+        nextFileBehavior = (playback["nextFileBehavior"] as? String).flatMap(NextFileBehavior.init(rawValue:)) ?? .ask
+        videoRenderingQuality = (playback["videoRenderingQuality"] as? String).flatMap(VideoRenderingQuality.init(rawValue:)) ?? .efficient
+        autoSkipIntros = playback["autoSkipIntros"] as? Bool ?? false
+        autoSkipOutros = playback["autoSkipOutros"] as? Bool ?? false
+        subtitleFont = playback["subtitleFont"] as? String ?? "sans-serif"
+        subtitleSize = min(80, max(16, playback["subtitleSize"] as? Double ?? 40))
+        subtitleOutline = min(6, max(0, playback["subtitleOutline"] as? Double ?? 2))
+        subtitleBackground = min(1, max(0, playback["subtitleBackground"] as? Double ?? 0))
+        subtitlePosition = min(100, max(0, playback["subtitlePosition"] as? Double ?? 100))
+        overrideASS = playback["overrideASS"] as? Bool ?? false
+    }
+
+    private func save() {
+        // Keep keys this object doesn't own (e.g. macOS-only timeline previews) intact.
+        var playback = defaults.dictionary(forKey: "playbackPreferences") ?? [:]
+        playback["rememberVolume"] = rememberVolume
+        playback["volume"] = storedVolume
+        playback["unmutedVolume"] = unmutedVolume
+        playback["rememberTrackChoices"] = rememberTrackChoices
+        playback["nextFileBehavior"] = nextFileBehavior.rawValue
+        playback["videoRenderingQuality"] = videoRenderingQuality.rawValue
+        playback["autoSkipIntros"] = autoSkipIntros
+        playback["autoSkipOutros"] = autoSkipOutros
+        playback["subtitleFont"] = subtitleFont
+        playback["subtitleSize"] = subtitleSize
+        playback["subtitleOutline"] = subtitleOutline
+        playback["subtitleBackground"] = subtitleBackground
+        playback["subtitlePosition"] = subtitlePosition
+        playback["overrideASS"] = overrideASS
+        defaults.set(playback, forKey: "playbackPreferences")
+        onChange?()
+    }
+}
