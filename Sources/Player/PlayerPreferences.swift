@@ -88,7 +88,7 @@ final class PlayerPreferences: ObservableObject, PlaybackSettings {
     }
     /// True when a history card needs the series' episode list.
     var tvmazeNeedsEpisodes: Bool { tvmazeEpisodeDetails || tvmazeSeasonProgress || tvmazeMissingEpisodes }
-    @Published var videoRenderingQuality: VideoRenderingQuality { didSet { savePlayback() } }
+    @Published var videoRenderingQuality: VideoRenderingQuality { didSet { savePlayback(); onChange?() } }
     @Published var autoSkipIntros: Bool { didSet { savePlayback() } }
     @Published var autoSkipOutros: Bool { didSet { savePlayback() } }
     @Published var fingerprintStorageMB: Int {

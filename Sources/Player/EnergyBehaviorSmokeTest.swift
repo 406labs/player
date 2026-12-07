@@ -74,13 +74,12 @@ func runEnergyBehaviorSmokeTest(model: PlayerModel) {
             await settle(); host.layoutSubtreeIfNeeded(); await settle()
             let rootBuilds = clock.rootBuilds
             var modelChanges = 0, ticks = 0
-            // Observation reports once per change burst: three ticks between run-loop passes are one burst.
             let rootSubscription = ObservationProbe({
                 _ = (isolated.media, isolated.paused, isolated.duration, isolated.loaded, isolated.tracks,
                      isolated.indicator?.text, isolated.notice, isolated.isSeeking, isolated.currentCueID)
             }) { modelChanges += 1 }
-            let clockSubscription = ObservationProbe({ _ = isolated.playbackProgress.position }) { ticks += 1 }
-            isolated.position = 1; await settle(0.02); isolated.position = 2; await settle(0.02); isolated.position = 3
+            let clockSubscription = isolated.playbackProgress.changed.subscribe { ticks += 1 }
+            isolated.position = 1; isolated.position = 2; isolated.position = 3
             await settle(); host.layoutSubtreeIfNeeded(); await settle()
             checks["clockTicksDoNotPublishWholeModel"] = modelChanges == 0 && ticks == 3
             checks["clockUpdatesVisibleTimeWithoutRebuildingRoot"] = clock.displayedPosition == 3 && clock.rootBuilds == rootBuilds
