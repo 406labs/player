@@ -20,7 +20,7 @@ var products: [Product] = []
 #if os(macOS)
 targets += [
     .target(name: "MPVBridge", dependencies: ["CMpv"], linkerSettings: [.linkedFramework("OpenGL")]),
-    .executableTarget(name: "Player", dependencies: ["PlayerCore", "PlayerEngine", "CMpv", "MPVBridge"],
+    .executableTarget(name: "Player", dependencies: ["PlayerCore", "PlayerEngine", "PlayerPresentation", "CMpv", "MPVBridge"],
                       resources: [.copy("Resources/FinderProgress.applescript")])
 ]
 products.append(.executable(name: "Player", targets: ["Player"]))
@@ -33,7 +33,7 @@ targets += [
     .systemLibrary(name: "CAdwaita", pkgConfig: "libadwaita-1", providers: [.apt(["libadwaita-1-dev"])]),
     .executableTarget(name: "PlayerGTK", dependencies: ["PlayerCore", "PlayerEngine", "PlayerPresentation",
                                                          "CMpv", "MPVBridge", "CEpoxy", "CGtk4", "CAdwaita"]),
-    .testTarget(name: "PlayerGTKTests", dependencies: ["PlayerGTK", "PlayerCore", "CGtk4"])
+    .testTarget(name: "PlayerGTKTests", dependencies: ["PlayerGTK", "PlayerCore", "PlayerPresentation", "CGtk4"])
 ]
 products.append(.executable(name: "Player", targets: ["PlayerGTK"]))
 #endif

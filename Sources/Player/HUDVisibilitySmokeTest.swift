@@ -1,9 +1,10 @@
 import Foundation
+import PlayerPresentation
 
 func hudVisibilityChecks() -> [String: Bool] {
     var time: TimeInterval = 0
     var notified: Double = -1
-    let hud = HUDVisibility(automatic: false, now: { time }, reduceMotion: { false })
+    let hud = HUDVisibility(scheduler: nil, now: { time }, reduceMotion: { false })
     hud.onChange = { notified = $0 }
     hud.setVisible(true)
     var checks = ["hudRevealStartsAtHiddenPresentation": hud.progress == 0 && hud.isVisible]
@@ -21,7 +22,7 @@ func hudVisibilityChecks() -> [String: Bool] {
     checks["hudTweenFinishesExactlyVisible"] = hud.progress == 1 && notified == 1
     hud.setVisible(false, animated: false)
     checks["hudTeardownFinishesImmediately"] = hud.progress == 0 && !hud.isVisible
-    let reduced = HUDVisibility(automatic: false, reduceMotion: { true })
+    let reduced = HUDVisibility(scheduler: nil, reduceMotion: { true })
     reduced.setVisible(true)
     checks["hudRespectsReduceMotionOnReveal"] = reduced.progress == 1
     reduced.setVisible(false)

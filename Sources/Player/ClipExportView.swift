@@ -1,10 +1,11 @@
 import SwiftUI
 import PlayerCore
+import PlayerPresentation
 
 /// An inline drawer keeps the video visible while choosing both cut points.
 struct ClipExportView: View {
-    @ObservedObject var model: PlayerModel
-    @ObservedObject var exporter: ClipExportController
+    @Bindable var model: PlayerModel
+    @Bindable var exporter: ClipExportController
     private var editable: Bool { !exporter.running && exporter.outputs.isEmpty && exporter.source?.media == model.media }
 
     var body: some View {
@@ -99,8 +100,8 @@ struct ClipExportView: View {
 }
 
 struct ClipExportStatusView: View {
-    @ObservedObject var model: PlayerModel
-    @ObservedObject var exporter: ClipExportController
+    @Bindable var model: PlayerModel
+    @Bindable var exporter: ClipExportController
     var body: some View {
         if !model.showClipExport && (exporter.running || !exporter.outputs.isEmpty || exporter.error != nil) {
             HStack(spacing: 12) {

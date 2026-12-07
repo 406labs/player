@@ -1,9 +1,12 @@
 import SwiftUI
+#if canImport(PlayerPresentation)
+import PlayerPresentation
+#endif
 
 /// Defer unused panes, then retain their state across close/reopen. A fully
 /// collapsed pane does not measure its content or rebuild it for parent updates.
 struct SubtitlePanePresentation<Content: View>: View {
-    @ObservedObject var visibility: HUDVisibility
+    let visibility: HUDVisibility
     let axis: Axis
     var leading = false
     var width: CGFloat = 321

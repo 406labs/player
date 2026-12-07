@@ -1,5 +1,6 @@
 import AppKit
 import PlayerCore
+import PlayerPresentation
 
 @MainActor
 func runTrackPreferencesSmokeTest(model: PlayerModel) {
@@ -31,8 +32,8 @@ func runTrackPreferencesSmokeTest(model: PlayerModel) {
             model.tracks.first { $0.kind == kind && $0.id == (kind == "audio" ? model.selectedAudioID : model.selectedSubtitleID) }?.language
         }
         func engineMatchesSelection() -> Bool {
-            model.engine.string("aid") == String(model.selectedAudioID)
-                && model.engine.string("sid") == (model.selectedSubtitleID == 0 ? "no" : String(model.selectedSubtitleID))
+            model.mpv.string("aid") == String(model.selectedAudioID)
+                && model.mpv.string("sid") == (model.selectedSubtitleID == 0 ? "no" : String(model.selectedSubtitleID))
         }
         model.chooseAudio(spanishAudio.id, showFeedback: false)
         model.chooseSubtitle(spanishSub.id, showFeedback: false)

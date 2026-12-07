@@ -1,5 +1,6 @@
 import AppKit
 import PlayerCore
+import PlayerPresentation
 
 @MainActor
 func runEpisodeSidebarSmokeTest(model: PlayerModel, window: NSWindow) {
@@ -10,10 +11,10 @@ func runEpisodeSidebarSmokeTest(model: PlayerModel, window: NSWindow) {
             guard let view else { return nil }
             return view as? VideoContainer ?? view.subviews.compactMap { viewport($0) }.first
         }
-        model.volume = 0; model.engine.validateFrames = true
+        model.volume = 0; model.mpv.validateFrames = true
         await loaded()
         guard let original = model.media else { NSApp.terminate(nil); return }
-        model.engine.set("pause", "yes"); model.paused = true
+        model.mpv.set("pause", "yes"); model.paused = true
         let folder = original.deletingLastPathComponent()
         let first = folder.appendingPathComponent("Episode 1.mkv"), last = folder.appendingPathComponent("Episode 10.mkv")
         var record = PlaybackRecord(); record.duration = 24; record.position = 24
@@ -35,14 +36,14 @@ func runEpisodeSidebarSmokeTest(model: PlayerModel, window: NSWindow) {
         model.openEpisode(original); await settle()
         checks["currentRowDoesNotRestartPlayback"] = model.mediaSession == session && abs(model.position - 6) < 0.2
         model.openEpisode(last); await loaded()
-        checks["clickResumesSelectedEpisode"] = model.media == last && model.engine.path == last.path && model.position >= 7.9 && model.position < 11
+        checks["clickResumesSelectedEpisode"] = model.media == last && model.mpv.path == last.path && model.position >= 7.9 && model.position < 11
         checks["staysOpenAcrossEpisodes"] = model.showEpisodes && model.folderQueue?.currentIndex == 2
         checks["outgoingProgressSaved"] = abs(RecordStore().load(for: original).position - 6) < 0.2
         model.openEpisode(first); await loaded()
         checks["watchedEpisodeReplaysFromStart"] = model.position < 3 && model.media == first
         model.navigateFolder(1); await loaded()
         checks["nextPreviousNavigationUpdatesSidebar"] = model.media == original && model.folderQueue?.currentIndex == 1 && model.showEpisodes
-        model.engine.set("pause", "yes"); model.paused = true
+        model.mpv.set("pause", "yes"); model.paused = true
         let added = folder.appendingPathComponent("Episode 3.mkv")
         try? FileManager.default.copyItem(at: original, to: added)
         model.refreshEpisodes(); await loaded()
@@ -83,9 +84,9 @@ func runEpisodeSidebarSmokeTest(model: PlayerModel, window: NSWindow) {
         window.setContentSize(NSSize(width: 800, height: 540)); await settle()
         checks["sidebarFitsMinimumWindow"] = (window.contentView?.fittingSize.width ?? 0) <= 801
             && (window.contentView?.fittingSize.height ?? 0) <= 541
-        let frames = model.engine.renderedFrames
+        let frames = model.mpv.renderedFrames
         model.togglePause(); await settle(); model.togglePause()
-        checks["videoRendersWithSidebar"] = model.engine.renderedFrames > frames
+        checks["videoRendersWithSidebar"] = model.mpv.renderedFrames > frames
         window.setContentSize(NSSize(width: 1120, height: 740)); await settle()
         if let path = ProcessInfo.processInfo.environment["PLAYER_EPISODE_PREVIEW"], let host = window.contentView,
            let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) {

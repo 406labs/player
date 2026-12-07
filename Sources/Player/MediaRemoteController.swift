@@ -1,6 +1,6 @@
 import AppKit
-import Combine
 import MediaPlayer
+import PlayerPresentation
 
 /// Advertises the active file to macOS so the media key reaches Player even
 /// when another window has focus. Hidden tests never claim system playback.
@@ -9,8 +9,7 @@ final class MediaRemoteController {
 
     private weak var model: PlayerModel?
     private let publishesToSystem: Bool
-    private var subscription: AnyCancellable?
-    private var seekSubscription: AnyCancellable?
+    private var seekSubscription: SchedulerToken?
     private(set) var refreshCount = 0
     private var targets: [(MPRemoteCommand, Any, Action)] = []
     private(set) var info: [String: Any]?
@@ -35,13 +34,13 @@ final class MediaRemoteController {
                 targets.append((command, target, action))
             }
         }
-        subscription = Publishers.CombineLatest3(model.$media, model.$paused, model.$duration)
-            .combineLatest(model.$loaded, model.$tracks, model.$folderQueue)
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.refresh() }
-        seekSubscription = model.playbackDiscontinuity.receive(on: DispatchQueue.main)
-            .sink { [weak self] in self?.refresh() }
-        refresh()
+        ObservationBridge(scheduler: RunLoopScheduler.shared).bind({ [weak model] in
+            _ = (model?.media, model?.paused, model?.duration, model?.loaded, model?.tracks, model?.folderQueue)
+        }) { [weak self] _ in self?.refresh() }
+        // Seeks change the position without a property the bridge watches.
+        seekSubscription = model.playbackDiscontinuity.subscribe { [weak self] in
+            RunLoopScheduler.shared.perform { self?.refresh() }
+        }
     }
 
     @discardableResult
@@ -49,8 +48,8 @@ final class MediaRemoteController {
         guard let model, model.loaded else { return .noActionableNowPlayingItem }
         switch action {
         case .toggle: model.togglePause()
-        case .play: if model.engine.flag("pause") { model.togglePause() }
-        case .pause: if !model.engine.flag("pause") { model.togglePause() }
+        case .play: if model.mpv.flag("pause") { model.togglePause() }
+        case .pause: if !model.mpv.flag("pause") { model.togglePause() }
         case .previous, .next:
             let original = model.media
             model.navigateFolder(action == .previous ? -1 : 1)

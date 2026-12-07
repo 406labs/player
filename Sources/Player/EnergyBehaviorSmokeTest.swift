@@ -3,6 +3,7 @@ import Combine
 import MediaPlayer
 import PlayerCore
 import SwiftUI
+import PlayerPresentation
 
 private final class ClockChecks {
     var rootBuilds = 0
@@ -18,7 +19,7 @@ private struct ClockLabel: NSViewRepresentable {
     }
 }
 private struct ClockRoot: View {
-    @ObservedObject var model: PlayerModel
+    @Bindable var model: PlayerModel
     let checks: ClockChecks
     var enabled = true
     var body: some View {
@@ -31,7 +32,7 @@ private struct ClockRoot: View {
 
 @MainActor
 func runEnergyBehaviorSmokeTest(model: PlayerModel) {
-    model.engine.set("mute", "yes")
+    model.mpv.set("mute", "yes")
     Task { @MainActor in
         @MainActor func settle(_ seconds: Double = 0.35) async {
             try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
@@ -73,9 +74,13 @@ func runEnergyBehaviorSmokeTest(model: PlayerModel) {
             await settle(); host.layoutSubtreeIfNeeded(); await settle()
             let rootBuilds = clock.rootBuilds
             var modelChanges = 0, ticks = 0
-            let rootSubscription = isolated.objectWillChange.sink { modelChanges += 1 }
-            let clockSubscription = isolated.playbackProgress.$position.dropFirst().sink { _ in ticks += 1 }
-            isolated.position = 1; isolated.position = 2; isolated.position = 3
+            // Observation reports once per change burst: three ticks between run-loop passes are one burst.
+            let rootSubscription = ObservationProbe({
+                _ = (isolated.media, isolated.paused, isolated.duration, isolated.loaded, isolated.tracks,
+                     isolated.indicator?.text, isolated.notice, isolated.isSeeking, isolated.currentCueID)
+            }) { modelChanges += 1 }
+            let clockSubscription = ObservationProbe({ _ = isolated.playbackProgress.position }) { ticks += 1 }
+            isolated.position = 1; await settle(0.02); isolated.position = 2; await settle(0.02); isolated.position = 3
             await settle(); host.layoutSubtreeIfNeeded(); await settle()
             checks["clockTicksDoNotPublishWholeModel"] = modelChanges == 0 && ticks == 3
             checks["clockUpdatesVisibleTimeWithoutRebuildingRoot"] = clock.displayedPosition == 3 && clock.rootBuilds == rootBuilds
@@ -115,17 +120,17 @@ func runEnergyBehaviorSmokeTest(model: PlayerModel) {
         await settle(16)
         checks["pausedPlaybackDoesNotPoll"] = model.sampleCount == sampleCount && !model.isSamplingPlayback
         checks["pausedUnchangedProgressIsNotSavedAgain"] = model.saveCount == saves
-        model.engine.set("pause", "no")
+        model.mpv.set("pause", "no")
         await settle(0.7)
         checks["engineResumeRestartsClock"] = !model.paused && model.isSamplingPlayback && model.position > 4.1
         let refreshes = remote.refreshCount, position = model.position
-        let stateQueries = model.engine.playbackStateQueryCount, positionQueries = model.engine.positionQueryCount
+        let stateQueries = model.mpv.playbackStateQueryCount, positionQueries = model.mpv.positionQueryCount
         await settle(1)
         checks["normalPlaybackDoesNotRepublishNowPlaying"] = model.position > position + 0.5 && remote.refreshCount == refreshes
-        checks["normalPlaybackOnlyQueriesThePosition"] = model.engine.playbackStateQueryCount == stateQueries
-            && model.engine.positionQueryCount > positionQueries
-        checks["cachedDurationMatchesLoadedFile"] = model.engine.playbackState.duration == model.duration && model.duration > 0
-        model.engine.set("pause", "yes")
+        checks["normalPlaybackOnlyQueriesThePosition"] = model.mpv.playbackStateQueryCount == stateQueries
+            && model.mpv.positionQueryCount > positionQueries
+        checks["cachedDurationMatchesLoadedFile"] = model.mpv.playbackState.duration == model.duration && model.duration > 0
+        model.mpv.set("pause", "yes")
         await settle()
         checks["enginePauseStopsClock"] = model.paused && !model.isSamplingPlayback && remote.state == .paused
         model.seek(8, showFeedback: false)

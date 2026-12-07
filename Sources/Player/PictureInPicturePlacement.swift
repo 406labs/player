@@ -1,4 +1,5 @@
 import AppKit
+import PlayerPresentation
 
 struct PictureInPicturePlacement: Codable {
     var width: CGFloat

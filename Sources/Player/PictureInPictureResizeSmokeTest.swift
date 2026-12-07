@@ -1,4 +1,5 @@
 import AppKit
+import PlayerPresentation
 
 @MainActor
 func pictureInPictureResizeChecks(_ panel: NSPanel) -> [String: Bool] {

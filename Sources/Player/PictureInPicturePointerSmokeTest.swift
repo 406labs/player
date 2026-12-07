@@ -1,4 +1,5 @@
 import AppKit
+import PlayerPresentation
 
 /// Opt-in integration test: real pointer events, another foreground application, and the system cursor.
 /// NSCursor.current only reports this app's requested cursor, even when WindowServer ignores it.

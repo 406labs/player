@@ -1,8 +1,9 @@
 import SwiftUI
 import PlayerCore
+import PlayerPresentation
 
 struct EpisodeSkipButton: View {
-    @ObservedObject var model: PlayerModel
+    @Bindable var model: PlayerModel
     var kind: EpisodeSegmentKind
     var body: some View {
         Button { model.skipSegment(kind) } label: {

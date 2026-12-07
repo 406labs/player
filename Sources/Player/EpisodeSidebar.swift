@@ -1,9 +1,10 @@
 import SwiftUI
 import PlayerCore
+import PlayerPresentation
 
 struct EpisodeSidebar: View {
-    @ObservedObject var model: PlayerModel
-    @ObservedObject var visibility: HUDVisibility
+    @Bindable var model: PlayerModel
+    let visibility: HUDVisibility
     @ObservedObject var preferences = PlayerPreferences.shared
     private let query = State(initialValue: "")
 

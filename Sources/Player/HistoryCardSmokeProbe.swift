@@ -1,5 +1,6 @@
 import SwiftUI
 import PlayerCore
+import PlayerPresentation
 
 /// The hidden test window has no accessibility tree. Noninteractive markers
 /// give the test click coordinates from the current layout at either size.

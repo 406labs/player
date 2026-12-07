@@ -1,11 +1,6 @@
 import AppKit
+import PlayerPresentation
 import SwiftUI
-
-struct SubtitleTranscriptRow: Identifiable, Equatable {
-    let id: Int
-    let time: Double
-    let text: String
-}
 
 /// Only cue changes and the beginning/end of a pane resize update the list.
 struct SubtitleTranscriptView: View, Equatable {

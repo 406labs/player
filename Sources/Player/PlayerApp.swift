@@ -4,6 +4,7 @@ import PlayerCore
 import MediaPlayer
 import IOKit.pwr_mgt
 import PlayerEngine
+import PlayerPresentation
 
 @main
 enum PlayerApp {
@@ -50,7 +51,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         mediaRemote = MediaRemoteController(model: model, publishesToSystem: !CommandLine.arguments.contains("--smoke-test"))
         if !CommandLine.arguments.contains("--smoke-test") || CommandLine.arguments.contains("--sleep-test") {
-            playbackPower = PlaybackPowerController(model: model)
+            let power = PlaybackPowerController()
+            model.environment.displaySleep = power
+            playbackPower = power
         }
         window = PlayerWindow(contentRect: NSRect(x: 0, y: 0, width: 1120, height: 740),
             styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
@@ -691,7 +694,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             model.seek(model.duration - 0.3)
             for _ in 0..<20 { await settle(); if model.paused { break } }
             await settle()
-            checks["endOfVideoReleasesAssertion"] = model.engine.flag("eof-reached") && power.assertionID == nil
+            checks["endOfVideoReleasesAssertion"] = model.mpv.flag("eof-reached") && power.assertionID == nil
             model.togglePause(); await settle()
             checks["replayKeepsDisplayAwake"] = hasSystemAssertion(power.assertionID)
             model.showHistory(); await settle()
@@ -760,7 +763,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         await settle()
         checks["movementRevealsControls"] = model.fullscreenControlsVisible && !controller.cursorHidden
         let savedSubtitlePosition = PlayerPreferences.shared.subtitlePosition
-        let raisedSubtitlePosition = model.engine.number("sub-pos") ?? 100
+        let raisedSubtitlePosition = model.mpv.number("sub-pos") ?? 100
         checks["fullscreenHUDRaisesSubtitles"] = raisedSubtitlePosition < savedSubtitlePosition
             && model.fullscreenHUDHeight > 0 && model.fullscreenVideoHeight > model.fullscreenHUDHeight
         checks["fullscreenSubtitlesClearMeasuredHUD"] = (1 - raisedSubtitlePosition / 100) * model.fullscreenVideoHeight
@@ -772,10 +775,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         preferences.controllerHeight = 120
         await settle()
         checks["fullscreenSubtitlesFollowTallerHUD"] = model.fullscreenHUDHeight >= 120
-            && (model.engine.number("sub-pos") ?? 100) < raisedSubtitlePosition
+            && (model.mpv.number("sub-pos") ?? 100) < raisedSubtitlePosition
         preferences.subtitlePosition = 30
         await settle()
-        checks["fullscreenHUDPreservesAlreadyRaisedSubtitles"] = model.engine.number("sub-pos") == 30
+        checks["fullscreenHUDPreservesAlreadyRaisedSubtitles"] = model.mpv.number("sub-pos") == 30
         preferences.subtitlePosition = savedSubtitlePosition
         preferences.controllerHeight = savedControllerHeight
         await settle()
@@ -788,11 +791,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             try? await Task.sleep(nanoseconds: 80_000_000)
             let intermediate = model.fullscreenHUD.progress
             checks["fullscreenHUDAndSubtitlesTweenTogether"] = intermediate > 0 && intermediate < 1
-                && (model.engine.number("sub-pos") ?? 100) > raisedSubtitlePosition
-                && (model.engine.number("sub-pos") ?? 100) < savedSubtitlePosition
+                && (model.mpv.number("sub-pos") ?? 100) > raisedSubtitlePosition
+                && (model.mpv.number("sub-pos") ?? 100) < savedSubtitlePosition
         }
         await settle()
-        checks["fullscreenIdleRestoresSubtitlePosition"] = model.engine.number("sub-pos") == savedSubtitlePosition
+        checks["fullscreenIdleRestoresSubtitlePosition"] = model.mpv.number("sub-pos") == savedSubtitlePosition
         controller.pointerActivity()
         checks["movementRestoresCursor"] = model.fullscreenControlsVisible && !controller.cursorHidden && shows == 1
         model.fullscreenControlsHovered = true
@@ -823,7 +826,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         model.isFullscreen = false; controller.update()
         checks["leavingFullscreenCancelsHide"] = !controller.hasPendingHide
         checks["exitingFullscreenRestoresCursor"] = !controller.cursorHidden && !model.fullscreenControlsVisible && shows == hides
-        checks["exitingFullscreenRestoresSubtitlePosition"] = model.engine.number("sub-pos") == savedSubtitlePosition
+        checks["exitingFullscreenRestoresSubtitlePosition"] = model.mpv.number("sub-pos") == savedSubtitlePosition
         controller.pointerActivity()
         checks["windowedMovementDoesNotRevealOverlay"] = !model.fullscreenControlsVisible
         model.isFullscreen = true; controller.update()
@@ -1005,9 +1008,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 for child in view?.subviews ?? [] { if let slider = findSlider(child) { return slider } }
                 return nil
             }
-            for _ in 0..<70 { await settle(0.1); if model.engine.flag("eof-reached") { break } }
-            var checks = ["shortClipReachesEOF": model.engine.flag("eof-reached") && abs(model.duration - 4) < 0.01]
-            let decoderPosition = model.engine.number("time-pos") ?? -1
+            for _ in 0..<70 { await settle(0.1); if model.mpv.flag("eof-reached") { break } }
+            var checks = ["shortClipReachesEOF": model.mpv.flag("eof-reached") && abs(model.duration - 4) < 0.01]
+            let decoderPosition = model.mpv.number("time-pos") ?? -1
             var pinned = true, sliderPinned = true
             for _ in 0..<6 {
                 await settle(0.25)
@@ -1021,15 +1024,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             model.save()
             if let media = model.media { checks["completedPositionSavesAtDuration"] = abs(RecordStore().load(for: media).position - model.duration) < 0.001 }
             model.seek(1); await settle(0.5)
-            checks["canSeekBackAfterCompletion"] = abs(model.position - 1) < 0.1 && model.paused && !model.engine.flag("eof-reached")
+            checks["canSeekBackAfterCompletion"] = abs(model.position - 1) < 0.1 && model.paused && !model.mpv.flag("eof-reached")
             model.seek(2.5); await settle(0.5)
             checks["pausingNearEndDoesNotFinishEarly"] = abs(model.position - 2.5) < 0.1 && model.paused
             // A paused seek to the final frame is not EOF. Play through the
             // remaining frames before checking the replay action.
             model.seek(model.duration - 0.5)
             if model.paused { model.togglePause() }
-            for _ in 0..<30 { await settle(0.1); if model.engine.flag("eof-reached") { break } }
-            let replayingFromEOF = model.engine.flag("eof-reached")
+            for _ in 0..<30 { await settle(0.1); if model.mpv.flag("eof-reached") { break } }
+            let replayingFromEOF = model.mpv.flag("eof-reached")
             model.togglePause(); await settle(0.6)
             checks["playRestartsCompletedVideo"] = replayingFromEOF && !model.paused && model.position > 0.1 && model.position < 2
             let result: [String: Any] = ["completionChecks": checks, "decoderEndPosition": decoderPosition, "duration": model.duration]
@@ -1042,7 +1045,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     private func runPictureInPictureSmokeTest() {
-        model.volume = 0; model.engine.validateFrames = true
+        model.volume = 0; model.mpv.validateFrames = true
         Task { @MainActor in
             func settle(_ seconds: Double = 0.5) async { try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000)) }
             await settle(3)
@@ -1054,13 +1057,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             let original = findVideo(in: window.contentView)
             let media = model.media, subtitle = model.selectedSubtitleID, delay = model.sync.offset
             var checks: [String: Bool] = [:]
-            model.engine.renderedVideo = false
+            model.mpv.renderedVideo = false
             checks["shortcutOpensPiP"] = NSApp.mainMenu?.performKeyEquivalent(with: testKey(code: 35, characters: "p", modifiers: [.command, .option])) == true
             await settle()
             let panel = pictureInPicture?.window
             checks["sameRendererMovesIntoPiP"] = model.isPictureInPicture && panel != nil && original?.window === panel && pictureInPicture?.video === original
             checks["enteringPiPHidesMainWindow"] = !window.isVisible
-            checks["videoRendersInPiP"] = model.engine.rendererReady && model.engine.renderedVideo
+            checks["videoRendersInPiP"] = model.mpv.rendererReady && model.mpv.renderedVideo
             checks["pauseAndTimingPreserved"] = model.paused && abs(model.position - 8) < 0.2 && model.selectedSubtitleID == subtitle && model.sync.offset == delay
             checks["floatsAcrossSpaces"] = panel?.level == .floating && panel?.hidesOnDeactivate == false
                 && panel?.collectionBehavior.contains(.canJoinAllSpaces) == true && panel?.collectionBehavior.contains(.fullScreenAuxiliary) == true
@@ -1090,13 +1093,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                     checks["piPDragCompletionSnapsToCorner"] = abs(panel.frame.maxX - screen.maxX + 20) < 1
                         && abs(panel.frame.maxY - screen.maxY + 20) < 1
                 }
-                model.engine.renderedVideo = false
+                model.mpv.renderedVideo = false
                 panel.performClose(nil); await settle()
                 checks["closingPiPReleasesBackgroundCursor"] = !PictureInPictureBackgroundCursor.isEnabled
-                checks["closingPiPRestoresSubtitlePosition"] = model.engine.number("sub-pos") == PlayerPreferences.shared.subtitlePosition
+                checks["closingPiPRestoresSubtitlePosition"] = model.mpv.number("sub-pos") == PlayerPreferences.shared.subtitlePosition
                 checks["closeReturnsVideoWithoutStopping"] = !model.isPictureInPicture && original?.window === window && model.media == media && abs(model.position - position) < 0.2
                 if !CommandLine.arguments.contains("--headless") { checks["closingPiPRestoresMainWindow"] = window.isVisible }
-                checks["videoRendersAfterReturn"] = model.engine.renderedVideo && model.engine.rendererReady
+                checks["videoRendersAfterReturn"] = model.mpv.renderedVideo && model.mpv.rendererReady
             }
             var repeats = true
             for _ in 0..<3 {
@@ -1299,7 +1302,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 try? await Task.sleep(nanoseconds: 300_000_000)
                 if model.paused { model.togglePause() }
                 for _ in 0..<40 {
-                    if model.paused && model.engine.flag("eof-reached") { return true }
+                    if model.paused && model.mpv.flag("eof-reached") { return true }
                     try? await Task.sleep(nanoseconds: 50_000_000)
                 }
                 return false
@@ -1376,31 +1379,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             let handledNext = handleNextFilePromptKey(key(45, "n"), sheet: sheet)
             await waitForLoad(next)
             checks["promptNLoadsNextAndClearsPrompt"] = handledNext && model.media == next && model.loaded
-                && !model.paused && !model.engine.flag("pause")
+                && !model.paused && !model.mpv.flag("pause")
                 && model.nextFilePrompt == nil && preferences.nextFileBehavior == .ask
-            let nextStart = model.engine.number("time-pos") ?? 0
+            let nextStart = model.mpv.number("time-pos") ?? 0
             try? await Task.sleep(nanoseconds: 500_000_000)
-            checks["promptNActuallyAdvancesPlayback"] = !model.paused && !model.engine.flag("pause")
-                && (model.engine.number("time-pos") ?? 0) > nextStart + 0.2
+            checks["promptNActuallyAdvancesPlayback"] = !model.paused && !model.mpv.flag("pause")
+                && (model.mpv.number("time-pos") ?? 0) > nextStart + 0.2
             checks["unrelatedSheetDoesNotNavigate"] = !handleNextFilePromptKey(key(35, "p"), sheet: sheet)
                 && model.media == next
             model.nextFilePrompt = NextFilePrompt(current: next, next: next)
             let handledPrevious = handleNextFilePromptKey(key(35, "p"), sheet: sheet)
             // Reproduce a late keep-open pause before FILE_LOADED is handled.
-            model.engine.set("pause", "yes")
+            model.mpv.set("pause", "yes")
             await waitForLoad(original)
             checks["promptPLoadsPreviousAndClearsPrompt"] = handledPrevious && model.media == original && model.loaded
-                && !model.paused && !model.engine.flag("pause")
+                && !model.paused && !model.mpv.flag("pause")
                 && model.nextFilePrompt == nil && preferences.nextFileBehavior == .ask
             for attempt in 1...6 {
                 let finished = await finish()
                 let handled = handleNextFilePromptKey(key(45, "n"), sheet: sheet)
                 await waitForLoad(next)
-                let start = model.engine.number("time-pos") ?? 0
+                let start = model.mpv.number("time-pos") ?? 0
                 try? await Task.sleep(nanoseconds: 350_000_000)
                 checks["repeatedEOFNavigationPlays-\(attempt)"] = finished && handled && model.media == next
-                    && model.loaded && !model.paused && !model.engine.flag("pause")
-                    && (model.engine.number("time-pos") ?? 0) > start + 0.1
+                    && model.loaded && !model.paused && !model.mpv.flag("pause")
+                    && (model.mpv.number("time-pos") ?? 0) > start + 0.1
                 model.open(original)
                 await waitForLoad(original)
             }
@@ -1432,7 +1435,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 for _ in 0..<40 {
                     await settle()
                     if model.media != finishingMedia || model.nextFilePrompt != nil
-                        || (model.paused && model.engine.flag("eof-reached")) { break }
+                        || (model.paused && model.mpv.flag("eof-reached")) { break }
                 }
                 await settle(0.3)
             }
@@ -1544,8 +1547,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             model.volume = 0
             preferences.subtitleSize = 52; preferences.subtitleOutline = 4; preferences.subtitlePosition = 80; preferences.subtitleBackground = 0.4
             await settle()
-            checks["subtitleAppearanceAppliesLive"] = model.engine.number("sub-font-size") == 52
-                && model.engine.number("sub-outline-size") == 4 && model.engine.number("sub-pos") == 80
+            checks["subtitleAppearanceAppliesLive"] = model.mpv.number("sub-font-size") == 52
+                && model.mpv.number("sub-outline-size") == 4 && model.mpv.number("sub-pos") == 80
             checks["chaptersLoaded"] = model.chapters.count == 3 && model.chapters[1].title == "Middle"
             if !model.paused { model.togglePause() }
             model.seek(2); await settle(); model.navigateChapter(1); await settle()
@@ -1556,12 +1559,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             checks["backwardChapterNamesDestination"] = model.indicator?.chapterName == "Opening"
             model.seek(10); await settle()
             checks["ordinarySeekShowsContainingChapter"] = model.indicator?.chapterName == "Middle"
-            let before = model.engine.number("time-pos") ?? 0
+            let before = model.mpv.number("time-pos") ?? 0
             model.stepFrame(backward: false); await settle()
-            let after = model.engine.number("time-pos") ?? 0
+            let after = model.mpv.number("time-pos") ?? 0
             checks["frameStepPausesAndAdvances"] = model.paused && after > before && after - before < 0.1
             model.stepFrame(backward: true); await settle()
-            checks["frameBackSteps"] = model.paused && (model.engine.number("time-pos") ?? 0) < after
+            checks["frameBackSteps"] = model.paused && (model.mpv.number("time-pos") ?? 0) < after
             let provider = TimelinePreviewProvider()
             let first: NSImage? = await withCheckedContinuation { continuation in
                 provider.request(media: original, time: 2) { continuation.resume(returning: $0) }
@@ -1581,7 +1584,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             model.addSubtitle(external); await settle()
             checks["externalASSOffersStyledExport"] = model.canExportStyledSubtitles && !model.cues.isEmpty
             model.seek(model.duration - 0.25); model.togglePause(); await settle(0.9)
-            checks["autoplayOffStopsAtEnd"] = model.media == original && model.paused && model.engine.flag("eof-reached")
+            checks["autoplayOffStopsAtEnd"] = model.media == original && model.paused && model.mpv.flag("eof-reached")
             let next = original.deletingLastPathComponent().appendingPathComponent("Episode 2.mkv")
             var record = PlaybackRecord(); record.position = 8; record.duration = 24
             _ = try? RecordStore().save(record, for: next)
@@ -1594,13 +1597,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 if model.media == next && model.position >= 8 && !model.paused { break }
             }
             let autoplayState: [String: Any] = ["file": model.media?.lastPathComponent ?? "none", "position": model.position,
-                "paused": model.paused, "duration": model.duration, "eof": model.engine.flag("eof-reached"),
+                "paused": model.paused, "duration": model.duration, "eof": model.mpv.flag("eof-reached"),
                 "savedNextPosition": RecordStore().load(for: next).position]
             checks["autoplayAdvancesAndResumesNext"] = model.media == next && model.position >= 8 && model.position < 11 && !model.paused
             model.seek(model.duration - 0.25)
-            for _ in 0..<20 { await settle(0.1); if model.engine.flag("eof-reached") { break } }
+            for _ in 0..<20 { await settle(0.1); if model.mpv.flag("eof-reached") { break } }
             await settle(0.3)
-            checks["autoplayStopsAtFolderEnd"] = model.media == next && model.paused && model.engine.flag("eof-reached")
+            checks["autoplayStopsAtFolderEnd"] = model.media == next && model.paused && model.mpv.flag("eof-reached")
                 && abs(model.position - model.duration) < 0.001
             await captureLayouts("features")
             if let path = ProcessInfo.processInfo.environment["PLAYER_SMOKE_OUTPUT"],
@@ -1612,7 +1615,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     private func runSeekSmokeTest() {
-        model.volume = 0; model.engine.validateFrames = true
+        model.volume = 0; model.mpv.validateFrames = true
         Task { @MainActor in
             func settle(_ seconds: Double) async { try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000)) }
             @MainActor func trackMouse(for seconds: Double) {
@@ -1650,7 +1653,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             model.skip(-10); model.skip(10); model.skip(-10)
             checks["rapidDirectionChangesAccumulateLatestTarget"] = abs(model.position - 6) < 0.01 && model.indicator?.symbol == "backward.fill"
             await settle(0.5)
-            checks["decoderLandsOnLatestTarget"] = abs((model.engine.number("time-pos") ?? -99) - 6) < 0.3
+            checks["decoderLandsOnLatestTarget"] = abs((model.mpv.number("time-pos") ?? -99) - 6) < 0.3
             model.togglePause()
             for index in 0..<8 {
                 NSApp.postEvent(testKey(code: 123, characters: "\u{f702}", isRepeat: index > 0), atStart: false)
@@ -1667,34 +1670,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             model.seek(3)
             checks["backwardTimelineDragShowsBackward"] = model.indicator?.symbol == "backward.fill"
             await settle(0.4)
-            checks["timelineDragReachesTarget"] = abs((model.engine.number("time-pos") ?? -99) - 3) < 0.3
+            checks["timelineDragReachesTarget"] = abs((model.mpv.number("time-pos") ?? -99) - 3) < 0.3
             model.setScrubbing(true)
-            let framesBeforeScrub = model.engine.renderedFrames
+            let framesBeforeScrub = model.mpv.renderedFrames
             model.scrub(to: 7)
             await settle(0.25)
             checks["pausedScrubUpdatesVideoBeforeRelease"] = model.isSeeking && model.paused
-                && abs((model.engine.number("time-pos") ?? -99) - 7) < 0.3 && model.engine.renderedFrames > framesBeforeScrub
+                && abs((model.mpv.number("time-pos") ?? -99) - 7) < 0.3 && model.mpv.renderedFrames > framesBeforeScrub
             model.scrub(to: 11); model.scrub(to: 15); model.scrub(to: 9)
             // A native slider runs the event-tracking run loop until the mouse is released.
-            let framesBeforeTracking = model.engine.renderedFrames
+            let framesBeforeTracking = model.mpv.renderedFrames
             trackMouse(for: 0.35)
             checks["scrubCoalescesToLatestPositionWhileTracking"] = model.isSeeking && abs(model.position - 9) < 0.01
-                && abs((model.engine.number("time-pos") ?? -99) - 9) < 0.3
-            checks["videoRendersDuringMouseTracking"] = model.engine.renderedFrames > framesBeforeTracking
+                && abs((model.mpv.number("time-pos") ?? -99) - 9) < 0.3
+            checks["videoRendersDuringMouseTracking"] = model.mpv.renderedFrames > framesBeforeTracking
             model.scrub(to: 12); model.scrub(to: 14.25)
             model.setScrubbing(false)
             await settle(0.4)
             checks["scrubReleaseCommitsExactFinalPosition"] = !model.isSeeking && model.paused
-                && abs((model.engine.number("time-pos") ?? -99) - 14.25) < 0.15
+                && abs((model.mpv.number("time-pos") ?? -99) - 14.25) < 0.15
             model.togglePause()
             model.setScrubbing(true); model.scrub(to: 5)
             await settle(0.3)
             checks["playingScrubPausesButUpdatesPreview"] = model.paused && model.isSeeking
-                && abs((model.engine.number("time-pos") ?? -99) - 5) < 0.15
-            let heldPosition = model.engine.number("time-pos") ?? -99
+                && abs((model.mpv.number("time-pos") ?? -99) - 5) < 0.15
+            let heldPosition = model.mpv.number("time-pos") ?? -99
             await settle(0.6)
-            checks["holdingSliderKeepsVideoStill"] = model.engine.flag("pause")
-                && abs((model.engine.number("time-pos") ?? -99) - heldPosition) < 0.05
+            checks["holdingSliderKeepsVideoStill"] = model.mpv.flag("pause")
+                && abs((model.mpv.number("time-pos") ?? -99) - heldPosition) < 0.05
             model.scrub(to: 10); model.setScrubbing(false)
             await settle(0.8)
             checks["scrubReleasePreservesPlayback"] = !model.paused && model.position > 10 && model.position < 11.5
@@ -1907,7 +1910,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                     } else { checks["folderResumesLatestFile"] = false }
                     model.openHistory(previous)
                     await settle(1.5)
-                    checks["historyClickResumes"] = model.media == previous.url && model.engine.path == previous.url.path
+                    checks["historyClickResumes"] = model.media == previous.url && model.mpv.path == previous.url.path
                         && model.position >= 5.9 && model.position < 9
                     checks["historyClickRestoresSync"] = abs(model.sync.offset - 0.4) < 0.001 && abs(model.audioDelay - 0.2) < 0.001
                     if ProcessInfo.processInfo.environment["PLAYER_UI_SCREENSHOT_DIR"] != nil {
@@ -1964,7 +1967,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 await settle(0.3)
                 model.showHistory()
                 await settle(0.3)
-                checks["homeStopsPlayback"] = model.media == nil && model.paused && model.engine.flag("idle-active")
+                checks["homeStopsPlayback"] = model.media == nil && model.paused && model.mpv.flag("idle-active")
                 checks["historySearchFocusedOnReturn"] = window.firstResponder is NSTextView
                 checks["homeShowsSavedProgress"] = abs((model.history.first?.position ?? -99) - 6) < 0.25
                 let next = original.deletingLastPathComponent().appendingPathComponent("Northern.Lights.S02E04.mkv")
@@ -2023,13 +2026,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             NSApp.postEvent(testKey(code: 33, characters: "{", modifiers: .shift), atStart: false)
             await settle()
             checks["shiftLeftMakesAudioEarlier"] = abs(model.audioDelay + 0.1) < 0.001
-                && abs((model.engine.number("audio-delay") ?? -99) + 0.1) < 0.001
+                && abs((model.mpv.number("audio-delay") ?? -99) + 0.1) < 0.001
                 && abs(model.sync.offset - 0.1) < 0.001
             NSApp.postEvent(testKey(code: 30, characters: "}", modifiers: .shift), atStart: false)
             NSApp.postEvent(testKey(code: 30, characters: "}", modifiers: .shift), atStart: false)
             await settle()
             checks["shiftRightMakesAudioLater"] = abs(model.audioDelay - 0.1) < 0.001
-                && abs((model.engine.number("audio-delay") ?? -99) - 0.1) < 0.001
+                && abs((model.mpv.number("audio-delay") ?? -99) - 0.1) < 0.001
                 && abs(model.sync.offset - 0.1) < 0.001
             checks["audioSyncIndicator"] = model.indicator?.text == "Audio +0.10 s"
             NSApp.postEvent(testKey(code: 33, characters: "["), atStart: false)
@@ -2043,12 +2046,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             model.chooseAudio(firstAudio)
             checks["audioTrackRestoresTiming"] = abs(model.audioDelay - 0.1) < 0.001
             model.resetAudioSync()
-            checks["resetAudioTiming"] = model.audioDelay == 0 && model.engine.number("audio-delay") == 0
+            checks["resetAudioTiming"] = model.audioDelay == 0 && model.mpv.number("audio-delay") == 0
             model.chooseAudio(secondAudio)
             model.open(original)
             await settle(1.5)
             checks["reopenRestoresAudioSelectionAndTiming"] = model.selectedAudioID == secondAudio
-                && abs(model.audioDelay + 0.2) < 0.001 && abs((model.engine.number("audio-delay") ?? -99) + 0.2) < 0.001
+                && abs(model.audioDelay + 0.2) < 0.001 && abs((model.mpv.number("audio-delay") ?? -99) + 0.2) < 0.001
             checks["reopenStillResumesPlayback"] = model.position >= 5.9 && model.position < 9
             let saved = RecordStore().load(for: original)
             checks["audioTimingSavedWithFile"] = saved.audioDelayByTrack.values.contains(-0.2)
@@ -2079,23 +2082,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             NSApp.postEvent(testKey(code: 45, characters: "n"), atStart: false)
             await settle()
             checks["nextKeyOpensNextFile"] = model.media?.lastPathComponent == "Episode 10.mkv"
-                && model.engine.path == model.media?.path && model.duration > 0
+                && model.mpv.path == model.media?.path && model.duration > 0
             checks["switchKeepsFullscreen"] = model.isFullscreen && window.styleMask.contains(.fullScreen)
             checks["nextFileIndicator"] = model.indicator?.text.contains("Episode 10.mkv") == true
             checks["outgoingProgressSaved"] = abs(RecordStore().load(for: original).position - 6) < 0.25
             checks["subtitleTimingDoesNotLeak"] = abs(model.sync.offset) < 0.001
-            checks["audioTimingDoesNotLeak"] = abs(model.audioDelay) < 0.001 && model.engine.number("audio-delay") == 0
+            checks["audioTimingDoesNotLeak"] = abs(model.audioDelay) < 0.001 && model.mpv.number("audio-delay") == 0
             NSApp.postEvent(testKey(code: 45, characters: "n"), atStart: false)
             await settle(0.2)
             checks["lastFileDoesNotWrap"] = model.media?.lastPathComponent == "Episode 10.mkv"
                 && model.indicator?.text == "Last file in this folder"
             NSApp.postEvent(testKey(code: 35, characters: "p"), atStart: false)
             await settle()
-            checks["previousKeyRestoresFile"] = model.media == original && model.engine.path == original.path
+            checks["previousKeyRestoresFile"] = model.media == original && model.mpv.path == original.path
             checks["previousFileResumes"] = model.position >= 5.9 && model.position < 9
             checks["previousFileRestoresSubtitleTiming"] = abs(model.sync.offset - 0.4) < 0.001
             checks["previousFileRestoresAudioTiming"] = abs(model.audioDelay - 0.2) < 0.001
-                && abs((model.engine.number("audio-delay") ?? -99) - 0.2) < 0.001
+                && abs((model.mpv.number("audio-delay") ?? -99) - 0.2) < 0.001
             NSApp.postEvent(testKey(code: 35, characters: "p"), atStart: false)
             await settle()
             checks["previousKeyReachesFirstFile"] = model.media?.lastPathComponent == "Episode 1.mkv"
@@ -2107,7 +2110,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             NSApp.postEvent(testKey(code: 45, characters: "n"), atStart: false)
             await settle()
             checks["rapidNavigationSettlesOnLatestFile"] = model.media?.lastPathComponent == "Episode 10.mkv"
-                && model.engine.path == model.media?.path && model.duration > 0
+                && model.mpv.path == model.media?.path && model.duration > 0
             let output = ProcessInfo.processInfo.environment["PLAYER_SMOKE_OUTPUT"] ?? "/tmp/player-folder.json"
             if let data = try? JSONSerialization.data(withJSONObject: ["folderChecks": checks], options: [.prettyPrinted, .sortedKeys]) {
                 try? data.write(to: URL(fileURLWithPath: output))
@@ -2303,8 +2306,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             NSApp.postEvent(testKey(code: 1, characters: "s"), atStart: false)
             let originalVideo = findVideo(in: window.contentView)
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.1) { [self] in
-                checks["audioShortcutSelectsNextTrack"] = model.selectedAudioID == secondAudio && model.engine.number("aid") == Double(secondAudio)
-                checks["subtitleShortcutSelectsNextTrack"] = model.selectedSubtitleID == secondSubtitle && model.engine.number("sid") == Double(secondSubtitle)
+                checks["audioShortcutSelectsNextTrack"] = model.selectedAudioID == secondAudio && model.mpv.number("aid") == Double(secondAudio)
+                checks["subtitleShortcutSelectsNextTrack"] = model.selectedSubtitleID == secondSubtitle && model.mpv.number("sid") == Double(secondSubtitle)
                 checks["subtitleTrackIndicator"] = model.indicator?.text.hasPrefix("Subtitles 2/2") == true
                 checks["subtitleTimingIsPerTrack"] = abs(model.sync.offset) < 0.001
                 model.volume = 45
@@ -2320,10 +2323,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                     DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [self] in
                         checks["enteredFullscreen"] = model.isFullscreen && window.styleMask.contains(.fullScreen)
                         checks["indicatorDismissedWhilePaused"] = model.paused && model.indicator == nil
-                        checks["audioCycleWraps"] = model.selectedAudioID == firstAudio && model.engine.number("aid") == Double(firstAudio)
-                        checks["subtitleCycleIncludesOff"] = model.selectedSubtitleID == 0 && model.engine.number("sid") == nil
+                        checks["audioCycleWraps"] = model.selectedAudioID == firstAudio && model.mpv.number("aid") == Double(firstAudio)
+                        checks["subtitleCycleIncludesOff"] = model.selectedSubtitleID == 0 && model.mpv.number("sid") == nil
                         let video = findVideo(in: window.contentView)
-                        checks["videoSurfacePreserved"] = originalVideo != nil && originalVideo === video && model.engine.rendererReady
+                        checks["videoSurfacePreserved"] = originalVideo != nil && originalVideo === video && model.mpv.rendererReady
                         if let video, let content = window.contentView {
                             // This test opened the subtitle panel, which stays beside the video in
                             // fullscreen. The video must fill the full height and the rest of the width.
@@ -2337,8 +2340,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                         checks["indicatorAvailableInFullscreen"] = model.indicator?.text == "Volume 50%"
                         NSApp.postEvent(testKey(code: 1, characters: "s"), atStart: false)
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [self] in
-                            checks["subtitleCycleWrapsInFullscreen"] = model.selectedSubtitleID == firstSubtitle && model.engine.number("sid") == Double(firstSubtitle)
-                            checks["subtitleCycleRestoresSavedTiming"] = abs(model.sync.offset - 0.4) < 0.001 && abs((model.engine.number("sub-delay") ?? -99) - 0.4) < 0.001
+                            checks["subtitleCycleWrapsInFullscreen"] = model.selectedSubtitleID == firstSubtitle && model.mpv.number("sid") == Double(firstSubtitle)
+                            checks["subtitleCycleRestoresSavedTiming"] = abs(model.sync.offset - 0.4) < 0.001 && abs((model.mpv.number("sub-delay") ?? -99) - 0.4) < 0.001
                             if let path = ProcessInfo.processInfo.environment["PLAYER_INTERACTION_SCREENSHOT"],
                                let view = window.contentView, let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
                                 view.cacheDisplay(in: view.bounds, to: bitmap)
@@ -2348,7 +2351,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [self] in
                                 checks["escapeExitedFullscreen"] = !model.isFullscreen && !window.styleMask.contains(.fullScreen)
                                 checks["subtitlePanelPreferenceRestored"] = model.showSubtitles
-                                checks["playbackStillLoaded"] = model.engine.rendererReady && model.duration > 0
+                                checks["playbackStillLoaded"] = model.mpv.rendererReady && model.duration > 0
                                 let result: [String: Any] = ["interactionChecks": checks]
                                 let output = ProcessInfo.processInfo.environment["PLAYER_SMOKE_OUTPUT"] ?? "/tmp/player-interactions.json"
                                 if let data = try? JSONSerialization.data(withJSONObject: result, options: [.prettyPrinted, .sortedKeys]) {
@@ -2378,24 +2381,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     private func runSmokeTest() {
         // Runs only on explicitly supplied synthetic fixtures, never on user media automatically.
-        model.volume = 0; model.showSubtitles = true; model.engine.validateFrames = true
+        model.volume = 0; model.showSubtitles = true; model.mpv.validateFrames = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [self] in
             let playing = model.position > 0 && model.duration > 0
-            let video = (model.engine.number("video-params/w") ?? 0) > 0
+            let video = (model.mpv.number("video-params/w") ?? 0) > 0
             model.togglePause(); model.seek(8)
             if let track = model.subtitleTracks.first { model.chooseSubtitle(track.id) }
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [self] in
                 model.nudge(0.5)
-                let delay = model.engine.number("sub-delay") ?? -99
-                let seek = abs((model.engine.number("time-pos") ?? -99) - 8) < 0.5
-                var result: [String: Any] = ["playing": playing, "videoDecoded": video, "videoRendered": model.engine.renderedVideo, "seek": seek,
-                    "paused": model.engine.flag("pause"), "subtitleTracks": model.subtitleTracks.count,
+                let delay = model.mpv.number("sub-delay") ?? -99
+                let seek = abs((model.mpv.number("time-pos") ?? -99) - 8) < 0.5
+                var result: [String: Any] = ["playing": playing, "videoDecoded": video, "videoRendered": model.mpv.renderedVideo, "seek": seek,
+                    "paused": model.mpv.flag("pause"), "subtitleTracks": model.subtitleTracks.count,
                     "subtitleCues": model.cues.count, "subtitleDelay": delay,
-                    "rendererReady": model.engine.rendererReady,
+                    "rendererReady": model.mpv.rendererReady,
                     "windowNumber": window.windowNumber, "notice": model.notice ?? ""]
                 if let fixture = model.media { model.open(fixture) }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [self] in
-                    result["savedDelayRestored"] = abs((model.engine.number("sub-delay") ?? -99) - 0.5) < 0.001
+                    result["savedDelayRestored"] = abs((model.mpv.number("sub-delay") ?? -99) - 0.5) < 0.001
                     result["resumeRestored"] = model.position >= 7.9 && model.position < 12
                     if !model.paused { model.togglePause() }
                     model.selectedCueID = model.cues.dropFirst().first?.id

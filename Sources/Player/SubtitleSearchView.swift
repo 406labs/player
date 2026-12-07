@@ -1,5 +1,6 @@
 import SwiftUI
 import PlayerCore
+import PlayerPresentation
 
 @MainActor
 final class SubtitleSearchModel: ObservableObject {
@@ -100,7 +101,7 @@ final class SubtitleSearchModel: ObservableObject {
 }
 
 struct SubtitleSearchView: View {
-    @ObservedObject var player: PlayerModel
+    @Bindable var player: PlayerModel
     @StateObject private var search: SubtitleSearchModel
     @ObservedObject var settings = OpenSubtitlesSettings.shared
     init(player: PlayerModel, media: URL) {

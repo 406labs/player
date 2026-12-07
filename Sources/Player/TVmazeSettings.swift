@@ -1,5 +1,6 @@
 import SwiftUI
 import PlayerCore
+import PlayerPresentation
 
 struct TVmazeSettingsView: View {
     @ObservedObject var preferences: PlayerPreferences

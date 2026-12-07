@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import PlayerCore
+import PlayerPresentation
 
 /// A more substantial timeline, retaining AppKit's tracking and accessibility.
 struct PlaybackSlider: NSViewRepresentable {

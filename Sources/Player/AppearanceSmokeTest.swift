@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import PlayerPresentation
 
 @MainActor
 func captureAppearanceTransitions(model: PlayerModel) async -> [String: Bool] {

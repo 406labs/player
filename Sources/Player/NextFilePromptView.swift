@@ -1,7 +1,8 @@
 import SwiftUI
+import PlayerPresentation
 
 struct NextFilePromptView: View {
-    @ObservedObject var model: PlayerModel
+    @Bindable var model: PlayerModel
     @ObservedObject var preferences = PlayerPreferences.shared
     let prompt: NextFilePrompt
     private let remember = State<Bool>(initialValue: false)

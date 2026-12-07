@@ -1,10 +1,11 @@
 import AppKit
 import SwiftUI
 import PlayerCore
+import PlayerPresentation
 
 struct ClipRangeTimeline: NSViewRepresentable {
-    @ObservedObject var model: PlayerModel
-    @ObservedObject var exporter: ClipExportController
+    @Bindable var model: PlayerModel
+    @Bindable var exporter: ClipExportController
     func makeNSView(context: Context) -> ClipRangeCanvas { ClipRangeCanvas() }
     func updateNSView(_ view: ClipRangeCanvas, context: Context) {
         view.enabled = context.environment.isEnabled && exporter.source?.media == model.media
@@ -12,7 +13,7 @@ struct ClipRangeTimeline: NSViewRepresentable {
         view.viewport = exporter.viewport; view.position = model.position; view.step = model.clipFrameStep
         view.accent = NSColor(PlayerPreferences.shared.accentColor)
         view.onTracking = { editing in
-            if editing { model.stopClipPreview(); model.engine.set("pause", "yes"); model.paused = true }
+            if editing { model.stopClipPreview(); model.mpv.set("pause", "yes"); model.paused = true }
             model.setScrubbing(editing)
         }
         view.onSelection = { selection, preview in exporter.setSelection(selection); model.scrub(to: preview) }

@@ -1,4 +1,5 @@
 import AppKit
+import PlayerPresentation
 
 @MainActor
 func pictureInPicturePlacementChecks() -> [String: Bool] {
@@ -55,22 +56,22 @@ func pictureInPictureControlsChecks(panel: NSPanel, model: PlayerModel) async ->
     }
     var checks: [String: Bool] = [:]
     let savedSubtitlePosition = PlayerPreferences.shared.subtitlePosition
-    checks["piPHoverRaisesSubtitles"] = (model.engine.number("sub-pos") ?? 100) < savedSubtitlePosition
-    let raisedSubtitlePosition = model.engine.number("sub-pos") ?? 100
+    checks["piPHoverRaisesSubtitles"] = (model.mpv.number("sub-pos") ?? 100) < savedSubtitlePosition
+    let raisedSubtitlePosition = model.mpv.number("sub-pos") ?? 100
     content.mouseExited(with: hover)
     if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
         try? await Task.sleep(nanoseconds: 80_000_000)
         let opacity = content.subviews.dropFirst().first?.alphaValue ?? 0
         checks["piPHUDAndSubtitlesTweenTogether"] = opacity > 0 && opacity < 1
-            && (model.engine.number("sub-pos") ?? 100) > raisedSubtitlePosition
-            && (model.engine.number("sub-pos") ?? 100) < savedSubtitlePosition
+            && (model.mpv.number("sub-pos") ?? 100) > raisedSubtitlePosition
+            && (model.mpv.number("sub-pos") ?? 100) < savedSubtitlePosition
     }
     await settle()
-    checks["piPHideRestoresSubtitlePosition"] = model.engine.number("sub-pos") == savedSubtitlePosition
+    checks["piPHideRestoresSubtitlePosition"] = model.mpv.number("sub-pos") == savedSubtitlePosition
     content.mouseEntered(with: hover)
     for (name, width) in [("default", savedFrame.width), ("minimum", panel.contentMinSize.width)] {
         panel.setContentSize(NSSize(width: width, height: width / panel.contentAspectRatio.width)); await settle()
-        let subtitlePosition = model.engine.number("sub-pos") ?? 100
+        let subtitlePosition = model.mpv.number("sub-pos") ?? 100
         checks["piPSubtitlesClearResizedHUD-\(name)"] = (1 - subtitlePosition / 100) * content.bounds.height >= 79.9
         for (kind, control) in [("timeline", timeline as NSSlider), ("volume", volume as NSSlider)] {
             let rect = control.convert(control.bounds, to: content)
@@ -86,17 +87,17 @@ func pictureInPictureControlsChecks(panel: NSPanel, model: PlayerModel) async ->
     checks["piPScrubbingPausesAndSeeks"] = model.paused && model.isSeeking && abs(model.position - 6) < 0.2
     content.mouseExited(with: hover)
     checks["piPControlsStayVisibleDuringScrub"] = !timeline.isHiddenOrHasHiddenAncestor && timeline.superview?.alphaValue != 0
-    checks["piPSubtitlesStayRaisedDuringScrub"] = (model.engine.number("sub-pos") ?? 100) < savedSubtitlePosition
+    checks["piPSubtitlesStayRaisedDuringScrub"] = (model.mpv.number("sub-pos") ?? 100) < savedSubtitlePosition
     timeline.onEditingChanged?(false); await settle()
     checks["piPScrubbingResumesPlayback"] = !model.paused && !model.isSeeking
     // Playback resumption can occupy the main run loop; allow the final tween
     // tick to arrive without assuming an exact wall-clock scheduling deadline.
-    for _ in 0..<5 where model.engine.number("sub-pos") != savedSubtitlePosition {
+    for _ in 0..<5 where model.mpv.number("sub-pos") != savedSubtitlePosition {
         try? await Task.sleep(nanoseconds: 50_000_000)
     }
-    checks["piPEndingScrubOutsideRestoresSubtitles"] = model.engine.number("sub-pos") == savedSubtitlePosition
+    checks["piPEndingScrubOutsideRestoresSubtitles"] = model.mpv.number("sub-pos") == savedSubtitlePosition
     if !checks["piPEndingScrubOutsideRestoresSubtitles"]! {
-        print("PiP fade after scrub: position=\(model.engine.number("sub-pos") ?? -1), opacity=\(content.subviews.dropFirst().first?.alphaValue ?? -1)")
+        print("PiP fade after scrub: position=\(model.mpv.number("sub-pos") ?? -1), opacity=\(content.subviews.dropFirst().first?.alphaValue ?? -1)")
     }
     model.togglePause()
     content.mouseEntered(with: hover)
@@ -104,7 +105,7 @@ func pictureInPictureControlsChecks(panel: NSPanel, model: PlayerModel) async ->
     timeline.onEditingChanged?(false); await settle()
     checks["piPScrubbingPreservesPause"] = model.paused && abs(model.position - 8) < 0.2
     volume.doubleValue = 37; volume.changed(); await settle()
-    checks["piPVolumeChangesPlayback"] = abs(model.volume - 37) < 0.1 && abs((model.engine.number("volume") ?? 0) - 37) < 0.1
+    checks["piPVolumeChangesPlayback"] = abs(model.volume - 37) < 0.1 && abs((model.mpv.number("volume") ?? 0) - 37) < 0.1
     model.toggleMute(); await settle()
     checks["piPMuteUpdatesVolumeControl"] = model.volume == 0 && volume.doubleValue == 0
     model.toggleMute(); await settle()

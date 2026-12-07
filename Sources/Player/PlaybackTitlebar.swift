@@ -1,5 +1,5 @@
 import AppKit
-import Combine
+import PlayerPresentation
 
 /// Playback information shares the native title bar with the window controls.
 final class PlaybackTitlebar: NSObject, NSToolbarDelegate {
@@ -7,7 +7,6 @@ final class PlaybackTitlebar: NSObject, NSToolbarDelegate {
     private weak var window: NSWindow?
     private let toolbar = NSToolbar(identifier: "PlayerPlaybackTitlebar")
     private let countLabel = NSTextField(labelWithString: "")
-    private var subscription: AnyCancellable?
     private static let count = NSToolbarItem.Identifier("PlayerFolderPosition")
 
     init(model: PlayerModel, window: NSWindow) {
@@ -25,10 +24,9 @@ final class PlaybackTitlebar: NSObject, NSToolbarDelegate {
         toolbar.autosavesConfiguration = false
         window.toolbarStyle = .unifiedCompact
         window.toolbar = toolbar
-        subscription = model.$media.combineLatest(model.$folderQueue, model.$isFullscreen)
-            .receive(on: RunLoop.main)
-            .sink { [weak self] _ in self?.refresh() }
-        refresh()
+        ObservationBridge(scheduler: RunLoopScheduler.shared).bind({ [weak model] in
+            _ = (model?.media, model?.folderQueue, model?.isFullscreen)
+        }) { [weak self] _ in self?.refresh() }
     }
 
     private func refresh() {

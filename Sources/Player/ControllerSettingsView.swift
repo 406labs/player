@@ -1,4 +1,5 @@
 import SwiftUI
+import PlayerPresentation
 
 struct ControllerSettingsView: View {
     @ObservedObject var preferences = PlayerPreferences.shared

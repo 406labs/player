@@ -40,7 +40,7 @@ struct Root: View {
                 let label = axis == .horizontal ? "horizontal" : "vertical"
                 let counts = Counts(), inputs = Inputs()
                 var time = 0.0
-                let visibility = HUDVisibility(automatic: false, now: { time }, reduceMotion: { false })
+                let visibility = HUDVisibility(scheduler: nil, now: { time }, reduceMotion: { false })
                 let host = NSHostingView(rootView: Root(inputs: inputs, visibility: visibility, counts: counts, axis: axis))
                 let window = NSWindow(contentRect: NSRect(x: 0,y: 0,width: 600,height: 400),styleMask: [.borderless],backing: .buffered,defer: false)
                 window.contentView = host

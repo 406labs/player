@@ -1,5 +1,6 @@
 import SwiftUI
 import PlayerCore
+import PlayerPresentation
 
 @MainActor
 final class OpenSubtitlesSettings: ObservableObject {

@@ -1,5 +1,6 @@
 import AppKit
 import PlayerCore
+import PlayerPresentation
 
 /// Canned TVmaze answers so UI tests can render cards with series data offline.
 enum TVmazeSmokeStub {

@@ -1,5 +1,6 @@
 import AppKit
 import Darwin
+import PlayerPresentation
 
 /// AppKit receives inactive-window hover events but cannot publish its cursor to WindowServer.
 /// Resolve this undocumented compatibility hook dynamically, and enable it only over PiP resize targets.

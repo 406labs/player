@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import SwiftUI
+import PlayerPresentation
 
 /// Move the existing renderer between windows; never create a second mpv session.
 final class PictureInPictureController: NSObject, NSWindowDelegate {
@@ -8,7 +9,6 @@ final class PictureInPictureController: NSObject, NSWindowDelegate {
     private weak var mainWindow: NSWindow?
     private weak var container: VideoContainer?
     private var originalFullscreen: (() -> Void)?
-    private var subscription: AnyCancellable?
     private var appearanceSubscription: AnyCancellable?
     private var aspectTimer: Timer?
     private var hidMainWindow = false
@@ -22,7 +22,7 @@ final class PictureInPictureController: NSObject, NSWindowDelegate {
         appearanceSubscription = PlayerPreferences.shared.objectWillChange.receive(on: RunLoop.main).sink { [weak self] _ in
             self?.window?.appearance = PlayerPreferences.shared.nativeAppearance
         }
-        subscription = model.$tracks.combineLatest(model.$media).receive(on: RunLoop.main).sink { [weak self] tracks, media in
+        ObservationBridge(scheduler: RunLoopScheduler.shared).bind({ [weak model] in (model?.tracks ?? [], model?.media) }) { [weak self] tracks, media in
             guard let self, self.window != nil else { return }
             if media == nil || (!tracks.isEmpty && !tracks.contains(where: { $0.kind == "video" })) {
                 self.stop(activateMain: false)
@@ -32,7 +32,7 @@ final class PictureInPictureController: NSObject, NSWindowDelegate {
     deinit { aspectTimer?.invalidate() }
 
     func start() {
-        guard window == nil, model.canPictureInPicture, model.engine.rendererReady,
+        guard window == nil, model.canPictureInPicture, model.mpv.rendererReady,
               let mainWindow, let container = findContainer(mainWindow.contentView) else { return }
         self.container = container
         let panel = FloatingVideoPanel(contentRect: NSRect(x: 0, y: 0, width: 400, height: 225),
@@ -107,8 +107,8 @@ final class PictureInPictureController: NSObject, NSWindowDelegate {
 
     private func updateAspectRatio() {
         guard let panel = window else { return }
-        let width = model.engine.number("video-out-params/dw") ?? model.engine.number("video-params/w") ?? 16
-        let height = model.engine.number("video-out-params/dh") ?? model.engine.number("video-params/h") ?? 9
+        let width = model.mpv.number("video-out-params/dw") ?? model.mpv.number("video-params/w") ?? 16
+        let height = model.mpv.number("video-out-params/dh") ?? model.mpv.number("video-params/h") ?? 9
         let ratio = min(4, max(0.25, width / max(1, height)))
         let screen = panel.screen?.visibleFrame ?? mainWindow?.screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
         let maxHeight = min(600, screen.height * 0.8), maxWidth = min(900, screen.width * 0.8)
@@ -164,7 +164,7 @@ private final class FloatingVideoPanel: NSPanel {
 private final class FloatingVideoContent: NSView {
     private let model: PlayerModel
     private let overlay: FloatingVideoOverlay
-    private let visibility = HUDVisibility()
+    private let visibility = HUDVisibility(scheduler: RunLoopScheduler.shared)
     private var tracking: NSTrackingArea?
     private var hovering = false
     private var interacting = false
@@ -423,13 +423,13 @@ private struct FloatingVideoIndicator: View {
                 .accessibilityElement(children: .combine)
             }
         }
-        .onReceive(model.$indicator) { indicator.wrappedValue = $0 }
+        .onChange(of: model.indicator?.text, initial: true) { indicator.wrappedValue = model.indicator }
     }
 }
 
 private struct FloatingVideoControls: View {
-    @ObservedObject var model: PlayerModel
-    @ObservedObject var visibility: HUDVisibility
+    @Bindable var model: PlayerModel
+    let visibility: HUDVisibility
     @ObservedObject var preferences = PlayerPreferences.shared
     private let focusedControl = FocusState<String?>()
     let onReturn: () -> Void

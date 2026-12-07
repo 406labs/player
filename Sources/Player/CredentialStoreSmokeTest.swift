@@ -1,6 +1,7 @@
 import Security
 import SwiftUI
 import PlayerCore
+import PlayerPresentation
 
 final class MemoryCredentialStorage: CredentialStorage {
     var data: Data?

@@ -1,4 +1,5 @@
 import AppKit
+import PlayerPresentation
 
 @MainActor
 func previewSampleColor(_ panel: TimelinePreviewPanel?) -> NSColor? {

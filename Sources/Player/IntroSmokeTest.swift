@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import PlayerCore
+import PlayerPresentation
 
 @MainActor
 func runIntroSmokeTest(model: PlayerModel, window: NSWindow) {

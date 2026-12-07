@@ -1,5 +1,6 @@
 import SwiftUI
 import PlayerCore
+import PlayerPresentation
 
 struct VisualSubtitleDrawer: View {
     let model: PlayerModel
@@ -15,7 +16,7 @@ struct VisualSubtitleDrawer: View {
 }
 
 struct VisualSubtitleTimeline: View {
-    @ObservedObject var model: PlayerModel
+    @Bindable var model: PlayerModel
     @ObservedObject var preferences = PlayerPreferences.shared
     private let provider = StateObject(wrappedValue: SubtitleWaveformProvider())
     private let rangeStart = State(initialValue: 0.0)

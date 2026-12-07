@@ -1,11 +1,14 @@
 import Combine
 import Foundation
 import IOKit.ps
+import PlayerPresentation
 
 /// Uses power-source notifications, with no polling timer or charging-state heuristic.
 /// A full battery or paused charging still counts as plugged in when supplied by AC.
 final class PowerSourceMonitor {
-    @Published private(set) var isOnACPower: Bool
+    @Published private(set) var isOnACPower: Bool { didSet { onChange?() } }
+    /// Called on the main thread when the power source changes.
+    var onChange: (() -> Void)?
     private let readACPower: () -> Bool
     private var source: CFRunLoopSource?
 

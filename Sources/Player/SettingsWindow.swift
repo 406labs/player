@@ -1,4 +1,5 @@
 import AppKit
+import PlayerPresentation
 
 final class SettingsWindow: NSWindow {
     override func sendEvent(_ event: NSEvent) {

@@ -21,9 +21,9 @@ struct PlatformEnvironmentTests {
         environment.displaySleep.setInhibited(true)
         environment.revealer.reveal([URL(fileURLWithPath: "/tmp/a/file.mkv")])
         environment.windowTitle.setTitle("Episode 1")
-        environment.finderProgress.saveProgress(position: 10, duration: 100, for: URL(fileURLWithPath: "/tmp/a/file.mkv"))
+        environment.finderProgress.saveProgress(media: URL(fileURLWithPath: "/tmp/a/file.mkv"), position: 10, duration: 100)
         var picked: URL? = URL(fileURLWithPath: "/unexpected")
-        environment.filePicker.pickMedia(extensions: ["mkv"]) { picked = $0 }
+        environment.filePicker.pickMedia(title: "Open media", extensions: ["mkv"]) { picked = $0 }
         #expect(picked == nil)
         #expect(environment.powerSource.isOnACPower)
     }

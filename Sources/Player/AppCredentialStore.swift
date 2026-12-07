@@ -1,6 +1,7 @@
 import Foundation
 import Security
 import PlayerCore
+import PlayerPresentation
 
 struct OpenSubtitlesCredentials: Codable {
     var apiKey = ""
