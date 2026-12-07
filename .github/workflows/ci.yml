@@ -60,3 +60,23 @@ jobs:
 
       - name: Run smoke tests
         run: ./scripts/smoke-ci.sh
+
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    # Ubuntu 24.04 is the oldest distro the AppImage supports, so build and test there.
+    container: swift:6.2-noble
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            pkg-config libgtk-4-dev libadwaita-1-dev libmpv-dev libepoxy-dev ffmpeg
+
+      - name: Build Player
+        run: ./scripts/build-linux.sh debug
+
+      - name: Run tests
+        run: ./scripts/test-linux.sh

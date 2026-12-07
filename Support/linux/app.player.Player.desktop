@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Player
+Comment=Watch local video and audio, picking up where you left off
+Exec=Player %f
+Icon=app.player.Player
+Terminal=false
+Categories=AudioVideo;Video;Player;
+MimeType=video/x-matroska;video/mp4;video/quicktime;video/x-msvideo;video/webm;video/mpeg;video/mp2t;video/x-ms-wmv;video/x-flv;video/ogg;audio/mpeg;audio/mp4;audio/aac;audio/flac;audio/x-wav;audio/x-aiff;audio/ogg;audio/opus;
+StartupWMClass=app.player.Player

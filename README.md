@@ -1,6 +1,6 @@
 # Player
 
-A small, macOS-only player for local video and audio. Native SwiftUI controls, mpv playback, saved subtitle timing, and Finder watch progress.
+A small player for local video and audio, on macOS and Linux. mpv playback, with native SwiftUI controls on macOS and GTK 4 + libadwaita on Linux. The macOS app adds saved subtitle timing and Finder watch progress.
 
 This is a working first version, built for one job: open a file and watch it. The home screen keeps a small local playback history. No library scanning, streaming UI, network browser, or plugin system. Optional OpenSubtitles integration finds subtitles for the current file.
 
@@ -31,6 +31,14 @@ Get the latest `.dmg` from [Releases](https://github.com/406labs/player/releases
 
 Player isn't notarized, so macOS blocks the first launch. Open **System Settings → Privacy & Security** and click **Open Anyway**, or run `xattr -dr com.apple.quarantine /Applications/Player.app`.
 
+### Linux
+
+Download `Player-<version>-Linux-x86_64.AppImage` from the same release, make it executable (`chmod +x Player-*.AppImage`), and run it. It needs an x86_64 distribution from 2024 or later, such as Ubuntu 24.04 or Fedora 40. libmpv, GTK 4 and libadwaita are bundled.
+
+The Linux app is a first, minimal version. It plays a file with play/pause, seeking, volume and mute, audio and subtitle track choice, and fullscreen. It resumes where you left off and lists recent files by folder. Open a file with the **Open** button or **Ctrl+O**, drag it onto the window, or pass its path on the command line. Other shortcuts: **Space** plays or pauses, **←/→** seek 5 seconds, **↑/↓** change the volume, **M** mutes, **F** toggles fullscreen, **Esc** leaves fullscreen, and **Alt+←** returns to recent files. The screen stays awake while video plays.
+
+Progress is kept in the `user.player.playback` extended attribute of each file and under `$XDG_DATA_HOME/Player` (normally `~/.local/share/Player`), separately from any macOS progress for the same file. Skip intro/outro, subtitle timing, episodes, clip export, Picture in Picture, themes and the online integrations are macOS-only for now.
+
 Releases are built by GitHub Actions when a `v*` tag is pushed (`git tag v0.2.0 && git push origin v0.2.0`). To build the same package locally, run `./scripts/package-release.sh 0.2.0`.
 
 ## Build from source
@@ -46,6 +54,19 @@ open dist/Player.app
 The build downloads and verifies pinned mpv 0.42.0 source, applies Player's GPU-timing patch, and bundles the resulting libmpv inside the app. The first build also installs pinned Meson/Ninja tools into an isolated virtual environment; later builds reuse the cache in `.build/vendor/mpv`. Homebrew still supplies codec dependencies and FFmpeg for subtitle text extraction, so this is not yet a standalone, notarized distribution. See [the libmpv build notes](Support/mpv/README.md) for the patch, dependency manifest and diagnostic opt-in. Homebrew's libmpv is not modified.
 
 The build script reuses the **Player Local Development** signing identity from the login Keychain when available; `PLAYER_SIGNING_IDENTITY` can select another certificate. Otherwise it uses ad-hoc signing and warns that updates may trigger Keychain prompts. Keep the same signing identity across rebuilds. A self-signed local certificate stabilizes the code-signing requirement, but macOS still assigns it a per-build Keychain partition. Avoiding authorization prompts across updates requires an Apple-issued development or Developer ID identity with a stable Team ID. No full Xcode installation is required.
+
+### Linux
+
+Requires Swift 6.2 or later ([swift.org/install/linux](https://www.swift.org/install/linux/)) and the development packages for GTK 4, libadwaita, libmpv and libepoxy. On Ubuntu 24.04 or later:
+
+```sh
+sudo apt install pkg-config libgtk-4-dev libadwaita-1-dev libmpv-dev libepoxy-dev
+./scripts/build-linux.sh
+.build/release/Player /path/to/video.mkv   # or the path build-linux.sh prints
+./scripts/test-linux.sh
+```
+
+`./scripts/package-appimage.sh <version>` builds the AppImage. It links the Swift runtime statically and bundles GTK, libadwaita and libmpv with linuxdeploy. Build it on the oldest distribution it should run on.
 
 Open a file with ⌘O, drag it into the window, or use Finder's **Open With**. MKV, MP4, MOV, AVI, WebM, and common audio formats are accepted; actual decoding support comes from the installed mpv/FFmpeg build.
 
