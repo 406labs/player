@@ -1,3 +1,6 @@
+// The old bundle identifier and its UserDefaults domain only ever existed on macOS, and swift-corelibs
+// UserDefaults behaves differently, so the migration is tested where it runs.
+#if os(macOS)
 import Foundation
 import Testing
 @testable import PlayerCore
@@ -95,3 +98,4 @@ struct LegacyIdentityTests {
         #expect(LegacyIdentity.defaultHandlers(in: [:]).isEmpty)
     }
 }
+#endif
