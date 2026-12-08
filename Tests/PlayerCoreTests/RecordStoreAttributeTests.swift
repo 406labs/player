@@ -86,4 +86,19 @@ struct RecordStoreAttributeTests {
         #expect(!hasAttribute(current, on: media))
         #expect(freshStore(in: directory).load(for: media) == record(at: 42))
     }
+
+    @Test func oversizedRecordStaysLocalAndKeepsTheOldAttribute() throws {
+        let (directory, media) = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try setAttribute(legacy, to: record(at: 42), on: media)
+        // The file stays writable, so this also fails if the old attribute were removed without a new one.
+        var oversized = record(at: 60)
+        oversized.externalSubtitles = [String(repeating: "x", count: 1_048_576)]
+
+        let store = freshStore(in: directory)
+        #expect(try store.save(oversized, for: media) == false)
+        #expect(store.load(for: media) == oversized)
+        #expect(!hasAttribute(current, on: media))
+        #expect(freshStore(in: directory).load(for: media) == record(at: 42))
+    }
 }

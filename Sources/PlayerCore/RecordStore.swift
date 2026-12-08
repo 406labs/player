@@ -8,6 +8,8 @@ public final class RecordStore {
     private let attribute = "com.406labs.player.playback"
     /// Still read so files saved under the old name keep resuming, including on other Macs.
     private let legacyAttribute = "com.carlos.player.playback"
+    /// Larger attributes are never read back, so they are never written either.
+    private let maxAttributeSize = 1_048_576
     public init(directory: URL? = nil) {
         self.directory = directory ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Player/Playback", isDirectory: true)
@@ -31,7 +33,7 @@ public final class RecordStore {
 
     private func readAttribute(_ name: String, of media: URL) -> PlaybackRecord? {
         let size = getxattr(media.path, name, nil, 0, 0, 0)
-        guard size > 0, size < 1_048_576 else { return nil }
+        guard size > 0, size < maxAttributeSize else { return nil }
         var data = Data(count: size)
         let count = data.withUnsafeMutableBytes { getxattr(media.path, name, $0.baseAddress, size, 0, 0) }
         guard count == size else { return nil }
@@ -51,7 +53,8 @@ public final class RecordStore {
         let data = try JSONEncoder().encode(record)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try data.write(to: recordURL(for: media), options: .atomic)
-        guard data.withUnsafeBytes({ setxattr(media.path, attribute, $0.baseAddress, data.count, 0, 0) }) == 0 else { return false }
+        guard data.count < maxAttributeSize,
+              data.withUnsafeBytes({ setxattr(media.path, attribute, $0.baseAddress, data.count, 0, 0) }) == 0 else { return false }
         // Only drop the old name once the new one holds the record; a failure leaves a stale copy the new name outranks.
         removexattr(media.path, legacyAttribute, 0)
         return true
