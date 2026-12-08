@@ -18,8 +18,8 @@ private final class Harness {
     init(capabilities: PlatformCapabilities = .none) throws {
         root = FileManager.default.temporaryDirectory.appendingPathComponent("player-model-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        let suite = "player.tests.\(UUID().uuidString)"
-        settings = PlaybackPreferences(defaults: UserDefaults(suiteName: suite)!)
+        // Named by a path, the settings are stored inside `root` rather than in ~/Library/Preferences.
+        settings = PlaybackPreferences(defaults: UserDefaults(suiteName: root.appendingPathComponent("preferences").path)!)
         environment = PlatformEnvironment(scheduler: scheduler,
                                           storage: StorageLocations(dataRoot: root.appendingPathComponent("data"),
                                                                     cacheRoot: root.appendingPathComponent("cache"),
