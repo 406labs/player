@@ -325,7 +325,7 @@ Release builds bundle the codec libraries and ship their license files under `Co
 
 Playback API reference: [mpv manual](https://mpv.io/manual/stable/) and [render API](https://github.com/mpv-player/mpv/blob/master/include/mpv/render.h).
 
-Player stores its secrets in one versioned JSON Keychain item named **Player credentials**, cached for the running session. Existing OpenSubtitles credentials are read in place and upgraded on the next save; passwords are never stored. Non-secret preferences stay in UserDefaults. Existing items may require Keychain approval after a signing change; locally self-signed builds can still prompt after each rebuild.
+Player stores its secrets in one versioned JSON Keychain item named **Player credentials**, cached for the running session. Existing OpenSubtitles credentials are read in place and upgraded on the next save. Credentials saved by earlier versions under the `com.carlos.player.opensubtitles` Keychain service move to `com.406labs.player.opensubtitles` the first time Player reads them. Passwords are never stored. Non-secret preferences stay in UserDefaults. Existing items may require Keychain approval after a signing change; locally self-signed builds can still prompt after each rebuild.
 
 ## License
 
