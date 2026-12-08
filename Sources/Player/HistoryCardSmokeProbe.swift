@@ -51,7 +51,7 @@ struct HistoryCardSmokeProbe {
 /// distinctive test image. No request leaves the headless test process.
 @MainActor
 func historyArtworkChecks(entry: PlaybackHistoryEntry) async -> [String: Bool] {
-    let domain = "history-artwork-smoke.\(UUID().uuidString)"
+    let domain = SmokeDefaults.suite("history-artwork.\(UUID().uuidString)")
     let defaults = UserDefaults(suiteName: domain)!
     defer { defaults.removePersistentDomain(forName: domain) }
     let settings = PlayerPreferences(defaults: defaults)

@@ -41,7 +41,7 @@ func sharedSliderChecks() async -> [String: Bool] {
 
 @MainActor
 func controllerPreferenceChecks() -> [String: Bool] {
-    let name = "com.406labs.player.controller-test.\(UUID().uuidString)"
+    let name = SmokeDefaults.suite("controller-test.\(UUID().uuidString)")
     let defaults = UserDefaults(suiteName: name)!
     defer { defaults.removePersistentDomain(forName: name) }
     defaults.set(["height": 72.0, "previousNext": false], forKey: "appearancePreferences")

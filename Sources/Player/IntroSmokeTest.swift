@@ -108,7 +108,7 @@ func runIntroSmokeTest(model: PlayerModel, window: NSWindow) {
         checks["outroRestoreWorks"] = !model.outroDismissed && model.playbackOutro == IntroInterval(start: 16, end: 20.042236)
         let preferences = PlayerPreferences.shared
         checks["autoSkipDefaultsOff"] = !preferences.autoSkipIntros && !preferences.autoSkipOutros && preferences.fingerprintStorageMB == 100
-        let suite = "player-segment-preferences-\(UUID().uuidString)"
+        let suite = SmokeDefaults.suite("segment-preferences.\(UUID().uuidString)")
         let defaults = UserDefaults(suiteName: suite)!
         let saved = PlayerPreferences(defaults: defaults)
         saved.autoSkipIntros = true; saved.autoSkipOutros = false; saved.fingerprintStorageMB = 25

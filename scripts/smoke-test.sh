@@ -3,6 +3,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 fixture_dir="$(mktemp -d /tmp/player-smoke.XXXXXX)"
 trap 'rm -rf "$fixture_dir"' EXIT
+# Test settings live here instead of ~/Library/Preferences, where macOS leaves a file behind for every domain.
+export PLAYER_SMOKE_DEFAULTS="$fixture_dir/defaults"
 cat > "$fixture_dir/subtitles.srt" <<'SRT'
 1
 00:00:02,000 --> 00:00:05,000

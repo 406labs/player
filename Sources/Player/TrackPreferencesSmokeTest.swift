@@ -39,7 +39,7 @@ func runTrackPreferencesSmokeTest(model: PlayerModel) {
         model.nudgeAudio(0.3)
         let learned = preferences.trackPreferences
         checks["manualChoicesLearnLanguages"] = learned.audio?.language == "es" && learned.subtitles?.language == "es"
-        let persisted = PlayerPreferences(defaults: UserDefaults(suiteName: "com.406labs.player.smoke-preferences")!)
+        let persisted = PlayerPreferences(defaults: UserDefaults(suiteName: SmokeDefaults.shared)!)
         checks["preferencesPersist"] = persisted.trackPreferences == learned && persisted.rememberTrackChoices
 
         model.navigateFolder(1)
@@ -78,10 +78,10 @@ func runTrackPreferencesSmokeTest(model: PlayerModel) {
         if let english = model.audioTracks.first(where: { $0.language == "eng" }) { model.chooseAudio(english.id, showFeedback: false) }
         if let spanish = model.subtitleTracks.first(where: { $0.language == "spa" }) { model.chooseSubtitle(spanish.id, showFeedback: false) }
         checks["disabledDoesNotLearn"] = preferences.trackPreferences == beforeDisabled
-        let disabled = PlayerPreferences(defaults: UserDefaults(suiteName: "com.406labs.player.smoke-preferences")!)
+        let disabled = PlayerPreferences(defaults: UserDefaults(suiteName: SmokeDefaults.shared)!)
         checks["disabledSettingPersists"] = !disabled.rememberTrackChoices
         preferences.trackPreferences = TrackPreferences()
-        checks["clearPersists"] = PlayerPreferences(defaults: UserDefaults(suiteName: "com.406labs.player.smoke-preferences")!).trackPreferences.isEmpty
+        checks["clearPersists"] = PlayerPreferences(defaults: UserDefaults(suiteName: SmokeDefaults.shared)!).trackPreferences.isEmpty
         checks["noVisibleWindows"] = !NSApp.windows.contains(where: \.isVisible)
         finish(checks)
     }
