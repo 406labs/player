@@ -1,3 +1,4 @@
+import Security
 import SwiftUI
 import PlayerCore
 
@@ -54,5 +55,31 @@ func credentialStoreChecks() -> [String: Bool] {
         do { try AppCredentialStore(storage: unsafe).saveOpenSubtitles(.init()); checks["credentialFailureDoesNotOverwrite-\(name)"] = false }
         catch { checks["credentialFailureDoesNotOverwrite-\(name)"] = unsafe.data == untouched && unsafe.writes == 0 }
     }
+    checks.merge(keychainServiceMigrationChecks()) { _, new in new }
+    return checks
+}
+
+/// Uses throwaway service names in the real Keychain so the user's own item is never touched.
+func keychainServiceMigrationChecks() -> [String: Bool] {
+    let run = UUID().uuidString
+    let storage = KeychainCredentialStorage(service: "com.406labs.player.migration-test.\(run)",
+                                            legacyService: "com.406labs.player.migration-test-legacy.\(run)")
+    let legacy = KeychainCredentialStorage(service: storage.legacyService!, legacyService: nil)
+    let current = KeychainCredentialStorage(service: storage.service, legacyService: nil)
+    defer {
+        for service in [storage.service, storage.legacyService!] {
+            SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
+                           kSecAttrAccount as String: "credentials"] as CFDictionary)
+        }
+    }
+    var checks: [String: Bool] = [:]
+    let saved = Data(#"{"version":1,"openSubtitles":{"apiKey":"test-key","username":""}}"#.utf8)
+    do {
+        try legacy.write(saved)
+        checks["keychainLegacyItemStillReads"] = try storage.read() == saved
+        checks["keychainLegacyItemMovesToNewService"] = try current.read() == saved && legacy.read() == nil
+        try legacy.write(Data("stale".utf8))
+        checks["keychainNewServiceWinsOverLegacy"] = try storage.read() == saved
+    } catch { checks["keychainServiceMigration"] = false }
     return checks
 }
