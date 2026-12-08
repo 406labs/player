@@ -64,11 +64,12 @@ func keychainServiceMigrationChecks() -> [String: Bool] {
     let run = UUID().uuidString
     let storage = KeychainCredentialStorage(service: "com.406labs.player.migration-test.\(run)",
                                             legacyService: "com.406labs.player.migration-test-legacy.\(run)")
-    let legacy = KeychainCredentialStorage(service: storage.legacyService, legacyService: "")
-    let current = KeychainCredentialStorage(service: storage.service, legacyService: "")
+    let legacy = KeychainCredentialStorage(service: storage.legacyService!, legacyService: nil)
+    let current = KeychainCredentialStorage(service: storage.service, legacyService: nil)
     defer {
-        for service in [storage.service, storage.legacyService] {
-            SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service] as CFDictionary)
+        for service in [storage.service, storage.legacyService!] {
+            SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
+                           kSecAttrAccount as String: "credentials"] as CFDictionary)
         }
     }
     var checks: [String: Bool] = [:]

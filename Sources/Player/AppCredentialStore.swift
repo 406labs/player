@@ -44,7 +44,8 @@ struct KeychainCredentialStorage: CredentialStorage {
     /// Earlier versions saved here. Read once and moved to `service`.
     static let legacyService = "com.carlos.player.opensubtitles"
     var service = Self.service
-    var legacyService = Self.legacyService
+    /// nil turns the fallback off.
+    var legacyService: String? = Self.legacyService
 
     // Keep the account and update in place so saves do not create a second item or request deletion access.
     private func query(_ service: String) -> [String: Any] {
@@ -63,20 +64,27 @@ struct KeychainCredentialStorage: CredentialStorage {
     }
     func read() throws -> Data? {
         if let data = try copy(from: service) { return data }
-        guard let data = try copy(from: legacyService) else { return nil }
-        // Delete the old item only once the new one holds the data; if the copy fails, the next launch retries.
-        if (try? write(data)) != nil { SecItemDelete(query(legacyService) as CFDictionary) }
+        guard let legacyService, let data = try copy(from: legacyService) else { return nil }
+        // Add rather than update, so credentials another Player process saved meanwhile are never overwritten.
+        switch add(data) {
+        case errSecSuccess: SecItemDelete(query(legacyService) as CFDictionary)
+        case errSecDuplicateItem: return try copy(from: service) ?? data
+        default: break // The old item still holds the credentials; the next launch retries.
+        }
         return data
     }
     func write(_ data: Data) throws {
-        let attributes: [String: Any] = [kSecValueData as String: data, kSecAttrLabel as String: "Player credentials"]
-        var status = SecItemUpdate(query(service) as CFDictionary, attributes as CFDictionary)
-        if status == errSecItemNotFound {
-            var item = query(service).merging(attributes) { _, new in new }
-            item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-            status = SecItemAdd(item as CFDictionary, nil)
-        }
+        var status = SecItemUpdate(query(service) as CFDictionary, attributes(data) as CFDictionary)
+        if status == errSecItemNotFound { status = add(data) }
         guard status == errSecSuccess else { throw CredentialStoreError.keychain(status) }
+    }
+    private func attributes(_ data: Data) -> [String: Any] {
+        [kSecValueData as String: data, kSecAttrLabel as String: "Player credentials"]
+    }
+    private func add(_ data: Data) -> OSStatus {
+        var item = query(service).merging(attributes(data)) { _, new in new }
+        item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        return SecItemAdd(item as CFDictionary, nil)
     }
 }
 
