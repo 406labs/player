@@ -34,10 +34,12 @@ variants=(
 # These fail on GitHub's virtualized macOS runners even with unchanged code: their
 # timing checks (frame cadence, frame steps, playback restarts) and timeouts need
 # real hardware. They still run and report, but only a Mac can confirm them.
+# --interaction-test and --folder-test no longer depend on timing, but they need a visible
+# window with keyboard focus, which the virtualized runners may not reliably give them.
 runner_limited=(
     "--interaction-test" "--seek-test" "--render-test --headless" "--energy-behavior-test --headless"
     "--intro-test --headless" "--track-preferences-test --headless" "--completion-test" "--sleep-test"
-    "--features-test" "--preview-test" "--pip-test" "--folder-test" "--transcript-test"
+    "--features-test" "--pip-test" "--folder-test" "--transcript-test"
 )
 is_runner_limited() {
     local candidate

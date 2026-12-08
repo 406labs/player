@@ -3,12 +3,19 @@ import Testing
 import PlayerCore
 @testable import PlayerPresentation
 
-struct PlaybackPreferencesTests {
+/// Settings live as files in a folder each test deletes, never in ~/Library/Preferences:
+/// macOS keeps an empty file there for every settings domain ever created, even after it is removed.
+final class PlaybackPreferencesTests {
+    private let folder = FileManager.default.temporaryDirectory
+        .appendingPathComponent("player-preferences-\(UUID().uuidString)", isDirectory: true)
+
+    init() throws { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+
+    deinit { try? FileManager.default.removeItem(at: folder) }
+
+    /// Fresh, empty settings. A suite named by an absolute path is stored as a file at that path.
     private func suite() -> UserDefaults {
-        let name = "player.tests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: name)!
-        defaults.removePersistentDomain(forName: name)
-        return defaults
+        UserDefaults(suiteName: folder.appendingPathComponent(UUID().uuidString).path)!
     }
 
     @Test func readsTheDictionaryMacOSWrites() {
