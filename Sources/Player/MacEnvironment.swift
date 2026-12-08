@@ -20,7 +20,7 @@ enum MacEnvironment {
         return PlatformEnvironment(scheduler: RunLoopScheduler.shared, storage: storage, capabilities: .all,
                                    revealer: MacFileRevealer(), filePicker: MacFilePicker(),
                                    windowTitle: MacWindowTitle(),
-                                   finderProgress: MacFinderProgress(metadataEnabled: metadataEnabled),
+                                   fileManagerProgress: MacFinderProgress(metadataEnabled: metadataEnabled),
                                    powerSource: powerSource)
     }
 }
@@ -32,7 +32,6 @@ extension PlayerModel {
         self.init(environment: MacEnvironment.make(metadataEnabled: metadataEnabled, powerSource: powerSource),
                   settings: PlayerPreferences.shared, engine: try MPVEngine(),
                   metadataEnabled: metadataEnabled, historyFile: historyFile)
-        openFolderInFinder = { NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: $0.path) }
     }
 
     /// The real engine, for the video view and smoke tests that read mpv's counters.
@@ -41,6 +40,7 @@ extension PlayerModel {
 
 final class MacFileRevealer: FileRevealer {
     func reveal(_ files: [URL]) { NSWorkspace.shared.activateFileViewerSelecting(files) }
+    func openFolder(_ folder: URL) -> Bool { NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: folder.path) }
 }
 
 final class MacFilePicker: FilePicker {
@@ -79,7 +79,7 @@ final class MacWindowTitle: WindowTitleSink {
 }
 
 /// Finder tags and comments, configured from the Integrations settings.
-final class MacFinderProgress: FinderProgressService {
+final class MacFinderProgress: FileManagerProgressService {
     let tracking = FinderTracking()
     private let metadataEnabled: Bool
     private var subscription: AnyCancellable?

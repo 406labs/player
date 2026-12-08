@@ -37,11 +37,13 @@ Download `Player-<version>-Linux-x86_64.AppImage` from the same release, make it
 
 The Linux app is a first, minimal version. It plays a file with play/pause, seeking, volume and mute, audio and subtitle track choice, and fullscreen. It resumes where you left off and lists recent files by folder. Open a file with the **Open** button or **Ctrl+O**, drag it onto the window, or pass its path on the command line. Other shortcuts: **Space** plays or pauses, **←/→** seek 5 seconds, **↑/↓** change the volume, **M** mutes, **F** toggles fullscreen, **Esc** leaves fullscreen, and **Alt+←** returns to recent files. The screen stays awake while video plays.
 
-Progress is kept in the `user.player.playback` extended attribute of each file and under `$XDG_DATA_HOME/Player` (normally `~/.local/share/Player`), separately from any macOS progress for the same file. Skip intro/outro, subtitle timing, episodes, clip export, Picture in Picture, themes and the online integrations are macOS-only for now.
+Progress is kept in the `user.406labs.player.playback` extended attribute of each file and under `$XDG_DATA_HOME/Player` (normally `~/.local/share/Player`), separately from any macOS progress for the same file. Skip intro/outro, subtitle timing, episodes, clip export, Picture in Picture, themes and the online integrations are macOS-only for now.
 
 Releases are built by GitHub Actions when a `v*` tag is pushed (`git tag v0.2.0 && git push origin v0.2.0`). To build the same package locally, run `./scripts/package-release.sh 0.2.0`.
 
 ## Build from source
+
+### macOS
 
 Requires macOS 14 or later, Xcode Command Line Tools (Swift 6+), and Homebrew.
 
@@ -55,6 +57,18 @@ The build downloads and verifies pinned mpv 0.42.0 source, applies Player's GPU-
 
 The build script reuses the **Player Local Development** signing identity from the login Keychain when available; `PLAYER_SIGNING_IDENTITY` can select another certificate. Otherwise it uses ad-hoc signing and warns that updates may trigger Keychain prompts. Keep the same signing identity across rebuilds. A self-signed local certificate stabilizes the code-signing requirement, but macOS still assigns it a per-build Keychain partition. Avoiding authorization prompts across updates requires an Apple-issued development or Developer ID identity with a stable Team ID. No full Xcode installation is required.
 
+Open a file with ⌘O, drag it into the window, or use Finder's **Open With**. MKV, MP4, MOV, AVI, WebM, and common audio formats are accepted; actual decoding support comes from the installed mpv/FFmpeg build.
+
+The default 48-point Rail strip uses the Mineral dark theme and includes previous/next file buttons. Choose **Player → Settings…** or press **⌘,** for the Appearance, Playback, Subtitles, and Integrations tabs. Integrations groups Finder, OpenSubtitles, and TVmaze settings. Appearance has separate **Themes** and **Controller** sections. Settings can be resized; longer pages scroll on smaller displays.
+
+**Appearance → Controller** has a live preview that stays visible while you adjust the settings. Choose **Inline** or **Timeline above**, small/regular/large controls, controller height, button spacing, and progress height (2–16 pt). Time display supports elapsed + duration, elapsed + remaining, elapsed only, or hidden. Choose which episodes pane, navigation, skip, volume, audio, subtitle, Picture in Picture, and full-screen buttons appear. Play/pause and progress stay available. Narrow windows move the timeline above the buttons and put utility controls in a **More** menu when needed. These settings apply immediately to both windowed and full-screen playback, persist across launches, and reset together with **Reset layout**.
+
+Every theme contains light and dark palettes, each with an accent and background. **System / Light / Dark** stays available for built-in and custom themes; changing mode keeps your selected theme. Mineral uses blue, Graphite uses lavender, and Paper uses warm gold, with stronger accents in their light palettes. The running app’s Dock icon follows the active accent. Finder uses the bundled blue icon so the signed app bundle stays intact.
+
+Select a gallery card to apply a theme immediately. **Customize…** makes a copy of a built-in; **Edit theme…** changes a saved theme. The editor previews both palettes locally, and **Save theme** applies and stores them together. **Cancel** leaves the application unchanged. Custom themes can be renamed, duplicated, or deleted. **Reset appearance** restores Mineral Dark while retaining saved themes and controller layout; **Reset layout** restores the controller settings. Existing custom skins keep their original colors and gain a generated counterpart. Pending legacy color edits are preserved as an additional custom theme. In the macOS Colors window, drag the large color swatch into an empty slot to save an individual color.
+
+The compact Rail controls keep back/play/forward on the left, the timeline in the middle, and volume, audio, subtitles, and fullscreen on the right. Click the speaker for the volume slider and mute button; the arrow-key volume and M shortcuts also work. During playback, the filename, folder, and folder position share the native window title bar. Fullscreen hides the playback chrome.
+
 ### Linux
 
 Requires Swift 6.2 or later ([swift.org/install/linux](https://www.swift.org/install/linux/)) and the development packages for GTK 4, libadwaita, libmpv and libepoxy. On Ubuntu 24.04 or later:
@@ -67,18 +81,6 @@ sudo apt install pkg-config libgtk-4-dev libadwaita-1-dev libmpv-dev libepoxy-de
 ```
 
 `./scripts/package-appimage.sh <version>` builds the AppImage. It links the Swift runtime statically and bundles GTK, libadwaita and libmpv with linuxdeploy. Build it on the oldest distribution it should run on.
-
-Open a file with ⌘O, drag it into the window, or use Finder's **Open With**. MKV, MP4, MOV, AVI, WebM, and common audio formats are accepted; actual decoding support comes from the installed mpv/FFmpeg build.
-
-The default 48-point Rail strip uses the Mineral dark theme and includes previous/next file buttons. Choose **Player → Settings…** or press **⌘,** for the Appearance, Playback, Subtitles, and Integrations tabs. Integrations groups Finder, OpenSubtitles, and TVmaze settings. Appearance has separate **Themes** and **Controller** sections. Settings can be resized; longer pages scroll on smaller displays.
-
-**Appearance → Controller** has a live preview that stays visible while you adjust the settings. Choose **Inline** or **Timeline above**, small/regular/large controls, controller height, button spacing, and progress height (2–16 pt). Time display supports elapsed + duration, elapsed + remaining, elapsed only, or hidden. Choose which episodes pane, navigation, skip, volume, audio, subtitle, Picture in Picture, and full-screen buttons appear. Play/pause and progress stay available. Narrow windows move the timeline above the buttons and put utility controls in a **More** menu when needed. These settings apply immediately to both windowed and full-screen playback, persist across launches, and reset together with **Reset layout**.
-
-Every theme contains light and dark palettes, each with an accent and background. **System / Light / Dark** stays available for built-in and custom themes; changing mode keeps your selected theme. Mineral uses blue, Graphite uses lavender, and Paper uses warm gold, with stronger accents in their light palettes. The running app’s Dock icon follows the active accent. Finder uses the bundled blue icon so the signed app bundle stays intact.
-
-Select a gallery card to apply a theme immediately. **Customize…** makes a copy of a built-in; **Edit theme…** changes a saved theme. The editor previews both palettes locally, and **Save theme** applies and stores them together. **Cancel** leaves the application unchanged. Custom themes can be renamed, duplicated, or deleted. **Reset appearance** restores Mineral Dark while retaining saved themes and controller layout; **Reset layout** restores the controller settings. Existing custom skins keep their original colors and gain a generated counterpart. Pending legacy color edits are preserved as an additional custom theme. In the macOS Colors window, drag the large color swatch into an empty slot to save an individual color.
-
-The compact Rail controls keep back/play/forward on the left, the timeline in the middle, and volume, audio, subtitles, and fullscreen on the right. Click the speaker for the volume slider and mute button; the arrow-key volume and M shortcuts also work. During playback, the filename, folder, and folder position share the native window title bar. Fullscreen hides the playback chrome.
 
 ## Episode sidebar
 

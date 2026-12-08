@@ -143,7 +143,7 @@ Player is macOS-only, and its owner also uses Linux (Ubuntu 26.04, GNOME on Wayl
 - KTD7. **Storage and identity are injected through `PlatformEnvironment`.**
   - The environment carries storage directories, the progress xattr name, capabilities and service implementations.
   - Locations on macOS stay byte-identical to today: Application Support and `com.carlos.player.playback`.
-  - Linux uses `$XDG_DATA_HOME/Player` (falling back to `~/.local/share/Player`), `$XDG_CACHE_HOME/Player` and `user.player.playback`.
+  - Linux uses `$XDG_DATA_HOME/Player` (falling back to `~/.local/share/Player`), `$XDG_CACHE_HOME/Player` and `user.406labs.player.playback`.
   - xattr calls go through one wrapper that picks the 6-argument Darwin or 4/5-argument Glibc signatures.
   - History keeps bookmark data on macOS. On Linux it stores no bookmark and resolves entries by path.
   - Instantiates R11 and R12.
@@ -565,7 +565,7 @@ sequenceDiagram
 
 **Files:**
 - `Sources/PlayerGTK/LinuxServices.swift`: idle inhibitor via `gtk_application_inhibit`, window title, file picking, and no-op reveal-in-file-manager, credential, now-playing, Finder, episode-ordering and power-source services. No Linux v1 view reveals files, so reveal stays a no-op (R5).
-- `Sources/PlayerGTK/LinuxEnvironment.swift`: XDG locations, `user.player.playback`, and capabilities with deferred features off
+- `Sources/PlayerGTK/LinuxEnvironment.swift`: XDG locations, `user.406labs.player.playback`, and capabilities with deferred features off
 - `Tests/PlayerGTKTests/LinuxEnvironmentTests.swift`
 
 **Approach:** The inhibitor subscribes to `PlaybackActivity` (KTD11), inhibits on active and releases the cookie on inactive and on shutdown. The data directory is created on first use.

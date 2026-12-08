@@ -10,7 +10,7 @@ struct LinuxEnvironmentTests {
         #expect(storage.playbackRecords.path == "/tmp/x/Player/Playback")
         #expect(storage.historyFile.path == "/tmp/x/Player/History.json")
         #expect(storage.episodeCache.path == "/tmp/c/Player/TVmaze")
-        #expect(storage.playbackAttribute == "user.player.playback")
+        #expect(storage.playbackAttribute == "user.406labs.player.playback")
     }
 
     @Test func unsetDirectoriesFallBackToTheHomeFolder() {
@@ -29,7 +29,7 @@ struct LinuxEnvironmentTests {
         #expect(!capabilities.introDetection)
         #expect(!capabilities.transcriptExtraction)
         #expect(!capabilities.episodeOrdering)
-        #expect(!capabilities.finderTracking)
+        #expect(!capabilities.fileManagerProgress)
         #expect(!capabilities.subtitleStyling)
     }
 }
