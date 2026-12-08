@@ -1144,6 +1144,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     private func runPreviewSmokeTest() {
         model.volume = 0
+        // Intros come from audio fingerprints only, and this fixture has no audio.
+        // Mark the fixture's "Opening credits" chapter as the intro so refined
+        // previews must keep both the segment label and the chapter name.
+        model.smokeTestSegments = [.intro: IntroInterval(start: 7.5, end: 14)]
         Task { @MainActor in
             func settle(_ seconds: Double = 0.4) async { try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000)) }
             @MainActor func findSlider(_ view: NSView?) -> TimelineSlider? {
@@ -2107,7 +2111,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             if let data = try? JSONSerialization.data(withJSONObject: ["folderChecks": checks], options: [.prettyPrinted, .sortedKeys]) {
                 try? data.write(to: URL(fileURLWithPath: output))
             }
-            NSApp.postEvent(testKey(code: 13, characters: "w", modifiers: .command), atStart: false)
+            // Quit directly: a posted Cmd+W only closes the window while Player is
+            // the active app, and a hidden window never becomes key. The
+            // interaction test covers Cmd+W itself.
+            NSApp.terminate(nil)
         }
     }
 
@@ -2317,8 +2324,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                         let video = findVideo(in: window.contentView)
                         checks["videoSurfacePreserved"] = originalVideo != nil && originalVideo === video && model.engine.rendererReady
                         if let video, let content = window.contentView {
-                            checks["videoFillsFullscreen"] = abs(video.bounds.width - content.bounds.width) < 2
-                                && abs(video.bounds.height - content.bounds.height) < 2
+                            // This test opened the subtitle panel, which stays beside the video in
+                            // fullscreen. The video must fill the full height and the rest of the width.
+                            let frame = video.convert(video.bounds, to: content)
+                            let panelWidth: CGFloat = model.showSubtitles ? 321 : 0
+                            checks["videoFillsFullscreen"] = abs(frame.minX) < 2 && abs(frame.minY) < 2
+                                && abs(frame.height - content.bounds.height) < 2
+                                && abs(content.bounds.width - panelWidth - frame.maxX) < 2
                         } else { checks["videoFillsFullscreen"] = false }
                         model.volume = 50
                         checks["indicatorAvailableInFullscreen"] = model.indicator?.text == "Volume 50%"

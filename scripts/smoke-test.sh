@@ -126,7 +126,7 @@ if [[ " $* " == *" --render-test "* ]]; then
 fi
 PLAYER_SMOKE_OUTPUT="$fixture_dir/result.json" python3 - "$media_file" "$@" <<'PY'
 import os, subprocess, sys
-visible = "--interaction-test" in sys.argv or "--next-file-test" in sys.argv or "--visible" in sys.argv or any(
+visible = "--interaction-test" in sys.argv or "--next-file-test" in sys.argv or "--folder-test" in sys.argv or "--visible" in sys.argv or any(
     key.startswith("PLAYER_") and "SCREENSHOT" in key for key in os.environ)
 if "--online-subtitles-test" in sys.argv or "--preferences-test" in sys.argv or "--headless" in sys.argv:
     visible = False
