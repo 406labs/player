@@ -5,7 +5,9 @@ import Darwin
 /// The file attribute travels with Finder moves; a local copy covers read-only volumes.
 public final class RecordStore {
     private let directory: URL
-    private let attribute = "com.carlos.player.playback"
+    private let attribute = "com.406labs.player.playback"
+    /// Still read so files saved under the old name keep resuming, including on other Macs.
+    private let legacyAttribute = "com.carlos.player.playback"
     public init(directory: URL? = nil) {
         self.directory = directory ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Player/Playback", isDirectory: true)
@@ -24,12 +26,16 @@ public final class RecordStore {
     public func load(for media: URL) -> PlaybackRecord {
         // Prefer the local copy: the last attribute write might have failed on a read-only volume.
         if let data = try? Data(contentsOf: recordURL(for: media)), let record = decode(data) { return record }
-        let size = getxattr(media.path, attribute, nil, 0, 0, 0)
-        guard size > 0, size < 1_048_576 else { return PlaybackRecord() }
+        return readAttribute(attribute, of: media) ?? readAttribute(legacyAttribute, of: media) ?? PlaybackRecord()
+    }
+
+    private func readAttribute(_ name: String, of media: URL) -> PlaybackRecord? {
+        let size = getxattr(media.path, name, nil, 0, 0, 0)
+        guard size > 0, size < 1_048_576 else { return nil }
         var data = Data(count: size)
-        let count = data.withUnsafeMutableBytes { getxattr(media.path, attribute, $0.baseAddress, size, 0, 0) }
-        guard count == size, let record = decode(data) else { return PlaybackRecord() }
-        return record
+        let count = data.withUnsafeMutableBytes { getxattr(media.path, name, $0.baseAddress, size, 0, 0) }
+        guard count == size else { return nil }
+        return decode(data)
     }
 
     private func decode(_ data: Data) -> PlaybackRecord? {
@@ -45,6 +51,9 @@ public final class RecordStore {
         let data = try JSONEncoder().encode(record)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try data.write(to: recordURL(for: media), options: .atomic)
-        return data.withUnsafeBytes { setxattr(media.path, attribute, $0.baseAddress, data.count, 0, 0) } == 0
+        guard data.withUnsafeBytes({ setxattr(media.path, attribute, $0.baseAddress, data.count, 0, 0) }) == 0 else { return false }
+        // Only drop the old name once the new one holds the record; a failure leaves a stale copy the new name outranks.
+        removexattr(media.path, legacyAttribute, 0)
+        return true
     }
 }
