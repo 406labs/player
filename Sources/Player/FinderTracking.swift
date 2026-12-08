@@ -7,7 +7,7 @@ final class FinderTracking {
     private var lastWritten: [URL: Int] = [:]
     private var commentsDenied = false
     private var commentError: String?
-    private let logger = Logger(subsystem: "com.carlos.player", category: "FinderTracking")
+    private let logger = Logger(subsystem: "com.406labs.player", category: "FinderTracking")
     private let settingsLock = NSLock()
     private var tagsEnabled = false
     private var commentsEnabled = false

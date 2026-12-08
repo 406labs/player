@@ -39,7 +39,7 @@ func runOnlineSubtitlesSmokeTest(model: PlayerModel) {
         model.showOnlineSubtitles = true
         checks["searchPresentationRequested"] = model.showOnlineSubtitles
 
-        let suite = "com.carlos.player.online-settings-test.\(UUID().uuidString)"
+        let suite = "com.406labs.player.online-settings-test.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         let preferences = PlayerPreferences(defaults: defaults)

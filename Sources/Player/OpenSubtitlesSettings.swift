@@ -33,7 +33,7 @@ final class OpenSubtitlesSettings: ObservableObject {
 
     init(defaults: UserDefaults? = nil, store: AppCredentialStore? = nil, session: URLSession? = nil) {
         let testing = CommandLine.arguments.contains("--smoke-test")
-        self.defaults = defaults ?? (testing ? UserDefaults(suiteName: "com.carlos.player.smoke-preferences")! : .standard)
+        self.defaults = defaults ?? (testing ? UserDefaults(suiteName: "com.406labs.player.smoke-preferences")! : .standard)
         self.store = store ?? (testing ? nil : .shared)
         self.session = session
         language = self.defaults.string(forKey: "openSubtitlesLanguage") ?? "en"

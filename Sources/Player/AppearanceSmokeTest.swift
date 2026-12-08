@@ -89,7 +89,7 @@ func captureAppearanceTransitions(model: PlayerModel) async -> [String: Bool] {
 
 @MainActor
 func skinPreferenceChecks() -> [String: Bool] {
-    let suite = "com.carlos.player.theme-test.\(UUID().uuidString)"
+    let suite = "com.406labs.player.theme-test.\(UUID().uuidString)"
     let defaults = UserDefaults(suiteName: suite)!
     defer { defaults.removePersistentDomain(forName: suite) }
     let preferences = PlayerPreferences(defaults: defaults)

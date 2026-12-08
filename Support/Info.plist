@@ -2,7 +2,7 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
     <key>CFBundleExecutable</key><string>Player</string>
-    <key>CFBundleIdentifier</key><string>com.carlos.player</string>
+    <key>CFBundleIdentifier</key><string>com.406labs.player</string>
     <key>CFBundleName</key><string>Player</string>
     <key>CFBundleIconFile</key><string>Player</string>
     <key>CFBundleDisplayName</key><string>Player</string>

@@ -128,9 +128,9 @@ final class PlayerPreferences: ObservableObject {
         appliesToApplication = defaults == nil
         // UI smoke tests never change the user's preferences.
         self.defaults = defaults ?? (CommandLine.arguments.contains("--smoke-test")
-            ? UserDefaults(suiteName: "com.carlos.player.smoke-preferences")! : .standard)
+            ? UserDefaults(suiteName: "com.406labs.player.smoke-preferences")! : .standard)
         if defaults == nil && CommandLine.arguments.contains("--smoke-test") {
-            self.defaults.removePersistentDomain(forName: "com.carlos.player.smoke-preferences")
+            self.defaults.removePersistentDomain(forName: "com.406labs.player.smoke-preferences")
         }
         let finder = self.defaults.dictionary(forKey: "finderPreferences") ?? [:]
         finderTags = finder["tags"] as? Bool ?? true
