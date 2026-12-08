@@ -3,33 +3,22 @@ import Testing
 @testable import PlayerCore
 
 struct LegacyIdentityTests {
-    private static let prefix = "com.406labs.player.legacy-identity-test."
-
-    /// Throwaway domain names so the user's real settings are never touched.
-    private func domains() -> (legacy: String, current: String) {
-        sweepSettledTestFiles()
-        let run = UUID().uuidString
-        return ("\(Self.prefix)\(run).old", "\(Self.prefix)\(run).new")
+    /// Domains named by file path live in a temporary folder, so the user's real settings and
+    /// ~/Library/Preferences (where macOS keeps a file for every domain ever created) are never touched.
+    private func domains() throws -> (legacy: String, current: String, folder: URL) {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("legacy-identity-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return (folder.appendingPathComponent("old").path, folder.appendingPathComponent("new").path, folder)
     }
 
-    private func cleanUp(_ names: (legacy: String, current: String)) {
+    private func cleanUp(_ names: (legacy: String, current: String, folder: URL)) {
         UserDefaults.standard.removePersistentDomain(forName: names.legacy)
         UserDefaults.standard.removePersistentDomain(forName: names.current)
+        try? FileManager.default.removeItem(at: names.folder)
     }
 
-    /// macOS writes emptied domains back as empty files seconds after removal, so earlier runs' files are deleted here.
-    /// Recent files may belong to tests still running.
-    private func sweepSettledTestFiles() {
-        let directory = LegacyIdentity.preferencesDirectory
-        let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
-        for file in files where file.lastPathComponent.hasPrefix(Self.prefix) {
-            let modified = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantFuture
-            if modified < Date(timeIntervalSinceNow: -60) { try? FileManager.default.removeItem(at: file) }
-        }
-    }
-
-    @Test func oldSettingsMoveToTheNewDomain() {
-        let names = domains(); defer { cleanUp(names) }
+    @Test func oldSettingsMoveToTheNewDomain() throws {
+        let names = try domains(); defer { cleanUp(names) }
         let defaults = UserDefaults.standard
         defaults.setPersistentDomain(["volume": 40, "theme": "Dark", "recent": ["a.mkv"]], forName: names.legacy)
 
@@ -42,8 +31,8 @@ struct LegacyIdentityTests {
         #expect(!LegacyIdentity.moveDefaults(from: names.legacy, to: names.current))
     }
 
-    @Test func settingsAlreadyInTheNewDomainWin() {
-        let names = domains(); defer { cleanUp(names) }
+    @Test func settingsAlreadyInTheNewDomainWin() throws {
+        let names = try domains(); defer { cleanUp(names) }
         let defaults = UserDefaults.standard
         defaults.setPersistentDomain(["volume": 40, "theme": "Dark"], forName: names.legacy)
         defaults.setPersistentDomain(["theme": "Light"], forName: names.current)
@@ -55,8 +44,8 @@ struct LegacyIdentityTests {
         #expect(defaults.persistentDomain(forName: names.legacy)?.isEmpty ?? true)
     }
 
-    @Test func nothingToMoveLeavesTheNewDomainAlone() {
-        let names = domains(); defer { cleanUp(names) }
+    @Test func nothingToMoveLeavesTheNewDomainAlone() throws {
+        let names = try domains(); defer { cleanUp(names) }
         let defaults = UserDefaults.standard
         defaults.setPersistentDomain(["theme": "Light"], forName: names.current)
 
@@ -69,7 +58,7 @@ struct LegacyIdentityTests {
     private func plistFixture(_ contents: [String: Any]) throws -> (directory: URL, domain: String) {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let domain = "\(Self.prefix)\(UUID().uuidString).old"
+        let domain = "legacy-\(UUID().uuidString)"
         let data = try PropertyListSerialization.data(fromPropertyList: contents, format: .binary, options: 0)
         try data.write(to: directory.appendingPathComponent("\(domain).plist"))
         return (directory, domain)

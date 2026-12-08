@@ -523,7 +523,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     private func runPreferencesSmokeTest() {
         Task { @MainActor in
-            let name = "com.406labs.player.preferences-test.\(UUID().uuidString)"
+            let name = SmokeDefaults.suite("preferences-test.\(UUID().uuidString)")
             let store = UserDefaults(suiteName: name)!
             defer { store.removePersistentDomain(forName: name) }
             let settings = PlayerPreferences(defaults: store)
@@ -1487,7 +1487,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             model.open(original); await waitForLoad(original); await finish()
             if let prompt = model.nextFilePrompt { model.respondToNextFile(prompt, loadNext: false, remember: true) }
             checks["rememberHistoryPersists"] = model.media == nil && preferences.nextFileBehavior == .history
-                && PlayerPreferences(defaults: UserDefaults(suiteName: "com.406labs.player.smoke-preferences")!).nextFileBehavior == .history
+                && PlayerPreferences(defaults: UserDefaults(suiteName: SmokeDefaults.shared)!).nextFileBehavior == .history
             model.open(original); await waitForLoad(original); await finish()
             checks["rememberedHistoryReturnsWithoutPrompt"] = model.media == nil && !model.loaded && model.nextFilePrompt == nil
             model.open(next); await waitForLoad(next); await finish()
@@ -1501,7 +1501,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             if let prompt = model.nextFilePrompt { model.respondToNextFile(prompt, loadNext: true, remember: true) }
             await waitForLoad(next)
             checks["rememberLoadPersists"] = model.media == next && preferences.nextFileBehavior == .always
-                && PlayerPreferences(defaults: UserDefaults(suiteName: "com.406labs.player.smoke-preferences")!).nextFileBehavior == .always
+                && PlayerPreferences(defaults: UserDefaults(suiteName: SmokeDefaults.shared)!).nextFileBehavior == .always
             model.open(original); await waitForLoad(original); await finish(); await waitForLoad(next)
             checks["alwaysAdvancesWithoutPrompt"] = model.media == next && !model.paused && model.nextFilePrompt == nil
             await finish()
