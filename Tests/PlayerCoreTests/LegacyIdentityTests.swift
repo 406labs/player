@@ -28,10 +28,6 @@ struct LegacyIdentityTests {
         }
     }
 
-    private func file(_ domain: String) -> URL {
-        LegacyIdentity.preferencesDirectory.appendingPathComponent("\(domain).plist")
-    }
-
     @Test func oldSettingsMoveToTheNewDomain() {
         let names = domains(); defer { cleanUp(names) }
         let defaults = UserDefaults.standard
@@ -69,13 +65,28 @@ struct LegacyIdentityTests {
         #expect(!LegacyIdentity.moveDefaults(from: names.current, to: names.current))
     }
 
-    @Test func emptyOldSettingsFileIsDeletedOnALaterLaunch() throws {
-        let names = domains(); defer { cleanUp(names) }
-        let data = try PropertyListSerialization.data(fromPropertyList: [String: Any](), format: .binary, options: 0)
-        try data.write(to: file(names.legacy))
+    /// A domain name the real preferences system has never seen, with its file in a temporary directory.
+    private func plistFixture(_ contents: [String: Any]) throws -> (directory: URL, domain: String) {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let domain = "\(Self.prefix)\(UUID().uuidString).old"
+        let data = try PropertyListSerialization.data(fromPropertyList: contents, format: .binary, options: 0)
+        try data.write(to: directory.appendingPathComponent("\(domain).plist"))
+        return (directory, domain)
+    }
 
-        #expect(!LegacyIdentity.moveDefaults(from: names.legacy, to: names.current))
-        #expect(!FileManager.default.fileExists(atPath: file(names.legacy).path))
+    @Test func emptyOldSettingsFileIsDeletedOnALaterLaunch() throws {
+        let (directory, domain) = try plistFixture([:])
+        defer { try? FileManager.default.removeItem(at: directory) }
+        #expect(!LegacyIdentity.moveDefaults(from: domain, to: domain + ".new", preferencesDirectory: directory))
+        #expect(!FileManager.default.fileExists(atPath: directory.appendingPathComponent("\(domain).plist").path))
+    }
+
+    @Test func oldSettingsFileWithValuesIsNeverDeleted() throws {
+        let (directory, domain) = try plistFixture(["volume": 40])
+        defer { try? FileManager.default.removeItem(at: directory) }
+        #expect(!LegacyIdentity.moveDefaults(from: domain, to: domain + ".new", preferencesDirectory: directory))
+        #expect(FileManager.default.fileExists(atPath: directory.appendingPathComponent("\(domain).plist").path))
     }
 
     @Test func defaultHandlersFindTheOldAppsFileTypesOnly() {
