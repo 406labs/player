@@ -4,7 +4,7 @@ import AppKit
 func pictureInPicturePlacementChecks() -> [String: Bool] {
     let screen = NSRect(x: -1440, y: 40, width: 1440, height: 860)
     let frame = NSRect(x: -1300, y: 180, width: 480, height: 270)
-    let suite = "com.carlos.player.pip-placement-test.\(UUID().uuidString)"
+    let suite = "com.406labs.player.pip-placement-test.\(UUID().uuidString)"
     let defaults = UserDefaults(suiteName: suite)!
     defer { defaults.removePersistentDomain(forName: suite) }
     let preferences = PlayerPreferences(defaults: defaults)
