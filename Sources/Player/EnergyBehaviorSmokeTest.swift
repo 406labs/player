@@ -74,10 +74,8 @@ func runEnergyBehaviorSmokeTest(model: PlayerModel) {
             await settle(); host.layoutSubtreeIfNeeded(); await settle()
             let rootBuilds = clock.rootBuilds
             var modelChanges = 0, ticks = 0
-            let rootSubscription = ObservationProbe({
-                _ = (isolated.media, isolated.paused, isolated.duration, isolated.loaded, isolated.tracks,
-                     isolated.indicator?.text, isolated.notice, isolated.isSeeking, isolated.currentCueID)
-            }) { modelChanges += 1 }
+            // Watches every observed model property, as `objectWillChange` once did.
+            let rootSubscription = ObservationProbe({ isolated.readObservedState() }) { modelChanges += 1 }
             let clockSubscription = isolated.playbackProgress.changed.subscribe { ticks += 1 }
             isolated.position = 1; isolated.position = 2; isolated.position = 3
             await settle(); host.layoutSubtreeIfNeeded(); await settle()

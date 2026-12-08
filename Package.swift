@@ -7,10 +7,13 @@ var targets: [Target] = [
     .systemLibrary(name: "CMpv", pkgConfig: "mpv", providers: [.brew(["mpv"]), .apt(["libmpv-dev"])]),
     .target(name: "CXattr"),
     .target(name: "PlayerCore", dependencies: [
-        .product(name: "Crypto", package: "swift-crypto"),
+        // macOS uses CryptoKit; swift-crypto stands in for it elsewhere.
+        .product(name: "Crypto", package: "swift-crypto", condition: .when(platforms: [.linux])),
         .target(name: "CXattr", condition: .when(platforms: [.linux]))
     ]),
-    .testTarget(name: "PlayerCoreTests", dependencies: ["PlayerCore", .product(name: "Crypto", package: "swift-crypto")]),
+    .testTarget(name: "PlayerCoreTests", dependencies: [
+        "PlayerCore", .product(name: "Crypto", package: "swift-crypto", condition: .when(platforms: [.linux]))
+    ]),
     .target(name: "PlayerEngine", dependencies: ["PlayerCore", "CMpv"]),
     .target(name: "PlayerPresentation", dependencies: ["PlayerCore", "PlayerEngine"]),
     .testTarget(name: "PlayerPresentationTests", dependencies: ["PlayerPresentation", "PlayerEngine", "PlayerCore"])

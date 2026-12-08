@@ -100,7 +100,7 @@ struct HistoryView: View {
                             .help(entry.url.lastPathComponent)
                         TVmazeCardNotes(data: tv, preferences: preferences)
                         Button {
-                            if !model.openFolderInFinder(folder.id) { model.notice = "Could not open \(folder.id.path) in Finder." }
+                            if !model.revealFolder(folder.id) { model.notice = "Could not open \(folder.id.path) in Finder." }
                         } label: {
                             HStack(spacing: 5) {
                                 Image(systemName: "folder")

@@ -4,9 +4,10 @@ import PlayerCore
 
 @Observable
 package final class ClipExportController {
-    @ObservationIgnored private var environment: PlatformEnvironment?
-    /// The model connects its environment; until then the panel and reveal do nothing.
-    package func attach(environment: PlatformEnvironment) { self.environment = environment }
+    /// Export progress arrives on a background thread; the environment's scheduler moves it
+    /// back to the main thread before it touches the state the views read.
+    @ObservationIgnored private let environment: PlatformEnvironment
+    package init(environment: PlatformEnvironment) { self.environment = environment }
     package var startText = "0"
     package var endText = "0"
     package var name = "Clip"
@@ -113,7 +114,7 @@ package final class ClipExportController {
         guard !running else { return }
         do { _ = try request(directory: FileManager.default.temporaryDirectory) }
         catch { self.error = error.localizedDescription; return }
-        environment?.filePicker.pickFolder(title: "Choose a folder for the clip", prompt: "Export here") { [weak self] folder in
+        environment.filePicker.pickFolder(title: "Choose a folder for the clip", prompt: "Export here") { [weak self] folder in
             if let folder { self?.start(directory: folder) }
         }
     }
@@ -124,10 +125,8 @@ package final class ClipExportController {
             let request = try request(directory: directory)
             let job = ClipExportJob(request: request)
             self.job = job; running = true; cancelling = false; progress = 0; error = nil; outputs = []
-            let scheduler = environment?.scheduler
-            let onMain: (@escaping () -> Void) -> Void = { work in
-                if let scheduler { scheduler.perform(work) } else { work() }
-            }
+            let scheduler = environment.scheduler
+            let onMain: (@escaping () -> Void) -> Void = { scheduler.perform($0) }
             job.start(progress: { [weak self] value in
                 onMain { if self?.running == true { self?.progress = value } }
             }, completion: { [weak self] result in
@@ -149,6 +148,6 @@ package final class ClipExportController {
         guard running else { completion(); return }
         shutdownCompletion = completion; cancel()
     }
-    package func reveal() { if !outputs.isEmpty { environment?.revealer.reveal(outputs) } }
+    package func reveal() { if !outputs.isEmpty { environment.revealer.reveal(outputs) } }
     package func clearResult() { guard !running else { return }; outputs = []; error = nil }
 }

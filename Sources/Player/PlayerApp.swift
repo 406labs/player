@@ -1878,12 +1878,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                         let probe = HistoryCardSmokeProbe(window: window)
                         let earlierFile = "file.\(previous.url.path)", filesButton = "files.\(folder.lastPlayed.id)"
                         let unplayed = folder.id.appendingPathComponent("Northern.Lights.S02E05.mkv")
-                        let openInFinder = model.openFolderInFinder
+                        let openInFinder = model.revealFolder
                         var finderFolder: URL?
-                        model.openFolderInFinder = { finderFolder = $0; return true }
+                        model.revealFolder = { finderFolder = $0; return true }
                         probe.click("finder.\(folder.lastPlayed.id)")
                         checks["cardPathOpensItsFolderInFinder"] = finderFolder == folder.id
-                        model.openFolderInFinder = openInFinder
+                        model.revealFolder = openInFinder
                         checks["folderFilesInitiallyCollapsed"] = probe.find(filesButton) != nil && probe.find(earlierFile) == nil
                         probe.click(filesButton)
                         await settle(0.3)

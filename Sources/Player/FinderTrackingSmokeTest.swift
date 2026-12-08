@@ -16,8 +16,8 @@ func finderCommentRecoveryChecks(model: PlayerModel) async -> [String: Bool] {
         process.arguments = ["-c", response]
         return process
     }
-    tracking.onError = model.finder.onError
-    tracking.onErrorResolved = model.finder.onErrorResolved
+    tracking.onError = model.fileManagerProgress.onError
+    tracking.onErrorResolved = model.fileManagerProgress.onErrorResolved
     let media = URL(fileURLWithPath: "/tmp/player-finder-synthetic.mkv")
     func drain() async {
         await withCheckedContinuation { continuation in tracking.flush { continuation.resume() } }

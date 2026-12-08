@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import Observation
 import PlayerCore
 import PlayerEngine
 @testable import PlayerPresentation
@@ -197,5 +198,29 @@ struct PlayerModelTests {
         harness.settings.videoRenderingQuality = .highQuality
         #expect(harness.engine.renderingQuality == .highQuality)
         _ = second
+    }
+
+    @Test func observedPropertyListCoversEveryObservedStoredProperty() throws {
+        let harness = try Harness()
+        // @Observable stores each observed property as `_name`; ignored ones keep their name.
+        let stored = Set(Mirror(reflecting: harness.model).children.compactMap { $0.label }
+            .filter { $0.hasPrefix("_") && !$0.hasPrefix("_$") }.map { String($0.dropFirst()) })
+        let listed = PlayerModel.observedProperties.map(\.name)
+        #expect(Set(listed).count == listed.count)
+        #expect(stored.subtracting(listed).sorted() == [], "Add new observed properties to PlayerModel.observedProperties")
+        #expect(Set(listed).subtracting(stored).sorted() == [])
+    }
+
+    @Test func clockTicksDoNotChangeAnyObservedModelState() throws {
+        let harness = try Harness()
+        harness.play(try harness.media("Show.S01E01.mkv"))
+        harness.scheduler.advance(by: 1)
+        var changes = 0
+        withObservationTracking { harness.model.readObservedState() } onChange: { changes += 1 }
+        harness.model.position = 1; harness.model.position = 2; harness.model.position = 3
+        #expect(changes == 0)
+        // The probe does see ordinary model changes.
+        harness.model.notice = "Changed"
+        #expect(changes == 1)
     }
 }

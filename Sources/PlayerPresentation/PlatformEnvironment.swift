@@ -35,24 +35,24 @@ public struct PlatformCapabilities: Sendable {
     public var transcriptExtraction: Bool
     /// Episode ordering reads TVmaze preferences and metadata.
     public var episodeOrdering: Bool
-    /// Finder tags and comments track watch progress.
-    public var finderTracking: Bool
+    /// The file manager shows watch progress (Finder tags and comments on macOS).
+    public var fileManagerProgress: Bool
     /// Subtitle outline and background properties need mpv 0.38 or later.
     public var subtitleStyling: Bool
 
     public init(introDetection: Bool, transcriptExtraction: Bool, episodeOrdering: Bool,
-                finderTracking: Bool, subtitleStyling: Bool) {
+                fileManagerProgress: Bool, subtitleStyling: Bool) {
         self.introDetection = introDetection
         self.transcriptExtraction = transcriptExtraction
         self.episodeOrdering = episodeOrdering
-        self.finderTracking = finderTracking
+        self.fileManagerProgress = fileManagerProgress
         self.subtitleStyling = subtitleStyling
     }
 
     public static let all = PlatformCapabilities(introDetection: true, transcriptExtraction: true,
-                                                 episodeOrdering: true, finderTracking: true, subtitleStyling: true)
+                                                 episodeOrdering: true, fileManagerProgress: true, subtitleStyling: true)
     public static let none = PlatformCapabilities(introDetection: false, transcriptExtraction: false,
-                                                  episodeOrdering: false, finderTracking: false, subtitleStyling: false)
+                                                  episodeOrdering: false, fileManagerProgress: false, subtitleStyling: false)
 }
 
 /// Keeps the display awake while video plays.
@@ -60,9 +60,12 @@ public protocol DisplaySleepInhibitor: AnyObject {
     func setInhibited(_ inhibited: Bool)
 }
 
-/// Opens a file manager window with the given files selected.
+/// Shows files and folders in the platform's file manager.
 public protocol FileRevealer: AnyObject {
+    /// Opens a file manager window with the given files selected.
     func reveal(_ files: [URL])
+    /// Opens `folder` in the file manager. Returns false when nothing was opened.
+    func openFolder(_ folder: URL) -> Bool
 }
 
 /// Shows the platform's open and save panels. Each calls `completion` with nil when cancelled.
@@ -77,8 +80,8 @@ public protocol WindowTitleSink: AnyObject {
     func setTitle(_ title: String)
 }
 
-/// Writes watch progress where the platform's file manager shows it (Finder tags and comments).
-public protocol FinderProgressService: AnyObject {
+/// Writes watch progress where the platform's file manager shows it (Finder tags and comments on macOS).
+public protocol FileManagerProgressService: AnyObject {
     var onError: ((String) -> Void)? { get set }
     var onErrorResolved: ((String) -> Void)? { get set }
     /// Called when tags or comments become enabled, so the open file can be marked at once.
@@ -104,7 +107,7 @@ public final class PlatformEnvironment {
     public var revealer: FileRevealer
     public var filePicker: FilePicker
     public var windowTitle: WindowTitleSink
-    public var finderProgress: FinderProgressService
+    public var fileManagerProgress: FileManagerProgressService
     public var powerSource: PowerSourceService
 
     public init(scheduler: MainScheduler, storage: StorageLocations, capabilities: PlatformCapabilities,
@@ -112,7 +115,7 @@ public final class PlatformEnvironment {
                 revealer: FileRevealer = NoFileRevealer(),
                 filePicker: FilePicker = NoFilePicker(),
                 windowTitle: WindowTitleSink = NoWindowTitle(),
-                finderProgress: FinderProgressService = NoFinderProgress(),
+                fileManagerProgress: FileManagerProgressService = NoFileManagerProgress(),
                 powerSource: PowerSourceService = AlwaysOnACPower()) {
         self.scheduler = scheduler
         self.storage = storage
@@ -121,7 +124,7 @@ public final class PlatformEnvironment {
         self.revealer = revealer
         self.filePicker = filePicker
         self.windowTitle = windowTitle
-        self.finderProgress = finderProgress
+        self.fileManagerProgress = fileManagerProgress
         self.powerSource = powerSource
     }
 }
@@ -136,6 +139,7 @@ public final class NoDisplaySleepInhibitor: DisplaySleepInhibitor {
 public final class NoFileRevealer: FileRevealer {
     public init() {}
     public func reveal(_ files: [URL]) {}
+    public func openFolder(_ folder: URL) -> Bool { false }
 }
 
 public final class NoFilePicker: FilePicker {
@@ -150,7 +154,7 @@ public final class NoWindowTitle: WindowTitleSink {
     public func setTitle(_ title: String) {}
 }
 
-public final class NoFinderProgress: FinderProgressService {
+public final class NoFileManagerProgress: FileManagerProgressService {
     public init() {}
     public var onError: ((String) -> Void)?
     public var onErrorResolved: ((String) -> Void)?

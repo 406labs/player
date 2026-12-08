@@ -14,7 +14,7 @@ package final class PlayerModel {
     @ObservationIgnored private var capabilities: PlatformCapabilities { environment.capabilities }
     @ObservationIgnored private let store: RecordStore
     @ObservationIgnored private let historyStore: PlaybackHistoryStore?
-    @ObservationIgnored package var finder: FinderProgressService { environment.finderProgress }
+    @ObservationIgnored package var fileManagerProgress: FileManagerProgressService { environment.fileManagerProgress }
     private var record = PlaybackRecord()
     package private(set) var loaded = false { didSet { updateSamplingTimer(); updatePlaybackActivity() } }
     private var handledEOF = false
@@ -249,7 +249,7 @@ package final class PlayerModel {
     }
     package private(set) var clipStart: Double?
     package private(set) var clipEnd: Double?
-    package let clipExporter = ClipExportController()
+    package let clipExporter: ClipExportController
     package var canExportClip: Bool { loaded && duration.isFinite && duration > 0 && (clipSource?.modes.isEmpty == false) }
     private var clipSource: ClipExportSource? {
         guard let media else { return nil }
@@ -368,6 +368,7 @@ package final class PlayerModel {
         self.settings = settings
         self.engine = engine
         self.metadataEnabled = metadataEnabled
+        clipExporter = ClipExportController(environment: environment)
         store = RecordStore(directory: environment.storage.playbackRecords, attribute: environment.storage.playbackAttribute)
         introStore = IntroStore(directory: environment.storage.introCache)
         wasOnACPower = environment.powerSource.isOnACPower
@@ -377,9 +378,8 @@ package final class PlayerModel {
         for visibility in [episodePanelVisibility, subtitlePanelVisibility, visualSubtitlePanelVisibility, clipPanelVisibility, fullscreenHUD] {
             visibility.attach(scheduler: environment.scheduler)
         }
-        clipExporter.attach(environment: environment)
         fullscreenHUD.onChange = { [weak self] _ in self?.updateSubtitlePosition() }
-        openFolderInFinder = { [environment] folder in environment.revealer.reveal([folder]); return true }
+        revealFolder = { [environment] folder in environment.revealer.openFolder(folder) }
         changeHistory { try $0.load() }
         applyRenderingQuality()
         if settings.rememberVolume {
@@ -409,14 +409,14 @@ package final class PlayerModel {
             if ended && !self.isSeeking && self.seekTracker.target == nil { self.finishPlayback() }
             if let error { self.loaded = false; self.notice = "Could not play this file: \(error)" }
         }
-        finder.onError = { [weak self] in self?.notice = $0 }
-        finder.onErrorResolved = { [weak self] message in
+        fileManagerProgress.onError = { [weak self] in self?.notice = $0 }
+        fileManagerProgress.onErrorResolved = { [weak self] message in
             if self?.notice == message { self?.notice = nil }
         }
-        finder.onEnabled = { [weak self] tags, comments in
+        fileManagerProgress.onEnabled = { [weak self] tags, comments in
             guard let self, self.loaded, let media = self.media else { return }
-            if tags { self.finder.markOpened(media) }
-            if comments { self.finder.saveProgress(media: media, position: self.position, duration: self.duration) }
+            if tags { self.fileManagerProgress.markOpened(media) }
+            if comments { self.fileManagerProgress.saveProgress(media: media, position: self.position, duration: self.duration) }
         }
         updateSamplingTimer()
     }
@@ -545,7 +545,7 @@ package final class PlayerModel {
     package func removeHistory(_ entry: PlaybackHistoryEntry) { changeHistory { try $0.remove(entry.id) } }
     package func removeHistoryFolder(_ folder: URL) { changeHistory { try $0.removeFolder(folder) } }
     /// Replaceable so tests can observe the request without opening a window.
-    @ObservationIgnored package var openFolderInFinder: (URL) -> Bool = { _ in false }
+    @ObservationIgnored package var revealFolder: (URL) -> Bool = { _ in false }
     package func clearHistory() { changeHistory { try $0.clear() } }
 
     package func showHistory() {
@@ -674,7 +674,7 @@ package final class PlayerModel {
         } else {
             activateAudio(0)
         }
-        if metadataEnabled && capabilities.finderTracking { finder.markOpened(media) }
+        if metadataEnabled && capabilities.fileManagerProgress { fileManagerProgress.markOpened(media) }
         let chapterTitle = chapters.last { $0.time <= record.position }?.title
         changeHistory { try $0.recordOpened(media, position: record.position, duration: duration > 0 ? duration : record.duration, chapterTitle: chapterTitle) }
         // Bookmarks travel with the file, so its history entry may not know about them yet.
@@ -1308,7 +1308,7 @@ package final class PlayerModel {
         do {
             _ = try store.save(record, for: media)
         } catch { notice = "Playback settings could not be saved: \(error.localizedDescription)" }
-        if metadataEnabled && capabilities.finderTracking { finder.saveProgress(media: media, position: position, duration: duration) }
+        if metadataEnabled && capabilities.fileManagerProgress { fileManagerProgress.saveProgress(media: media, position: position, duration: duration) }
         let chapterTitle = chapters.last { $0.time <= record.position }?.title
         changeHistory { try $0.updateProgress(for: media, position: record.position, duration: duration > 0 ? duration : record.duration, chapterTitle: chapterTitle) }
         lastSave = Date()
@@ -1320,7 +1320,7 @@ package final class PlayerModel {
         removeRenderedSubtitle()
         nextFilePrompt = nil
         cancelScrubPreview()
-        clipExporter.shutdown { [self] in finder.flush(completion: completion) }
+        clipExporter.shutdown { [self] in fileManagerProgress.flush(completion: completion) }
     }
 
     private func resetIntro() {
@@ -1384,4 +1384,110 @@ package final class PlayerModel {
         segmentAnalyses[kind]?.cancel(); episodeSegments[kind] = SegmentState(dismissed: true)
     }
 
+}
+
+// MARK: - Observed state
+
+extension PlayerModel {
+    /// Every observed stored property, private ones included, so a probe can watch all of them.
+    /// Battery checks rely on it to catch any property that starts changing during playback;
+    /// a unit test compares it against the model's stored properties.
+    package static let observedProperties: [(name: String, keyPath: PartialKeyPath<PlayerModel>)] = [
+        ("record", \PlayerModel.record),
+        ("loaded", \PlayerModel.loaded),
+        ("handledEOF", \PlayerModel.handledEOF),
+        ("nextFilePrompt", \PlayerModel.nextFilePrompt),
+        ("lastUnmutedVolume", \PlayerModel.lastUnmutedVolume),
+        ("chapters", \PlayerModel.chapters),
+        ("bookmarkList", \PlayerModel.bookmarkList),
+        ("removedBookmarks", \PlayerModel.removedBookmarks),
+        ("visitedBookmark", \PlayerModel.visitedBookmark),
+        ("pendingStart", \PlayerModel.pendingStart),
+        ("automaticallySkipped", \PlayerModel.automaticallySkipped),
+        ("episodeSegments", \PlayerModel.episodeSegments),
+        ("smokeTestSegments", \PlayerModel.smokeTestSegments),
+        ("pendingMedia", \PlayerModel.pendingMedia),
+        ("seekTracker", \PlayerModel.seekTracker),
+        ("scrubTarget", \PlayerModel.scrubTarget),
+        ("lastScrubSeekTime", \PlayerModel.lastScrubSeekTime),
+        ("scrubForward", \PlayerModel.scrubForward),
+        ("resumeAfterScrub", \PlayerModel.resumeAfterScrub),
+        ("shuttingDown", \PlayerModel.shuttingDown),
+        ("frameStepOrigin", \PlayerModel.frameStepOrigin),
+        ("frameStepDeadline", \PlayerModel.frameStepDeadline),
+        ("sampleCount", \PlayerModel.sampleCount),
+        ("saveCount", \PlayerModel.saveCount),
+        ("lastSave", \PlayerModel.lastSave),
+        ("transcriptGeneration", \PlayerModel.transcriptGeneration),
+        ("styledTranscript", \PlayerModel.styledTranscript),
+        ("renderedSubtitle", \PlayerModel.renderedSubtitle),
+        ("firstAnchor", \PlayerModel.firstAnchor),
+        ("media", \PlayerModel.media),
+        ("history", \PlayerModel.history),
+        ("folderQueue", \PlayerModel.folderQueue),
+        ("episodeOrder", \PlayerModel.episodeOrder),
+        ("showEpisodes", \PlayerModel.showEpisodes),
+        ("episodeRecords", \PlayerModel.episodeRecords),
+        ("episodesLoading", \PlayerModel.episodesLoading),
+        ("episodesError", \PlayerModel.episodesError),
+        ("episodeLoadID", \PlayerModel.episodeLoadID),
+        ("duration", \PlayerModel.duration),
+        ("paused", \PlayerModel.paused),
+        ("volume", \PlayerModel.volume),
+        ("tracks", \PlayerModel.tracks),
+        ("selectedSubtitleID", \PlayerModel.selectedSubtitleID),
+        ("selectedAudioID", \PlayerModel.selectedAudioID),
+        ("audioDelay", \PlayerModel.audioDelay),
+        ("cues", \PlayerModel.cues),
+        ("filteredCues", \PlayerModel.filteredCues),
+        ("transcriptRows", \PlayerModel.transcriptRows),
+        ("activeCueIDs", \PlayerModel.activeCueIDs),
+        ("currentCueID", \PlayerModel.currentCueID),
+        ("cueText", \PlayerModel.cueText),
+        ("cueIndex", \PlayerModel.cueIndex),
+        ("cueIndexDirty", \PlayerModel.cueIndexDirty),
+        ("transcriptFocusUpdateCount", \PlayerModel.transcriptFocusUpdateCount),
+        ("selectedCueID", \PlayerModel.selectedCueID),
+        ("sync", \PlayerModel.sync),
+        ("showSubtitles", \PlayerModel.showSubtitles),
+        ("showVisualSubtitleSync", \PlayerModel.showVisualSubtitleSync),
+        ("visualSyncUndo", \PlayerModel.visualSyncUndo),
+        ("showOnlineSubtitles", \PlayerModel.showOnlineSubtitles),
+        ("onOpenOpenSubtitlesSettings", \PlayerModel.onOpenOpenSubtitlesSettings),
+        ("mediaSession", \PlayerModel.mediaSession),
+        ("showJumpToTime", \PlayerModel.showJumpToTime),
+        ("showBookmarkTime", \PlayerModel.showBookmarkTime),
+        ("editingBookmark", \PlayerModel.editingBookmark),
+        ("showClipExport", \PlayerModel.showClipExport),
+        ("isPreviewingClip", \PlayerModel.isPreviewingClip),
+        ("clipStart", \PlayerModel.clipStart),
+        ("clipEnd", \PlayerModel.clipEnd),
+        ("showShortcuts", \PlayerModel.showShortcuts),
+        ("isPictureInPicture", \PlayerModel.isPictureInPicture),
+        ("onTogglePictureInPicture", \PlayerModel.onTogglePictureInPicture),
+        ("search", \PlayerModel.search),
+        ("notice", \PlayerModel.notice),
+        ("transcriptStatus", \PlayerModel.transcriptStatus),
+        ("hasFirstAnchor", \PlayerModel.hasFirstAnchor),
+        ("isSeeking", \PlayerModel.isSeeking),
+        ("dropTargeted", \PlayerModel.dropTargeted),
+        ("isFullscreen", \PlayerModel.isFullscreen),
+        ("fullscreenControlsVisible", \PlayerModel.fullscreenControlsVisible),
+        ("fullscreenVideoHeight", \PlayerModel.fullscreenVideoHeight),
+        ("fullscreenHUDHeight", \PlayerModel.fullscreenHUDHeight),
+        ("pictureInPictureVideoHeight", \PlayerModel.pictureInPictureVideoHeight),
+        ("pictureInPictureHUDHeight", \PlayerModel.pictureInPictureHUDHeight),
+        ("appliedSubtitlePosition", \PlayerModel.appliedSubtitlePosition),
+        ("appliedASSOverride", \PlayerModel.appliedASSOverride),
+        ("fullscreenControlsHovered", \PlayerModel.fullscreenControlsHovered),
+        ("fullscreenPopoverOpen", \PlayerModel.fullscreenPopoverOpen),
+        ("indicator", \PlayerModel.indicator),
+        ("isPlayingVideo", \PlayerModel.isPlayingVideo),
+        ("exportingSubtitles", \PlayerModel.exportingSubtitles)
+    ]
+
+    /// Reads every observed property, registering each with any surrounding observation tracking.
+    package func readObservedState() {
+        for property in Self.observedProperties { _ = self[keyPath: property.keyPath] }
+    }
 }
