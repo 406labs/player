@@ -212,7 +212,7 @@ if "folderChecks" in result:
 if "interactionChecks" in result:
     assert result["interactionChecks"] and all(result["interactionChecks"].values()), result
     # The interaction test exits using Cmd+W after seeking while paused.
-    saved = json.loads(subprocess.check_output(["/usr/bin/xattr", "-p", "com.carlos.player.playback", sys.argv[2]]))
+    saved = json.loads(subprocess.check_output(["/usr/bin/xattr", "-p", "com.406labs.player.playback", sys.argv[2]]))
     assert abs(saved["position"] - 6) < 0.25, saved
     print("Cmd+W closed the player and saved the final playback position.")
     sys.exit(0)
