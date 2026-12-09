@@ -106,7 +106,8 @@ jobs:
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             pkg-config libgtk-4-dev libadwaita-1-dev libmpv-dev libepoxy-dev librsvg2-dev \
-            file curl ca-certificates git
+            file curl ca-certificates git dpkg-dev
+          # linuxdeploy's GTK plugin needs dpkg-dev's dpkg-architecture to find the library folder.
           # The GitHub CLI uploads the AppImage to the release the macOS job created.
           curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg -o /usr/share/keyrings/githubcli-archive-keyring.gpg
           echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" \

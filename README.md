@@ -80,7 +80,7 @@ sudo apt install pkg-config libgtk-4-dev libadwaita-1-dev libmpv-dev libepoxy-de
 ./scripts/test-linux.sh
 ```
 
-`./scripts/package-appimage.sh <version>` builds the AppImage. It links the Swift runtime statically and bundles GTK, libadwaita and libmpv with linuxdeploy. Build it on the oldest distribution it should run on.
+`./scripts/package-appimage.sh <version>` builds the AppImage. It links the Swift runtime statically and bundles GTK, libadwaita and libmpv with linuxdeploy, whose GTK plugin also needs `dpkg-dev` and `librsvg2-dev`. Build it on the oldest distribution it should run on.
 
 ## Episode sidebar
 

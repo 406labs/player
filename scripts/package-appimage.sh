@@ -17,9 +17,11 @@ name="Player-$version-Linux-$arch"
 binary="$(swift build -c release --show-bin-path)/Player"
 
 mkdir -p "$tools"
-fetch() { [ -x "$tools/$1" ] || { curl -fsSL -o "$tools/$1" "$2"; chmod +x "$tools/$1"; }; }
+fetch() { [ -x "$tools/$1" ] || { curl -fsSL --retry 3 -o "$tools/$1" "$2"; chmod +x "$tools/$1"; }; }
 fetch linuxdeploy "https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-$arch.AppImage"
-fetch linuxdeploy-plugin-gtk.sh "https://raw.githubusercontent.com/linuxdeploy/linuxdeploy-plugin-gtk/master/linuxdeploy-plugin-gtk.sh"
+# Pinned so the plugin's requirements can't change between releases. It needs dpkg-dev.
+gtk_plugin_commit=7a3fbc31a9e5075073ff8790f26effbac5f84453
+fetch linuxdeploy-plugin-gtk.sh "https://raw.githubusercontent.com/linuxdeploy/linuxdeploy-plugin-gtk/$gtk_plugin_commit/linuxdeploy-plugin-gtk.sh"
 
 rm -rf "$appdir" "dist/$name.AppImage"
 mkdir -p dist
