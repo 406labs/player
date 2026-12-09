@@ -32,8 +32,15 @@ public struct IntroFingerprintSnapshot: Codable {
         let value = language?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
         return ["", "und", "unknown"].contains(value) ? "" : value
     }
+    // mpv and FFprobe may use different ISO codes for the same track. Keep
+    // normalizedLanguage unchanged for existing fingerprint filenames.
+    static func matchingLanguage(_ language: String?) -> String {
+        let tag = normalizedLanguage(language)
+        guard tag.count == 3 else { return tag }
+        return TrackPreference.normalizedLanguage(tag) ?? tag
+    }
     public func accepts(language: String?, ordinal: Int) -> Bool {
-        let requested = Self.normalizedLanguage(language), stored = Self.normalizedLanguage(self.language)
+        let requested = Self.matchingLanguage(language), stored = Self.matchingLanguage(self.language)
         if requested.isEmpty { return audioOrdinal == ordinal }
         if stored.isEmpty { return audioTrackCount == 1 }
         return requested == stored && (audioTrackCount == 1 || audioOrdinal == ordinal)

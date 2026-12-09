@@ -159,7 +159,7 @@ func runIntroSmokeTest(model: PlayerModel, window: NSWindow) {
         let settings = SettingsWindow(contentRect: NSRect(origin: .zero, size: PreferencesView.windowSize),
             styleMask: [.titled, .closable], backing: .buffered, defer: false)
         settings.isReleasedWhenClosed = false
-        settings.contentView = NSHostingView(rootView: PreferencesView(tab: "playback"))
+        settings.contentView = NSHostingView(rootView: PreferencesView(page: .playback))
         await settle()
         if let view = settings.contentView {
             view.layoutSubtreeIfNeeded()
