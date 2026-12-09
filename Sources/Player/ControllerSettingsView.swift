@@ -18,15 +18,13 @@ struct ControllerSettingsView: View {
                     SettingsSection(title: "Layout and sizing") {
                         HStack {
                             Text("Layout").frame(width: 130, alignment: .leading)
-                            Picker("Layout", selection: $preferences.controllerOptions.arrangement) {
-                                ForEach(ControllerArrangement.allCases, id: \.self) { Text($0.title).tag($0) }
-                            }.labelsHidden().pickerStyle(.segmented)
+                            SettingsSegments("Layout", selection: $preferences.controllerOptions.arrangement,
+                                             options: ControllerArrangement.allCases.map { ($0, $0.title) })
                         }
                         HStack {
                             Text("Control size").frame(width: 130, alignment: .leading)
-                            Picker("Control size", selection: $preferences.controllerOptions.size) {
-                                ForEach(ControllerSize.allCases, id: \.self) { Text($0.title).tag($0) }
-                            }.labelsHidden().pickerStyle(.segmented)
+                            SettingsSegments("Control size", selection: $preferences.controllerOptions.size,
+                                             options: ControllerSize.allCases.map { ($0, $0.title) })
                         }
                         slider("Controller height", value: Binding(get: { preferences.displayedControllerHeight }, set: { preferences.controllerHeight = $0 }),
                                range: preferences.minimumControllerHeight...140, step: 4, suffix: "pt")

@@ -32,8 +32,6 @@ struct SettingsGroupBoxStyle: GroupBoxStyle {
 
 struct AppearancePreferencesView: View {
     @ObservedObject var preferences = PlayerPreferences.shared
-    private var page: State<String>
-    init(page: String = "themes") { self.page = State(initialValue: page) }
     private let draftState = State<PlayerTheme?>(initialValue: nil)
     private let confirmingDelete = State(initialValue: false)
     private var draft: PlayerTheme? {
@@ -42,16 +40,10 @@ struct AppearancePreferencesView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            Picker("Appearance settings", selection: page.projectedValue) {
-                Text("Themes").tag("themes")
-                Text("Controller").tag("controller")
-            }.pickerStyle(.segmented).labelsHidden().padding(.horizontal, 20).padding(.top, 14)
-            if page.wrappedValue == "controller" { ControllerSettingsView() }
-            else { ScrollView { themeSettings } }
-        }
+        ScrollView { themeSettings }
         .sheet(item: draftState.projectedValue) { theme in
             ThemeEditor(theme: theme, mode: preferences.resolvedMode, preferences: preferences)
+                .environment(nil as SettingsTabFocus?) // The sheet has its own keyboard focus.
         }
         .alert("Delete “\(preferences.selectedTheme.name)”?", isPresented: confirmingDelete.projectedValue) {
             Button("Cancel", role: .cancel) { }
@@ -67,11 +59,8 @@ struct AppearancePreferencesView: View {
                     Text("One theme, two palettes.").foregroundStyle(.secondary)
                 }
                 Spacer()
-                Picker("Appearance", selection: $preferences.appearance) {
-                    Text("System").tag("System")
-                    Text("Light").tag("Light")
-                    Text("Dark").tag("Dark")
-                }.pickerStyle(.segmented).labelsHidden().frame(width: 240)
+                SettingsSegments("Appearance", selection: $preferences.appearance,
+                                 options: [("System", "System"), ("Light", "Light"), ("Dark", "Dark")])
                     .accessibilityIdentifier("theme-appearance")
             }
             SettingsSection(title: "Theme") {
@@ -184,9 +173,8 @@ struct ThemeEditor: View {
             HStack(alignment: .top, spacing: 24) {
                 VStack(alignment: .leading, spacing: 18) {
                     Text("Palette").font(.headline)
-                    Picker("Edit palette", selection: modeState.projectedValue) {
-                        Text("Light").tag("Light"); Text("Dark").tag("Dark")
-                    }.labelsHidden().pickerStyle(.segmented)
+                    SettingsSegments("Edit palette", selection: modeState.projectedValue,
+                                     options: [("Light", "Light"), ("Dark", "Dark")])
                     colorRow("Accent", accent: true)
                     colorRow("Background", accent: false)
                     Button("Reset this palette") { draft.setPalette(original.palette(for: mode), for: mode) }
