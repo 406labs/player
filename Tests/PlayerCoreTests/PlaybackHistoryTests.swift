@@ -69,6 +69,19 @@ struct PlaybackHistoryTests {
         #expect(store.entries.first?.cardTitle.episode == "Season 2 · Episode 5")
     }
 
+    @Test func cardOmitsGenericEpisodeChapter() {
+        var entry = PlaybackHistoryEntry(id: UUID(), url: URL(fileURLWithPath: "/Shows/S01E15.mkv"),
+                                         lastPlayed: Date(), position: 12, duration: 100)
+        for generic in [nil, "", "  ", "Episode", " EPISODE\n"] {
+            entry.chapterTitle = generic
+            #expect(entry.cardChapterTitle == nil)
+        }
+        for title in ["Opening", "Episode Preview"] {
+            entry.chapterTitle = title
+            #expect(entry.cardChapterTitle == title)
+        }
+    }
+
     @Test func foldersFollowMostRecentPlaybackAcrossDatesAndSearch() throws {
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
