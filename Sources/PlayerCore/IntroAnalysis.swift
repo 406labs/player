@@ -228,20 +228,21 @@ public final class IntroAnalysis {
         func selected(_ stream: Probe.Stream) -> (stream: Int, duration: Double?, language: String?, ordinal: Int, count: Int) {
             (stream.index, duration, stream.tags?["language"], streams.firstIndex(where: { $0.index == stream.index }) ?? 0, streams.count)
         }
-        if let language = request.language, !["", "und"].contains(language) {
-            let matching = streams.filter { $0.tags?["language"] == language }
+        func language(of stream: Probe.Stream) -> String {
+            IntroFingerprintSnapshot.matchingLanguage(stream.tags?["language"])
+        }
+        let requested = IntroFingerprintSnapshot.matchingLanguage(request.language)
+        if !requested.isEmpty {
+            let matching = streams.filter { language(of: $0) == requested }
             if matching.count == 1 { return selected(matching[0]) }
             // Multiple same-language tracks may include commentary; retain ordinal only if it agrees.
-            if streams.indices.contains(request.audioOrdinal), streams[request.audioOrdinal].tags?["language"] == language {
+            if streams.indices.contains(request.audioOrdinal), language(of: streams[request.audioOrdinal]) == requested {
                 return selected(streams[request.audioOrdinal])
             }
             // Releases often omit language metadata. A single untagged track
             // has no competing audio choice; fingerprint agreement still has
             // to confirm the segment. Never substitute a known other language.
-            if streams.count == 1 {
-                let tag = streams[0].tags?["language"]?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
-                if ["", "und", "unknown"].contains(tag) { return selected(streams[0]) }
-            }
+            if streams.count == 1, language(of: streams[0]).isEmpty { return selected(streams[0]) }
             throw Failure.unavailable
         }
         guard streams.indices.contains(request.audioOrdinal) else { throw Failure.unavailable }

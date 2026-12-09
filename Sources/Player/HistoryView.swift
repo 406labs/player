@@ -95,7 +95,7 @@ struct HistoryView: View {
                             }
                             .historySmokeMarker("removeFolder.\(entry.id)")
                         }
-                        TVmazeEpisodeLine(base: title.episode, chapter: entry.chapterTitle,
+                        TVmazeEpisodeLine(base: title.episode, chapter: entry.cardChapterTitle,
                                           episodeName: preferences.tvmazeEpisodeDetails ? tv.episode?.name : nil)
                             .help(entry.url.lastPathComponent)
                         TVmazeCardNotes(data: tv, preferences: preferences)

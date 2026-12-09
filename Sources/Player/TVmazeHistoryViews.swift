@@ -106,7 +106,7 @@ struct TVmazeEpisodeLine: View {
         if let episodeName, !episodeName.isEmpty {
             line = line + Text("  ·  ") + Text(episodeName).foregroundStyle(.primary).fontWeight(.semibold)
         }
-        if let chapter, !chapter.isEmpty { line = line + Text("  ·  \(chapter)") }
+        if let chapter { line = line + Text("  ·  \(chapter)") }
         return line.font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary).lineLimit(2)
     }
 }

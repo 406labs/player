@@ -21,8 +21,8 @@ struct IntroFingerprintMember: Codable {
         self.interval = interval; self.playbackInterval = playbackInterval; fingerprintID = snapshot.fingerprintID
     }
     func accepts(language: String?, ordinal: Int) -> Bool {
-        let requested = IntroFingerprintSnapshot.normalizedLanguage(language)
-        let stored = IntroFingerprintSnapshot.normalizedLanguage(self.language)
+        let requested = IntroFingerprintSnapshot.matchingLanguage(language)
+        let stored = IntroFingerprintSnapshot.matchingLanguage(self.language)
         if requested.isEmpty { return ordinal == audioOrdinal }
         if stored.isEmpty { return audioTrackCount == 1 }
         return requested == stored && (audioTrackCount == 1 || ordinal == audioOrdinal)

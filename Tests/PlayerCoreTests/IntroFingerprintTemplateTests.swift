@@ -49,7 +49,7 @@ struct IntroFingerprintTemplateTests {
             try FileManager.default.removeItem(atPath: b.identity.path)
             let relaunched = IntroStore(directory: store.storage.directory)
             #expect(relaunched.knownCompactMatch(identity: a.identity, stream: 0, kind: kind,
-                language: "eng", ordinal: 0, liveFiles: [:]) == confirmed.interval)
+                language: "en", ordinal: 0, liveFiles: [:]) == confirmed.interval)
             for number in 3...8 {
                 let next = try snapshot(root, number, kind: kind, bits: 3)
                 let (shared, interval) = try #require(relaunched.compactMatch(next, liveFiles: [:]))

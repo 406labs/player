@@ -83,7 +83,8 @@ struct IntroAnalysisTests {
         _ = try fixture(root, episode: 3, start: 35, length: 90)
         let store = IntroStore(directory: root.appendingPathComponent("cache"))
         let analysis = IntroAnalysis(store: store)
-        let request = IntroAnalysis.Request(media: a, stream: 0, audioOrdinal: 0, language: "eng", trackKey: "eng", duration: 123)
+        // mpv reports "en" for a Matroska track that FFprobe identifies as "eng".
+        let request = IntroAnalysis.Request(media: a, stream: 0, audioOrdinal: 0, language: "en", trackKey: "eng", duration: 123)
         let result = await withCheckedContinuation { continuation in analysis.analyze(request) { continuation.resume(returning: $0) } }
         let interval = try #require(result.interval, Comment(rawValue: result.message))
         #expect(abs(interval.start - 12) <= 3)

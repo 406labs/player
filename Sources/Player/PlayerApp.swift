@@ -21,7 +21,7 @@ enum PlayerApp {
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate, NSMenuItemValidation {
     private var model: PlayerModel!
     private var window: NSWindow!
-    private var preferencesWindow: NSWindow?
+    private var preferencesWindow: SettingsWindow?
     private var chapterMenu: NSMenu?
     private var bookmarkMenu: NSMenu?
     private var keyMonitor: Any?
@@ -47,7 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         PlayerPreferences.shared.updateAppIcon()
         model.onOpenOpenSubtitlesSettings = { [weak self] in
-            self?.openPreferences(tab: "integrations", integration: "opensubtitles")
+            self?.openPreferences(page: .openSubtitles)
         }
         mediaRemote = MediaRemoteController(model: model, publishesToSystem: !CommandLine.arguments.contains("--smoke-test"))
         if !CommandLine.arguments.contains("--smoke-test") || CommandLine.arguments.contains("--sleep-test") {
@@ -480,23 +480,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         openPreferences()
     }
 
-    private func openPreferences(tab: String? = nil, integration: String = "finder") {
+    private func openPreferences(page: SettingsPage? = nil) {
         if preferencesWindow == nil {
             let panel = SettingsWindow(contentRect: NSRect(origin: .zero, size: PreferencesView.windowSize),
                                  styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
             panel.title = "Settings"
-            panel.minSize = NSSize(width: 680, height: 550)
+            panel.minSize = NSSize(width: PreferencesView.minimumWidth, height: 550)
             panel.isReleasedWhenClosed = false
-            panel.contentView = NSHostingView(rootView: PreferencesView(tab: tab ?? "appearance", integration: integration))
+            panel.contentView = NSHostingView(rootView: PreferencesView(page: page ?? .appearance, tabFocus: panel.tabFocus))
             panel.collectionBehavior = [.fullScreenAuxiliary]
             panel.center()
             preferencesWindow = panel
-        } else if let tab {
-            preferencesWindow?.contentView = NSHostingView(rootView: PreferencesView(tab: tab, integration: integration))
+        } else if let page, let panel = preferencesWindow {
+            panel.contentView = NSHostingView(rootView: PreferencesView(page: page, tabFocus: panel.tabFocus))
         }
         preferencesWindow?.appearance = PlayerPreferences.shared.nativeAppearance
         if !(CommandLine.arguments.contains("--smoke-test") && CommandLine.arguments.contains("--headless")) {
-            preferencesWindow?.makeKeyAndOrderFront(nil)
+            if let panel = preferencesWindow {
+                let opening = !panel.isVisible
+                panel.makeKeyAndOrderFront(nil)
+                if opening { panel.makeFirstResponder(nil) }
+            }
         }
     }
 
@@ -643,13 +647,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 view.cacheDisplay(in: view.bounds, to: bitmap)
                 try? bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "/tmp/player-preferences.png"))
             }
-            for (tab, integration) in [("appearance", "finder"), ("playback", "finder"), ("subtitles", "finder"),
-                                       ("integrations", "finder"), ("integrations", "tvmaze")] {
-                preferencesWindow?.contentView = NSHostingView(rootView: PreferencesView(tab: tab, integration: integration))
+            for destination in SettingsPage.allCases {
+                preferencesWindow?.contentView = NSHostingView(rootView: PreferencesView(page: destination, tabFocus: preferencesWindow?.tabFocus))
                 try? await Task.sleep(nanoseconds: 150_000_000)
                 if let view = preferencesWindow?.contentView, let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
                     view.cacheDisplay(in: view.bounds, to: bitmap)
-                    let page = integration == "tvmaze" ? "integrations-tvmaze" : tab
+                    let page = switch destination {
+                    case .finder: "integrations"
+                    case .tvmaze: "integrations-tvmaze"
+                    default: destination.rawValue.lowercased()
+                    }
                     try? bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "/tmp/player-settings-\(page).png"))
                 }
             }

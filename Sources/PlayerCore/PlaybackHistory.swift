@@ -26,6 +26,12 @@ public struct PlaybackHistoryEntry: Codable, Identifiable, Equatable {
         return (name, filename)
     }
 
+    public var cardChapterTitle: String? {
+        guard let title = chapterTitle?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !title.isEmpty, title.caseInsensitiveCompare("Episode") != .orderedSame else { return nil }
+        return title
+    }
+
     public static func fileTitle(_ url: URL, inShow show: String) -> String {
         let filename = url.deletingPathExtension().lastPathComponent
         guard let parsed = OpenSubtitlesEpisodeQuery(filename, fallbackTitle: show),

@@ -375,31 +375,55 @@ final class PlayerPreferences: ObservableObject, PlaybackSettings {
 
 
 struct PreferencesView: View {
-    static let windowSize = NSSize(width: 720, height: 780)
-    private var tab: State<String>
-    private var integration: State<String>
-    private var appearancePage: State<String>
-    init(tab: String = "appearance", integration: String = "finder", appearancePage: String = "themes") {
-        self.tab = State(initialValue: tab)
-        self.integration = State(initialValue: integration)
-        self.appearancePage = State(initialValue: appearancePage)
-    }
+    static let windowSize = NSSize(width: 880, height: 780)
+    static let minimumWidth: CGFloat = 720
+    private var page: State<SettingsPage>
+    let tabFocus: SettingsTabFocus?
     @ObservedObject var preferences = PlayerPreferences.shared
+
+    init(page: SettingsPage = .appearance, tabFocus: SettingsTabFocus? = nil) {
+        self.page = State(initialValue: page)
+        self.tabFocus = tabFocus
+    }
+
     var body: some View {
-        VStack(spacing: 0) {
-            Picker("Settings category", selection: tab.projectedValue) {
-                Text("Appearance").tag("appearance")
-                Text("Playback").tag("playback")
-                Text("Subtitles").tag("subtitles")
-                Text("Integrations").tag("integrations")
-            }
-            .pickerStyle(.segmented).labelsHidden().controlSize(.large)
-            .padding(.horizontal, 20).padding(.vertical, 14)
+        HStack(spacing: 0) {
+            SettingsSidebar(selection: page.projectedValue, palette: preferences.currentPalette)
             Divider()
-            if tab.wrappedValue == "appearance" {
-                AppearancePreferencesView(page: appearancePage.wrappedValue).frame(maxHeight: .infinity, alignment: .top)
-            } else if tab.wrappedValue == "playback" {
+            detail
+                .id(page.wrappedValue)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+        .font(.system(size: 13))
+        .groupBoxStyle(SettingsGroupBoxStyle())
+        .environment(tabFocus)
+        .frame(minWidth: Self.minimumWidth, minHeight: 520)
+        .background(preferences.surface).tint(preferences.accentColor).preferredColorScheme(preferences.colorScheme)
+    }
+
+    @ViewBuilder private var detail: some View {
+        switch page.wrappedValue {
+        case .appearance: AppearancePreferencesView()
+        case .controller: ControllerSettingsView()
+        case .playback: playbackSettings
+        case .subtitles: subtitleSettings
+        case .finder: finderSettings
+        case .openSubtitles:
             ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    OpenSubtitlesSettingsView()
+                    settingsHint("Change how subtitles look in [Subtitles settings](player-settings://subtitles).") {
+                        page.wrappedValue = .subtitles
+                    }
+                }.padding(20)
+            }
+        case .tvmaze:
+            ScrollView { TVmazeSettingsView(preferences: preferences).padding(20) }
+        }
+    }
+
+    private var playbackSettings: some View {
+        ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 Text("Playback").font(.title2.weight(.semibold))
                 SettingsSection(title: "Video rendering") {
@@ -443,68 +467,55 @@ struct PreferencesView: View {
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }
                 EpisodePreferencesView()
-                settingsHint("Customize playback controls in [Appearance → Controller](player-settings://controller).") {
-                    appearancePage.wrappedValue = "controller"
-                    tab.wrappedValue = "appearance"
+                settingsHint("Customize playback controls in [Controller settings](player-settings://controller).") {
+                    page.wrappedValue = .controller
                 }
                 Button("Restore playback defaults") { preferences.resetPlayback() }
             }.padding(20)
-            }
-            } else if tab.wrappedValue == "integrations" {
-                Picker("Integration", selection: integration.projectedValue) {
-                    Text("Finder").tag("finder")
-                    Text("OpenSubtitles").tag("opensubtitles")
-                    Text("TVmaze").tag("tvmaze")
-                }.labelsHidden().pickerStyle(.segmented).padding(.horizontal, 20).padding(.top, 14)
-                ScrollView {
-                if integration.wrappedValue == "opensubtitles" {
-                    VStack(alignment: .leading, spacing: 16) {
-                        OpenSubtitlesSettingsView()
-                        settingsHint("Change how subtitles look in [Subtitles settings](player-settings://subtitles).") {
-                            tab.wrappedValue = "subtitles"
+        }
+    }
+
+    private var finderSettings: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                Text("Finder").font(.title2.weight(.semibold))
+                SettingsSection(title: "File metadata") {
+                    VStack(alignment: .leading, spacing: 18) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Toggle("Tag the last file played in each folder", isOn: $preferences.finderTags)
+                            Text("Moves the last-seen tag to the file you open, keeping your other tags.")
+                                .font(.body).foregroundStyle(.secondary)
+                            Picker("Tag color", selection: $preferences.finderTagColor) {
+                                ForEach(FinderTagColor.allCases, id: \.self) { color in
+                                    Text(color.title).tag(color)
+                                }
+                            }.disabled(!preferences.finderTags)
+                            Text("Applies to the current file and files you open next.")
+                                .font(.body).foregroundStyle(.secondary)
                         }
-                    }.padding(20)
-                } else if integration.wrappedValue == "tvmaze" {
-                    TVmazeSettingsView(preferences: preferences).padding(20)
-                } else {
-                VStack(alignment: .leading, spacing: 20) {
-                    Text("Finder").font(.title2.weight(.semibold))
-                    SettingsSection(title: "File metadata") {
-                        VStack(alignment: .leading, spacing: 18) {
-                            VStack(alignment: .leading, spacing: 6) {
-                                Toggle("Tag the last file played in each folder", isOn: $preferences.finderTags)
-                                Text("Moves the last-seen tag to the file you open, keeping your other tags.")
+                        Divider()
+                        VStack(alignment: .leading, spacing: 6) {
+                            Toggle("Save watch progress in Finder comments", isOn: $preferences.finderComments)
+                            Text("Adds the watched percentage to the file’s comment, keeping your other notes.")
+                                .font(.body).foregroundStyle(.secondary)
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text("Requires permission to control Finder.")
                                     .font(.body).foregroundStyle(.secondary)
-                                Picker("Tag color", selection: $preferences.finderTagColor) {
-                                    ForEach(FinderTagColor.allCases, id: \.self) { color in
-                                        Text(color.title).tag(color)
-                                    }
-                                }.disabled(!preferences.finderTags)
-                                Text("Applies to the current file and files you open next.")
-                                    .font(.body).foregroundStyle(.secondary)
-                            }
-                            Divider()
-                            VStack(alignment: .leading, spacing: 6) {
-                                Toggle("Save watch progress in Finder comments", isOn: $preferences.finderComments)
-                                Text("Adds the watched percentage to the file’s comment, keeping your other notes.")
-                                    .font(.body).foregroundStyle(.secondary)
-                                VStack(alignment: .leading, spacing: 8) {
-                                    Text("Requires permission to control Finder.")
-                                        .font(.body).foregroundStyle(.secondary)
-                                    Link("Open Automation Settings…", destination: URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation")!)
-                                        .buttonStyle(.plain)
-                                        .foregroundStyle(preferences.accentColor)
-                                }.padding(.top, 6)
-                            }
-                        }.frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    Text("Turning these off leaves existing tags and comments in place. Player still remembers your playback position and subtitle timing.")
-                        .font(.body).foregroundStyle(.secondary)
-                }.padding(20)
+                                Link("Open Automation Settings…", destination: URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation")!)
+                                    .buttonStyle(.plain)
+                                    .foregroundStyle(preferences.accentColor)
+                            }.padding(.top, 6)
+                        }
+                    }.frame(maxWidth: .infinity, alignment: .leading)
                 }
-                }.frame(maxHeight: .infinity, alignment: .top)
-            } else {
-            ScrollView {
+                Text("Turning these off leaves existing tags and comments in place. Player still remembers your playback position and subtitle timing.")
+                    .font(.body).foregroundStyle(.secondary)
+            }.padding(20)
+        }
+    }
+
+    private var subtitleSettings: some View {
+        ScrollView {
             VStack(alignment: .leading, spacing: 16) {
               Text("Subtitles").font(.title2.weight(.semibold))
               SettingsSection(title: "Subtitle appearance") {
@@ -522,20 +533,13 @@ struct PreferencesView: View {
                     .font(.body).foregroundStyle(.secondary)
               }
                 settingsHint("Set up subtitle downloads in [OpenSubtitles settings](player-settings://opensubtitles).") {
-                    integration.wrappedValue = "opensubtitles"
-                    tab.wrappedValue = "integrations"
+                    page.wrappedValue = .openSubtitles
                 }
                 Button("Restore subtitle defaults") { preferences.resetSubtitles() }
             }.padding(20)
-            }
-            }
-            Spacer(minLength: 0)
         }
-        .font(.system(size: 13))
-        .groupBoxStyle(SettingsGroupBoxStyle())
-        .frame(minWidth: 680, minHeight: 520, maxHeight: .infinity, alignment: .top)
-        .background(preferences.surface).tint(preferences.accentColor).preferredColorScheme(preferences.colorScheme)
     }
+
     private func settingsHint(_ text: LocalizedStringKey, action: @escaping () -> Void) -> some View {
         Text(text).font(.body).foregroundStyle(.secondary)
             .environment(\.openURL, OpenURLAction { _ in action(); return .handled })

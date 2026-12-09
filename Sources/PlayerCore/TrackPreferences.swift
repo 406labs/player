@@ -19,7 +19,7 @@ public struct TrackPreference: Codable, Equatable {
         commentary = track.isCommentary
     }
 
-    private static func normalizedLanguage(_ value: String?) -> String? {
+    static func normalizedLanguage(_ value: String?) -> String? {
         guard let value = value?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
               !["", "und", "unknown", "zxx", "mul"].contains(value) else { return nil }
         // Canonicalize ISO 639-1/2 codes (en/eng, es/spa) without inventing a

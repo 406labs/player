@@ -15,8 +15,21 @@ func captureAppearanceTransitions(model: PlayerModel) async -> [String: Bool] {
         styleMask: [.titled, .closable], backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
     window.appearance = preferences.nativeAppearance
-    window.contentView = NSHostingView(rootView: PreferencesView(tab: "appearance"))
+    window.contentView = NSHostingView(rootView: PreferencesView(page: .appearance, tabFocus: window.tabFocus))
     defer { window.close(); preferences.deleteTheme(id: rose.id); preferences.reset() }
+    checks["settingsOpensWithoutTabFocusRing"] = !window.tabFocus.showsKeyboardFocus
+    let now = ProcessInfo.processInfo.systemUptime
+    if let tab = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: now,
+                                  windowNumber: window.windowNumber, context: nil, characters: "\t",
+                                  charactersIgnoringModifiers: "\t", isARepeat: false, keyCode: 48),
+       let click = NSEvent.mouseEvent(with: .leftMouseDown, location: NSPoint(x: 5, y: 5), modifierFlags: [],
+                                      timestamp: now, windowNumber: window.windowNumber, context: nil,
+                                      eventNumber: 0, clickCount: 1, pressure: 1) {
+        window.sendEvent(tab)
+        checks["tabNavigationShowsFocusRing"] = window.tabFocus.showsKeyboardFocus
+        window.sendEvent(click)
+        checks["clickingSettingsClearsTabFocusRing"] = !window.tabFocus.showsKeyboardFocus
+    }
     func capture(_ name: String) -> Bool {
         guard let view = window.contentView else { return false }
         view.layoutSubtreeIfNeeded()
@@ -44,7 +57,7 @@ func captureAppearanceTransitions(model: PlayerModel) async -> [String: Bool] {
     for mode in ["Light", "Dark"] {
         preferences.skin = rose.id; preferences.appearance = mode
         window.setContentSize(PreferencesView.windowSize)
-        window.contentView = NSHostingView(rootView: PreferencesView(tab: "integrations"))
+        window.contentView = NSHostingView(rootView: PreferencesView(page: .finder))
         try? await Task.sleep(nanoseconds: 200_000_000)
         checks["finderAccentCapture-\(mode)"] = capture("finder-accent-\(mode.lowercased())")
         let current = URL(fileURLWithPath: "/tmp/Episode 1.mkv")
@@ -56,7 +69,7 @@ func captureAppearanceTransitions(model: PlayerModel) async -> [String: Bool] {
         checks["nextFileAccentCapture-\(mode)"] = capture("next-file-accent-\(mode.lowercased())")
     }
     window.setContentSize(PreferencesView.windowSize)
-    window.contentView = NSHostingView(rootView: PreferencesView(appearancePage: "controller"))
+    window.contentView = NSHostingView(rootView: PreferencesView(page: .controller))
     try? await Task.sleep(nanoseconds: 200_000_000)
     checks["tallControllerCapture"] = capture("controller-tall")
     preferences.controllerHeight = 48; preferences.previousNext = true
