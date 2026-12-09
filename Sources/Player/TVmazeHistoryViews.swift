@@ -233,6 +233,7 @@ struct TVmazeDetailsView: View {
     private let show = State<TVmazeShow?>(initialValue: nil)
     private let cast = State<[TVmazeCastMember]>(initialValue: [])
     private let state = State(initialValue: "Loading…")
+    private let detailsHeight = State<CGFloat>(initialValue: 0)
 
     init(query: TVmazeQuery, preferences: PlayerPreferences = .shared, pinned: Bool = false,
          onChoose: @escaping () -> Void = {}, onReset: @escaping () -> Void = {}) {
@@ -240,7 +241,40 @@ struct TVmazeDetailsView: View {
         self.onChoose = onChoose; self.onReset = onReset
     }
 
+    /// Tallest the scrolling part gets, so the popover always fits on screen; the buttons below it stay put.
+    static let maxDetailsHeight: CGFloat = 420
+
     var body: some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                details.padding(16)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { detailsHeight.wrappedValue = $0 }
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(height: min(detailsHeight.wrappedValue, Self.maxDetailsHeight))
+            Divider()
+            HStack {
+                Text(pinned ? "You chose this show." : "Not the right show?").font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                if pinned { Button("Use Automatic Match", action: onReset).controlSize(.small) }
+                Button("Choose Show…", action: onChoose).controlSize(.small)
+            }
+            .padding(.horizontal, 16).padding(.vertical, 12)
+        }
+        .frame(width: 380)
+        .task(id: preferences.tvmazeMatchRevision) {
+            do {
+                guard let found = try await TVmazeService.shared.show(for: query, matchAliases: preferences.tvmazeAlternateTitles) else {
+                    state.wrappedValue = "TVmaze has no confident match for “\(query.title)”."; return
+                }
+                show.wrappedValue = found
+                if preferences.tvmazeCast { cast.wrappedValue = (try? await TVmazeService.shared.cast(of: found)) ?? [] }
+            } catch is CancellationError {
+            } catch { state.wrappedValue = "Could not reach TVmaze." }
+        }
+    }
+
+    @ViewBuilder private var details: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let show = show.wrappedValue {
                 HStack(alignment: .top, spacing: 12) {
@@ -274,24 +308,6 @@ struct TVmazeDetailsView: View {
             } else {
                 Text(state.wrappedValue).foregroundStyle(.secondary).frame(maxWidth: .infinity)
             }
-            Divider()
-            HStack {
-                Text(pinned ? "You chose this show." : "Not the right show?").font(.caption).foregroundStyle(.secondary)
-                Spacer()
-                if pinned { Button("Use Automatic Match", action: onReset).controlSize(.small) }
-                Button("Choose Show…", action: onChoose).controlSize(.small)
-            }
-        }
-        .padding(16).frame(width: 380)
-        .task(id: preferences.tvmazeMatchRevision) {
-            do {
-                guard let found = try await TVmazeService.shared.show(for: query, matchAliases: preferences.tvmazeAlternateTitles) else {
-                    state.wrappedValue = "TVmaze has no confident match for “\(query.title)”."; return
-                }
-                show.wrappedValue = found
-                if preferences.tvmazeCast { cast.wrappedValue = (try? await TVmazeService.shared.cast(of: found)) ?? [] }
-            } catch is CancellationError {
-            } catch { state.wrappedValue = "Could not reach TVmaze." }
         }
     }
 
