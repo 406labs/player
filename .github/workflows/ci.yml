@@ -33,11 +33,19 @@ jobs:
         run: ./scripts/ci-platforms.sh "$BASE_SHA" >> "$GITHUB_OUTPUT"
 
   build_macos:
-    name: Build and test (macOS)
+    name: ${{ matrix.name }}
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.macos != 'false') }}
     runs-on: macos-15
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - suite: unit
+            name: Unit and layout tests (macOS)
+          - suite: smoke
+            name: Build and smoke test (macOS)
     steps:
       - uses: actions/checkout@v4
 
@@ -61,19 +69,23 @@ jobs:
         run: python3 scripts/build-mpv.py
 
       - name: Save libmpv build
-        if: steps.mpv-cache.outputs.cache-hit != 'true'
+        # Both jobs restore the same key. Only one needs to save it on a miss.
+        if: matrix.suite == 'smoke' && steps.mpv-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: .build/vendor/mpv
           key: ${{ steps.mpv-cache.outputs.cache-primary-key }}
 
       - name: Run tests
+        if: matrix.suite == 'unit'
         run: ./scripts/test.sh
 
       - name: Run pane layout checks
+        if: matrix.suite == 'unit'
         run: ./scripts/test-pane-layout.sh
 
       - name: Build app and run smoke tests
+        if: matrix.suite == 'smoke'
         run: ./scripts/smoke-ci.sh
 
   build_linux:
