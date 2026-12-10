@@ -25,12 +25,17 @@ final class MainWindow {
     private var video: VideoArea?
     private var hideControls: SchedulerToken?
     private var showingPlayer = false
+    private var timeDialog: TimeDialog?
+    /// The window's `GAction` for each command, by command id.
+    private var actions: [String: OpaquePointer] = [:]
 
     init(application: UnsafeMutablePointer<AdwApplication>, environment: PlatformEnvironment) {
         window = adw_application_window_new(cast(application))
         gtk_window_set_title(cast(window), "Player")
         gtk_window_set_default_size(cast(window), 960, 600)
         navigation = adw_navigation_view_new()
+        // Esc leaves fullscreen only, as on macOS; it never leaves the player.
+        adw_navigation_view_set_pop_on_escape(cast(navigation), 0)
         toasts = adw_toast_overlay_new()
         adw_toast_overlay_set_child(cast(toasts), navigation)
         adw_application_window_set_content(cast(window), toasts)
@@ -51,12 +56,13 @@ final class MainWindow {
         self.history = history
         adw_navigation_view_add(cast(navigation), history.page)
         buildPlayerPage(model: model, engine: engine)
-        // The back button and Alt+Left pop the player; saving and resetting go through the model.
+        // The back button pops the player; saving and resetting go through the model.
         onPointerSignal(raw(navigation), "popped") { [weak self] _ in
             guard let self, let model = self.model else { return }
             self.showingPlayer = false
             if model.media != nil { model.showHistory() }
         }
+        installCommands(model: model)
         installShortcuts(model: model)
         installDrop(model: model)
         bind(model: model)
@@ -163,10 +169,12 @@ final class MainWindow {
 
     private var isFullscreen: Bool { gtk_window_is_fullscreen(cast(window)) != 0 }
 
-    private func toggleFullscreen() {
+    func toggleFullscreen() {
         guard model?.media != nil || isFullscreen else { return }
         if isFullscreen { gtk_window_unfullscreen(cast(window)) } else { gtk_window_fullscreen(cast(window)) }
     }
+
+    func exitFullscreen() { if isFullscreen { gtk_window_unfullscreen(cast(window)) } }
 
     /// Windowed, the controls sit below the video; fullscreen, they overlay it and hide when idle.
     private func fullscreenChanged() {
@@ -210,37 +218,44 @@ final class MainWindow {
 
     // MARK: - Input
 
+    /// Each command becomes a window action, so menus can name it as `win.<id>`.
+    private func installCommands(model: PlayerModel) {
+        for command in PlayerCommands.all {
+            let action = g_simple_action_new(command.id, nil)!
+            onPointerSignal(raw(action), "activate") { [weak self, weak model] _ in
+                guard let self, let model else { return }
+                PlayerCommands.run(command, model: model, window: self)
+            }
+            g_action_map_add_action(OpaquePointer(window), action)
+            g_object_unref(gpointer(action))
+            actions[command.id] = action
+        }
+    }
+
+    /// Keys go through the catalog in the capture phase, before any widget sees them.
     private func installShortcuts(model: PlayerModel) {
         let controller = gtk_shortcut_controller_new()
         gtk_event_controller_set_propagation_phase(controller, GTK_PHASE_CAPTURE)
-        let window = self.window
-        // Typing in a text field must not trigger playback shortcuts.
-        let typing = {
-            guard let focus = gtk_window_get_focus(cast(window)) else { return false }
-            return g_type_check_instance_is_a(UnsafeMutablePointer<GTypeInstance>(OpaquePointer(focus)), gtk_editable_get_type()) != 0
-        }
-        func add(_ trigger: String, _ action: @escaping () -> Void) {
-            addShortcut(controller, trigger) { [weak self] in
-                guard !typing() else { return false }
-                action(); self?.revealControls(); return true
+        for command in PlayerCommands.all {
+            for trigger in command.triggers {
+                addShortcut(controller, trigger) { [weak self, weak model] in
+                    guard let self, let model, self.acceptsKeys(from: controller) else { return false }
+                    PlayerCommands.run(command, model: model, window: self)
+                    self.revealControls()
+                    return true
+                }
             }
         }
-        add("space") { [weak model] in model?.togglePause() }
-        add("Left") { [weak model] in model?.skip(-5) }
-        add("Right") { [weak model] in model?.skip(5) }
-        add("Up") { [weak model] in if let model { model.volume = min(100, model.volume + 5) } }
-        add("Down") { [weak model] in if let model { model.volume = max(0, model.volume - 5) } }
-        add("m") { [weak model] in model?.toggleMute() }
-        add("f") { [weak self] in self?.toggleFullscreen() }
-        add("<Control>o") { [weak self] in self?.chooseFile() }
-        add("<Alt>Left") { [weak model] in if model?.media != nil { model?.showHistory() } }
-        add("<Control>q") { gtk_window_close(cast(window)) }
-        add("<Control>w") { gtk_window_close(cast(window)) }
-        addShortcut(controller, "Escape") { [weak self] in
-            guard let self, self.isFullscreen else { return false }
-            gtk_window_unfullscreen(cast(self.window)); return true
-        }
         gtk_widget_add_controller(window, controller)
+    }
+
+    /// Shortcuts must not fire while the user types, while a dialog is up, or for keys meant for a popover.
+    private func acceptsKeys(from controller: OpaquePointer?) -> Bool {
+        if adw_application_window_get_visible_dialog(cast(window)) != nil { return false }
+        if let event = gtk_event_controller_get_current_event(controller),
+           gdk_event_get_surface(event) != gtk_native_get_surface(OpaquePointer(window)) { return false }
+        guard let focus = gtk_window_get_focus(cast(window)) else { return true }
+        return g_type_check_instance_is_a(UnsafeMutablePointer<GTypeInstance>(OpaquePointer(focus)), gtk_editable_get_type()) == 0
     }
 
     private func installDrop(model: PlayerModel) {
@@ -256,6 +271,17 @@ final class MainWindow {
 
     private func chooseFile() { model?.openPanel() }
 
+    private func presentTimeDialog(model: PlayerModel, bookmarking: Bool) {
+        guard timeDialog == nil else { return }
+        let dialog = TimeDialog(model: model, bookmarking: bookmarking) { [weak self, weak model] in
+            self?.timeDialog = nil
+            model?.showJumpToTime = false
+            model?.showBookmarkTime = false
+        }
+        timeDialog = dialog
+        dialog.present(in: window)
+    }
+
     // MARK: - Model state
 
     private func bind(model: PlayerModel) {
@@ -263,6 +289,17 @@ final class MainWindow {
         bridge.bind({ [weak model] in model?.media }) { [weak self] media in
             self?.showPlayer(media != nil)
             if media == nil, let self, self.isFullscreen { gtk_window_unfullscreen(cast(self.window)) }
+        }
+        bridge.bind({ [weak model] in (model?.showJumpToTime ?? false, model?.showBookmarkTime ?? false) }) { [weak self, weak model] jump, bookmark in
+            guard let self, let model else { return }
+            if jump || bookmark { self.presentTimeDialog(model: model, bookmarking: bookmark) }
+            else { self.timeDialog?.close() }
+        }
+        bridge.bind({ [weak model] in PlayerCommands.all.map { command in model.map(command.isAvailable) ?? false } }) { [weak self] states in
+            guard let self else { return }
+            for (command, enabled) in zip(PlayerCommands.all, states) {
+                if let action = self.actions[command.id] { g_simple_action_set_enabled(action, enabled ? 1 : 0) }
+            }
         }
         bridge.bind({ [weak model] in model?.indicator }) { [weak self] indicator in
             self?.indicator?.update(indicator)
@@ -278,4 +315,14 @@ final class MainWindow {
             gtk_revealer_set_reveal_child(cast(nextFileBar), next == nil ? 0 : 1)
         }
     }
+}
+
+extension MainWindow: CommandWindow {
+    func closeWindow() { gtk_window_close(cast(window)) }
+
+    /// The application's shutdown saves progress, as closing the window does.
+    func quit() { g_application_quit(cast(gtk_window_get_application(cast(window)))) }
+
+    /// The keys are reserved for the keyboard shortcuts dialog, which is not built yet.
+    func showShortcuts() {}
 }
