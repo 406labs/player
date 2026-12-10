@@ -83,6 +83,17 @@ func runTrackPreferencesSmokeTest(model: PlayerModel) {
         checks["disabledSettingPersists"] = !disabled.rememberTrackChoices
         preferences.trackPreferences = TrackPreferences()
         checks["clearPersists"] = PlayerPreferences(defaults: UserDefaults(suiteName: SmokeDefaults.shared)!).trackPreferences.isEmpty
+
+        let timing = folder.appendingPathComponent("timing")
+        model.open(timing.appendingPathComponent("Resume.mkv"), at: 60.2)
+        await waitForLoad()
+        checks["openingInsideLongEmbeddedCueShowsCaption"] = (60..<65).contains(model.mpv.number("time-pos") ?? 0)
+            && model.selectedTrack?.externalFile == nil && model.mpv.string("sub-text") == "Long caption"
+
+        let attached = model.addSubtitle(timing.appendingPathComponent("frames.sub"))
+        for _ in 0..<20 { if model.cues.count == 3 { break }; await settle() }
+        checks["frameBasedTranscriptUsesVideoFrameRate"] = attached && model.cues.map(\.start) == [1, 30, 60]
+            && model.cues.last?.end == 60.6
         checks["noVisibleWindows"] = !NSApp.windows.contains(where: \.isVisible)
         finish(checks)
     }

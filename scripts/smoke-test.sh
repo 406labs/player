@@ -48,6 +48,16 @@ if [[ " $* " == *" --track-preferences-test "* ]]; then
     ffmpeg -nostdin -v error -i "$media_file" -map 0:v -map 0:a:0 -map 0:s:0 \
         -c copy -y "$fixture_dir/English only.mkv"
     for episode in 3 4 5; do cp "$media_file" "$fixture_dir/Episode $episode.mkv"; done
+    mkdir "$fixture_dir/timing"
+    cat > "$fixture_dir/timing/lines.srt" <<'SRT'
+1
+00:00:45,000 --> 00:01:05,000
+Long caption
+SRT
+    ffmpeg -nostdin -v error -f lavfi -i 'color=s=64x64:r=25:d=70' -i "$fixture_dir/timing/lines.srt" \
+        -map 0:v -map 1:s -c:v libx264 -preset ultrafast -g 25 -c:s srt -disposition:s:0 default \
+        "$fixture_dir/timing/Resume.mkv"
+    printf '{25}{40}First frame cue\n{750}{765}Middle frame cue\n{1500}{1515}Later frame cue\n' > "$fixture_dir/timing/frames.sub"
 fi
 if [[ " $* " == *" --bookmarks-test "* || " $* " == *" --clip-export-test "* ]]; then
     cp "$media_file" "$fixture_dir/Another episode.mkv"
