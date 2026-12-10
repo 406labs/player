@@ -30,6 +30,10 @@ final class MainWindow {
     private var shortcutsDialog: ShortcutsDialog?
     /// The window's `GAction` for each command, by command id.
     private var actions: [String: OpaquePointer] = [:]
+    /// The main menu buttons of the history and player pages.
+    private var menuButtons: [Widget] = []
+    /// The video's right-click menu.
+    private var contextMenu: Widget?
 
     init(application: UnsafeMutablePointer<AdwApplication>, environment: PlatformEnvironment) {
         window = adw_application_window_new(cast(application))
@@ -54,7 +58,7 @@ final class MainWindow {
             adw_navigation_view_add(cast(navigation), adw_navigation_page_new(status, "Player"))
             return
         }
-        let history = HistoryPage(model: model) { [weak self] in self?.chooseFile() }
+        let history = HistoryPage(model: model, menuButton: makeMenuButton()) { [weak self] in self?.chooseFile() }
         self.history = history
         adw_navigation_view_add(cast(navigation), history.page)
         buildPlayerPage(model: model, engine: engine)
@@ -65,6 +69,7 @@ final class MainWindow {
             if model.media != nil { model.showHistory() }
         }
         installCommands(model: model)
+        PlayerMenus.installActions(on: OpaquePointer(window), model: model)
         // Save while the widgets still exist: once the window is gone, history and playback
         // updates during the application's shutdown would reach destroyed widgets.
         onBoolSignal(raw(window), "close-request") { [weak self] in self?.shutdown(); return false }
@@ -89,6 +94,8 @@ final class MainWindow {
         // Finder tracking is a no-op on Linux, so this completes at once; spin briefly otherwise.
         let deadline = Date().addingTimeInterval(2)
         while !finished && Date() < deadline { g_main_context_iteration(nil, 0) }
+        // Foundation on Linux writes settings to disk only when asked.
+        UserDefaults.standard.synchronize()
     }
 
     func setTitle(_ title: String) {
@@ -142,8 +149,11 @@ final class MainWindow {
         onMotion(raw(motion)) { [weak self] in self?.revealControls() }
         gtk_widget_add_controller(overlay, motion)
 
+        installContextMenu(on: video.widget)
         let toolbar = adw_toolbar_view_new()!
-        adw_toolbar_view_add_top_bar(cast(toolbar), adw_header_bar_new())
+        let header = adw_header_bar_new()!
+        adw_header_bar_pack_end(cast(header), makeMenuButton())
+        adw_toolbar_view_add_top_bar(cast(toolbar), header)
         adw_toolbar_view_set_content(cast(toolbar), overlay)
         playerToolbar = toolbar
         let page = adw_navigation_page_new(toolbar, "Player")!
@@ -172,6 +182,44 @@ final class MainWindow {
         showingPlayer = show
         if show { adw_navigation_view_push(cast(navigation), playerPage) }
         else { adw_navigation_view_pop(cast(navigation)) }
+    }
+
+    // MARK: - Menus
+
+    private func makeMenuButton() -> Widget {
+        let button = gtk_menu_button_new()!
+        gtk_menu_button_set_icon_name(cast(button), "open-menu-symbolic")
+        gtk_menu_button_set_primary(cast(button), 1)
+        gtk_widget_set_tooltip_text(button, "Main Menu")
+        menuButtons.append(button)
+        return button
+    }
+
+    /// A right-click on the video opens the main menu at the pointer, in a window or fullscreen.
+    private func installContextMenu(on video: Widget) {
+        let popover = gtk_popover_menu_new_from_model(nil)!
+        gtk_popover_set_has_arrow(cast(popover), 0)
+        gtk_widget_set_halign(popover, GTK_ALIGN_START)
+        gtk_widget_set_parent(popover, video)
+        // The video only unparents the children it made itself.
+        onSignal(raw(video), "destroy") { gtk_widget_unparent(popover) }
+        contextMenu = popover
+        let click = gtk_gesture_click_new()
+        gtk_gesture_single_set_button(cast(click), guint(GDK_BUTTON_SECONDARY))
+        onClickAt(raw(click), "pressed") { x, y in
+            var point = GdkRectangle(x: Int32(x), y: Int32(y), width: 1, height: 1)
+            gtk_popover_set_pointing_to(cast(popover), &point)
+            gtk_popover_popup(cast(popover))
+        }
+        gtk_widget_add_controller(video, cast(click))
+    }
+
+    /// Both menus show the same model, rebuilt when the file's bookmarks or chapters change.
+    private func showMenu(for model: PlayerModel) {
+        let menu = PlayerMenus.menu(for: model)
+        for button in menuButtons { gtk_menu_button_set_menu_model(cast(button), UnsafeMutablePointer(menu)) }
+        if let contextMenu { gtk_popover_menu_set_menu_model(cast(contextMenu), UnsafeMutablePointer(menu)) }
+        g_object_unref(gpointer(menu))
     }
 
     // MARK: - Fullscreen
@@ -219,8 +267,9 @@ final class MainWindow {
 
     private func hideIdleControls() {
         guard isFullscreen, let controls, let controlsRevealer else { return }
-        // Hovering, scrubbing or an open track menu keeps the controls up.
-        if controls.hovered || controls.menuOpen || model?.isSeeking == true { revealControls(); return }
+        // Hovering, scrubbing or an open menu keeps the controls up.
+        let contextMenuOpen = contextMenu.map { gtk_widget_get_visible($0) != 0 } ?? false
+        if controls.hovered || controls.menuOpen || contextMenuOpen || model?.isSeeking == true { revealControls(); return }
         gtk_revealer_set_reveal_child(cast(controlsRevealer), 0)
         gtk_widget_set_cursor_from_name(overlay, "none")
     }
@@ -309,6 +358,10 @@ final class MainWindow {
             for (command, enabled) in zip(PlayerCommands.all, states) {
                 if let action = self.actions[command.id] { g_simple_action_set_enabled(action, enabled ? 1 : 0) }
             }
+        }
+        bridge.bind({ [weak model] in (model?.bookmarkList.items ?? [], model?.chapters.map { "\($0.time) \($0.title)" } ?? []) }) { [weak self, weak model] _ in
+            guard let self, let model else { return }
+            self.showMenu(for: model)
         }
         bridge.bind({ [weak model] in model?.indicator }) { [weak self] indicator in
             self?.indicator?.update(indicator)

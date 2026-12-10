@@ -13,12 +13,14 @@ final class HistoryPage {
     /// Set once GTK destroys the page; history can still change while the application shuts down.
     private var destroyed = false
 
-    init(model: PlayerModel, openFile: @escaping () -> Void) {
+    /// `menuButton` goes at the end of the header bar.
+    init(model: PlayerModel, menuButton: Widget, openFile: @escaping () -> Void) {
         self.model = model
         self.openFile = openFile
         let toolbar = adw_toolbar_view_new()!
         let header = adw_header_bar_new()!
         adw_header_bar_pack_start(cast(header), UI.iconButton("document-open-symbolic", tooltip: "Open a video (Ctrl+O)", openFile))
+        adw_header_bar_pack_end(cast(header), menuButton)
         adw_toolbar_view_add_top_bar(cast(toolbar), header)
         content = UI.box(GTK_ORIENTATION_VERTICAL)
         gtk_widget_set_vexpand(content, 1)
