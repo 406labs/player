@@ -264,9 +264,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         history.target = self; history.keyEquivalentModifierMask = [.command, .shift]
         let episodes = view.addItem(withTitle: "Episodes", action: #selector(toggleEpisodes), keyEquivalent: "e")
         episodes.target = self; episodes.keyEquivalentModifierMask = [.command]
-        view.addItem(withTitle: "Subtitle Timing", action: #selector(toggleSubtitles), keyEquivalent: "s").target = self
-        let visualSync = view.addItem(withTitle: "Visual Subtitle Sync", action: #selector(toggleVisualSubtitleSync), keyEquivalent: "s")
-        visualSync.target = self; visualSync.keyEquivalentModifierMask = [.command, .option]
+        let subtitleTiming = view.addItem(withTitle: "Subtitle Timing", action: #selector(toggleSubtitles), keyEquivalent: "s")
+        subtitleTiming.target = self; subtitleTiming.keyEquivalentModifierMask = [.command, .option]
+        view.addItem(withTitle: "Visual Subtitle Sync", action: #selector(toggleVisualSubtitleSync), keyEquivalent: "s").target = self
         let full = view.addItem(withTitle: "Toggle Full Screen", action: #selector(fullscreen), keyEquivalent: "f")
         full.target = self; full.keyEquivalentModifierMask = [.command]
         let pip = view.addItem(withTitle: "Picture in Picture", action: #selector(togglePictureInPicture), keyEquivalent: "p")
