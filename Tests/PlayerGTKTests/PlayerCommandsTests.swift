@@ -221,4 +221,36 @@ struct PlayerCommandsTests {
         player.run("exit-fullscreen")
         #expect(player.window.calls.last == "exitFullscreen")
     }
+
+    @Test func shortcutsDialogSectionsFollowTheMacOSLayout() {
+        let sections = ShortcutsDialog.sections()
+        #expect(sections.map(\.title) == ["Playback", "Files", "Bookmarks", "Audio & subtitles", "Window & app"])
+        #expect(ShortcutsDialog.leftColumn == ["Playback", "Files", "Bookmarks"])
+        let titles = sections.flatMap(\.rows).map(\.title)
+        #expect(titles.count == commands.compactMap(\.help).count)
+        // Deferred features and key-less commands have no row.
+        for hidden in ["Skip intro", "Episode", "Clip", "Picture", "Settings", "Remove all", "Restore"] {
+            #expect(!titles.contains { $0.contains(hidden) })
+        }
+    }
+
+    @Test func shortcutsDialogRowsFollowTheCatalog() {
+        let extra = PlayerCommand(id: "extra", title: "Extra", group: .files, triggers: ["<Control>r"],
+                                  help: .init(title: "Show in Files", keys: "Ctrl+R"), isAvailable: { _ in true }, perform: { _, _ in })
+        let keyless = PlayerCommand(id: "keyless", title: "Keyless", group: .files, triggers: [], help: nil,
+                                    isAvailable: { _ in true }, perform: { _, _ in })
+        let files = ShortcutsDialog.sections(from: commands + [extra, keyless]).first { $0.title == "Files" }
+        #expect(files?.rows.last == .init(title: "Show in Files", keys: "Ctrl+R"))
+        #expect(files?.rows.count == 5)
+    }
+
+    @Test func shortcutKeysRenderAlternativesSeparatedByDots() {
+        let rows = ShortcutsDialog.sections().flatMap(\.rows)
+        func keys(_ title: String) -> String? { rows.first { $0.title == title }?.keys }
+        #expect(keys("Previous / next file") == "P / N \u{00B7} F7 / F9")
+        #expect(keys("Play / pause") == "Space \u{00B7} F8")
+        #expect(keys("Previous / next frame") == ", / .")
+        #expect(keys("Keyboard shortcuts") == "Ctrl+/ \u{00B7} Ctrl+? \u{00B7} F1")
+        #expect(keys("Seek back / forward 5 s") == "Shift+\u{2190} / Shift+\u{2192}")
+    }
 }

@@ -26,6 +26,7 @@ final class MainWindow {
     private var hideControls: SchedulerToken?
     private var showingPlayer = false
     private var timeDialog: TimeDialog?
+    private var shortcutsDialog: ShortcutsDialog?
     /// The window's `GAction` for each command, by command id.
     private var actions: [String: OpaquePointer] = [:]
 
@@ -323,6 +324,11 @@ extension MainWindow: CommandWindow {
     /// The application's shutdown saves progress, as closing the window does.
     func quit() { g_application_quit(cast(gtk_window_get_application(cast(window)))) }
 
-    /// The keys are reserved for the keyboard shortcuts dialog, which is not built yet.
-    func showShortcuts() {}
+    /// Opens the keyboard shortcuts dialog, or closes it when it is already up.
+    func showShortcuts() {
+        if let shortcutsDialog { shortcutsDialog.close(); return }
+        let dialog = ShortcutsDialog { [weak self] in self?.shortcutsDialog = nil }
+        shortcutsDialog = dialog
+        dialog.present(in: window)
+    }
 }
