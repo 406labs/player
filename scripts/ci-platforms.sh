@@ -19,7 +19,7 @@ if [[ -n "$base" && ! "$base" =~ ^0+$ ]] &&
             README.md|docs/*|.context/*) ;;
             Sources/Player/*|Support/mpv/*|Support/Info.plist|Support/CreateIcon.swift|\
             Support/CreateDocumentIcon.swift|Support/PaneLayoutChecks.swift|\
-            scripts/build-app.sh|scripts/build-mpv.py|scripts/bundle-dependencies.py|\
+            scripts/build-app.sh|scripts/build-mpv.py|scripts/bundle-app.sh|scripts/bundle-dependencies.py|\
             scripts/package-release.sh|scripts/test.sh|scripts/test-pane-layout.sh|\
             scripts/smoke-ci.sh|scripts/smoke-test.sh|scripts/prepare-smoke-tests.sh)
                 macos=true ;;

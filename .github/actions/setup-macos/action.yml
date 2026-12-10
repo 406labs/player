@@ -1,0 +1,31 @@
+name: Set up the macOS build
+description: Select Xcode and install Player's native dependencies.
+inputs:
+  save-mpv-cache:
+    description: Save a newly built libmpv for future runs.
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - uses: maxim-lobanov/setup-xcode@v1
+      with:
+        xcode-version: latest-stable
+    - name: Install dependencies
+      shell: bash
+      run: brew install mpv pkgconf python ffmpeg chromaprint
+    - name: Restore libmpv build
+      id: mpv-cache
+      uses: actions/cache/restore@v4
+      with:
+        path: .build/vendor/mpv
+        key: mpv-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/build-mpv.py', 'Support/mpv/*.patch') }}
+        restore-keys: mpv-${{ runner.os }}-${{ runner.arch }}-
+    - name: Build libmpv
+      shell: bash
+      run: python3 scripts/build-mpv.py
+    - name: Save libmpv build
+      if: inputs.save-mpv-cache == 'true' && steps.mpv-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: .build/vendor/mpv
+        key: ${{ steps.mpv-cache.outputs.cache-primary-key }}
