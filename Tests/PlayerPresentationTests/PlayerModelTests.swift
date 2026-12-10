@@ -15,7 +15,7 @@ final class Harness {
     let model: PlayerModel
     let inhibitor = RecordingInhibitor()
 
-    init(capabilities: PlatformCapabilities = .none) throws {
+    init(capabilities: PlatformCapabilities = .none, playbackAttribute: String = "user.player.tests") throws {
         root = FileManager.default.temporaryDirectory.appendingPathComponent("player-model-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         // Named by a path, the settings are stored inside `root` rather than in ~/Library/Preferences.
@@ -23,7 +23,7 @@ final class Harness {
         environment = PlatformEnvironment(scheduler: scheduler,
                                           storage: StorageLocations(dataRoot: root.appendingPathComponent("data"),
                                                                     cacheRoot: root.appendingPathComponent("cache"),
-                                                                    playbackAttribute: "user.player.tests"),
+                                                                    playbackAttribute: playbackAttribute),
                                           capabilities: capabilities, displaySleep: inhibitor)
         model = PlayerModel(environment: environment, settings: settings, engine: engine)
     }
@@ -198,6 +198,31 @@ struct PlayerModelTests {
         harness.settings.videoRenderingQuality = .highQuality
         #expect(harness.engine.renderingQuality == .highQuality)
         _ = second
+    }
+
+    /// The name Linux stores playback records under; the Mac uses `com.406labs.player.playback`.
+    static let linuxAttribute = "user.406labs.player.playback"
+
+    @Test func bookmarksPersistAcrossSessionsOnLinux() throws {
+        let harness = try Harness(playbackAttribute: Self.linuxAttribute)
+        let file = try harness.media("Episode 1.mkv")
+        harness.play(file)
+        harness.model.addBookmark(at: 750, label: "Twist")
+        harness.model.showHistory()
+
+        let reopened = PlayerModel(environment: harness.environment, settings: harness.settings, engine: harness.engine)
+        reopened.open(file); harness.engine.finishLoading(duration: 1_400, tracks: Harness.tracks)
+        #expect(reopened.bookmarkList.items == [Bookmark(time: 750, label: "Twist")])
+    }
+
+    @Test func bookmarksSavedOnTheMacDoNotAppearOnLinux() throws {
+        let harness = try Harness(playbackAttribute: Self.linuxAttribute)
+        let file = try harness.media("Episode 1.mkv")
+        var record = PlaybackRecord(); record.duration = 1_400; record.bookmarks = [Bookmark(time: 750)]
+        // Linux refuses names outside `user.`, so there the Mac's record can't even be written.
+        _ = ExtendedAttributes.write(try JSONEncoder().encode(record), named: "com.406labs.player.playback", at: file.path)
+        harness.play(file)
+        #expect(harness.model.bookmarkList.isEmpty)
     }
 
     @Test func commandAvailabilityFollowsWhatIsLoaded() throws {

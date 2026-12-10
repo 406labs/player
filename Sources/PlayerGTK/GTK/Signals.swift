@@ -129,3 +129,24 @@ func onEnter(_ controller: UnsafeMutableRawPointer?, _ action: @escaping () -> V
     }
     return connect(controller, "enter", action, thunk: thunk)
 }
+
+/// `GtkGestureClick::pressed` with the point pressed, in the widget's coordinates.
+@discardableResult
+func onClickAt(_ gesture: UnsafeMutableRawPointer?, _ signal: String, _ action: @escaping (Double, Double) -> Void) -> gulong {
+    let thunk: @convention(c) (gpointer?, gint, gdouble, gdouble, gpointer?) -> Void = { _, _, x, y, data in
+        (handler(data) as (Double, Double) -> Void)(x, y)
+    }
+    return connect(gesture, signal, action, thunk: thunk)
+}
+
+/// `GtkWidget::query-tooltip`: `gboolean (*)(GtkWidget *, gint, gint, gboolean, GtkTooltip *, gpointer)`.
+/// The action gets the pointer's x, or nil in keyboard mode, and returns the text to show, or nil for none.
+@discardableResult
+func onQueryTooltip(_ widget: UnsafeMutableRawPointer?, _ action: @escaping (Double?) -> String?) -> gulong {
+    let thunk: @convention(c) (gpointer?, gint, gint, gboolean, OpaquePointer?, gpointer?) -> gboolean = { _, x, _, keyboard, tooltip, data in
+        guard let text = (handler(data) as (Double?) -> String?)(keyboard != 0 ? nil : Double(x)) else { return 0 }
+        gtk_tooltip_set_text(tooltip, text)
+        return 1
+    }
+    return connect(widget, "query-tooltip", action, thunk: thunk)
+}

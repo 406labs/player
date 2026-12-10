@@ -13,6 +13,7 @@ final class ControlsBar {
     private let elapsed: Widget
     private let total: Widget
     private let timeline: Widget
+    private let bookmarks: TimelineBookmarks
     private let muteButton: Widget
     private let volume: Widget
     private let audioMenu: Widget
@@ -24,6 +25,7 @@ final class ControlsBar {
 
     var menuOpen: Bool {
         gtk_menu_button_get_active(cast(audioMenu)) != 0 || gtk_menu_button_get_active(cast(subtitleMenu)) != 0
+            || bookmarks.menuOpen
     }
 
     init(model: PlayerModel) {
@@ -35,6 +37,7 @@ final class ControlsBar {
         gtk_scale_set_draw_value(cast(timeline), 0)
         gtk_widget_set_hexpand(timeline, 1)
         UI.setAccessibleLabel(timeline, "Timeline")
+        bookmarks = TimelineBookmarks(scale: timeline, model: model)
         muteButton = UI.iconButton("audio-volume-high-symbolic", tooltip: "Mute (M)") { [weak model] in model?.toggleMute() }
         volume = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL, 0, 100, 1)
         gtk_scale_set_draw_value(cast(volume), 0)
@@ -67,6 +70,8 @@ final class ControlsBar {
     private func wireTimeline() {
         // Pressing starts a scrub, so dragging previews frames without queuing seeks.
         let click = gtk_gesture_click_new()
+        // Only the primary button scrubs; a right-click opens the bookmark menu.
+        gtk_gesture_single_set_button(cast(click), guint(GDK_BUTTON_PRIMARY))
         gtk_event_controller_set_propagation_phase(cast(click), GTK_PHASE_CAPTURE)
         onClickGesture(raw(click), "pressed") { [weak model] in model?.setScrubbing(true) }
         onClickGesture(raw(click), "released") { [weak model] in model?.setScrubbing(false) }
