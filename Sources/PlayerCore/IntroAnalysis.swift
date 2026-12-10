@@ -26,10 +26,11 @@ public final class IntroAnalysis {
     public struct Result {
         public let interval: IntroInterval?
         public let message: String
-        public let skipOfferStart: Double?
+        package let skipInterval: IntroInterval?
+        public var skipOfferStart: Double? { skipInterval?.start }
         fileprivate init(_ timing: IntroSkipTiming? = nil, message: String) {
             interval = timing?.interval
-            skipOfferStart = timing?.offerStart
+            skipInterval = timing.map { IntroInterval(start: $0.offerStart, end: $0.interval.end) }
             self.message = message
         }
     }

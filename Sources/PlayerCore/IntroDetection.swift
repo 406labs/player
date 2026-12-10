@@ -29,7 +29,7 @@ struct IntroSkipTiming {
     init(interval: IntroInterval, fingerprintStart: Double?, kind: EpisodeSegmentKind) {
         self.interval = interval
         // The first matching fingerprint covers audio on both sides of its
-        // timestamp. Offer the manual skip from its leading edge. A start
+        // timestamp. Allow skipping from its leading edge. A start
         // refined to a visual cut takes precedence.
         offerStart = kind == .intro && fingerprintStart == interval.start
             ? max(0, interval.start - IntroDetection.delay / 2) : interval.start

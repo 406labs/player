@@ -89,7 +89,7 @@ struct IntroAnalysisTests {
     }
 
     @Test(.enabled(if: IntroAnalysis.executable("fpcalc") != nil && IntroAnalysis.executable("ffmpeg") != nil))
-    func manualSkipIsAvailableFromTheFirstMatchingAudioWindow() async throws {
+    func skipIntervalBeginsAtTheFirstMatchingAudioWindow() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -108,14 +108,14 @@ struct IntroAnalysisTests {
             return result
         }
         let fresh = await analyze(coldOpen, duration: 120)
-        let offer = try #require(fresh.skipOfferStart)
+        let skip = try #require(fresh.skipInterval)
         let interval = try #require(fresh.interval)
-        #expect(abs(offer - 10) <= IntroDetection.step)
-        #expect(interval.start > offer + 1)
+        #expect(abs(skip.start - 10) <= IntroDetection.step)
+        #expect(interval.start > skip.start + 1 && skip.end == interval.end)
         let cached = await analyze(coldOpen, duration: 120)
-        #expect(cached.skipOfferStart == offer && cached.interval == interval)
+        #expect(cached.skipInterval == skip && cached.interval == interval)
         let atZero = await analyze(immediate, duration: 110)
-        #expect(atZero.skipOfferStart == 0)
+        #expect(atZero.skipInterval?.contains(0) == true)
         #expect(abs(try #require(atZero.interval).end - 90) < 1)
     }
 
