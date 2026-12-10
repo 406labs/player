@@ -45,6 +45,7 @@ final class PlayerApplication {
         // Services that parent dialogs or name the window need the window itself.
         (environment.displaySleep as? IdleInhibitor)?.window = window
         (environment.filePicker as? LinuxFilePicker)?.window = window
+        (environment.revealer as? LinuxFileRevealer)?.window = window
         (environment.windowTitle as? LinuxWindowTitle)?.window = window
         self.window = window
         if let model = window.playerModel {

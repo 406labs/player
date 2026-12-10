@@ -93,6 +93,10 @@ enum PlayerCommands {
         entry("previous-file", "Previous File", .files, ["p", "F7"], Help(title: "Previous / next file", keys: "P / N, F7 / F9"),
               when: hasMedia) { model, _ in model.navigateFolder(-1) },
         entry("next-file", "Next File", .files, ["n", "F9"], when: hasMedia) { model, _ in model.navigateFolder(1) },
+        entry("show-in-files", "Show in Files", .files, ["<Control>r"], Help(title: "Show in Files", keys: "Ctrl+R"),
+              when: hasMedia) { model, _ in
+            if let media = model.media { model.environment.revealer.reveal([media]) }
+        },
         entry("close-window", "Close Window", .files, ["<Control>w"], Help(title: "Close window", keys: "Ctrl+W")) { _, window in
             window.closeWindow()
         },

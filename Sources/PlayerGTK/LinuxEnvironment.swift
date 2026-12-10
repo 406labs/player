@@ -25,7 +25,7 @@ enum LinuxEnvironment {
     static func make(application: UnsafeMutablePointer<AdwApplication>) -> PlatformEnvironment {
         PlatformEnvironment(scheduler: GLibScheduler.shared, storage: storage(), capabilities: capabilities,
                             displaySleep: IdleInhibitor(application: application),
-                            filePicker: LinuxFilePicker(), windowTitle: LinuxWindowTitle())
+                            revealer: LinuxFileRevealer(), filePicker: LinuxFilePicker(), windowTitle: LinuxWindowTitle())
     }
 }
 
@@ -47,6 +47,32 @@ final class IdleInhibitor: DisplaySleepInhibitor {
             gtk_application_uninhibit(app, cookie)
             cookie = 0
         }
+    }
+}
+
+/// Shows files in the desktop's file manager through GTK, which uses its FileManager1 service or the portal.
+final class LinuxFileRevealer: FileRevealer {
+    weak var window: MainWindow?
+
+    private var parent: UnsafeMutablePointer<GtkWindow>? { window.map { cast($0.window) } }
+
+    /// Opens the folder of the first file with that file selected; GTK selects one file at a time.
+    func reveal(_ files: [URL]) {
+        guard let file = files.first else { return }
+        let location = g_file_new_for_path(file.path)
+        let launcher = gtk_file_launcher_new(location)
+        gtk_file_launcher_open_containing_folder(launcher, parent, nil, nil, nil)
+        g_object_unref(gpointer(launcher)); g_object_unref(gpointer(location))
+    }
+
+    func openFolder(_ folder: URL) -> Bool {
+        var isFolder: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: folder.path, isDirectory: &isFolder), isFolder.boolValue else { return false }
+        let location = g_file_new_for_path(folder.path)
+        let launcher = gtk_file_launcher_new(location)
+        gtk_file_launcher_launch(launcher, parent, nil, nil, nil)
+        g_object_unref(gpointer(launcher)); g_object_unref(gpointer(location))
+        return true
     }
 }
 

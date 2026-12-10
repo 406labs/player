@@ -7,7 +7,7 @@ import PlayerPresentation
 @testable import PlayerGTK
 
 /// Records the window-level commands instead of touching GTK.
-private final class RecordingWindow: CommandWindow {
+final class RecordingWindow: CommandWindow {
     var calls: [String] = []
     func toggleFullscreen() { calls.append("toggleFullscreen") }
     func exitFullscreen() { calls.append("exitFullscreen") }
@@ -16,21 +16,30 @@ private final class RecordingWindow: CommandWindow {
     func showShortcuts() { calls.append("showShortcuts") }
 }
 
+/// Records what would be shown in the file manager.
+final class RecordingRevealer: FileRevealer {
+    var revealed: [[URL]] = []
+    func reveal(_ files: [URL]) { revealed.append(files) }
+    func openFolder(_ folder: URL) -> Bool { false }
+}
+
 /// A model with a loaded file, driven by a fake engine.
-private final class LoadedPlayer {
+final class LoadedPlayer {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("player-commands-\(UUID().uuidString)")
     let engine = FakePlaybackEngine()
     let model: PlayerModel
     let window = RecordingWindow()
+    let defaults: UserDefaults
 
-    init(chapters: [[String: Any]] = []) throws {
+    init(chapters: [[String: Any]] = [], revealer: FileRevealer = NoFileRevealer()) throws {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        let settings = PlaybackPreferences(defaults: UserDefaults(suiteName: root.appendingPathComponent("preferences").path)!)
+        defaults = UserDefaults(suiteName: root.appendingPathComponent("preferences").path)!
+        let settings = PlaybackPreferences(defaults: defaults)
         let environment = PlatformEnvironment(scheduler: ManualScheduler(),
                                               storage: StorageLocations(dataRoot: root.appendingPathComponent("data"),
                                                                         cacheRoot: root.appendingPathComponent("cache"),
                                                                         playbackAttribute: "user.player.tests"),
-                                              capabilities: .none)
+                                              capabilities: .none, revealer: revealer)
         model = PlayerModel(environment: environment, settings: settings, engine: engine)
         let file = root.appendingPathComponent("Movie.mkv")
         try Data([0]).write(to: file)
@@ -38,6 +47,8 @@ private final class LoadedPlayer {
         model.open(file)
         engine.finishLoading(duration: 1_400)
     }
+
+    var file: URL { root.appendingPathComponent("Movie.mkv") }
 
     deinit { try? FileManager.default.removeItem(at: root) }
 
@@ -66,6 +77,7 @@ struct PlayerCommandsTests {
         "open": ["<Control>o"],
         "history": ["<Control><Shift>h"],
         "previous-file": ["p", "F7"], "next-file": ["n", "F9"],
+        "show-in-files": ["<Control>r"],
         "close-window": ["<Control>w"],
         "add-bookmark": ["b"],
         "bookmark-time": ["<Control>b"],
@@ -155,7 +167,7 @@ struct PlayerCommandsTests {
              "Volume up / down: ↑ / ↓", "Mute / unmute: M", "Jump to time: Ctrl+J", "Previous / next frame: , / .",
              "Previous / next chapter: Alt+← / Alt+→"],
             ["Open media: Ctrl+O", "Playback history: Ctrl+Shift+H", "Previous / next file: P / N, F7 / F9",
-             "Close window: Ctrl+W"],
+             "Show in Files: Ctrl+R", "Close window: Ctrl+W"],
             ["Bookmark current time: B", "Bookmark a time: Ctrl+B", "Remove nearest bookmark: Shift+B",
              "Previous / next bookmark: Shift+P / Shift+N"],
             ["Next audio track: A", "Next subtitle track / off: S", "Open subtitle file: Ctrl+Shift+O",
@@ -202,6 +214,13 @@ struct PlayerCommandsTests {
         #expect(player.model.bookmarkList.items.map(\.time) == [600])
     }
 
+    @Test func showInFilesRevealsTheOpenFile() throws {
+        let revealer = RecordingRevealer()
+        let player = try LoadedPlayer(revealer: revealer)
+        player.run("show-in-files")
+        #expect(revealer.revealed == [[player.file]])
+    }
+
     @Test func timeDialogCommandsAskTheModelForTheirDialog() throws {
         let player = try LoadedPlayer()
         player.run("jump-to-time")
@@ -235,13 +254,13 @@ struct PlayerCommandsTests {
     }
 
     @Test func shortcutsDialogRowsFollowTheCatalog() {
-        let extra = PlayerCommand(id: "extra", title: "Extra", group: .files, triggers: ["<Control>r"],
-                                  help: .init(title: "Show in Files", keys: "Ctrl+R"), isAvailable: { _ in true }, perform: { _, _ in })
+        let extra = PlayerCommand(id: "extra", title: "Extra", group: .files, triggers: ["<Control>F12"],
+                                  help: .init(title: "Extra", keys: "Ctrl+F12"), isAvailable: { _ in true }, perform: { _, _ in })
         let keyless = PlayerCommand(id: "keyless", title: "Keyless", group: .files, triggers: [], help: nil,
                                     isAvailable: { _ in true }, perform: { _, _ in })
         let files = ShortcutsDialog.sections(from: commands + [extra, keyless]).first { $0.title == "Files" }
-        #expect(files?.rows.last == .init(title: "Show in Files", keys: "Ctrl+R"))
-        #expect(files?.rows.count == 5)
+        #expect(files?.rows.last == .init(title: "Extra", keys: "Ctrl+F12"))
+        #expect(files?.rows.count == 6)
     }
 
     @Test func shortcutKeysRenderAlternativesSeparatedByDots() {
