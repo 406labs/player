@@ -25,6 +25,8 @@ Get the latest release from [Releases](https://github.com/406labs/player/release
 
 **Linux** (v0.2.0 and later): download `Player-<version>-Linux-x86_64.AppImage`, run `chmod +x Player-*.AppImage`, and open it. Needs an x86_64 distribution from 2024 or later, such as Ubuntu 24.04 or Fedora 40.
 
+On macOS, choose **Player → Check for Updates…** to download a newer release. Choose **Install and Restart** when you’re ready to close playback. **About Player** shows the installed version, build, credits and licenses. Older versions without the update menu need one manual upgrade.
+
 ## Build from source
 
 **macOS** 14 or later, with Xcode Command Line Tools (Swift 6+) and Homebrew:
