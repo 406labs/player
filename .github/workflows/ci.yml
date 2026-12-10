@@ -17,51 +17,86 @@ env:
   MACOSX_DEPLOYMENT_TARGET: "15.0"
 
 jobs:
-  build:
+  changes:
+    runs-on: ubuntu-24.04
+    outputs:
+      macos: ${{ steps.platforms.outputs.macos }}
+      linux: ${{ steps.platforms.outputs.linux }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Include the base parent of GitHub's PR merge commit or a single-commit push.
+          fetch-depth: 2
+      - id: platforms
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: ./scripts/ci-platforms.sh "$BASE_SHA" >> "$GITHUB_OUTPUT"
+
+  test_macos:
+    name: Unit and layout tests (macOS)
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.macos != 'false') }}
     runs-on: macos-15
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-
-      - uses: maxim-lobanov/setup-xcode@v1
-        with:
-          xcode-version: latest-stable
-
-      - name: Install dependencies
-        run: brew install mpv pkgconf python ffmpeg chromaprint
-
-      # Save the libmpv build on its own so a later failure doesn't discard it.
-      - name: Restore libmpv build
-        id: mpv-cache
-        uses: actions/cache/restore@v4
-        with:
-          path: .build/vendor/mpv
-          key: mpv-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/build-mpv.py', 'Support/mpv/*.patch') }}
-          restore-keys: mpv-${{ runner.os }}-${{ runner.arch }}-
-
-      - name: Build libmpv
-        run: python3 scripts/build-mpv.py
-
-      - name: Save libmpv build
-        if: steps.mpv-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: .build/vendor/mpv
-          key: ${{ steps.mpv-cache.outputs.cache-primary-key }}
-
-      - name: Build app
-        run: ./scripts/build-app.sh
-
+      - uses: ./.github/actions/setup-macos
       - name: Run tests
         run: ./scripts/test.sh
-
       - name: Run pane layout checks
         run: ./scripts/test-pane-layout.sh
 
-      - name: Run smoke tests
-        run: ./scripts/smoke-ci.sh
+  build_macos:
+    name: Build Player (macOS)
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.macos != 'false') }}
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-macos
+        with:
+          save-cache: 'true'
+      - name: Build the app and prepare smoke media
+        run: |
+          mkdir -p dist/smoke-media
+          ./scripts/prepare-smoke-tests.sh "$PWD/dist/smoke-media"
+          ./scripts/bundle-app.sh "$PWD/dist/Player.app"
+          tar -cf "$RUNNER_TEMP/player-smoke.tar" -C dist Player.app smoke-media
+      - uses: actions/upload-artifact@v4
+        with:
+          name: player-smoke
+          path: ${{ runner.temp }}/player-smoke.tar
+          compression-level: 1
+          retention-days: 1
+          overwrite: true
 
-  linux:
+  smoke_macos:
+    name: Smoke tests (macOS, group ${{ matrix.group }})
+    needs: build_macos
+    runs-on: macos-15
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: player-smoke
+          path: ${{ runner.temp }}
+      - name: Run smoke tests
+        run: |
+          mkdir -p dist
+          tar -xf "$RUNNER_TEMP/player-smoke.tar" -C dist
+          export PATH="$PWD/dist/Player.app/Contents/Helpers:$PATH"
+          ./scripts/smoke-ci.sh --prepared "$PWD/dist/smoke-media" ${{ matrix.group }} ${{ strategy.job-total }}
+
+  build_linux:
+    name: Build and test (Linux)
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.linux != 'false') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     # Ubuntu 24.04 is the oldest distro the AppImage supports, so build and test there.

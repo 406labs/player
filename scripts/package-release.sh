@@ -13,19 +13,7 @@ plist="$app/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" "$plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $build_number" "$plist"
 
-python3 scripts/bundle-dependencies.py "$app"
-
-# Every rewritten Mach-O needs a fresh signature, inside out.
-identity="${PLAYER_SIGNING_IDENTITY:--}"
-find "$app/Contents/Frameworks" "$app/Contents/Helpers" -type f -print0 |
-    xargs -0 codesign --force --sign "$identity"
-codesign --force --sign "$identity" "$app"
-codesign --verify --deep --strict "$app"
-
-# The bundled tools must start without Homebrew's libraries.
-"$app/Contents/Helpers/ffmpeg" -hide_banner -version >/dev/null
-"$app/Contents/Helpers/ffprobe" -hide_banner -version >/dev/null
-"$app/Contents/Helpers/fpcalc" -version >/dev/null
+./scripts/bundle-app.sh "$app"
 
 name="Player-$version-macOS-$(uname -m)"
 ditto -c -k --sequesterRsrc --keepParent "$app" "dist/$name.zip"
