@@ -22,6 +22,20 @@ public struct IntroInterval: Codable, Equatable, Sendable {
     }
 }
 
+struct IntroSkipTiming {
+    let interval: IntroInterval
+    let offerStart: Double
+
+    init(interval: IntroInterval, fingerprintStart: Double?, kind: EpisodeSegmentKind) {
+        self.interval = interval
+        // The first matching fingerprint covers audio on both sides of its
+        // timestamp. Offer the manual skip from its leading edge. A start
+        // refined to a visual cut takes precedence.
+        offerStart = kind == .intro && fingerprintStart == interval.start
+            ? max(0, interval.start - IntroDetection.delay / 2) : interval.start
+    }
+}
+
 /// Only explicit episode naming establishes an automatic group.
 public struct IntroEpisode: Equatable {
     public let group: String

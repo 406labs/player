@@ -3,6 +3,21 @@ import Testing
 @testable import PlayerCore
 
 struct IntroAnalysisTests {
+    @Test func cachedSkipOfferHonorsVisualCutsAndOutroTiming() throws {
+        let center = IntroDetection.delay / 2 + 80 * IntroDetection.step
+        let audio = IntroInterval(start: center, end: 100)
+        let visual = IntroInterval(start: center - 0.875, end: 99.75)
+        let track = IntroRecord(interval: visual, source: .audio, fingerprintStart: center)
+        #expect(track.skipTiming(for: .intro)?.offerStart == visual.start)
+        // Earlier track records have no separate fingerprint start.
+        let legacyVisual = IntroRecord(interval: visual, source: .audio)
+        let legacyAudio = IntroRecord(interval: audio, source: .audio)
+        #expect(legacyVisual.skipTiming(for: .intro)?.offerStart == visual.start)
+        let timing = try #require(legacyAudio.skipTiming(for: .intro))
+        #expect(timing.offerStart == center - IntroDetection.delay / 2 && timing.interval == audio)
+        #expect(legacyAudio.skipTiming(for: .outro)?.offerStart == audio.start)
+    }
+
     @Test func overridesAndFingerprintsSurviveRelaunchAndInvalidateOnReplacement() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -74,6 +89,37 @@ struct IntroAnalysisTests {
     }
 
     @Test(.enabled(if: IntroAnalysis.executable("fpcalc") != nil && IntroAnalysis.executable("ffmpeg") != nil))
+    func manualSkipIsAvailableFromTheFirstMatchingAudioWindow() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let coldOpen = try fixture(root, episode: 1, start: 10, length: 90)
+        let immediate = try fixture(root, episode: 2, start: 0, length: 90)
+        _ = try fixture(root, episode: 3, start: 0, length: 90, tail: 35)
+        let store = IntroStore(directory: root.appendingPathComponent("cache"))
+        func analyze(_ media: URL, duration: Double) async -> IntroAnalysis.Result {
+            let analysis = IntroAnalysis(store: store)
+            let request = IntroAnalysis.Request(media: media, stream: 0, audioOrdinal: 0,
+                language: "eng", trackKey: "eng", duration: duration)
+            let result = await withCheckedContinuation { continuation in
+                analysis.analyze(request) { continuation.resume(returning: $0) }
+            }
+            withExtendedLifetime(analysis) {}
+            return result
+        }
+        let fresh = await analyze(coldOpen, duration: 120)
+        let offer = try #require(fresh.skipOfferStart)
+        let interval = try #require(fresh.interval)
+        #expect(abs(offer - 10) <= IntroDetection.step)
+        #expect(interval.start > offer + 1)
+        let cached = await analyze(coldOpen, duration: 120)
+        #expect(cached.skipOfferStart == offer && cached.interval == interval)
+        let atZero = await analyze(immediate, duration: 110)
+        #expect(atZero.skipOfferStart == 0)
+        #expect(abs(try #require(atZero.interval).end - 90) < 1)
+    }
+
+    @Test(.enabled(if: IntroAnalysis.executable("fpcalc") != nil && IntroAnalysis.executable("ffmpeg") != nil))
     func realAudioPipelineLongOpeningCacheAndCancellation() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -88,6 +134,7 @@ struct IntroAnalysisTests {
         let result = await withCheckedContinuation { continuation in analysis.analyze(request) { continuation.resume(returning: $0) } }
         let interval = try #require(result.interval, Comment(rawValue: result.message))
         #expect(abs(interval.start - 12) <= 3)
+        #expect(abs(try #require(result.skipOfferStart) - 12) < 0.5)
         #expect(abs(interval.end - 102) <= 3)
         let identity = try #require(IntroMediaIdentity(url: a))
         #expect(store.detection(for: identity, track: "eng")?.interval == interval)
@@ -394,6 +441,11 @@ struct IntroAnalysisTests {
         }
         let interval = try #require(result.interval, Comment(rawValue: result.message))
         print("Local \(kind.rawValue): \(interval.start)–\(interval.end), analysis \(Date().timeIntervalSince(start)) seconds")
+        if let expected = ProcessInfo.processInfo.environment["PLAYER_INTRO_EXPECT_OFFER_START"].flatMap(Double.init) {
+            let offer = try #require(result.skipOfferStart)
+            print("Manual skip available at \(offer) seconds")
+            #expect(abs(offer - expected) <= IntroDetection.step)
+        }
         #expect((20...(kind == .intro ? 180.0 : 303.0)).contains(interval.end - interval.start))
         if let expected = ProcessInfo.processInfo.environment["PLAYER_INTRO_EXPECT_START"].flatMap(Double.init) {
             #expect(abs(interval.start - expected) < 1)

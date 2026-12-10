@@ -41,6 +41,7 @@ package final class PlayerModel {
     ]
     private struct SegmentState {
         var interval: IntroInterval?
+        var skipOfferStart: Double?
         var dismissed = false
         var analyzing = false
     }
@@ -52,14 +53,16 @@ package final class PlayerModel {
     package var analyzingIntro: Bool { episodeSegments[.intro]?.analyzing == true }
     package var playbackIntro: IntroInterval? { playbackSegment(.intro) }
     package var playbackOutro: IntroInterval? { playbackSegment(.outro) }
-    private func playbackSegment(_ kind: EpisodeSegmentKind) -> IntroInterval? {
+    private func playbackSegment(_ kind: EpisodeSegmentKind, forManualSkip: Bool = false) -> IntroInterval? {
         guard let state = episodeSegments[kind], let interval = state.interval else { return nil }
         // Segments come from audio fingerprints, so they follow the track's delay.
-        let adjusted = IntroInterval(start: max(0, interval.start + audioDelay), end: min(duration, interval.end + audioDelay))
+        let start = forManualSkip ? state.skipOfferStart ?? interval.start : interval.start
+        let adjusted = IntroInterval(start: max(0, start + audioDelay), end: min(duration, interval.end + audioDelay))
         return adjusted.isValid(duration: duration) ? adjusted : nil
     }
-    private func canSkipSegment(_ kind: EpisodeSegmentKind) -> Bool {
-        guard loaded, !isSeeking, let interval = playbackSegment(kind), interval.contains(position) else { return false }
+    private func canSkipSegment(_ kind: EpisodeSegmentKind, automatically: Bool = false) -> Bool {
+        guard loaded, !isSeeking, let interval = playbackSegment(kind, forManualSkip: !automatically),
+              interval.contains(position) else { return false }
         // Paused exact seeks can settle just before the requested timestamp.
         // Do not offer another skip for the final fraction of a second.
         return interval.end - position > 0.1
@@ -1352,7 +1355,7 @@ package final class PlayerModel {
                               language: track.language, trackKey: trackKey, duration: duration, kind: kind,
                               audioTrackCount: embeddedTracks.count)) { [weak self] result in
             guard let self, self.mediaSession == session, self.audioTracks.first(where: { $0.id == self.selectedAudioID })?.key == trackKey else { return }
-            self.episodeSegments[kind] = SegmentState(interval: result.interval)
+            self.episodeSegments[kind] = SegmentState(interval: result.interval, skipOfferStart: result.skipOfferStart)
         }
     }
     package func skipCurrentSegment() {
@@ -1360,7 +1363,7 @@ package final class PlayerModel {
         skipSegment(kind)
     }
     package func skipSegment(_ kind: EpisodeSegmentKind) {
-        guard canSkipSegment(kind), let interval = playbackSegment(kind) else { return }
+        guard canSkipSegment(kind), let interval = playbackSegment(kind, forManualSkip: true) else { return }
         automaticallySkipped.insert(kind)
         seek(interval.end); save()
         showIndicator(symbol: "forward.end.fill", text: "\(kind.title) skipped")
@@ -1370,7 +1373,7 @@ package final class PlayerModel {
         let preferences = settings
         for kind in EpisodeSegmentKind.allCases {
             let enabled = kind == .intro ? preferences.autoSkipIntros : preferences.autoSkipOutros
-            guard enabled, !automaticallySkipped.contains(kind), canSkipSegment(kind) else { continue }
+            guard enabled, !automaticallySkipped.contains(kind), canSkipSegment(kind, automatically: true) else { continue }
             skipSegment(kind)
             return
         }

@@ -49,7 +49,7 @@ struct IntroFingerprintTemplateTests {
             try FileManager.default.removeItem(atPath: b.identity.path)
             let relaunched = IntroStore(directory: store.storage.directory)
             #expect(relaunched.knownCompactMatch(identity: a.identity, stream: 0, kind: kind,
-                language: "en", ordinal: 0, liveFiles: [:]) == confirmed.interval)
+                language: "en", ordinal: 0, liveFiles: [:])?.interval == confirmed.interval)
             for number in 3...8 {
                 let next = try snapshot(root, number, kind: kind, bits: 3)
                 let (shared, interval) = try #require(relaunched.compactMatch(next, liveFiles: [:]))
@@ -272,7 +272,7 @@ struct IntroFingerprintTemplateTests {
         #expect(try store.library.saveTemplate(inset))
         func cached() -> IntroInterval? {
             store.knownCompactMatch(identity: target.identity, stream: 0, kind: .intro,
-                                    language: "eng", ordinal: 0, liveFiles: [:])
+                                    language: "eng", ordinal: 0, liveFiles: [:])?.interval
         }
         #expect(cached() == nil)
         let (full, recovered) = try #require(store.compactMatch(target, liveFiles: [:]))
