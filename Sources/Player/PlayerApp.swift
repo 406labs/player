@@ -22,6 +22,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var model: PlayerModel!
     private var window: NSWindow!
     private var preferencesWindow: SettingsWindow?
+    private var aboutWindow: NSWindow?
+    @MainActor private lazy var updates = PlayerUpdate()
     private var chapterMenu: NSMenu?
     private var bookmarkMenu: NSMenu?
     private var keyMonitor: Any?
@@ -176,6 +178,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         guard model != nil else { return .terminateNow }
         if terminating { return .terminateLater }
         terminating = true
+        updates.discard()
         mediaRemote?.stop()
         playbackPower?.stop()
         fullscreenControls?.stop()
@@ -189,6 +192,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let menu = NSMenu()
         let appMenu = NSMenu(); let appItem = NSMenuItem(); appItem.submenu = appMenu; menu.addItem(appItem)
         appMenu.addItem(withTitle: "About Player", action: #selector(about), keyEquivalent: "").target = self
+        appMenu.addItem(withTitle: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "").target = self
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: "Settings…", action: #selector(showPreferences), keyEquivalent: ",").target = self
         appMenu.addItem(.separator())
@@ -524,9 +528,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         window.toggleFullScreen(nil)
     }
     @objc private func revealFile() { if let url = model.media { NSWorkspace.shared.activateFileViewerSelecting([url]) } }
-    @objc private func about() {
-        NSApp.orderFrontStandardAboutPanel(options: [.applicationName: "Player", .applicationVersion: "0.1.0",
-            .credits: NSAttributedString(string: "Local media. Saved subtitle timing. Your place in Finder.\nPlayback powered by mpv.")])
+    @MainActor @objc private func about() {
+        if aboutWindow == nil { aboutWindow = AboutPlayerView.makeWindow(updates: updates) }
+        aboutWindow?.appearance = PlayerPreferences.shared.nativeAppearance
+        aboutWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    @MainActor @objc private func checkForUpdates() {
+        about()
+        updates.check()
     }
 
     private func runPreferencesSmokeTest() {
@@ -537,6 +547,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             let settings = PlayerPreferences(defaults: store)
             var checks = ["selectedDefaults": settings.controllerHeight == 48 && settings.skin == "Mineral"
                 && settings.appearance == "Dark" && settings.previousNext]
+            let aboutPanel = AboutPlayerView.makeWindow(updates: updates)
+            aboutPanel.contentView?.layoutSubtreeIfNeeded()
+            if let path = ProcessInfo.processInfo.environment["PLAYER_HEADLESS_LAYOUT_DIR"],
+               let view = aboutPanel.contentView, let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+                view.cacheDisplay(in: view.bounds, to: bitmap)
+                let folder = URL(fileURLWithPath: path, isDirectory: true)
+                try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                try? bitmap.representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent("about.png"))
+            }
+            checks["aboutShowsPackagedVersionAndBuild"] = updates.version != nil && updates.build != nil
+            let aboutSize = aboutPanel.contentView?.bounds.size ?? .zero
+            let required = NSHostingController(rootView: AboutPlayerView(updates: updates))
+                .sizeThatFits(in: CGSize(width: aboutSize.width, height: 0))
+            checks["aboutFitsOffscreen"] = aboutSize.width >= 440 && aboutSize.height >= required.height && !aboutPanel.isVisible
+            let appMenu = NSApp.mainMenu?.items.first?.submenu
+            checks["updateMenuTargetsAppDelegate"] = appMenu?.item(withTitle: "Check for Updates…")?.target === self
             checks.merge(await sharedSliderChecks()) { _, new in new }
             checks["finderDefaultsPreserveExistingBehavior"] = settings.finderTags && settings.finderComments
             checks["nextFileDefaultsToAsk"] = settings.nextFileBehavior == .ask

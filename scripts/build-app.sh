@@ -29,6 +29,14 @@ subprocess.run(['install_name_tool', '-change', mpv[0],
 PY
 install_name_tool -id '@rpath/libmpv.2.dylib' "$app/Contents/Frameworks/libmpv.2.dylib"
 cp Support/Info.plist "$app/Contents/Info.plist"
+# Source builds report their nearest release and commit count. Packaged releases
+# override both values with the release tag and CI build number before signing.
+if tag="$(git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null)"; then
+    /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${tag#v}" "$app/Contents/Info.plist"
+    /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $(git rev-list --count HEAD)" "$app/Contents/Info.plist"
+fi
+mkdir -p "$app/Contents/Resources/Licenses/Player"
+cp LICENSE "$app/Contents/Resources/Licenses/Player/LICENSE"
 cp -R "$bin_dir/Player_Player.bundle" "$app/Contents/Resources/"
 cp Sources/Player/Resources/FinderProgress.applescript "$app/Contents/Resources/"
 cat Sources/Player/AppIcon.swift Support/CreateIcon.swift > .build/CreateIcon.swift

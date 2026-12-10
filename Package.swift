@@ -24,7 +24,8 @@ var products: [Product] = []
 targets += [
     .target(name: "MPVBridge", dependencies: ["CMpv"], linkerSettings: [.linkedFramework("OpenGL")]),
     .executableTarget(name: "Player", dependencies: ["PlayerCore", "PlayerEngine", "PlayerPresentation", "CMpv", "MPVBridge"],
-                      resources: [.copy("Resources/FinderProgress.applescript")])
+                      resources: [.copy("Resources/FinderProgress.applescript")]),
+    .testTarget(name: "PlayerUpdateTests", dependencies: ["Player"])
 ]
 products.append(.executable(name: "Player", targets: ["Player"]))
 #else
