@@ -19,6 +19,7 @@ final class MainWindow {
     private var overlay: Widget?
     private var controls: ControlsBar?
     private var controlsRevealer: Widget?
+    private var indicator: IndicatorOverlay?
     private var nextFileBar: Widget?
     private var nextFileLabel: Widget?
     private var video: VideoArea?
@@ -114,6 +115,9 @@ final class MainWindow {
         let overlay = gtk_overlay_new()!
         gtk_overlay_set_child(cast(overlay), box)
         self.overlay = overlay
+        let indicator = IndicatorOverlay()
+        gtk_overlay_add_overlay(cast(overlay), indicator.widget)
+        self.indicator = indicator
         let revealer = gtk_revealer_new()!
         gtk_revealer_set_transition_type(cast(revealer), GTK_REVEALER_TRANSITION_TYPE_CROSSFADE)
         gtk_widget_set_valign(revealer, GTK_ALIGN_END)
@@ -259,6 +263,9 @@ final class MainWindow {
         bridge.bind({ [weak model] in model?.media }) { [weak self] media in
             self?.showPlayer(media != nil)
             if media == nil, let self, self.isFullscreen { gtk_window_unfullscreen(cast(self.window)) }
+        }
+        bridge.bind({ [weak model] in model?.indicator }) { [weak self] indicator in
+            self?.indicator?.update(indicator)
         }
         bridge.bind({ [weak model] in model?.notice }) { [weak self, weak model] notice in
             guard let self, let notice else { return }
