@@ -60,6 +60,22 @@ def minimum_os(path):
     return max(versions, default=(0,))
 
 
+def bundle_minimum(machos, declared):
+    # Helpers are executed during packaging, and the finished app must launch on this Mac.
+    host_version = output(['sw_vers', '-productVersion']).strip()
+    host = tuple(int(p) for p in host_version.split('.'))
+    host = (host + (0, 0))[:3]
+    required = tuple(int(p) for p in declared.split('.'))
+    for path in machos:
+        minimum = minimum_os(path)
+        if (minimum + (0, 0))[:3] > host:
+            version = '.'.join(map(str, minimum))
+            raise SystemExit(f'{path.name} requires macOS {version}, but this Mac runs {host_version}. '
+                             'Use a dependency built for this macOS version or earlier.')
+        required = max(required, minimum)
+    return '.'.join(map(str, required))
+
+
 def expand(reference, origin, executable_dir):
     """Expand @loader_path/@executable_path relative to the file's original location."""
     if reference.startswith('@loader_path'):
@@ -164,12 +180,11 @@ def main():
 
     # Homebrew bottles target the OS they were built on; never claim support below that.
     machos = [main_dir / 'Player', *frameworks.glob('*.dylib'), *helpers.iterdir()]
-    newest = max(minimum_os(p) for p in machos)
     info_path = contents / 'Info.plist'
     info = plistlib.loads(info_path.read_bytes())
-    declared = tuple(int(p) for p in info['LSMinimumSystemVersion'].split('.'))
-    if newest > declared:
-        info['LSMinimumSystemVersion'] = '.'.join(str(p) for p in newest)
+    minimum = bundle_minimum(machos, info['LSMinimumSystemVersion'])
+    if minimum != info['LSMinimumSystemVersion']:
+        info['LSMinimumSystemVersion'] = minimum
         info_path.write_bytes(plistlib.dumps(info))
     print(f'Bundled {len(bundled)} libraries and {len(HELPERS)} helpers; '
           f'minimum macOS {info["LSMinimumSystemVersion"]}')
