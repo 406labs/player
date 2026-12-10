@@ -73,6 +73,7 @@ final class HistoryPage {
         adw_preferences_row_set_use_markup(cast(row), 0)
         let available = entry.isAvailable
         adw_action_row_set_subtitle(cast(row), available ? progress(entry) : "File not found")
+        if let count = entry.bookmarkCount, count > 0 { adw_action_row_add_suffix(cast(row), bookmarkCount(count)) }
         if available {
             gtk_list_box_row_set_activatable(cast(row), 1)
             onSignal(raw(row), "activated") { [weak model] in model?.openHistory(entry) }
@@ -85,6 +86,17 @@ final class HistoryPage {
             gtk_widget_set_sensitive(row, 0)
         }
         return row
+    }
+
+    private func bookmarkCount(_ count: Int) -> Widget {
+        let described = count == 1 ? "1 bookmark" : "\(count) bookmarks"
+        let icon = gtk_image_new_from_icon_name("user-bookmarks-symbolic")!
+        let badge = UI.box(GTK_ORIENTATION_HORIZONTAL, spacing: 4, [icon, UI.label("\(count)", classes: ["numeric", "caption"])])
+        gtk_widget_add_css_class(badge, "dim-label")
+        gtk_widget_set_valign(badge, GTK_ALIGN_CENTER)
+        gtk_widget_set_tooltip_text(badge, described)
+        UI.setAccessibleLabel(badge, described)
+        return badge
     }
 
     private func progress(_ entry: PlaybackHistoryEntry) -> String {
