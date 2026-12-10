@@ -32,7 +32,8 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: ./scripts/ci-platforms.sh "$BASE_SHA" >> "$GITHUB_OUTPUT"
 
-  build:
+  build_macos:
+    name: Build and test (macOS)
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.macos != 'false') }}
     runs-on: macos-15
@@ -75,7 +76,8 @@ jobs:
       - name: Build app and run smoke tests
         run: ./scripts/smoke-ci.sh
 
-  linux:
+  build_linux:
+    name: Build and test (Linux)
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.linux != 'false') }}
     runs-on: ubuntu-24.04
