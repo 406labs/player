@@ -192,6 +192,11 @@ struct TVmazeInfoButton: View {
     private let showingDetails = State(initialValue: false)
     private let choosingShow = State(initialValue: false)
     private let pinned = State(initialValue: false)
+    private let loading = State(initialValue: false)
+    private let details = State(initialValue: TVmazeDetails())
+    private let anchor = State(initialValue: ScreenAnchor())
+    private let arrowEdge = State(initialValue: Edge.bottom)
+    private let popoverHeight = State<CGFloat>(initialValue: TVmazeDetailsView.idealHeight)
 
     init(entry: PlaybackHistoryEntry, preferences: PlayerPreferences = .shared) {
         self.entry = entry; self.preferences = preferences
@@ -199,15 +204,20 @@ struct TVmazeInfoButton: View {
 
     var body: some View {
         if preferences.tvmazeLookupsEnabled, let query = TVmazeQuery(entry: entry) {
-            Button { showingDetails.wrappedValue = true } label: {
-                Image(systemName: preferences.tvmazeSeriesDetails ? "info.circle" : "tv").font(.system(size: 13))
-                    .frame(width: 22, height: 22).contentShape(Rectangle())
+            Button { showDetails(for: query) } label: {
+                Group {
+                    if loading.wrappedValue { ProgressView().controlSize(.mini) }
+                    else { Image(systemName: preferences.tvmazeSeriesDetails ? "info.circle" : "tv").font(.system(size: 13)) }
+                }
+                .frame(width: 22, height: 22).contentShape(Rectangle())
             }
             .buttonStyle(.plain).foregroundStyle(.secondary)
+            .background(ScreenAnchorReader(anchor: anchor.wrappedValue))
             .help(preferences.tvmazeSeriesDetails ? "Series details from TVmaze" : "TVmaze match")
             .accessibilityLabel("TVmaze series")
-            .popover(isPresented: showingDetails.projectedValue, arrowEdge: .bottom) {
-                TVmazeDetailsView(query: query, preferences: preferences, pinned: pinned.wrappedValue) {
+            .popover(isPresented: showingDetails.projectedValue, arrowEdge: arrowEdge.wrappedValue) {
+                TVmazeDetailsView(query: query, preferences: preferences, pinned: pinned.wrappedValue,
+                                  maxHeight: popoverHeight.wrappedValue, details: details.wrappedValue) {
                     showingDetails.wrappedValue = false
                     DispatchQueue.main.async { choosingShow.wrappedValue = true }
                 } onReset: {
@@ -222,36 +232,108 @@ struct TVmazeInfoButton: View {
             .sheet(isPresented: choosingShow.projectedValue) { TVmazeShowPicker(query: query, preferences: preferences) }
         }
     }
+
+    /// macOS places a popover for the size it has when it opens and doesn't move it when its content grows.
+    /// Opened on "Loading…", it grew off its arrow and past the screen edge once TVmaze answered. So the
+    /// details load first, and the popover opens on the side with room for them, no taller than that room.
+    private func showDetails(for query: TVmazeQuery) {
+        guard !loading.wrappedValue else { return }
+        loading.wrappedValue = true
+        Task {
+            details.wrappedValue = await TVmazeDetails.load(query: query, preferences: preferences)
+            loading.wrappedValue = false
+            if let room = anchor.wrappedValue.room() {
+                let below = room.below >= TVmazeDetailsView.idealHeight + Self.popoverChrome || room.below >= room.above
+                arrowEdge.wrappedValue = below ? .bottom : .top
+                popoverHeight.wrappedValue = max(160, (below ? room.below : room.above) - Self.popoverChrome)
+            }
+            showingDetails.wrappedValue = true
+        }
+    }
+
+    /// The popover's arrow plus a little space from the screen edge.
+    private static let popoverChrome: CGFloat = 32
+}
+
+/// Remembers the AppKit view behind a SwiftUI view, to find where that view sits on screen.
+@MainActor final class ScreenAnchor {
+    weak var view: NSView?
+
+    /// Points between the view and the top and bottom of its screen's usable area.
+    func room() -> (above: CGFloat, below: CGFloat)? {
+        guard let view, let window = view.window, let screen = window.screen ?? NSScreen.main else { return nil }
+        let frame = window.convertToScreen(view.convert(view.bounds, to: nil))
+        let visible = screen.visibleFrame
+        return (visible.maxY - frame.maxY, frame.minY - visible.minY)
+    }
+}
+
+private struct ScreenAnchorReader: NSViewRepresentable {
+    let anchor: ScreenAnchor
+    func makeNSView(context: Context) -> NSView { let view = NSView(); anchor.view = view; return view }
+    func updateNSView(_ view: NSView, context: Context) { anchor.view = view }
+}
+
+/// What the details popover shows: the matched show and its cast, or why there's no match.
+struct TVmazeDetails {
+    var show: TVmazeShow?
+    var cast: [TVmazeCastMember] = []
+    var message = "Loading…"
+
+    static func load(query: TVmazeQuery, preferences: PlayerPreferences) async -> TVmazeDetails {
+        do {
+            guard let found = try await TVmazeService.shared.show(for: query, matchAliases: preferences.tvmazeAlternateTitles) else {
+                return TVmazeDetails(message: "TVmaze has no confident match for “\(query.title)”.")
+            }
+            let cast = preferences.tvmazeCast ? (try? await TVmazeService.shared.cast(of: found)) ?? [] : []
+            return TVmazeDetails(show: found, cast: cast)
+        } catch {
+            return TVmazeDetails(message: "Could not reach TVmaze.")
+        }
+    }
 }
 
 struct TVmazeDetailsView: View {
     let query: TVmazeQuery
     @ObservedObject var preferences: PlayerPreferences
     let pinned: Bool
+    let maxHeight: CGFloat
     let onChoose: () -> Void
     let onReset: () -> Void
-    private let show = State<TVmazeShow?>(initialValue: nil)
-    private let cast = State<[TVmazeCastMember]>(initialValue: [])
-    private let state = State(initialValue: "Loading…")
-    private let detailsHeight = State<CGFloat>(initialValue: 0)
+    private let loaded: State<TVmazeDetails>
+    private let preloaded: Bool
 
+    /// Pass `details` already loaded so the popover opens at its final size; without them it loads its own.
     init(query: TVmazeQuery, preferences: PlayerPreferences = .shared, pinned: Bool = false,
+         maxHeight: CGFloat = TVmazeDetailsView.idealHeight, details: TVmazeDetails? = nil,
          onChoose: @escaping () -> Void = {}, onReset: @escaping () -> Void = {}) {
-        self.query = query; self.preferences = preferences; self.pinned = pinned
+        self.query = query; self.preferences = preferences; self.pinned = pinned; self.maxHeight = maxHeight
         self.onChoose = onChoose; self.onReset = onReset
+        loaded = State(initialValue: details ?? TVmazeDetails()); preloaded = details != nil
     }
 
-    /// Tallest the scrolling part gets, so the popover always fits on screen; the buttons below it stay put.
+    /// Tallest the scrolling part gets on a roomy screen; the buttons below it stay put.
     static let maxDetailsHeight: CGFloat = 420
+    static let footerHeight: CGFloat = 44
+    /// The whole popover at its tallest: the scrolling part plus the footer.
+    static let idealHeight: CGFloat = maxDetailsHeight + footerHeight
+
+    /// The scrolling part's cap, shrunk when the screen has less room than the popover would like.
+    private var detailsCap: CGFloat { max(80, min(Self.maxDetailsHeight, maxHeight - Self.footerHeight)) }
 
     var body: some View {
         VStack(spacing: 0) {
-            ScrollView {
-                details.padding(16)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { detailsHeight.wrappedValue = $0 }
-            }
-            .scrollBounceBehavior(.basedOnSize)
-            .frame(height: min(detailsHeight.wrappedValue, Self.maxDetailsHeight))
+            // An invisible copy sets the height, as tall as the details up to the cap, in the very first layout.
+            // Sizing from a measurement instead took a second pass, and the popover had already opened by then.
+            details.padding(16).fixedSize(horizontal: false, vertical: true)
+                .hidden().accessibilityHidden(true)
+                .frame(maxHeight: detailsCap, alignment: .top)
+                .overlay {
+                    ScrollView { details.padding(16) }
+                        .scrollBounceBehavior(.basedOnSize)
+                        .defaultScrollAnchor(.top)
+                }
+                .clipped()
             Divider()
             HStack {
                 Text(pinned ? "You chose this show." : "Not the right show?").font(.caption).foregroundStyle(.secondary)
@@ -259,24 +341,19 @@ struct TVmazeDetailsView: View {
                 if pinned { Button("Use Automatic Match", action: onReset).controlSize(.small) }
                 Button("Choose Show…", action: onChoose).controlSize(.small)
             }
-            .padding(.horizontal, 16).padding(.vertical, 12)
+            .padding(.horizontal, 16).frame(height: Self.footerHeight)
         }
         .frame(width: 380)
         .task(id: preferences.tvmazeMatchRevision) {
-            do {
-                guard let found = try await TVmazeService.shared.show(for: query, matchAliases: preferences.tvmazeAlternateTitles) else {
-                    state.wrappedValue = "TVmaze has no confident match for “\(query.title)”."; return
-                }
-                show.wrappedValue = found
-                if preferences.tvmazeCast { cast.wrappedValue = (try? await TVmazeService.shared.cast(of: found)) ?? [] }
-            } catch is CancellationError {
-            } catch { state.wrappedValue = "Could not reach TVmaze." }
+            guard !preloaded else { return }
+            let found = await TVmazeDetails.load(query: query, preferences: preferences)
+            if !Task.isCancelled { loaded.wrappedValue = found }
         }
     }
 
     @ViewBuilder private var details: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if let show = show.wrappedValue {
+            if let show = loaded.wrappedValue.show {
                 HStack(alignment: .top, spacing: 12) {
                     TVmazeRemoteImage(link: show.image?.medium).frame(width: 72, height: 102)
                     VStack(alignment: .leading, spacing: 4) {
@@ -298,15 +375,15 @@ struct TVmazeDetailsView: View {
                 if preferences.tvmazeSeriesDetails, let summary = show.plainSummary {
                     ScrollView { Text(summary).font(.callout).frame(maxWidth: .infinity, alignment: .leading) }.frame(maxHeight: 130)
                 }
-                if preferences.tvmazeSeriesDetails, preferences.tvmazeCast, !cast.wrappedValue.isEmpty {
+                if preferences.tvmazeSeriesDetails, preferences.tvmazeCast, !loaded.wrappedValue.cast.isEmpty {
                     Divider()
                     Text("Cast").font(.headline)
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .top), count: 4), spacing: 12) {
-                        ForEach(cast.wrappedValue.prefix(12)) { member in castMember(member) }
+                        ForEach(loaded.wrappedValue.cast.prefix(12)) { member in castMember(member) }
                     }
                 }
             } else {
-                Text(state.wrappedValue).foregroundStyle(.secondary).frame(maxWidth: .infinity)
+                Text(loaded.wrappedValue.message).foregroundStyle(.secondary).frame(maxWidth: .infinity)
             }
         }
     }
