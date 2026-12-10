@@ -302,7 +302,17 @@ final class PlayerPreferences: ObservableObject, PlaybackSettings {
         let palette = currentPalette
         guard appliesToApplication, appliedIconPalette != palette else { return }
         appliedIconPalette = palette
-        NSApp?.applicationIconImage = AppIcon.image(accent: NSColor(palette.accentColor), background: NSColor(palette.surface))
+        let icon = AppIcon.image(accent: NSColor(palette.accentColor), background: NSColor(palette.surface))
+        NSApp?.applicationIconImage = icon
+
+        // After quit, the Dock reads the app's Finder icon.
+        let bundle = Bundle.main.bundleURL
+        guard bundle.pathExtension == "app", !CommandLine.arguments.contains("--smoke-test"),
+              FileManager.default.isWritableFile(atPath: bundle.path) else { return }
+        let usesBundledIcon = palette == PlayerTheme.builtIns[0].dark
+        if !NSWorkspace.shared.setIcon(usesBundledIcon ? nil : icon, forFile: bundle.path, options: []) {
+            NSLog("Could not update the Finder icon for %@", bundle.path)
+        }
     }
     private func applyAppearance() {
         guard appliesToApplication else { return }
