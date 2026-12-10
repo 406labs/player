@@ -6,7 +6,7 @@ import PlayerEngine
 @testable import PlayerPresentation
 
 /// A player model wired to a fake engine, a manual clock and a private folder.
-private final class Harness {
+final class Harness {
     let root: URL
     let scheduler = ManualScheduler()
     let engine = FakePlaybackEngine()
@@ -198,6 +198,31 @@ struct PlayerModelTests {
         harness.settings.videoRenderingQuality = .highQuality
         #expect(harness.engine.renderingQuality == .highQuality)
         _ = second
+    }
+
+    @Test func commandAvailabilityFollowsWhatIsLoaded() throws {
+        let harness = try Harness()
+        let model = harness.model
+        #expect(!model.canBookmark && !model.canJumpToTime && !model.hasChapters && !model.canRestoreBookmarks)
+
+        // Before the duration is known nothing can be bookmarked or jumped to.
+        harness.play(try harness.media("Live.mkv"), duration: 0)
+        #expect(model.loaded)
+        #expect(!model.canBookmark && !model.canJumpToTime)
+
+        harness.play(try harness.media("Episode 1.mkv"))
+        #expect(model.canBookmark && model.canJumpToTime)
+        #expect(!model.hasChapters)
+        #expect(!model.canRestoreBookmarks)
+        model.addBookmark(at: 100)
+        model.removeAllBookmarks()
+        #expect(model.canRestoreBookmarks)
+        model.restoreRemovedBookmarks()
+        #expect(!model.canRestoreBookmarks)
+
+        harness.engine.lists["chapter-list"] = [["time": 0.0, "title": "Opening"], ["time": 90.0, "title": "Part A"]]
+        harness.play(try harness.media("Episode 2.mkv"))
+        #expect(model.hasChapters)
     }
 
     @Test func observedPropertyListCoversEveryObservedStoredProperty() throws {
