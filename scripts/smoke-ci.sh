@@ -1,8 +1,11 @@
 #!/bin/bash
 # Run every documented smoke-test variant and report all failures at the end,
 # so one broken check doesn't hide the rest. Used by CI on the macOS runner.
-set -uo pipefail
+set -euo pipefail
 cd "$(dirname "$0")/.."
+prepared_dir="$(mktemp -d /tmp/player-smoke-suite.XXXXXX)"
+trap 'rm -rf "$prepared_dir"' EXIT
+./scripts/prepare-smoke-tests.sh "$prepared_dir"
 
 variants=(
     ""
@@ -53,7 +56,7 @@ for variant in "${variants[@]}"; do
     label="${variant:-default}"
     echo "::group::smoke ${label}"
     # shellcheck disable=SC2086
-    if ./scripts/smoke-test.sh $variant; then
+    if ./scripts/smoke-test.sh --prepared "$prepared_dir" $variant; then
         echo "::endgroup::"
     else
         echo "::endgroup::"

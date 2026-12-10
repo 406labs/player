@@ -17,7 +17,24 @@ env:
   MACOSX_DEPLOYMENT_TARGET: "15.0"
 
 jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    outputs:
+      macos: ${{ steps.platforms.outputs.macos }}
+      linux: ${{ steps.platforms.outputs.linux }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Include the base parent of GitHub's PR merge commit or a single-commit push.
+          fetch-depth: 2
+      - id: platforms
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: ./scripts/ci-platforms.sh "$BASE_SHA" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.macos != 'false') }}
     runs-on: macos-15
     timeout-minutes: 60
     steps:
@@ -49,19 +66,18 @@ jobs:
           path: .build/vendor/mpv
           key: ${{ steps.mpv-cache.outputs.cache-primary-key }}
 
-      - name: Build app
-        run: ./scripts/build-app.sh
-
       - name: Run tests
         run: ./scripts/test.sh
 
       - name: Run pane layout checks
         run: ./scripts/test-pane-layout.sh
 
-      - name: Run smoke tests
+      - name: Build app and run smoke tests
         run: ./scripts/smoke-ci.sh
 
   linux:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.linux != 'false') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     # Ubuntu 24.04 is the oldest distro the AppImage supports, so build and test there.

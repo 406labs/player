@@ -5,24 +5,13 @@ fixture_dir="$(mktemp -d /tmp/player-smoke.XXXXXX)"
 trap 'rm -rf "$fixture_dir"' EXIT
 # Test settings live here instead of ~/Library/Preferences, where macOS leaves a file behind for every domain.
 export PLAYER_SMOKE_DEFAULTS="$fixture_dir/defaults"
-cat > "$fixture_dir/subtitles.srt" <<'SRT'
-1
-00:00:02,000 --> 00:00:05,000
-This is a local playback test.
-
-2
-00:00:08,000 --> 00:00:12,000
-Match this line to the moment you hear it.
-
-3
-00:00:15,000 --> 00:00:19,000
-Your subtitle timing is remembered.
-SRT
-ffmpeg -nostdin -v error -f lavfi -i 'testsrc2=size=960x540:rate=24:duration=24' \
-    -f lavfi -i 'sine=frequency=440:duration=24' -i "$fixture_dir/subtitles.srt" \
-    -map 0:v -map 1:a -map 1:a -map 2:s -map 2:s -c:v libx264 -preset ultrafast -crf 28 -c:a aac -c:s srt \
-    -metadata:s:a:0 language=eng -metadata:s:a:1 language=spa \
-    -metadata:s:s:0 language=eng -metadata:s:s:1 language=spa -y "$fixture_dir/Playback test.mkv"
+if [[ "${1:-}" == "--prepared" ]]; then
+    # The suite already built Player. Each variant can rename files and write playback xattrs.
+    cp "$2/subtitles.srt" "$2/Playback test.mkv" "$fixture_dir/"
+    shift 2
+else
+    ./scripts/prepare-smoke-tests.sh "$fixture_dir"
+fi
 media_file="$fixture_dir/Playback test.mkv"
 if [[ " $* " == *" --preview-test "* ]]; then
     cat > "$fixture_dir/preview-chapters.txt" <<'CHAPTERS'
@@ -122,7 +111,6 @@ CHAPTERS
     media_file="$fixture_dir/Episode 1.mkv"
     cp "$media_file" "$fixture_dir/Episode 2.mkv"
 fi
-./scripts/build-app.sh
 if [[ " $* " == *" --render-test "* ]]; then
     export PLAYER_RENDER_STATS="$fixture_dir/render-stats.json"
 fi
