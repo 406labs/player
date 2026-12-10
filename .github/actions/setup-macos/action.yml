@@ -1,8 +1,8 @@
 name: Set up the macOS build
 description: Select Xcode and install Player's native dependencies.
 inputs:
-  save-mpv-cache:
-    description: Save a newly built libmpv for future runs.
+  save-cache:
+    description: Save the native dependencies on a cache miss.
     default: 'false'
 runs:
   using: composite
@@ -10,22 +10,32 @@ runs:
     - uses: maxim-lobanov/setup-xcode@v1
       with:
         xcode-version: latest-stable
-    - name: Install dependencies
+    - name: Identify the hosted runner image
+      id: image
       shell: bash
-      run: brew install mpv pkgconf python ffmpeg chromaprint
-    - name: Restore libmpv build
-      id: mpv-cache
+      run: echo "version=${ImageOS:?}-${ImageVersion:?}" >> "$GITHUB_OUTPUT"
+    - name: Restore native dependency cache
+      id: deps
       uses: actions/cache/restore@v4
       with:
-        path: .build/vendor/mpv
-        key: mpv-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/build-mpv.py', 'Support/mpv/*.patch') }}
-        restore-keys: mpv-${{ runner.os }}-${{ runner.arch }}-
-    - name: Build libmpv
+        path: |
+          ${{ runner.temp }}/player-homebrew.tar
+          .build/vendor/mpv
+        key: native-${{ runner.arch }}-${{ steps.image.outputs.version }}-${{ env.MACOSX_DEPLOYMENT_TARGET }}-${{ hashFiles('.github/actions/setup-macos/*', 'scripts/build-mpv.py', 'Support/mpv/*.patch') }}
+    - name: Set up Homebrew dependencies
+      shell: bash
+      env:
+        CACHE_HIT: ${{ steps.deps.outputs.cache-hit }}
+        SAVE_CACHE: ${{ inputs.save-cache }}
+      run: bash "$GITHUB_ACTION_PATH/homebrew.sh"
+    - name: Verify or build libmpv
       shell: bash
       run: python3 scripts/build-mpv.py
-    - name: Save libmpv build
-      if: inputs.save-mpv-cache == 'true' && steps.mpv-cache.outputs.cache-hit != 'true'
+    - name: Save native dependency cache
+      if: inputs.save-cache == 'true' && steps.deps.outputs.cache-hit != 'true'
       uses: actions/cache/save@v4
       with:
-        path: .build/vendor/mpv
-        key: ${{ steps.mpv-cache.outputs.cache-primary-key }}
+        path: |
+          ${{ runner.temp }}/player-homebrew.tar
+          .build/vendor/mpv
+        key: ${{ steps.deps.outputs.cache-primary-key }}
