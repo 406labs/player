@@ -640,6 +640,10 @@ package final class PlayerModel {
     private func loadPendingMedia() {
         guard engine.rendererReady, let pendingMedia else { return }
         self.pendingMedia = nil
+        // Let Matroska's cue index find subtitles that started well before the opening position.
+        // The separate lookback for files without indexed cue durations stays bounded.
+        let start = pendingStart ?? record.resumePosition
+        engine.set("demuxer-mkv-subtitle-preroll-secs-index", "\(max(10, start))")
         if engine.command(["loadfile", pendingMedia.path]) < 0 { notice = "Could not open this media file." }
     }
 
@@ -656,8 +660,7 @@ package final class PlayerModel {
         }
         applySubtitleAppearance()
         duration = engine.playbackState.duration ?? 0
-        if let start = pendingStart { seek(start, showFeedback: false) }
-        else if record.resumePosition > 0 { seek(record.resumePosition, showFeedback: false) }
+        let start = pendingStart ?? (record.resumePosition > 0 ? record.resumePosition : nil)
         pendingStart = nil
         for path in record.externalSubtitles where FileManager.default.isReadableFile(atPath: path) {
             engine.command(["sub-add", path, "auto"])
@@ -675,6 +678,8 @@ package final class PlayerModel {
         } else {
             activateAudio(0)
         }
+        // mpv can only recover overlapping cues for a track selected when the seek runs.
+        if let start { seek(start, showFeedback: false) }
         if metadataEnabled && capabilities.fileManagerProgress { fileManagerProgress.markOpened(media) }
         let chapterTitle = chapters.last { $0.time <= record.position }?.title
         changeHistory { try $0.recordOpened(media, position: record.position, duration: duration > 0 ? duration : record.duration, chapterTitle: chapterTitle) }
@@ -1218,6 +1223,15 @@ package final class PlayerModel {
         transcriptStatus = "Reading subtitle lines…"
         let styled = canExportStyledSubtitles
         let input = track.externalFile.map { URL(fileURLWithPath: $0) } ?? media
+        // MicroDVD stores frame numbers. FFmpeg honors the file's declared rate first,
+        // and uses subfps for headerless files just as mpv uses the video's rate.
+        let inputOptions: [String]
+        if track.externalFile != nil, track.codec == "microdvd" {
+            // mpv uses 25 fps when there is no selected video stream.
+            let fps = tracks.contains { $0.kind == "video" && $0.selected }
+                ? engine.number("current-tracks/video/demux-fps") ?? engine.number("container-fps") ?? 0 : 25
+            inputOptions = fps.isFinite && fps > 0 ? ["-subfps", "\(fps)"] : []
+        } else { inputOptions = [] }
         let process = Process(); extraction = process
         let extracts = capabilities.transcriptExtraction, scheduler = self.scheduler
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
@@ -1230,7 +1244,7 @@ package final class PlayerModel {
                     let temporary = FileManager.default.temporaryDirectory.appendingPathComponent("player-\(generation).srt")
                     defer { try? FileManager.default.removeItem(at: temporary) }
                     process.executableURL = URL(fileURLWithPath: executable)
-                    process.arguments = ["-nostdin", "-v", "error", "-i", input.path, "-map",
+                    process.arguments = ["-nostdin", "-v", "error"] + inputOptions + ["-i", input.path, "-map",
                         track.externalFile == nil ? "0:\(track.streamIndex ?? 0)" : "0:s:0", "-c:s", "srt", "-y", temporary.path]
                     process.standardOutput = FileHandle.nullDevice; process.standardError = FileHandle.nullDevice
                     do {
