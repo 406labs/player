@@ -59,7 +59,8 @@ package final class PlayerModel {
         return adjusted.isValid(duration: duration) ? adjusted : nil
     }
     private func canSkipSegment(_ kind: EpisodeSegmentKind) -> Bool {
-        guard loaded, !isSeeking, let interval = playbackSegment(kind), interval.contains(position) else { return false }
+        guard loaded, !isSeeking, let interval = playbackSegment(kind),
+              interval.contains(position) else { return false }
         // Paused exact seeks can settle just before the requested timestamp.
         // Do not offer another skip for the final fraction of a second.
         return interval.end - position > 0.1
@@ -1352,7 +1353,7 @@ package final class PlayerModel {
                               language: track.language, trackKey: trackKey, duration: duration, kind: kind,
                               audioTrackCount: embeddedTracks.count)) { [weak self] result in
             guard let self, self.mediaSession == session, self.audioTracks.first(where: { $0.id == self.selectedAudioID })?.key == trackKey else { return }
-            self.episodeSegments[kind] = SegmentState(interval: result.interval)
+            self.episodeSegments[kind] = SegmentState(interval: result.skipInterval)
         }
     }
     package func skipCurrentSegment() {

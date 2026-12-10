@@ -26,6 +26,13 @@ public final class IntroAnalysis {
     public struct Result {
         public let interval: IntroInterval?
         public let message: String
+        package let skipInterval: IntroInterval?
+        public var skipOfferStart: Double? { skipInterval?.start }
+        fileprivate init(_ timing: IntroSkipTiming? = nil, message: String) {
+            interval = timing?.interval
+            skipInterval = timing.map { IntroInterval(start: $0.offerStart, end: $0.interval.end) }
+            self.message = message
+        }
     }
     private static let queue = DispatchQueue(label: "player.episode-segment-analysis", qos: .utility)
     private let lock = NSLock()
@@ -77,11 +84,11 @@ public final class IntroAnalysis {
         }
     }
     private func perform(_ request: Request, token: UUID) -> Result {
-        guard request.duration.isFinite, request.duration > 0 else { return Result(interval: nil, message: "Duration is unavailable.") }
-        guard let identity = IntroMediaIdentity(url: request.media) else { return Result(interval: nil, message: "This file cannot be analyzed.") }
+        guard request.duration.isFinite, request.duration > 0 else { return Result(message: "Duration is unavailable.") }
+        guard let identity = IntroMediaIdentity(url: request.media) else { return Result(message: "This file cannot be analyzed.") }
         let episode = IntroEpisode(filename: request.media.lastPathComponent)
         if store.override(for: identity, kind: request.kind)?.source == .dismissed {
-            return Result(interval: nil, message: "This segment was dismissed.")
+            return Result(message: "This segment was dismissed.")
         }
         var seen: Set<URL> = [request.media.standardizedFileURL.resolvingSymlinksInPath()]
         let references = Self.candidates(for: request.media)
@@ -96,17 +103,17 @@ public final class IntroAnalysis {
         // Migrate retained windows on the analysis queue; no source audio is decoded.
         let maintenanceDeadline = Date().addingTimeInterval(20)
         _ = store.compactStoredFingerprints { self.current(token) && Date() < maintenanceDeadline }
-        guard current(token) else { return Result(interval: nil, message: "Analysis cancelled.") }
+        guard current(token) else { return Result(message: "Analysis cancelled.") }
         if let known = store.knownCompactMatch(identity: identity, stream: request.stream, kind: request.kind,
                                                language: request.language, ordinal: request.audioOrdinal, liveFiles: liveFiles) {
-            return Result(interval: known, message: "\(request.kind.title) found in the cache.")
+            return Result(known, message: "\(request.kind.title) found in the cache.")
         }
         guard Self.executable("ffmpeg") != nil, Self.executable("ffprobe") != nil, Self.executable("fpcalc") != nil else {
             if let saved = store.detection(for: identity, track: request.trackKey, kind: request.kind),
-               let interval = saved.interval, interval.isValid(duration: request.duration) {
-                return Result(interval: interval, message: "\(request.kind.title) found in the cache.")
+               let timing = saved.skipTiming(for: request.kind), timing.interval.isValid(duration: request.duration) {
+                return Result(timing, message: "\(request.kind.title) found in the cache.")
             }
-            return Result(interval: nil, message: "Intro and outro detection needs FFmpeg and Chromaprint.")
+            return Result(message: "Intro and outro detection needs FFmpeg and Chromaprint.")
         }
         do {
             let deadline = Date().addingTimeInterval(120)
@@ -129,10 +136,11 @@ public final class IntroAnalysis {
                     ? Set(templates.filter { $0.extendsOpening(in: template) }.map(\.id)) : nil
                 try? store.attach(observation, interval: interval, to: template, playbackInterval: visual, checkedLongerTemplates: checked)
                 let references = template.members.prefix(template.requiredEvidence).map(\.identity).filter { $0 != identity }
-                try? store.saveDetection(.init(interval: visual ?? interval, source: .audio, references: references,
-                                               strongPair: references.count == 1 ? true : nil),
+                let timing = IntroSkipTiming(interval: visual ?? interval, fingerprintStart: interval.start, kind: request.kind)
+                try? store.saveDetection(.init(interval: timing.interval, source: .audio, references: references,
+                                               strongPair: references.count == 1 ? true : nil, fingerprintStart: interval.start),
                                          for: identity, track: request.trackKey, kind: request.kind)
-                return Result(interval: visual ?? interval, message: "\(request.kind.title) found by a shared fingerprint.")
+                return Result(timing, message: "\(request.kind.title) found by a shared fingerprint.")
             }
             try? store.saveObservation(observation)
             var consensus = IntroFingerprintConsensus(observation)
@@ -146,16 +154,17 @@ public final class IntroAnalysis {
                     visual = try visualTiming(observation, interval: confirmed.interval, reference: reference.identity,
                                               referenceInterval: range, token: token, deadline: deadline)
                 }
-                let playback = visual ?? confirmed.interval
+                let timing = IntroSkipTiming(interval: visual ?? confirmed.interval, fingerprintStart: confirmed.interval.start, kind: request.kind)
                 for source in confirmed.supporting { library.markUsed(source) }
                 do {
-                    try store.saveDetection(IntroRecord(interval: playback, source: .audio,
-                        references: confirmed.supporting.map(\.identity), strongPair: confirmed.strongPair ? true : nil),
+                    try store.saveDetection(IntroRecord(interval: timing.interval, source: .audio,
+                        references: confirmed.supporting.map(\.identity), strongPair: confirmed.strongPair ? true : nil,
+                        fingerprintStart: confirmed.interval.start),
                         for: identity, track: request.trackKey, kind: request.kind)
                     _ = try store.compact(observation, confirmation: confirmed, playbackInterval: visual,
                                           shouldContinue: { self.current(token) && Date() < deadline })
-                } catch { return Result(interval: playback, message: "\(request.kind.title) found, but it could not be cached for next time.") }
-                return Result(interval: playback, message: "\(request.kind.title) found by audio matching.")
+                } catch { return Result(timing, message: "\(request.kind.title) found, but it could not be cached for next time.") }
+                return Result(timing, message: "\(request.kind.title) found by audio matching.")
             }
             for snapshot in library.references(for: episode, kind: request.kind) {
                 guard current(token) else { throw Failure.cancelled }
@@ -186,9 +195,9 @@ public final class IntroAnalysis {
                 } catch Failure.cancelled { throw Failure.cancelled }
                 catch { continue }
             }
-            return Result(interval: nil, message: "No confident \(request.kind.rawValue) match.")
-        } catch Failure.cancelled { return Result(interval: nil, message: "Analysis cancelled.") }
-        catch { return Result(interval: nil, message: "Could not analyze this audio.") }
+            return Result(message: "No confident \(request.kind.rawValue) match.")
+        } catch Failure.cancelled { return Result(message: "Analysis cancelled.") }
+        catch { return Result(message: "Could not analyze this audio.") }
     }
     private func visualTiming(_ episode: IntroFingerprintSnapshot, interval: IntroInterval, reference: IntroMediaIdentity,
                               referenceInterval: IntroInterval, token: UUID, deadline: Date) throws -> IntroInterval? {

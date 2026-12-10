@@ -222,7 +222,7 @@ extension IntroStore {
         }
     }
     func knownCompactMatch(identity: IntroMediaIdentity, stream: Int, kind: EpisodeSegmentKind,
-                           language: String?, ordinal: Int, liveFiles: [String: IntroMediaIdentity]) -> IntroInterval? {
+                           language: String?, ordinal: Int, liveFiles: [String: IntroMediaIdentity]) -> IntroSkipTiming? {
         guard override(for: identity, kind: kind)?.source != .dismissed else { return nil }
         let templates = usableTemplates(kind: kind, liveFiles: liveFiles)
         let matches = templates.compactMap { template -> TemplateMatch? in
@@ -238,9 +238,11 @@ extension IntroStore {
         if kind == .intro, best.1.length < IntroDetection.shortOpening.lowerBound,
            templates.contains(where: { member.checkedLongerTemplates?.contains($0.id) != true && $0.extendsOpening(in: best.0) }) { return nil }
         library.markUsed(best.0)
-        if let visual = member.playbackInterval, visual.isValid(duration: member.duration),
-           visual.agrees(with: best.1) { return visual }
-        return best.1
+        let audio = member.interval
+        if let visual = member.playbackInterval, visual.isValid(duration: member.duration), visual.agrees(with: audio) {
+            return IntroSkipTiming(interval: visual, fingerprintStart: audio.start, kind: kind)
+        }
+        return IntroSkipTiming(interval: audio, fingerprintStart: audio.start, kind: kind)
     }
     func compactMatch(_ snapshot: IntroFingerprintSnapshot, liveFiles: [String: IntroMediaIdentity]) -> (IntroFingerprintTemplate, IntroInterval)? {
         compactMatch(snapshot, templates: usableTemplates(kind: snapshot.kind, liveFiles: liveFiles))

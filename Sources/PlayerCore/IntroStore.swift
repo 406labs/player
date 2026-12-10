@@ -29,9 +29,20 @@ public struct IntroRecord: Codable, Equatable, Sendable {
     public let source: Source
     public let references: [IntroMediaIdentity]
     public let strongPair: Bool?
-    public init(interval: IntroInterval?, source: Source, references: [IntroMediaIdentity] = [], strongPair: Bool? = nil) {
+    public let fingerprintStart: Double?
+    public init(interval: IntroInterval?, source: Source, references: [IntroMediaIdentity] = [], strongPair: Bool? = nil,
+                fingerprintStart: Double? = nil) {
         self.interval = interval; self.source = source; self.references = references
-        self.strongPair = strongPair
+        self.strongPair = strongPair; self.fingerprintStart = fingerprintStart
+    }
+
+    func skipTiming(for kind: EpisodeSegmentKind) -> IntroSkipTiming? {
+        guard let interval else { return nil }
+        // Older track records stored only the final interval. Audio starts
+        // lie on the fingerprint grid; visual offsets are in eighths of a second.
+        let index = (interval.start - IntroDetection.delay / 2) / IntroDetection.step
+        let legacyAudioStart = abs(index - index.rounded()) < 0.000001 ? interval.start : nil
+        return IntroSkipTiming(interval: interval, fingerprintStart: fingerprintStart ?? legacyAudioStart, kind: kind)
     }
 }
 
