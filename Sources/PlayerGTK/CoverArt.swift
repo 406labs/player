@@ -88,9 +88,11 @@ final class CoverArt {
                        "hr-seek": "yes", "hwdec": "no", "audio": "no", "sid": "no"]
         for (key, value) in options { mpv_set_option_string(handle, key, value) }
         guard mpv_initialize(handle) >= 0 else { return false }
-        let arguments = ["loadfile", path].map { strdup($0) }
+        let command: [String] = ["loadfile", path]
+        let arguments: [UnsafeMutablePointer<CChar>?] = command.map { strdup($0) }
         defer { arguments.forEach { free($0) } }
-        var pointers = arguments.map { UnsafePointer<CChar>($0) }; pointers.append(nil)
+        var pointers: [UnsafePointer<CChar>?] = arguments.map { UnsafePointer($0) }
+        pointers.append(nil)
         guard pointers.withUnsafeMutableBufferPointer({ mpv_command(handle, $0.baseAddress) }) >= 0 else { return false }
         let deadline = Date().addingTimeInterval(10)
         while Date() < deadline, let event = mpv_wait_event(handle, 1) {
