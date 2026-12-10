@@ -7,6 +7,8 @@ export PKG_CONFIG_PATH="$mpv_prefix/lib/pkgconfig:$(brew --prefix)/lib/pkgconfig
 swift build -c release
 bin_dir="$(swift build -c release --show-bin-path)"
 app="$PWD/dist/Player.app"
+# A previously launched build can carry Finder custom-icon metadata that codesign rejects.
+rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/Frameworks"
 cp "$bin_dir/Player" "$app/Contents/MacOS/Player"
 cp "$mpv_prefix/lib/libmpv.2.dylib" "$app/Contents/Frameworks/libmpv.2.dylib"
