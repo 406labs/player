@@ -6,18 +6,18 @@ import PlayerPresentation
 /// Advertises the active file to macOS so the media key reaches Player even
 /// when another window has focus. Hidden tests never claim system playback.
 final class MediaRemoteController {
-    enum Action { case play, pause, toggle, previous, next }
+    typealias Action = NowPlayingSession.Command
 
-    private weak var model: PlayerModel?
+    private let session: NowPlayingSession
     private let publishesToSystem: Bool
-    private var seekSubscription: SchedulerToken?
+    private var changeSubscription: SchedulerToken?
     private(set) var refreshCount = 0
     private var targets: [(MPRemoteCommand, Any, Action)] = []
     private(set) var info: [String: Any]?
     private(set) var state: MPNowPlayingPlaybackState = .stopped
 
     init(model: PlayerModel, publishesToSystem: Bool = true) {
-        self.model = model
+        session = NowPlayingSession(model: model)
         self.publishesToSystem = publishesToSystem
         if publishesToSystem {
             let center = MPRemoteCommandCenter.shared()
@@ -35,43 +35,33 @@ final class MediaRemoteController {
                 targets.append((command, target, action))
             }
         }
-        ObservationBridge(scheduler: RunLoopScheduler.shared).bind({ [weak model] in
-            _ = (model?.media, model?.paused, model?.duration, model?.loaded, model?.tracks, model?.folderQueue)
-        }) { [weak self] _ in self?.refresh() }
-        // Seeks change the position without a property the bridge watches.
-        seekSubscription = model.playbackDiscontinuity.subscribe { [weak self] in
-            RunLoopScheduler.shared.perform { self?.refresh() }
-        }
+        changeSubscription = session.changed.subscribe { [weak self] in self?.refresh() }
+        refresh()
     }
 
     @discardableResult
     func handle(_ action: Action) -> MPRemoteCommandHandlerStatus {
-        guard let model, model.loaded else { return .noActionableNowPlayingItem }
-        switch action {
-        case .toggle: model.togglePause()
-        case .play: if model.mpv.flag("pause") { model.togglePause() }
-        case .pause: if !model.mpv.flag("pause") { model.togglePause() }
-        case .previous, .next:
-            let original = model.media
-            model.navigateFolder(action == .previous ? -1 : 1)
-            refresh()
-            return model.media == original ? .noSuchContent : .success
+        let outcome = session.perform(action)
+        if outcome != .nothingLoaded { refresh() }
+        switch outcome {
+        case .done: return .success
+        case .nothingLoaded: return .noActionableNowPlayingItem
+        case .noAdjacentFile: return .noSuchContent
         }
-        refresh()
-        return .success
     }
 
     private func refresh() {
         refreshCount += 1
-        let available = model?.loaded == true && model?.media != nil
-        if available, let model, let media = model.media {
-            state = model.paused ? .paused : .playing
-            info = [MPMediaItemPropertyTitle: media.deletingPathExtension().lastPathComponent,
-                    MPMediaItemPropertyPlaybackDuration: model.duration,
-                    MPNowPlayingInfoPropertyElapsedPlaybackTime: model.position,
-                    MPNowPlayingInfoPropertyPlaybackRate: model.paused ? 0.0 : 1.0,
+        let snapshot = session.snapshot
+        if snapshot.state != .stopped, let title = snapshot.title {
+            let playing = snapshot.state == .playing
+            state = playing ? .playing : .paused
+            info = [MPMediaItemPropertyTitle: title,
+                    MPMediaItemPropertyPlaybackDuration: snapshot.duration,
+                    MPNowPlayingInfoPropertyElapsedPlaybackTime: snapshot.position,
+                    MPNowPlayingInfoPropertyPlaybackRate: playing ? 1.0 : 0.0,
                     MPNowPlayingInfoPropertyDefaultPlaybackRate: 1.0,
-                    MPNowPlayingInfoPropertyMediaType: model.tracks.contains(where: { $0.kind == "video" })
+                    MPNowPlayingInfoPropertyMediaType: snapshot.hasVideo
                         ? MPNowPlayingInfoMediaType.video.rawValue : MPNowPlayingInfoMediaType.audio.rawValue]
         } else {
             info = nil
@@ -84,18 +74,10 @@ final class MediaRemoteController {
         MPNowPlayingInfoCenter.default().playbackState = state
     }
 
-    func canHandle(_ action: Action) -> Bool {
-        guard let model, model.loaded else { return false }
-        switch action {
-        case .previous: return model.adjacentFile(-1) != nil
-        case .next: return model.adjacentFile(1) != nil
-        default: return true
-        }
-    }
+    func canHandle(_ action: Action) -> Bool { session.can(action) }
 
     func stop() {
-        seekSubscription?.cancel(); seekSubscription = nil
-        model = nil
+        session.stop()
         info = nil
         state = .stopped
         guard publishesToSystem else { return }
