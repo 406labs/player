@@ -107,7 +107,7 @@ During pane transitions, the video scales without changing its aspect ratio and 
 
 #### Visual subtitle sync (POC)
 
-Choose **View → Visual Subtitle Sync** (⌥⌘S), or **Open visual timeline** in the existing subtitle timing panel. The bottom drawer can stay open alongside the original transcript, matching, and drift controls. In smaller windows, the original panel scrolls to keep its controls accessible.
+Choose **View → Visual Subtitle Sync** (⌘S), or **Open visual timeline** in the existing subtitle timing panel. The bottom drawer can stay open alongside the original transcript, matching, and drift controls. In smaller windows, the original panel scrolls to keep its controls accessible.
 
 The header names the selected audio track, and the waveform includes its audio delay. Buffered sections are decoded with FFmpeg and retained while scrolling; nearby ranges are cached and rapid requests are coalesced. Scroll to pan, or hold **Command while scrolling** to zoom continuously around the pointer. **Center on cursor**, **Show selected line**, and **Follow cursor** navigate without seeking. Drag the theme-colored cursor or waveform to scrub through the video; releasing restores the previous playing/paused state, and Escape restores the starting position. Double-click a subtitle to jump to its corrected start. The drawer opens and closes with the same 200 ms transition as the HUDs and respects Reduce Motion.
 
@@ -151,7 +151,7 @@ Give the clip a name and choose a destination folder. Player creates a new subfo
 
 ### Subtitle timing
 
-Select audio and subtitle tracks from the adjacent waveform and captions menus in the playback bar. Track labels show language metadata, descriptive titles or external filenames, with numbered fallbacks when metadata is missing. Open subtitle timing from the captions dropdown or with ⌘S. Add an SRT, VTT, ASS, SSA, or SUB file from the captions menu or with ⇧⌘O.
+Select audio and subtitle tracks from the adjacent waveform and captions menus in the playback bar. Track labels show language metadata, descriptive titles or external filenames, with numbered fallbacks when metadata is missing. Open subtitle timing from the captions dropdown or with ⌥⌘S. Add an SRT, VTT, ASS, SSA, or SUB file from the captions menu or with ⇧⌘O.
 
 1. Pause at the moment a line is spoken.
 2. Search for words from that line in any order, then select it. All entered words must match; punctuation, accents, and capitalization are ignored. Partial words work too.
@@ -206,7 +206,8 @@ To remove the old Finder permission entry, run `tccutil reset AppleEvents com.ca
 | Previous / next frame | , / . |
 | Close window and save progress | ⌘W |
 | Open subtitle file | ⇧⌘O |
-| Subtitle panel | ⌘S |
+| Subtitle panel | ⌥⌘S |
+| Visual subtitle sync | ⌘S |
 | Play / pause | Space or F8 / media play-pause key |
 | Seek 10 seconds | ← / → |
 | Seek 5 seconds | ⇧← / ⇧→ |
@@ -229,7 +230,7 @@ Press **⌘/** or choose **Help → Keyboard Shortcuts…** for the shortcut she
 
 The native **Window** menu provides macOS window arrangement commands. On macOS 15 or later, use **Fn-Control-F** to fill, **Fn-Control-C** to center, and **Fn-Control-arrow keys** to tile the window.
 
-**A** cycles through audio tracks and wraps to the first. **S** cycles through subtitle tracks, then Off, then back to the first. The selected track appears briefly on screen. Each subtitle track keeps its own saved timing. **⌘S** still opens the subtitle timing panel.
+**A** cycles through audio tracks and wraps to the first. **S** cycles through subtitle tracks, then Off, then back to the first. The selected track appears briefly on screen. Each subtitle track keeps its own saved timing. **⌥⌘S** still opens the subtitle timing panel.
 
 **[ / ]** adjust subtitles by 0.1 seconds; **Shift+[ / Shift+]** adjust audio by 0.1 seconds. Left is earlier, right is later. Audio timing and the selected audio track save per media file; switching audio tracks restores each track's own correction. The audio menu (waveform icon) shows the current audio timing and offers **Reset audio timing**. Existing progress and subtitle corrections are preserved.
 
@@ -239,7 +240,7 @@ Opening media builds a temporary queue of playable video and audio files in that
 
 Bookmarks are saved with the file, alongside its progress and subtitle timing, so they survive switching files, finishing an episode, and moving or renaming the file. **Playback → Bookmarks** lists them for jumping, and offers **Remove All Bookmarks** and restoring the last removal (until another file is opened). On the timeline, hovering a marker shows its time and label, clicking it lands exactly on the bookmark, and right-clicking offers go to, edit, or remove; right-clicking elsewhere bookmarks that time. **File → Export Clip Between Bookmarks…** opens clip export with the bookmarks on either side of the playhead as the clip's start and end. In playback history, files show their bookmark count, and a file's menu opens it at any of its bookmarks. Bookmark commands are also available in the **Playback** menu.
 
-Fullscreen hides the title bar and status messages. Moving the pointer reveals the playback controls over the bottom of the video. After three seconds of inactivity, the controls and cursor hide; hovering over controls, scrubbing, or using a popover keeps them visible. Subtitle timing remains available in fullscreen through Cmd+S or the subtitle menu. Its panel appears beside the video and keeps the controls and cursor visible until closed. Leaving fullscreen restores the window controls. Brief on-screen indicators show volume/mute, play/pause, seek position, audio-track changes, and subtitle timing. They disappear after 1.5 seconds, including while paused; repeated adjustments keep the latest value visible.
+Fullscreen hides the title bar and status messages. Moving the pointer reveals the playback controls over the bottom of the video. After three seconds of inactivity, the controls and cursor hide; hovering over controls, scrubbing, or using a popover keeps them visible. Subtitle timing remains available in fullscreen through ⌥⌘S or the subtitle menu. Its panel appears beside the video and keeps the controls and cursor visible until closed. Leaving fullscreen restores the window controls. Brief on-screen indicators show volume/mute, play/pause, seek position, audio-track changes, and subtitle timing. They disappear after 1.5 seconds, including while paused; repeated adjustments keep the latest value visible.
 
 ## Linux
 

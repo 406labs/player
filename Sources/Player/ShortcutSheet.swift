@@ -45,7 +45,8 @@ struct ShortcutSheet: View {
                         ("Next audio track", "A"),
                         ("Next subtitle track / Off", "S"),
                         ("Open subtitle file", "⇧ ⌘ O"),
-                        ("Subtitle timing panel", "⌘ S"),
+                        ("Subtitle timing panel", "⌥ ⌘ S"),
+                        ("Visual subtitle sync", "⌘ S"),
                         ("Subtitles earlier / later", "[ / ]"),
                         ("Audio earlier / later", "⇧ [ / ]")
                     ])
