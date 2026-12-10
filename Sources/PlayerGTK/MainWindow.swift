@@ -25,6 +25,7 @@ final class MainWindow {
     private var video: VideoArea?
     private var hideControls: SchedulerToken?
     private var showingPlayer = false
+    private var shutDown = false
     private var timeDialog: TimeDialog?
     private var shortcutsDialog: ShortcutsDialog?
     /// The window's `GAction` for each command, by command id.
@@ -64,6 +65,9 @@ final class MainWindow {
             if model.media != nil { model.showHistory() }
         }
         installCommands(model: model)
+        // Save while the widgets still exist: once the window is gone, history and playback
+        // updates during the application's shutdown would reach destroyed widgets.
+        onBoolSignal(raw(window), "close-request") { [weak self] in self?.shutdown(); return false }
         installShortcuts(model: model)
         installDrop(model: model)
         bind(model: model)
@@ -78,7 +82,8 @@ final class MainWindow {
 
     /// Saves progress and stops playback; the main loop is ending, so nothing waits.
     func shutdown() {
-        guard let model else { return }
+        guard let model, !shutDown else { return }
+        shutDown = true
         var finished = false
         model.shutdown { finished = true }
         // Finder tracking is a no-op on Linux, so this completes at once; spin briefly otherwise.

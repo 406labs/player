@@ -10,6 +10,8 @@ final class HistoryPage {
     private let model: PlayerModel
     private let content: Widget
     private let openFile: () -> Void
+    /// Set once GTK destroys the page; history can still change while the application shuts down.
+    private var destroyed = false
 
     init(model: PlayerModel, openFile: @escaping () -> Void) {
         self.model = model
@@ -22,12 +24,14 @@ final class HistoryPage {
         gtk_widget_set_vexpand(content, 1)
         adw_toolbar_view_set_content(cast(toolbar), content)
         page = adw_navigation_page_new(toolbar, "Player")
+        onSignal(raw(content), "destroy") { [weak self] in self?.destroyed = true }
         ObservationBridge(scheduler: GLibScheduler.shared).bind({ [weak model] in model?.history ?? [] }) { [weak self] history in
             self?.show(history)
         }
     }
 
     private func show(_ history: [PlaybackHistoryEntry]) {
+        guard !destroyed else { return }
         UI.removeAll(content)
         guard !history.isEmpty else {
             let status = adw_status_page_new()!
