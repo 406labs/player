@@ -199,6 +199,8 @@ final class MainWindow {
     private func installContextMenu(on video: Widget) {
         let popover = UI.contextPopover(on: video)
         contextMenu = popover
+        // The video, and the popover with it, is destroyed when an error page replaces it.
+        onSignal(raw(popover), "destroy") { [weak self] in self?.contextMenu = nil }
         let click = gtk_gesture_click_new()
         gtk_gesture_single_set_button(cast(click), guint(GDK_BUTTON_SECONDARY))
         onClickAt(raw(click), "pressed") { x, y in UI.popup(popover, x: x, y: y) }
