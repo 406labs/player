@@ -442,7 +442,7 @@ private struct FloatingVideoControls: View {
     private var controlsContent: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                button("xmark", label: "Close picture in picture", action: onReturn)
+                button("xmark", label: "Quit Player") { NSApp.terminate(nil) }
                 Spacer(minLength: 0)
                 if let segment = model.skippableSegment {
                     EpisodeSkipButton(model: model, kind: segment)
