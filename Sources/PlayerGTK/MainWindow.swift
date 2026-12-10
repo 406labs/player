@@ -71,6 +71,9 @@ final class MainWindow {
 
     func present() { gtk_window_present(cast(window)) }
 
+    /// The player model, for services outside the window; nil when the engine failed to start.
+    var playerModel: PlayerModel? { model }
+
     func open(_ url: URL) { model?.open(url) }
 
     /// Saves progress and stops playback; the main loop is ending, so nothing waits.
