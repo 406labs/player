@@ -6,7 +6,7 @@ import PlayerPresentation
 /// Player on the session bus as an MPRIS media player, so the GNOME panel, media keys
 /// and tools such as playerctl show and drive it through the shared now-playing session.
 final class MPRISService {
-    static let busName = "org.mpris.MediaPlayer2.app.player.Player"
+    static let busName = "org.mpris.MediaPlayer2." + PlayerApplication.id
     static let objectPath = "/org/mpris/MediaPlayer2"
     static let rootInterface = "org.mpris.MediaPlayer2"
     static let playerInterface = "org.mpris.MediaPlayer2.Player"
@@ -38,10 +38,15 @@ final class MPRISService {
     func start() {
         guard owner == 0 else { return }
         tokens = [
-            session.changed.subscribe { [unowned self] in followCover(); publish() },
+            session.changed.subscribe { [unowned self] in
+                let snapshot = session.snapshot
+                followCover(snapshot); publish(snapshot)
+            },
             session.seeked.subscribe { [unowned self] in announceSeek() }
         ]
         cover.onChange = { [unowned self] in publish() }
+        // Property reads answer from the published state, so bring it up to date before anyone can ask.
+        publish()
         let acquired: GBusAcquiredCallback = { connection, _, data in
             MPRISService.from(data).register(on: connection)
         }
@@ -111,7 +116,7 @@ final class MPRISService {
     }()
 
     private static let methodCall: GDBusInterfaceMethodCallFunc = { _, _, _, interface, method, parameters, invocation, data in
-        MPRISService.from(data).call(String(cString: interface!), String(cString: method!), parameters, invocation)
+        MPRISService.from(data).call(String(cString: method!), parameters, invocation)
     }
 
     private static let getProperty: GDBusInterfaceGetPropertyFunc = { _, _, _, interface, name, _, data in
@@ -145,11 +150,11 @@ final class MPRISService {
 
     // MARK: - Calls and properties
 
-    private var state: MPRISState {
-        MPRISState(snapshot: session.snapshot, media: model.mediaSession, artURL: cover.url)
+    private func state(_ snapshot: NowPlayingSession.Snapshot) -> MPRISState {
+        MPRISState(snapshot: snapshot, media: model.mediaSession, artURL: cover.url)
     }
 
-    private func call(_ interface: String, _ method: String, _ parameters: OpaquePointer?, _ invocation: OpaquePointer?) {
+    private func call(_ method: String, _ parameters: OpaquePointer?, _ invocation: OpaquePointer?) {
         func argument(_ index: Int) -> OpaquePointer { g_variant_get_child_value(parameters, gsize(index)) }
         switch method {
         case "Raise": raise()
@@ -162,11 +167,11 @@ final class MPRISService {
         case "Next": session.perform(.next)
         case "Seek":
             let offset = argument(0); defer { g_variant_unref(offset) }
-            session.seek(by: Double(g_variant_get_int64(offset)) / 1_000_000)
+            session.seek(by: MPRISState.seconds(Int64(g_variant_get_int64(offset))))
         case "SetPosition":
             let track = argument(0), position = argument(1)
             defer { g_variant_unref(track); g_variant_unref(position) }
-            if let seconds = state.position(for: String(cString: g_variant_get_string(track, nil)),
+            if let seconds = state(session.snapshot).position(for: String(cString: g_variant_get_string(track, nil)),
                                             at: Int64(g_variant_get_int64(position))) {
                 session.setPosition(seconds)
             }
@@ -190,10 +195,13 @@ final class MPRISService {
             default: return g_variant_new_strv(nil, 0)
             }
         }
+        // The snapshot's position: the model's while a file is loaded, otherwise 0.
         if name == "Position" {
-            return g_variant_new_int64(gint64(MPRISState.microseconds(session.snapshot.position)))
+            let position = model.loaded && model.media != nil ? model.position : 0
+            return g_variant_new_int64(gint64(MPRISState.microseconds(position)))
         }
-        return state.properties[name].map(Self.variant)
+        // Everything else changes only through `publish()`, which runs on every session and cover change.
+        return published.properties[name].map(Self.variant)
     }
 
     private func set(_ name: String, _ value: OpaquePointer?) {
@@ -204,14 +212,13 @@ final class MPRISService {
 
     // MARK: - Announcements
 
-    private func followCover() {
-        let snapshot = session.snapshot
+    private func followCover(_ snapshot: NowPlayingSession.Snapshot) {
         cover.follow(media: snapshot.title == nil ? nil : model.mediaSession,
                      hasVideo: snapshot.hasVideo, resumed: snapshot.position > 0)
     }
 
-    private func publish() {
-        let current = state
+    private func publish(_ snapshot: NowPlayingSession.Snapshot? = nil) {
+        let current = state(snapshot ?? session.snapshot)
         let changes = current.changes(since: published)
         published = current
         guard let connection, !changes.isEmpty else { return }

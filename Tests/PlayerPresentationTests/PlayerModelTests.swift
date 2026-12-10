@@ -215,12 +215,12 @@ struct PlayerModelTests {
         #expect(reopened.bookmarkList.items == [Bookmark(time: 750, label: "Twist")])
     }
 
-    @Test func bookmarksSavedOnTheMacDoNotAppearOnLinux() throws {
+    @Test func bookmarksSavedUnderAnotherPlatformsNameDoNotAppearOnLinux() throws {
         let harness = try Harness(playbackAttribute: Self.linuxAttribute)
         let file = try harness.media("Episode 1.mkv")
         var record = PlaybackRecord(); record.duration = 1_400; record.bookmarks = [Bookmark(time: 750)]
-        // Linux refuses names outside `user.`, so there the Mac's record can't even be written.
-        _ = ExtendedAttributes.write(try JSONEncoder().encode(record), named: "com.406labs.player.playback", at: file.path)
+        // Linux only accepts `user.` names, so stand in for the other platform's record with another one.
+        #expect(ExtendedAttributes.write(try JSONEncoder().encode(record), named: "user.player.tests.other", at: file.path))
         harness.play(file)
         #expect(harness.model.bookmarkList.isEmpty)
     }

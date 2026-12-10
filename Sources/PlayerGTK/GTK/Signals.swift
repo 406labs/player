@@ -48,6 +48,18 @@ func onPointerSignal(_ object: UnsafeMutableRawPointer?, _ signal: String, _ act
     return connect(object, signal, action, thunk: thunk)
 }
 
+/// Adds a plain `GSimpleAction` to `map` that runs `action` with its parameter, typed by `parameterType` when given.
+/// Returns the action, which `map` owns.
+@discardableResult
+func addAction(_ name: String, parameterType: OpaquePointer? = nil, to map: OpaquePointer,
+               _ action: @escaping (UnsafeMutableRawPointer?) -> Void) -> OpaquePointer {
+    let simple = g_simple_action_new(name, parameterType)!
+    onPointerSignal(raw(simple), "activate", action)
+    g_action_map_add_action(map, simple)
+    g_object_unref(gpointer(simple))
+    return simple
+}
+
 /// `GApplication::open`: `void (*)(GApplication *, GFile **, gint, gchar *, gpointer)`.
 @discardableResult
 func onOpen(_ application: UnsafeMutableRawPointer?, _ action: @escaping ([String]) -> Void) -> gulong {

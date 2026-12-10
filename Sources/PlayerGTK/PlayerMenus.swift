@@ -68,13 +68,10 @@ enum PlayerMenus {
             })
         ]
         for (name, run) in seeks {
-            let action = g_simple_action_new(name, time)!
-            onPointerSignal(raw(action), "activate") { [weak model] parameter in
+            addAction(name, parameterType: time, to: map) { [weak model] parameter in
                 guard let model, let parameter else { return }
                 run(model, g_variant_get_double(OpaquePointer(parameter)))
             }
-            g_action_map_add_action(map, action)
-            g_object_unref(gpointer(action))
         }
 
         let text = g_variant_type_new("s")

@@ -197,20 +197,11 @@ final class MainWindow {
 
     /// A right-click on the video opens the main menu at the pointer, in a window or fullscreen.
     private func installContextMenu(on video: Widget) {
-        let popover = gtk_popover_menu_new_from_model(nil)!
-        gtk_popover_set_has_arrow(cast(popover), 0)
-        gtk_widget_set_halign(popover, GTK_ALIGN_START)
-        gtk_widget_set_parent(popover, video)
-        // The video only unparents the children it made itself.
-        onSignal(raw(video), "destroy") { gtk_widget_unparent(popover) }
+        let popover = UI.contextPopover(on: video)
         contextMenu = popover
         let click = gtk_gesture_click_new()
         gtk_gesture_single_set_button(cast(click), guint(GDK_BUTTON_SECONDARY))
-        onClickAt(raw(click), "pressed") { x, y in
-            var point = GdkRectangle(x: Int32(x), y: Int32(y), width: 1, height: 1)
-            gtk_popover_set_pointing_to(cast(popover), &point)
-            gtk_popover_popup(cast(popover))
-        }
+        onClickAt(raw(click), "pressed") { x, y in UI.popup(popover, x: x, y: y) }
         gtk_widget_add_controller(video, cast(click))
     }
 
@@ -279,14 +270,10 @@ final class MainWindow {
     /// Each command becomes a window action, so menus can name it as `win.<id>`.
     private func installCommands(model: PlayerModel) {
         for command in PlayerCommands.all {
-            let action = g_simple_action_new(command.id, nil)!
-            onPointerSignal(raw(action), "activate") { [weak self, weak model] _ in
+            actions[command.id] = addAction(command.id, to: OpaquePointer(window)) { [weak self, weak model] _ in
                 guard let self, let model else { return }
                 PlayerCommands.run(command, model: model, window: self)
             }
-            g_action_map_add_action(OpaquePointer(window), action)
-            g_object_unref(gpointer(action))
-            actions[command.id] = action
         }
     }
 
@@ -359,7 +346,7 @@ final class MainWindow {
                 if let action = self.actions[command.id] { g_simple_action_set_enabled(action, enabled ? 1 : 0) }
             }
         }
-        bridge.bind({ [weak model] in (model?.bookmarkList.items ?? [], model?.chapters.map { "\($0.time) \($0.title)" } ?? []) }) { [weak self, weak model] _ in
+        bridge.bind({ [weak model] in _ = (model?.bookmarkList.items, model?.chapters) }) { [weak self, weak model] in
             guard let self, let model else { return }
             self.showMenu(for: model)
         }

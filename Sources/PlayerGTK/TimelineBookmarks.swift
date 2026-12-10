@@ -44,12 +44,7 @@ final class TimelineBookmarks {
     init(scale: Widget, model: PlayerModel) {
         self.scale = scale
         self.model = model
-        popover = gtk_popover_menu_new_from_model(nil)!
-        gtk_popover_set_has_arrow(cast(popover), 0)
-        gtk_widget_set_halign(popover, GTK_ALIGN_START)
-        gtk_widget_set_parent(popover, scale)
-        // The scale only unparents the children it made itself.
-        onSignal(raw(scale), "destroy") { [popover] in gtk_widget_unparent(popover) }
+        popover = UI.contextPopover(on: scale)
         installActions()
 
         gtk_widget_set_has_tooltip(scale, 1)
@@ -107,13 +102,10 @@ final class TimelineBookmarks {
             ("add", { $0.addBookmark(at: $1) })
         ]
         for (name, run) in actions {
-            let action = g_simple_action_new(name, nil)!
-            onPointerSignal(raw(action), "activate") { [weak self] _ in
+            addAction(name, to: OpaquePointer(group)) { [weak self] _ in
                 guard let self else { return }
                 run(self.model, self.menuTime)
             }
-            g_action_map_add_action(OpaquePointer(group), action)
-            g_object_unref(gpointer(action))
         }
         gtk_widget_insert_action_group(scale, "timeline", OpaquePointer(group))
         g_object_unref(gpointer(group))
@@ -135,8 +127,6 @@ final class TimelineBookmarks {
         }
         gtk_popover_menu_set_menu_model(cast(popover), cast(menu))
         g_object_unref(gpointer(menu))
-        var point = GdkRectangle(x: Int32(x), y: Int32(y), width: 1, height: 1)
-        gtk_popover_set_pointing_to(cast(popover), &point)
-        gtk_popover_popup(cast(popover))
+        UI.popup(popover, x: x, y: y)
     }
 }

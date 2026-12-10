@@ -49,11 +49,13 @@ struct MPRISState: Equatable {
     /// The time `SetPosition` asks for, or nil when it names another track or falls outside the file.
     func position(for track: String, at microseconds: Int64) -> Double? {
         guard track == trackID, trackID != Self.noTrack, microseconds >= 0 else { return nil }
-        let seconds = Double(microseconds) / 1_000_000
+        let seconds = Self.seconds(microseconds)
         return seconds <= duration ? seconds : nil
     }
 
     static func microseconds(_ seconds: Double) -> Int64 {
         seconds.isFinite ? Int64((seconds * 1_000_000).rounded()) : 0
     }
+
+    static func seconds(_ microseconds: Int64) -> Double { Double(microseconds) / 1_000_000 }
 }

@@ -59,20 +59,22 @@ final class LinuxFileRevealer: FileRevealer {
     /// Opens the folder of the first file with that file selected; GTK selects one file at a time.
     func reveal(_ files: [URL]) {
         guard let file = files.first else { return }
-        let location = g_file_new_for_path(file.path)
-        let launcher = gtk_file_launcher_new(location)
-        gtk_file_launcher_open_containing_folder(launcher, parent, nil, nil, nil)
-        g_object_unref(gpointer(launcher)); g_object_unref(gpointer(location))
+        withLauncher(for: file) { gtk_file_launcher_open_containing_folder($0, parent, nil, nil, nil) }
     }
 
     func openFolder(_ folder: URL) -> Bool {
         var isFolder: ObjCBool = false
         guard FileManager.default.fileExists(atPath: folder.path, isDirectory: &isFolder), isFolder.boolValue else { return false }
-        let location = g_file_new_for_path(folder.path)
-        let launcher = gtk_file_launcher_new(location)
-        gtk_file_launcher_launch(launcher, parent, nil, nil, nil)
-        g_object_unref(gpointer(launcher)); g_object_unref(gpointer(location))
+        withLauncher(for: folder) { gtk_file_launcher_launch($0, parent, nil, nil, nil) }
         return true
+    }
+
+    /// Runs `body` with a file launcher for `url`, released afterwards.
+    private func withLauncher(for url: URL, _ body: (OpaquePointer?) -> Void) {
+        let location = g_file_new_for_path(url.path)
+        let launcher = gtk_file_launcher_new(location)
+        body(launcher)
+        g_object_unref(gpointer(launcher)); g_object_unref(gpointer(location))
     }
 }
 
