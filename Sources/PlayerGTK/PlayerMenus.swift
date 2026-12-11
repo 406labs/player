@@ -3,35 +3,36 @@ import PlayerPresentation
 
 /// The header bar's main menu and the video's context menu: the macOS menu-bar commands Linux has,
 /// the file's bookmarks and chapters, and the choice of what follows a finished file.
+/// The intro and outro dismiss items read "Restore … Detection" while dismissed, so the menu is rebuilt when that changes.
 /// Items show their first key through the display-only "accel" attribute; keys themselves go through the window's shortcuts.
 enum PlayerMenus {
     /// Window actions beside the catalog's: a bookmark's or chapter's time, and a `NextFileBehavior` raw value.
     static let bookmarkAction = "go-to-bookmark", chapterAction = "go-to-chapter", nextFileAction = "next-file-behavior"
 
     private static let file = ["open", "open-subtitles", "show-in-files", "history", "episodes", "close-window"]
-    private static let playback = ["jump-to-time", "previous-frame", "next-frame", "fullscreen"]
+    private static let playback = ["jump-to-time", "skip-segment", "dismiss-intro", "dismiss-outro", "previous-frame", "next-frame", "fullscreen"]
     private static let bookmarks = ["add-bookmark", "bookmark-time", "remove-bookmark", "previous-bookmark", "next-bookmark"]
     private static let chapters = ["previous-chapter", "next-chapter"]
     private static let help = ["shortcuts", "quit"]
 
-    /// A new menu for the model's current bookmarks and chapters. The caller owns it.
+    /// A new menu for the model's current bookmarks, chapters and dismissed segments. The caller owns it.
     static func menu(for model: PlayerModel) -> OpaquePointer {
         let menu = g_menu_new()!
-        section(of: menu) { part in commands(file, in: part) }
-        section(of: menu) { part in commands(playback, in: part) }
+        section(of: menu) { part in commands(file, in: part, model: model) }
+        section(of: menu) { part in commands(playback, in: part, model: model) }
         section(of: menu) { part in
-            commands(bookmarks, in: part)
+            commands(bookmarks, in: part, model: model)
             submenu("Bookmarks", of: part) { list in
                 section(of: list) { items in
                     for bookmark in model.bookmarkList.items {
                         item(model.bookmarkTitle(bookmark), action: bookmarkAction, target: g_variant_new_double(bookmark.time), in: items)
                     }
                 }
-                section(of: list) { part in commands(["remove-all-bookmarks", "restore-bookmarks"], in: part) }
+                section(of: list) { part in commands(["remove-all-bookmarks", "restore-bookmarks"], in: part, model: model) }
             }
         }
         section(of: menu) { part in
-            commands(chapters, in: part)
+            commands(chapters, in: part, model: model)
             guard !model.chapters.isEmpty else { return }
             submenu("Chapters", of: part) { list in
                 section(of: list) { items in
@@ -51,7 +52,7 @@ enum PlayerMenus {
                 }
             }
         }
-        section(of: menu) { part in commands(help, in: part) }
+        section(of: menu) { part in commands(help, in: part, model: model) }
         return menu
     }
 
@@ -102,9 +103,9 @@ enum PlayerMenus {
         g_object_unref(gpointer(submenu))
     }
 
-    private static func commands(_ ids: [String], in menu: OpaquePointer) {
+    private static func commands(_ ids: [String], in menu: OpaquePointer, model: PlayerModel) {
         for command in ids.compactMap(PlayerCommands.command) {
-            let item = g_menu_item_new(command.title, command.actionName)!
+            let item = g_menu_item_new(command.title(for: model), command.actionName)!
             if let key = command.triggers.first { g_menu_item_set_attribute_value(item, "accel", g_variant_new_string(key)) }
             g_menu_append_item(menu, item)
             g_object_unref(gpointer(item))

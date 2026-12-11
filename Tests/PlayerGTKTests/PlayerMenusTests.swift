@@ -55,7 +55,7 @@ struct PlayerMenusTests {
         let commands = menu(player.model).map { $0.filter { $0.submenu == nil }.compactMap(\.action) }
         #expect(commands == [
             ["win.open", "win.open-subtitles", "win.show-in-files", "win.history", "win.episodes", "win.close-window"],
-            ["win.jump-to-time", "win.previous-frame", "win.next-frame", "win.fullscreen"],
+            ["win.jump-to-time", "win.skip-segment", "win.dismiss-intro", "win.dismiss-outro", "win.previous-frame", "win.next-frame", "win.fullscreen"],
             ["win.add-bookmark", "win.bookmark-time", "win.remove-bookmark", "win.previous-bookmark", "win.next-bookmark"],
             ["win.previous-chapter", "win.next-chapter"],
             [],
@@ -70,10 +70,28 @@ struct PlayerMenusTests {
         for item in items {
             let command = PlayerCommands.all.first { $0.actionName == item.action }
             #expect(command != nil, "\(item.action ?? "")")
-            #expect(item.label == command?.title)
+            #expect(item.label == command?.title(for: player.model))
             #expect(item.accel == command?.triggers.first)
         }
         #expect(items.first { $0.action == "win.show-in-files" }?.accel == "<Control>r")
+    }
+
+    @Test func dismissItemsReadRestoreWhileDismissed() throws {
+        let player = try LoadedPlayer()
+        func label(_ action: String) -> String? {
+            menu(player.model)[1].first { $0.action == "win.\(action)" }?.label
+        }
+        #expect(label("skip-segment") == "Skip Intro or Outro")
+        #expect(label("dismiss-intro") == "Dismiss Intro")
+        #expect(label("dismiss-outro") == "Dismiss Outro")
+        player.force(intro: IntroInterval(start: 70, end: 160), outro: IntroInterval(start: 1_300, end: 1_380))
+        player.model.dismissIntro()
+        #expect(label("dismiss-intro") == "Restore Intro Detection")
+        #expect(label("dismiss-outro") == "Dismiss Outro")
+        player.model.dismissOutro()
+        #expect(label("dismiss-outro") == "Restore Outro Detection")
+        player.model.detectIntro(reset: true)
+        #expect(label("dismiss-intro") == "Dismiss Intro")
     }
 
     @Test func bookmarksAreListedInTimeOrder() throws {

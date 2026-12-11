@@ -27,25 +27,27 @@ final class RecordingRevealer: FileRevealer {
 final class LoadedPlayer {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("player-commands-\(UUID().uuidString)")
     let engine = FakePlaybackEngine()
+    let scheduler = ManualScheduler()
     let model: PlayerModel
     let window = RecordingWindow()
     let defaults: UserDefaults
 
-    init(chapters: [[String: Any]] = [], revealer: FileRevealer = NoFileRevealer()) throws {
+    init(chapters: [[String: Any]] = [], revealer: FileRevealer = NoFileRevealer(), capabilities: PlatformCapabilities = .none,
+         tracks: [[String: Any]] = []) throws {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defaults = UserDefaults(suiteName: root.appendingPathComponent("preferences").path)!
         let settings = PlaybackPreferences(defaults: defaults)
-        let environment = PlatformEnvironment(scheduler: ManualScheduler(),
+        let environment = PlatformEnvironment(scheduler: scheduler,
                                               storage: StorageLocations(dataRoot: root.appendingPathComponent("data"),
                                                                         cacheRoot: root.appendingPathComponent("cache"),
                                                                         playbackAttribute: "user.player.tests"),
-                                              capabilities: .none, revealer: revealer)
+                                              capabilities: capabilities, revealer: revealer)
         model = PlayerModel(environment: environment, settings: settings, engine: engine)
         let file = root.appendingPathComponent("Movie.mkv")
         try Data([0]).write(to: file)
         engine.lists["chapter-list"] = chapters
         model.open(file)
-        engine.finishLoading(duration: 1_400)
+        engine.finishLoading(duration: 1_400, tracks: tracks)
     }
 
     var file: URL { root.appendingPathComponent("Movie.mkv") }
@@ -72,6 +74,7 @@ struct PlayerCommandsTests {
         "volume-up": ["Up"], "volume-down": ["Down"],
         "mute": ["m"],
         "jump-to-time": ["<Control>j"],
+        "skip-segment": ["i"], "dismiss-intro": [], "dismiss-outro": [],
         "previous-frame": ["comma"], "next-frame": ["period"],
         "previous-chapter": ["<Alt>Left"], "next-chapter": ["<Alt>Right"],
         "open": ["<Control>o"],
@@ -192,13 +195,13 @@ struct PlayerCommandsTests {
     }
 
     @Test func commandsForFeaturesLinuxLacksAreLeftOut() {
-        let words = ["intro", "outro", "timing", "sync", "clip", "picture", "settings", "online", "update", "finder"]
+        let words = ["timing", "sync", "clip", "picture", "settings", "online", "update", "finder"]
         for command in commands {
             let text = "\(command.id) \(command.title) \(command.help?.title ?? "")".lowercased()
             for word in words { #expect(!text.contains(word), "\(command.id) mentions \(word)") }
         }
         // The macOS keys for those features stay free.
-        for trigger in ["i", "<Control>s", "<Alt>bracketleft", "<Alt>bracketright",
+        for trigger in ["<Control>s", "<Alt>bracketleft", "<Alt>bracketright",
                         "<Control><Alt>e", "<Control><Alt>p", "<Control><Alt>s", "<Control>comma"] {
             #expect(command(triggeredBy: trigger) == nil, "\(trigger)")
         }
@@ -216,7 +219,8 @@ struct PlayerCommandsTests {
         #expect(rows.map(\.0) == PlayerCommand.Group.allCases.map(\.rawValue))
         #expect(rows.map(\.1) == [
             ["Play / pause: Space, F8", "Seek back / forward 10 s: ← / →", "Seek back / forward 5 s: Shift+← / Shift+→",
-             "Volume up / down: ↑ / ↓", "Mute / unmute: M", "Jump to time: Ctrl+J", "Previous / next frame: , / .",
+             "Volume up / down: ↑ / ↓", "Mute / unmute: M", "Jump to time: Ctrl+J", "Skip intro or outro: I",
+             "Previous / next frame: , / .",
              "Previous / next chapter: Alt+← / Alt+→"],
             ["Open media: Ctrl+O", "Playback history: Ctrl+Shift+H", "Episodes: Ctrl+E", "Previous / next file: P / N, F7 / F9",
              "Show in Files: Ctrl+R", "Close window: Ctrl+W"],
@@ -226,6 +230,76 @@ struct PlayerCommandsTests {
              "Subtitles earlier / later: [ / ]", "Audio earlier / later: Shift+[ / Shift+]"],
             ["Toggle fullscreen: Ctrl+F, F, F11", "Exit fullscreen: Esc", "Keyboard shortcuts: Ctrl+/, Ctrl+?, F1", "Quit: Ctrl+Q"]
         ])
+    }
+
+    @Test func iSkipsTheIntroOrOutro() {
+        #expect(commands.filter { $0.triggers.contains("i") }.map(\.id) == ["skip-segment"])
+        let skip = PlayerCommands.command("skip-segment")
+        #expect(skip?.title == "Skip Intro or Outro")
+        #expect(skip?.group == .playback)
+    }
+
+    @Test func skipWithNothingToSkipIsConsumedAndChangesNothing() throws {
+        let player = try LoadedPlayer()
+        player.force(intro: IntroInterval(start: 70, end: 160))
+        player.model.seek(600)
+        #expect(!PlayerCommands.command("skip-segment")!.isAvailable(player.model))
+        #expect(player.run("skip-segment"))
+        #expect(player.model.position == 600)
+    }
+
+    @Test func skipInsideTheIntroSeeksToItsEnd() throws {
+        let player = try LoadedPlayer()
+        player.force(intro: IntroInterval(start: 70, end: 160), outro: IntroInterval(start: 1_300, end: 1_380))
+        player.model.seek(90)
+        #expect(PlayerCommands.command("skip-segment")!.isAvailable(player.model))
+        player.run("skip-segment")
+        #expect(player.model.position == 160)
+        player.model.seek(1_350)
+        player.run("skip-segment")
+        #expect(player.model.position == 1_380)
+    }
+
+    @Test func dismissTogglesBetweenDismissAndRestore() throws {
+        let player = try LoadedPlayer()
+        let dismiss = PlayerCommands.command("dismiss-intro")!
+        #expect(!dismiss.isAvailable(player.model))
+        player.force(intro: IntroInterval(start: 70, end: 160))
+        #expect(dismiss.isAvailable(player.model))
+        #expect(dismiss.title(for: player.model) == "Dismiss Intro")
+        player.run("dismiss-intro")
+        #expect(player.model.introDismissed && player.model.playbackIntro == nil)
+        #expect(dismiss.isAvailable(player.model))
+        #expect(dismiss.title(for: player.model) == "Restore Intro Detection")
+        // Restoring clears the stored dismissal and detects again.
+        player.run("dismiss-intro")
+        #expect(!player.model.introDismissed)
+        #expect(player.model.playbackIntro == IntroInterval(start: 70, end: 160))
+        #expect(dismiss.title(for: player.model) == "Dismiss Intro")
+    }
+
+    @Test func dismissOutroFollowsItsOwnSegment() throws {
+        let player = try LoadedPlayer()
+        let dismiss = PlayerCommands.command("dismiss-outro")!
+        player.force(intro: IntroInterval(start: 70, end: 160))
+        #expect(!dismiss.isAvailable(player.model))
+        player.force(outro: IntroInterval(start: 1_300, end: 1_380))
+        #expect(dismiss.title(for: player.model) == "Dismiss Outro")
+        player.run("dismiss-outro")
+        #expect(player.model.outroDismissed)
+        #expect(dismiss.title(for: player.model) == "Restore Outro Detection")
+        player.run("dismiss-outro")
+        #expect(player.model.playbackOutro == IntroInterval(start: 1_300, end: 1_380))
+    }
+
+    @Test func dismissIsUnavailableWithNothingLoaded() throws {
+        let player = try LoadedPlayer()
+        player.force(intro: IntroInterval(start: 70, end: 160), outro: IntroInterval(start: 1_300, end: 1_380))
+        player.run("dismiss-intro")
+        player.model.showHistory()
+        for id in ["skip-segment", "dismiss-intro", "dismiss-outro"] {
+            #expect(!PlayerCommands.command(id)!.isAvailable(player.model), "\(id)")
+        }
     }
 
     @Test func actionNamesAreWindowActions() {
@@ -298,9 +372,11 @@ struct PlayerCommandsTests {
         #expect(sections.map(\.title) == ["Playback", "Files", "Bookmarks", "Audio & subtitles", "Window & app"])
         #expect(ShortcutsDialog.leftColumn == ["Playback", "Files", "Bookmarks"])
         let titles = sections.flatMap(\.rows).map(\.title)
+        let playback = sections.first { $0.title == "Playback" }?.rows ?? []
+        #expect(playback.contains(.init(title: "Skip intro or outro", keys: "I")))
         #expect(titles.count == commands.compactMap(\.help).count)
         // Deferred features and key-less commands have no row.
-        for hidden in ["Skip intro", "Clip", "Picture", "Settings", "Remove all", "Restore"] {
+        for hidden in ["Dismiss", "Clip", "Picture", "Settings", "Remove all", "Restore"] {
             #expect(!titles.contains { $0.contains(hidden) })
         }
     }
