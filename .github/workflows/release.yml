@@ -106,7 +106,7 @@ jobs:
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             pkg-config libgtk-4-dev libadwaita-1-dev libmpv-dev libepoxy-dev librsvg2-dev \
-            file curl ca-certificates git dpkg-dev ffmpeg
+            file curl ca-certificates git dpkg-dev ffmpeg libchromaprint-tools
           # linuxdeploy's GTK plugin needs dpkg-dev's dpkg-architecture to find the library folder.
           # The GitHub CLI uploads the AppImage to the release the macOS job created.
           curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg -o /usr/share/keyrings/githubcli-archive-keyring.gpg
@@ -117,19 +117,23 @@ jobs:
       - name: Build and package
         run: ./scripts/package-appimage.sh "${TAG#v}"
 
-      - name: Check it starts without system libmpv or ffmpeg
+      - name: Check it starts without system libmpv, ffmpeg or Chromaprint
         run: |
-          # ffmpeg is installed here only because the packaging script bundles it; remove it
-          # and its library packages so the bundled copy has to run on its own.
-          apt-get remove -y libmpv-dev libmpv2 ffmpeg || true
+          # ffmpeg and Chromaprint are installed here only because the packaging script bundles
+          # them; remove them and their library packages so the bundled copies run on their own.
+          apt-get remove -y libmpv-dev libmpv2 ffmpeg libchromaprint-tools libchromaprint1 || true
           apt-get autoremove -y --purge || true
-          if command -v ffmpeg; then echo "system ffmpeg is still installed"; exit 1; fi
+          for tool in ffmpeg ffprobe fpcalc; do
+            if command -v "$tool"; then echo "system $tool is still installed"; exit 1; fi
+          done
           appimage="$(ls dist/*.AppImage)"
           APPIMAGE_EXTRACT_AND_RUN=1 "$appimage" --version
           # Run the bundled ffmpeg from an extracted copy, as the app finds it beside Player.
           extract="$(mktemp -d)"
           (cd "$extract" && "$OLDPWD/$appimage" --appimage-extract > /dev/null)
-          env -u LD_LIBRARY_PATH "$extract/squashfs-root/usr/bin/ffmpeg" -version > /dev/null
+          for tool in ffmpeg ffprobe fpcalc; do
+            env -u LD_LIBRARY_PATH "$extract/squashfs-root/usr/bin/$tool" -version > /dev/null
+          done
 
       - name: Upload to the GitHub release
         env:

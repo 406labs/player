@@ -25,10 +25,14 @@ gtk_plugin_commit=7a3fbc31a9e5075073ff8790f26effbac5f84453
 fetch linuxdeploy-plugin-gtk.sh "https://raw.githubusercontent.com/linuxdeploy/linuxdeploy-plugin-gtk/$gtk_plugin_commit/linuxdeploy-plugin-gtk.sh"
 
 rm -rf "$appdir" "dist/$name.AppImage"
-mkdir -p dist "$appdir/usr/share/doc/ffmpeg"
-# ffmpeg is built with GPL components, so its license ships with it.
+mkdir -p dist "$appdir/usr/share/doc/ffmpeg" "$appdir/usr/share/doc/libchromaprint-tools"
+# ffmpeg, ffprobe and fpcalc (history frames, intro and outro detection) ship with their licenses;
+# ffprobe comes from the ffmpeg package.
 ffmpeg_bin="$(command -v ffmpeg)"
+ffprobe_bin="$(command -v ffprobe)"
+fpcalc_bin="$(command -v fpcalc)"
 cp /usr/share/doc/ffmpeg/copyright "$appdir/usr/share/doc/ffmpeg/copyright"
+cp /usr/share/doc/libchromaprint-tools/copyright "$appdir/usr/share/doc/libchromaprint-tools/copyright"
 # Containers and CI runners usually lack FUSE.
 export APPIMAGE_EXTRACT_AND_RUN=1
 export DEPLOY_GTK_VERSION=4
@@ -37,14 +41,19 @@ export PATH="$PWD/$tools:$PATH"
 OUTPUT="dist/$name.AppImage" linuxdeploy --appdir "$appdir" \
     --executable "$binary" \
     --executable "$ffmpeg_bin" \
+    --executable "$ffprobe_bin" \
+    --executable "$fpcalc_bin" \
     --desktop-file Support/linux/app.player.Player.desktop \
     --icon-file Support/linux/app.player.Player.svg \
     --plugin gtk --output appimage
 
 # The packaged app must start, and load its bundled libmpv, on its own.
 "dist/$name.AppImage" --version
-# The bundled ffmpeg must run from the AppDir using only the libraries bundled with it.
+# The bundled tools must run from the AppDir using only the libraries bundled with them.
 env -u LD_LIBRARY_PATH "$appdir/usr/bin/ffmpeg" -version > /dev/null
+env -u LD_LIBRARY_PATH "$appdir/usr/bin/ffprobe" -version > /dev/null
+env -u LD_LIBRARY_PATH "$appdir/usr/bin/fpcalc" -version > /dev/null
 test -s "$appdir/usr/share/doc/ffmpeg/copyright"
+test -s "$appdir/usr/share/doc/libchromaprint-tools/copyright"
 (cd dist && sha256sum "$name.AppImage" > "$name.AppImage.sha256")
 ls -lh "dist/$name.AppImage"
