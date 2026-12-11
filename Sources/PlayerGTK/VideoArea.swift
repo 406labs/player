@@ -1,3 +1,4 @@
+import CAdwaita
 import CEpoxy
 import CGtk4
 import CMpv

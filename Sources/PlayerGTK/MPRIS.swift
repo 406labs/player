@@ -1,3 +1,4 @@
+import CAdwaita
 import CGtk4
 import Foundation
 import PlayerCore
