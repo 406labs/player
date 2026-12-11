@@ -175,6 +175,22 @@ struct PlayerCommandsTests {
         }
     }
 
+    @Test func controlAndFunctionKeysStillWorkWhileTyping() {
+        for trigger in ["<Control>o", "<Control><Shift>h", "<Control>q", "<Control>e", "F1", "F11"] {
+            #expect(PlayerCommands.firesWhileTyping(trigger), "\(trigger)")
+        }
+        // Plain and Shift/Alt keys type or move the cursor in the field.
+        for trigger in ["space", "m", "Left", "<Shift>Left", "<Alt>Left", "bracketleft", "comma"] {
+            #expect(!PlayerCommands.firesWhileTyping(trigger), "\(trigger)")
+        }
+    }
+
+    @Test func noTypingShortcutUsesATextEditingKey() {
+        let editing = ["<Control>a", "<Control>c", "<Control>v", "<Control>x", "<Control>z", "<Control><Shift>z"]
+        let typing = commands.flatMap(\.triggers).filter(PlayerCommands.firesWhileTyping)
+        #expect(Set(typing).isDisjoint(with: editing))
+    }
+
     @Test func commandsForFeaturesLinuxLacksAreLeftOut() {
         let words = ["intro", "outro", "timing", "sync", "clip", "picture", "settings", "online", "update", "finder"]
         for command in commands {

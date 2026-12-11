@@ -290,7 +290,7 @@ final class MainWindow {
         for command in PlayerCommands.all {
             for trigger in command.triggers {
                 addShortcut(controller, trigger) { [weak self, weak model] in
-                    guard let self, let model, self.acceptsKeys(from: controller) else { return false }
+                    guard let self, let model, self.acceptsKeys(trigger, from: controller) else { return false }
                     PlayerCommands.run(command, model: model, window: self)
                     self.revealControls()
                     return true
@@ -301,11 +301,11 @@ final class MainWindow {
     }
 
     /// Shortcuts must not fire while the user types, while a dialog is up, or for keys meant for a popover.
-    private func acceptsKeys(from controller: OpaquePointer?) -> Bool {
+    private func acceptsKeys(_ trigger: String, from controller: OpaquePointer?) -> Bool {
         if adw_application_window_get_visible_dialog(cast(window)) != nil { return false }
         if let event = gtk_event_controller_get_current_event(controller),
            gdk_event_get_surface(event) != gtk_native_get_surface(OpaquePointer(window)) { return false }
-        guard let focus = gtk_window_get_focus(cast(window)) else { return true }
+        guard let focus = gtk_window_get_focus(cast(window)), !PlayerCommands.firesWhileTyping(trigger) else { return true }
         return g_type_check_instance_is_a(UnsafeMutablePointer<GTypeInstance>(OpaquePointer(focus)), gtk_editable_get_type()) == 0
     }
 

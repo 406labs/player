@@ -42,6 +42,12 @@ struct PlayerCommand {
 enum PlayerCommands {
     static func command(_ id: String) -> PlayerCommand? { all.first { $0.id == id } }
 
+    /// Ctrl and function-key shortcuts still work while a text field has focus, such as the history
+    /// search; plain, Shift and Alt keys stay with the field, where they type or move the cursor.
+    static func firesWhileTyping(_ trigger: String) -> Bool {
+        trigger.contains("<Control>") || (trigger.first == "F" && trigger.dropFirst().allSatisfy(\.isNumber) && trigger.count > 1)
+    }
+
     /// Performs the command when it applies. Its keys are consumed either way, so nothing else acts on them.
     @discardableResult
     static func run(_ command: PlayerCommand, model: PlayerModel, window: CommandWindow) -> Bool {
