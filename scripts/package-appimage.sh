@@ -44,7 +44,7 @@ OUTPUT="dist/$name.AppImage" linuxdeploy --appdir "$appdir" \
 # The packaged app must start, and load its bundled libmpv, on its own.
 "dist/$name.AppImage" --version
 # The bundled ffmpeg must run from the AppDir using only the libraries bundled with it.
-env -u LD_LIBRARY_PATH "$appdir/usr/bin/ffmpeg" -version | head -n 1
+env -u LD_LIBRARY_PATH "$appdir/usr/bin/ffmpeg" -version > /dev/null
 test -s "$appdir/usr/share/doc/ffmpeg/copyright"
 (cd dist && sha256sum "$name.AppImage" > "$name.AppImage.sha256")
 ls -lh "dist/$name.AppImage"

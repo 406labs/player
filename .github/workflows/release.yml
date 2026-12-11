@@ -129,7 +129,7 @@ jobs:
           # Run the bundled ffmpeg from an extracted copy, as the app finds it beside Player.
           extract="$(mktemp -d)"
           (cd "$extract" && "$OLDPWD/$appimage" --appimage-extract > /dev/null)
-          env -u LD_LIBRARY_PATH "$extract/squashfs-root/usr/bin/ffmpeg" -version | head -n 1
+          env -u LD_LIBRARY_PATH "$extract/squashfs-root/usr/bin/ffmpeg" -version > /dev/null
 
       - name: Upload to the GitHub release
         env:
