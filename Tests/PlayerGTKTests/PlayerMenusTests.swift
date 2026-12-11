@@ -161,4 +161,29 @@ struct PlayerMenusTests {
         #expect(String(cString: g_variant_get_string(state, nil)) == "history")
         #expect(PlaybackPreferences(defaults: player.defaults).nextFileBehavior == .history)
     }
+
+    @Test func theMenuChoiceAndTheStoredBehaviorFollowEachOther() throws {
+        let player = try LoadedPlayer()
+        let group = g_simple_action_group_new()!
+        defer { g_object_unref(gpointer(group)) }
+        let action = PlayerMenus.installActions(on: OpaquePointer(group), model: player.model)
+        PlayerMenus.followNextFileBehavior(action, of: player.settings, bridge: ObservationBridge(scheduler: player.scheduler))
+        func state() -> String {
+            let state = g_action_get_state(action)!
+            defer { g_variant_unref(state) }
+            return String(cString: g_variant_get_string(state, nil))
+        }
+        // Chosen elsewhere, such as in Settings, the menu shows it.
+        player.settings.nextFileBehavior = .always
+        player.scheduler.advance(by: 0)
+        #expect(state() == "always")
+        player.settings.resetPlayback()
+        player.scheduler.advance(by: 0)
+        #expect(state() == "ask")
+        // Chosen in the menu, the setting changes.
+        g_action_group_activate_action(OpaquePointer(group), PlayerMenus.nextFileAction, g_variant_new_string("never"))
+        #expect(player.settings.nextFileBehavior == .never)
+        player.scheduler.advance(by: 0)
+        #expect(state() == "never")
+    }
 }

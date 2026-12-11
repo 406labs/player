@@ -9,6 +9,8 @@ import PlayerPresentation
 final class MainWindow {
     let window: Widget
     private let model: PlayerModel?
+    /// The settings the model reads; Settings and the main menu change them.
+    private let preferences = PlaybackPreferences()
     private let engine: MPVEngine?
     private let navigation: Widget
     private let toasts: Widget
@@ -52,8 +54,9 @@ final class MainWindow {
         // GTK adopts the user's locale at startup; mpv refuses to start unless numbers use "C".
         setlocale(LC_NUMERIC, "C")
         engine = try? MPVEngine(scheduler: GLibScheduler.shared)
+        let preferences = self.preferences
         model = engine.map {
-            PlayerModel(environment: environment, settings: PlaybackPreferences(), engine: $0)
+            PlayerModel(environment: environment, settings: preferences, engine: $0)
         }
         guard let model, let engine else {
             let status = adw_status_page_new()!
@@ -73,7 +76,8 @@ final class MainWindow {
             if model.media != nil { model.showHistory() }
         }
         installCommands(model: model)
-        PlayerMenus.installActions(on: OpaquePointer(window), model: model)
+        let nextFile = PlayerMenus.installActions(on: OpaquePointer(window), model: model)
+        PlayerMenus.followNextFileBehavior(nextFile, of: preferences, bridge: ObservationBridge(scheduler: GLibScheduler.shared))
         // Save while the widgets still exist: once the window is gone, history and playback
         // updates during the application's shutdown would reach destroyed widgets.
         onBoolSignal(raw(window), "close-request") { [weak self] in self?.shutdown(); return false }

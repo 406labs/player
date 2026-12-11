@@ -89,6 +89,22 @@ enum PlayerMenus {
         return nextFile
     }
 
+    /// Keeps the next-file action's state on the stored behavior when something else, such as Settings, changes it.
+    static func followNextFileBehavior(_ action: OpaquePointer, of preferences: PlaybackPreferences, bridge: ObservationBridge) {
+        let held = HeldObject(action)
+        bridge.bind({ [weak preferences] in preferences?.nextFileBehavior }) { behavior in
+            guard let behavior else { return }
+            g_simple_action_set_state(held.pointer, g_variant_new_string(behavior.rawValue))
+        }
+    }
+
+    /// A GObject reference that lives as long as the closure holding it.
+    private final class HeldObject {
+        let pointer: OpaquePointer
+        init(_ pointer: OpaquePointer) { self.pointer = pointer; g_object_ref(gpointer(pointer)) }
+        deinit { g_object_unref(gpointer(pointer)) }
+    }
+
     private static func section(of menu: OpaquePointer, _ build: (OpaquePointer) -> Void) {
         let section = g_menu_new()!
         build(section)
