@@ -83,13 +83,20 @@ final class ControlsBar {
 
     private func wireTimeline() {
         // Pressing starts a scrub, so dragging previews frames without queuing seeks.
-        let click = gtk_gesture_click_new()
-        // Only the primary button scrubs; a right-click opens the bookmark menu.
-        gtk_gesture_single_set_button(cast(click), guint(GDK_BUTTON_PRIMARY))
-        gtk_event_controller_set_propagation_phase(cast(click), GTK_PHASE_CAPTURE)
-        onClickGesture(raw(click), "pressed") { [weak model] in model?.setScrubbing(true) }
-        onClickGesture(raw(click), "released") { [weak model] in model?.setScrubbing(false) }
-        gtk_widget_add_controller(timeline, cast(click))
+        // Raw button events, not a gesture: the scale claims the pointer, which cancels
+        // other gestures before they report the release and left the player stuck scrubbing.
+        let buttons = gtk_event_controller_legacy_new()
+        gtk_event_controller_set_propagation_phase(buttons, GTK_PHASE_CAPTURE)
+        onLegacyEvent(raw(buttons)) { [weak model] event in
+            guard let event else { return false }
+            let type = gdk_event_get_event_type(event)
+            // Only the primary button scrubs; a right-click opens the bookmark menu.
+            guard type == GDK_BUTTON_PRESS || type == GDK_BUTTON_RELEASE,
+                  gdk_button_event_get_button(event) == guint(GDK_BUTTON_PRIMARY) else { return false }
+            model?.setScrubbing(type == GDK_BUTTON_PRESS)
+            return false
+        }
+        gtk_widget_add_controller(timeline, buttons)
         onChangeValue(raw(timeline)) { [weak model] value in model?.scrub(to: value); return false }
     }
 

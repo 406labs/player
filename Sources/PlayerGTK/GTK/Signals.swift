@@ -133,6 +133,16 @@ func onClickGesture(_ gesture: UnsafeMutableRawPointer?, _ signal: String, _ act
     return connect(gesture, signal, action, thunk: thunk)
 }
 
+/// `GtkEventControllerLegacy::event`: `gboolean (*)(GtkEventControllerLegacy *, GdkEvent *, gpointer)`.
+/// The action sees every event and returns whether it consumed it.
+@discardableResult
+func onLegacyEvent(_ controller: UnsafeMutableRawPointer?, _ action: @escaping (OpaquePointer?) -> Bool) -> gulong {
+    let thunk: @convention(c) (gpointer?, OpaquePointer?, gpointer?) -> gboolean = { _, event, data in
+        (handler(data) as (OpaquePointer?) -> Bool)(event) ? 1 : 0
+    }
+    return connect(controller, "event", action, thunk: thunk)
+}
+
 /// `GtkEventControllerMotion::enter`: `void (*)(GtkEventControllerMotion *, gdouble, gdouble, gpointer)`.
 @discardableResult
 func onEnter(_ controller: UnsafeMutableRawPointer?, _ action: @escaping () -> Void) -> gulong {
