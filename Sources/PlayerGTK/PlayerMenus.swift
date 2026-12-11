@@ -8,7 +8,7 @@ enum PlayerMenus {
     /// Window actions beside the catalog's: a bookmark's or chapter's time, and a `NextFileBehavior` raw value.
     static let bookmarkAction = "go-to-bookmark", chapterAction = "go-to-chapter", nextFileAction = "next-file-behavior"
 
-    private static let file = ["open", "open-subtitles", "show-in-files", "history", "close-window"]
+    private static let file = ["open", "open-subtitles", "show-in-files", "history", "episodes", "close-window"]
     private static let playback = ["jump-to-time", "previous-frame", "next-frame", "fullscreen"]
     private static let bookmarks = ["add-bookmark", "bookmark-time", "remove-bookmark", "previous-bookmark", "next-bookmark"]
     private static let chapters = ["previous-chapter", "next-chapter"]

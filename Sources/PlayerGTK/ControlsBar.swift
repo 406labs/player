@@ -34,8 +34,8 @@ final class ControlsBar {
         episodesButton = gtk_toggle_button_new()
         gtk_button_set_icon_name(cast(episodesButton), "sidebar-show-symbolic")
         gtk_widget_add_css_class(episodesButton, "flat")
-        gtk_widget_set_tooltip_text(episodesButton, "Episodes")
-        UI.setAccessibleLabel(episodesButton, "Episodes")
+        gtk_widget_set_tooltip_text(episodesButton, "Episodes (Ctrl+E)")
+        UI.setAccessibleLabel(episodesButton, "Episodes (Ctrl+E)")
         playButton = UI.iconButton("media-playback-start-symbolic", tooltip: "Play (Space)") { [weak model] in model?.togglePause() }
         elapsed = UI.label("0:00", classes: ["numeric", "caption"])
         total = UI.label("0:00", classes: ["numeric", "caption", "dim-label"])

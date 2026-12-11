@@ -90,6 +90,8 @@ enum PlayerCommands {
         entry("open", "Open…", .files, ["<Control>o"], Help(title: "Open media", keys: "Ctrl+O")) { model, _ in model.openPanel() },
         entry("history", "Playback History", .files, ["<Control><Shift>h"], Help(title: "Playback history", keys: "Ctrl+Shift+H"),
               when: hasMedia) { model, _ in model.showHistory() },
+        entry("episodes", "Episodes", .files, ["<Control>e"], Help(title: "Episodes", keys: "Ctrl+E"),
+              when: hasMedia) { model, _ in model.showEpisodes.toggle() },
         entry("previous-file", "Previous File", .files, ["p", "F7"], Help(title: "Previous / next file", keys: "P / N, F7 / F9"),
               when: hasMedia) { model, _ in model.navigateFolder(-1) },
         entry("next-file", "Next File", .files, ["n", "F9"], when: hasMedia) { model, _ in model.navigateFolder(1) },

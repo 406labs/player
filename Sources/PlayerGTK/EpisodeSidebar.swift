@@ -45,7 +45,7 @@ final class EpisodeSidebar {
         gtk_widget_set_hexpand(title, 1)
         let refresh = UI.iconButton("view-refresh-symbolic", tooltip: "Refresh folder") { [weak model] in model?.refreshEpisodes() }
         UI.setAccessibleLabel(refresh, "Refresh episode folder")
-        let close = UI.iconButton("window-close-symbolic", tooltip: "Close episodes") { [weak model] in model?.showEpisodes = false }
+        let close = UI.iconButton("window-close-symbolic", tooltip: "Close episodes (Ctrl+E)") { [weak model] in model?.showEpisodes = false }
         let header = UI.box(GTK_ORIENTATION_HORIZONTAL, spacing: 4, [title, refresh, close])
         gtk_widget_set_margin_top(header, 8); gtk_widget_set_margin_start(header, 12); gtk_widget_set_margin_end(header, 8)
 
