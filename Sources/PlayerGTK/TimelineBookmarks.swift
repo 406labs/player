@@ -31,6 +31,18 @@ struct TimelineTrack: Equatable {
     }
 }
 
+extension TimelineTrack {
+    /// The trough minus half the slider at each end: where the slider's center travels.
+    init(scale: Widget, duration: Double) {
+        var trough = GdkRectangle()
+        gtk_range_get_range_rect(cast(scale), &trough)
+        var sliderStart: Int32 = 0, sliderEnd: Int32 = 0
+        gtk_range_get_slider_range(cast(scale), &sliderStart, &sliderEnd)
+        let slider = Double(sliderEnd - sliderStart)
+        self.init(start: Double(trough.x) + slider / 2, length: Double(trough.width) - slider, duration: duration)
+    }
+}
+
 /// Bookmark markers on the timeline, the time under the pointer as its tooltip,
 /// and a right-click menu that adds, visits, edits or removes a bookmark.
 final class TimelineBookmarks {
@@ -76,16 +88,7 @@ final class TimelineBookmarks {
         }
     }
 
-    /// The trough minus half the slider at each end: where the slider's center travels.
-    private var track: TimelineTrack {
-        var trough = GdkRectangle()
-        gtk_range_get_range_rect(cast(scale), &trough)
-        var sliderStart: Int32 = 0, sliderEnd: Int32 = 0
-        gtk_range_get_slider_range(cast(scale), &sliderStart, &sliderEnd)
-        let slider = Double(sliderEnd - sliderStart)
-        return TimelineTrack(start: Double(trough.x) + slider / 2, length: Double(trough.width) - slider,
-                             duration: model.duration)
-    }
+    private var track: TimelineTrack { TimelineTrack(scale: scale, duration: model.duration) }
 
     private func tooltip(at x: Double) -> String? {
         guard model.canBookmark else { return nil }

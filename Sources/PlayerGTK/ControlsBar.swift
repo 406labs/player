@@ -15,6 +15,7 @@ final class ControlsBar {
     private let total: Widget
     private let timeline: Widget
     private let bookmarks: TimelineBookmarks
+    private let segments: TimelineSegments
     private let muteButton: Widget
     private let volume: Widget
     private let audioMenu: Widget
@@ -44,6 +45,7 @@ final class ControlsBar {
         gtk_widget_set_hexpand(timeline, 1)
         UI.setAccessibleLabel(timeline, "Timeline")
         bookmarks = TimelineBookmarks(scale: timeline, model: model)
+        segments = TimelineSegments(scale: timeline, model: model)
         muteButton = UI.iconButton("audio-volume-high-symbolic", tooltip: "Mute (M)") { [weak model] in model?.toggleMute() }
         volume = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL, 0, 100, 1)
         gtk_scale_set_draw_value(cast(volume), 0)
@@ -59,7 +61,7 @@ final class ControlsBar {
         UI.setAccessibleLabel(subtitleMenu, "Subtitles")
         for menu in [audioMenu, subtitleMenu] { gtk_widget_add_css_class(menu, "flat") }
         let fullscreen = UI.iconButton("view-fullscreen-symbolic", tooltip: "Fullscreen (F)") {}
-        widget = UI.box(GTK_ORIENTATION_HORIZONTAL, spacing: 6, [episodesButton, playButton, elapsed, timeline, total,
+        widget = UI.box(GTK_ORIENTATION_HORIZONTAL, spacing: 6, [episodesButton, playButton, elapsed, segments.widget, total,
                                                                 muteButton, volume, audioMenu, subtitleMenu, fullscreen])
         gtk_widget_add_css_class(widget, "toolbar")
         gtk_widget_set_margin_start(widget, 6); gtk_widget_set_margin_end(widget, 6)

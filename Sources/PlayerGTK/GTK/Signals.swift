@@ -162,3 +162,15 @@ func onQueryTooltip(_ widget: UnsafeMutableRawPointer?, _ action: @escaping (Dou
     }
     return connect(widget, "query-tooltip", action, thunk: thunk)
 }
+
+/// `gtk_drawing_area_set_draw_func`: the action gets the area's cairo context. GTK releases it with the area.
+func setDrawFunc(_ area: Widget, _ action: @escaping (OpaquePointer?) -> Void) {
+    let draw: GtkDrawingAreaDrawFunc = { _, context, _, _, data in
+        (handler(data) as (OpaquePointer?) -> Void)(context)
+    }
+    let box = Unmanaged.passRetained(SignalBox(action) as AnyObject).toOpaque()
+    gtk_drawing_area_set_draw_func(cast(area), draw, box) { data in
+        guard let data else { return }
+        Unmanaged<AnyObject>.fromOpaque(data).release()
+    }
+}
