@@ -95,11 +95,12 @@ struct SegmentSkipButtonTests {
         // Opening the file started detection; the one-byte file cannot match anything.
         #expect(player.model.analyzingIntro)
         let deadline = Date().addingTimeInterval(30)
-        while player.model.analyzingIntro && Date() < deadline {
+        // Wait for both analyses, so no result arrives after the test ends.
+        while (player.model.analyzingIntro || player.model.analyzingOutro) && Date() < deadline {
             Thread.sleep(forTimeInterval: 0.02)
             player.scheduler.advance(by: 0)
         }
-        #expect(!player.model.analyzingIntro)
+        #expect(!player.model.analyzingIntro && !player.model.analyzingOutro)
         #expect(player.model.playbackIntro == nil && player.model.playbackOutro == nil)
         #expect(player.model.notice == nil)
         #expect(SegmentSkipText.current(player.model) == nil)
