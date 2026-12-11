@@ -16,6 +16,19 @@ public enum NextFileBehavior: String, CaseIterable {
     }
 }
 
+/// The app's light or dark style. System follows the desktop setting.
+public enum AppearanceMode: String, CaseIterable {
+    case system, light, dark
+
+    public var title: String {
+        switch self {
+        case .system: return "System"
+        case .light: return "Light"
+        case .dark: return "Dark"
+        }
+    }
+}
+
 /// The settings the player model reads and writes. macOS keeps them in its full
 /// preferences object; other platforms use `PlaybackPreferences`. Both store the
 /// same UserDefaults keys.
@@ -55,6 +68,7 @@ public final class PlaybackPreferences: PlaybackSettings {
     public var trackPreferences: TrackPreferences {
         didSet {
             if let data = try? JSONEncoder().encode(trackPreferences) { defaults.set(data, forKey: "trackPreferences") }
+            defaults.synchronize()
             changed.send()
         }
     }
@@ -62,6 +76,18 @@ public final class PlaybackPreferences: PlaybackSettings {
     public var videoRenderingQuality: VideoRenderingQuality { didSet { save() } }
     public var autoSkipIntros: Bool { didSet { save() } }
     public var autoSkipOutros: Bool { didSet { save() } }
+    /// Megabytes of intro and outro fingerprints to keep; 0 keeps none. Only stored here:
+    /// the app applies it to the fingerprint store.
+    public var fingerprintStorageMB: Int { didSet { save() } }
+    public static let fingerprintStorageOptions = [0, 25, 50, 100, 250, 500, 1000]
+    /// Kept outside the playback dictionary, which the macOS app shares with these settings,
+    /// so restoring playback defaults leaves it alone.
+    public var appearance: AppearanceMode {
+        didSet {
+            defaults.set(appearance.rawValue, forKey: "appearance")
+            defaults.synchronize()
+        }
+    }
     public var subtitleFont: String { didSet { save() } }
     public var subtitleSize: Double { didSet { save() } }
     public var subtitleOutline: Double { didSet { save() } }
@@ -85,6 +111,9 @@ public final class PlaybackPreferences: PlaybackSettings {
         videoRenderingQuality = (playback["videoRenderingQuality"] as? String).flatMap(VideoRenderingQuality.init(rawValue:)) ?? .efficient
         autoSkipIntros = playback["autoSkipIntros"] as? Bool ?? false
         autoSkipOutros = playback["autoSkipOutros"] as? Bool ?? false
+        let storageMB = playback["fingerprintStorageMB"] as? Int ?? 100
+        fingerprintStorageMB = Self.fingerprintStorageOptions.contains(storageMB) ? storageMB : 100
+        appearance = defaults.string(forKey: "appearance").flatMap(AppearanceMode.init(rawValue:)) ?? .system
         subtitleFont = playback["subtitleFont"] as? String ?? "sans-serif"
         subtitleSize = min(80, max(16, playback["subtitleSize"] as? Double ?? 40))
         subtitleOutline = min(6, max(0, playback["subtitleOutline"] as? Double ?? 2))
@@ -104,6 +133,7 @@ public final class PlaybackPreferences: PlaybackSettings {
         playback["videoRenderingQuality"] = videoRenderingQuality.rawValue
         playback["autoSkipIntros"] = autoSkipIntros
         playback["autoSkipOutros"] = autoSkipOutros
+        playback["fingerprintStorageMB"] = fingerprintStorageMB
         playback["subtitleFont"] = subtitleFont
         playback["subtitleSize"] = subtitleSize
         playback["subtitleOutline"] = subtitleOutline
@@ -111,6 +141,16 @@ public final class PlaybackPreferences: PlaybackSettings {
         playback["subtitlePosition"] = subtitlePosition
         playback["overrideASS"] = overrideASS
         defaults.set(playback, forKey: "playbackPreferences")
+        // Foundation on Linux writes settings to disk only when asked; a crash must not lose a change.
+        defaults.synchronize()
         changed.send()
+    }
+
+    /// The macOS playback defaults, minus timeline previews, which only macOS has. Appearance is left alone.
+    public func resetPlayback() {
+        rememberVolume = true; storedVolume = 80; unmutedVolume = 80; nextFileBehavior = .ask
+        rememberTrackChoices = true; trackPreferences = TrackPreferences()
+        videoRenderingQuality = .efficient
+        autoSkipIntros = false; autoSkipOutros = false; fingerprintStorageMB = 100
     }
 }

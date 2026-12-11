@@ -68,4 +68,75 @@ final class PlaybackPreferencesTests {
         #expect(notified == 11, "Every model sharing the settings is told")
         first.cancel(); second.cancel()
     }
+
+    @Test func fingerprintLimitPersistsAndRejectsUnknownSizes() {
+        let defaults = suite()
+        PlaybackPreferences(defaults: defaults).fingerprintStorageMB = 250
+        #expect(defaults.dictionary(forKey: "playbackPreferences")?["fingerprintStorageMB"] as? Int == 250)
+        #expect(PlaybackPreferences(defaults: defaults).fingerprintStorageMB == 250)
+        defaults.set(["fingerprintStorageMB": 300], forKey: "playbackPreferences")
+        #expect(PlaybackPreferences(defaults: defaults).fingerprintStorageMB == 100)
+        #expect(PlaybackPreferences(defaults: suite()).fingerprintStorageMB == 100)
+    }
+
+    @Test func appearanceRoundTripsAndDefaultsToSystem() {
+        let defaults = suite()
+        #expect(PlaybackPreferences(defaults: defaults).appearance == .system)
+        for mode in [AppearanceMode.light, .dark, .system] {
+            PlaybackPreferences(defaults: defaults).appearance = mode
+            #expect(PlaybackPreferences(defaults: defaults).appearance == mode)
+        }
+        defaults.set("sepia", forKey: "appearance")
+        #expect(PlaybackPreferences(defaults: defaults).appearance == .system)
+    }
+
+    @Test func restoringPlaybackDefaultsLeavesAppearanceAndOtherKeys() {
+        let defaults = suite()
+        defaults.set(["timelinePreviews": false, "subtitleSize": 52.0], forKey: "playbackPreferences")
+        let preferences = PlaybackPreferences(defaults: defaults)
+        preferences.appearance = .dark
+        preferences.rememberVolume = false
+        preferences.storedVolume = 30
+        preferences.unmutedVolume = 40
+        preferences.nextFileBehavior = .never
+        preferences.rememberTrackChoices = false
+        var choices = TrackPreferences()
+        choices.rememberAudio(MediaTrack(["id": 2, "type": "audio", "lang": "spa", "title": "Spanish"]))
+        preferences.trackPreferences = choices
+        preferences.videoRenderingQuality = .automatic
+        preferences.autoSkipIntros = true
+        preferences.autoSkipOutros = true
+        preferences.fingerprintStorageMB = 0
+
+        preferences.resetPlayback()
+
+        let reloaded = PlaybackPreferences(defaults: defaults)
+        #expect(reloaded.rememberVolume)
+        #expect(reloaded.storedVolume == 80)
+        #expect(reloaded.unmutedVolume == 80)
+        #expect(reloaded.nextFileBehavior == .ask)
+        #expect(reloaded.rememberTrackChoices)
+        #expect(reloaded.trackPreferences.isEmpty)
+        #expect(reloaded.videoRenderingQuality == .efficient)
+        #expect(!reloaded.autoSkipIntros)
+        #expect(!reloaded.autoSkipOutros)
+        #expect(reloaded.fingerprintStorageMB == 100)
+        #expect(reloaded.appearance == .dark)
+        #expect(reloaded.subtitleSize == 52)
+        #expect(defaults.dictionary(forKey: "playbackPreferences")?["timelinePreviews"] as? Bool == false)
+    }
+
+    #if os(Linux)
+    /// On macOS the settings daemon owns the file and writes it on its own schedule.
+    @Test func changesReachDiskWithoutWaitingForShutdown() throws {
+        let file = folder.appendingPathComponent(UUID().uuidString)
+        let preferences = PlaybackPreferences(defaults: UserDefaults(suiteName: file.path)!)
+        preferences.fingerprintStorageMB = 500
+        preferences.appearance = .light
+        // A second process reads only what was written to disk.
+        let stored = try #require(NSDictionary(contentsOf: file.appendingPathExtension("plist")) as? [String: Any])
+        #expect((stored["playbackPreferences"] as? [String: Any])?["fingerprintStorageMB"] as? Int == 500)
+        #expect(stored["appearance"] as? String == "light")
+    }
+    #endif
 }
