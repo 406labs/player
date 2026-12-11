@@ -17,6 +17,7 @@ final class MainWindow {
     private var playerToolbar: Widget?
     private var videoBox: Widget?
     private var overlay: Widget?
+    private var episodes: EpisodeSidebar?
     private var controls: ControlsBar?
     private var controlsRevealer: Widget?
     private var indicator: IndicatorOverlay?
@@ -154,7 +155,10 @@ final class MainWindow {
         let header = adw_header_bar_new()!
         adw_header_bar_pack_end(cast(header), makeMenuButton())
         adw_toolbar_view_add_top_bar(cast(toolbar), header)
-        adw_toolbar_view_set_content(cast(toolbar), overlay)
+        // The sidebar wraps the overlay, so fullscreen's moving of the controls leaves it alone.
+        let episodes = EpisodeSidebar(model: model, content: overlay)
+        self.episodes = episodes
+        adw_toolbar_view_set_content(cast(toolbar), episodes.widget)
         playerToolbar = toolbar
         let page = adw_navigation_page_new(toolbar, "Player")!
         // Keep the page (and its GL area) alive while it is off screen.
