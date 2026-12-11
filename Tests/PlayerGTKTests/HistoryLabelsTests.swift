@@ -240,6 +240,28 @@ struct HistoryLabelsTests {
         return file
     }
 
+    @Test func aSearchResultWithoutARecordTakesItsBookmarkCountFromHistory() throws {
+        let file = try existingFile("Show - 04.mkv")
+        defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent().deletingLastPathComponent()) }
+        let match = entry(file.path, position: 600, duration: 2_400, bookmarks: 3)
+        let state = row(match.url, entry: match, record: nil, lastPlayed: match)
+        #expect(state.bookmarkCount == 3)
+        #expect(state.bookmarkItems.isEmpty)
+        #expect(state.status == "25%")
+        #expect(state.latest)
+    }
+
+    @Test func aSearchResultOfUnknownLengthShowsItsPosition() throws {
+        let file = try existingFile("Show - 05.mkv")
+        defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent().deletingLastPathComponent()) }
+        let match = entry(file.path, position: 90, duration: 0)
+        let state = row(match.url, entry: match, record: nil, lastPlayed: match)
+        #expect(state.status == "1:30")
+        #expect(state.fraction == nil)
+        #expect(state.action == "Continue")
+        #expect(state.icon == .started)
+    }
+
     @Test func aFileStartedShowsItsPercentAndContinues() throws {
         let file = try existingFile("Show - 03.mkv")
         defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent().deletingLastPathComponent()) }
