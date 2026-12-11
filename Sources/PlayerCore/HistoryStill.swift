@@ -9,11 +9,14 @@ public final class HistoryStill: @unchecked Sendable {
     private let queue = DispatchQueue(label: "player.history-stills", qos: .utility)
     // NSCache is thread-safe.
     private let cache = NSCache<NSString, NSData>()
+    // Frames ffmpeg failed or timed out on, so a history rebuild does not run it again for the same file.
+    private let failures = NSCache<NSString, NSString>()
 
     init(ffmpeg: @escaping @Sendable () -> String? = { ExternalTool.path("ffmpeg") }) {
         self.ffmpeg = ffmpeg
         cache.countLimit = 32
         cache.totalCostLimit = 12 * 1024 * 1024
+        failures.countLimit = 256
     }
 
     /// The saved position while the file is unfinished and past its first second, otherwise 30% of the duration.
@@ -36,6 +39,7 @@ public final class HistoryStill: @unchecked Sendable {
         let values = try? media.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
         let key = "\(media.path):\(values?.contentModificationDate?.timeIntervalSince1970 ?? 0):\(values?.fileSize ?? 0):\(stream):\(time)" as NSString
         if let data = cache.object(forKey: key) { return data as Data }
+        if failures.object(forKey: key) != nil { return nil }
         guard let executable = ffmpeg() else { return nil }
         let process = Process()
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("player-thumbnail-\(UUID().uuidString).jpg")
@@ -56,7 +60,11 @@ public final class HistoryStill: @unchecked Sendable {
         }
         DispatchQueue.global().asyncAfter(deadline: .now() + 4, execute: timeout)
         process.waitUntilExit(); timeout.cancel()
-        guard !job.isCancelled, process.terminationStatus == 0, let data = try? Data(contentsOf: file), !data.isEmpty else { return nil }
+        guard !job.isCancelled else { return nil }
+        guard process.terminationStatus == 0, let data = try? Data(contentsOf: file), !data.isEmpty else {
+            failures.setObject(key, forKey: key)
+            return nil
+        }
         cache.setObject(data as NSData, forKey: key, cost: data.count)
         return data
     }

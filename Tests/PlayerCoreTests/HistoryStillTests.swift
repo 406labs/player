@@ -100,6 +100,39 @@ struct HistoryStillTests {
         #expect(!FileManager.default.fileExists(atPath: output))
     }
 
+    @Test func aFailedRunReturnsNothingAndIsNotRetriedForTheSameFrame() async throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let (tool, log) = try fakeTool(tail: "exit 1")
+        let file = try media()
+        let stills = HistoryStill(ffmpeg: { tool })
+        #expect(await stills.frame(media: file, time: 10) == nil)
+        #expect(await stills.frame(media: file, time: 10) == nil)
+        #expect(runs(log).count == 1)
+    }
+
+    @Test func aHungRunIsStoppedAfterFourSecondsAndNotRetried() async throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let (tool, log) = try fakeTool(tail: "exec sleep 30")
+        let file = try media()
+        let stills = HistoryStill(ffmpeg: { tool })
+        let started = Date()
+        #expect(await stills.frame(media: file, time: 10) == nil)
+        #expect(Date().timeIntervalSince(started) < 8)
+        #expect(await stills.frame(media: file, time: 10) == nil)
+        #expect(runs(log).count == 1)
+    }
+
+    @Test func aChangedFileIsTriedAgainAfterAFailure() async throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let (tool, log) = try fakeTool(tail: "exit 1")
+        let file = try media()
+        let stills = HistoryStill(ffmpeg: { tool })
+        #expect(await stills.frame(media: file, time: 10) == nil)
+        try Data("a longer video".utf8).write(to: file)
+        #expect(await stills.frame(media: file, time: 10) == nil)
+        #expect(runs(log).count == 2)
+    }
+
     @Test func withoutFFmpegBesideTheAppOrOnTheSystemThereIsNoFrame() async throws {
         defer { try? FileManager.default.removeItem(at: directory) }
         let file = try media()
