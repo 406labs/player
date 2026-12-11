@@ -11,6 +11,8 @@ final class MainWindow {
     private let model: PlayerModel?
     /// The settings the model reads; Settings and the main menu change them.
     private let preferences = PlaybackPreferences()
+    /// The intro and outro fingerprint store, measured and trimmed for Settings.
+    private let fingerprints: FingerprintStorage
     private let engine: MPVEngine?
     private let navigation: Widget
     private let toasts: Widget
@@ -34,6 +36,7 @@ final class MainWindow {
     private var shutDown = false
     private var timeDialog: TimeDialog?
     private var shortcutsDialog: ShortcutsDialog?
+    private var settingsDialog: SettingsDialog?
     /// The window's `GAction` for each command, by command id.
     private var actions: [String: OpaquePointer] = [:]
     /// The main menu buttons of the history and player pages.
@@ -51,6 +54,7 @@ final class MainWindow {
         toasts = adw_toast_overlay_new()
         adw_toast_overlay_set_child(cast(toasts), navigation)
         adw_application_window_set_content(cast(window), toasts)
+        fingerprints = FingerprintStorage(directory: environment.storage.introCache, scheduler: GLibScheduler.shared)
         // GTK adopts the user's locale at startup; mpv refuses to start unless numbers use "C".
         setlocale(LC_NUMERIC, "C")
         engine = try? MPVEngine(scheduler: GLibScheduler.shared)
@@ -58,6 +62,7 @@ final class MainWindow {
         model = engine.map {
             PlayerModel(environment: environment, settings: preferences, engine: $0)
         }
+        followPreferences()
         guard let model, let engine else {
             let status = adw_status_page_new()!
             adw_status_page_set_title(cast(status), "Playback Unavailable")
@@ -357,6 +362,16 @@ final class MainWindow {
 
     // MARK: - Model state
 
+    /// The app-wide effects of settings: the light or dark style and the fingerprint budget, from launch on.
+    private func followPreferences() {
+        let bridge = ObservationBridge(scheduler: GLibScheduler.shared)
+        bridge.bind({ [weak preferences] in preferences?.appearance }) { mode in
+            guard let mode else { return }
+            adw_style_manager_set_color_scheme(adw_style_manager_get_default(), SettingsText.colorScheme(mode))
+        }
+        FingerprintLimit.follow(preferences, storage: fingerprints, bridge: bridge)
+    }
+
     private func bind(model: PlayerModel) {
         let bridge = ObservationBridge(scheduler: GLibScheduler.shared)
         bridge.bind({ [weak model] in model?.media }) { [weak self] media in
@@ -408,6 +423,14 @@ extension MainWindow: CommandWindow {
 
     /// The application's shutdown saves progress, as closing the window does.
     func quit() { g_application_quit(cast(gtk_window_get_application(cast(window)))) }
+
+    /// Opens Settings, or closes it when it is already up.
+    func showSettings() {
+        if let settingsDialog { settingsDialog.close(); return }
+        let dialog = SettingsDialog(preferences: preferences, storage: fingerprints) { [weak self] in self?.settingsDialog = nil }
+        settingsDialog = dialog
+        dialog.present(in: window)
+    }
 
     /// Opens the keyboard shortcuts dialog, or closes it when it is already up.
     func showShortcuts() {
