@@ -13,7 +13,7 @@ enum PlayerMenus {
     private static let playback = ["jump-to-time", "skip-segment", "dismiss-intro", "dismiss-outro", "previous-frame", "next-frame", "fullscreen"]
     private static let bookmarks = ["add-bookmark", "bookmark-time", "remove-bookmark", "previous-bookmark", "next-bookmark"]
     private static let chapters = ["previous-chapter", "next-chapter"]
-    private static let help = ["shortcuts", "quit"]
+    private static let help = ["settings", "shortcuts", "quit"]
 
     /// A new menu for the model's current bookmarks, chapters and dismissed segments. The caller owns it.
     static func menu(for model: PlayerModel) -> OpaquePointer {

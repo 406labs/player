@@ -14,6 +14,7 @@ final class RecordingWindow: CommandWindow {
     func closeWindow() { calls.append("closeWindow") }
     func quit() { calls.append("quit") }
     func showShortcuts() { calls.append("showShortcuts") }
+    func showSettings() { calls.append("showSettings") }
 }
 
 /// Records what would be shown in the file manager.
@@ -96,6 +97,7 @@ struct PlayerCommandsTests {
         "audio-earlier": ["braceleft"], "audio-later": ["braceright"],
         "fullscreen": ["<Control>f", "f", "F11"],
         "exit-fullscreen": ["Escape"],
+        "settings": ["<Control>comma"],
         "shortcuts": ["<Control>slash", "<Control>question", "F1"],
         "quit": ["<Control>q"]
     ]
@@ -180,7 +182,7 @@ struct PlayerCommandsTests {
     }
 
     @Test func controlAndFunctionKeysStillWorkWhileTyping() {
-        for trigger in ["<Control>o", "<Control><Shift>h", "<Control>q", "<Control>e", "F1", "F11"] {
+        for trigger in ["<Control>o", "<Control><Shift>h", "<Control>q", "<Control>e", "<Control>comma", "F1", "F11"] {
             #expect(PlayerCommands.firesWhileTyping(trigger), "\(trigger)")
         }
         // Plain and Shift/Alt keys type or move the cursor in the field.
@@ -196,14 +198,14 @@ struct PlayerCommandsTests {
     }
 
     @Test func commandsForFeaturesLinuxLacksAreLeftOut() {
-        let words = ["timing", "sync", "clip", "picture", "settings", "online", "update", "finder"]
+        let words = ["timing", "sync", "clip", "picture", "online", "update", "finder"]
         for command in commands {
             let text = "\(command.id) \(command.title) \(command.help?.title ?? "")".lowercased()
             for word in words { #expect(!text.contains(word), "\(command.id) mentions \(word)") }
         }
         // The macOS keys for those features stay free.
         for trigger in ["<Control>s", "<Alt>bracketleft", "<Alt>bracketright",
-                        "<Control><Alt>e", "<Control><Alt>p", "<Control><Alt>s", "<Control>comma"] {
+                        "<Control><Alt>e", "<Control><Alt>p", "<Control><Alt>s"] {
             #expect(command(triggeredBy: trigger) == nil, "\(trigger)")
         }
     }
@@ -229,8 +231,22 @@ struct PlayerCommandsTests {
              "Previous / next bookmark: Shift+P / Shift+N"],
             ["Next audio track: A", "Next subtitle track / off: S", "Open subtitle file: Ctrl+Shift+O",
              "Subtitles earlier / later: [ / ]", "Audio earlier / later: Shift+[ / Shift+]"],
-            ["Toggle fullscreen: Ctrl+F, F, F11", "Exit fullscreen: Esc", "Keyboard shortcuts: Ctrl+/, Ctrl+?, F1", "Quit: Ctrl+Q"]
+            ["Toggle fullscreen: Ctrl+F, F, F11", "Exit fullscreen: Esc", "Settings: Ctrl+,", "Keyboard shortcuts: Ctrl+/, Ctrl+?, F1", "Quit: Ctrl+Q"]
         ])
+    }
+
+    @Test func ctrlCommaOpensSettingsWithOrWithoutMedia() throws {
+        #expect(commands.filter { $0.triggers.contains("<Control>comma") }.map(\.id) == ["settings"])
+        let settings = try #require(PlayerCommands.command("settings"))
+        #expect(settings.title == "Settings\u{2026}")
+        #expect(settings.group == .windowAndApp)
+        let player = try LoadedPlayer()
+        player.run("settings")
+        player.model.showHistory()
+        #expect(player.model.media == nil)
+        #expect(settings.isAvailable(player.model))
+        player.run("settings")
+        #expect(player.window.calls == ["showSettings", "showSettings"])
     }
 
     @Test func iSkipsTheIntroOrOutro() {
@@ -358,11 +374,11 @@ struct PlayerCommandsTests {
 
     @Test func windowCommandsGoToTheWindow() throws {
         let player = try LoadedPlayer()
-        for id in ["fullscreen", "close-window", "quit", "shortcuts"] { player.run(id) }
-        #expect(player.window.calls == ["toggleFullscreen", "closeWindow", "quit", "showShortcuts"])
+        for id in ["fullscreen", "close-window", "quit", "shortcuts", "settings"] { player.run(id) }
+        #expect(player.window.calls == ["toggleFullscreen", "closeWindow", "quit", "showShortcuts", "showSettings"])
         // Escape only leaves fullscreen.
         #expect(player.run("exit-fullscreen"))
-        #expect(player.window.calls.count == 4)
+        #expect(player.window.calls.count == 5)
         player.model.isFullscreen = true
         player.run("exit-fullscreen")
         #expect(player.window.calls.last == "exitFullscreen")
@@ -377,7 +393,7 @@ struct PlayerCommandsTests {
         #expect(playback.contains(.init(title: "Skip intro or outro", keys: "I")))
         #expect(titles.count == commands.compactMap(\.help).count)
         // Deferred features and key-less commands have no row.
-        for hidden in ["Dismiss", "Clip", "Picture", "Settings", "Remove all", "Restore"] {
+        for hidden in ["Dismiss", "Clip", "Picture", "Remove all", "Restore"] {
             #expect(!titles.contains { $0.contains(hidden) })
         }
     }
@@ -399,6 +415,7 @@ struct PlayerCommandsTests {
         #expect(keys("Play / pause") == "Space \u{00B7} F8")
         #expect(keys("Previous / next frame") == ", / .")
         #expect(keys("Keyboard shortcuts") == "Ctrl+/ \u{00B7} Ctrl+? \u{00B7} F1")
+        #expect(keys("Settings") == "Ctrl+,")
         #expect(keys("Seek back / forward 5 s") == "Shift+\u{2190} / Shift+\u{2192}")
     }
 }

@@ -59,7 +59,7 @@ struct PlayerMenusTests {
             ["win.add-bookmark", "win.bookmark-time", "win.remove-bookmark", "win.previous-bookmark", "win.next-bookmark"],
             ["win.previous-chapter", "win.next-chapter"],
             [],
-            ["win.shortcuts", "win.quit"]
+            ["win.settings", "win.shortcuts", "win.quit"]
         ])
     }
 

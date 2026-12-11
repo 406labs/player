@@ -8,6 +8,7 @@ protocol CommandWindow: AnyObject {
     func closeWindow()
     func quit()
     func showShortcuts()
+    func showSettings()
 }
 
 /// One command: its keys, where it is listed, when it applies and what it does.
@@ -170,6 +171,8 @@ enum PlayerCommands {
         },
         entry("exit-fullscreen", "Exit Fullscreen", .windowAndApp, ["Escape"], Help(title: "Exit fullscreen", keys: "Esc"),
               when: { $0.isFullscreen }) { _, window in window.exitFullscreen() },
+        entry("settings", "Settings\u{2026}", .windowAndApp, ["<Control>comma"],
+              Help(title: "Settings", keys: "Ctrl+,")) { _, window in window.showSettings() },
         entry("shortcuts", "Keyboard Shortcuts", .windowAndApp, ["<Control>slash", "<Control>question", "F1"],
               Help(title: "Keyboard shortcuts", keys: "Ctrl+/, Ctrl+?, F1")) { _, window in window.showShortcuts() },
         entry("quit", "Quit", .windowAndApp, ["<Control>q"], Help(title: "Quit", keys: "Ctrl+Q")) { _, window in window.quit() }
