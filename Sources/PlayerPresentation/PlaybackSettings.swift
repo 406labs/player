@@ -62,14 +62,14 @@ public final class PlaybackPreferences: PlaybackSettings {
     @ObservationIgnored public let changed = Signal()
 
     public var rememberVolume: Bool { didSet { save() } }
-    public var storedVolume: Double { didSet { save() } }
-    public var unmutedVolume: Double { didSet { save() } }
+    // Volume moves in small steps during playback; the app writes it to disk when it quits.
+    public var storedVolume: Double { didSet { save(toDisk: false) } }
+    public var unmutedVolume: Double { didSet { save(toDisk: false) } }
     public var rememberTrackChoices: Bool { didSet { save() } }
     public var trackPreferences: TrackPreferences {
         didSet {
             if let data = try? JSONEncoder().encode(trackPreferences) { defaults.set(data, forKey: "trackPreferences") }
-            defaults.synchronize()
-            changed.send()
+            persist()
         }
     }
     public var nextFileBehavior: NextFileBehavior { didSet { save() } }
@@ -85,7 +85,7 @@ public final class PlaybackPreferences: PlaybackSettings {
     public var appearance: AppearanceMode {
         didSet {
             defaults.set(appearance.rawValue, forKey: "appearance")
-            defaults.synchronize()
+            persist(notify: false)
         }
     }
     public var subtitleFont: String { didSet { save() } }
@@ -122,7 +122,7 @@ public final class PlaybackPreferences: PlaybackSettings {
         overrideASS = playback["overrideASS"] as? Bool ?? false
     }
 
-    private func save() {
+    private func save(toDisk: Bool = true) {
         // Keep keys this object doesn't own (e.g. macOS-only timeline previews) intact.
         var playback = defaults.dictionary(forKey: "playbackPreferences") ?? [:]
         playback["rememberVolume"] = rememberVolume
@@ -141,9 +141,14 @@ public final class PlaybackPreferences: PlaybackSettings {
         playback["subtitlePosition"] = subtitlePosition
         playback["overrideASS"] = overrideASS
         defaults.set(playback, forKey: "playbackPreferences")
-        // Foundation on Linux writes settings to disk only when asked; a crash must not lose a change.
-        defaults.synchronize()
-        changed.send()
+        persist(toDisk: toDisk)
+    }
+
+    /// Foundation on Linux writes settings to disk only when asked; a crash must not lose a settings change.
+    /// Appearance does not notify: the player has nothing to reapply for it.
+    private func persist(toDisk: Bool = true, notify: Bool = true) {
+        if toDisk { defaults.synchronize() }
+        if notify { changed.send() }
     }
 
     /// The macOS playback defaults, minus timeline previews, which only macOS has. Appearance is left alone.
