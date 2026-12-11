@@ -36,7 +36,10 @@ public final class HistoryStill: @unchecked Sendable {
     private func extract(media: URL, time: Double, job: Job) -> Data? {
         guard !job.isCancelled, FileManager.default.isReadableFile(atPath: media.path) else { return nil }
         let stream = "0:v:0"
-        let values = try? media.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
+        // URL caches resource values on macOS, so a file changed since the last read would keep its old key.
+        var current = media
+        current.removeAllCachedResourceValues()
+        let values = try? current.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
         let key = "\(media.path):\(values?.contentModificationDate?.timeIntervalSince1970 ?? 0):\(values?.fileSize ?? 0):\(stream):\(time)" as NSString
         if let data = cache.object(forKey: key) { return data as Data }
         if failures.object(forKey: key) != nil { return nil }
