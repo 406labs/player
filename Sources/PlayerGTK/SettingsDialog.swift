@@ -71,11 +71,13 @@ enum SettingsText {
 /// The app owns the process-wide fingerprint budget: it follows the stored limit from launch on,
 /// and the store is trimmed to each new limit.
 enum FingerprintLimit {
-    static func follow(_ preferences: PlaybackPreferences, storage: FingerprintStorage, bridge: ObservationBridge) {
+    /// `apply` sets the budget; tests record it instead, because every test in the run shares the process-wide one.
+    static func follow(_ preferences: PlaybackPreferences, storage: FingerprintStorage, bridge: ObservationBridge,
+                       apply: @escaping (Int) -> Void = { IntroCacheStorage.maximumBytes = $0 }) {
         bridge.bind({ [weak preferences] in preferences?.fingerprintStorageMB }) { megabytes in
             guard let megabytes else { return }
             let bytes = megabytes * 1_000_000
-            IntroCacheStorage.maximumBytes = bytes
+            apply(bytes)
             storage.trim(toBytes: bytes)
         }
     }

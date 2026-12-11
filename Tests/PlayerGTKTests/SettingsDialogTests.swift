@@ -87,21 +87,22 @@ struct SettingsDialogTests {
                 == "Save fingerprints to recognize intros and outros. Least recently used data is removed when the cache is full.")
     }
 
+    /// Records the budget instead of setting the process-wide one, which parallel intro tests rely on.
     @Test func theStoredLimitBecomesTheAppsFingerprintBudget() throws {
-        let saved = IntroCacheStorage.maximumBytes
-        defer { IntroCacheStorage.maximumBytes = saved }
         let player = try LoadedPlayer()
         player.settings.fingerprintStorageMB = 25
         let storage = FingerprintStorage(directory: player.root.appendingPathComponent("Intros"), scheduler: player.scheduler,
                                          queue: DispatchQueue(label: "settings-dialog-tests"))
-        FingerprintLimit.follow(player.settings, storage: storage, bridge: ObservationBridge(scheduler: player.scheduler))
-        #expect(IntroCacheStorage.maximumBytes == 25_000_000)
+        var budget: Int?
+        FingerprintLimit.follow(player.settings, storage: storage, bridge: ObservationBridge(scheduler: player.scheduler),
+                                apply: { budget = $0 })
+        #expect(budget == 25_000_000)
         player.settings.fingerprintStorageMB = 0
         player.scheduler.advance(by: 0)
-        #expect(IntroCacheStorage.maximumBytes == 0)
+        #expect(budget == 0)
         player.settings.resetPlayback()
         player.scheduler.advance(by: 0)
-        #expect(IntroCacheStorage.maximumBytes == 100_000_000)
+        #expect(budget == 100_000_000)
     }
 
     /// With automatic intro skipping on, playback entering a detected intro seeks past it once;
