@@ -88,12 +88,15 @@ enum FingerprintLimit {
 final class SettingsDialog {
     private let dialog: UnsafeMutablePointer<AdwDialog>
     private let preferences: PlaybackPreferences
+    private let themes: ThemePreferences
     private let storage: FingerprintStorage
     /// False until the store has been measured since the window opened.
     private var measured = false
 
-    init(preferences: PlaybackPreferences, storage: FingerprintStorage, onClosed: @escaping () -> Void) {
+    init(preferences: PlaybackPreferences, themes: ThemePreferences, storage: FingerprintStorage,
+         onClosed: @escaping () -> Void) {
         self.preferences = preferences
+        self.themes = themes
         self.storage = storage
         dialog = adw_preferences_dialog_new()
         storage.refresh()
@@ -120,7 +123,7 @@ final class SettingsDialog {
     // MARK: - Pages
 
     private func appearancePage(_ bridge: ObservationBridge) -> Widget {
-        let appearance = combo("Appearance", SettingsText.appearance, bridge, \.appearance)
+        let appearance = combo("Appearance", SettingsText.appearance, bridge, on: themes, \.appearance)
         return page("Appearance", icon: "preferences-desktop-appearance-symbolic", [group(nil, [appearance])])
     }
 
@@ -226,6 +229,11 @@ final class SettingsDialog {
 
     private func combo<Value: Equatable>(_ title: String, _ choice: SettingsChoice<Value>, _ bridge: ObservationBridge,
                                          _ key: ReferenceWritableKeyPath<PlaybackPreferences, Value>) -> Widget {
+        combo(title, choice, bridge, on: preferences, key)
+    }
+
+    private func combo<Root: AnyObject, Value: Equatable>(_ title: String, _ choice: SettingsChoice<Value>, _ bridge: ObservationBridge,
+                                                          on root: Root, _ key: ReferenceWritableKeyPath<Root, Value>) -> Widget {
         let row = adw_combo_row_new()!
         adw_preferences_row_set_title(cast(row), title)
         var strings = choice.titles.map { UnsafePointer(strdup($0)) } + [nil]
@@ -233,13 +241,14 @@ final class SettingsDialog {
         strings.forEach { free(UnsafeMutablePointer(mutating: $0)) }
         adw_combo_row_set_model(cast(row), model)
         g_object_unref(gpointer(model))
-        bind(bridge, { $0[keyPath: key] }) { value in
+        bridge.bind({ [weak root] in root.map { $0[keyPath: key] } }) { [weak self] value in
+            guard self != nil, let value else { return }
             let index = choice.index(of: value)
             if adw_combo_row_get_selected(cast(row)) != index { adw_combo_row_set_selected(cast(row), index) }
         }
-        onPointerSignal(raw(row), "notify::selected") { [weak self] _ in
-            guard let preferences = self?.preferences, let value = choice.value(at: adw_combo_row_get_selected(cast(row))) else { return }
-            if preferences[keyPath: key] != value { preferences[keyPath: key] = value }
+        onPointerSignal(raw(row), "notify::selected") { [weak root] _ in
+            guard let root, let value = choice.value(at: adw_combo_row_get_selected(cast(row))) else { return }
+            if root[keyPath: key] != value { root[keyPath: key] = value }
         }
         return row
     }

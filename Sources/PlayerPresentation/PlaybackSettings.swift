@@ -16,19 +16,6 @@ public enum NextFileBehavior: String, CaseIterable {
     }
 }
 
-/// The app's light or dark style. System follows the desktop setting.
-public enum AppearanceMode: String, CaseIterable {
-    case system, light, dark
-
-    public var title: String {
-        switch self {
-        case .system: return "System"
-        case .light: return "Light"
-        case .dark: return "Dark"
-        }
-    }
-}
-
 /// The settings the player model reads and writes. macOS keeps them in its full
 /// preferences object; other platforms use `PlaybackPreferences`. Both store the
 /// same UserDefaults keys.
@@ -80,14 +67,6 @@ public final class PlaybackPreferences: PlaybackSettings {
     /// the app applies it to the fingerprint store.
     public var fingerprintStorageMB: Int { didSet { save() } }
     public static let fingerprintStorageOptions = [0, 25, 50, 100, 250, 500, 1000]
-    /// Kept outside the playback dictionary, which the macOS app shares with these settings,
-    /// so restoring playback defaults leaves it alone.
-    public var appearance: AppearanceMode {
-        didSet {
-            defaults.set(appearance.rawValue, forKey: "appearance")
-            persist(notify: false)
-        }
-    }
     public var subtitleFont: String { didSet { save() } }
     public var subtitleSize: Double { didSet { save() } }
     public var subtitleOutline: Double { didSet { save() } }
@@ -113,7 +92,6 @@ public final class PlaybackPreferences: PlaybackSettings {
         autoSkipOutros = playback["autoSkipOutros"] as? Bool ?? false
         let storageMB = playback["fingerprintStorageMB"] as? Int ?? 100
         fingerprintStorageMB = Self.fingerprintStorageOptions.contains(storageMB) ? storageMB : 100
-        appearance = defaults.string(forKey: "appearance").flatMap(AppearanceMode.init(rawValue:)) ?? .system
         subtitleFont = playback["subtitleFont"] as? String ?? "sans-serif"
         subtitleSize = min(80, max(16, playback["subtitleSize"] as? Double ?? 40))
         subtitleOutline = min(6, max(0, playback["subtitleOutline"] as? Double ?? 2))
@@ -145,13 +123,13 @@ public final class PlaybackPreferences: PlaybackSettings {
     }
 
     /// Foundation on Linux writes settings to disk only when asked; a crash must not lose a settings change.
-    /// Appearance does not notify: the player has nothing to reapply for it.
-    private func persist(toDisk: Bool = true, notify: Bool = true) {
+    private func persist(toDisk: Bool = true) {
         if toDisk { defaults.synchronize() }
-        if notify { changed.send() }
+        changed.send()
     }
 
-    /// The macOS playback defaults, minus timeline previews, which only macOS has. Appearance is left alone.
+    /// The macOS playback defaults, minus timeline previews, which only macOS has. Appearance and themes,
+    /// stored apart in `ThemePreferences`, are left alone.
     public func resetPlayback() {
         rememberVolume = true; storedVolume = 80; unmutedVolume = 80; nextFileBehavior = .ask
         rememberTrackChoices = true; trackPreferences = TrackPreferences()

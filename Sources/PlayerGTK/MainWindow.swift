@@ -11,6 +11,8 @@ final class MainWindow {
     private let model: PlayerModel?
     /// The settings the model reads; Settings and the main menu change them.
     private let preferences = PlaybackPreferences()
+    /// The theme and light or dark appearance.
+    private let themes = ThemePreferences()
     /// The intro and outro fingerprint store, measured and trimmed for Settings.
     private let fingerprints: FingerprintStorage
     private let engine: MPVEngine?
@@ -365,7 +367,7 @@ final class MainWindow {
     /// The app-wide effects of settings: the light or dark style and the fingerprint budget, from launch on.
     private func followPreferences() {
         let bridge = ObservationBridge(scheduler: GLibScheduler.shared)
-        bridge.bind({ [weak preferences] in preferences?.appearance }) { mode in
+        bridge.bind({ [weak themes] in themes?.appearance }) { mode in
             guard let mode else { return }
             adw_style_manager_set_color_scheme(adw_style_manager_get_default(), SettingsText.colorScheme(mode))
         }
@@ -427,7 +429,7 @@ extension MainWindow: CommandWindow {
     /// Opens Settings, or closes it when it is already up.
     func showSettings() {
         if let settingsDialog { settingsDialog.close(); return }
-        let dialog = SettingsDialog(preferences: preferences, storage: fingerprints) { [weak self] in self?.settingsDialog = nil }
+        let dialog = SettingsDialog(preferences: preferences, themes: themes, storage: fingerprints) { [weak self] in self?.settingsDialog = nil }
         settingsDialog = dialog
         dialog.present(in: window)
     }

@@ -79,22 +79,13 @@ final class PlaybackPreferencesTests {
         #expect(PlaybackPreferences(defaults: suite()).fingerprintStorageMB == 100)
     }
 
-    @Test func appearanceRoundTripsAndDefaultsToSystem() {
-        let defaults = suite()
-        #expect(PlaybackPreferences(defaults: defaults).appearance == .system)
-        for mode in [AppearanceMode.light, .dark, .system] {
-            PlaybackPreferences(defaults: defaults).appearance = mode
-            #expect(PlaybackPreferences(defaults: defaults).appearance == mode)
-        }
-        defaults.set("sepia", forKey: "appearance")
-        #expect(PlaybackPreferences(defaults: defaults).appearance == .system)
-    }
-
     @Test func restoringPlaybackDefaultsLeavesAppearanceAndOtherKeys() {
         let defaults = suite()
         defaults.set(["timelinePreviews": false, "subtitleSize": 52.0], forKey: "playbackPreferences")
         let preferences = PlaybackPreferences(defaults: defaults)
-        preferences.appearance = .dark
+        let themes = ThemePreferences(defaults: defaults)
+        themes.appearance = .light
+        themes.skin = "Paper"
         preferences.rememberVolume = false
         preferences.storedVolume = 30
         preferences.unmutedVolume = 40
@@ -121,7 +112,9 @@ final class PlaybackPreferencesTests {
         #expect(!reloaded.autoSkipIntros)
         #expect(!reloaded.autoSkipOutros)
         #expect(reloaded.fingerprintStorageMB == 100)
-        #expect(reloaded.appearance == .dark)
+        let reloadedThemes = ThemePreferences(defaults: defaults)
+        #expect(reloadedThemes.appearance == .light)
+        #expect(reloadedThemes.skin == "Paper")
         #expect(reloaded.subtitleSize == 52)
         #expect(defaults.dictionary(forKey: "playbackPreferences")?["timelinePreviews"] as? Bool == false)
     }
@@ -132,11 +125,9 @@ final class PlaybackPreferencesTests {
         let file = folder.appendingPathComponent(UUID().uuidString)
         let preferences = PlaybackPreferences(defaults: UserDefaults(suiteName: file.path)!)
         preferences.fingerprintStorageMB = 500
-        preferences.appearance = .light
         // A second process reads only what was written to disk.
         let stored = try #require(NSDictionary(contentsOf: file.appendingPathExtension("plist")) as? [String: Any])
         #expect((stored["playbackPreferences"] as? [String: Any])?["fingerprintStorageMB"] as? Int == 500)
-        #expect(stored["appearance"] as? String == "light")
     }
     #endif
 }
