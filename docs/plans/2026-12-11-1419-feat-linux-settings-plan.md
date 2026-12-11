@@ -24,7 +24,7 @@ execution: code
 
 ## Product Contract
 
-Product Contract preservation: changed: R2 now has two pages (Appearance, Playback) with Intros and outros as a Playback section, as on macOS, and R11 adds the volume reset macOS does; both confirmed by the owner after document review. The three Deferred-to-Planning questions are answered by KTD1, KTD2 and KTD4 and were removed.
+Product Contract preservation: changed: after trying the app, the owner asked for the macOS color themes (R3, R4, R17–R20, AE6; themes no longer out of scope). Earlier: R2 now has two pages (Appearance, Playback) with Intros and outros as a Playback section, as on macOS, and R11 adds the volume reset macOS does; both confirmed by the owner after document review. The three Deferred-to-Planning questions are answered by KTD1, KTD2 and KTD4 and were removed.
 
 ### Summary
 
@@ -39,7 +39,7 @@ Every preference on Linux is stuck at its default. Automatic intro and outro ski
 - **Match the macOS Settings wording and behavior for the preferences that exist on Linux.** Carries the parity decision of the earlier Linux areas. Governs R1–R15.
 - **Automatic rendering quality detects the battery on Linux.** Governs R6, R7. (session-settled: user-directed — chosen over dropping Automatic and over keeping Automatic as always High Quality: same behavior as macOS.)
 - **Settings mirrors the macOS page layout.** Intros and outros is a section of Playback above Restore playback defaults, so the reset never changes a page the user cannot see. Governs R2, R11. (session-settled: user-directed — chosen over a separate Intros and outros page.)
-- **Appearance offers System, Light and Dark; macOS color themes stay out.** Governs R3, R4. (session-settled: user-directed — chosen over always following GNOME with no choice.)
+- **Appearance matches macOS: System, Light and Dark plus the macOS color themes and theme editor.** Governs R3, R4, R17–R20. (session-settled: user-directed — chosen after trying the app, over System/Light/Dark only and over a later branch.)
 - **Preferences stay per platform.** Linux keeps its own values, as it already does for progress and bookmarks; changing a setting on macOS does not change Linux. Governs R16.
 
 ### Requirements
@@ -51,8 +51,12 @@ Every preference on Linux is stuck at its default. Automatic intro and outro ski
 
 **Appearance**
 
-- R3. Appearance offers System, Light and Dark, defaulting to System, which follows GNOME's light or dark setting.
-- R4. Choosing Light or Dark switches the whole app at once, including the player and history pages.
+- R3. Appearance offers System, Light and Dark, defaulting to Dark as on macOS; System follows GNOME's light or dark setting.
+- R4. Choosing Light or Dark switches the whole app at once, including the player and history pages, to the selected theme's light or dark palette.
+- R17. Appearance shows the themes as cards: Mineral (default), Graphite, Paper and the user's saved themes, each previewed in the current mode; selecting one applies it at once.
+- R18. Each palette is an accent and a background color. The whole app follows the active palette: backgrounds, text and controls adapt to the background for readable contrast, and accent-colored controls use the accent.
+- R19. "Customize…" (built-in) or "Edit theme…" (saved) opens an editor with a name, a Light/Dark palette switch, accent and background pickers with their hex values, "Reset this palette", a live preview, and Cancel / "Save theme". Names must be non-empty, at most 60 characters and unique (macOS messages). Customizing a built-in saves a copy named "<name> Copy". Saved themes also offer "Duplicate…" and "Delete…" (with the macOS confirmation; deleting the active theme switches to Mineral).
+- R20. "Reset appearance" selects Mineral in Dark mode and keeps saved themes.
 
 **Playback**
 
@@ -81,12 +85,13 @@ Every preference on Linux is stuck at its default. Automatic intro and outro ski
 - AE2. **Covers R9.** Given "Always load next" chosen in Settings, the main menu's "When a File Finishes" shows Always load next; changing it in the menu updates Settings.
 - AE3. **Covers R12.** Given "Automatically skip intros" on and a detected intro, playback entering the intro seeks past it once; after seeking back into it, it plays.
 - AE4. **Covers R15.** Given a dismissed intro, "Clear stored fingerprints" leaves it dismissed.
+- AE6. **Covers R17–R19.** Given Mineral in Dark, choosing Customize…, changing the dark accent and saving shows "Mineral Copy" selected with the new accent across the app; Mineral is unchanged.
 - AE5. **Covers R3, R4.** Given GNOME in dark mode and Light chosen in Settings, the app shows its light style; choosing System returns it to dark.
 
 ### Scope Boundaries
 
 - Subtitle appearance (font, size, outline, background, position, ASS override): needs mpv 0.38, newer than Ubuntu 24.04's.
-- macOS color themes and controller layout: GNOME provides the app's look.
+- Controller layout (macOS-only controller options) and the macOS app icon recolor.
 - "Show timeline thumbnails on hover": Linux has no timeline previews yet.
 - Finder, OpenSubtitles and TVmaze settings: those features are not on Linux.
 - Sharing preference values between macOS and Linux.
@@ -114,7 +119,7 @@ Every preference on Linux is stuck at its default. Automatic intro and outro ski
 
 - KTD1. **The fingerprint limit becomes a shared preference, and a shared helper measures, trims and clears the store; macOS code is not touched.** `PlaybackPreferences` gains `fingerprintStorageMB` (one of 0, 25, 50, 100, 250, 500, 1,000; default 100), stored in the same `playbackPreferences` dictionary under the key macOS already uses, so the setting means the same on both platforms. A small helper in `PlayerPresentation` wraps the existing `IntroCacheStorage` (`usageBytes`, `enforceLimit()`, `clear()`) on a background queue and reports usage back on the main scheduler, pointed at `environment.storage.introCache`. `PlaybackPreferences` only stores the limit; the Linux app is the one owner of the process-wide `IntroCacheStorage.maximumBytes`, setting it from its single preferences instance at launch and on every change, including a reset. The helper takes an explicit byte budget and builds `IntroCacheStorage(directory:maximumBytes:)`, so tests never touch the process-wide value shared by every test in the run. The macOS target keeps its own copy of this logic for now; unifying it is follow-up work. Instantiates R13–R15.
 - KTD2. **Linux reads UPower's `OnBattery` through a GDBus proxy on the system bus.** A `LinuxPowerSource` conforming to `PowerSourceService` creates an asynchronous `GDBusProxy` for `org.freedesktop.UPower` at `/org/freedesktop/UPower`, reads the cached `OnBattery` property, and calls `onChange` on `g-properties-changed` when the value flips. Like macOS `PowerSourceMonitor`, it takes an injectable reader so its de-duplication and change logic are unit-tested without a bus. Without UPower it reports AC power. `LinuxEnvironment.make` passes it into `PlatformEnvironment`. Instantiates R6, R7. (session-settled: user-directed — chosen over dropping Automatic or leaving it as High Quality.)
-- KTD3. **Appearance is a Linux preference applied through `AdwStyleManager`.** Stored as `appearance` (system, light, dark; default system) in the same defaults, applied at application startup and on change with `adw_style_manager_set_color_scheme` (`DEFAULT`, `FORCE_LIGHT`, `FORCE_DARK`). Instantiates R3, R4. (session-settled: user-directed — System/Light/Dark offered; color themes excluded.)
+- KTD3. **Appearance and themes are a Linux preference mirroring the macOS model, applied through `AdwStyleManager` plus one application CSS provider.** A pure theme model in `PlayerPresentation` (hex palettes, luminance-based contrast, counterpart palette, the three built-ins with the macOS hex values, name validation) is a Linux copy of the macOS `Theme.swift` rules; macOS code is not touched. Stored like macOS (`appearancePreferences` dictionary with `skin` and `appearance`; saved themes as JSON under `themes`), default Mineral and Dark. Applied at startup and on change: the color scheme is forced light or dark by the palette's background (System leaves it to GNOME and picks the palette from the resulting mode), and libadwaita's named colors (`@define-color` for accent, window, view, headerbar, card, popover, dialog, sidebar backgrounds and their foregrounds) are overridden at application priority. Instantiates R3, R4, R17–R20. (session-settled: user-directed.)
 - KTD4. **Settings is an `AdwPreferencesDialog` (libadwaita 1.5) with two `AdwPreferencesPage`s, Appearance and Playback.** Rows are `AdwSwitchRow` (1.4), `AdwComboRow` over a `GtkStringList` (1.0) and `AdwActionRow` with plain buttons; `AdwButtonRow` (1.6) is not used. Controls bind both ways to the `@Observable` `PlaybackPreferences` through `ObservationBridge`, so values changed elsewhere (the menu, playback writing remembered tracks) show live. The dialog closes on Escape by itself; the window ignores shortcuts while a dialog is open, so the dialog adds its own Ctrl+, to close. Focus returns to the main window on close. Instantiates R1, R2.
 - KTD5. **Every settings change is written to disk at once.** Linux Foundation writes defaults only on `synchronize()`, which today runs at shutdown; the preferences call it after each change made from Settings. Instantiates R2.
 - KTD6. **The menu's "When a File Finishes" follows the shared value.** MainWindow keeps the stateful action that `PlayerMenus.installActions` returns and updates its state through `ObservationBridge` whenever `nextFileBehavior` changes. Instantiates R9.
@@ -231,6 +236,14 @@ Every preference on Linux is stuck at its default. Automatic intro and outro ski
 - **Verification:** the docs match the shipped behavior.
 
 ---
+
+### U7. Themes on Linux
+
+- **Goal:** the macOS themes, theme editor and theme colors across the Linux app.
+- **Requirements:** R3, R4, R17–R20, AE5, AE6; KTD3.
+- **Files:** new `Sources/PlayerPresentation/Themes.swift` (model, built-ins, validation, preferences storage), new `Sources/PlayerGTK/ThemeStyle.swift` (CSS and color scheme), new `Sources/PlayerGTK/ThemeEditor.swift`; modify `SettingsDialog.swift` (Appearance page), `MainWindow.swift`, `PlaybackSettings.swift` (appearance moves into the theme preferences); tests in `Tests/PlayerPresentationTests/ThemesTests.swift` and `Tests/PlayerGTKTests/SettingsDialogTests.swift`.
+- **Approach:** port the pure rules from `Sources/Player/Theme.swift` and the theme parts of `PlayerPreferences` (selection, draft, save, duplicate, delete, reset, name errors); generate CSS from the active palette; theme cards in a flow box drawn from each palette; editor as an `AdwDialog` with `GtkColorDialogButton` (GTK 4.10) and an `AdwAlertDialog` (1.5) for delete.
+- **Test scenarios:** built-in palettes and defaults; contrast choice matches macOS for the built-ins and pure red; counterpart keeps hue; name errors; customizing a built-in saves "<name> Copy" and selects it; deleting the active theme selects Mineral; reset keeps saved themes; storage round-trip; generated CSS carries the palette colors; AE6 through the preferences.
 
 ## Verification Contract
 
