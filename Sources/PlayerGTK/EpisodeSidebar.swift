@@ -70,8 +70,7 @@ final class EpisodeSidebar {
 
         countLabel = UI.label("", classes: ["caption", "dim-label"])
         spinner = gtk_spinner_new()
-        let spacer = UI.box(GTK_ORIENTATION_HORIZONTAL)
-        gtk_widget_set_hexpand(spacer, 1)
+        let spacer = UI.spacer()
         let current = UI.textButton("Current episode", classes: ["flat", "caption"]) {}
         gtk_widget_set_tooltip_text(current, "Show the playing episode")
         let footer = UI.box(GTK_ORIENTATION_HORIZONTAL, spacing: 6, [countLabel, spinner, spacer, current])
@@ -120,7 +119,13 @@ final class EpisodeSidebar {
             adw_overlay_split_view_set_show_sidebar(cast(self.widget), show ? 1 : 0)
             if show && self.query.isEmpty { self.scrollToCurrent() }
         }
-        bridge.bind({ [weak model] in (model?.folderQueue?.files ?? [], model?.episodeRecords ?? [:], model?.media) }) { [weak self] files, _, media in
+        // Saved progress changes on every save during playback; refresh the rows in place so the
+        // list keeps the user's scroll position instead of being rebuilt and recentred.
+        bridge.bind({ [weak model] in model?.episodeRecords ?? [:] }) { [weak self] _ in
+            guard let self, !self.destroyed else { return }
+            for row in self.rows { self.show(self.state(for: row.url), in: row) }
+        }
+        bridge.bind({ [weak model] in (model?.folderQueue?.files ?? [], model?.media) }) { [weak self] files, media in
             guard let self, !self.destroyed else { return }
             let folder = media?.deletingLastPathComponent()
             // A new folder starts with the full list, as on the Mac.

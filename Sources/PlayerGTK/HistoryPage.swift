@@ -49,8 +49,7 @@ final class HistoryPage {
         count = UI.label("", classes: ["dim-label", "numeric"])
         gtk_widget_set_valign(count, GTK_ALIGN_BASELINE_FILL)
         gtk_widget_set_valign(title, GTK_ALIGN_BASELINE_FILL)
-        let spacer = UI.box(GTK_ORIENTATION_HORIZONTAL)
-        gtk_widget_set_hexpand(spacer, 1)
+        let spacer = UI.spacer()
         let clear = UI.iconButton("user-trash-symbolic", tooltip: "Clear all history") { [weak model] in model?.clearHistory() }
         gtk_widget_set_valign(clear, GTK_ALIGN_CENTER)
         let heading = UI.box(GTK_ORIENTATION_HORIZONTAL, spacing: 10, [title, count, spacer, clear])
@@ -77,10 +76,7 @@ final class HistoryPage {
         adw_clamp_set_maximum_size(cast(clamp), 960)
         adw_clamp_set_tightening_threshold(cast(clamp), 960)
         adw_clamp_set_child(cast(clamp), column)
-        scroller = gtk_scrolled_window_new()!
-        gtk_scrolled_window_set_policy(cast(scroller), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC)
-        gtk_scrolled_window_set_child(cast(scroller), clamp)
-        gtk_widget_set_vexpand(scroller, 1)
+        scroller = UI.scrolledList(clamp)
 
         let content = UI.box(GTK_ORIENTATION_VERTICAL, spacing: 0, [empty, scroller])
         adw_toolbar_view_set_content(cast(toolbar), content)

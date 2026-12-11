@@ -149,8 +149,7 @@ final class HistoryCard {
         }
         let facts = UI.box(GTK_ORIENTATION_HORIZONTAL, spacing: 8, [UI.label(state.time, classes: ["numeric"])])
         if state.bookmarkCount > 0 { UI.append(facts, Self.bookmarkBadge(state.bookmarkCount)) }
-        let spacer = UI.box(GTK_ORIENTATION_HORIZONTAL)
-        gtk_widget_set_hexpand(spacer, 1)
+        let spacer = UI.spacer()
         UI.append(facts, spacer)
         if let completion = state.completion {
             let label = UI.label(completion)
@@ -271,7 +270,6 @@ final class HistoryCard {
             gtk_widget_set_margin_start(message, 8); gtk_widget_set_margin_end(message, 8)
             UI.append(box, message)
         case .success(let files):
-            // Folder files first, then history entries whose file is gone so they can still be removed.
             let history = model.history.filter { $0.url.deletingLastPathComponent().standardizedFileURL == folder.id }
             let rows = HistoryFolderFile.rows(files, history: history)
             let title = UI.label("Folder files", classes: ["heading"])
@@ -300,8 +298,7 @@ final class HistoryCard {
         if state.latest { gtk_widget_add_css_class(title, "heading") }
         let items = UI.box(GTK_ORIENTATION_HORIZONTAL, spacing: 10, [icon, title])
         if state.latest { UI.append(items, UI.label("Last played", classes: ["caption", "dim-label"])) }
-        let spacer = UI.box(GTK_ORIENTATION_HORIZONTAL)
-        gtk_widget_set_hexpand(spacer, 1)
+        let spacer = UI.spacer()
         UI.append(items, spacer)
         if state.bookmarkCount > 0 { UI.append(items, Self.bookmarkBadge(state.bookmarkCount)) }
         if let fraction = state.fraction {
@@ -329,9 +326,9 @@ final class HistoryCard {
         gtk_widget_set_valign(menu, GTK_ALIGN_CENTER)
         gtk_widget_set_tooltip_text(menu, "File options")
         UI.setAccessibleLabel(menu, "Options for \(url.deletingPathExtension().lastPathComponent)")
-        let model = fileMenu(state, entry: entry)
-        gtk_menu_button_set_menu_model(cast(menu), UnsafeMutablePointer(model))
-        g_object_unref(gpointer(model))
+        let menuModel = fileMenu(state, entry: entry)
+        gtk_menu_button_set_menu_model(cast(menu), UnsafeMutablePointer(menuModel))
+        g_object_unref(gpointer(menuModel))
 
         let row = UI.box(GTK_ORIENTATION_HORIZONTAL, spacing: 4, [open, menu])
         installActions(on: row, state: state, entry: entry)

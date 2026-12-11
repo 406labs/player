@@ -46,6 +46,13 @@ enum UI {
         return entry
     }
 
+    /// An empty box that takes the spare width in a horizontal row.
+    static func spacer() -> Widget {
+        let spacer = box(GTK_ORIENTATION_HORIZONTAL)
+        gtk_widget_set_hexpand(spacer, 1)
+        return spacer
+    }
+
     /// A list of rows that scrolls vertically only.
     static func scrolledList(_ list: Widget) -> Widget {
         let scroller = gtk_scrolled_window_new()!
