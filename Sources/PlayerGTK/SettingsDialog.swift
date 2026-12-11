@@ -61,7 +61,7 @@ enum SettingsText {
     static let appearanceHeading = "Appearance"
     static let appearanceSubtitle = "One theme, two palettes."
     static let themeCaption = "Selecting a theme applies it immediately. Customize both palettes before saving."
-    static let resetAppearanceHelp = "Use Mineral in Dark mode. Your saved themes and controller layout are kept."
+    static let resetAppearanceHelp = "Use Mineral in Dark mode. Your saved themes are kept."
     static func editTheme(_ theme: PlayerTheme) -> String { theme.isBuiltIn ? "Customize\u{2026}" : "Edit theme\u{2026}" }
     static func deleteHeading(_ theme: PlayerTheme) -> String { "Delete \u{201C}\(theme.name)\u{201D}?" }
     static let deleteBody = "Player will switch to Mineral. This saved theme will be removed."

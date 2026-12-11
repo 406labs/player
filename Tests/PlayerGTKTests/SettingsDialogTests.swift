@@ -98,7 +98,7 @@ struct SettingsDialogTests {
         #expect(SettingsText.deleteHeading(saved) == "Delete \u{201C}Dusk\u{201D}?")
         #expect(SettingsText.deleteBody == "Player will switch to Mineral. This saved theme will be removed.")
         #expect(SettingsText.themeCaption == "Selecting a theme applies it immediately. Customize both palettes before saving.")
-        #expect(SettingsText.resetAppearanceHelp == "Use Mineral in Dark mode. Your saved themes and controller layout are kept.")
+        #expect(SettingsText.resetAppearanceHelp == "Use Mineral in Dark mode. Your saved themes are kept.")
     }
 
     @Test func renderingQualityRowExplainsTheChosenMode() {
