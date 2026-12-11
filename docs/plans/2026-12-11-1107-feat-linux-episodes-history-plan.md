@@ -24,7 +24,7 @@ execution: code
 
 ## Product Contract
 
-Product Contract preservation: changed: added R20–R22, macOS parity details that research found in `Sources/Player/HistoryView.swift` and the owner confirmed before planning; R11's button label now reads "Continue Watching", the macOS wording. Nothing else changed.
+Product Contract preservation: changed: added R20–R22, macOS parity details that research found in `Sources/Player/HistoryView.swift` and the owner confirmed before planning; R11's button label now reads "Continue Watching", the macOS wording; R9 states the macOS 1-second threshold, approved after document review. Nothing else changed.
 
 ### Summary
 
@@ -56,7 +56,7 @@ The Linux history is a plain text list grouped by folder, with no search and no 
 
 - R7. The home screen has a "History" heading with the file count (or "N of M files" while searching), a clear-all button, and a search field.
 - R8. History search matches titles and folder names with all words in any order, partial words allowed, and punctuation, accents and capitalization ignored; clearing it restores the full list.
-- R9. Each folder is a card with a frame from its last-played file, taken at the saved position, or at 30% of the duration when that file is finished. Without a frame the card shows a placeholder icon.
+- R9. Each folder is a card with a frame from its last-played file, taken at the saved position when it is past 1 s and the file is unfinished, otherwise at 30% of the duration, as on macOS. Without a frame the card shows a placeholder icon.
 - R10. A card shows the show name and last-played episode taken from the filename, the folder path, the position and duration, the bookmark count, and either "N% watched" or "Finished".
 - R11. A card has a primary button that reads "Continue Watching" (resume the last-played file) or "Play Next File" once that file is finished, and a "See Files" / "Hide Files" toggle.
 - R12. "See Files" lists every playable file directly in the folder in natural order, including unplayed files and files with saved progress outside recent history, plus history entries whose file is missing. Each row shows its state and opens the file.
@@ -337,16 +337,3 @@ flowchart TD
 - The PR description states the AppImage size before and after.
 - No experimental or abandoned code from approaches that did not pan out remains in the diff.
 
----
-
-## Deferred / Open Questions
-
-These entries are review items left for the author. They do not block implementation.
-
-### From 2026-12-11 review
-
-- **The card frame rule in R9 leaves out the 1-second threshold the U1 tests expect** — R9 (card frame sample time) and U1 (P2, coherence, confidence 75)
-
-  Read literally, R9 samples an unfinished file at its saved position even when that position is 0.5 s. macOS uses the saved position only when it is past 1 s, and the U1 test expects 30% of the duration in that case. The Product Contract and its test disagree.
-
-  Change: amend R9 so the frame is taken at the saved position when it is past 1 s and the file is unfinished, and otherwise at 30% of the duration, as on macOS.
