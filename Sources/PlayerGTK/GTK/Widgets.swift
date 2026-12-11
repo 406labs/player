@@ -1,5 +1,6 @@
 import CAdwaita
 import CGtk4
+import Foundation
 
 typealias Widget = UnsafeMutablePointer<GtkWidget>
 
@@ -52,6 +53,14 @@ enum UI {
         gtk_scrolled_window_set_child(cast(scroller), list)
         gtk_widget_set_vexpand(scroller, 1)
         return scroller
+    }
+
+    /// A texture decoded from image bytes such as a JPEG, or nil when GDK cannot read them.
+    /// The caller owns the returned reference.
+    static func texture(_ data: Data) -> OpaquePointer? {
+        let bytes = data.withUnsafeBytes { g_bytes_new($0.baseAddress, gsize($0.count)) }
+        defer { g_bytes_unref(bytes) }
+        return gdk_texture_new_from_bytes(bytes, nil)
     }
 
     static func removeAll(_ box: Widget) {
