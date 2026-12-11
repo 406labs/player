@@ -263,9 +263,22 @@ Card frames come from ffmpeg, which the AppImage includes. A source build uses t
 
 ### Intros and outros
 
-Player compares local audio fingerprints with nearby episodes and remembered ones, as on macOS, to find each episode's opening and ending theme. No setup is needed. While one plays, **Skip Intro** or **Skip Outro** appears over the video; click it or press **I** to jump to its end. The timeline marks detected intros and outros with dashes. If a detection is wrong, right-click the button and choose **Dismiss this intro** (or outro), or use **Dismiss Intro** / **Dismiss Outro** in the menu, which then read **Restore Intro Detection** / **Restore Outro Detection** to undo it. Automatic skipping is not available on Linux yet.
+Player compares local audio fingerprints with nearby episodes and remembered ones, as on macOS, to find each episode's opening and ending theme. No setup is needed. While one plays, **Skip Intro** or **Skip Outro** appears over the video; click it or press **I** to jump to its end. The timeline marks detected intros and outros with dashes. If a detection is wrong, right-click the button and choose **Dismiss this intro** (or outro), or use **Dismiss Intro** / **Dismiss Outro** in the menu, which then read **Restore Intro Detection** / **Restore Outro Detection** to undo it. To skip them without pressing anything, turn on **Automatically skip intros** or **Automatically skip outros** in Settings; automatic skipping runs only during active playback and at most once per segment, so seeking back lets you watch it.
 
 Detection needs ffmpeg, ffprobe and Chromaprint's `fpcalc`, which the AppImage includes. A source build uses the system's tools (`sudo apt install ffmpeg libchromaprint-tools` on Ubuntu); without them, playback works normally with no skip button. Fingerprints and dismissals are kept under `~/.local/share/Player/Intros`, separately from any macOS data for the same file.
+
+### Settings
+
+Press **Ctrl+,** or choose **Settings…** from the menu. Changes apply immediately and are kept across launches.
+
+- **Appearance:** System (follows GNOME), Light or Dark.
+- **Video rendering:** **Efficient** (the default), **High Quality**, or **Automatic**, which uses High Quality on AC power and Efficient on battery and switches when you plug or unplug; the on-screen indicator shows the active quality when it changes.
+- **Playback behavior:** remember the volume between launches, and choose what happens when a file finishes (the same choice as in the menu).
+- **Audio and subtitle choices:** remember the language and type of the tracks you pick for other files, see what is remembered, and clear it.
+- **Intros and outros:** automatic skipping, the fingerprint storage limit (25 MB to 1,000 MB, or Don't save) with the space used, and **Clear stored fingerprints**, which keeps intros and outros you dismissed.
+- **Restore playback defaults** resets everything on the Playback page; Appearance is unchanged.
+
+Settings are stored separately from the macOS app's.
 
 ### Storage
 
