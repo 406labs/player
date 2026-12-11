@@ -370,9 +370,11 @@ final class MainWindow {
                 if let action = self.actions[command.id] { g_simple_action_set_enabled(action, enabled ? 1 : 0) }
             }
         }
+        // The playhead is not observed, so the skip command's availability follows playback progress.
+        let skip = PlayerCommands.command("skip-segment")
         skipProgress = model.playbackProgress.changed.subscribe { [weak self, weak model] in
-            guard let model, let action = self?.actions["skip-segment"] else { return }
-            g_simple_action_set_enabled(action, model.skippableSegment != nil ? 1 : 0)
+            guard let model, let skip, let action = self?.actions[skip.id] else { return }
+            g_simple_action_set_enabled(action, skip.isAvailable(model) ? 1 : 0)
         }
         bridge.bind({ [weak model] in
             _ = (model?.bookmarkList.items, model?.chapters, model?.introDismissed, model?.outroDismissed,

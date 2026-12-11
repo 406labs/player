@@ -128,7 +128,7 @@ jobs:
           done
           appimage="$(ls dist/*.AppImage)"
           APPIMAGE_EXTRACT_AND_RUN=1 "$appimage" --version
-          # Run the bundled ffmpeg from an extracted copy, as the app finds it beside Player.
+          # Run the bundled tools from an extracted copy, as the app finds them beside Player.
           extract="$(mktemp -d)"
           (cd "$extract" && "$OLDPWD/$appimage" --appimage-extract > /dev/null)
           for tool in ffmpeg ffprobe fpcalc; do

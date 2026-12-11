@@ -74,8 +74,9 @@ enum PlayerCommands {
     /// Dismissing hides a detected segment for the file; on a dismissed one the same item restores detection.
     private static func dismissal(_ kind: EpisodeSegmentKind) -> PlayerCommand {
         let dismissed: (PlayerModel) -> Bool = { kind == .intro ? $0.introDismissed : $0.outroDismissed }
+        let detected: (PlayerModel) -> Bool = { (kind == .intro ? $0.playbackIntro : $0.playbackOutro) != nil }
         return entry("dismiss-\(kind.rawValue)", "Dismiss \(kind.title)", .playback, [], when: { model in
-            model.loaded && (dismissed(model) || (kind == .intro ? model.playbackIntro : model.playbackOutro) != nil)
+            model.loaded && (dismissed(model) || detected(model))
         }, stateTitle: { dismissed($0) ? "Restore \(kind.title) Detection" : "Dismiss \(kind.title)" }) { model, _ in
             if !dismissed(model) { model.dismissSegment(kind) }
             else if kind == .intro { model.detectIntro(reset: true) }

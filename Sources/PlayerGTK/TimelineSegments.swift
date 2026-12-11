@@ -101,6 +101,8 @@ final class TimelineSegments {
 
     /// Redraws only while the knob is over a mark, or has just left one.
     private func knobMoved() {
+        // Most files have no detected segment; skip the geometry queries on every tick.
+        guard model.playbackIntro != nil || model.playbackOutro != nil else { return }
         let spans = spans
         guard !spans.isEmpty else { return }
         let slider = sliderRange
