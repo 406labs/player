@@ -58,14 +58,6 @@ enum SettingsText {
             ? "Fingerprints aren\u{2019}t saved. Detection still works with nearby episodes."
             : "Save fingerprints to recognize intros and outros. Least recently used data is removed when the cache is full."
     }
-
-    static func colorScheme(_ mode: AppearanceMode) -> AdwColorScheme {
-        switch mode {
-        case .system: return ADW_COLOR_SCHEME_DEFAULT
-        case .light: return ADW_COLOR_SCHEME_FORCE_LIGHT
-        case .dark: return ADW_COLOR_SCHEME_FORCE_DARK
-        }
-    }
 }
 
 /// The app owns the process-wide fingerprint budget: it follows the stored limit from launch on,

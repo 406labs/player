@@ -36,14 +36,66 @@ struct SettingsDialogTests {
         #expect(choice.value(at: 6) == 1000)
     }
 
-    @Test func appearanceChoicesMapToTheStyleManagerSchemes() {
+    @Test func appearanceChoicesFollowTheMacOSOrder() {
         let choice = SettingsText.appearance
         #expect(choice.titles == ["System", "Light", "Dark"])
         #expect(choice.index(of: .dark) == 2)
         #expect(choice.value(at: 1) == .light)
-        #expect(SettingsText.colorScheme(.system) == ADW_COLOR_SCHEME_DEFAULT)
-        #expect(SettingsText.colorScheme(.light) == ADW_COLOR_SCHEME_FORCE_LIGHT)
-        #expect(SettingsText.colorScheme(.dark) == ADW_COLOR_SCHEME_FORCE_DARK)
+    }
+
+    /// Light and Dark force the style the palette needs; System leaves it to GNOME and follows its setting.
+    @Test func appearanceChoosesTheStyleManagerSchemeAndPalette() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("player-settings-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: file.appendingPathExtension("plist")) }
+        let defaults = try #require(UserDefaults(suiteName: file.path))
+        let themes = ThemePreferences(defaults: defaults)
+        themes.systemIsDark = true
+        themes.appearance = .light
+        #expect(ThemeStyle.colorScheme(themes.appearance, palette: themes.currentPalette) == ADW_COLOR_SCHEME_FORCE_LIGHT)
+        #expect(themes.currentPalette == PlayerTheme.builtIns[0].light)
+        themes.appearance = .dark
+        #expect(ThemeStyle.colorScheme(themes.appearance, palette: themes.currentPalette) == ADW_COLOR_SCHEME_FORCE_DARK)
+        themes.appearance = .system
+        #expect(ThemeStyle.colorScheme(themes.appearance, palette: themes.currentPalette) == ADW_COLOR_SCHEME_DEFAULT)
+        #expect(themes.currentPalette == PlayerTheme.builtIns[0].dark)
+        // A "light" palette with a dark background still needs the dark style.
+        let night = ThemePalette(accent: "A8D4E0", background: "101010")
+        #expect(ThemeStyle.colorScheme(.light, palette: night) == ADW_COLOR_SCHEME_FORCE_DARK)
+    }
+
+    @Test func styleSheetCarriesThePaletteColors() {
+        let mineral = PlayerTheme.builtIns[0].dark
+        let css = ThemeStyle.css(for: mineral, variables: false)
+        #expect(css.contains("@define-color accent_bg_color #A8D4E0;"))
+        #expect(css.contains("@define-color accent_color #A8D4E0;"))
+        #expect(css.contains("@define-color accent_fg_color #000000;"))
+        for name in ["window", "view", "headerbar", "dialog"] {
+            #expect(css.contains("@define-color \(name)_bg_color #152126;"), "\(name)")
+            #expect(css.contains("@define-color \(name)_fg_color #FFFFFF;"), "\(name)")
+        }
+        for name in ["sidebar", "card", "popover"] {
+            #expect(css.contains("@define-color \(name)_fg_color #FFFFFF;"), "\(name)")
+        }
+        #expect(css.contains("@define-color card_bg_color rgba(255, 255, 255, 0.08);"))
+        #expect(!css.contains("--"), "GTK 4.14 can't parse CSS variables")
+
+        let paper = ThemeStyle.css(for: PlayerTheme.builtIns[2].light, variables: true)
+        #expect(paper.contains("@define-color window_bg_color #EEECE7;"))
+        #expect(paper.contains("@define-color window_fg_color #000000;"))
+        #expect(paper.contains("@define-color accent_fg_color #FFFFFF;"))
+        #expect(paper.contains("  --accent-bg-color: #956329;"))
+        #expect(paper.contains("  --window-bg-color: #EEECE7;"))
+        #expect(paper.contains("  --window-fg-color: #000000;"))
+        #expect(paper.contains("  --card-bg-color: rgba(0, 0, 0, 0.045);"))
+    }
+
+    @Test func everySurfaceTakesThePalette() {
+        let names = Set(ThemeStyle.colors(for: PlayerTheme.builtIns[1].dark).map(\.name))
+        for surface in ["accent", "window", "view", "headerbar", "card", "popover", "dialog", "sidebar"] {
+            #expect(names.contains(surface == "accent" ? "accent_bg_color" : "\(surface)_bg_color"), "\(surface)")
+            #expect(names.contains("\(surface)_fg_color"), "\(surface)")
+        }
+        #expect(names.isSuperset(of: ["accent_color", "headerbar_backdrop_color", "sidebar_backdrop_color"]))
     }
 
     @Test func renderingQualityRowExplainsTheChosenMode() {

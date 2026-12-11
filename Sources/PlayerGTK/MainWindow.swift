@@ -11,8 +11,9 @@ final class MainWindow {
     private let model: PlayerModel?
     /// The settings the model reads; Settings and the main menu change them.
     private let preferences = PlaybackPreferences()
-    /// The theme and light or dark appearance.
+    /// The theme and light or dark appearance, applied across the app by `themeStyle`.
     private let themes = ThemePreferences()
+    private var themeStyle: ThemeStyle?
     /// The intro and outro fingerprint store, measured and trimmed for Settings.
     private let fingerprints: FingerprintStorage
     private let engine: MPVEngine?
@@ -364,13 +365,10 @@ final class MainWindow {
 
     // MARK: - Model state
 
-    /// The app-wide effects of settings: the light or dark style and the fingerprint budget, from launch on.
+    /// The app-wide effects of settings: the theme and the fingerprint budget, from launch on.
     private func followPreferences() {
+        themeStyle = ThemeStyle(preferences: themes)
         let bridge = ObservationBridge(scheduler: GLibScheduler.shared)
-        bridge.bind({ [weak themes] in themes?.appearance }) { mode in
-            guard let mode else { return }
-            adw_style_manager_set_color_scheme(adw_style_manager_get_default(), SettingsText.colorScheme(mode))
-        }
         FingerprintLimit.follow(preferences, storage: fingerprints, bridge: bridge)
     }
 
