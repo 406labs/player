@@ -243,6 +243,24 @@ Fullscreen hides the title bar and status messages. Moving the pointer reveals t
 
 ## Linux
 
-The Linux app is a first, minimal version. It plays a file with play/pause, seeking, volume and mute, audio and subtitle track choice, and fullscreen. It resumes where you left off and lists recent files by folder. Open a file with the **Open** button or **Ctrl+O**, drag it onto the window, or pass its path on the command line. Other shortcuts: **Space** plays or pauses, **←/→** seek 5 seconds, **↑/↓** change the volume, **M** mutes, **F** toggles fullscreen, **Esc** leaves fullscreen, and **Alt+←** returns to recent files. The screen stays awake while video plays.
+The Linux app plays a file with play/pause, seeking, volume and mute, audio and subtitle track choice, and fullscreen. Open a file with the **Open** button or **Ctrl+O**, drag it onto the window, or pass its path on the command line. The screen stays awake while video plays.
 
-Progress is kept in the `user.406labs.player.playback` extended attribute of each file and under `$XDG_DATA_HOME/Player` (normally `~/.local/share/Player`), separately from any macOS progress for the same file. Skip intro/outro, subtitle timing, episodes, clip export, Picture in Picture, themes and the online integrations are macOS-only for now.
+### Keyboard and menus
+
+The macOS shortcuts work with **Ctrl** in place of **⌘**. **Space** plays or pauses, **←/→** seek 10 seconds and **Shift+←/→** 5 seconds, **↑/↓** change the volume, **M** mutes, **F** or **F11** toggles fullscreen, **Esc** leaves fullscreen, and **Ctrl+Shift+H** returns to the history. **Alt+←/→** move between chapters. Press **F1** or **Ctrl+?** for the full list. The menu button in the header bar and a right-click on the video carry the same commands. The media keys and the GNOME media controls (MPRIS) control playback.
+
+### Episode sidebar
+
+Press **Ctrl+E**, click the sidebar button at the start of the playback controls, or choose **Episodes** from the menu to show the files in the current folder in natural filename order. Each row shows its saved progress or **Watched**, and the playing episode is highlighted. Click an episode to open it at its saved position; a finished episode plays again from the beginning, and the current episode keeps its position. Search by filename, use **Current episode** to return to the playing row, and refresh to pick up added or removed files. The sidebar stays open while you move between episodes and in fullscreen.
+
+### Playback history
+
+The home screen groups recently played files by folder, newest first. Each folder card shows a frame from its last-played file, the show and episode, when it was last played, and its progress. **Continue Watching** resumes the last-played file; once that file is finished, the button reads **Play Next File**. **See Files** lists every playable file in the folder, including unplayed ones. Click the folder path to open it in Files.
+
+Search matches titles and folder names with all words in any order; partial words work, and punctuation, accents and capitalization are ignored. The trash button on a card removes that folder from history, and the trash button beside the **History** heading clears the whole list. Each file's **⋯** menu opens it at a bookmark, shows it in Files, or removes it from history. Removing history never deletes media or saved progress.
+
+Card frames come from ffmpeg, which the AppImage includes. A source build uses the system's ffmpeg when it is installed and shows a placeholder icon otherwise.
+
+### Storage
+
+Progress is kept in the `user.406labs.player.playback` extended attribute of each file and under `$XDG_DATA_HOME/Player` (normally `~/.local/share/Player`), separately from any macOS progress for the same file. Skip intro/outro, subtitle timing, clip export, Picture in Picture, themes and the online integrations are macOS-only for now.

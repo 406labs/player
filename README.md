@@ -13,7 +13,7 @@ A small player for local video and audio on macOS and Linux, built on mpv. Nativ
 
 ![Subtitle timing sidebar and the Visual Subtitle Sync waveform drawer open together](docs/screenshots/subtitle-sync.webp)
 
-The Linux app covers playback, track choice, fullscreen, resume and recent files, plus bookmarks, the macOS keyboard shortcuts (with Ctrl for ⌘), a main menu and a right-click menu, and the media keys and GNOME media controls (MPRIS). The other features are macOS-only for now.
+The Linux app covers playback, track choice, fullscreen, resume, the episode sidebar and the card-based history with video frames, plus bookmarks, the macOS keyboard shortcuts (with Ctrl for ⌘), a main menu and a right-click menu, and the media keys and GNOME media controls (MPRIS). The other features are macOS-only for now.
 
 The [guide](docs/guide.md) covers every feature and shortcut.
 
@@ -44,6 +44,8 @@ sudo apt install pkg-config libgtk-4-dev libadwaita-1-dev libmpv-dev libepoxy-de
 ./scripts/build-linux.sh
 .build/release/Player /path/to/video.mkv
 ```
+
+Install `ffmpeg` as well to see video frames on the history cards.
 
 See [Development](docs/development.md) for signing, packaging and tests.
 
