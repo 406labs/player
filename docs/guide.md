@@ -271,7 +271,7 @@ Detection needs ffmpeg, ffprobe and Chromaprint's `fpcalc`, which the AppImage i
 
 Press **Ctrl+,** or choose **Settings…** from the menu. Changes apply immediately and are kept across launches.
 
-- **Appearance:** System (follows GNOME), Light or Dark.
+- **Appearance:** System (follows GNOME), Light or Dark (the default), and the same themes as on macOS: Mineral (the default), Graphite, Paper and your saved themes. Selecting a theme applies it at once. **Customize…** saves a copy of a built-in theme, **Edit theme…** changes a saved one, and **Reset appearance** returns to Mineral in Dark mode, keeping saved themes.
 - **Video rendering:** **Efficient** (the default), **High Quality**, or **Automatic**, which uses High Quality on AC power and Efficient on battery and switches when you plug or unplug; the on-screen indicator shows the active quality when it changes.
 - **Playback behavior:** remember the volume between launches, and choose what happens when a file finishes (the same choice as in the menu).
 - **Audio and subtitle choices:** remember the language and type of the tracks you pick for other files, see what is remembered, and clear it.
@@ -282,4 +282,4 @@ Settings are stored separately from the macOS app's.
 
 ### Storage
 
-Progress is kept in the `user.406labs.player.playback` extended attribute of each file and under `$XDG_DATA_HOME/Player` (normally `~/.local/share/Player`), separately from any macOS progress for the same file. Subtitle timing, clip export, Picture in Picture, themes and the online integrations are macOS-only for now.
+Progress is kept in the `user.406labs.player.playback` extended attribute of each file and under `$XDG_DATA_HOME/Player` (normally `~/.local/share/Player`), separately from any macOS progress for the same file. Subtitle timing, clip export, Picture in Picture and the online integrations are macOS-only for now.

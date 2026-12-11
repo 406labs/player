@@ -22,7 +22,6 @@ struct SettingsChoice<Value: Equatable> {
 
 /// The Settings window's wording and row states, as on macOS.
 enum SettingsText {
-    static let appearance = SettingsChoice(AppearanceMode.allCases) { $0.title }
     static let quality = SettingsChoice(VideoRenderingQuality.allCases) { $0.title }
     static let nextFile = SettingsChoice(NextFileBehavior.allCases) { $0.title }
     static let storageLimit = SettingsChoice(PlaybackPreferences.fingerprintStorageOptions) { $0 == 0 ? "Don't save" : "\($0) MB" }
@@ -58,6 +57,14 @@ enum SettingsText {
             ? "Fingerprints aren\u{2019}t saved. Detection still works with nearby episodes."
             : "Save fingerprints to recognize intros and outros. Least recently used data is removed when the cache is full."
     }
+
+    static let appearanceHeading = "Appearance"
+    static let appearanceSubtitle = "One theme, two palettes."
+    static let themeCaption = "Selecting a theme applies it immediately. Customize both palettes before saving."
+    static let resetAppearanceHelp = "Use Mineral in Dark mode. Your saved themes and controller layout are kept."
+    static func editTheme(_ theme: PlayerTheme) -> String { theme.isBuiltIn ? "Customize\u{2026}" : "Edit theme\u{2026}" }
+    static func deleteHeading(_ theme: PlayerTheme) -> String { "Delete \u{201C}\(theme.name)\u{201D}?" }
+    static let deleteBody = "Player will switch to Mineral. This saved theme will be removed."
 }
 
 /// The app owns the process-wide fingerprint budget: it follows the stored limit from launch on,
@@ -84,6 +91,11 @@ final class SettingsDialog {
     private let storage: FingerprintStorage
     /// False until the store has been measured since the window opened.
     private var measured = false
+    /// The theme gallery, one card per theme in `shownThemes` order.
+    private let gallery: Widget = gtk_flow_box_new()
+    private var shownThemes: [PlayerTheme] = []
+    private var cards: [Widget] = []
+    private var editor: ThemeEditor?
 
     init(preferences: PlaybackPreferences, themes: ThemePreferences, storage: FingerprintStorage,
          onClosed: @escaping () -> Void) {
@@ -115,8 +127,97 @@ final class SettingsDialog {
     // MARK: - Pages
 
     private func appearancePage(_ bridge: ObservationBridge) -> Widget {
-        let appearance = combo("Appearance", SettingsText.appearance, bridge, on: themes, \.appearance)
-        return page("Appearance", icon: "preferences-desktop-appearance-symbolic", [group(nil, [appearance])])
+        let modes = SegmentedChoice("Appearance", AppearanceMode.allCases.map { ($0.title, $0) })
+        modes.onChange = { [weak self] mode in self?.themes.appearance = mode }
+        bridge.bind({ [weak themes] in themes?.appearance }) { mode in if let mode { modes.select(mode) } }
+        let header = group(SettingsText.appearanceHeading, description: SettingsText.appearanceSubtitle, [])
+        adw_preferences_group_set_header_suffix(cast(header), modes.widget)
+
+        gtk_flow_box_set_selection_mode(cast(gallery), GTK_SELECTION_NONE)
+        gtk_flow_box_set_homogeneous(cast(gallery), 1)
+        gtk_flow_box_set_min_children_per_line(cast(gallery), 3)
+        gtk_flow_box_set_max_children_per_line(cast(gallery), 3)
+        gtk_flow_box_set_column_spacing(cast(gallery), 10)
+        gtk_flow_box_set_row_spacing(cast(gallery), 10)
+        gtk_flow_box_set_activate_on_single_click(cast(gallery), 1)
+        onPointerSignal(raw(gallery), "child-activated") { [weak self] child in
+            guard let self, let child else { return }
+            let index = Int(gtk_flow_box_child_get_index(child.assumingMemoryBound(to: GtkFlowBoxChild.self)))
+            if index < self.shownThemes.count { self.themes.skin = self.shownThemes[index].id }
+        }
+
+        let edit = UI.textButton("") { [weak self] in self?.editTheme(copy: false) }
+        let duplicate = UI.textButton("Duplicate\u{2026}") { [weak self] in self?.editTheme(copy: true) }
+        let delete = UI.textButton("Delete\u{2026}") { [weak self] in self?.confirmDelete() }
+        let buttons = UI.box(GTK_ORIENTATION_HORIZONTAL, spacing: 8, [edit, duplicate, UI.spacer(), delete])
+        let caption = UI.label(SettingsText.themeCaption, classes: ["dim-label"])
+        gtk_label_set_wrap(cast(caption), 1)
+        gtk_label_set_xalign(cast(caption), 0)
+        let theme = group("Theme", [UI.box(GTK_ORIENTATION_VERTICAL, spacing: 12, [gallery, buttons, caption])])
+        bridge.bind({ [weak themes] in themes.map { ($0.allThemes, $0.resolvedMode, $0.skin) } }) { [weak self] state in
+            guard let self, let all = state?.0 else { return }
+            if all != self.shownThemes { self.showCards(all) }
+            for card in self.cards { gtk_widget_queue_draw(card) }
+            let selected = self.themes.selectedTheme
+            gtk_button_set_label(cast(edit), SettingsText.editTheme(selected))
+            gtk_widget_set_visible(duplicate, selected.isBuiltIn ? 0 : 1)
+            gtk_widget_set_visible(delete, selected.isBuiltIn ? 0 : 1)
+        }
+
+        let reset = UI.textButton("Reset appearance") { [weak self] in self?.themes.resetTheme() }
+        gtk_widget_set_tooltip_text(reset, SettingsText.resetAppearanceHelp)
+        gtk_widget_set_halign(reset, GTK_ALIGN_END)
+        return page("Appearance", icon: "preferences-desktop-appearance-symbolic", [header, theme, group(nil, [reset])])
+    }
+
+    /// One drawn card per theme, each in the palette of the current mode.
+    private func showCards(_ all: [PlayerTheme]) {
+        shownThemes = all
+        gtk_flow_box_remove_all(cast(gallery))
+        cards = all.enumerated().map { index, theme in
+            let card = gtk_drawing_area_new()!
+            gtk_widget_set_size_request(card, 150, 80)
+            setDrawFunc(card) { [weak self] context in
+                guard let self, index < self.shownThemes.count else { return }
+                var color = GdkRGBA()
+                gtk_widget_get_color(card, &color)
+                let outline = ThemeRGBA(red: Double(color.red), green: Double(color.green), blue: Double(color.blue))
+                let theme = self.shownThemes[index]
+                ThemeDrawing.card(card, context, theme: theme, mode: self.themes.resolvedMode,
+                                  selected: theme.id == self.themes.skin, outline: outline)
+            }
+            gtk_widget_set_tooltip_text(card, theme.name)
+            gtk_flow_box_append(cast(gallery), card)
+            if let child = gtk_flow_box_get_child_at_index(cast(gallery), Int32(index)) {
+                UI.setAccessibleLabel(cast(child), theme.name)
+            }
+            return card
+        }
+    }
+
+    private func editTheme(copy: Bool) {
+        guard editor == nil else { return }
+        let editor = ThemeEditor(theme: themes.draftTheme(copy: copy), mode: themes.resolvedMode, preferences: themes) { [weak self] in
+            self?.editor = nil
+        }
+        self.editor = editor
+        editor.present(in: cast(dialog))
+    }
+
+    private func confirmDelete() {
+        let theme = themes.selectedTheme
+        guard !theme.isBuiltIn else { return }
+        let alert = adw_alert_dialog_new(SettingsText.deleteHeading(theme), SettingsText.deleteBody)!
+        adw_alert_dialog_add_response(cast(alert), "cancel", "Cancel")
+        adw_alert_dialog_add_response(cast(alert), "delete", "Delete")
+        adw_alert_dialog_set_response_appearance(cast(alert), "delete", ADW_RESPONSE_DESTRUCTIVE)
+        adw_alert_dialog_set_default_response(cast(alert), "cancel")
+        adw_alert_dialog_set_close_response(cast(alert), "cancel")
+        onPointerSignal(raw(alert), "response") { [weak self] response in
+            guard let response, String(cString: response.assumingMemoryBound(to: CChar.self)) == "delete" else { return }
+            self?.themes.deleteTheme(id: theme.id)
+        }
+        adw_dialog_present(alert, cast(dialog))
     }
 
     private func playbackPage(_ bridge: ObservationBridge) -> Widget {
@@ -221,11 +322,6 @@ final class SettingsDialog {
 
     private func combo<Value: Equatable>(_ title: String, _ choice: SettingsChoice<Value>, _ bridge: ObservationBridge,
                                          _ key: ReferenceWritableKeyPath<PlaybackPreferences, Value>) -> Widget {
-        combo(title, choice, bridge, on: preferences, key)
-    }
-
-    private func combo<Root: AnyObject, Value: Equatable>(_ title: String, _ choice: SettingsChoice<Value>, _ bridge: ObservationBridge,
-                                                          on root: Root, _ key: ReferenceWritableKeyPath<Root, Value>) -> Widget {
         let row = adw_combo_row_new()!
         adw_preferences_row_set_title(cast(row), title)
         var strings = choice.titles.map { UnsafePointer(strdup($0)) } + [nil]
@@ -233,14 +329,13 @@ final class SettingsDialog {
         strings.forEach { free(UnsafeMutablePointer(mutating: $0)) }
         adw_combo_row_set_model(cast(row), model)
         g_object_unref(gpointer(model))
-        bridge.bind({ [weak root] in root.map { $0[keyPath: key] } }) { [weak self] value in
-            guard self != nil, let value else { return }
+        bind(bridge, { $0[keyPath: key] }) { value in
             let index = choice.index(of: value)
             if adw_combo_row_get_selected(cast(row)) != index { adw_combo_row_set_selected(cast(row), index) }
         }
-        onPointerSignal(raw(row), "notify::selected") { [weak root] _ in
-            guard let root, let value = choice.value(at: adw_combo_row_get_selected(cast(row))) else { return }
-            if root[keyPath: key] != value { root[keyPath: key] = value }
+        onPointerSignal(raw(row), "notify::selected") { [weak self] _ in
+            guard let preferences = self?.preferences, let value = choice.value(at: adw_combo_row_get_selected(cast(row))) else { return }
+            if preferences[keyPath: key] != value { preferences[keyPath: key] = value }
         }
         return row
     }

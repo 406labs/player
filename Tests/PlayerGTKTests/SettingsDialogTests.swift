@@ -36,13 +36,6 @@ struct SettingsDialogTests {
         #expect(choice.value(at: 6) == 1000)
     }
 
-    @Test func appearanceChoicesFollowTheMacOSOrder() {
-        let choice = SettingsText.appearance
-        #expect(choice.titles == ["System", "Light", "Dark"])
-        #expect(choice.index(of: .dark) == 2)
-        #expect(choice.value(at: 1) == .light)
-    }
-
     /// Light and Dark force the style the palette needs; System leaves it to GNOME and follows its setting.
     @Test func appearanceChoosesTheStyleManagerSchemeAndPalette() throws {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("player-settings-\(UUID().uuidString)")
@@ -96,6 +89,16 @@ struct SettingsDialogTests {
             #expect(names.contains("\(surface)_fg_color"), "\(surface)")
         }
         #expect(names.isSuperset(of: ["accent_color", "headerbar_backdrop_color", "sidebar_backdrop_color"]))
+    }
+
+    @Test func themeWordingMatchesMacOS() {
+        #expect(SettingsText.editTheme(PlayerTheme.builtIns[0]) == "Customize\u{2026}")
+        let saved = PlayerTheme(id: "custom:1", name: "Dusk", light: PlayerTheme.builtIns[0].light, dark: PlayerTheme.builtIns[0].dark)
+        #expect(SettingsText.editTheme(saved) == "Edit theme\u{2026}")
+        #expect(SettingsText.deleteHeading(saved) == "Delete \u{201C}Dusk\u{201D}?")
+        #expect(SettingsText.deleteBody == "Player will switch to Mineral. This saved theme will be removed.")
+        #expect(SettingsText.themeCaption == "Selecting a theme applies it immediately. Customize both palettes before saving.")
+        #expect(SettingsText.resetAppearanceHelp == "Use Mineral in Dark mode. Your saved themes and controller layout are kept.")
     }
 
     @Test func renderingQualityRowExplainsTheChosenMode() {
