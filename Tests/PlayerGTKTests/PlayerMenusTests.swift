@@ -54,7 +54,7 @@ struct PlayerMenusTests {
         let player = try LoadedPlayer()
         let commands = menu(player.model).map { $0.filter { $0.submenu == nil }.compactMap(\.action) }
         #expect(commands == [
-            ["win.open", "win.open-subtitles", "win.subtitle-timing", "win.show-in-files", "win.history", "win.episodes", "win.close-window"],
+            ["win.open", "win.open-subtitles", "win.subtitle-timing", "win.visual-subtitle-sync", "win.show-in-files", "win.history", "win.episodes", "win.close-window"],
             ["win.jump-to-time", "win.skip-segment", "win.dismiss-intro", "win.dismiss-outro", "win.previous-frame", "win.next-frame", "win.fullscreen"],
             ["win.add-bookmark", "win.bookmark-time", "win.remove-bookmark", "win.previous-bookmark", "win.next-bookmark"],
             ["win.previous-chapter", "win.next-chapter"],

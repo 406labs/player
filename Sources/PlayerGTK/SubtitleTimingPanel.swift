@@ -26,6 +26,7 @@ enum SubtitleTimingText {
     static let exportSRT = "Synced SRT…", exportStyled = "Synced ASS/SSA (preserve styling)…"
 
     static func track(_ title: String?) -> String { title ?? "Subtitles off" }
+    static func visualTimeline(open: Bool) -> String { open ? "Hide visual timeline" : "Open visual timeline" }
     static func match(_ position: Double) -> String { "Match to \(clockTime(position))" }
     /// The subtitle offset, noting a drift correction when one is applied.
     static func delay(_ sync: SubtitleSync) -> String {
@@ -44,6 +45,7 @@ final class SubtitleTimingPanel {
     let widget: Widget
     private let model: PlayerModel
     private let trackLabel: Widget
+    private let visualButton: Widget
     private let search: Widget
     private let list: Widget
     private let placeholder: Widget
@@ -76,6 +78,8 @@ final class SubtitleTimingPanel {
 
         let hint = UI.label(SubtitleTimingText.hint, classes: ["dim-label"])
         gtk_label_set_wrap(cast(hint), 1); gtk_label_set_xalign(cast(hint), 0)
+        visualButton = gtk_toggle_button_new_with_label(SubtitleTimingText.visualTimeline(open: false))
+        gtk_widget_set_halign(visualButton, GTK_ALIGN_START)
 
         trackLabel = UI.label("", classes: ["caption", "dim-label"])
         gtk_label_set_xalign(cast(trackLabel), 0)
@@ -128,7 +132,7 @@ final class SubtitleTimingPanel {
 
         let controls = UI.box(GTK_ORIENTATION_VERTICAL, spacing: 10, [matchButton, driftButton, nudgeBox, exportRow, audioRow])
         let panel = UI.box(GTK_ORIENTATION_VERTICAL, spacing: 8, [
-            header, hint, trackLabel, search, scroller, followButton, gtk_separator_new(GTK_ORIENTATION_HORIZONTAL), controls
+            header, hint, visualButton, trackLabel, search, scroller, followButton, gtk_separator_new(GTK_ORIENTATION_HORIZONTAL), controls
         ])
         gtk_widget_set_vexpand(scroller, 1)
         for side in [gtk_widget_set_margin_top, gtk_widget_set_margin_bottom, gtk_widget_set_margin_start, gtk_widget_set_margin_end] {
@@ -145,6 +149,11 @@ final class SubtitleTimingPanel {
         adw_overlay_split_view_set_show_sidebar(cast(widget), 0)
 
         searched = { [weak model] text in model?.search = text }
+        onSignal(raw(visualButton), "toggled") { [weak self] in
+            guard let self else { return }
+            let on = gtk_toggle_button_get_active(cast(self.visualButton)) != 0
+            if self.model.showVisualSubtitleSync != on { self.model.showVisualSubtitleSync = on }
+        }
         onSignal(raw(followButton), "toggled") { [weak self] in
             guard let self else { return }
             self.following = gtk_toggle_button_get_active(cast(self.followButton)) != 0
@@ -176,6 +185,13 @@ final class SubtitleTimingPanel {
             guard let self, !self.destroyed else { return }
             adw_overlay_split_view_set_show_sidebar(cast(self.widget), show ? 1 : 0)
             if show { self.scrollToCurrent() }
+        }
+        bridge.bind({ [weak model] in model?.showVisualSubtitleSync ?? false }) { [weak self] open in
+            guard let self, !self.destroyed else { return }
+            gtk_button_set_label(cast(self.visualButton), SubtitleTimingText.visualTimeline(open: open))
+            if (gtk_toggle_button_get_active(cast(self.visualButton)) != 0) != open {
+                gtk_toggle_button_set_active(cast(self.visualButton), open ? 1 : 0)
+            }
         }
         bridge.bind({ [weak model] in model?.transcriptRows ?? [] }) { [weak self] rows in
             self?.rebuild(rows)

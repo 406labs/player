@@ -26,6 +26,7 @@ final class MainWindow {
     private var overlay: Widget?
     private var episodes: EpisodeSidebar?
     private var subtitleTiming: SubtitleTimingPanel?
+    private var visualSync: VisualSubtitleDrawer?
     private var controls: ControlsBar?
     private var controlsRevealer: Widget?
     private var indicator: IndicatorOverlay?
@@ -157,7 +158,10 @@ final class MainWindow {
         gtk_overlay_add_overlay(cast(videoOverlay), skipButton.widget)
         self.skipButton = skipButton
 
-        let box = UI.box(GTK_ORIENTATION_VERTICAL, [nextBar, videoOverlay, controls.widget])
+        // Visual subtitle sync opens below the video, above the controls, apart from both side panels.
+        let visualSync = VisualSubtitleDrawer(model: model)
+        self.visualSync = visualSync
+        let box = UI.box(GTK_ORIENTATION_VERTICAL, [nextBar, videoOverlay, visualSync.widget, controls.widget])
         videoBox = box
         let overlay = gtk_overlay_new()!
         gtk_overlay_set_child(cast(overlay), box)
@@ -300,7 +304,8 @@ final class MainWindow {
         // Hovering, scrubbing or an open menu keeps the controls up.
         let contextMenuOpen = contextMenu.map { gtk_widget_get_visible($0) != 0 } ?? false
         // So does an open subtitle timing panel, as on macOS.
-        if controls.hovered || controls.menuOpen || contextMenuOpen || model?.isSeeking == true || model?.showSubtitles == true {
+        if controls.hovered || controls.menuOpen || contextMenuOpen || model?.isSeeking == true || model?.showSubtitles == true
+            || model?.showVisualSubtitleSync == true {
             revealControls(); return
         }
         gtk_revealer_set_reveal_child(cast(controlsRevealer), 0)
@@ -340,6 +345,8 @@ final class MainWindow {
     /// Shortcuts must not fire while the user types, while a dialog is up, or for keys meant for a popover.
     private func acceptsKeys(_ trigger: String, from controller: OpaquePointer?) -> Bool {
         if adw_application_window_get_visible_dialog(cast(window)) != nil { return false }
+        // The focused visual subtitle timeline moves lines with the arrows and cancels drags with Escape.
+        if VisualSyncText.timelineKeys.contains(trigger), visualSync?.ownsKeys == true { return false }
         if let event = gtk_event_controller_get_current_event(controller),
            gdk_event_get_surface(event) != gtk_native_get_surface(OpaquePointer(window)) { return false }
         guard let focus = gtk_window_get_focus(cast(window)), !PlayerCommands.firesWhileTyping(trigger) else { return true }

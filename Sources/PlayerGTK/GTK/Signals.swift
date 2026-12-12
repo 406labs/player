@@ -194,3 +194,30 @@ func onScroll(_ controller: UnsafeMutableRawPointer?, _ action: @escaping (Doubl
     }
     return connect(controller, "scroll", action, thunk: thunk)
 }
+
+/// `GtkGestureDrag::drag-begin`, `drag-update` and `drag-end`: the start point, or the offset from it.
+@discardableResult
+func onDragPoint(_ gesture: UnsafeMutableRawPointer?, _ signal: String, _ action: @escaping (Double, Double) -> Void) -> gulong {
+    let thunk: @convention(c) (gpointer?, gdouble, gdouble, gpointer?) -> Void = { _, x, y, data in
+        (handler(data) as (Double, Double) -> Void)(x, y)
+    }
+    return connect(gesture, signal, action, thunk: thunk)
+}
+
+/// `GtkGestureClick::pressed` with the number of presses (2 for a double-click) and the point.
+@discardableResult
+func onPress(_ gesture: UnsafeMutableRawPointer?, _ action: @escaping (Int, Double, Double) -> Void) -> gulong {
+    let thunk: @convention(c) (gpointer?, gint, gdouble, gdouble, gpointer?) -> Void = { _, count, x, y, data in
+        (handler(data) as (Int, Double, Double) -> Void)(Int(count), x, y)
+    }
+    return connect(gesture, "pressed", action, thunk: thunk)
+}
+
+/// `GtkEventControllerKey::key-pressed`: the key value and modifiers; returns whether the key was handled.
+@discardableResult
+func onKeyPressed(_ controller: UnsafeMutableRawPointer?, _ action: @escaping (guint, GdkModifierType) -> Bool) -> gulong {
+    let thunk: @convention(c) (gpointer?, guint, guint, GdkModifierType, gpointer?) -> gboolean = { _, key, _, state, data in
+        (handler(data) as (guint, GdkModifierType) -> Bool)(key, state) ? 1 : 0
+    }
+    return connect(controller, "key-pressed", action, thunk: thunk)
+}

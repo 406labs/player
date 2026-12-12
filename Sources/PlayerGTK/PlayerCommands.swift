@@ -160,6 +160,8 @@ enum PlayerCommands {
               Help(title: "Open subtitle file", keys: "Ctrl+Shift+O"), when: hasMedia) { model, _ in model.openPanel(subtitles: true) },
         entry("subtitle-timing", "Subtitle Timing", .audioAndSubtitles, ["<Control><Alt>s"],
               Help(title: "Subtitle timing", keys: "Ctrl+Alt+S"), when: hasMedia) { model, _ in model.showSubtitles.toggle() },
+        entry("visual-subtitle-sync", "Visual Subtitle Sync", .audioAndSubtitles, ["<Control>s"],
+              Help(title: "Visual subtitle sync", keys: "Ctrl+S"), when: hasMedia) { model, _ in model.showVisualSubtitleSync.toggle() },
         entry("subtitles-earlier", "Subtitles Earlier", .audioAndSubtitles, ["bracketleft"],
               Help(title: "Subtitles earlier / later", keys: "[ / ]"), when: hasMedia) { model, _ in model.nudge(-0.1) },
         entry("subtitles-later", "Subtitles Later", .audioAndSubtitles, ["bracketright"], when: hasMedia) { model, _ in model.nudge(0.1) },

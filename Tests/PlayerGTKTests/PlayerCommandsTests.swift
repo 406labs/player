@@ -96,6 +96,7 @@ struct PlayerCommandsTests {
         "next-subtitle": ["s"],
         "open-subtitles": ["<Control><Shift>o"],
         "subtitle-timing": ["<Control><Alt>s"],
+        "visual-subtitle-sync": ["<Control>s"],
         "subtitles-earlier": ["bracketleft"], "subtitles-later": ["bracketright"],
         "audio-earlier": ["braceleft"], "audio-later": ["braceright"],
         "fullscreen": ["<Control>f", "f", "F11"],
@@ -115,6 +116,22 @@ struct PlayerCommandsTests {
         #expect(!player.model.showSubtitles)
         let help = PlayerCommands.command("subtitle-timing")?.help
         #expect(help?.title == "Subtitle timing" && help?.keys == "Ctrl+Alt+S")
+    }
+
+    @Test func visualSubtitleSyncTogglesOnItsOwn() throws {
+        let player = try LoadedPlayer()
+        player.model.showSubtitles = true
+        player.run("visual-subtitle-sync")
+        #expect(player.model.showVisualSubtitleSync)
+        #expect(player.model.showSubtitles)
+        player.run("visual-subtitle-sync")
+        #expect(!player.model.showVisualSubtitleSync)
+    }
+
+    @Test func theFocusedTimelineKeepsArrowsAndEscape() {
+        #expect(VisualSyncText.timelineKeys == ["Left", "Right", "<Shift>Left", "<Shift>Right", "Escape"])
+        // Those keys are also the window's seek and fullscreen keys, which is why the timeline must claim them.
+        for key in VisualSyncText.timelineKeys { #expect(command(triggeredBy: key) != nil, "\(key)") }
     }
 
     @Test func addingASubtitleFileOpensTheTimingPanel() throws {
@@ -229,7 +246,7 @@ struct PlayerCommandsTests {
             for word in words { #expect(!text.contains(word), "\(command.id) mentions \(word)") }
         }
         // The macOS keys for those features stay free.
-        for trigger in ["<Control>s", "<Alt>bracketleft", "<Alt>bracketright",
+        for trigger in ["<Alt>bracketleft", "<Alt>bracketright",
                         "<Control><Alt>e", "<Control><Alt>p"] {
             #expect(command(triggeredBy: trigger) == nil, "\(trigger)")
         }
@@ -255,7 +272,7 @@ struct PlayerCommandsTests {
             ["Bookmark current time: B", "Bookmark a time: Ctrl+B", "Remove nearest bookmark: Shift+B",
              "Previous / next bookmark: Shift+P / Shift+N"],
             ["Next audio track: A", "Next subtitle track / off: S", "Open subtitle file: Ctrl+Shift+O",
-             "Subtitle timing: Ctrl+Alt+S", "Subtitles earlier / later: [ / ]", "Audio earlier / later: Shift+[ / Shift+]"],
+             "Subtitle timing: Ctrl+Alt+S", "Visual subtitle sync: Ctrl+S", "Subtitles earlier / later: [ / ]", "Audio earlier / later: Shift+[ / Shift+]"],
             ["Toggle fullscreen: Ctrl+F, F, F11", "Exit fullscreen: Esc", "Settings: Ctrl+,", "Keyboard shortcuts: Ctrl+/, Ctrl+?, F1", "Quit: Ctrl+Q"]
         ])
     }
