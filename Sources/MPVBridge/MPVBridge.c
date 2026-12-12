@@ -79,6 +79,24 @@ void player_render(mpv_render_context *context, int width, int height) {
     mpv_render_context_render(context, params);
 }
 
+int player_frame_dark_percent(int width, int height) {
+    if (width <= 0 || height <= 0) return 0;
+    unsigned char *pixels = malloc((size_t)width * height * 4);
+    if (!pixels) return 0;
+    glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+    long dark = 0, total = 0;
+    // Only the middle of the frame: letterbox and pillarbox bars are black by design.
+    for (int y = height * 3 / 8; y < height * 5 / 8; y += 3) {
+        for (int x = width / 4; x < width * 3 / 4; x += 3) {
+            const unsigned char *p = pixels + ((size_t)y * width + x) * 4;
+            if (p[0] < 40 && p[1] < 40 && p[2] < 40) dark++;
+            total++;
+        }
+    }
+    free(pixels);
+    return total ? (int)(dark * 100 / total) : 0;
+}
+
 int player_frame_has_content(int width, int height) {
     unsigned char pixel[4];
     for (int x = 1; x <= 3; x++) {
