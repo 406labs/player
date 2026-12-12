@@ -186,6 +186,24 @@ final class ThemesTests {
         #expect(duplicate.id != saved.id)
     }
 
+    /// Names of 56 to 60 characters still get a copy name within the limit, numbered when it collides.
+    @Test(arguments: 56...60) func duplicatingALongNameStaysWithinTheLimit(length: Int) {
+        let preferences = ThemePreferences(defaults: suite())
+        var saved = preferences.draftTheme()
+        saved.name = String(repeating: "a", count: length)
+        #expect(preferences.saveTheme(saved))
+        let stem = String(repeating: "a", count: 55)
+        let first = preferences.draftTheme(copy: true)
+        #expect(first.name == stem + " Copy")
+        #expect(preferences.saveTheme(first))
+        preferences.skin = saved.id
+        let second = preferences.draftTheme(copy: true)
+        #expect(second.name == String(repeating: "a", count: 53) + " Copy 2")
+        #expect(preferences.saveTheme(second))
+        preferences.skin = saved.id
+        #expect(preferences.draftTheme(copy: true).name == String(repeating: "a", count: 53) + " Copy 3")
+    }
+
     @Test func savingRejectsBuiltInsAndBadNames() {
         let preferences = ThemePreferences(defaults: suite())
         #expect(!preferences.saveTheme(PlayerTheme.builtIns[0]))

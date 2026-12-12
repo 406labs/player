@@ -198,10 +198,14 @@ public final class ThemePreferences {
     public var selectedTheme: PlayerTheme { allThemes.first { $0.id == skin } ?? PlayerTheme.builtIns[0] }
     public var currentPalette: ThemePalette { selectedTheme.palette(for: resolvedMode) }
 
+    public static let maxThemeNameLength = 60
+
     public func themeNameError(_ name: String, excluding id: String? = nil) -> String? {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty { return "Enter a name for this theme." }
-        if trimmed.count > 60 { return "Use a name with 60 characters or fewer." }
+        if trimmed.count > Self.maxThemeNameLength {
+            return "Use a name with \(Self.maxThemeNameLength) characters or fewer."
+        }
         if allThemes.contains(where: { $0.id != id && $0.name.caseInsensitiveCompare(trimmed) == .orderedSame }) {
             return "A theme with this name already exists."
         }
@@ -212,12 +216,22 @@ public final class ThemePreferences {
     public func draftTheme(copy: Bool = false) -> PlayerTheme {
         var theme = selectedTheme
         if theme.isBuiltIn || copy {
-            let base = theme.name + " Copy"
-            var name = base, suffix = 2
-            while themeNameError(name) != nil { name = "\(base) \(suffix)"; suffix += 1 }
-            theme = PlayerTheme(id: "custom:" + UUID().uuidString, name: name, light: theme.light, dark: theme.dark)
+            theme = PlayerTheme(id: "custom:" + UUID().uuidString, name: copyName(of: theme.name), light: theme.light, dark: theme.dark)
         }
         return theme
+    }
+
+    /// "<name> Copy", then "<name> Copy 2" and up, shortening the name so the result stays within the length limit.
+    private func copyName(of original: String) -> String {
+        var suffix = 1
+        while true {
+            let tail = suffix == 1 ? " Copy" : " Copy \(suffix)"
+            let stem = original.prefix(max(0, Self.maxThemeNameLength - tail.count))
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let name = stem + tail
+            if themeNameError(name) == nil { return name }
+            suffix += 1
+        }
     }
 
     /// Stores a saved theme and selects it; false when it can't be saved.
