@@ -172,7 +172,8 @@ final class MainWindow {
         let revealer = gtk_revealer_new()!
         gtk_revealer_set_transition_type(cast(revealer), GTK_REVEALER_TRANSITION_TYPE_CROSSFADE)
         gtk_widget_set_valign(revealer, GTK_ALIGN_END)
-        gtk_overlay_add_overlay(cast(overlay), revealer)
+        // Fullscreen controls float over the video only, so panels below it stay uncovered.
+        gtk_overlay_add_overlay(cast(videoOverlay), revealer)
         controlsRevealer = revealer
         let motion = gtk_event_controller_motion_new()
         onMotion(raw(motion)) { [weak self] in self?.revealControls() }
