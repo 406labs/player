@@ -394,12 +394,32 @@ void Playback::openAdjacent(int direction) {
     if (title == name) emit indicatorRequested(icon, message, -1);
 }
 void Playback::toggleSubtitles() { command({"cycle", "sub-visibility"}); }
+void Playback::prepareBackstep() {
+    // VideoToolbox can take hundreds of milliseconds to decode a long GOP
+    // on every backstep. Keep mpv's exact previous-frame operation, but use
+    // the software decoder for this paused inspection session.
+    if (!savedDecoder.isEmpty()) return;
+    char *active = mpv_get_property_string(handle(), "hwdec-current");
+    const bool videoToolbox = active && QByteArray(active).startsWith("videotoolbox");
+    mpv_free(active);
+    if (!videoToolbox) return;
+    char *mode = mpv_get_property_string(handle(), "hwdec");
+    if (mode && *mode && mpv_set_property_string(handle(), "hwdec", "no") >= 0)
+        savedDecoder = mode;
+    mpv_free(mode);
+}
+void Playback::restoreDecoder() {
+    if (savedDecoder.isEmpty()) return;
+    if (mpv_set_property_string(handle(), "hwdec", savedDecoder.constData()) >= 0)
+        savedDecoder.clear();
+}
 void Playback::togglePause() {
     if (!loaded || scrubbing) return;
     // Read the engine directly so two presses before the next property notification
     // still toggle twice. Automatic pauses (including EOF) never enter this path.
     int current = 0, eof = 0;
     if (mpv_get_property(handle(), "pause", MPV_FORMAT_FLAG, &current) < 0) return;
+    if (current) restoreDecoder();
     if (mpv_get_property(handle(), "eof-reached", MPV_FORMAT_FLAG, &eof) >= 0 && eof) {
         seekTo(0, false, false);
         current = 1;
@@ -498,6 +518,7 @@ void Playback::endScrub() {
 }
 void Playback::resetMedia() {
     save();
+    restoreDecoder();
     emit mediaChanging();
     cancelScrubAndSeek();
     clearCompletion();

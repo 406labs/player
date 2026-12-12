@@ -33,14 +33,29 @@
                     mpv_get_property(player.handle(), "time-pos", MPV_FORMAT_DOUBLE, &time) >= 0 && std::abs(time - 2.5) < .05;
             })) return false;
             const double origin = player.position;
-            navigation->frame(1);
-            if (!until("next frame pauses and advances one frame", [&] {
-                return player.paused && player.position > origin + .01 && player.position < origin + .1;
+            const int firstFrame = frameCode(video);
+            if (!keyPress(Qt::Key_Period) || !until("period advances one frame with feedback", [&] {
+                return player.paused && std::abs(player.position - origin - 1./24) < .002 &&
+                    card("next", "Next frame") && frameCode(video) == (firstFrame + 1) % 32;
             })) return false;
-            navigation->frame(-1);
-            if (!until("previous frame returns to origin", [&] {
-                return player.paused && std::abs(player.position - origin) < .03;
+            if (!keyPress(Qt::Key_Comma) || !until("comma returns to the original frame with feedback", [&] {
+                return player.paused && std::abs(player.position - origin) < .002 &&
+                    card("previous", "Previous frame") && frameCode(video) == firstFrame;
             })) return false;
+            if (!output.isEmpty()) capture().save(output + ".frame.png");
+            if (!keyPress(Qt::Key_Comma) || !until("repeated backstep reaches the adjacent frame", [&] {
+                return player.paused && std::abs(player.position - origin + 1./24) < .002 &&
+                    frameCode(video) == (firstFrame + 31) % 32;
+            })) return false;
+            if (!space() || !until("resuming after frame inspection restores the original decoder", [&] {
+                if (player.paused || player.position < origin + .05) return false;
+                char *active = mpv_get_property_string(player.handle(), "hwdec-current");
+                const bool restored = startingDecoder == QByteArray(active);
+                mpv_free(active);
+                return restored;
+            })) return false;
+            if (!space()) return false;
+            player.seek(origin);
             navigation->markCurrent();
             navigation->mark(5.05, "  second   cue ");
             navigation->mark(5.08, "");

@@ -100,11 +100,14 @@ void Navigation::chapter(int direction) {
 void Navigation::frame(int direction) {
     if (!player.loaded || !player.hasVideo || player.scrubbing) return;
     int pause = 1;
-    if (mpv_set_property(player.handle(), "pause", MPV_FORMAT_FLAG, &pause) < 0) return;
+    if (!player.paused && mpv_set_property(player.handle(), "pause", MPV_FORMAT_FLAG, &pause) < 0) return;
     player.cancelScrubAndSeek();
     player.clearCompletion();
     player.paused = true;
-    player.command({direction < 0 ? "frame-back-step" : "frame-step"});
+    const bool back = direction < 0;
+    emit player.indicatorRequested(back ? "previous" : "next", back ? tr("Previous frame") : tr("Next frame"), -1);
+    if (back) player.prepareBackstep();
+    player.command({back ? "frame-back-step" : "frame-step"});
     emit player.changed();
 }
 void Navigation::jump(double time) {

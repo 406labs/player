@@ -13,13 +13,12 @@ Rectangle {
     readonly property int toolsWidth: toolCount * side + Math.max(0, toolCount - 1) * gap
     readonly property bool stacked: !compact && (options.arrangement === 1 || width < transport.width + toolsWidth + 180)
     readonly property bool overflow: !compact && toolCount > 0 && width < transport.width + toolsWidth + 40
-    readonly property bool busy: hover.hovered || strip.dragging
+    readonly property bool dragging: strip.dragging
     readonly property alias episodesControl: episodesButton
     function clock(t) { return strip.clock(t) }
     height: compact ? 48 : Math.max(options.height, side + (stacked ? 46 : 16))
     color: compact ? Qt.rgba(ui.background.r,ui.background.g,ui.background.b,.86) : ui.background
     Rectangle { width: parent.width; height: 1; color: ui.border }
-    HoverHandler { id: hover }
     component ControlButton: IconButton {
         width: rail.side; height: width
         anchors.verticalCenter: parent.verticalCenter

@@ -58,8 +58,6 @@ Popup {
     Key { sequence: "Shift+N"; onActivated: nav.bookmark(1) }
     Key { sequence: "Alt+Left"; onActivated: nav.chapter(-1) }
     Key { sequence: "Alt+Right"; onActivated: nav.chapter(1) }
-    Key { sequence: ","; onActivated: nav.frame(-1) }
-    Key { sequence: "."; onActivated: nav.frame(1) }
     component Action: ItemDelegate {
         height: 32
         width: implicitContentWidth + 20

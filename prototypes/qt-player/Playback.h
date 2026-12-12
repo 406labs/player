@@ -133,6 +133,9 @@ private:
     void finishPlayback();
     void applyTiming(bool audio, const QString &key);
     void restoreTracks();
+    void prepareBackstep();
+    void restoreDecoder();
+    QByteArray savedDecoder;
     bool selectTrack(bool audio, int id);
     void refreshTracks();
     PlaybackStore store;

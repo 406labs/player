@@ -32,8 +32,14 @@
 
 class Shell : public QObject {
     Q_OBJECT
+    Q_PROPERTY(bool fullscreen READ fullscreen NOTIFY fullscreenChanged)
+signals:
+    void pointerActivity();
+    void fullscreenChanged();
 public:
     Shell(QQuickWindow &window, Playback &player, bool hidden) : window(window), player(player), hidden(hidden) {
+        window.installEventFilter(this);
+        connect(&window, &QWindow::windowStateChanged, this, &Shell::fullscreenChanged);
         connect(&player, &Playback::restoreWindow, this, [this] {
             if (ui && ui->property("compact").toBool()) togglePip();
         });
@@ -45,6 +51,7 @@ public:
         });
     }
     QQuickItem *ui = nullptr;
+    bool fullscreen() const { return window.windowState() == Qt::WindowFullScreen; }
     Q_INVOKABLE QString pickColor(QColor initial) {
         if (hidden) return {};
         const auto color = QColorDialog::getColor(initial, nullptr, tr("Theme color"));
@@ -159,6 +166,21 @@ public:
         else if (window.windowState() == Qt::WindowFullScreen) toggleFullscreen();
     }
 private:
+    // Watch the window before controls or PiP drag handles consume the event.
+    // Quick can resend hover events on a repaint under a stationary cursor.
+    bool eventFilter(QObject *object, QEvent *event) override {
+        switch (event->type()) {
+        case QEvent::Enter:
+        case QEvent::MouseMove:
+        case QEvent::MouseButtonPress:
+        case QEvent::MouseButtonRelease:
+        case QEvent::Wheel:
+            emit pointerActivity();
+            break;
+        default: break;
+        }
+        return QObject::eventFilter(object, event);
+    }
     QSize pipSize(int width) const {
         const int w = qBound(window.minimumWidth(), width, window.maximumWidth());
         return {w, qRound(w / ratio)};

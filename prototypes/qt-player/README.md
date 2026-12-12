@@ -37,7 +37,9 @@ Start on **History**. Open a local file, drop it into the window, or pass its pa
 | Fullscreen / restore | F / Escape |
 | Picture in picture | Ctrl+Alt+P (Command+Option+P on macOS) |
 
-The default rail follows the Swift controller dimensions. Below 538 logical pixels the timeline moves above the buttons. Below 398 pixels the utility controls move into **More**. In fullscreen the controls overlay the video and hide during playback after pointer inactivity.
+The default rail follows the Swift controller dimensions. Below 538 logical pixels the timeline moves above the buttons. Below 398 pixels the utility controls move into **More**. In fullscreen and PiP, controls hide after three seconds without pointer activity, even when paused or hovering over the rail. Moving the pointer anywhere inside the window reveals the controls and restarts the timer. Scrubbing and open panels keep the controls visible.
+
+Comma and period pause playback and show a Previous frame or Next frame card. When using VideoToolbox, the first backward step switches to software decoding for frame inspection. Resuming playback restores the original decoder setting.
 
 Hover over the timeline during playback or while paused. The ≈ marks an approximate keyframe or a frame from an earlier pointer position. Let the pointer settle to get a larger, accurately sought frame. Click to seek. Play, pause, volume, seeks, track and timing changes, and previous or next file actions show brief feedback at the top left. Click outside **Episodes** to dismiss it. In PiP, drag the video to move the window or drag any edge or corner to resize it. Leaving PiP restores the previous window state.
 
@@ -148,11 +150,11 @@ The extended suite verifies clip export and cancellation, subtitle timing, mocke
 
 | Platform | Measured path | Headless result |
 | --- | --- | --- |
-| Apple M4 Pro, Qt 6.12.1 | OpenGL 4.1 on Metal, H.264 decoding through VideoToolbox | 181/181 |
-| Same Mac, forced software video | RGB24 upload using tightly packed rows | 181/181 |
-| Ubuntu 26.04.1 ARM64 in UTM, Qt 6.10.2, private Weston display | OpenGL 2.1 on virgl, CPU video decoding | 179/179 |
-| Same guest, private Xvfb display | Mesa llvmpipe, libmpv software video rendering | 181/181 |
-| Windows 11 Pro ARM64 in UTM, Qt 6.12.1 | Mesa 26.3.2 llvmpipe, libmpv software video rendering | 181/181 |
+| Apple M4 Pro, Qt 6.12.1 | OpenGL 4.1 on Metal, H.264 decoding through VideoToolbox | 192/192 |
+| Same Mac, forced software video | RGB24 upload using tightly packed rows | 192/192 |
+| Ubuntu 26.04.1 ARM64 in UTM, Qt 6.10.2, private Weston display | OpenGL 2.1 on virgl, CPU video decoding | 190/190 |
+| Same guest, private Xvfb display | Mesa llvmpipe, libmpv software video rendering | 192/192 |
+| Windows 11 Pro ARM64 in UTM, Qt 6.12.1 | Mesa 26.3.2 llvmpipe, libmpv software video rendering | 192/192 |
 
 All six portable CTest suites passed on all three systems. The seventh, a macOS-only Finder tag suite, passed on the Mac. A separate Mac run also exercised an ASS subtitle track with sine-wave audio. Live online requests, native credential prompts, saving real Finder comments and interactive waveform gestures remain unverified. Rendering tests verify the mpv option values. Visible differences between GPU scaling filters and actual power-source transitions were not measured. The private Wayland compositor reported missing drag-and-drop cursors. The macOS linker reported a newer deployment target for Homebrew libmpv than for the executable. Verify both with release dependencies.
 
