@@ -21,12 +21,34 @@ class Shell : public QObject {
 public:
     Shell(QQuickWindow &window, bool hidden) : window(window), hidden(hidden) {}
     QQuickItem *ui = nullptr;
+    Q_INVOKABLE bool startDrag(int edges, QPoint global) {
+        dragEdges = Qt::Edges::fromInt(edges);
+        dragStart = global;
+        dragRect = window.geometry();
+        if (hidden) return false;
+        return dragEdges ? window.startSystemResize(dragEdges) : window.startSystemMove();
+    }
+    Q_INVOKABLE void dragTo(QPoint global) {
+        // Fallback for platforms without a native move or resize operation.
+        const QPoint delta = global - dragStart;
+        QRect rect = dragRect;
+        if (!dragEdges) rect.translate(delta);
+        if (dragEdges & Qt::LeftEdge)
+            rect.setLeft(qMin(rect.left() + delta.x(), rect.right() - window.minimumWidth() + 1));
+        if (dragEdges & Qt::RightEdge)
+            rect.setWidth(qMax(window.minimumWidth(), rect.width() + delta.x()));
+        if (dragEdges & Qt::TopEdge)
+            rect.setTop(qMin(rect.top() + delta.y(), rect.bottom() - window.minimumHeight() + 1));
+        if (dragEdges & Qt::BottomEdge)
+            rect.setHeight(qMax(window.minimumHeight(), rect.height() + delta.y()));
+        window.setGeometry(rect);
+    }
     Q_INVOKABLE void togglePip() {
         if (!ui) return;
         const bool entering = !ui->property("compact").toBool();
         if (entering) {
-            wasFullscreen = window.windowState() == Qt::WindowFullScreen;
-            if (wasFullscreen) window.setWindowState(Qt::WindowNoState);
+            previousState = window.windowState();
+            if (previousState != Qt::WindowNoState) window.setWindowState(Qt::WindowNoState);
             previous = window.geometry();
             window.setFlag(Qt::WindowStaysOnTopHint, true);
             window.resize(380, 260);
@@ -35,7 +57,7 @@ public:
             window.setGeometry(previous);
         }
         ui->setProperty("compact", entering);
-        if (!entering && wasFullscreen) window.setWindowState(Qt::WindowFullScreen);
+        if (!entering && previousState != Qt::WindowNoState) window.setWindowState(previousState);
         if (!hidden) window.show();
     }
     Q_INVOKABLE void toggleFullscreen() {
@@ -48,8 +70,11 @@ public:
     }
 private:
     QQuickWindow &window;
-    bool hidden, wasFullscreen = false;
-    QRect previous;
+    bool hidden;
+    Qt::WindowState previousState = Qt::WindowNoState;
+    Qt::Edges dragEdges;
+    QPoint dragStart;
+    QRect previous, dragRect;
 };
 
 int main(int argc, char **argv) {

@@ -26,7 +26,9 @@ Open a local file with the empty window's **Open file** button, drop it on the w
 | Fullscreen / restore | F / Escape |
 | Picture in picture | Ctrl+Alt+P (Command+Option+P on macOS) |
 
-The default rail follows the Swift controller dimensions. Below 538 logical pixels the timeline moves above the buttons. Below 398 pixels the utility controls move into **More**. Hover for a preview or click to seek. In fullscreen the controls overlay the video and hide during playback after pointer inactivity. PiP keeps the session in a resizable compact window and requests an always-on-top hint.
+The default rail follows the Swift controller dimensions. Below 538 logical pixels the timeline moves above the buttons. Below 398 pixels the utility controls move into **More**. In fullscreen the controls overlay the video and hide during playback after pointer inactivity.
+
+Hover over the timeline during playback or while paused. An ≈ beside the time means the frame is catching up with the pointer. Click to seek. Volume changes and skips show feedback at the top left. Click outside **Episodes** to dismiss it. In PiP, drag the video to move the window or drag any edge or corner to resize it. Leaving PiP restores the previous window state.
 
 The prototype keeps volume and resume positions in separate Qt settings. Track timing resets when opening another file. The shipping app's saved data is untouched.
 
@@ -64,18 +66,18 @@ The smoke scripts create two numbered H.264 files, two silent audio tracks, an S
 
 ## What the prototype establishes
 
-The same QML scene runs on Apple silicon, Ubuntu ARM64 and Windows ARM64. On the Mac, the Ubuntu virgl device and Windows, libmpv renders into a Qt Quick OpenGL framebuffer. On Linux with Mesa llvmpipe or softpipe, libmpv renders in software and the same QML item uploads the frame to its texture. Qt and libmpv get frame updates via callbacks. FFmpeg runs separately on hover to decode one thumbnail at a time. This is an OpenGL-specific integration. A switch to Metal, Vulkan or Direct3D rendering would require another integration path. See [Qt's framebuffer documentation](https://doc.qt.io/qt-6/qquickframebufferobject.html).
+The same QML scene runs on Apple silicon, Ubuntu ARM64 and Windows ARM64. On the Mac and Ubuntu virgl device, libmpv renders into a Qt Quick OpenGL framebuffer. On Linux and Windows with Mesa llvmpipe or softpipe, libmpv renders in software and the same QML item uploads the frame to its texture. Qt and libmpv get frame updates via callbacks. FFmpeg decodes one thumbnail at a time, then picks up the latest hover position. The player caches up to 48 frames for the current file. A switch to Metal, Vulkan or Direct3D rendering would require another integration path. See [Qt's framebuffer documentation](https://doc.qt.io/qt-6/qquickframebufferobject.html).
 
-The offscreen test exercises the floating-window flag and geometry. Actual always-on-top behavior, pointer focus, window-manager transitions, startup time, dropped frames and power consumption need separate desktop measurements. Windows packaging and hardware acceleration on physical PCs remain open. The prototype covers the playback interaction only. Product history migration, settings, and the production Swift model are outside this first experiment.
+The offscreen test checks thumbnail pixels during playback and simulates PiP drags through the geometry fallback. Wayland skips the absolute window position check. Native window-manager dragging, resizing, always-on-top behavior, pointer focus and transitions still need interactive verification. Startup time, dropped frames, power consumption, Windows packaging and hardware acceleration on physical PCs remain open. The prototype covers the playback interaction only. Product history migration, settings, and the production Swift model are outside this first experiment.
 
 ### Tested on December 12, 2026
 
 | Platform | Measured path | Headless result |
 | --- | --- | --- |
-| Apple M4 Pro, Qt 6.12.1 | OpenGL 4.1 on Metal, H.264 decoding through VideoToolbox | 34/34 |
-| Ubuntu 26.04.1 ARM64 in UTM, Qt 6.10.2, private Weston display | OpenGL 2.1 on virgl, CPU video decoding | 34/34 |
-| Same guest, private Xvfb display | Mesa llvmpipe, libmpv software video rendering | 34/34 |
-| Windows 11 Pro ARM64 in UTM, Qt 6.12.1 | Mesa 26.3.2 llvmpipe, OpenGL 4.6, CPU video decoding | 34/34 |
+| Apple M4 Pro, Qt 6.12.1 | OpenGL 4.1 on Metal, H.264 decoding through VideoToolbox | 42/42 |
+| Ubuntu 26.04.1 ARM64 in UTM, Qt 6.10.2, private Weston display | OpenGL 2.1 on virgl, CPU video decoding | 41/41 |
+| Same guest, private Xvfb display | Mesa llvmpipe, libmpv software video rendering | 42/42 |
+| Windows 11 Pro ARM64 in UTM, Qt 6.12.1 | Mesa 26.3.2 llvmpipe, libmpv software video rendering | 42/42 |
 
 The Ubuntu VM exposed no hardware video decoder. Automatically probing hardware interop could crash the libmpv core thread on exit. The prototype skips that probe on the Linux renderers above. Warm Xvfb runs also exposed incomplete frames with the OpenGL video path on llvmpipe, which motivated the Linux software fallback.
 

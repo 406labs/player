@@ -44,21 +44,20 @@ Playback::Playback(PreviewImages *provider, bool headless) : images(provider) {
         auto *self = static_cast<Playback *>(ctx);
         QMetaObject::invokeMethod(self, &Playback::drain, Qt::QueuedConnection);
     }, this);
-    debounce.setInterval(85);
-    debounce.setSingleShot(true);
-    connect(&debounce, &QTimer::timeout, this, &Playback::startPreview);
-    connect(&decoder, &QProcess::finished, this, [this](int code) {
+    connect(&decoder, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
         const auto data = decoder.readAllStandardOutput();
-        if (decodingFile == file && decodingSecond == desiredSecond && desiredSecond >= 0 && code == 0) {
+        if (desiredSecond < 0) return;
+        if (decodingFile == file && status == QProcess::NormalExit && code == 0) {
             const QImage image = QImage::fromData(data);
             if (!image.isNull()) {
-                images->set(image);
-                preview = QString("image://frames/%1").arg(++revision);
-                emit previewChanged();
+                thumbnails.insert(decodingSecond, new QImage(image));
+                // Show intermediate frames during continuous motion. Never replace a cache hit
+                // at the pointer with an older in-flight result.
+                if (previewSecond != desiredSecond) showPreview(decodingSecond, image);
             }
-        } else if (desiredSecond >= 0 && (decodingFile != file || decodingSecond != desiredSecond)) {
-            debounce.start();
         }
+        if (desiredSecond != previewSecond && (decodingFile != file || decodingSecond != desiredSecond))
+            startPreview();
     });
 }
 Playback::~Playback() {
@@ -203,6 +202,7 @@ void Playback::open(const QString &path) {
     if (!info.isFile()) { fail(tr("Cannot open %1").arg(path)); return; }
     save();
     clearPreview();
+    thumbnails.clear();
     file = info.canonicalFilePath();
     title = info.fileName();
     scanFolder();
@@ -260,17 +260,25 @@ void Playback::drain() {
     if (dirty) emit changed();
 }
 void Playback::requestPreview(double seconds) {
-    if (!loaded || duration <= 0) return;
+    if (!loaded || duration <= 0 || !std::isfinite(seconds)) return;
     const qint64 next = qMax<qint64>(0, std::floor(qMin(seconds, duration - .1)));
-    if (next == desiredSecond) return;
+    if (next == desiredSecond && (next == previewSecond || decoder.state() != QProcess::NotRunning)) return;
     desiredSecond = next;
-    if (!preview.isEmpty()) { preview.clear(); emit previewChanged(); }
-    debounce.start();
+    if (const auto *hit = thumbnails.object(next)) showPreview(next, *hit);
+    else startPreview();
+}
+void Playback::showPreview(qint64 second, const QImage &image) {
+    if (second == previewSecond) return;
+    images->set(image);
+    previewSecond = second;
+    preview = QString("image://frames/%1").arg(++revision);
+    emit previewChanged();
 }
 void Playback::clearPreview() {
     desiredSecond = -1;
-    debounce.stop();
+    decodingFile.clear();
     if (decoder.state() != QProcess::NotRunning) decoder.kill();
+    previewSecond = -1;
     preview.clear();
     emit previewChanged();
 }
@@ -278,6 +286,8 @@ void Playback::startPreview() {
     if (desiredSecond < 0 || decoder.state() != QProcess::NotRunning) return;
     decodingSecond = desiredSecond;
     decodingFile = file;
-    decoder.start("ffmpeg", {"-nostdin", "-loglevel", "error", "-ss", QString::number(desiredSecond),
-        "-i", file, "-frames:v", "1", "-vf", "scale=192:-2", "-an", "-f", "image2pipe", "-c:v", "mjpeg", "pipe:1"});
+    decoder.start("ffmpeg", {"-nostdin", "-loglevel", "error", "-threads", "1", "-filter_threads", "1",
+        "-ss", QString::number(desiredSecond), "-i", file, "-frames:v", "1", "-an", "-sn",
+        "-vf", "scale=192:108:force_original_aspect_ratio=decrease", "-f", "image2pipe",
+        "-c:v", "mjpeg", "-threads", "1", "pipe:1"});
 }

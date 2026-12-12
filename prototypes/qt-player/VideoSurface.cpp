@@ -63,7 +63,7 @@ private:
         };
         mpv_render_param params[] = {{MPV_RENDER_PARAM_API_TYPE, const_cast<char *>(MPV_RENDER_API_TYPE_OPENGL)},
             {MPV_RENDER_PARAM_OPENGL_INIT_PARAMS, &gl}, {MPV_RENDER_PARAM_INVALID, nullptr}};
-#ifdef Q_OS_LINUX
+#if defined(Q_OS_LINUX) || defined(Q_OS_WIN)
         const auto *name = QOpenGLContext::currentContext()->functions()->glGetString(GL_RENDERER);
         const QByteArray renderer(reinterpret_cast<const char *>(name));
         softwareSurface = renderer.startsWith("llvmpipe") || renderer == "softpipe";

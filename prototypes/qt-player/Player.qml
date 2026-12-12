@@ -12,6 +12,18 @@ Rectangle {
     readonly property color accent: "#a8d4e0"
     readonly property bool fullscreen: !compact && Window.window && Window.window.visibility === Window.FullScreen
     property bool activePointer: true
+    function skip(seconds) {
+        if (!loaded) return
+        const target = Math.max(0, Math.min(playback.duration, playback.position + seconds))
+        playback.seek(target)
+        feedback.show(seconds > 0 ? "skipForward" : "skipBack",
+                      strip.clock(target) + " / " + strip.clock(playback.duration), target / playback.duration)
+    }
+    function adjustVolume(delta) {
+        const previous = playback.volume
+        playback.volume += delta
+        if (previous === playback.volume) feedback.volume()
+    }
     function showControls() {
         activePointer = true
         if (fullscreen) idle.restart()
@@ -36,7 +48,7 @@ Rectangle {
         anchors { left: parent.left; right: parent.right; top: parent.top }
         height: root.height - (root.fullscreen ? 0 : rail.height)
         TapHandler {
-            enabled: root.loaded
+            enabled: root.loaded && !root.compact
             onDoubleTapped: shell.toggleFullscreen()
         }
     }
@@ -53,9 +65,19 @@ Rectangle {
         text: playback.error; color: "#fff"; wrapMode: Text.Wrap; horizontalAlignment: Text.AlignHCenter
     }
     Episodes {
+        id: episodes
         visible: root.showEpisodes && !root.compact
         anchors { left: parent.left; top: parent.top; bottom: rail.top; margins: 10 }
         accent: root.accent
+    }
+    TapHandler {
+        enabled: root.showEpisodes
+        onTapped: event => {
+            const p = event.position
+            if (!episodes.contains(episodes.mapFromItem(root, p)) &&
+                !episodesButton.contains(episodesButton.mapFromItem(root, p)))
+                root.showEpisodes = false
+        }
     }
     Rectangle {
         id: rail
@@ -82,7 +104,7 @@ Rectangle {
             y: rail.height - 43
             height: 38
             IconButton {
-                objectName: "episodesButton"
+                id: episodesButton; objectName: "episodesButton"
                 y: 3; symbol: "episodes"; label: qsTr("Episodes"); visible: !root.compact
                 selected: root.showEpisodes; onClicked: root.showEpisodes = !root.showEpisodes
             }
@@ -94,7 +116,7 @@ Rectangle {
             IconButton {
                 objectName: "back"
                 y: 3; symbol: "back"; label: qsTr("Back 10 seconds"); visible: !root.compact
-                onClicked: playback.seek(playback.position - 10)
+                onClicked: root.skip(-10)
             }
             IconButton {
                 objectName: "play"
@@ -105,7 +127,7 @@ Rectangle {
             IconButton {
                 objectName: "forward"
                 y: 3; symbol: "forward"; label: qsTr("Forward 10 seconds"); visible: !root.compact
-                onClicked: playback.seek(playback.position + 10)
+                onClicked: root.skip(10)
             }
             IconButton {
                 objectName: "next"
@@ -159,21 +181,53 @@ Rectangle {
         x: root.width - width - 10
         y: Math.max(10, rail.y - height - 4)
     }
+    PipHandles {
+        anchors.fill: parent
+        visible: root.compact
+        videoHeight: video.height
+    }
     Rectangle {
-        visible: volumeFeedback.running && !tools.visible
-        anchors { horizontalCenter: parent.horizontalCenter; bottom: rail.top; bottomMargin: 14 }
-        radius: 10; width: 150; height: 54; color: "#e21a2226"
-        Text {
-            anchors { top: parent.top; topMargin: 10; horizontalCenter: parent.horizontalCenter }
-            text: playback.volume ? qsTr("Volume %1%").arg(playback.volume) : qsTr("Muted")
-            color: "#eff5f7"; font.pixelSize: 13
+        id: feedback
+        objectName: "feedback"
+        property string symbol: ""
+        property string message: ""
+        property real progress: 0
+        function show(icon, text, fraction) {
+            symbol = icon
+            message = text
+            progress = fraction
+            timeout.restart()
+        }
+        function volume() {
+            show(playback.volume ? "volume" : "muted",
+                 playback.volume ? qsTr("Volume %1%").arg(playback.volume) : qsTr("Muted"), playback.volume / 100)
+        }
+        visible: timeout.running && root.loaded
+        x: 28; y: 28
+        width: Math.max(180, caption.width) + 40
+        height: caption.height + 47
+        radius: 14; color: "#bf000000"; border.color: "#1fffffff"
+        Accessible.name: message
+        Row {
+            id: caption
+            x: 20; y: 16; spacing: 8
+            Glyph { width: 22; height: 22; symbol: feedback.symbol; ink: "#ffffff" }
+            Text {
+                text: feedback.message; color: "white"
+                font.pixelSize: 18; font.weight: Font.DemiBold
+            }
         }
         Rectangle {
-            x: 15; y: 35; width: 120; height: 5; radius: 3; color: "#4a585e"
-            Rectangle { width: parent.width * playback.volume / 100; height: parent.height; radius: 3; color: root.accent }
+            x: 20; y: caption.y + caption.height + 10
+            width: 180; height: 5; radius: 2.5; color: "#1fffffff"
+            Rectangle { width: parent.width * feedback.progress; height: parent.height; radius: 2.5; color: root.accent }
         }
-        Timer { id: volumeFeedback; interval: 1100 }
-        Connections { target: playback; function onVolumeChanged() { if (!tools.visible) volumeFeedback.restart() } }
+        Timer { id: timeout; interval: 1500 }
+        Connections {
+            target: playback
+            function onVolumeChanged() { feedback.volume() }
+        }
+        Connections { target: root; function onLoadedChanged() { if (!root.loaded) timeout.stop() } }
     }
     Shortcut {
         sequence: "Escape"; enabled: !tools.visible
@@ -182,12 +236,12 @@ Rectangle {
     Shortcut { sequences: [StandardKey.Open]; onActivated: playback.chooseFile() }
     Shortcut { sequence: "Ctrl+E"; enabled: root.loaded && !root.compact; onActivated: root.showEpisodes = !root.showEpisodes }
     Shortcut { sequence: "Space"; enabled: root.loaded; onActivated: playback.togglePause() }
-    Shortcut { sequence: "Left"; onActivated: playback.seek(playback.position - 10) }
-    Shortcut { sequence: "Right"; onActivated: playback.seek(playback.position + 10) }
-    Shortcut { sequence: "Shift+Left"; onActivated: playback.seek(playback.position - 5) }
-    Shortcut { sequence: "Shift+Right"; onActivated: playback.seek(playback.position + 5) }
-    Shortcut { sequence: "Up"; enabled: root.loaded; onActivated: playback.volume += 5 }
-    Shortcut { sequence: "Down"; enabled: root.loaded; onActivated: playback.volume -= 5 }
+    Shortcut { sequence: "Left"; onActivated: root.skip(-10) }
+    Shortcut { sequence: "Right"; onActivated: root.skip(10) }
+    Shortcut { sequence: "Shift+Left"; onActivated: root.skip(-5) }
+    Shortcut { sequence: "Shift+Right"; onActivated: root.skip(5) }
+    Shortcut { sequence: "Up"; enabled: root.loaded; onActivated: root.adjustVolume(5) }
+    Shortcut { sequence: "Down"; enabled: root.loaded; onActivated: root.adjustVolume(-5) }
     Shortcut { sequence: "M"; enabled: root.loaded; onActivated: playback.toggleMute() }
     Shortcut { sequence: "P"; onActivated: playback.openEpisode(playback.episode - 1) }
     Shortcut { sequence: "N"; onActivated: playback.openEpisode(playback.episode + 1) }
