@@ -56,6 +56,9 @@ final class VisualSubtitleDrawer {
     private var dragOrigin = (x: 0.0, y: 0.0)
     private var clock: SchedulerToken?
     private var destroyed = false
+    private let font = pango_font_description_from_string("Sans 8")
+    /// Snap targets for the drag under way: the sound onsets and the cursor when it began.
+    private var dragTargets: [Double] = []
 
     /// Whether the timeline has keyboard focus or a drag is under way, so it gets its own keys.
     var ownsKeys: Bool { !destroyed && (gtk_widget_has_focus(area) != 0 || isDragging) }
@@ -136,6 +139,7 @@ final class VisualSubtitleDrawer {
             self.destroyed = true
             self.clock?.cancel()
             self.loader.cancel()
+            pango_font_description_free(self.font)
         }
         bind()
     }
@@ -234,7 +238,6 @@ final class VisualSubtitleDrawer {
              model?.transcriptStatus ?? "")
         }) { [weak self] cues, sync, _, track, status in
             guard let self, !self.destroyed else { return }
-            // A new track, or timing changed underneath, ends a drag in progress.
             if self.state.drag != nil, !self.state.dragIsValid(session: self.model.mediaSession, track: track, sync: sync) {
                 self.cancelDrag()
             }
@@ -325,6 +328,7 @@ final class VisualSubtitleDrawer {
             if !grabsCursor { scrub(at: x) }
         } else if let block = state.blocks(model.cues, sync: model.sync).last(where: { $0.contains(x, y) }) {
             model.selectedCueID = block.cue.id
+            dragTargets = (loader.waveform?.onsets ?? []) + [position]
             state.beginDrag(at: x, cue: block.cue, sync: model.sync, session: model.mediaSession,
                             track: model.selectedSubtitleID, following: following)
         }
@@ -337,8 +341,7 @@ final class VisualSubtitleDrawer {
         guard state.dragIsValid(session: model.mediaSession, track: model.selectedSubtitleID, sync: model.sync) else {
             cancelDrag(); return
         }
-        state.moveDrag(to: x, targets: (loader.waveform?.onsets ?? []) + [model.playbackProgress.position],
-                       snapping: snapping, bypass: bypass)
+        state.moveDrag(to: x, targets: dragTargets, snapping: snapping, bypass: bypass)
         gtk_widget_queue_draw(area)
     }
 
@@ -422,7 +425,7 @@ final class VisualSubtitleDrawer {
         let sync = state.displayedSync(model.sync)
         for block in state.blocks(model.cues, sync: sync) {
             let selected = block.cue.id == model.selectedCueID
-            rounded(context, block.x, block.y, block.width, VisualTimelineState.blockHeight, radius: 4)
+            ThemeDrawing.roundedRect(context, block.x, block.y, block.width, VisualTimelineState.blockHeight, 4)
             cairo_set_source_rgba(context, Double(accent.red), Double(accent.green), Double(accent.blue),
                                   selected ? 0.85 : state.isAffected(block.cue) ? 0.5 : 0.28)
             cairo_fill(context)
@@ -440,26 +443,14 @@ final class VisualSubtitleDrawer {
         if gtk_widget_has_focus(area) != 0 {
             cairo_set_source_rgba(context, Double(accent.red), Double(accent.green), Double(accent.blue), 0.6)
             cairo_set_line_width(context, 1)
-            rounded(context, 1, 1, state.width - 2, VisualTimelineState.height - 2, radius: 6)
+            ThemeDrawing.roundedRect(context, 1, 1, state.width - 2, VisualTimelineState.height - 2, 6)
             cairo_stroke(context)
         }
-    }
-
-    private func rounded(_ context: OpaquePointer, _ x: Double, _ y: Double, _ width: Double, _ height: Double, radius: Double) {
-        let r = min(radius, width / 2, height / 2)
-        cairo_new_sub_path(context)
-        cairo_arc(context, x + width - r, y + r, r, -Double.pi / 2, 0)
-        cairo_arc(context, x + width - r, y + height - r, r, 0, Double.pi / 2)
-        cairo_arc(context, x + r, y + height - r, r, Double.pi / 2, Double.pi)
-        cairo_arc(context, x + r, y + r, r, Double.pi, 3 * Double.pi / 2)
-        cairo_close_path(context)
     }
 
     private func text(_ context: OpaquePointer, _ string: String, x: Double, y: Double, color: GdkRGBA, alpha: Double) {
         let layout = gtk_widget_create_pango_layout(area, string)
         defer { g_object_unref(gpointer(layout)) }
-        let font = pango_font_description_from_string("Sans 8")
-        defer { pango_font_description_free(font) }
         pango_layout_set_font_description(layout, font)
         cairo_set_source_rgba(context, Double(color.red), Double(color.green), Double(color.blue), alpha)
         cairo_move_to(context, x, y)

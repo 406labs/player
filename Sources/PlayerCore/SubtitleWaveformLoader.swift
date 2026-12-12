@@ -4,7 +4,8 @@ import Foundation
 /// visible while panning and coalescing requests outside the cache. Shared by macOS and Linux; it is
 /// driven from the main thread and reports there through `scheduler`.
 public final class SubtitleWaveformLoader {
-    public private(set) var waveform: AudioWaveform?
+    public private(set) var waveform: AudioWaveform? { didSet { waveformVersion += 1 } }
+    private var waveformVersion = 0
     public private(set) var loading = false
     public private(set) var message: String?
     public private(set) var decodeRequestCount = 0
@@ -49,10 +50,11 @@ public final class SubtitleWaveformLoader {
         lock.lock(); defer { lock.unlock() }; return generation == token
     }
 
-    /// Applies a state change and reports it.
+    /// Applies a state change and reports it when anything actually changed.
     private func update(_ change: (SubtitleWaveformLoader) -> Void) {
+        let before = (waveformVersion, loading, message)
         change(self)
-        onChange?()
+        if before != (waveformVersion, loading, message) { onChange?() }
     }
 
     public func load(media: URL, track: MediaTrack?, start: Double, span: Double, audioDelay: Double, mediaSession: UUID? = nil) {

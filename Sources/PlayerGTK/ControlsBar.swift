@@ -150,7 +150,7 @@ final class ControlsBar {
         // Subtitle timing opens from the captions menu as on macOS, below the track choices.
         if let list = gtk_popover_get_child(cast(subtitlePopover)) {
             UI.append(list, gtk_separator_new(GTK_ORIENTATION_HORIZONTAL))
-            let timing = UI.textButton("Subtitle Timing\u{2026}", classes: ["flat"]) { [weak model] in
+            let timing = UI.textButton(SubtitleTimingText.menuItem, classes: ["flat"]) { [weak model] in
                 gtk_popover_popdown(cast(subtitlePopover))
                 model?.showSubtitles = true
             }

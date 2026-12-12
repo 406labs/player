@@ -26,6 +26,7 @@ enum SubtitleTimingText {
     static let exportSRT = "Synced SRT…", exportStyled = "Synced ASS/SSA (preserve styling)…"
 
     static func track(_ title: String?) -> String { title ?? "Subtitles off" }
+    static let menuItem = "Subtitle Timing\u{2026}"
     static func visualTimeline(open: Bool) -> String { open ? "Hide visual timeline" : "Open visual timeline" }
     static func match(_ position: Double) -> String { "Match to \(clockTime(position))" }
     /// The subtitle offset, noting a drift correction when one is applied.
@@ -65,6 +66,7 @@ final class SubtitleTimingPanel {
     private var scrollRequest: SchedulerToken?
     private var clock: SchedulerToken?
     private var destroyed = false
+    private var matchLabel = ""
 
     init(model: PlayerModel, content: Widget) {
         self.model = model
@@ -167,7 +169,6 @@ final class SubtitleTimingPanel {
             self.setFollowing(false)
             self.model.selectedCueID = self.rows[index].id
         }
-        // Scrolling the list by hand pauses following, as on macOS.
         let scroll = gtk_event_controller_scroll_new(GTK_EVENT_CONTROLLER_SCROLL_VERTICAL)
         onScroll(raw(scroll)) { [weak self] _, _ in self?.setFollowing(false); return false }
         gtk_widget_add_controller(scroller, scroll)
@@ -184,7 +185,7 @@ final class SubtitleTimingPanel {
         bridge.bind({ [weak model] in model?.showSubtitles ?? false }) { [weak self] show in
             guard let self, !self.destroyed else { return }
             adw_overlay_split_view_set_show_sidebar(cast(self.widget), show ? 1 : 0)
-            if show { self.scrollToCurrent() }
+            if show { self.showMatchTime(); self.scrollToCurrent() }
         }
         bridge.bind({ [weak model] in model?.showVisualSubtitleSync ?? false }) { [weak self] open in
             guard let self, !self.destroyed else { return }
@@ -245,8 +246,11 @@ final class SubtitleTimingPanel {
     }
 
     private func showMatchTime() {
-        guard !destroyed else { return }
-        gtk_button_set_label(cast(matchButton), SubtitleTimingText.match(model.playbackProgress.position))
+        guard !destroyed, model.showSubtitles else { return }
+        let label = SubtitleTimingText.match(model.playbackProgress.position)
+        guard label != matchLabel else { return }
+        matchLabel = label
+        gtk_button_set_label(cast(matchButton), label)
     }
 
     private func rebuild(_ transcript: [SubtitleTranscriptRow]) {
