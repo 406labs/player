@@ -78,14 +78,15 @@ Item {
             height: picture.visible ? Math.round(width * 9 / 16) + 26 : 24
             radius: 6; color: "#191f23"; border.color: "#53656c"
             Image {
-                id: picture
-                visible: playback.preview.length > 0
+                id: picture; objectName: "previewImage"
+                visible: status === Image.Ready
                 anchors { fill: parent; margins: 3; bottomMargin: 23 }
                 source: playback.preview; cache: false; fillMode: Image.PreserveAspectFit
             }
             Text {
                 anchors { bottom: parent.bottom; horizontalCenter: parent.horizontalCenter; bottomMargin: 5 }
-                color: "#fff"; font.pixelSize: 11; text: strip.clock(hover.second)
+                color: "#fff"; font.pixelSize: 11
+                text: (picture.visible && playback.previewSecond !== Math.floor(hover.second) ? "≈ " : "") + strip.clock(hover.second)
             }
         }
     }

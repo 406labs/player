@@ -3,7 +3,7 @@
 #include <QProcess>
 #include <QQuickImageProvider>
 #include <QMutex>
-#include <QTimer>
+#include <QCache>
 #include <QVariant>
 #include <QUrl>
 #include <mpv/client.h>
@@ -28,6 +28,7 @@ class Playback : public QObject {
     Q_PROPERTY(bool paused MEMBER paused NOTIFY changed)
     Q_PROPERTY(bool subtitles MEMBER subtitles NOTIFY changed)
     Q_PROPERTY(QString preview MEMBER preview NOTIFY previewChanged)
+    Q_PROPERTY(qint64 previewSecond MEMBER previewSecond NOTIFY previewChanged)
     Q_PROPERTY(QStringList episodes MEMBER episodes NOTIFY folderChanged)
     Q_PROPERTY(int episode MEMBER episode NOTIFY folderChanged)
     Q_PROPERTY(QVariantList audioTracks MEMBER audioTracks NOTIFY tracksChanged)
@@ -59,6 +60,7 @@ public:
     Q_INVOKABLE void requestPreview(double seconds);
     Q_INVOKABLE void clearPreview();
     QString title, error, preview;
+    qint64 previewSecond = -1;
     QStringList episodes;
     int episode = -1;
     QVariantList audioTracks, subtitleTracks;
@@ -79,12 +81,13 @@ private:
     void drain();
     void load();
     void startPreview();
+    void showPreview(qint64 second, const QImage &image);
     void command(const QStringList &arguments);
     std::unique_ptr<mpv_handle, decltype(&mpv_terminate_destroy)> client{nullptr, mpv_terminate_destroy};
     PreviewImages *images;
     QString file, resumeKey;
     bool ready = false, loaded = false;
-    QTimer debounce;
+    QCache<qint64, QImage> thumbnails{48};
     QProcess decoder;
     qint64 desiredSecond = -1, decodingSecond = -1;
     QString decodingFile;

@@ -79,11 +79,30 @@ Popup {
                         onClicked: playback.toggleMute()
                     }
                     Slider {
+                        id: level
                         objectName: "volumeSlider"
                         width: content.width - 36; height: 32
                         Accessible.name: qsTr("Volume level")
                         from: 0; to: 100; stepSize: 1; value: playback.volume
-                        palette.highlight: tools.accent
+                        padding: 6
+                        background: Rectangle {
+                            x: level.leftPadding
+                            y: (level.height - height) / 2
+                            width: level.availableWidth; height: 5; radius: 2.5
+                            color: "#46555c"
+                            Rectangle {
+                                width: parent.width * level.visualPosition; height: parent.height
+                                radius: 2.5; color: tools.accent
+                            }
+                        }
+                        handle: Rectangle {
+                            objectName: "volumeThumb"
+                            x: level.leftPadding + level.visualPosition * (level.availableWidth - width)
+                            y: (level.height - height) / 2
+                            width: 12; height: 12; radius: 6
+                            color: level.pressed ? "#fff" : tools.accent
+                            border.color: level.visualFocus ? "#fff" : "transparent"
+                        }
                         onMoved: playback.volume = value
                     }
                 }

@@ -2,6 +2,7 @@
 #include "Playback.h"
 #include <QCoreApplication>
 #include <QElapsedTimer>
+#include <QGuiApplication>
 #include <QOffscreenSurface>
 #include <QMouseEvent>
 #include <QOpenGLContext>
@@ -70,6 +71,40 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         char *hwdec = mpv_get_property_string(player.handle(), "hwdec-current");
         qInfo("Active video decoder backend: %s", hwdec ? hwdec : "unreported");
         mpv_free(hwdec);
+        auto *timeline = item("timeline");
+        auto *picture = item("previewImage");
+        auto *pip = item("pipButton");
+        auto *feedback = item("feedback");
+        if (!timeline || !picture || !pip || !feedback) return false;
+        const auto mouse = [&](QPointF point, QEvent::Type type, Qt::MouseButtons buttons) {
+            const auto button = type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton;
+            QMouseEvent event(type, point, point, window.mapToGlobal(point), button, buttons, Qt::NoModifier);
+            QCoreApplication::sendEvent(&window, &event);
+        };
+        const auto pointer = [&](QQuickItem *item, qreal fraction, QEvent::Type type) {
+            mouse(item->mapToScene({item->width()*fraction, item->height()/2}), type,
+                  type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton);
+        };
+        const auto previewVisible = [&] {
+            if (!picture->isVisible() || picture->height() < 30) return false;
+            const auto im = capture();
+            const auto top = im.pixelColor(picture->mapToScene({picture->width()/2, picture->height()/4}).toPoint());
+            const auto bottom = im.pixelColor(picture->mapToScene({picture->width()/2, picture->height()*3/4}).toPoint());
+            return top.red() > top.blue()+80 && bottom.blue() > bottom.red()+80;
+        };
+        const double beforeHover = player.position;
+        int motion = 0;
+        if (!until("moving hover shows thumbnail pixels while playing", [&] {
+            pointer(timeline, ++motion % 2 ? .25 : .65, QEvent::MouseMove);
+            return !player.paused && player.position > beforeHover + .08 && previewVisible();
+        })) return false;
+        pointer(timeline, .42, QEvent::MouseMove);
+        if (!until("live preview catches up with final hover", [&] {
+            return player.previewSecond == 5 && previewVisible() && !player.paused;
+        })) return false;
+        if (!output.isEmpty()) capture().save(output + ".hover.png");
+        pointer(video, .7, QEvent::MouseMove);
+        if (!until("leaving timeline clears preview", [&] { return player.preview.isEmpty() && !picture->isVisible(); })) return false;
         player.togglePause();
         if (!until("pause", [&] { return player.paused; })) return false;
         player.seek(4);
@@ -78,16 +113,6 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         if (!output.isEmpty() && !capture().save(output)) { qCritical("Could not save capture"); return false; }
         player.toggleSubtitles();
         if (!until("subtitle toggle removes glyphs", [&] { return !player.subtitles && whitePixels() < 20; })) return false;
-        auto *timeline = root.findChild<QQuickItem *>("timeline");
-        auto *pip = root.findChild<QQuickItem *>("pipButton");
-        if (!timeline || !pip) return false;
-        const auto pointer = [&](QQuickItem *item, qreal fraction, QEvent::Type type) {
-            QPointF point = item->mapToScene({item->width()*fraction, item->height()/2});
-            bool move = type == QEvent::MouseMove;
-            QMouseEvent event(type, point, point, point, move ? Qt::NoButton : Qt::LeftButton,
-                              type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, Qt::NoModifier);
-            QCoreApplication::sendEvent(&window, &event);
-        };
         const auto click = [&](QQuickItem *item, qreal fraction) {
             if (!item) { player.fail("Missing control"); return; }
             pointer(item, fraction, QEvent::MouseButtonPress);
@@ -138,6 +163,13 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
                 && std::abs(actual - expected) < .1;
         };
         if (!until("volume slider changes libmpv", [&] { return volumeIs(50); })) return false;
+        auto *thumb = popup->findChild<QQuickItem *>("volumeThumb");
+        if (!until("compact volume thumb and upper-left feedback", [&] {
+            return thumb && thumb->size() == QSizeF(12,12) && feedback->isVisible()
+                && feedback->position() == QPointF(28,28) && feedback->property("symbol") == "volume"
+                && feedback->property("progress").toDouble() == .5;
+        })) return false;
+        if (!output.isEmpty()) capture().save(output + ".volume.png");
         auto *mute = popup->findChild<QQuickItem *>("mute");
         click(mute, .5);
         if (!until("mute", [&] { return volumeIs(0); })) return false;
@@ -145,15 +177,23 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         if (!until("unmute restores previous level", [&] { return volumeIs(50); })) return false;
         closeTools();
         click(item("back"), .5);
-        if (!until("backward skip clamps to zero", [&] { return player.position < .2; })) return false;
+        if (!until("backward skip clamps to zero and shows feedback", [&] {
+            return player.position < .2 && feedback->isVisible() && feedback->property("symbol") == "skipBack"
+                && feedback->property("progress").toDouble() == 0;
+        })) return false;
         click(item("forward"), .5);
-        if (!until("forward skip advances ten seconds", [&] { return std::abs(player.position - 10) < .2; })) return false;
+        if (!until("forward skip advances ten seconds and shows destination", [&] {
+            return std::abs(player.position - 10) < .2 && feedback->isVisible()
+                && feedback->property("symbol") == "skipForward" && feedback->property("message") == "0:10 / 0:12";
+        })) return false;
+        if (!output.isEmpty()) capture().save(output + ".seek.png");
         if (!until("numeric episode order, no subfolders", [&] {
             return player.episodes == QStringList{"Episode 2.mkv", "Episode 10.mkv"} && player.episode == 0;
         })) return false;
         click(item("episodesButton"), .5);
         if (!until("episodes sidebar", [&] { return item("episodeList")->isVisible(); })) return false;
-        click(item("episodesButton"), .5);
+        click(video, .8);
+        if (!until("outside click dismisses episodes", [&] { return !item("episodeList")->isVisible(); })) return false;
         for (int width : {538, 537, 398, 397, 320, 800}) {
             window.resize(width, 546);
             if (!until("adaptive rail fits window", [&] {
@@ -168,7 +208,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             }
         }
         pointer(timeline, .42, QEvent::MouseMove);
-        if (!until("QML timeline hover decodes preview", [&] { return !player.preview.isEmpty(); })) return false;
+        if (!until("paused hover shows cached preview", [&] { return player.previewSecond == 5 && previewVisible(); })) return false;
         click(timeline, .5);
         if (!until("QML timeline click seeks", [&] { return std::abs(player.position-player.duration*.5) < .4; })) return false;
         pointer(pip, .5, QEvent::MouseMove);
@@ -177,10 +217,31 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             return root.property("compact").toBool() && window.width() == 380 &&
                 window.flags().testFlag(Qt::WindowStaysOnTopHint) && orientedVideo();
         })) return false;
-        window.resize(432, 290);
-        if (!until("resized PiP keeps video", orientedVideo)) return false;
+        const auto drag = [&](QPointF start, QPointF delta) {
+            mouse(start, QEvent::MouseButtonPress, Qt::LeftButton);
+            mouse(start + delta, QEvent::MouseMove, Qt::LeftButton);
+            mouse(start + delta, QEvent::MouseButtonRelease, Qt::NoButton);
+        };
+        const auto original = window.position();
+        drag({130,80}, {35,23});
+        const bool wayland = QGuiApplication::platformName().startsWith("wayland");
+        if (!wayland && !until("PiP video drag moves window", [&] {
+            return window.position() == original + QPoint(35,23);
+        })) return false;
+        drag({377,257}, {52,30});
+        if (!until("PiP corner drag resizes video", [&] { return window.size() == QSize(432,290) && orientedVideo(); })) return false;
+        drag({2,100}, {200,0});
+        if (!until("PiP edge drag respects minimum", [&] { return window.width() == window.minimumWidth(); })) return false;
         click(pip, .5);
         if (!until("restored window geometry", [&] { return !root.property("compact").toBool() && window.size() == QSize(800,546) && orientedVideo(); })) return false;
+        window.setWindowState(Qt::WindowMaximized);
+        click(pip, .5);
+        if (!until("PiP leaves maximized state", [&] {
+            return window.windowState() == Qt::WindowNoState && window.width() == 380;
+        })) return false;
+        click(pip, .5);
+        if (!until("PiP restores maximized state", [&] { return window.windowState() == Qt::WindowMaximized; })) return false;
+        window.setWindowState(Qt::WindowNoState);
         auto *full = root.findChild<QQuickItem *>("fullButton");
         if (!full) return false;
         click(full, .5);
