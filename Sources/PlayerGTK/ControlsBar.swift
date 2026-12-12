@@ -128,6 +128,10 @@ final class ControlsBar {
         bridge.bind({ [weak model] in (model?.tracks ?? [], model?.selectedAudioID ?? 0, model?.selectedSubtitleID ?? 0) }) { [weak self] _ in
             self?.rebuildMenus()
         }
+        // A scrub from elsewhere (a timeline) can end while paused, with no progress update after it.
+        bridge.bind({ [weak model] in model?.isSeeking ?? false }) { [weak self] seeking in
+            if !seeking { self?.showPosition() }
+        }
     }
 
     private func showPosition() {

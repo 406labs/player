@@ -27,6 +27,7 @@ final class MainWindow {
     private var episodes: EpisodeSidebar?
     private var subtitleTiming: SubtitleTimingPanel?
     private var visualSync: VisualSubtitleDrawer?
+    private var clipPanel: ClipTrimPanel?
     private var controls: ControlsBar?
     private var controlsRevealer: Widget?
     private var indicator: IndicatorOverlay?
@@ -161,7 +162,10 @@ final class MainWindow {
         // Visual subtitle sync opens below the video, above the controls, apart from both side panels.
         let visualSync = VisualSubtitleDrawer(model: model)
         self.visualSync = visualSync
-        let box = UI.box(GTK_ORIENTATION_VERTICAL, [nextBar, videoOverlay, visualSync.widget, controls.widget])
+        let clipPanel = ClipTrimPanel(model: model)
+        self.clipPanel = clipPanel
+        let box = UI.box(GTK_ORIENTATION_VERTICAL, [nextBar, videoOverlay, visualSync.widget, clipPanel.widget, clipPanel.bar,
+                                                    controls.widget])
         videoBox = box
         let overlay = gtk_overlay_new()!
         gtk_overlay_set_child(cast(overlay), box)
@@ -306,7 +310,7 @@ final class MainWindow {
         let contextMenuOpen = contextMenu.map { gtk_widget_get_visible($0) != 0 } ?? false
         // So does an open subtitle timing panel, as on macOS.
         if controls.hovered || controls.menuOpen || contextMenuOpen || model?.isSeeking == true || model?.showSubtitles == true
-            || model?.showVisualSubtitleSync == true {
+            || model?.showVisualSubtitleSync == true || model?.showClipExport == true {
             revealControls(); return
         }
         gtk_revealer_set_reveal_child(cast(controlsRevealer), 0)
@@ -330,6 +334,14 @@ final class MainWindow {
     private func installShortcuts(model: PlayerModel) {
         let controller = gtk_shortcut_controller_new()
         gtk_event_controller_set_propagation_phase(controller, GTK_PHASE_CAPTURE)
+        // Escape closes the clip panel before it can leave fullscreen, as on macOS.
+        addShortcut(controller, "Escape") { [weak self, weak model] in
+            guard let self, let model, adw_application_window_get_visible_dialog(cast(self.window)) == nil,
+                  ClipPanelKeys.escapeClosesPanel(open: model.showClipExport, editing: self.editing,
+                                                  visualDragging: self.visualSync?.isDragging == true) else { return false }
+            model.showClipExport = false
+            return true
+        }
         for command in PlayerCommands.all {
             for trigger in command.triggers {
                 addShortcut(controller, trigger) { [weak self, weak model] in
@@ -349,10 +361,17 @@ final class MainWindow {
         if let visualSync, VisualSyncText.timelineClaims(trigger, focused: visualSync.ownsKeys, dragging: visualSync.isDragging) {
             return false
         }
+        if let clipPanel, ClipPanelKeys.timelineClaims(trigger, focused: clipPanel.ownsKeys) { return false }
         if let event = gtk_event_controller_get_current_event(controller),
            gdk_event_get_surface(event) != gtk_native_get_surface(OpaquePointer(window)) { return false }
-        guard let focus = gtk_window_get_focus(cast(window)), !PlayerCommands.firesWhileTyping(trigger) else { return true }
-        return g_type_check_instance_is_a(UnsafeMutablePointer<GTypeInstance>(OpaquePointer(focus)), gtk_editable_get_type()) == 0
+        guard !PlayerCommands.firesWhileTyping(trigger) else { return true }
+        return !editing
+    }
+
+    /// Whether a text field has keyboard focus.
+    private var editing: Bool {
+        guard let focus = gtk_window_get_focus(cast(window)) else { return false }
+        return g_type_check_instance_is_a(UnsafeMutablePointer<GTypeInstance>(OpaquePointer(focus)), gtk_editable_get_type()) != 0
     }
 
     private func installDrop(model: PlayerModel) {
@@ -405,11 +424,13 @@ final class MainWindow {
                 if let action = self.actions[command.id] { g_simple_action_set_enabled(action, enabled ? 1 : 0) }
             }
         }
-        // The playhead is not observed, so the skip command's availability follows playback progress.
-        let skip = PlayerCommands.command("skip-segment")
+        // The playhead is not observed, so commands that depend on it follow playback progress.
+        let followers = ["skip-segment", "clip-between-bookmarks"].compactMap(PlayerCommands.command)
         skipProgress = model.playbackProgress.changed.subscribe { [weak self, weak model] in
-            guard let model, let skip, let action = self?.actions[skip.id] else { return }
-            g_simple_action_set_enabled(action, skip.isAvailable(model) ? 1 : 0)
+            guard let self, let model else { return }
+            for command in followers {
+                if let action = self.actions[command.id] { g_simple_action_set_enabled(action, command.isAvailable(model) ? 1 : 0) }
+            }
         }
         bridge.bind({ [weak model] in
             _ = (model?.bookmarkList.items, model?.chapters, model?.introDismissed, model?.outroDismissed,
