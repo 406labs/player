@@ -1,5 +1,6 @@
 #include "History.h"
 #include "PlaybackStore.h"
+#include "TVmaze.h"
 #include <QCollator>
 #include <QDateTime>
 #include <QDesktopServices>
@@ -83,17 +84,40 @@ QVariantMap summary(double position, double duration) {
     const int percent = record.percent();
     const auto status = record.watched() ? History::tr("Watched") : percent > 0 ?
         clockText(position) + " / " + clockText(duration) : History::tr("Not started");
-    return {{"percent", percent}, {"status", status}, {"watched", record.watched()}};
+    return {{"percent", percent}, {"status", status}, {"watched", record.watched()},
+            {"clock", duration > 0 ? clockText(position) + " / " + clockText(duration) : clockText(position)}};
 }
 
-QVariantMap readRecords(const QDir &dir, const QStringList &files) {
+QVariantMap readRecords(const QDir &dir, const QStringList &files, bool includeBookmarks = false) {
     QVariantMap result;
     PlaybackStore store;
     for (const auto &name : files) {
         const auto record = store.load(dir.filePath(name));
-        if (record.duration > 0) result.insert(name, summary(record.position, record.duration));
+        auto row = summary(record.position, record.duration);
+        if (includeBookmarks && !record.bookmarks.isEmpty()) {
+            row["marks"] = record.bookmarks;
+            row["bookmarks"] = record.bookmarks.size();
+        }
+        if (record.duration > 0 || row.contains("marks")) result.insert(name, row);
     }
     return result;
+}
+
+// Use the same release-name parser for local titles and opt-in online matching.
+void nameRow(QVariantMap &row, const QFileInfo &file) {
+    const auto parsed = TVmaze::parse(file.filePath());
+    const auto folder = file.dir();
+    const auto title = file.completeBaseName();
+    static const QRegularExpression season(R"(^(season|temporada|s)[ ._-]*\d+$)", QRegularExpression::CaseInsensitiveOption);
+    const auto show = season.match(folder.dirName()).hasMatch()
+        ? QFileInfo(folder.absolutePath()).dir().dirName() : folder.dirName();
+    row["show"] = parsed.value("name", show.isEmpty() ? title : show);
+    row["episodeLabel"] = parsed.contains("episode") && parsed["episode"].toInt() > 0
+        ? History::tr("Season %1 · Episode %2").arg(parsed["season"].toInt()).arg(parsed["episode"].toInt())
+        : title;
+    auto suffix = parsed["suffix"].toString().replace('.', ' ').replace('_', ' ').simplified();
+    row["title"] = row["episodeLabel"].toString() + (suffix.isEmpty() ? QString() : "  ·  " + suffix);
+    row["name"] = file.fileName();
 }
 
 QString normalize(const QString &text) {
@@ -223,6 +247,18 @@ bool History::reveal(const QString &folder) const {
     return QDesktopServices::openUrl(QUrl::fromLocalFile(folder));
 }
 
+bool History::revealFile(const QString &path) const {
+    const QFileInfo file(path);
+    if (!file.isAbsolute() || !file.isFile()) return false;
+#ifdef Q_OS_MACOS
+    return QProcess::startDetached("/usr/bin/open", {"-R", path});
+#elif defined(Q_OS_WIN)
+    return QProcess::startDetached("explorer.exe", {"/select,", QDir::toNativeSeparators(path)});
+#else
+    return reveal(file.absolutePath());
+#endif
+}
+
 bool History::matches(const QString &text, const QString &query) const {
     const auto words = normalize(query).split(' ', Qt::SkipEmptyParts);
     if (words.isEmpty()) return true;
@@ -268,6 +304,21 @@ void History::expand(const QString &folder, bool expanded) {
     emit changed();
 }
 
+void History::collapseAll() {
+    bool any = false;
+    for (auto &folder : folders) {
+        any |= folder.expanded;
+        folder.expanded = false;
+    }
+    if (any) emit changed();
+}
+
+void History::setNeedsProgress(bool enabled) {
+    if (needsProgress == enabled) return;
+    needsProgress = enabled;
+    if (enabled) for (const auto &folder : folders.keys()) scan(folder);
+}
+
 void History::scan(const QString &folder) {
     auto &state = folders[folder];
     state.loading = true;
@@ -282,10 +333,19 @@ void History::scan(const QString &folder) {
         it->expanded = expanded;
         emit changed();
     });
-    job->setFuture(QtConcurrent::run([dir = QDir(folder), result = state]() mutable {
+    QStringList bookmarked;
+    for (const auto &entry : std::as_const(entries)) {
+        const auto row = entry.toMap();
+        const QFileInfo file(row["path"].toString());
+        if (row["bookmarks"].toInt() > 0 && file.absolutePath() == folder) bookmarked.append(file.fileName());
+    }
+    job->setFuture(QtConcurrent::run([dir = QDir(folder), result = state, full = needsProgress, bookmarked]() mutable {
         result.readable = dir.isReadable();
         result.files = folderFiles(dir);
-        if (result.expanded) result.records = readRecords(dir, result.files);
+        result.records = readRecords(dir, result.expanded || full ? result.files : bookmarked, true);
+        result.finished.clear();
+        if (full) for (const auto &file : std::as_const(result.files))
+            if (result.records.value(file).toMap()["watched"].toBool()) result.finished.append(file);
         result.loading = false;
         return result;
     }));
@@ -299,13 +359,12 @@ QVariantList History::groups() const {
         const QFileInfo file(row["path"].toString());
         const auto folder = file.absolutePath();
         if (!byFolder.contains(folder)) order.append(folder);
-        row["name"] = file.fileName();
-        row["title"] = file.completeBaseName();
+        nameRow(row, file);
         row.insert(summary(row["position"].toDouble(), row["duration"].toDouble()));
         row["recent"] = true;
         const auto date = QDateTime::fromSecsSinceEpoch(row["date"].toLongLong()).date();
         const auto days = date.daysTo(QDate::currentDate());
-        row["when"] = days == 0 ? tr("Today") : days == 1 ? tr("Yesterday") : QLocale().toString(date, QLocale::ShortFormat);
+        row["when"] = days == 0 ? tr("Today") : days == 1 ? tr("Yesterday") : QLocale().toString(date, "MMMM d, yyyy");
         byFolder[folder].append(row);
     }
     QVariantList result;
@@ -318,13 +377,18 @@ QVariantList History::groups() const {
             auto row = value.toMap();
             const auto name = row["name"].toString();
             row["available"] = state.files.contains(name);
+            row["marks"] = state.records.value(name).toMap()["marks"].toList();
             recent.insert(name, row);
             value = row;
         }
         auto card = rows.first().toMap();
         const int index = state.files.indexOf(card["name"].toString());
         card["folder"] = folder;
-        card["show"] = dir.dirName();
+        const auto home = QDir::homePath();
+        card["displayFolder"] = QDir::toNativeSeparators(folder == home || folder.startsWith(home + "/")
+                                                            ? "~" + folder.mid(home.size()) : folder);
+        card["filenames"] = state.files;
+        card["finished"] = state.finished;
         card["expanded"] = state.expanded;
         card["loading"] = state.loading;
         card["readable"] = state.readable;
@@ -339,6 +403,7 @@ QVariantList History::groups() const {
             for (const auto &name : state.files) {
                 auto file = recent.value(name, {{"name", name}, {"path", dir.filePath(name)}, {"recent", false},
                     {"available", true}, {"status", tr("Not started")}, {"percent", 0}});
+                if (!file.contains("title")) nameRow(file, QFileInfo(dir.filePath(name)));
                 file.insert(state.records.value(name).toMap());
                 files.append(file);
             }

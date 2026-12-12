@@ -12,6 +12,7 @@ class Navigation final : public QObject {
     Q_PROPERTY(int removedCount READ removedCount NOTIFY bookmarksChanged)
 public:
     explicit Navigation(Playback &player);
+    const QVariantList &chapterList() const { return chapters; }
     QVariantList bookmarks() const;
     int removedCount() const { return removed.size(); }
     Q_INVOKABLE QString chapterTitle(double time) const;

@@ -51,7 +51,7 @@ Item {
             Column {
                 id: sidebar
                 x: 10; y: 14; width: 148; spacing: 2
-                property var pages: [appearance, controller, play, subtitles, finder, online, tvmaze]
+                property var pages: [appearance, controller, play, subtitles, finder, online, tvmazeTab]
                 function select(index) {
                     if (index < 0 || index >= pages.length) return
                     settings.page = index
@@ -93,7 +93,7 @@ Item {
                 }
                 Destination { id: finder; objectName: "finderSettings"; number: 4; text: qsTr("Finder"); symbol: "folder" }
                 Destination { id: online; objectName: "onlineSettings"; number: 5; text: qsTr("OpenSubtitles"); symbol: "cc" }
-                Destination { id: tvmaze; objectName: "tvmazeSettings"; number: 6; text: qsTr("TVmaze"); symbol: "tv" }
+                Destination { id: tvmazeTab; objectName: "tvmazeSettings"; number: 6; text: qsTr("TVmaze"); symbol: "tv" }
             }
         }
         ScrollView {
@@ -109,7 +109,7 @@ Item {
                 x: 20; y: 20; width: scroll.width - 40
                 active: view.visible
                 height: settings.page === 1 ? scroll.height - 20 : implicitHeight
-                sourceComponent: [gallery, layoutPage, playbackPage, subtitlePage, integrations][Math.min(4, settings.page)]
+                sourceComponent: [gallery, layoutPage, playbackPage, subtitlePage, finderPage, onlinePage, seriesPage][settings.page]
                 onLoaded: scroll.contentItem.contentY = 0
                 Connections {
                     target: settings
@@ -121,6 +121,8 @@ Item {
         Component { id: layoutPage; ControllerPage {} }
         Component { id: playbackPage; PlaybackPage {} }
         Component { id: subtitlePage; SubtitlesPage { onDownloads: sidebar.select(5) } }
-        Component { id: integrations; IntegrationPage { page: settings.page; onStyling: sidebar.select(3) } }
+        Component { id: finderPage; FinderPage {} }
+        Component { id: onlinePage; OpenSubtitlesPage { onStyling: sidebar.select(3) } }
+        Component { id: seriesPage; TVmazePage {} }
     }
 }

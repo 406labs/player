@@ -27,6 +27,11 @@ Item {
                 if (fill) { c.closePath(); c.fill() } else c.stroke()
             }
             switch (glyph.symbol) {
+            case "scissors":
+                for (const y of [6,18]) {
+                    c.beginPath(); c.arc(5,y,3,0,Math.PI*2); c.stroke()
+                }
+                line([7,8,21,20],false); line([7,16,21,4],false); break
             case "tick": c.lineWidth = 3; line([5,12,10,18,19,5],false); break
             case "arrows": c.lineWidth = 2; line([8,9,12,5,16,9],false); line([8,15,12,19,16,15],false); break
             case "palette":

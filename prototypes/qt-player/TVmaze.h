@@ -1,0 +1,52 @@
+#pragma once
+
+#include <QObject>
+#include <QVariant>
+#include <memory>
+
+class QNetworkAccessManager;
+
+class TVmaze final : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(QVariantMap options READ options NOTIFY settingsChanged)
+    Q_PROPERTY(bool enabled READ enabled NOTIFY settingsChanged)
+    Q_PROPERTY(bool needsProgress READ needsProgress NOTIFY settingsChanged)
+    Q_PROPERTY(int revision READ revision NOTIFY changed)
+    Q_PROPERTY(QString cacheSize READ cacheSize NOTIFY cacheChanged)
+    Q_PROPERTY(QVariantList results READ results NOTIFY searchChanged)
+    Q_PROPERTY(bool searching READ searching NOTIFY searchChanged)
+    Q_PROPERTY(QString searchError READ searchError NOTIFY searchChanged)
+public:
+    explicit TVmaze(QString cacheDirectory = {}, QNetworkAccessManager *transport = nullptr);
+    ~TVmaze() override;
+    QVariantMap options() const;
+    bool enabled() const;
+    bool needsProgress() const;
+    int revision() const;
+    QString cacheSize() const;
+    QVariantList results() const;
+    bool searching() const;
+    QString searchError() const;
+
+    static QVariantMap parse(const QString &path);
+    Q_INVOKABLE QString suggestedTitle(const QString &path) const;
+    Q_INVOKABLE void setOption(const QString &key, bool value);
+    Q_INVOKABLE void disable();
+    Q_INVOKABLE void clearCache(bool resetMatches);
+    Q_INVOKABLE void search(const QString &query);
+    Q_INVOKABLE void selection(const QString &path, int id);
+    Q_INVOKABLE void request(const QString &path);
+    Q_INVOKABLE QVariantMap metadata(const QString &path, const QStringList &files, const QStringList &finished) const;
+    Q_INVOKABLE void prepareOrder(const QString &path);
+    Q_INVOKABLE int adjacent(const QString &path, const QStringList &files, int direction) const;
+    Q_INVOKABLE void prepareHints(const QString &path);
+    Q_INVOKABLE QVariantMap hints(const QString &path) const;
+signals:
+    void changed();
+    void searchChanged();
+    void settingsChanged();
+    void cacheChanged();
+private:
+    struct State;
+    std::unique_ptr<State> state;
+};

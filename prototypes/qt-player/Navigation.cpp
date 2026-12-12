@@ -58,7 +58,9 @@ void Navigation::load() {
                 if (key == "time" && value.format == MPV_FORMAT_DOUBLE) time = value.u.double_;
                 if (key == "title" && value.format == MPV_FORMAT_STRING) name = QString::fromUtf8(value.u.string).trimmed();
             }
-            if (!std::isfinite(time) || time < 0) continue;
+            // mpv can shift a chapter at zero slightly negative when rebasing AAC priming.
+            if (!std::isfinite(time) || time < -tolerance) continue;
+            time = std::max(0., time);
             if (name.isEmpty() || name.compare("(unnamed)", Qt::CaseInsensitive) == 0) name = tr("Chapter %1").arg(i+1);
             chapters.append(QVariantMap{{"time", time}, {"label", name}});
         }

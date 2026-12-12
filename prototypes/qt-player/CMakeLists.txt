@@ -3,7 +3,7 @@ project(PlayerQtPrototype LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
-find_package(Qt6 6.4 REQUIRED COMPONENTS Quick OpenGL Widgets Concurrent)
+find_package(Qt6 6.4 REQUIRED COMPONENTS Quick OpenGL Widgets Concurrent Network)
 find_path(MPV_INCLUDE_DIR mpv/client.h REQUIRED)
 find_library(MPV_LIBRARY NAMES mpv REQUIRED)
 add_library(playback-store STATIC PlaybackStore.cpp TrackPreferences.cpp)
@@ -13,6 +13,18 @@ if(APPLE)
 endif()
 include(CTest)
 if(BUILD_TESTING)
+    add_executable(clip-format-tests ClipFormatTests.cpp ClipFormat.cpp)
+    target_link_libraries(clip-format-tests PRIVATE Qt6::Core)
+    add_test(NAME clip-format COMMAND clip-format-tests)
+    add_executable(episode-audio-tests EpisodeAudioTests.cpp EpisodeAudio.cpp)
+    target_link_libraries(episode-audio-tests PRIVATE Qt6::Core)
+    add_test(NAME episode-audio COMMAND episode-audio-tests)
+    add_executable(open-subtitles-tests OpenSubtitlesTests.cpp OpenSubtitlesData.cpp)
+    target_link_libraries(open-subtitles-tests PRIVATE Qt6::Core)
+    add_test(NAME open-subtitles COMMAND open-subtitles-tests)
+    add_executable(tvmaze-tests TVmazeTests.cpp TVmaze.cpp TVmaze.h)
+    target_link_libraries(tvmaze-tests PRIVATE Qt6::Network Qt6::Gui)
+    add_test(NAME tvmaze COMMAND tvmaze-tests)
     add_executable(playback-store-tests PlaybackStoreTests.cpp)
     target_link_libraries(playback-store-tests PRIVATE playback-store)
     add_test(NAME playback-store COMMAND playback-store-tests)
@@ -21,19 +33,36 @@ if(BUILD_TESTING)
     add_test(NAME track-preferences COMMAND track-preferences-tests)
 endif()
 add_executable(player-qt main.cpp Playback.cpp Playback.h History.cpp History.h Navigation.cpp Navigation.h
-    Preferences.cpp Preferences.h VideoSurface.cpp VideoSurface.h Smoke.cpp Smoke.h)
+    SubtitleSync.cpp SubtitleSync.h ClipExport.cpp ClipExport.h ClipFormat.cpp ClipFormat.h
+    Segments.cpp Segments.h EpisodeAudio.cpp EpisodeAudio.h
+    TVmaze.cpp TVmaze.h OpenSubtitles.cpp OpenSubtitles.h OpenSubtitlesStore.cpp OpenSubtitlesStore.h
+    OpenSubtitlesData.cpp OpenSubtitlesData.h
+    FinderTracking.cpp FinderTracking.h Preferences.cpp Preferences.h VideoSurface.cpp VideoSurface.h Smoke.cpp Smoke.h)
 qt_add_resources(player-qt ui PREFIX "/" FILES Player.qml IconButton.qml Glyph.qml FeedbackCard.qml
+    ClipDrawer.qml SubtitleSyncPanel.qml
     Timeline.qml Tools.qml Episodes.qml PipHandles.qml History.qml Navigation.qml Preferences.qml Shortcuts.qml
     InterfaceStyle.qml ControllerRail.qml AppearancePage.qml ControllerPage.qml PlaybackPage.qml
-    SubtitlesPage.qml IntegrationPage.qml SettingsCard.qml SettingsText.qml SettingsButton.qml
+    SubtitlesPage.qml FinderPage.qml TVmazePage.qml OpenSubtitlesPage.qml OpenSubtitlesPanel.qml
+    HistoryGlyph.qml HistoryDetails.qml HistoryFiles.qml SettingsCard.qml SettingsText.qml SettingsButton.qml
     SettingsCheck.qml SettingsChoice.qml SettingsSegments.qml SettingsSlider.qml SettingsField.qml)
 target_include_directories(player-qt PRIVATE "${MPV_INCLUDE_DIR}")
-target_link_libraries(player-qt PRIVATE playback-store Qt6::Quick Qt6::OpenGL Qt6::Widgets Qt6::Concurrent "${MPV_LIBRARY}")
+target_link_libraries(player-qt PRIVATE playback-store Qt6::Quick Qt6::OpenGL Qt6::Widgets Qt6::Concurrent Qt6::Network "${MPV_LIBRARY}")
+if(WIN32)
+    target_link_libraries(player-qt PRIVATE advapi32)
+endif()
 if(APPLE)
-    target_link_libraries(player-qt PRIVATE "-framework IOKit" "-framework CoreFoundation")
+    target_link_libraries(player-qt PRIVATE "-framework Security" "-framework IOKit" "-framework CoreFoundation")
+    target_sources(player-qt PRIVATE FinderTags.cpp)
+    set(finder_scripts "${CMAKE_CURRENT_SOURCE_DIR}/../../Sources/Player/Resources")
+    qt_add_resources(player-qt finder PREFIX "/" BASE "${finder_scripts}" FILES "${finder_scripts}/FinderProgress.applescript")
+    if(BUILD_TESTING)
+        add_executable(finder-tags-tests FinderTagsTests.cpp FinderTags.cpp)
+        target_link_libraries(finder-tags-tests PRIVATE Qt6::Core "-framework CoreFoundation")
+        add_test(NAME finder-tags COMMAND finder-tags-tests)
+    endif()
     option(PLAYER_QT_MAC_BUNDLE "Build a local Player Qt.app for Finder" OFF)
     if(PLAYER_QT_MAC_BUNDLE)
-        set_target_properties(player-qt PROPERTIES MACOSX_BUNDLE TRUE OUTPUT_NAME "Player Qt"
+        set_target_properties(player-qt PROPERTIES MACOSX_BUNDLE TRUE MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/MacInfo.plist.in" OUTPUT_NAME "Player Qt"
             MACOSX_BUNDLE_GUI_IDENTIFIER "com.406labs.player.qt-prototype"
             MACOSX_BUNDLE_BUNDLE_NAME "Player Qt"
             MACOSX_BUNDLE_BUNDLE_VERSION "1" MACOSX_BUNDLE_SHORT_VERSION_STRING "0.1")

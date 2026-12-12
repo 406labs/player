@@ -14,7 +14,7 @@ Popup {
     padding: 14
     width: Math.min(parent.width - 16, 510)
     height: Math.min(parent.height - 16, 580)
-    background: Rectangle { color: "#1a252b"; border.color: "#42535c"; radius: 12 }
+    background: Rectangle { color: ui.panel; border.color: ui.border; radius: 12 }
     onOpened: {
         list.contentY = 0
         list.forceActiveFocus()
@@ -41,7 +41,7 @@ Popup {
             id: name
             y: 5
             width: row.stacked ? row.width : row.width - binding.width - 12
-            text: row.action; font.pixelSize: 13; color: "#e6eef0"
+            text: row.action; font.pixelSize: 13; color: ui.text
             wrapMode: Text.Wrap
             Accessible.ignored: true
         }
@@ -51,7 +51,7 @@ Popup {
             y: row.stacked ? name.y + name.height + 3 : 5
             width: Math.min(implicitWidth, row.width)
             text: row.keys; font.pixelSize: 13; font.weight: Font.Medium
-            color: "#b5cad0"; wrapMode: Text.Wrap
+            color: ui.muted; wrapMode: Text.Wrap
             Accessible.ignored: true
         }
     }
@@ -63,7 +63,7 @@ Popup {
             Text {
                 anchors { left: parent.left; right: closeButton.left; verticalCenter: parent.verticalCenter }
                 text: qsTr("Keyboard shortcuts")
-                font.pixelSize: 16; font.bold: true; color: "#f1f7f8"
+                font.pixelSize: 16; font.bold: true; color: ui.text
                 elide: Text.ElideRight
                 Accessible.role: Accessible.Heading
             }
@@ -74,11 +74,11 @@ Popup {
                 width: 32; height: 32
                 text: "×"; Accessible.name: qsTr("Close shortcuts")
                 background: Rectangle {
-                    color: closeButton.hovered ? "#3b525b" : "#2c4048"
+                    color: closeButton.hovered ? ui.track : ui.field
                     radius: 6; border.color: closeButton.visualFocus ? panel.accent : "transparent"
                 }
                 contentItem: Text {
-                    text: closeButton.text; color: "#f1f7f8"; font.pixelSize: 18
+                    text: closeButton.text; color: ui.text; font.pixelSize: 18
                     horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
                 }
                 onClicked: panel.close()
@@ -122,6 +122,7 @@ Popup {
                 Entry { action: qsTr("Jump to time"); keys: panel.primary + " + J" }
                 Section { text: qsTr("Episodes") }
                 Entry { action: qsTr("Show or hide episodes"); keys: panel.primary + " + E" }
+                Entry { action: qsTr("Skip intro or outro"); keys: "I" }
                 Entry { action: qsTr("Previous episode"); keys: qsTr("P or F7") }
                 Entry { action: qsTr("Next episode"); keys: qsTr("N or F9") }
                 Entry { action: qsTr("Load next at the end prompt"); keys: panel.mac ? qsTr("Return") : qsTr("Enter") }
@@ -138,7 +139,12 @@ Popup {
                 Entry { action: qsTr("Cycle subtitles or turn off"); keys: "S" }
                 Entry { action: qsTr("Subtitles earlier or later by 0.1 s"); keys: "[ / ]" }
                 Entry { action: qsTr("Audio earlier or later by 0.1 s"); keys: "Shift + [ / ]" }
+                Entry { action: qsTr("Find subtitles online"); keys: panel.primary + " + Shift + D" }
                 Entry { action: qsTr("Open subtitle file"); keys: panel.primary + " + Shift + O" }
+                Entry { action: qsTr("Subtitle timing"); keys: panel.primary + " + Alt + S" }
+                Entry { action: qsTr("Visual sync"); keys: panel.primary + " + S" }
+                Entry { action: qsTr("Mark clip start or end"); keys: "Alt + [ / ]" }
+                Entry { action: qsTr("Export clip"); keys: panel.primary + " + Alt + E" }
                 Section { text: qsTr("Files and windows") }
                 Entry { action: qsTr("Open file"); keys: panel.primary + " + O" }
                 Entry { action: qsTr("Playback history"); keys: panel.primary + " + Shift + H" }

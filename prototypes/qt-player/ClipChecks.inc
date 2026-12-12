@@ -1,0 +1,50 @@
+            QTemporaryDir destination;
+            if (!destination.isValid() || !player.navigation.mark(3., "Start") ||
+                !player.navigation.mark(5., "End")) return false;
+            clips.betweenBookmarks();
+            auto *drawer = item("clipDrawer");
+            if (!until("clip drawer opens between bookmarks and keeps video visible", [&] {
+                return drawer && drawer->height() > 180 && item("clipSubtitleChoice")->width() >= 200 &&
+                    video->height() > 50 && player.paused &&
+                    clips.isEditing() && clips.start() == 3. && clips.end() == 5. &&
+                    clips.property("modes").toStringList().size() == 4 &&
+                    clips.property("subtitles").toStringList().size() == 2;
+            })) return false;
+            player.navigation.removeAll();
+            clips.adjust(false, 3.5);
+            clips.adjust(true, 4.5);
+            if (!until("trim handles snap to the current video frame", [&] {
+                return std::abs(clips.start() - 3.5) < .04 && std::abs(clips.end() - 4.5) < .04;
+            })) return false;
+            click(item("clipPreview"), .5);
+            if (!until("clip preview starts", [&] { return clips.previewing() && !player.paused; })) return false;
+            if (!until("clip preview stops at the final selected frame", [&] {
+                return !clips.previewing() && player.paused && std::abs(player.position - 4.5) < .12;
+            })) return false;
+            if (!output.isEmpty()) capture().save(output + ".clip.png");
+            clips.exportTo(destination.path(), "Cut", 3, 1);
+            if (!until("export finished", [&] { return !clips.running(); })) return false;
+            QFile srt(destination.filePath("Cut/Cut.srt"));
+            if (!srt.open(QFile::ReadOnly) || !srt.readAll().contains("00:00:00,000 --> 00:00:01,000") ||
+                QFileInfo(destination.filePath("Cut/Cut.mp4")).size() <= 0 ||
+                QFileInfo(destination.filePath("Cut/Cut.m4a")).size() <= 0) {
+                qCritical() << "FAIL separate clip files and cropped SRT" << clips.property("error");
+                return false;
+            }
+            qInfo("PASS separate clip files and cropped SRT");
+            clips.toggle();
+            clips.dismiss();
+            clips.toggle();
+            clips.exportTo(destination.path(), "Cancelled", 0, 0);
+            clips.cancel();
+            if (!until("cancel leaves no partial clip", [&] {
+                return !clips.running() && !QFileInfo::exists(destination.filePath("Cancelled")) &&
+                       destination.isValid() && QDir(destination.path()).entryList({".player-clip-*"},
+                           QDir::Dirs | QDir::Hidden | QDir::NoDotAndDotDot).isEmpty();
+            })) return false;
+            clips.toggle();
+            clips.dismiss();
+            player.seek(4.);
+            if (!until("clip drawer closes and restores paused playback", [&] {
+                return player.paused && drawer->height() == 0 && std::abs(player.position - 4.) < .1;
+            })) return false;

@@ -1,0 +1,103 @@
+#include "OpenSubtitlesStore.h"
+
+#if defined(Q_OS_MACOS)
+#include <Security/Security.h>
+
+namespace {
+CFMutableDictionaryRef keychainQuery() {
+    auto query = CFDictionaryCreateMutable(nullptr, 0, &kCFTypeDictionaryKeyCallBacks,
+                                           &kCFTypeDictionaryValueCallBacks);
+    CFDictionarySetValue(query, kSecClass, kSecClassGenericPassword);
+    CFDictionarySetValue(query, kSecAttrService, CFSTR("com.406labs.player.qt-prototype.opensubtitles"));
+    CFDictionarySetValue(query, kSecAttrAccount, CFSTR("OpenSubtitles"));
+    return query;
+}
+}
+
+bool SubtitleStore::load(QByteArray &data) {
+    auto query = keychainQuery();
+    CFDictionarySetValue(query, kSecReturnData, kCFBooleanTrue);
+    CFTypeRef result = nullptr;
+    const OSStatus status = SecItemCopyMatching(query, &result);
+    CFRelease(query);
+    if (status != errSecSuccess) return false;
+    data = QByteArray::fromCFData(static_cast<CFDataRef>(result));
+    CFRelease(result);
+    return true;
+}
+
+bool SubtitleStore::save(const QByteArray &data) {
+    auto query = keychainQuery();
+    if (data.isEmpty()) {
+        const OSStatus status = SecItemDelete(query);
+        CFRelease(query);
+        return status == errSecSuccess || status == errSecItemNotFound;
+    }
+    CFDataRef value = data.toCFData();
+    auto attributes = CFDictionaryCreateMutable(nullptr, 0, &kCFTypeDictionaryKeyCallBacks,
+                                                 &kCFTypeDictionaryValueCallBacks);
+    CFDictionarySetValue(attributes, kSecValueData, value);
+    OSStatus status = SecItemUpdate(query, attributes);
+    if (status == errSecItemNotFound) {
+        CFDictionarySetValue(query, kSecValueData, value);
+        status = SecItemAdd(query, nullptr);
+    }
+    CFRelease(attributes);
+    CFRelease(query);
+    CFRelease(value);
+    return status == errSecSuccess;
+}
+
+#elif defined(Q_OS_WIN)
+#include <qt_windows.h>
+#include <wincred.h>
+
+static wchar_t target[] = L"com.406labs.player.qt-prototype.opensubtitles";
+
+bool SubtitleStore::load(QByteArray &data) {
+    PCREDENTIALW record = nullptr;
+    if (!CredReadW(target, CRED_TYPE_GENERIC, 0, &record)) return false;
+    data = QByteArray(reinterpret_cast<const char *>(record->CredentialBlob), record->CredentialBlobSize);
+    CredFree(record);
+    return true;
+}
+
+bool SubtitleStore::save(const QByteArray &data) {
+    if (data.isEmpty())
+        return CredDeleteW(target, CRED_TYPE_GENERIC, 0) || GetLastError() == ERROR_NOT_FOUND;
+    if (data.size() > CRED_MAX_CREDENTIAL_BLOB_SIZE) return false;
+    CREDENTIALW record{};
+    record.Type = CRED_TYPE_GENERIC;
+    record.TargetName = target;
+    record.CredentialBlobSize = DWORD(data.size());
+    record.CredentialBlob = reinterpret_cast<BYTE *>(const_cast<char *>(data.constData()));
+    record.Persist = CRED_PERSIST_LOCAL_MACHINE;
+    return CredWriteW(&record, 0);
+}
+
+#else
+#include <QProcess>
+
+static bool secretTool(QStringList args, QByteArray *result, const QByteArray &input = {}) {
+    // libsecret-tools accepts the secret on stdin, never in the process list.
+    args << "application" << "com.406labs.player.qt-prototype" << "service" << "opensubtitles";
+    QProcess process;
+    process.start("/usr/bin/secret-tool", args);
+    if (!process.waitForStarted(3000)) return false;
+    if (!input.isEmpty()) process.write(input);
+    process.closeWriteChannel();
+    if (!process.waitForFinished(15000) || process.exitStatus() != QProcess::NormalExit ||
+        process.exitCode() != 0) return false;
+    if (result) *result = process.readAllStandardOutput().trimmed();
+    return true;
+}
+
+bool SubtitleStore::load(QByteArray &data) {
+    return secretTool({"lookup"}, &data);
+}
+
+bool SubtitleStore::save(const QByteArray &data) {
+    if (data.isEmpty()) return secretTool({"clear"}, nullptr);
+    return secretTool({"store", "--label=Player Qt OpenSubtitles"}, nullptr, data);
+}
+#endif

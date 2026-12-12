@@ -6,8 +6,8 @@ Rectangle {
     required property color accent
     readonly property bool editing: visible && search.activeFocus
     signal closeRequested()
-    color: "#f5182227"
-    border.color: "#38464b"
+    color: Qt.rgba(ui.panel.r, ui.panel.g, ui.panel.b, .96)
+    border.color: ui.border
     radius: 10
     width: Math.min(310, parent.width - 20)
     readonly property bool showFolder: height >= 166
@@ -36,11 +36,11 @@ Rectangle {
         font.pixelSize: 12
         background: Rectangle {
             radius: 6
-            color: parent.down ? "#43555d" : parent.hovered ? "#3a5059" : "#30434b"
+            color: parent.down ? ui.track : parent.hovered ? ui.track : ui.field
             border.color: parent.visualFocus ? panel.accent : "transparent"
         }
         contentItem: Text {
-            text: parent.text; font: parent.font; color: panel.accent
+            text: parent.text; font: parent.font; color: ui.text
             horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
         }
     }
@@ -49,7 +49,7 @@ Rectangle {
         anchors { left: parent.left; leftMargin: 14; right: actions.left; rightMargin: 8; verticalCenter: actions.verticalCenter }
         text: qsTr("Episodes")
         elide: Text.ElideRight
-        font.bold: true; font.pixelSize: 15; color: "#eff5f7"
+        font.bold: true; font.pixelSize: 15; color: ui.text
     }
     Row {
         id: actions
@@ -78,7 +78,7 @@ Rectangle {
         visible: panel.showFolder
         x: 14; y: 39; width: parent.width - 28
         text: panel.folder; textFormat: Text.PlainText; elide: Text.ElideMiddle
-        font.pixelSize: 12; color: "#b9ccd2"
+        font.pixelSize: 12; color: ui.muted
     }
     TextField {
         id: search
@@ -86,11 +86,12 @@ Rectangle {
         visible: panel.height >= 140
         x: 10; y: panel.showFolder ? 62 : 44; width: parent.width - 20; height: 30
         placeholderText: qsTr("Search episodes")
-        placeholderTextColor: "#a8bbc2"
-        color: "#eff5f7"
+        placeholderTextColor: ui.muted
+        selectionColor: ui.accent; selectedTextColor: ui.accentInk
+        color: ui.text
         background: Rectangle {
-            radius: 6; color: "#26363c"
-            border.color: search.activeFocus ? panel.accent : "#394b52"
+            radius: 6; color: ui.field
+            border.color: search.activeFocus ? panel.accent : ui.border
         }
         Keys.onEscapePressed: { clear(); focus = false }
     }
@@ -112,7 +113,7 @@ Rectangle {
             visible: list.count === 0
             anchors.centerIn: parent
             text: qsTr("No matching episodes")
-            color: "#b9ccd2"
+            color: ui.muted
         }
         delegate: ItemDelegate {
             id: episode
@@ -126,8 +127,9 @@ Rectangle {
             Accessible.name: modelData.name + ", " + status.text
             background: Rectangle {
                 radius: 7
-                color: episode.highlighted ? "#2e444d" : episode.hovered || episode.visualFocus ? "#29373d" : "#1d2a30"
-                border.color: episode.highlighted ? "#648d99" : "transparent"
+                color: episode.highlighted ? Qt.tint(ui.panel, Qt.rgba(panel.accent.r, panel.accent.g, panel.accent.b, .12))
+                     : episode.hovered || episode.visualFocus ? ui.field : ui.surface(.04)
+                border.color: episode.highlighted ? panel.accent : "transparent"
             }
             contentItem: Item {
                 Glyph {
@@ -140,14 +142,14 @@ Rectangle {
                     x: 0; y: 1; width: 16
                     visible: !episode.highlighted
                     text: episode.progress.watched ? "✓" : "○"
-                    color: episode.progress.watched ? panel.accent : "#acbec5"
+                    color: episode.progress.watched ? panel.accent : ui.muted
                 }
                 Text {
                     x: 24; width: parent.width - 24
                     text: episode.modelData.name.replace(/\.[^.]+$/, "")
                     textFormat: Text.PlainText; font.pixelSize: 13
                     font.weight: episode.highlighted ? Font.DemiBold : Font.Normal
-                    color: episode.highlighted ? panel.accent : "#e3ecef"
+                    color: episode.highlighted ? ui.ink : ui.text
                     elide: Text.ElideMiddle
                 }
                 Text {
@@ -155,12 +157,12 @@ Rectangle {
                     x: 24; y: 19; width: parent.width - 24
                     text: (episode.highlighted ? qsTr("Current · ") : "") + episode.progress.status
                         + (episode.progress.percent ? "  ·  " + episode.progress.percent + "%" : "")
-                    font.pixelSize: 11; color: "#bbccd2"; elide: Text.ElideRight
+                    font.pixelSize: 11; color: ui.muted; elide: Text.ElideRight
                 }
                 Rectangle {
                     x: 24; y: 38; width: parent.width - 24; height: 3; radius: 1.5
                     visible: episode.progress.percent > 0
-                    color: "#46575e"
+                    color: ui.track
                     Rectangle {
                         width: parent.width * episode.progress.percent / 100
                         height: parent.height; radius: 1.5; color: panel.accent
@@ -175,7 +177,7 @@ Rectangle {
         anchors { left: parent.left; leftMargin: 12; right: current.left; rightMargin: 6; verticalCenter: current.verticalCenter }
         text: historyModel.folderStatus || (playback.episodes.length === 1 ? qsTr("1 file") : qsTr("%1 files").arg(playback.episodes.length))
         elide: Text.ElideRight
-        font.pixelSize: 12; color: "#b9ccd2"
+        font.pixelSize: 12; color: ui.muted
     }
     SideButton {
         id: current

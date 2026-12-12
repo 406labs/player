@@ -10,8 +10,8 @@ Rectangle {
     property bool showEpisodes: false
     onShowEpisodesChanged: if (showEpisodes) feedback.dismiss()
     readonly property bool loaded: playback.loaded
-    readonly property bool modalOpen: navigation.visible || (headless && settings.visible) || actions.visible || help.visible
-    readonly property bool canControl: loaded && !episodes.editing && !modalOpen && !next.visible
+    readonly property bool modalOpen: home.modalOpen || downloads.visible || navigation.visible || (headless && settings.visible) || actions.visible || help.visible
+    readonly property bool canControl: loaded && !episodes.editing && !syncPane.editing && !clipDrawer.editingText && !modalOpen && !next.visible
     readonly property bool canStep: canControl || next.visible
     readonly property color accent: ui.accent
     readonly property bool fullscreen: !compact && Window.window && Window.window.visibility === Window.FullScreen
@@ -25,6 +25,10 @@ Rectangle {
         showControls()
         showEpisodes = false
         toolPopup.close()
+        if (compact) {
+            syncPane.close()
+            if (clips.editing) clips.toggle()
+        }
     }
     Timer { id: idle; interval: 3000; onTriggered: root.activePointer = false }
     HoverHandler {
@@ -46,8 +50,8 @@ Rectangle {
 
     VideoSurface {
         id: video; objectName: "video"; player: playback
-        anchors { left: parent.left; right: parent.right; top: parent.top }
-        height: root.height - (root.fullscreen || root.compact ? 0 : rail.height)
+        anchors { left: parent.left; right: syncPane.left; top: parent.top }
+        height: Math.max(1, (root.fullscreen || root.compact) && !root.editingMedia ? root.height : clipDrawer.y)
         TapHandler {
             enabled: root.loaded && !root.compact
             onDoubleTapped: shell.toggleFullscreen()
@@ -56,6 +60,33 @@ Rectangle {
             enabled: root.loaded && !root.compact
             acceptedButtons: Qt.RightButton
             onTapped: actions.popup()
+        }
+    }
+    readonly property bool editingMedia: syncPane.visible || clips.editing
+    function openSync(visual) {
+        if (root.compact) shell.restore()
+        if (clips.editing) clips.toggle()
+        root.showEpisodes = false
+        syncPane.open(visual)
+    }
+    SubtitleSyncPanel {
+        id: syncPane
+        objectName: "syncPane"
+        visible: false
+        anchors { right: parent.right; top: parent.top; bottom: rail.top }
+        width: visible ? implicitWidth : 0
+    }
+    ClipDrawer {
+        id: clipDrawer
+        objectName: "clipDrawer"
+        anchors { left: parent.left; right: parent.right; bottom: rail.top }
+        z: 6
+        availableHeight: parent.height - rail.height
+    }
+    Connections {
+        target: clips
+        function onChanged() {
+            if (clips.editing && syncPane.visible) syncPane.close()
         }
     }
     History {
@@ -107,7 +138,7 @@ Rectangle {
         host: root
         tools: toolPopup
         readonly property bool expanded: (!root.fullscreen && !root.compact) || root.activePointer || busy ||
-                                         root.showEpisodes || toolPopup.visible || root.modalOpen
+                                         root.editingMedia || root.showEpisodes || toolPopup.visible || root.modalOpen
         opacity: expanded ? 1 : 0
         visible: root.loaded && opacity > 0
         enabled: root.loaded && expanded
@@ -116,6 +147,8 @@ Rectangle {
     }
     Tools {
         id: toolPopup
+        onDownloadRequested: downloads.open()
+        onSyncRequested: visual => root.openSync(visual)
         objectName: "tools"
         accent: root.accent
         x: root.width - width - 10
@@ -132,10 +165,26 @@ Rectangle {
         MenuItem { text: qsTr("Playback history"); onTriggered: playback.showHistory() }
         MenuItem { text: qsTr("Episodes"); onTriggered: root.showEpisodes = !root.showEpisodes }
         MenuItem { text: qsTr("Jump to time, chapters and bookmarks…"); onTriggered: navigation.show() }
+        MenuItem { text: (segments.dismissed & 1) ? qsTr("Restore intro") : qsTr("Dismiss intro"); onTriggered: segments.toggle(1) }
+        MenuItem { text: (segments.dismissed & 2) ? qsTr("Restore outro") : qsTr("Dismiss outro"); onTriggered: segments.toggle(2) }
+        MenuItem { text: qsTr("Subtitle timing…"); onTriggered: root.openSync(false) }
+        MenuItem { text: qsTr("Visual sync…"); onTriggered: root.openSync(true) }
+        MenuSeparator {}
+        MenuItem { text: clips.editing ? qsTr("Close clip editor") : qsTr("Export clip…"); enabled: clips.canExport || clips.editing; onTriggered: clips.toggle() }
+        MenuItem { text: qsTr("Clip between bookmarks…"); enabled: clips.canUseBookmarks; onTriggered: clips.betweenBookmarks() }
+        MenuItem { text: qsTr("Mark clip start"); enabled: clips.canExport; onTriggered: clips.markStart() }
+        MenuItem { text: qsTr("Mark clip end"); enabled: clips.canExport; onTriggered: clips.markEnd() }
+        MenuSeparator {}
+        MenuItem { text: qsTr("Find subtitles online…"); onTriggered: downloads.open() }
         MenuItem { text: qsTr("Open subtitle file…"); onTriggered: playback.chooseSubtitles() }
         MenuSeparator {}
         MenuItem { text: qsTr("Settings…"); onTriggered: settings.open() }
         MenuItem { text: qsTr("Keyboard shortcuts"); onTriggered: help.open() }
+    }
+    OpenSubtitlesPanel {
+        id: downloads
+        objectName: "onlinePanel"
+        onSettingsRequested: { close(); settings.page = 5; settings.open() }
     }
     Shortcuts { id: help; accent: root.accent }
     Navigation { id: navigation; shortcutsEnabled: root.canControl; accent: root.accent }
@@ -154,26 +203,26 @@ Rectangle {
             horizontalPadding: 10; implicitHeight: 34
             background: Rectangle {
                 radius: 7
-                color: parent.primary ? root.accent : parent.hovered ? "#3c5058" : "#2a3b42"
+                color: parent.primary ? root.accent : parent.hovered ? ui.track : ui.field
                 border.color: parent.visualFocus ? "white" : "transparent"
             }
             contentItem: Text {
                 text: parent.text; font.pixelSize: 12; font.weight: Font.DemiBold
-                color: parent.primary ? ui.accentInk : "#eff5f7"
+                color: parent.primary ? ui.accentInk : ui.text
                 verticalAlignment: Text.AlignVCenter; horizontalAlignment: Text.AlignHCenter
             }
         }
-        background: Rectangle { radius: 12; color: "#1a252b"; border.color: "#42535c" }
+        background: Rectangle { radius: 12; color: ui.panel; border.color: ui.border }
         contentItem: Column {
             spacing: 8
-            Text { text: qsTr("Load the next file?"); font.pixelSize: 17; font.bold: true; color: "white" }
+            Text { text: qsTr("Load the next file?"); font.pixelSize: 17; font.bold: true; color: ui.text }
             Text {
                 width: parent.width; text: playback.nextFile; elide: Text.ElideMiddle
                 color: root.accent; textFormat: Text.PlainText
             }
             CheckBox {
                 id: remember; text: qsTr("Remember this decision")
-                palette.windowText: "white"; palette.text: "white"
+                palette.windowText: ui.text; palette.text: ui.text
             }
             Row {
                 spacing: 8
@@ -192,6 +241,14 @@ Rectangle {
             }
         }
     }
+    SettingsButton {
+        objectName: "skipSegment"
+        anchors { right: parent.right; bottom: rail.top; margins: 14 }
+        visible: root.loaded && !root.editingMedia && segments.active !== 0 && !root.modalOpen && !toolPopup.visible && !next.visible
+        height: 32; primary: true
+        text: segments.active === 1 ? qsTr("Skip intro") : qsTr("Skip outro")
+        onClicked: segments.skip()
+    }
     FeedbackCard {
         id: feedback
         objectName: "feedback"
@@ -205,6 +262,8 @@ Rectangle {
                 toolPopup.close()
                 root.showEpisodes = false
                 navigation.close()
+                downloads.close()
+                syncPane.close()
             }
             function onIndicatorRequested(symbol, text, progress) {
                 feedback.show(symbol, text, progress)
@@ -218,18 +277,25 @@ Rectangle {
     }
     Binding {
         target: prefs; property: "clearance"
-        value: (root.fullscreen || root.compact) && rail.visible && root.height > 0 ? (rail.height + 8) * 100 / root.height : 0
+        value: (root.fullscreen || root.compact) && !root.editingMedia && rail.visible && root.height > 0 ? (rail.height + 8) * 100 / root.height : 0
     }
     Shortcut {
-        sequence: "Escape"; enabled: !toolPopup.visible && !root.modalOpen
+        sequence: "Escape"; enabled: !toolPopup.visible && !root.modalOpen && !home.editing && !syncPane.visible && !clipDrawer.editingText
         onActivated: {
             if (next.visible) playback.respondToNext(false, remember.checked)
             else if (root.showEpisodes) root.showEpisodes = false
+            else if (clips.editing) clips.toggle()
             else shell.restore()
         }
     }
     Shortcut { sequences: ["Return", "Enter"]; enabled: next.visible; onActivated: playback.respondToNext(true, remember.checked) }
     Shortcut { sequences: [StandardKey.Open]; enabled: !root.modalOpen && !next.visible; onActivated: playback.chooseFile() }
+    Shortcut { sequence: "Ctrl+S"; enabled: root.canControl && !compact; onActivated: root.openSync(true) }
+    Shortcut { sequence: "Ctrl+Alt+S"; enabled: root.canControl && !compact; onActivated: root.openSync(false) }
+    Shortcut { sequence: "Ctrl+Alt+E"; enabled: root.canControl && !compact; onActivated: clips.toggle() }
+    Shortcut { sequence: "Alt+["; enabled: root.canControl && !compact; onActivated: clips.markStart() }
+    Shortcut { sequence: "Alt+]"; enabled: root.canControl && !compact; onActivated: clips.markEnd() }
+    Shortcut { sequence: "Ctrl+Shift+D"; enabled: root.canControl; onActivated: downloads.open() }
     Shortcut { sequence: "Ctrl+Shift+O"; enabled: root.canControl; onActivated: playback.chooseSubtitles() }
     Shortcut { sequence: "Ctrl+Shift+H"; enabled: root.canControl; onActivated: playback.showHistory() }
     Shortcut { sequence: "Ctrl+R"; enabled: root.canControl; onActivated: playback.reveal() }
@@ -245,6 +311,7 @@ Rectangle {
     Shortcut { sequence: "Shift+Right"; enabled: root.canControl; onActivated: playback.skip(5) }
     Shortcut { sequence: "Up"; enabled: root.canControl; onActivated: playback.volume += 5 }
     Shortcut { sequence: "Down"; enabled: root.canControl; onActivated: playback.volume -= 5 }
+    Shortcut { sequence: "I"; enabled: root.canControl; onActivated: segments.skip() }
     Shortcut { sequence: "M"; enabled: root.canControl; onActivated: playback.toggleMute() }
     Shortcut { sequences: ["P", "F7"]; enabled: root.canStep; onActivated: playback.stepEpisode(-1) }
     Shortcut { sequences: ["N", "F9"]; enabled: root.canStep; onActivated: playback.stepEpisode(1) }

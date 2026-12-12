@@ -36,12 +36,15 @@ public:
     QVariantMap records() const { return episodeRecords; }
 
     Q_INVOKABLE void refresh();
+    Q_INVOKABLE void setNeedsProgress(bool enabled);
+    Q_INVOKABLE void collapseAll();
     Q_INVOKABLE void refreshEpisodes(const QStringList &files);
     Q_INVOKABLE void expand(const QString &folder, bool expanded);
     Q_INVOKABLE void removeFile(const QString &path);
     Q_INVOKABLE void removeFolder(const QString &folder);
     Q_INVOKABLE void clear();
     Q_INVOKABLE bool reveal(const QString &folder) const;
+    Q_INVOKABLE bool revealFile(const QString &path) const;
     Q_INVOKABLE bool matches(const QString &text, const QString &query) const;
     Q_INVOKABLE QVariantMap progress(double position, double duration) const;
 signals:
@@ -52,11 +55,13 @@ private:
     void scan(const QString &folder);
     struct Folder {
         QStringList files;
+        QStringList finished;
         QVariantMap records;
         bool expanded = false, loading = true, readable = false;
         unsigned revision = 0;
     };
     QHash<QString, Folder> folders;
+    bool needsProgress = false;
     QVariantList entries;
     unsigned revision = 0, episodeRevision = 0;
     QString activeFolder, status;

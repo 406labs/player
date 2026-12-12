@@ -2,9 +2,18 @@
 #include "History.h"
 #include "Navigation.h"
 #include "Preferences.h"
+#include "FinderTracking.h"
+#include "OpenSubtitles.h"
+#include "TVmaze.h"
+#include "Segments.h"
+#include "ClipExport.h"
+#include "SubtitleSync.h"
 #include "Smoke.h"
 #include "VideoSurface.h"
 #include <QApplication>
+#include <QColorDialog>
+#include <QPainter>
+#include <QPainterPath>
 #include <QCommandLineParser>
 #include <QFileInfo>
 #include <QOffscreenSurface>
@@ -18,6 +27,7 @@
 #include <QScreen>
 #include <QSettings>
 #include <QTemporaryDir>
+#include <QStandardPaths>
 #include <clocale>
 
 class Shell : public QObject {
@@ -35,6 +45,36 @@ public:
         });
     }
     QQuickItem *ui = nullptr;
+    Q_INVOKABLE QString pickColor(QColor initial) {
+        if (hidden) return {};
+        const auto color = QColorDialog::getColor(initial, nullptr, tr("Theme color"));
+        return color.isValid() ? color.name() : QString();
+    }
+    Q_INVOKABLE void themeIcon(QColor background, QColor accent) {
+        if (hidden || !background.isValid() || !accent.isValid()) return;
+        // Mirror Sources/Player/AppIcon.swift in its 1024-point, bottom-up coordinate space.
+        QPixmap icon(512,512);
+        icon.fill(Qt::transparent);
+        QPainter paint(&icon);
+        paint.setRenderHint(QPainter::Antialiasing);
+        paint.translate(256,256);
+        paint.scale(412./940, -412./940);
+        paint.translate(-512,-512);
+        paint.setPen(QPen(QColor(255,255,255,31),3));
+        paint.setBrush(background);
+        paint.drawRoundedRect(QRectF(42,42,940,940),215,215);
+        QPainterPath play;
+        play.moveTo(410,300);
+        play.lineTo(735,500);
+        play.cubicTo(750,510,750,520,735,530);
+        play.lineTo(410,730);
+        play.cubicTo(395,740,380,730,380,712);
+        play.lineTo(380,318);
+        play.cubicTo(380,300,395,290,410,300);
+        paint.fillPath(play,accent);
+        paint.end();
+        QApplication::setWindowIcon(QIcon(icon));
+    }
     Q_INVOKABLE bool startDrag(int edges, QPoint global) {
         dragEdges = Qt::Edges::fromInt(edges);
         dragStart = global;
@@ -186,6 +226,7 @@ int main(int argc, char **argv) {
     const QString media = args.positionalArguments().value(0);
     QTemporaryDir settings;
     if (smoke) {
+        QStandardPaths::setTestModeEnabled(true);
         qunsetenv("PLAYER_QT_IMPORT_HISTORY");
         qunsetenv("PLAYER_QT_IMPORT_PLAYBACK");
         if (!settings.isValid() || !QFileInfo(media).isFile()) { qCritical("Smoke test requires a fixture file"); return 2; }
@@ -206,9 +247,16 @@ int main(int argc, char **argv) {
     }
     // Destroy mpv after the Quick window and before releasing the GL context.
     auto *images = new PreviewImages;
+    TVmaze tvmaze;
     History history;
     Playback player(images, history, smoke);
+    player.attachTVmaze(tvmaze);
+    OpenSubtitles onlineSubs(player, smoke);
     Preferences preferences(player);
+    FinderTracking finder(player, smoke);
+    Segments segments(player, smoke);
+    SubtitleSync subtitleSync(player);
+    ClipExport exporter(player);
     QQmlEngine engine;
     QObject::connect(&engine, &QQmlEngine::quit, &app, &QCoreApplication::quit);
     engine.addImageProvider("frames", images);
@@ -224,12 +272,18 @@ int main(int argc, char **argv) {
     window->resize(800, 546);
     window->setMinimumSize({320, 200});
     Shell shell(*window, player, smoke);
+    engine.rootContext()->setContextProperty("onlineSubs", &onlineSubs);
+    engine.rootContext()->setContextProperty("tvmaze", &tvmaze);
     engine.rootContext()->setContextProperty("historyModel", &history);
     engine.rootContext()->setContextProperty("nav", &player.navigation);
     engine.rootContext()->setContextProperty("prefs", &preferences);
     engine.rootContext()->setContextProperty("playback", &player);
     engine.rootContext()->setContextProperty("shell", &shell);
     engine.rootContext()->setContextProperty("headless", smoke);
+    engine.rootContext()->setContextProperty("finderTracking", &finder);
+    engine.rootContext()->setContextProperty("segments", &segments);
+    engine.rootContext()->setContextProperty("subtitleSync", &subtitleSync);
+    engine.rootContext()->setContextProperty("clips", &exporter);
     QQmlComponent style(&engine, QUrl("qrc:/InterfaceStyle.qml"));
     std::unique_ptr<QObject> interfaceStyle(style.create());
     if (!interfaceStyle) { qCritical().noquote() << style.errorString(); return 2; }

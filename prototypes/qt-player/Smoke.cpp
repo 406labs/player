@@ -1,4 +1,9 @@
 #include "Smoke.h"
+#include "OpenSubtitlesChecks.h"
+#include "ClipExport.h"
+#include "Segments.h"
+#include <QFile>
+#include "SubtitleSync.h"
 #include "Playback.h"
 #include "History.h"
 #include "Navigation.h"
@@ -64,7 +69,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         QImage im = capture();
         int count = 0;
         for (int y = im.height()/2; y < video->height(); ++y)
-            for (int x = im.width()/5; x < im.width()*4/5; ++x) {
+            for (int x = video->width()/5; x < video->width()*4/5; ++x) {
                 auto c = im.pixelColor(x,y);
                 if (c.red()>200 && c.green()>200 && c.blue()>200) ++count;
             }
@@ -136,7 +141,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         })) return false;
         pointer(timeline, .42, QEvent::MouseMove);
         if (!until("live preview catches up with final hover", [&] {
-            return player.previewSecond == 5 && previewVisible() && !player.paused;
+            return player.previewSecond == 5 && !player.previewApproximate && previewVisible() && !player.paused;
         })) return false;
         if (!output.isEmpty()) capture().save(output + ".hover.png");
         pointer(video, .7, QEvent::MouseMove);
@@ -184,6 +189,36 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         })) return false;
         if (!until("visible subtitle glyphs", [&] { return whitePixels() > 70; })) return false;
         if (!output.isEmpty() && !capture().save(output)) { qCritical("Could not save capture"); return false; }
+        {
+            auto *sync = qobject_cast<SubtitleSync *>(qmlContext(&root)->contextProperty("subtitleSync").value<QObject *>());
+            if (!sync) return false;
+            QMetaObject::invokeMethod(&root, "openSync", Q_ARG(QVariant, true));
+            if (!until("visual sync loads selected text track", [&] {
+                return item("syncPane")->isVisible() && !sync->rows().isEmpty();
+            })) return false;
+            if (!until("visual sync decodes the selected audio waveform", [&] {
+                return sync->peaks(0, 12, 120).size() == 120;
+            })) return false;
+            sync->select(0);
+            sync->shift(.3, true);
+            if (!until("scoped correction keeps original track selected", [&] {
+                return player.timing().shift(.1) > .29 && player.subtitleTracks.size() == 1 &&
+                    player.subtitleTracks.first().toMap()["selected"].toBool() && whitePixels() > 70;
+            })) {
+                qCritical() << "FAIL scoped timing" << sync->status() << player.timing().shift(.1)
+                            << player.subtitleTracks.size() << whitePixels();
+                return false;
+            }
+            if (!output.isEmpty()) capture().save(output + ".sync.png");
+            sync->undo();
+            if (!until("undo restores original cues", [&] { return player.timing().shifts.empty(); })) return false;
+            QMetaObject::invokeMethod(item("syncPane"), "close");
+            frame();
+        }
+        {
+            auto &clips = *qobject_cast<ClipExport *>(qmlContext(&root)->contextProperty("clips").value<QObject *>());
+#include "ClipChecks.inc"
+        }
         player.toggleSubtitles();
         if (!until("subtitle toggle removes glyphs", [&] { return !player.subtitles && whitePixels() < 20; })) return false;
         auto *tools = root.findChild<QObject *>("tools");
@@ -446,6 +481,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             return !player.paused && player.position > .05 && player.position < 2 && card("play", "Playing");
         })) return false;
 #include "PreferencesChecks.inc"
+#include "OnlineChecks.inc"
         auto *help = root.findChild<QObject *>("shortcutsPopup");
         if (!help || !QMetaObject::invokeMethod(help, "open") ||
             !until("shortcut help opens and blocks playback keys", [&] {
@@ -477,8 +513,25 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         player.setPolicy("never");
         player.openEpisode(0);
         if (!until("play before never policy", [&] { return player.loaded && player.episode == 0; })) return false;
-        return finish() && until("never policy holds the completed file", [&] {
+        if (!finish() || !until("never policy holds the completed file", [&] {
             return player.paused && player.position == player.duration && player.episode == 0 && player.nextFile.isEmpty();
+        })) return false;
+        auto *segments = qobject_cast<Segments *>(qmlContext(&root)->contextProperty("segments").value<QObject *>());
+        if (!segments) return false;
+        player.open(QFileInfo(originalFile).dir().filePath("Season 2/Intro.mkv"));
+        if (!until("authored opening offers a skip button", [&] {
+            return player.loaded && !player.paused && segments->active() == 1 && item("skipSegment")->isVisible();
+        })) return false;
+        segments->toggle(1);
+        if (!until("dismissing intro removes the offer", [&] { return segments->ranges().isEmpty(); })) return false;
+        segments->toggle(1);
+        segments->setProperty("autoIntro", true);
+        if (!until("automatic intro skip lands in the main chapter", [&] {
+            return player.position >= 9.95 && !player.paused && segments->active() == 0;
+        })) return false;
+        player.seek(1.);
+        return until("seeking back allows watching the intro", [&] {
+            return player.position > 1.15 && player.position < 2 && segments->active() == 1;
         });
     };
     const bool success = test();

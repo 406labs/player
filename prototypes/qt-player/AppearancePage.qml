@@ -162,11 +162,23 @@ Column {
                     validator: RegularExpressionValidator { regularExpression: /#[0-9a-fA-F]{6}/ }
                     onTextEdited: if (acceptableInput) editor.update(parent.field, text)
                 }
-                Rectangle { width: 20; height: 20; radius: 4; color: editor.colors[parent.field]; border.color: ui.muted }
+                Button {
+                    id: swatch
+                    width: 28; height: 22
+                    Accessible.name: qsTr("Choose %1 color").arg(parent.label)
+                    background: Rectangle {
+                        radius: 4; color: editor.colors[swatch.parent.field]
+                        border.color: swatch.visualFocus ? ui.accent : ui.muted
+                    }
+                    onClicked: {
+                        const picked = shell.pickColor(editor.colors[parent.field])
+                        if (picked.length) editor.update(parent.field, picked)
+                    }
+                }
             }
             ColorEntry { id: accent; label: qsTr("Accent"); field: editor.paletteName + "Accent" }
             ColorEntry { id: background; label: qsTr("Background"); field: editor.paletteName }
-            SettingsText { secondary: true; text: qsTr("Enter colors as #RRGGBB. Save applies both palettes.") }
+            SettingsText { secondary: true; text: qsTr("Click a swatch or enter a color as #RRGGBB. Save applies both palettes.") }
             Row {
                 spacing: 8
                 SettingsButton { objectName: "cancelTheme"; text: qsTr("Cancel"); onClicked: page.draft = null }

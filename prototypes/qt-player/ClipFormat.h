@@ -1,0 +1,31 @@
+#pragma once
+
+#include <QDir>
+#include <QStringList>
+#include <QTemporaryDir>
+
+struct ClipRange {
+    double duration = 0, start = 0, end = 0;
+    bool valid() const;
+    void adjust(bool trailing, double time, double step);
+    void moveTo(double time);
+    static QString timestamp(double time);
+};
+
+struct ClipFormat {
+    enum Mode { Joined, Video, Audio, Separate };
+
+    ClipRange range;
+    QString source, externalAudio, subtitle, name;
+    int videoStream = -1, audioStream = -1, subtitleStream = -1;
+    Mode mode = Joined;
+    double scanEnd = 0;
+
+    static bool supportsText(const QString &codec);
+    QList<Mode> modes() const;
+    QString validate() const;
+    QStringList outputs() const;
+    QStringList arguments(const QDir &stage) const;
+    // Publish the whole directory only after all output files have been verified.
+    QString publish(QTemporaryDir &stage) const;
+};

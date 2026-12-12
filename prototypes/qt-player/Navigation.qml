@@ -14,7 +14,7 @@ Popup {
     padding: 14
     modal: true
     focus: true
-    background: Rectangle { color: "#1a252b"; border.color: "#42535c"; radius: 10 }
+    background: Rectangle { color: ui.panel; border.color: ui.border; radius: 10 }
 
     function show() { beginEntry(false, -1) }
     function beginEntry(bookmark, index) {
@@ -67,30 +67,31 @@ Popup {
         Accessible.name: text
         background: Rectangle {
             radius: 6
-            color: parent.down || parent.hovered || parent.visualFocus ? "#3a5059"
-                 : parent.highlighted ? "#2d414b" : "transparent"
+            color: parent.down || parent.hovered || parent.visualFocus ? ui.track
+                 : parent.highlighted ? ui.field : "transparent"
         }
         contentItem: Text {
             text: parent.text
             textFormat: Text.PlainText
             verticalAlignment: Text.AlignVCenter
             font.pixelSize: 13
-            color: parent.highlighted ? panel.accent : "#e6eef0"
+            color: parent.highlighted ? panel.accent : ui.text
             elide: Text.ElideRight
         }
     }
     component Field: TextField {
         width: content.width
         height: 34
-        color: "#f5fbfc"; placeholderTextColor: "#9faeb6"
+        color: ui.text; placeholderTextColor: ui.muted
+        selectionColor: ui.accent; selectedTextColor: ui.accentInk
         leftPadding: 10
         background: Rectangle {
-            color: "#111a1f"; radius: 6
-            border.color: parent.activeFocus ? panel.accent : "#42535c"
+            color: ui.background; radius: 6
+            border.color: parent.activeFocus ? panel.accent : ui.border
         }
         onAccepted: panel.submit()
     }
-    component Heading: Text { color: "#e6eef0"; font.pixelSize: 13; font.bold: true; topPadding: 6 }
+    component Heading: Text { color: ui.text; font.pixelSize: 13; font.bold: true; topPadding: 6 }
     contentItem: ScrollView {
         id: scroll
         clip: true
@@ -120,12 +121,12 @@ Popup {
                 Accessible.name: qsTr("Bookmark label")
                 placeholderText: qsTr("Label (optional)")
             }
-            Text { id: error; visible: text.length > 0; width: content.width; wrapMode: Text.Wrap; color: "#ffaaa3" }
+            Text { id: error; visible: text.length > 0; width: content.width; wrapMode: Text.Wrap; color: ui.dark ? "#ffaaa3" : "#a42319" }
             Item {
                 width: content.width; height: 32
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
-                    text: nav.timestamp(playback.duration); color: "#a9bac4"
+                    text: nav.timestamp(playback.duration); color: ui.muted
                 }
                 Row {
                     anchors.right: parent.right

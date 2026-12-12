@@ -6,254 +6,478 @@ Rectangle {
     id: home
     objectName: "historyHome"
     required property color accent
-    readonly property bool editing: visible && search.activeFocus
     signal playFile(string path)
     signal settingsRequested()
     color: ui.background
-    readonly property bool narrow: width < 540
-    readonly property int inset: Math.max(12, (width - 880) / 2)
+    readonly property bool editing: visible && search.activeFocus
+    readonly property bool modalOpen: details.visible || options.visible || confirm.visible || unavailable.visible
+    readonly property bool narrow: width < 600
+    readonly property bool compact: height < 400
+    readonly property int inset: Math.max(narrow ? 12 : 32, (width - 960) / 2)
     readonly property var groups: visible ? historyModel.groups : []
-    function matches(group, row) {
-        return historyModel.matches(group.show + " " + row.title + " " + row.chapter, search.text)
+    readonly property bool filtering: !!search.text.trim()
+    readonly property var results: groups.map(group => ({
+        group: group,
+        rows: filtering ? group.history.filter(entry => historyModel.matches(
+            [entry.name, entry.show, entry.title, group.displayFolder, entry.chapter].join(" "), search.text)) : group.history
+    })).filter(match => match.rows.length)
+    readonly property int count: groups.reduce((total, group) => total + group.history.length, 0)
+    readonly property int matches: results.reduce((total, match) => total + match.rows.length, 0)
+    function showOptions(entry) {
+        options.entry = entry
+        options.open()
+        bookmarks.positionViewAtBeginning()
     }
-    onVisibleChanged: if (visible) search.clear()
-    Component.onCompleted: if (visible) historyModel.refresh()
-
+    function reveal(folder) {
+        if (!historyModel.reveal(folder)) unavailable.open()
+    }
+    onVisibleChanged: {
+        if (visible) {
+            search.clear()
+            search.forceActiveFocus()
+        } else {
+            details.close()
+            options.close()
+            confirm.close()
+        }
+    }
+    Component.onCompleted: {
+        historyModel.setNeedsProgress(tvmaze.needsProgress)
+        if (visible) {
+            historyModel.refresh()
+            search.forceActiveFocus()
+        }
+    }
+    Connections {
+        target: tvmaze
+        function onSettingsChanged() { historyModel.setNeedsProgress(tvmaze.needsProgress) }
+    }
+    Shortcut {
+        sequences: [StandardKey.Find]
+        enabled: home.visible && home.count > 0 && !home.modalOpen
+        onActivated: { search.forceActiveFocus(); search.selectAll() }
+    }
     component Action: Button {
-        id: action
+        id: button
         property bool primary: false
-        implicitHeight: 32
-        horizontalPadding: 10
-        opacity: enabled ? 1 : 0.6
+        property string glyph: ""
+        property string hint: ""
+        property string trailing: ""
+        property bool plain: false
+        property bool iconOnly: !text.length
+        implicitWidth: iconOnly ? 28 : implicitContentWidth + 2 * horizontalPadding
+        implicitHeight: iconOnly ? 28 : 32
+        horizontalPadding: iconOnly ? 6 : primary ? 13 : 10
+        verticalPadding: 0
+        opacity: enabled ? 1 : .55
+        Accessible.name: hint || text
+        ToolTip.visible: hovered && !!hint; ToolTip.text: hint; ToolTip.delay: 500
         background: Rectangle {
-            radius: 7
-            color: action.primary ? home.accent : action.hovered ? ui.track : ui.field
-            border.color: action.visualFocus ? "white" : "transparent"
+            radius: button.iconOnly ? 6 : 8
+            color: button.primary ? home.accent : button.hovered ? ui.field
+                : button.iconOnly && !button.plain ? ui.surface(.045) : "transparent"
+            border.color: button.visualFocus ? ui.ink : button.primary || button.plain ? "transparent"
+                : button.iconOnly ? ui.border : ui.track
         }
-        contentItem: Text {
-            text: action.text
-            textFormat: Text.PlainText
-            font.pixelSize: 12
-            font.weight: Font.DemiBold
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignVCenter
-            color: action.primary ? ui.accentInk : ui.text
-            elide: Text.ElideRight
+        contentItem: RowLayout {
+            spacing: 6
+            HistoryGlyph {
+                visible: !!button.glyph
+                Layout.preferredWidth: button.iconOnly ? 16 : 14; Layout.preferredHeight: button.iconOnly ? 16 : 14
+                symbol: button.glyph; ink: button.primary ? ui.accentInk : ui.muted
+            }
+            Text {
+                visible: !button.iconOnly
+                Layout.fillWidth: true; Layout.minimumWidth: 0
+                text: button.text; textFormat: Text.PlainText
+                font.pixelSize: 12; font.weight: Font.DemiBold
+                color: button.primary ? ui.accentInk : ui.text; elide: Text.ElideRight
+            }
+            HistoryGlyph {
+                visible: !!button.trailing
+                Layout.preferredHeight: 12; Layout.preferredWidth: 12
+                symbol: button.trailing; ink: ui.text
+            }
+            Text {
+                visible: button.objectName === "historyOpen" && !home.narrow
+                leftPadding: 8; text: Qt.platform.os === "osx" ? "⌘O" : "Ctrl+O"
+                color: ui.accentInk; opacity: .65; font.pixelSize: 12; font.weight: Font.DemiBold
+            }
         }
     }
-    ColumnLayout {
-        anchors.fill: parent
-        anchors.leftMargin: home.inset
-        anchors.rightMargin: home.inset
-        anchors.topMargin: home.narrow ? 10 : 24
-        spacing: 10
+    Rectangle {
+        id: bar
+        width: parent.width; height: home.compact ? 44 : 56; color: ui.background
+        Rectangle { width: parent.width; height: 1; y: parent.height - 1; color: ui.border }
         RowLayout {
-            Layout.fillWidth: true
-            Text {
-                Layout.fillWidth: true
-                text: qsTr("History")
-                color: ui.text
-                font.pixelSize: home.narrow ? 21 : 26
-                font.weight: Font.DemiBold
+            anchors.fill: parent; anchors.leftMargin: 16; anchors.rightMargin: 14; spacing: 12
+            Rectangle {
+                implicitWidth: 23; implicitHeight: 18; radius: 3; color: home.accent
+                HistoryGlyph { width: 11; height: 11; anchors.centerIn: parent; symbol: "play"; ink: ui.background }
             }
-            Action {
-                objectName: "clearHistory"
-                visible: home.groups.length > 0
-                text: home.narrow ? "×" : qsTr("Clear All")
-                Accessible.name: qsTr("Clear history")
-                onClicked: confirm.open()
-            }
+            Text { Layout.fillWidth: true; text: qsTr("Player"); font.pixelSize: 13; font.bold: true; color: ui.text }
             Action {
                 objectName: "historySettings"
-                text: home.narrow ? "⚙" : qsTr("Settings")
-                Accessible.name: qsTr("Settings")
+                plain: true; hint: qsTr("Settings")
+                contentItem: Glyph { symbol: "sliders"; ink: ui.muted }
                 onClicked: home.settingsRequested()
             }
             Action {
                 objectName: "historyOpen"
-                text: qsTr("Open File…")
-                primary: true
+                primary: true; glyph: "plus"; text: qsTr("Open file")
                 onClicked: playback.chooseFile()
             }
         }
-        TextField {
-            id: search
-            objectName: "historySearch"
-            visible: home.groups.length > 0
-            Layout.fillWidth: true
-            Layout.preferredHeight: 34
-            placeholderText: qsTr("Search history · words in any order")
-            placeholderTextColor: ui.muted
-            color: ui.text
-            background: Rectangle {
-                radius: 7; color: ui.field
-                border.color: search.activeFocus ? home.accent : ui.border
+    }
+    ColumnLayout {
+        anchors { top: bar.bottom; bottom: parent.bottom; left: parent.left; right: parent.right }
+        anchors.leftMargin: home.inset; anchors.rightMargin: home.inset
+        anchors.topMargin: home.compact ? 6 : home.narrow ? 16 : 32
+        spacing: home.compact ? 8 : home.narrow ? 16 : 28
+        RowLayout {
+            visible: home.count > 0 && !home.compact
+            Layout.fillWidth: true; spacing: 10
+            Text { text: qsTr("History"); color: ui.text; font.pixelSize: home.narrow ? 23 : 28; font.weight: Font.DemiBold }
+            Text {
+                objectName: "historyCount"
+                Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.alignment: Qt.AlignBottom; Layout.bottomMargin: 4
+                text: home.filtering ? qsTr("%1 of %2 files").arg(home.matches).arg(home.count)
+                    : home.count === 1 ? qsTr("1 file") : qsTr("%1 files").arg(home.count)
+                color: ui.muted; font.pixelSize: 12; elide: Text.ElideRight
             }
-            Keys.onEscapePressed: { clear(); focus = false }
+            Action {
+                objectName: "clearHistory"; glyph: "trash"; hint: qsTr("Clear all history")
+                onClicked: confirm.open()
+            }
+        }
+        RowLayout {
+            visible: home.count > 0
+            Layout.fillWidth: true
+            TextField {
+                id: search
+                objectName: "historySearch"
+                Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.preferredHeight: home.compact ? 30 : 38
+                leftPadding: 34; rightPadding: 32; font.pixelSize: 13
+                placeholderText: home.narrow ? qsTr("Search history") : qsTr("Search history · words in any order")
+                Accessible.name: qsTr("Search history")
+                color: ui.text; placeholderTextColor: ui.surface(.35)
+                selectionColor: home.accent; selectedTextColor: ui.accentInk
+                background: Rectangle {
+                    color: ui.surface(.05); radius: 8
+                    HistoryGlyph { x: 11; anchors.verticalCenter: parent.verticalCenter; symbol: "search" }
+                }
+                Action {
+                    anchors { right: parent.right; rightMargin: 4; verticalCenter: parent.verticalCenter }
+                    visible: !!search.text; plain: true; glyph: "close"; hint: qsTr("Clear search")
+                    onClicked: { search.clear(); search.forceActiveFocus() }
+                }
+                cursorDelegate: Rectangle { width: 2; color: home.accent; visible: search.activeFocus && search.cursorVisible }
+                Keys.onEscapePressed: { clear(); focus = false }
+                onTextChanged: { historyModel.collapseAll(); cards.positionViewAtBeginning() }
+            }
+            Action {
+                visible: home.compact; glyph: "trash"; hint: qsTr("Clear all history")
+                onClicked: confirm.open()
+            }
         }
         ListView {
             id: cards
             objectName: "historyList"
-            Layout.fillHeight: true
-            Layout.fillWidth: true
-            clip: true
-            spacing: 12
-            model: home.groups.filter(group => group.history.some(row => home.matches(group, row)))
-            ScrollBar.vertical: ScrollBar {}
-            Text {
+            Layout.fillHeight: true; Layout.fillWidth: true
+            clip: true; spacing: 16; bottomMargin: 16
+            model: home.results
+            ScrollBar.vertical: ScrollBar { x: parent.width - 6; width: 6 }
+            Column {
                 anchors.centerIn: parent
-                width: parent.width
-                horizontalAlignment: Text.AlignHCenter
-                wrapMode: Text.Wrap
-                visible: cards.count === 0
-                text: home.groups.length ? qsTr("No matching files") : qsTr("Open a file or drop it here to start watching.")
-                color: ui.muted
-                font.pixelSize: 15
+                width: parent.width; visible: cards.count === 0; spacing: 8
+                Text {
+                    width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
+                    text: home.count ? qsTr("No matching files") : qsTr("Open a file or drop it here to start watching.")
+                    color: ui.text; font.pixelSize: 16; font.weight: Font.Medium
+                }
+                Text {
+                    visible: home.count > 0 && !home.compact
+                    width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
+                    text: qsTr("Try fewer words or a different filename or folder.")
+                    color: ui.muted; font.pixelSize: 13
+                }
+                Action {
+                    visible: home.count > 0; anchors.horizontalCenter: parent.horizontalCenter
+                    text: qsTr("Clear search"); onClicked: { search.clear(); search.forceActiveFocus() }
+                }
             }
             delegate: Rectangle {
                 id: card
                 required property var modelData
-                readonly property var group: modelData
-                readonly property var rows: group.expanded ? group.files
-                    : search.text.trim().length ? group.history.filter(row => home.matches(group, row)) : []
-                width: cards.width - 8
-                height: body.implicitHeight + 24
-                radius: 12; color: ui.panel; border.color: ui.border
-                Image {
-                    id: still
-                    objectName: "historyStill"
-                    x: 12; y: 12; width: 134; height: 75
-                    visible: status === Image.Ready && sourceSize.width > 1
-                    source: home.visible && !home.narrow && card.group.available ? card.group.still : ""
-                    fillMode: Image.PreserveAspectFit
-                    asynchronous: true
-                    cache: false
+                readonly property var group: modelData.group
+                readonly property var tv: {
+                    const rev = tvmaze.revision
+                    return tvmaze.enabled ? tvmaze.metadata(group.path, group.filenames, group.finished) : ({})
+                }
+                readonly property string nextFile: {
+                    const rev = tvmaze.revision
+                    if (!tvmaze.options.order || !group.watched || !group.available) return group.next
+                    const index = tvmaze.adjacent(group.path, group.filenames, 1)
+                    return index >= 0 ? group.folder + "/" + group.filenames[index] : ""
+                }
+                readonly property bool hasNext: group.watched && !!nextFile
+                readonly property int paddingX: home.narrow ? 13 : 22
+                readonly property int paddingY: home.narrow ? 12 : 17
+                readonly property int summaryHeight: body.implicitHeight + 2 * paddingY
+                width: cards.width
+                height: summaryHeight + (fileList.visible ? fileList.height : 0)
+                radius: 16; color: ui.surface(.035)
+                function request() {
+                    if (tvmaze.enabled && home.visible) tvmaze.request(group.path)
+                }
+                Component.onCompleted: request()
+                Connections {
+                    target: tvmaze
+                    function onSettingsChanged() { card.request() }
+                }
+                Rectangle {
+                    id: art
+                    width: home.narrow ? 0 : tvmaze.options.posters ? 144 : Math.min(190, card.width * .28)
+                    height: card.summaryHeight; visible: width > 0
+                    clip: true; color: ui.background
+                    Rectangle {
+                        anchors.fill: parent
+                        gradient: Gradient {
+                            GradientStop { position: 0; color: home.accent }
+                            GradientStop { position: 1; color: ui.background }
+                        }
+                        opacity: .33
+                    }
+                    HistoryGlyph { symbol: "film"; width: 48; height: 48; anchors.centerIn: parent }
+                    Image {
+                        id: still
+                        objectName: "historyStill"
+                        anchors.fill: parent
+                        fillMode: Image.PreserveAspectCrop; asynchronous: true; cache: false
+                        source: home.visible && !home.narrow && card.group.available && remote.status !== Image.Ready ? card.group.still : ""
+                        visible: status === Image.Ready && sourceSize.width > 1
+                    }
+                    Rectangle { anchors.fill: parent; color: ui.background; visible: remote.status === Image.Ready }
+                    Image {
+                        id: remote
+                        anchors.fill: parent; objectName: "historyArtwork"
+                        asynchronous: true
+                        fillMode: card.tv.poster ? Image.PreserveAspectFit : Image.PreserveAspectCrop
+                        source: home.visible && !home.narrow ? card.tv.poster || card.tv.still || "" : ""
+                    }
+                    // Round just the two outside corners without clipping the poster's right edge.
+                    Repeater {
+                        model: fileList.visible ? 1 : 2
+                        Canvas {
+                            required property int index
+                            property color canvasColor: ui.background
+                            onCanvasColorChanged: requestPaint()
+                            width: 16; height: 16
+                            y: index ? art.height - height : 0; transformOrigin: Item.Center
+                            transform: Scale { origin.y: 8; yScale: index ? -1 : 1 }
+                            onPaint: {
+                                const c = getContext("2d")
+                                c.reset(); c.fillStyle = canvasColor
+                                c.beginPath(); c.moveTo(0,0); c.lineTo(0,16)
+                                c.arc(16,16,16,Math.PI,1.5*Math.PI)
+                                c.closePath(); c.fill()
+                            }
+                        }
+                    }
                 }
                 ColumnLayout {
                     id: body
-                    x: 12; y: 12; width: parent.width - 24
-                    spacing: 7
+                    x: art.width + card.paddingX; y: card.paddingY
+                    width: card.width - art.width - 2 * card.paddingX
+                    spacing: 4
                     RowLayout {
-                        Layout.fillWidth: true
-                        Layout.leftMargin: still.visible ? 148 : 0
+                        Layout.fillWidth: true; spacing: 8
                         Text {
-                            Layout.fillWidth: true
-                            text: card.group.show
-                            textFormat: Text.PlainText
-                            font.pixelSize: 19; font.weight: Font.DemiBold
-                            color: ui.text; elide: Text.ElideRight
+                            objectName: "historyTitle"
+                            Layout.minimumWidth: 0
+                            text: card.tv.name || card.group.show; textFormat: Text.PlainText
+                            font.pixelSize: home.narrow ? 19 : 24; font.weight: Font.DemiBold
+                            color: ui.text; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
                         }
-                        Text { text: card.group.when; color: ui.muted; font.pixelSize: 12 }
+                        Text {
+                            visible: !!text && !home.narrow && body.width > 500
+                            text: card.tv.progress || ""; color: ui.muted; font.pixelSize: 11; padding: 4
+                            Rectangle { anchors.fill: parent; radius: 10; color: ui.field; z: -1 }
+                        }
                         Action {
-                            text: "×"; implicitWidth: 30
-                            Accessible.name: qsTr("Remove folder from history")
-                            ToolTip.text: Accessible.name; ToolTip.visible: hovered
+                            visible: tvmaze.enabled
+                            glyph: "info"; plain: true; hint: qsTr("Series details and TVmaze match")
+                            onClicked: details.show(card.group.path)
+                        }
+                        Item { Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.preferredWidth: 0 }
+                        Text {
+                            text: card.group.when; color: ui.muted; font.pixelSize: 11
+                            visible: !home.narrow || body.width > 330
+                        }
+                        Action {
+                            glyph: "trash"; hint: qsTr("Remove this folder from history")
                             onClicked: historyModel.removeFolder(card.group.folder)
                         }
                     }
                     Text {
-                        Layout.fillWidth: true
-                        Layout.leftMargin: still.visible ? 148 : 0
-                        text: card.group.title + (card.group.chapter && card.group.chapter.toLowerCase() !== "episode"
-                            ? "  ·  " + card.group.chapter : "")
-                        textFormat: Text.PlainText
-                        font.pixelSize: 14; color: ui.text; elide: Text.ElideMiddle
+                        Layout.fillWidth: true; Layout.minimumWidth: 0
+                        text: [card.tv.episodeLabel || card.group.episodeLabel, card.tv.episodeTitle,
+                               /^episode$/i.test(card.group.chapter) ? "" : card.group.chapter].filter(Boolean).join("  ·  ")
+                        color: ui.muted; textFormat: Text.PlainText; font.pixelSize: 13; font.weight: Font.DemiBold
+                        wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
                     }
                     Text {
-                        Layout.fillWidth: true
-                        Layout.leftMargin: still.visible ? 148 : 0
-                        text: card.group.folder + "  ↗"; textFormat: Text.PlainText
-                        color: home.accent; font.pixelSize: 12; elide: Text.ElideMiddle
-                        Accessible.role: Accessible.Link
-                        Accessible.onPressAction: historyModel.reveal(card.group.folder)
-                        HoverHandler { cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: historyModel.reveal(card.group.folder) }
-                    }
-                    Rectangle {
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 4; radius: 2; color: ui.track
-                        Rectangle {
-                            width: parent.width * card.group.percent / 100
-                            height: parent.height; radius: 2; color: home.accent
-                        }
+                        Layout.fillWidth: true; Layout.minimumWidth: 0
+                        visible: !!text && (home.narrow || body.width <= 500)
+                        text: card.tv.progress || ""; color: ui.muted; font.pixelSize: 11
                     }
                     Text {
-                        Layout.fillWidth: true
-                        text: card.group.status + (card.group.percent ? "  ·  " + card.group.percent + "%" : "")
-                            + (card.group.bookmarks ? "  ·  " + qsTr("%1 bookmarks").arg(card.group.bookmarks) : "")
-                        color: ui.muted; font.pixelSize: 12; elide: Text.ElideRight
+                        Layout.fillWidth: true; Layout.minimumWidth: 0
+                        visible: !!text; text: card.tv.episodeSummary || ""
+                        color: ui.muted; textFormat: Text.PlainText; font.pixelSize: 11
+                        wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
+                        HoverHandler { id: summaryHover }
+                        ToolTip.text: text; ToolTip.visible: truncated && summaryHover.hovered
                     }
                     RowLayout {
-                        Layout.fillWidth: true
+                        Layout.fillWidth: true; visible: !!card.tv.missing
+                        HistoryGlyph { ink: ui.dark ? "#ff9800" : "#9c4600"; symbol: "warning"; implicitWidth: 13; implicitHeight: 13 }
+                        Text {
+                            Layout.fillWidth: true; Layout.minimumWidth: 0
+                            text: card.tv.missing || ""; color: ui.dark ? "#ff9800" : "#9c4600"
+                            font.pixelSize: 11; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
+                        }
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true; spacing: 4
+                        Glyph { implicitWidth: 13; implicitHeight: 13; symbol: "folder"; ink: ui.muted }
+                        Text {
+                            Layout.minimumWidth: 0; text: card.group.displayFolder; textFormat: Text.PlainText
+                            font.pixelSize: 11; font.underline: true; color: ui.muted; elide: Text.ElideMiddle
+                            Accessible.role: Accessible.Link
+                            Accessible.onPressAction: home.reveal(card.group.folder)
+                        }
+                        HistoryGlyph { implicitWidth: 12; implicitHeight: 12; symbol: "external" }
+                        Item { Layout.fillWidth: true; Layout.preferredWidth: 0 }
+                        HoverHandler { cursorShape: Qt.PointingHandCursor }
+                        TapHandler { onTapped: home.reveal(card.group.folder) }
+                    }
+                    Rectangle {
+                        visible: card.group.duration > 0
+                        Layout.fillWidth: true; Layout.topMargin: 9; Layout.preferredHeight: 4; radius: 2; color: ui.border
+                        Rectangle {
+                            width: parent.width * (card.group.watched ? 1 : Math.min(1, card.group.position / Math.max(1, card.group.duration)))
+                            height: parent.height; radius: 2; color: card.group.watched ? ui.surface(.33) : home.accent
+                        }
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true; Layout.bottomMargin: 9
+                        Text { text: card.group.clock; color: ui.muted; font.pixelSize: 11 }
+                        Row {
+                            visible: !!card.group.bookmarks; spacing: 3
+                            Glyph { width: 12; height: 12; symbol: "bookmark"; ink: ui.muted }
+                            Text { text: card.group.bookmarks; color: ui.muted; font.pixelSize: 11 }
+                        }
+                        Item { Layout.fillWidth: true }
+                        HistoryGlyph { visible: card.group.watched; symbol: "finished"; implicitWidth: 12; implicitHeight: 12 }
+                        Text {
+                            text: card.group.watched ? qsTr("Finished") : qsTr("%1% watched").arg(card.group.percent)
+                            color: ui.muted; font.pixelSize: 11
+                        }
+                    }
+                    Row {
+                        spacing: body.width < 320 ? 6 : 12
                         Action {
-                            Layout.maximumWidth: body.width - seeFiles.implicitWidth - 8
+                            id: resume
                             objectName: "continueWatching"
-                            primary: true
+                            primary: true; glyph: card.hasNext ? "next" : "play"
+                            width: Math.min(implicitWidth, body.width - seeFiles.width - parent.spacing)
                             text: card.group.loading ? qsTr("Loading…") : !card.group.available ? qsTr("Unavailable")
-                                : !card.group.watched ? qsTr("Continue Watching")
-                                : card.group.next ? qsTr("Play Next File") : qsTr("Play Again")
+                                : !card.group.watched ? (body.width < 290 ? qsTr("Continue") : qsTr("Continue Watching"))
+                                : card.hasNext ? qsTr("Play Next File") : qsTr("Play Again")
                             enabled: !card.group.loading && card.group.available
-                            onClicked: home.playFile(card.group.watched && card.group.next ? card.group.next : card.group.path)
+                            onClicked: home.playFile(card.hasNext ? card.nextFile : card.group.path)
                         }
                         Action {
                             id: seeFiles
                             objectName: "seeFiles"
                             text: card.group.expanded ? qsTr("Hide Files") : qsTr("See Files")
+                            trailing: card.group.expanded ? "up" : "down"
                             onClicked: historyModel.expand(card.group.folder, !card.group.expanded)
                         }
                     }
-                    Text {
-                        visible: card.group.expanded && !card.group.readable && !card.group.loading
-                        text: qsTr("Folder unavailable"); color: "#e2cba8"
-                    }
-                    ListView {
-                        id: fileList
-                        visible: count > 0
-                        clip: true
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: Math.min(count * 50, Math.max(100, cards.height - 220))
-                        model: card.rows
-                        ScrollBar.vertical: ScrollBar {}
-                        delegate: RowLayout {
-                            id: file
-                            required property var modelData
-                            width: fileList.width - 8; height: 50
-                            ItemDelegate {
-                                id: fileButton
-                                Layout.fillWidth: true
-                                enabled: file.modelData.available
-                                Accessible.name: file.modelData.name
-                                background: Rectangle {
-                                    color: fileButton.hovered || fileButton.visualFocus ? ui.track : ui.field
-                                    radius: 6
-                                }
-                                contentItem: Column {
-                                    Text {
-                                        text: file.modelData.name; textFormat: Text.PlainText
-                                        width: parent.width; color: home.accent; elide: Text.ElideMiddle
-                                        font.pixelSize: 13
-                                    }
-                                    Text {
-                                        text: file.modelData.available ? file.modelData.status
-                                            + (file.modelData.percent ? "  ·  " + file.modelData.percent + "%" : "")
-                                            : qsTr("Unavailable")
-                                        color: ui.muted; font.pixelSize: 11
-                                    }
-                                }
-                                onClicked: home.playFile(file.modelData.path)
-                            }
-                            Action {
-                                visible: file.modelData.recent
-                                text: "×"; implicitWidth: 30
-                                Accessible.name: qsTr("Remove file from history")
-                                ToolTip.text: Accessible.name; ToolTip.visible: hovered
-                                onClicked: historyModel.removeFile(file.modelData.path)
-                            }
-                        }
+                }
+                HistoryFiles {
+                    id: fileList
+                    y: card.summaryHeight; width: parent.width
+                    group: card.group
+                    rows: group.expanded ? group.files : home.filtering ? card.modelData.rows : []
+                    maxHeight: Math.max(108, cards.height - 70)
+                    onOptions: entry => home.showOptions(entry)
+                }
+                Rectangle { anchors.fill: parent; radius: parent.radius; color: "transparent"; border.color: ui.surface(.13) }
+            }
+        }
+    }
+    HistoryDetails { id: details }
+    Popup {
+        id: options
+        property var entry: ({})
+        anchors.centerIn: parent; modal: true; focus: true
+        width: Math.min(390, home.width - 24)
+        height: Math.min(home.height - 16, 100 + (bookmarks.count > 0 ? 24 + bookmarks.count * 32 : 0))
+        padding: 12
+        background: Rectangle { color: ui.panel; radius: 12; border.color: ui.track }
+        contentItem: ColumnLayout {
+            spacing: 5
+            Text {
+                text: options.entry.name || ""; textFormat: Text.PlainText; color: ui.text; font.pixelSize: 13; font.bold: true
+                Layout.fillWidth: true; Layout.minimumWidth: 0; elide: Text.ElideMiddle
+            }
+            Text { visible: bookmarks.count > 0; text: qsTr("Open at Bookmark"); font.pixelSize: 12; color: ui.muted }
+            ListView {
+                id: bookmarks
+                objectName: "historyMarks"
+                visible: count > 0
+                Layout.fillHeight: true; Layout.fillWidth: true; Layout.minimumHeight: 0
+                clip: true; model: options.entry.marks || []
+                ScrollBar.vertical: ScrollBar {}
+                delegate: ItemDelegate {
+                    id: mark
+                    required property var modelData
+                    width: bookmarks.width; height: 32; horizontalPadding: 6; verticalPadding: 0
+                    text: nav.timestamp(modelData.time, true) + "    " + (modelData.label || "")
+                    enabled: !!options.entry.available
+                    background: Rectangle { radius: 6; color: mark.hovered || mark.visualFocus ? ui.track : ui.field }
+                    contentItem: Text { text: mark.text; textFormat: Text.PlainText; color: ui.text; font.pixelSize: 13; elide: Text.ElideRight; verticalAlignment: Text.AlignVCenter }
+                    onClicked: {
+                        const path = options.entry.path
+                        const time = modelData.time
+                        options.close()
+                        playback.openAt(path, time)
                     }
                 }
             }
+            RowLayout {
+                Layout.fillWidth: true
+                SettingsButton {
+                    text: Qt.platform.os === "osx" ? qsTr("Show in Finder") : qsTr("Show in folder")
+                    enabled: !!options.entry.available
+                    onClicked: { options.close(); if (!historyModel.revealFile(options.entry.path)) unavailable.open() }
+                }
+                SettingsButton {
+                    text: qsTr("Remove from History"); visible: !!options.entry.recent
+                    onClicked: { options.close(); historyModel.removeFile(options.entry.path) }
+                }
+            }
+            SettingsButton { Layout.alignment: Qt.AlignRight; text: qsTr("Cancel"); onClicked: options.close() }
         }
+    }
+    Dialog {
+        id: unavailable
+        anchors.centerIn: parent; modal: true
+        title: qsTr("Cannot open this folder.")
+        standardButtons: Dialog.Ok
     }
     Dialog {
         id: confirm

@@ -1,0 +1,37 @@
+#pragma once
+
+#include <QObject>
+#include <QThreadPool>
+#include <atomic>
+class Playback;
+
+class FinderTracking final : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(bool supported MEMBER supported CONSTANT)
+    Q_PROPERTY(bool tags MEMBER tags NOTIFY tagsChanged)
+    Q_PROPERTY(int color MEMBER color NOTIFY tagsChanged)
+    Q_PROPERTY(bool comments MEMBER comments NOTIFY commentsChanged)
+    Q_PROPERTY(QString warning MEMBER warning NOTIFY warningChanged)
+public:
+    FinderTracking(Playback &player, bool headless);
+    ~FinderTracking() override;
+signals:
+    void tagsChanged();
+    void commentsChanged();
+    void warningChanged();
+private:
+    void mark();
+    void progress(const QString &path, int percent);
+    void report(bool tagError, QString message);
+    Playback &player;
+    bool tags = false, comments = false, supported = false;
+    int color = 4;
+    QString warning, tagWarning, commentWarning;
+    std::atomic_uint tagGeneration{0}, commentGeneration{0};
+    // Accessed only on the serial metadata queue.
+    unsigned lastGeneration = 0;
+    bool denied = false;
+    QString lastPath;
+    int lastPercent = -1;
+    QThreadPool queue;
+};

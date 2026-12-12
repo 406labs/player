@@ -95,6 +95,27 @@ int main(int argc, char **argv) {
     CHECK(restored.audioKey == record.audioKey && restored.subtitleKey == "off");
     CHECK(restored.delay(true, record.audioKey) == .2 && restored.delay(true, "Spanish") == -.1);
     CHECK(restored.delay(false, "English") == 2 && restored.subtitleRate("English") == 1.001);
+    auto timing = restored.subtitleTiming("English");
+    CHECK(timing.shift(89) == 0 && timing.shift(90) == -1);
+    CHECK(timing.videoTime(92, 89) == 92 * 1.001 + 2);
+    timing.shiftFollowing(90, 1.);
+    CHECK(timing.shifts.isEmpty());
+    timing.shiftFollowing(45, 2.);
+    CHECK(!timing.match(12, 14, 12.5, 15));
+    CHECK(timing.match(10, 12, 110, 115));
+    CHECK(timing.rate == 1.01 && timing.videoTime(110, 110) == 115);
+    restored.setSubtitleTiming("Spanish", timing);
+    CHECK(store.save(moved, restored));
+    CHECK(store.load(moved).subtitleTiming("Spanish").videoTime(110, 110) == 115);
+    CHECK(store.load(moved).subtitleTiming("English").shift(90) == -1);
+    const QByteArray raw = "1\r\n00:00:01,000 --> 00:00:05,000\r\n<i>First</i>\r\n\r\n"
+                           "2\r\n00:00:03,400 --> 00:00:08,000\r\nSecond\r\n";
+    SubtitleTiming cut;
+    cut.shiftFollowing(3, 2);
+    CHECK(cut.retimeSrt(raw, 2, 6) == "1\n00:00:00,000 --> 00:00:03,000\n<i>First</i>\n\n"
+                                      "2\n00:00:03,400 --> 00:00:04,000\nSecond\n\n");
+    CHECK(cut.retimeSrt(raw, 11, 15).isEmpty());
+    CHECK(cut.retimeSrt("invalid", 1, 3).isEmpty());
     CHECK(restored.bookmarks == record.bookmarks && restored.externalSubtitles == record.externalSubtitles);
     CHECK(store.load(other).percent() == 0);
     settings.setValue("resume/" + digest(other), 12.);
