@@ -81,6 +81,18 @@ struct ClipTimelineStateTests {
         #expect(abs((later?.preview ?? 0) - 20.96) < 1e-9)
     }
 
+    @Test func aScrubOrMoveSendsTheArrowsBackToTheStart() {
+        var view = state()
+        let clip = selection(10, 20)
+        view.beginDrag(.end, at: 212, selection: clip, session: session)
+        view.endDrag()
+        view.beginDrag(.scrub, at: 400, selection: clip, session: session)
+        view.endDrag()
+        let nudged = view.nudged(clip, later: true, coarse: true, step: 0.04)
+        #expect(abs((nudged?.selection.start ?? 0) - 11) < 1e-9)
+        #expect(abs((nudged?.selection.end ?? 0) - 20) < 1e-9)
+    }
+
     @Test func scrollingPansOrZoomsAroundThePointer() {
         let view = state()
         #expect(panned(view.scroll(dx: 0, dy: 3, zoom: false, pointerX: 312), by: 18))

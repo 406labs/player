@@ -46,7 +46,7 @@ struct ClipTimelineState {
 
     mutating func beginDrag(_ mode: Mode, at x: Double, selection: ClipSelection, session: UUID) {
         drag = Drag(mode: mode, original: selection, originTime: time(x), session: session)
-        if mode == .end { lastEdge = .end } else if mode == .start || mode == .move { lastEdge = .start }
+        lastEdge = mode == .end ? .end : .start
     }
 
     mutating func endDrag() { drag = nil }

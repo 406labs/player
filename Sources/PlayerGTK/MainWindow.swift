@@ -338,7 +338,8 @@ final class MainWindow {
         addShortcut(controller, "Escape") { [weak self, weak model] in
             guard let self, let model, adw_application_window_get_visible_dialog(cast(self.window)) == nil,
                   ClipPanelKeys.escapeClosesPanel(open: model.showClipExport, editing: self.editing,
-                                                  visualDragging: self.visualSync?.isDragging == true) else { return false }
+                                                  visualDragging: self.visualSync?.isDragging == true,
+                                                  fromWindow: self.fromWindow(controller)) else { return false }
             model.showClipExport = false
             return true
         }
@@ -362,10 +363,15 @@ final class MainWindow {
             return false
         }
         if let clipPanel, ClipPanelKeys.timelineClaims(trigger, focused: clipPanel.ownsKeys) { return false }
-        if let event = gtk_event_controller_get_current_event(controller),
-           gdk_event_get_surface(event) != gtk_native_get_surface(OpaquePointer(window)) { return false }
+        if !fromWindow(controller) { return false }
         guard !PlayerCommands.firesWhileTyping(trigger) else { return true }
         return !editing
+    }
+
+    /// Whether the key event came from the window itself rather than a popover or menu on top of it.
+    private func fromWindow(_ controller: OpaquePointer?) -> Bool {
+        guard let event = gtk_event_controller_get_current_event(controller) else { return true }
+        return gdk_event_get_surface(event) == gtk_native_get_surface(OpaquePointer(window))
     }
 
     /// Whether a text field has keyboard focus.

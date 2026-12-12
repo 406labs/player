@@ -60,8 +60,8 @@ enum ClipPanelKeys {
 
     /// Escape closes an open panel unless a text field is being edited or a visual subtitle drag
     /// wants it to cancel; otherwise it keeps leaving fullscreen.
-    static func escapeClosesPanel(open: Bool, editing: Bool, visualDragging: Bool) -> Bool {
-        open && !editing && !visualDragging
+    static func escapeClosesPanel(open: Bool, editing: Bool, visualDragging: Bool, fromWindow: Bool) -> Bool {
+        open && !editing && !visualDragging && fromWindow
     }
 }
 
@@ -116,7 +116,7 @@ final class ClipTrimPanel {
     private var destroyed = false
     private let font = pango_font_description_from_string("Sans 8")
 
-    var ownsKeys: Bool { !destroyed && (gtk_widget_has_focus(area) != 0 || state.drag != nil) }
+    var ownsKeys: Bool { !destroyed && model.showClipExport && (gtk_widget_has_focus(area) != 0 || state.drag != nil) }
 
     private var editable: Bool {
         !exporter.running && exporter.outputs.isEmpty && exporter.source?.media == model.media
@@ -475,6 +475,8 @@ final class ClipTrimPanel {
             self.updateDrag(x: self.dragOrigin.x + dx)
             self.endDrag()
         }
+        // A gesture GTK cancels, such as when another widget takes the grab, sends no drag-end.
+        onPointerSignal(raw(drag), "cancel") { [weak self] _ in self?.endDrag() }
         gtk_widget_add_controller(area, cast(drag))
 
         let pointer = gtk_event_controller_motion_new()!
@@ -507,7 +509,7 @@ final class ClipTrimPanel {
     /// Pauses for trimming, as on macOS: no preview, playback stopped, seeks while dragging.
     private func beginTracking() {
         model.stopClipPreview()
-        if !model.paused { model.togglePause() }
+        model.engine.set("pause", "yes"); model.paused = true
         model.setScrubbing(true)
     }
 

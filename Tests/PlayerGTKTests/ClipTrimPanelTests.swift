@@ -65,10 +65,12 @@ final class ClipTrimPanelTests {
     }
 
     @Test func escapeClosesThePanelUnlessTypingOrCancellingASubtitleDrag() {
-        #expect(ClipPanelKeys.escapeClosesPanel(open: true, editing: false, visualDragging: false))
-        #expect(!ClipPanelKeys.escapeClosesPanel(open: true, editing: true, visualDragging: false))
-        #expect(!ClipPanelKeys.escapeClosesPanel(open: true, editing: false, visualDragging: true))
-        #expect(!ClipPanelKeys.escapeClosesPanel(open: false, editing: false, visualDragging: false))
+        #expect(ClipPanelKeys.escapeClosesPanel(open: true, editing: false, visualDragging: false, fromWindow: true))
+        #expect(!ClipPanelKeys.escapeClosesPanel(open: true, editing: true, visualDragging: false, fromWindow: true))
+        #expect(!ClipPanelKeys.escapeClosesPanel(open: true, editing: false, visualDragging: true, fromWindow: true))
+        #expect(!ClipPanelKeys.escapeClosesPanel(open: false, editing: false, visualDragging: false, fromWindow: true))
+        // Escape that closes a drop-down list or menu leaves the panel open.
+        #expect(!ClipPanelKeys.escapeClosesPanel(open: true, editing: false, visualDragging: false, fromWindow: false))
     }
 
     // MARK: - What the panel's controls do
@@ -82,7 +84,7 @@ final class ClipTrimPanelTests {
         #expect(player.model.clipExporter.audioTitle.contains("Commentary"))
         player.model.adjustClipEdge(.end, to: 10)
         #expect(abs((player.model.clipExporter.selection?.end ?? 0) - 10) < 0.05)
-        #expect(ClipExportText.length(player.model.clipExporter.rangeDuration) == ClipSelection.timestamp(player.model.clipExporter.rangeDuration ?? 0))
+        #expect(ClipExportText.length(player.model.clipExporter.rangeDuration) == "00:10.000")
     }
 
     private static let ffmpeg = ["/usr/bin/ffmpeg", "/usr/local/bin/ffmpeg"].first { FileManager.default.isExecutableFile(atPath: $0) }
