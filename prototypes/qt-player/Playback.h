@@ -4,6 +4,8 @@
 #include <QQuickImageProvider>
 #include <QMutex>
 #include <QTimer>
+#include <QVariant>
+#include <QUrl>
 #include <mpv/client.h>
 #include <memory>
 
@@ -26,8 +28,15 @@ class Playback : public QObject {
     Q_PROPERTY(bool paused MEMBER paused NOTIFY changed)
     Q_PROPERTY(bool subtitles MEMBER subtitles NOTIFY changed)
     Q_PROPERTY(QString preview MEMBER preview NOTIFY previewChanged)
+    Q_PROPERTY(QStringList episodes MEMBER episodes NOTIFY folderChanged)
+    Q_PROPERTY(int episode MEMBER episode NOTIFY folderChanged)
+    Q_PROPERTY(QVariantList audioTracks MEMBER audioTracks NOTIFY tracksChanged)
+    Q_PROPERTY(QVariantList subtitleTracks MEMBER subtitleTracks NOTIFY tracksChanged)
+    Q_PROPERTY(int volume READ volume WRITE setVolume NOTIFY volumeChanged)
+    Q_PROPERTY(double audioDelay MEMBER audioDelay NOTIFY changed)
+    Q_PROPERTY(double subtitleDelay MEMBER subtitleDelay NOTIFY changed)
 public:
-    explicit Playback(PreviewImages *images);
+    Playback(PreviewImages *images, bool headless);
     ~Playback() override;
     mpv_handle *handle() const { return client.get(); }
     void rendererReady();
@@ -35,6 +44,13 @@ public:
     void open(const QString &path);
     void save();
     Q_INVOKABLE void chooseFile();
+    Q_INVOKABLE void openDroppedFile(const QUrl &url);
+    Q_INVOKABLE void openEpisode(int index);
+    Q_INVOKABLE void chooseTrack(bool audio, int id);
+    Q_INVOKABLE void setDelay(bool audio, double seconds);
+    int volume() const { return level; }
+    void setVolume(int value);
+    Q_INVOKABLE void toggleMute() { setVolume(level ? 0 : unmuted); }
     Q_INVOKABLE void chooseSubtitles();
     Q_INVOKABLE void addSubtitles(const QString &path);
     Q_INVOKABLE void toggleSubtitles();
@@ -43,13 +59,23 @@ public:
     Q_INVOKABLE void requestPreview(double seconds);
     Q_INVOKABLE void clearPreview();
     QString title, error, preview;
+    QStringList episodes;
+    int episode = -1;
+    QVariantList audioTracks, subtitleTracks;
+    double audioDelay = 0, subtitleDelay = 0;
     double position = 0, duration = 0;
     bool paused = false, subtitles = true;
 signals:
     void changed();
     void previewChanged();
     void frameRequested();
+    void folderChanged();
+    void tracksChanged();
+    void volumeChanged();
 private:
+    void scanFolder();
+    void readTracks(const mpv_node &tracks);
+    int level = 80, unmuted = 80;
     void drain();
     void load();
     void startPreview();

@@ -1,5 +1,10 @@
 #include "Playback.h"
 #include <QCryptographicHash>
+#include <QCollator>
+#include <QDir>
+#include <QFutureWatcher>
+#include <QtConcurrentRun>
+#include <algorithm>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QSettings>
@@ -15,18 +20,26 @@ QImage PreviewImages::requestImage(const QString &, QSize *size, const QSize &) 
     return current;
 }
 
-Playback::Playback(PreviewImages *provider) : images(provider) {
+Playback::Playback(PreviewImages *provider, bool headless) : images(provider) {
     client.reset(mpv_create());
     if (!client) qFatal("Cannot create libmpv");
     for (const auto &[name, value] : {std::pair{"vo", "libmpv"}, {"hwdec", "auto-safe"},
             {"keep-open", "yes"}, {"load-scripts", "no"}, {"ytdl", "no"},
             {"config", "no"}, {"sub-auto", "fuzzy"}, {"video-timing-offset", "0"}})
         mpv_set_option_string(handle(), name, value);
+    if (headless) mpv_set_option_string(handle(), "ao", "null");
+    QSettings settings;
+    level = qBound(0, settings.value("volume", 80).toInt(), 100);
+    unmuted = level ? level : qBound(1, settings.value("unmuted", 80).toInt(), 100);
+    mpv_set_option_string(handle(), "volume", QByteArray::number(level).constData());
     if (mpv_initialize(handle()) < 0) qFatal("Cannot initialize libmpv");
     mpv_observe_property(handle(), 0, "time-pos", MPV_FORMAT_DOUBLE);
     mpv_observe_property(handle(), 0, "duration", MPV_FORMAT_DOUBLE);
     mpv_observe_property(handle(), 0, "pause", MPV_FORMAT_FLAG);
     mpv_observe_property(handle(), 0, "sub-visibility", MPV_FORMAT_FLAG);
+    mpv_observe_property(handle(), 0, "track-list", MPV_FORMAT_NODE);
+    mpv_observe_property(handle(), 0, "audio-delay", MPV_FORMAT_DOUBLE);
+    mpv_observe_property(handle(), 0, "sub-delay", MPV_FORMAT_DOUBLE);
     mpv_set_wakeup_callback(handle(), [](void *ctx) {
         auto *self = static_cast<Playback *>(ctx);
         QMetaObject::invokeMethod(self, &Playback::drain, Qt::QueuedConnection);
@@ -79,7 +92,107 @@ void Playback::chooseSubtitles() {
     const QString path = QFileDialog::getOpenFileName(nullptr, tr("Open subtitles"), {}, tr("Subtitles (*.srt *.ass *.ssa *.vtt)"));
     if (!path.isEmpty()) addSubtitles(path);
 }
-void Playback::addSubtitles(const QString &path) { command({"sub-add", path, "select"}); }
+void Playback::openDroppedFile(const QUrl &url) {
+    if (!url.isLocalFile()) return;
+    const QString path = url.toLocalFile();
+    const QFileInfo info(path);
+    if (!info.isFile()) return;
+    const QStringList subtitleTypes{"srt", "ass", "ssa", "vtt"};
+    if (subtitleTypes.contains(info.suffix().toLower())) {
+        if (loaded) addSubtitles(path);
+        return;
+    }
+    open(path);
+}
+void Playback::addSubtitles(const QString &path) {
+    command({"sub-add", path, "select"});
+    command({"set", "sub-visibility", "yes"});
+}
+void Playback::setVolume(int value) {
+    value = qBound(0, value, 100);
+    if (level == value) return;
+    level = value;
+    if (level) unmuted = level;
+    command({"set", "volume", QString::number(level)});
+    QSettings settings;
+    settings.setValue("volume", level);
+    settings.setValue("unmuted", unmuted);
+    emit volumeChanged();
+}
+void Playback::setDelay(bool audio, double seconds) {
+    if (loaded && std::isfinite(seconds))
+        command({"set", audio ? "audio-delay" : "sub-delay", QString::number(seconds, 'f', 2)});
+}
+void Playback::chooseTrack(bool audio, int id) {
+    if (!loaded) return;
+    command({"set", audio ? "aid" : "sid", id ? QString::number(id) : "no"});
+    if (!audio && id) command({"set", "sub-visibility", "yes"});
+}
+void Playback::readTracks(const mpv_node &tracks) {
+    audioTracks.clear();
+    subtitleTracks.clear();
+    if (tracks.format == MPV_FORMAT_NODE_ARRAY) {
+        for (int i = 0; i < tracks.u.list->num; ++i) {
+            const auto &track = tracks.u.list->values[i];
+            if (track.format != MPV_FORMAT_NODE_MAP) continue;
+            QString type, name, language;
+            int id = 0;
+            bool selected = false;
+            const auto &fields = *track.u.list;
+            for (int j = 0; j < fields.num; ++j) {
+                const QByteArray key(fields.keys[j]);
+                const auto &v = fields.values[j];
+                if (key == "id" && v.format == MPV_FORMAT_INT64) id = int(v.u.int64);
+                if (key == "selected" && v.format == MPV_FORMAT_FLAG) selected = v.u.flag;
+                if (v.format != MPV_FORMAT_STRING) continue;
+                if (key == "type") type = QString::fromUtf8(v.u.string);
+                if (key == "title") name = QString::fromUtf8(v.u.string);
+                if (key == "lang") language = QString::fromUtf8(v.u.string);
+            }
+            if (type != "audio" && type != "sub") continue;
+            if (name.isEmpty()) name = tr("Track %1").arg(id);
+            if (!language.isEmpty()) name += " · " + language;
+            auto &list = type == "audio" ? audioTracks : subtitleTracks;
+            list.append(QVariantMap{{"trackId", id}, {"label", name}, {"selected", selected}});
+        }
+    }
+    emit tracksChanged();
+}
+void Playback::scanFolder() {
+    // Match FolderQueue's single-directory scope without blocking the UI on network mounts.
+    const QFileInfo current(file);
+    episodes = {current.fileName()};
+    episode = 0;
+    emit folderChanged();
+    auto *scan = new QFutureWatcher<QStringList>(this);
+    connect(scan, &QFutureWatcherBase::finished, this, [this, current, scan] {
+        scan->deleteLater();
+        if (file != current.filePath()) return;
+        episodes = scan->result();
+        episode = episodes.indexOf(current.fileName());
+        emit folderChanged();
+    });
+    scan->setFuture(QtConcurrent::run([current] {
+        const QStringList types = QStringLiteral("mkv mp4 m4v mov avi webm mpg mpeg ts m2ts wmv flv ogv mp3 m4a aac flac wav aiff ogg opus").split(' ');
+        QStringList files{current.fileName()};
+        for (const auto &entry : current.dir().entryInfoList(QDir::Files | QDir::Readable, QDir::Unsorted)) {
+            if (entry.fileName() != current.fileName() && types.contains(entry.suffix().toLower()))
+                files.append(entry.fileName());
+        }
+        QCollator order(QLocale().language() == QLocale::C ? QLocale(QLocale::English) : QLocale());
+        order.setNumericMode(true);
+        order.setCaseSensitivity(Qt::CaseInsensitive);
+        std::sort(files.begin(), files.end(), [&](const QString &a, const QString &b) {
+            const int cmp = order.compare(a, b);
+            return cmp ? cmp < 0 : a < b;
+        });
+        return files;
+    }));
+}
+void Playback::openEpisode(int index) {
+    if (index >= 0 && index < episodes.size() && index != episode)
+        open(QFileInfo(file).dir().filePath(episodes.at(index)));
+}
 void Playback::toggleSubtitles() { command({"cycle", "sub-visibility"}); }
 void Playback::togglePause() { command({"cycle", "pause"}); }
 void Playback::seek(double seconds) {
@@ -92,10 +205,15 @@ void Playback::open(const QString &path) {
     clearPreview();
     file = info.canonicalFilePath();
     title = info.fileName();
+    scanFolder();
     resumeKey = "resume/" + QCryptographicHash::hash(file.toUtf8(), QCryptographicHash::Sha256).toHex();
     loaded = false;
     position = duration = 0;
     error.clear();
+    if (ready) {
+        command({"set", "audio-delay", "0"});
+        command({"set", "sub-delay", "0"});
+    }
     emit changed();
     if (ready) load();
 }
@@ -126,6 +244,12 @@ void Playback::drain() {
             auto *p = static_cast<mpv_event_property *>(event->data);
             if (!p->data) continue;
             const QByteArray name(p->name);
+            if (name == "track-list") {
+                readTracks(*static_cast<mpv_node *>(p->data));
+                continue;
+            }
+            if (name == "audio-delay") audioDelay = *static_cast<double *>(p->data);
+            if (name == "sub-delay") subtitleDelay = *static_cast<double *>(p->data);
             if (name == "time-pos") position = *static_cast<double *>(p->data);
             if (name == "duration") duration = *static_cast<double *>(p->data);
             if (name == "pause") paused = *static_cast<int *>(p->data);

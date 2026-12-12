@@ -97,7 +97,7 @@ int main(int argc, char **argv) {
     }
     // Destroy mpv after the Quick window and before releasing the GL context.
     auto *images = new PreviewImages;
-    Playback player(images);
+    Playback player(images, smoke);
     QQmlEngine engine;
     engine.addImageProvider("frames", images);
     std::unique_ptr<QQuickWindow> window(smoke ? new QQuickWindow(control.get()) : new QQuickWindow);
@@ -122,7 +122,7 @@ int main(int argc, char **argv) {
     QObject::connect(window.get(), &QWindow::widthChanged, shell.ui, &QQuickItem::setWidth);
     QObject::connect(window.get(), &QWindow::heightChanged, shell.ui, &QQuickItem::setHeight);
     if (!media.isEmpty()) player.open(media);
-    if (smoke) return runSmoke(context, surface, *control, *window, *shell.ui, player, media, args.value("capture"));
+    if (smoke) return runSmoke(context, surface, *control, *window, *shell.ui, player, args.value("capture"));
     QObject::connect(&app, &QCoreApplication::aboutToQuit, &player, &Playback::save);
     window->show();
     return app.exec();

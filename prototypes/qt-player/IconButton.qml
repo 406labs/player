@@ -12,10 +12,11 @@ Button {
     ToolTip.delay: 500
     implicitHeight: 32
     implicitWidth: 32
-    padding: 5
+    padding: Math.round((width - (width > 32 ? 23 : 20)) / 2)
+    focusPolicy: Qt.TabFocus
     background: Rectangle {
-        radius: 6
-        color: button.down || button.selected ? "#354b54" : button.hovered ? "#293c44" : "transparent"
+        radius: 8
+        color: button.down ? "#43555d" : button.hovered ? "#34454b" : button.selected ? "#29373d" : "transparent"
         border.color: button.visualFocus ? "#a8d4e0" : "transparent"
     }
     contentItem: Canvas {
@@ -34,16 +35,41 @@ Button {
                 if (fill) { c.closePath(); c.fill() } else c.stroke()
             }
             switch (button.symbol) {
-            case "open": line([3,18,3,6,9,6,11,8,20,8,20,10], false); line([3,18,6,11,22,11,19,18,3,18], false); break
+            case "episodes": c.strokeRect(2,4,20,16); line([9,4,9,20],false); break
+            case "previous": case "next":
+                if (button.symbol === "next") { c.translate(24,0); c.scale(-1,1) }
+                c.fillRect(4,5,3,14); line([19,5,7,12,19,19], true); break
+            case "volume": case "muted":
+                line([2,9,6,9,11,5,11,19,6,15,2,15],true)
+                if (button.symbol === "muted") {
+                    line([14,9,21,16],false); line([14,16,21,9],false)
+                } else {
+                    for (let r of [6,10]) { c.beginPath(); c.arc(11,12,r,-0.8,0.8); c.stroke() }
+                }
+                break
+            case "audio":
+                for (let i=0;i<5;++i) {
+                    const h = [3,6,10,6,3][i]
+                    line([4+i*4,12-h,4+i*4,12+h],false)
+                }
+                break
+            case "more":
+                c.beginPath(); c.arc(12,12,10,0,Math.PI*2); c.stroke()
+                for (let x of [7,12,17]) { c.beginPath(); c.arc(x,12,1.3,0,Math.PI*2); c.fill() }
+                break
             case "play": line([7,4,20,12,7,20], true); break
             case "pause": c.fillRect(6,5,4,14); c.fillRect(14,5,4,14); break
             case "back": case "forward":
+                c.save()
                 if (button.symbol === "forward") { c.translate(24,0); c.scale(-1,1) }
-                c.beginPath(); c.arc(12,13,7.5,3.8,8.95); c.stroke()
-                line([5,4,5,9,10,9], false); break
-            case "cc": c.strokeRect(2.5,5,19,14); c.font = "bold 10px sans-serif"; c.fillText("CC",4.5,15.5); break
+                c.beginPath(); c.arc(12,13,9,4.4,10); c.stroke()
+                line([13,1,9,4.5,13,8], false); c.restore()
+                c.font = "bold 9px sans-serif"; c.textAlign = "center"; c.fillText("10",12,16.5); break
+            case "cc":
+                line([3,4,21,4,21,17,13,17,9,21,9,17,3,17,3,4],false)
+                line([6,9,18,9],false); line([6,13,13,13],false); break
             case "pip": c.strokeRect(2.5,4.5,19,15); c.fillRect(11,11,8,6); break
-            case "full": line([4,10,4,5,9,5],false); line([15,5,20,5,20,10],false); line([20,14,20,19,15,19],false); line([9,19,4,19,4,14],false); break
+            case "full": line([4,11,4,4,11,4],false); line([4,4,20,20],false); line([13,20,20,20,20,13],false); break
             }
         }
     }
