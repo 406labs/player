@@ -1,0 +1,62 @@
+import QtQuick
+
+Rectangle {
+    id: card
+    required property bool compact
+    required property color accent
+    property string symbol: ""
+    property string message: ""
+    // A negative value means no progress bar. Zero is a real level.
+    property real progress: -1
+    readonly property int inset: compact ? 10 : 20
+    readonly property int verticalInset: compact ? 7 : 16
+    function show(icon, text, fraction) {
+        symbol = icon
+        message = text
+        progress = fraction
+        timeout.restart()
+    }
+    function dismiss() { timeout.stop() }
+    Timer { id: timeout; interval: 1500 }
+    visible: timeout.running
+    x: compact ? 10 : 28
+    y: compact ? 48 : 28
+    width: Math.max(bar.visible ? bar.width : 0, caption.width) + 2 * inset
+    height: caption.height + 2 * verticalInset + (bar.visible ? 15 : 0)
+    radius: compact ? 8 : 14
+    color: "#bf000000"
+    border.color: compact ? "transparent" : "#1fffffff"
+    Accessible.role: Accessible.StaticText
+    Accessible.name: message
+    Row {
+        id: caption
+        x: card.inset; y: card.verticalInset; spacing: card.compact ? 5 : 8
+        Glyph {
+            id: icon
+            width: card.compact ? 15 : 22; height: width
+            symbol: card.symbol; ink: "#ffffff"
+            anchors.verticalCenter: parent.verticalCenter
+        }
+        Text {
+            text: card.message; color: "white"
+            font.pixelSize: card.compact ? 12 : 18
+            font.weight: Font.DemiBold
+            width: Math.min(implicitWidth, card.parent.width - 2 * (card.x + card.inset) - icon.width - caption.spacing)
+            wrapMode: Text.Wrap
+            maximumLineCount: card.compact ? 1 : 2
+            elide: Text.ElideRight
+            anchors.verticalCenter: parent.verticalCenter
+        }
+    }
+    Rectangle {
+        id: bar
+        objectName: "feedbackProgress"
+        visible: !card.compact && card.progress >= 0
+        x: card.inset; y: caption.y + caption.height + 10
+        width: 180; height: 5; radius: 2.5; color: "#1fffffff"
+        Rectangle {
+            width: parent.width * Math.max(0, Math.min(1, card.progress))
+            height: parent.height; radius: 2.5; color: card.accent
+        }
+    }
+}

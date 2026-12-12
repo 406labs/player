@@ -28,7 +28,7 @@ Open a local file with the empty window's **Open file** button, drop it on the w
 
 The default rail follows the Swift controller dimensions. Below 538 logical pixels the timeline moves above the buttons. Below 398 pixels the utility controls move into **More**. In fullscreen the controls overlay the video and hide during playback after pointer inactivity.
 
-Hover over the timeline during playback or while paused. An ≈ beside the time means the frame is catching up with the pointer. Click to seek. Volume changes and skips show feedback at the top left. Click outside **Episodes** to dismiss it. In PiP, drag the video to move the window or drag any edge or corner to resize it. Leaving PiP restores the previous window state.
+Hover over the timeline during playback or while paused. An ≈ beside the time means the frame is catching up with the pointer. Click to seek. Play, pause, volume, seeks, track and timing changes, and previous or next file actions show brief feedback at the top left. Click outside **Episodes** to dismiss it. In PiP, drag the video to move the window or drag any edge or corner to resize it. Leaving PiP restores the previous window state.
 
 The prototype keeps volume and resume positions in separate Qt settings. Track timing resets when opening another file. The shipping app's saved data is untouched.
 
@@ -64,6 +64,27 @@ prototypes/qt-player/smoke-wayland.sh .build/qt-player/player-qt /tmp/player-way
 
 The smoke scripts create two numbered H.264 files, two silent audio tracks, an SRT sidecar and a nested file that should stay out of the queue. The executable uses temporary settings, null audio output and Qt's offscreen scene renderer. Checks cover decoded pixels, subtitle rendering, track menu clicks, timing, volume and mute, skip distance, six controller widths, timeline previews, PiP, fullscreen state, folder navigation and resume. The capture path is optional. The Wayland script runs a private compositor and leaves the desktop alone.
 
+## Checking each port against macOS
+
+Start from the behavior in the Swift model and the assertions that exercise it. For example, to inventory playback feedback from the repository root, run
+
+```sh
+rg -n 'showIndicator\(|indicatorTimer|indicator = nil|showFeedback: false' Sources/PlayerPresentation
+rg -n 'togglePause\(|model\.indicator|indicatorView\(|FloatingVideoIndicator' Sources/Player Sources/PlayerPresentation
+rg -n 'Indicator|indicator\?' Sources/Player/PlayerApp.swift Sources/Player/*SmokeTest.swift
+```
+
+Trace each action from the rail, keyboard, PiP and system controls into the model. Check which automatic transitions deliberately stay silent. Compare both Swift renderers and carry the matching assertions into `Smoke.cpp`. Test replacement, dismissal, file changes and repeated input alongside the first visible result. Record unsupported paths separately.
+
+| Swift reference | Qt checks and expected behavior |
+| --- | --- |
+| `PlayerModel.togglePause`, `finishPlayback` and `PlayerApp.runInteractionSmokeTest` | A user toggle shows **Paused** or **Playing** with the matching icon and no bar. Autoplay and the automatic pause at the end stay silent. Replay starts at zero. |
+| `PlayerModel.showIndicator`, `open` and `ContentView.indicatorView` | One top-left card. Each action replaces the last and resets the 1.5-second timeout, including while paused. Opening another file clears it. Volume and seeks include a bar even at zero. |
+| `PictureInPicture.FloatingVideoIndicator` | A compact single-line card sits 10 points from the left and 48 from the top, without a progress bar. |
+| Track, delay and file actions in `PlayerModel` and tests in `PlayerApp.swift` | Check track number and label, subtitles off, signed offsets, destination file and folder boundaries. |
+
+The headless Qt run invokes the Space shortcut's activation handler directly because the hidden window has no keyboard focus. It also clicks the actual transport and PiP buttons. OS media key dispatch, chapter detail, and feedback for features still absent from Qt (including bookmarks, clip editing, intro skipping and automatic quality changes) remain outside this coverage.
+
 ## What the prototype establishes
 
 The same QML scene runs on Apple silicon, Ubuntu ARM64 and Windows ARM64. On the Mac and Ubuntu virgl device, libmpv renders into a Qt Quick OpenGL framebuffer. On Linux and Windows with Mesa llvmpipe or softpipe, libmpv renders in software and the same QML item uploads the frame to its texture. Qt and libmpv get frame updates via callbacks. FFmpeg decodes one thumbnail at a time, then picks up the latest hover position. The player caches up to 48 frames for the current file. A switch to Metal, Vulkan or Direct3D rendering would require another integration path. See [Qt's framebuffer documentation](https://doc.qt.io/qt-6/qquickframebufferobject.html).
@@ -74,10 +95,10 @@ The offscreen test checks thumbnail pixels during playback and simulates PiP dra
 
 | Platform | Measured path | Headless result |
 | --- | --- | --- |
-| Apple M4 Pro, Qt 6.12.1 | OpenGL 4.1 on Metal, H.264 decoding through VideoToolbox | 42/42 |
-| Ubuntu 26.04.1 ARM64 in UTM, Qt 6.10.2, private Weston display | OpenGL 2.1 on virgl, CPU video decoding | 41/41 |
-| Same guest, private Xvfb display | Mesa llvmpipe, libmpv software video rendering | 42/42 |
-| Windows 11 Pro ARM64 in UTM, Qt 6.12.1 | Mesa 26.3.2 llvmpipe, libmpv software video rendering | 42/42 |
+| Apple M4 Pro, Qt 6.12.1 | OpenGL 4.1 on Metal, H.264 decoding through VideoToolbox | 61/61 |
+| Ubuntu 26.04.1 ARM64 in UTM, Qt 6.10.2, private Weston display | OpenGL 2.1 on virgl, CPU video decoding | 60/60 |
+| Same guest, private Xvfb display | Mesa llvmpipe, libmpv software video rendering | 61/61 |
+| Windows 11 Pro ARM64 in UTM, Qt 6.12.1 | Mesa 26.3.2 llvmpipe, libmpv software video rendering | 61/61 |
 
 The Ubuntu VM exposed no hardware video decoder. Automatically probing hardware interop could crash the libmpv core thread on exit. The prototype skips that probe on the Linux renderers above. Warm Xvfb runs also exposed incomplete frames with the OpenGL video path on llvmpipe, which motivated the Linux software fallback.
 

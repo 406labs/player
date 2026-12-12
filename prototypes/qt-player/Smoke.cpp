@@ -75,7 +75,16 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         auto *picture = item("previewImage");
         auto *pip = item("pipButton");
         auto *feedback = item("feedback");
-        if (!timeline || !picture || !pip || !feedback) return false;
+        auto *bar = item("feedbackProgress");
+        auto *toggle = root.findChild<QObject *>("togglePlayback");
+        if (!timeline || !picture || !pip || !feedback || !bar || !toggle) return false;
+        const auto card = [&](const QString &symbol, const QString &message, bool progress = false) {
+            return feedback->isVisible() && feedback->property("symbol") == symbol &&
+                feedback->property("message") == message && bar->isVisible() == progress;
+        };
+        // Mirror PlayerApp.runInteractionSmokeTest. A property notification on its own
+        // must never produce a card, even if it changes the transport button.
+        if (!until("noAutomaticPlaybackIndicator", [&] { return !feedback->isVisible(); })) return false;
         const auto mouse = [&](QPointF point, QEvent::Type type, Qt::MouseButtons buttons) {
             const auto button = type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton;
             QMouseEvent event(type, point, point, window.mapToGlobal(point), button, buttons, Qt::NoModifier);
@@ -84,6 +93,11 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         const auto pointer = [&](QQuickItem *item, qreal fraction, QEvent::Type type) {
             mouse(item->mapToScene({item->width()*fraction, item->height()/2}), type,
                   type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton);
+        };
+        const auto click = [&](QQuickItem *item, qreal fraction) {
+            if (!item) { player.fail("Missing control"); return; }
+            pointer(item, fraction, QEvent::MouseButtonPress);
+            pointer(item, fraction, QEvent::MouseButtonRelease);
         };
         const auto previewVisible = [&] {
             if (!picture->isVisible() || picture->height() < 30) return false;
@@ -105,19 +119,50 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         if (!output.isEmpty()) capture().save(output + ".hover.png");
         pointer(video, .7, QEvent::MouseMove);
         if (!until("leaving timeline clears preview", [&] { return player.preview.isEmpty() && !picture->isVisible(); })) return false;
-        player.togglePause();
-        if (!until("pause", [&] { return player.paused; })) return false;
+        click(item("play"), .5);
+        if (!until("pauseIndicator from transport", [&] {
+            return player.paused && card("pause", "Paused") && feedback->position() == QPointF(28,28)
+                && feedback->width() < 220 && item("play")->property("symbol") == "play";
+        })) return false;
+        if (!output.isEmpty()) capture().save(output + ".paused.png");
+        // A hidden QQuickWindow cannot be the active shortcut window. Exercise the
+        // actual Space shortcut's activation handler without taking desktop focus.
+        const auto space = [&] {
+            return toggle->property("enabled").toBool() && QMetaObject::invokeMethod(toggle, "activated");
+        };
+        const double pausedAt = player.position;
+        if (!space() || !until("playIndicator from Space", [&] {
+            return !player.paused && player.position > pausedAt + .05 && card("play", "Playing");
+        })) return false;
+        if (!output.isEmpty()) capture().save(output + ".playing.png");
+        if (!space() || !space() || !space() || !until("rapid toggles end paused", [&] {
+            int paused = 0;
+            return player.paused && card("pause", "Paused")
+                && mpv_get_property(player.handle(), "pause", MPV_FORMAT_FLAG, &paused) >= 0 && paused;
+        })) return false;
+        QElapsedTimer elapsed;
+        elapsed.start();
+        if (!until("pause card remains visible before replacement", [&] {
+            return elapsed.elapsed() >= 900 && card("pause", "Paused");
+        })) return false;
+        player.setVolume(45);
+        elapsed.restart();
+        if (!until("latestIndicatorOutlivesPreviousTimer", [&] {
+            return elapsed.elapsed() >= 800 && card("volume", "Volume 45%", true);
+        })) return false;
+        if (!until("indicatorDismissedWhilePaused", [&] { return player.paused && !feedback->isVisible(); })) return false;
+        if (elapsed.elapsed() < 1400 || elapsed.elapsed() > 2500) {
+            qCritical() << "Unexpected card lifetime (ms)" << elapsed.elapsed();
+            return false;
+        }
         player.seek(4);
-        if (!until("exact seek", [&] { return std::abs(player.position - 4.) < .2; })) return false;
+        if (!until("exact seek with feedback", [&] {
+            return std::abs(player.position - 4.) < .2 && card("skipForward", "0:04 / 0:12", true);
+        })) return false;
         if (!until("visible subtitle glyphs", [&] { return whitePixels() > 70; })) return false;
         if (!output.isEmpty() && !capture().save(output)) { qCritical("Could not save capture"); return false; }
         player.toggleSubtitles();
         if (!until("subtitle toggle removes glyphs", [&] { return !player.subtitles && whitePixels() < 20; })) return false;
-        const auto click = [&](QQuickItem *item, qreal fraction) {
-            if (!item) { player.fail("Missing control"); return; }
-            pointer(item, fraction, QEvent::MouseButtonPress);
-            pointer(item, fraction, QEvent::MouseButtonRelease);
-        };
         auto *tools = root.findChild<QObject *>("tools");
         if (!tools) return false;
         const auto closeTools = [&] { QMetaObject::invokeMethod(tools, "close"); frame(); };
@@ -144,16 +189,24 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             player.fail("Track missing from menu");
         };
         selectTrack("audioButton", player.audioTracks.last());
+        if (!until("audioTrackIndicator", [&] {
+            return card("audio", "Audio 2/2 · " + player.audioTracks.last().toMap()["label"].toString());
+        })) return false;
         player.setDelay(true, .1);
+        if (!until("audioSyncIndicator", [&] { return card("audio", "Audio +0.10 s"); })) return false;
         player.setDelay(false, -.2);
+        if (!until("subtitleSyncIndicator", [&] { return card("cc", "Subtitles -0.20 s"); })) return false;
         if (!until("audio selection and independent track timing", [&] {
             return player.audioTracks.size() == 2 && player.audioTracks.last().toMap()["selected"].toBool()
                 && std::abs(player.audioDelay - .1) < .001 && std::abs(player.subtitleDelay + .2) < .001;
         })) return false;
         selectTrack("ccButton", player.subtitleTracks.first());
-        if (!until("reselecting subtitles restores glyphs", [&] { return player.subtitles && whitePixels() > 70; })) return false;
-        player.chooseTrack(false, 0);
-        if (!until("subtitles off", [&] { return whitePixels() < 20; })) return false;
+        if (!until("subtitleTrackIndicator and visible glyphs", [&] {
+            return player.subtitles && whitePixels() > 70 &&
+                card("cc", "Subtitles 1/1 · " + player.subtitleTracks.first().toMap()["label"].toString());
+        })) return false;
+        player.cycleTrack(false);
+        if (!until("subtitles off", [&] { return whitePixels() < 20 && card("cc", "Subtitles off"); })) return false;
         click(item("volumeButton"), .5);
         if (!until("volume popover", [&] { return tools->property("visible").toBool() && tools->property("page") == "volume"; })) return false;
         click(popup->findChild<QQuickItem *>("volumeSlider"), .5);
@@ -172,7 +225,9 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         if (!output.isEmpty()) capture().save(output + ".volume.png");
         auto *mute = popup->findChild<QQuickItem *>("mute");
         click(mute, .5);
-        if (!until("mute", [&] { return volumeIs(0); })) return false;
+        if (!until("muteIndicator retains zero progress", [&] {
+            return volumeIs(0) && card("muted", "Muted", true) && feedback->property("progress").toDouble() == 0;
+        })) return false;
         click(mute, .5);
         if (!until("unmute restores previous level", [&] { return volumeIs(50); })) return false;
         closeTools();
@@ -210,13 +265,23 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         pointer(timeline, .42, QEvent::MouseMove);
         if (!until("paused hover shows cached preview", [&] { return player.previewSecond == 5 && previewVisible(); })) return false;
         click(timeline, .5);
-        if (!until("QML timeline click seeks", [&] { return std::abs(player.position-player.duration*.5) < .4; })) return false;
+        if (!until("timeline click seeks backward with feedback", [&] {
+            return std::abs(player.position-player.duration*.5) < .4 && card("skipBack", "0:06 / 0:12", true);
+        })) return false;
         pointer(pip, .5, QEvent::MouseMove);
         click(pip, .5);
         if (!until("compact video and floating window flag", [&] {
             return root.property("compact").toBool() && window.width() == 380 &&
                 window.flags().testFlag(Qt::WindowStaysOnTopHint) && orientedVideo();
         })) return false;
+        click(item("play"), .5);
+        if (!until("PiP play uses compact card", [&] {
+            return !player.paused && card("play", "Playing") && feedback->position() == QPointF(10,48)
+                && feedback->height() < 40;
+        })) return false;
+        if (!output.isEmpty()) capture().save(output + ".pip.png");
+        click(item("play"), .5);
+        if (!until("PiP pause uses compact card", [&] { return player.paused && card("pause", "Paused"); })) return false;
         const auto drag = [&](QPointF start, QPointF delta) {
             mouse(start, QEvent::MouseButtonPress, Qt::LeftButton);
             mouse(start + delta, QEvent::MouseMove, Qt::LeftButton);
@@ -246,15 +311,42 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         if (!full) return false;
         click(full, .5);
         if (!until("fullscreen state", [&] { return window.windowState() == Qt::WindowFullScreen; })) return false;
+        if (!space() || !until("indicatorAvailableInFullscreen", [&] {
+            return !player.paused && card("play", "Playing") && feedback->position() == QPointF(28,28);
+        })) return false;
+        if (!space()) return false;
         click(full, .5);
         if (!until("exit fullscreen", [&] { return window.windowState() == Qt::WindowNoState; })) return false;
+        player.seek(6);
+        if (!until("seek before episode switch", [&] { return std::abs(player.position - 6.) < .2; })) return false;
         click(item("next"), .5);
+        if (!until("nextFileIndicator", [&] { return card("next", "2/2 · Episode 10.mkv"); })) return false;
         if (!until("next episode loads and clears timing", [&] {
             return player.episode == 1 && player.duration > 5 && player.audioDelay == 0 && player.subtitleDelay == 0
                 && item("previous")->isEnabled() && !item("next")->isEnabled() && orientedVideo();
         })) return false;
+        player.stepEpisode(1);
+        if (!until("last file boundary", [&] { return card("next", "Last file in this folder"); })) return false;
         click(item("previous"), .5);
-        return until("resume on reopen", [&] { return player.duration > 5 && std::abs(player.position-player.duration*.5) < .4; });
+        if (!until("previousFileIndicator", [&] { return card("previous", "1/2 · Episode 2.mkv"); })) return false;
+        if (!until("resume on reopen", [&] { return player.duration > 5 && std::abs(player.position-player.duration*.5) < .4; })) return false;
+        player.openEpisode(1);
+        if (!until("direct open clears feedback", [&] {
+            return player.episode == 1 && player.duration > 5 && !feedback->isVisible();
+        })) return false;
+        const char *nearEnd[] = {"seek", "11.7", "absolute+exact", nullptr};
+        int resume = 0;
+        if (mpv_command(player.handle(), nearEnd) < 0 ||
+            mpv_set_property(player.handle(), "pause", MPV_FORMAT_FLAG, &resume) < 0) return false;
+        if (!until("automatic EOF pause stays silent", [&] {
+            int eof = 0;
+            return player.paused && !feedback->isVisible() &&
+                mpv_get_property(player.handle(), "eof-reached", MPV_FORMAT_FLAG, &eof) >= 0 && eof;
+        })) return false;
+        click(item("play"), .5);
+        return until("replay starts at zero with only the play card", [&] {
+            return !player.paused && player.position > .05 && player.position < 2 && card("play", "Playing");
+        });
     };
     const bool success = test();
     gl.makeCurrent(&surface);

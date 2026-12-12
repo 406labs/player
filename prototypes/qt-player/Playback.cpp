@@ -109,6 +109,8 @@ void Playback::addSubtitles(const QString &path) {
 }
 void Playback::setVolume(int value) {
     value = qBound(0, value, 100);
+    if (loaded) emit indicatorRequested(value ? "volume" : "muted",
+        value ? tr("Volume %1%").arg(value) : tr("Muted"), value / 100.);
     if (level == value) return;
     level = value;
     if (level) unmuted = level;
@@ -119,13 +121,47 @@ void Playback::setVolume(int value) {
     emit volumeChanged();
 }
 void Playback::setDelay(bool audio, double seconds) {
-    if (loaded && std::isfinite(seconds))
-        command({"set", audio ? "audio-delay" : "sub-delay", QString::number(seconds, 'f', 2)});
+    if (!loaded || !std::isfinite(seconds)) return;
+    const auto &tracks = audio ? audioTracks : subtitleTracks;
+    if (std::none_of(tracks.cbegin(), tracks.cend(), [](const QVariant &track) {
+        return track.toMap()["selected"].toBool();
+    })) {
+        if (audio) emit indicatorRequested("audio", tr("No audio track selected"), -1);
+        return;
+    }
+    const QString value = QString::number(seconds, 'f', 2);
+    command({"set", audio ? "audio-delay" : "sub-delay", value});
+    const QString signedValue = value.startsWith('-') ? value : "+" + value;
+    emit indicatorRequested(audio ? "audio" : "cc",
+        (audio ? tr("Audio %1 s") : tr("Subtitles %1 s")).arg(signedValue), -1);
+}
+void Playback::cycleTrack(bool audio) {
+    if (!loaded) return;
+    const auto &tracks = audio ? audioTracks : subtitleTracks;
+    if (tracks.isEmpty()) {
+        emit indicatorRequested(audio ? "audio" : "cc", audio ? tr("No audio tracks") : tr("No subtitle tracks"), -1);
+        return;
+    }
+    int next = 0;
+    if (audio || subtitles) {
+        for (int i = 0; i < tracks.size(); ++i)
+            if (tracks[i].toMap()["selected"].toBool()) next = i + 1;
+    }
+    if (next == tracks.size() && !audio) chooseTrack(false, 0);
+    else chooseTrack(audio, tracks[next % tracks.size()].toMap()["trackId"].toInt());
 }
 void Playback::chooseTrack(bool audio, int id) {
     if (!loaded) return;
+    const auto &tracks = audio ? audioTracks : subtitleTracks;
+    int index = 0;
+    while (index < tracks.size() && tracks[index].toMap()["trackId"].toInt() != id) ++index;
+    if ((audio || id) && index == tracks.size()) return;
     command({"set", audio ? "aid" : "sid", id ? QString::number(id) : "no"});
     if (!audio && id) command({"set", "sub-visibility", "yes"});
+    const QString label = !id ? tr("Subtitles off") :
+        (audio ? tr("Audio %1/%2 · %3") : tr("Subtitles %1/%2 · %3"))
+            .arg(index + 1).arg(tracks.size()).arg(tracks[index].toMap()["label"].toString());
+    emit indicatorRequested(audio ? "audio" : "cc", label, -1);
 }
 void Playback::readTracks(const mpv_node &tracks) {
     audioTracks.clear();
@@ -192,15 +228,59 @@ void Playback::openEpisode(int index) {
     if (index >= 0 && index < episodes.size() && index != episode)
         open(QFileInfo(file).dir().filePath(episodes.at(index)));
 }
+void Playback::stepEpisode(int direction) {
+    if (!loaded || (direction != -1 && direction != 1)) return;
+    const int index = episode + direction;
+    const QString icon = direction > 0 ? "next" : "previous";
+    if (index < 0 || index >= episodes.size()) {
+        emit indicatorRequested(icon, direction > 0 ? tr("Last file in this folder") : tr("First file in this folder"), -1);
+        return;
+    }
+    const QString name = episodes.at(index);
+    const QString message = tr("%1/%2 · %3").arg(index + 1).arg(episodes.size()).arg(name);
+    openEpisode(index);
+    if (title == name) emit indicatorRequested(icon, message, -1);
+}
 void Playback::toggleSubtitles() { command({"cycle", "sub-visibility"}); }
-void Playback::togglePause() { command({"cycle", "pause"}); }
+void Playback::togglePause() {
+    if (!loaded) return;
+    // Read the engine directly so two presses before the next property notification
+    // still toggle twice. Automatic pauses (including EOF) never enter this path.
+    int current = 0, eof = 0;
+    if (mpv_get_property(handle(), "pause", MPV_FORMAT_FLAG, &current) < 0) return;
+    if (mpv_get_property(handle(), "eof-reached", MPV_FORMAT_FLAG, &eof) >= 0 && eof) {
+        const char *restart[] = {"seek", "0", "absolute+exact", nullptr};
+        if (mpv_command(handle(), restart) < 0) return;
+    }
+    int next = !current;
+    const int result = mpv_set_property(handle(), "pause", MPV_FORMAT_FLAG, &next);
+    if (result < 0) { fail(mpv_error_string(result)); return; }
+    paused = next;
+    if (paused) {
+        double time = 0;
+        if (mpv_get_property(handle(), "time-pos", MPV_FORMAT_DOUBLE, &time) >= 0) position = time;
+        save();
+    }
+    emit changed();
+    emit indicatorRequested(paused ? "pause" : "play", paused ? tr("Paused") : tr("Playing"), -1);
+}
 void Playback::seek(double seconds) {
-    if (loaded) command({"seek", QString::number(qBound(0., seconds, duration)), "absolute+exact"});
+    seekTo(seconds, seconds >= position);
+}
+void Playback::skip(double seconds) {
+    if (seconds != 0) seekTo(position + seconds, seconds > 0);
+}
+void Playback::seekTo(double seconds, bool forward) {
+    if (!loaded || !std::isfinite(seconds) || duration <= 0) return;
+    const double target = qBound(0., seconds, duration);
+    command({"seek", QString::number(target), "absolute+exact"});
+    emit seekRequested(target, forward);
 }
 void Playback::open(const QString &path) {
     QFileInfo info(path);
     if (!info.isFile()) { fail(tr("Cannot open %1").arg(path)); return; }
     save();
+    emit mediaChanging();
     clearPreview();
     thumbnails.clear();
     file = info.canonicalFilePath();

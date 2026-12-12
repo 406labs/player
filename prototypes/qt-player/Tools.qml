@@ -13,13 +13,6 @@ Popup {
         scroll.contentItem.contentY = 0
         open()
     }
-    function cycle(isAudio) {
-        const items = isAudio ? playback.audioTracks : playback.subtitleTracks
-        if (!items.length) return
-        const i = items.findIndex(item => item.selected)
-        const next = !isAudio && !playback.subtitles ? 0 : i + 1
-        playback.chooseTrack(isAudio, next === items.length && !isAudio ? 0 : items[next % items.length].trackId)
-    }
 
     padding: 8
     focus: true
