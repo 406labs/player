@@ -25,7 +25,6 @@ final class MainWindow {
     /// Holds the player and the error shown when video can't be shown, so the error never
     /// destroys the player widgets that bindings and callbacks still refer to.
     private var playerStack: Widget?
-    private var playerContent: Widget?
     private var videoErrorPage: Widget?
     private var videoBox: Widget?
     private var overlay: Widget?
@@ -198,7 +197,7 @@ final class MainWindow {
         gtk_stack_add_child(cast(stack), episodes.widget)
         gtk_stack_add_child(cast(stack), status)
         gtk_stack_set_visible_child(cast(stack), episodes.widget)
-        playerStack = stack; playerContent = episodes.widget; videoErrorPage = status
+        playerStack = stack; videoErrorPage = status
         adw_toolbar_view_set_content(cast(toolbar), stack)
         playerToolbar = toolbar
         let page = adw_navigation_page_new(toolbar, "Player")!
@@ -212,9 +211,7 @@ final class MainWindow {
         guard let playerStack, let videoErrorPage else { return }
         adw_status_page_set_description(cast(videoErrorPage), message)
         gtk_stack_set_visible_child(cast(playerStack), videoErrorPage)
-        if ProcessInfo.processInfo.environment["PLAYER_RENDER_PROBE"] != nil {
-            FileHandle.standardError.write(Data("Player: video error\n".utf8))
-        }
+        RenderProbe.log("video error")
     }
 
     private func showPlayer(_ show: Bool) {
@@ -223,7 +220,7 @@ final class MainWindow {
         if show {
             // A file opened after an error realizes the video area again and gets its own
             // chance to render; popping the page unrealized it.
-            if let playerStack, let playerContent { gtk_stack_set_visible_child(cast(playerStack), playerContent) }
+            if let playerStack, let content = episodes?.widget { gtk_stack_set_visible_child(cast(playerStack), content) }
             adw_navigation_view_push(cast(navigation), playerPage)
         } else { adw_navigation_view_pop(cast(navigation)) }
     }
