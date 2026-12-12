@@ -4,16 +4,21 @@ import Foundation
 /// Requests run one at a time, and decoded frames stay in a bounded, memory-only cache.
 public final class HistoryStill: @unchecked Sendable {
     public static let shared = HistoryStill()
+    /// Frames for a trim timeline: to the millisecond, with their own queue and cache so
+    /// scrolling a timeline never pushes out the history cards' frames.
+    public static let timeline = HistoryStill(precise: true)
 
     private let ffmpeg: @Sendable () -> String?
+    private let precise: Bool
     private let queue = DispatchQueue(label: "player.history-stills", qos: .utility)
     // NSCache is thread-safe.
     private let cache = NSCache<NSString, NSData>()
     // Frames ffmpeg failed or timed out on, so a history rebuild does not run it again for the same file.
     private let failures = NSCache<NSString, NSString>()
 
-    init(ffmpeg: @escaping @Sendable () -> String? = { ExternalTool.path("ffmpeg") }) {
+    init(ffmpeg: @escaping @Sendable () -> String? = { ExternalTool.path("ffmpeg") }, precise: Bool = false) {
         self.ffmpeg = ffmpeg
+        self.precise = precise
         cache.countLimit = 32
         cache.totalCostLimit = 12 * 1024 * 1024
         failures.countLimit = 256
@@ -26,9 +31,10 @@ public final class HistoryStill: @unchecked Sendable {
 
     public func frame(media: URL, time: Double) async -> Data? {
         let job = Job()
+        let time = precise ? (time * 1000).rounded(.down) / 1000 : floor(time)
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
-                queue.async { continuation.resume(returning: self.extract(media: media, time: floor(time), job: job)) }
+                queue.async { continuation.resume(returning: self.extract(media: media, time: time, job: job)) }
             }
         } onCancel: { job.cancel() }
     }
