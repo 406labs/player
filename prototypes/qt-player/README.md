@@ -106,6 +106,8 @@ In the Windows VM, Mesa initially selected D3D12 on the Microsoft Basic Render D
 
 ## Remaining migration work
 
+The [macOS parity audit](PARITY.md) lists reproduced playback differences, missing workflows, settings, shortcuts and the desktop checks still needed for [issue #33](https://github.com/406labs/player/issues/33).
+
 | Existing component | Next compatibility check |
 | --- | --- |
 | `PlayerCore/PlaybackHistory.swift` and `RecordStore.swift` | Import copies of history and playback records read-only. Compare resume, completed items, bookmarks, moved files and missing volumes with Swift. |
