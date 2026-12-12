@@ -23,7 +23,7 @@ Get the latest release from [Releases](https://github.com/406labs/player/release
 
 **macOS:** download the `.dmg` and drag Player to Applications. Builds are for Apple silicon and bundle everything they need. Player isn't notarized, so allow the first launch in **System Settings → Privacy & Security → Open Anyway**, or run `xattr -dr com.apple.quarantine /Applications/Player.app`.
 
-**Linux** (v0.2.0 and later): download `Player-<version>-Linux-x86_64.AppImage`, run `chmod +x Player-*.AppImage`, and open it. Needs an x86_64 distribution from 2024 or later, such as Ubuntu 24.04 or Fedora 40.
+**Linux** (v0.2.0 and later): download `Player-<version>-Linux-x86_64.AppImage`, or `Player-<version>-Linux-aarch64.AppImage` on ARM64 (releases after v0.3.1), run `chmod +x Player-*.AppImage`, and open it. Needs a distribution from 2024 or later, such as Ubuntu 24.04 or Fedora 40.
 
 On macOS, choose **Player → Check for Updates…** to download a newer release. Choose **Install and Restart** when you’re ready to close playback. **About Player** shows the installed version, build, credits and licenses. Older versions without the update menu need one manual upgrade.
 
