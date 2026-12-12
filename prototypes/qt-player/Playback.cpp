@@ -71,23 +71,23 @@ Playback::Playback(PreviewImages *provider, History &recent, bool headless) : hi
     refine.setSingleShot(true);
     refine.setInterval(140);
     connect(&refine, &QTimer::timeout, this, [this] {
-        if (previewApproximate || previewSecond != desiredSecond) startPreview(false);
+        if (previewApproximate || previewUsec != desiredUsec) startPreview(false);
     });
     connect(&decoder, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
         const auto data = decoder.readAllStandardOutput();
-        if (desiredSecond < 0) return;
+        if (desiredUsec < 0) return;
         if (decodingFile == file && status == QProcess::NormalExit && code == 0) {
             const QImage image = QImage::fromData(data);
             if (!image.isNull()) {
-                if (!decodingDraft) thumbnails.insert(decodingSecond, new QImage(image));
+                if (!decodingDraft) thumbnails.insert(decodingUsec, new QImage(image));
                 // Show intermediate frames during continuous motion. Never replace a cache hit
                 // at the pointer with an older in-flight result.
-                if (previewSecond != desiredSecond || previewApproximate)
-                    showPreview(decodingSecond, image, decodingDraft);
+                if (previewUsec != desiredUsec || previewApproximate)
+                    showPreview(decodingUsec, image, decodingDraft);
             }
         }
-        if (previewSecond == desiredSecond && !previewApproximate) return;
-        if (decodingFile != file || decodingSecond != desiredSecond) startPreview(refine.isActive());
+        if (previewUsec == desiredUsec && !previewApproximate) return;
+        if (decodingFile != file || decodingUsec != desiredUsec) startPreview(refine.isActive());
         else if (decodingDraft && !refine.isActive()) startPreview(false);
     });
 }
@@ -560,6 +560,8 @@ void Playback::fileLoaded() {
     if (!current || loaded) return;
     loaded = true;
     mpv_get_property(handle(), "duration", MPV_FORMAT_DOUBLE, &duration);
+    demuxerStart = 0;
+    mpv_get_property(handle(), "demuxer-start-time", MPV_FORMAT_DOUBLE, &demuxerStart);
     restoreTracks();
     if (!hasVideo) emit restoreWindow();
     const double start = record.resumePosition();
@@ -653,9 +655,9 @@ void Playback::drain() {
 }
 void Playback::requestPreview(double seconds) {
     if (!loaded || !hasVideo || duration <= 0 || !std::isfinite(seconds)) return;
-    const qint64 next = qMax<qint64>(0, std::floor(qMin(seconds, duration - .1)));
-    if (next == desiredSecond && (next == previewSecond || decoder.state() != QProcess::NotRunning)) return;
-    desiredSecond = next;
+    const qint64 next = qRound64(qBound(0., seconds, duration) * 1000000.);
+    if (next == desiredUsec && (next == previewUsec || decoder.state() != QProcess::NotRunning)) return;
+    desiredUsec = next;
     if (const auto *hit = thumbnails.object(next)) {
         refine.stop();
         showPreview(next, *hit);
@@ -664,35 +666,42 @@ void Playback::requestPreview(double seconds) {
         startPreview(true);
     }
 }
-void Playback::showPreview(qint64 second, const QImage &image, bool draft) {
-    if (second == previewSecond && draft == previewApproximate) return;
+void Playback::showPreview(qint64 usec, const QImage &image, bool draft) {
+    if (usec == previewUsec && draft == previewApproximate) return;
     previewApproximate = draft;
     images->set(image);
-    previewSecond = second;
+    previewUsec = usec;
     preview = QString("image://frames/%1").arg(++revision);
     emit previewChanged();
 }
 void Playback::clearPreview() {
     refine.stop();
     previewApproximate = false;
-    desiredSecond = -1;
+    desiredUsec = -1;
     decodingFile.clear();
     if (decoder.state() != QProcess::NotRunning) decoder.kill();
-    previewSecond = -1;
+    previewUsec = -1;
     preview.clear();
     emit previewChanged();
 }
 void Playback::startPreview(bool draft) {
-    if (desiredSecond < 0 || decoder.state() != QProcess::NotRunning) return;
-    decodingSecond = desiredSecond;
+    if (desiredUsec < 0 || decoder.state() != QProcess::NotRunning) return;
+    decodingUsec = desiredUsec;
     decodingFile = file;
     decodingDraft = draft;
+    // mpv's exact seek accepts a frame up to 5 ms before the target. Seek
+    // to the preceding keyframe and trim against that same timestamp. Pad
+    // the final frame so the right edge still has a picture to select.
+    // Use mpv's time origin. FFmpeg may otherwise count AAC priming samples
+    // before the first video frame as part of the seek offset.
+    const double start = demuxerStart + qMax<qint64>(0, desiredUsec - 5000) / 1000000.;
     QStringList args{"-nostdin", "-loglevel", "error", "-threads", "1", "-filter_threads", "1",
-                     "-ss", QString::number(desiredSecond)};
-    if (draft) args << "-noaccurate_seek" << "-skip_frame" << "nokey";
+                     "-seek_timestamp", "1", "-ss", QString::number(start, 'f', 6), "-noaccurate_seek"};
+    if (draft) args << "-skip_frame" << "nokey";
     args << "-i" << file << "-frames:v" << "1" << "-an" << "-sn" << "-vf"
          << (draft ? "scale=128:72:force_original_aspect_ratio=decrease"
-                   : "scale=384:216:force_original_aspect_ratio=decrease")
+                   : "tpad=stop_mode=clone:stop=1,trim=start=0,scale=384:216:force_original_aspect_ratio=decrease")
+         << "-fps_mode" << "passthrough"
          << "-f" << "image2pipe" << "-c:v" << "mjpeg" << "-threads" << "1" << "pipe:1";
     decoder.start("ffmpeg", args);
 }

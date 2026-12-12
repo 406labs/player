@@ -47,7 +47,19 @@
             if (!until("paused scrub commits without playing", [&] {
                 return player.paused && engineAt(1.1, true) && card("skipBack", "0:01 / 0:12", true);
             })) return false;
-            player.togglePause();
+            if (!keyPress(Qt::Key_Right, Qt::KeypadModifier) || !until("Right skips ten seconds after dragging", [&] {
+                return engineAt(11.1, true) && card("skipForward", "0:11 / 0:12", true);
+            })) return false;
+            if (!keyPress(Qt::Key_Left) || !until("Left skips ten seconds", [&] {
+                return engineAt(1.1, true) && card("skipBack", "0:01 / 0:12", true);
+            })) return false;
+            if (!keyPress(Qt::Key_Right, Qt::ShiftModifier) || !until("Shift+Right skips five seconds", [&] {
+                return engineAt(6.1, true);
+            })) return false;
+            if (!keyPress(Qt::Key_Left, Qt::ShiftModifier) || !until("Shift+Left skips five seconds", [&] {
+                return engineAt(1.1, true);
+            })) return false;
+            if (!keyPress(Qt::Key_Space)) return false;
             pointer(video, .7, QEvent::MouseMove);
             if (!until("playing again after paused scrub", [&] { return !player.paused && player.position > 1.3; }))
                 return false;

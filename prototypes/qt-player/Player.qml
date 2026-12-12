@@ -3,13 +3,19 @@ import QtQuick.Window
 import QtQuick.Controls.Basic
 import PlayerPrototype 1.0
 
-Rectangle {
+FocusScope {
     id: root
-    color: ui.background
+    focus: true
+    Rectangle { anchors.fill: parent; color: ui.background }
     property bool compact: false
     property bool showEpisodes: false
-    onShowEpisodesChanged: if (showEpisodes) feedback.dismiss()
+    onShowEpisodesChanged: {
+        if (showEpisodes) feedback.dismiss()
+        else if (loaded) video.forceActiveFocus()
+    }
     readonly property bool loaded: playback.loaded
+    // An invisible search field can still accept Space and horizontal arrows.
+    onLoadedChanged: if (loaded) video.forceActiveFocus()
     readonly property bool modalOpen: home.modalOpen || downloads.visible || navigation.visible || (headless && settings.visible) || actions.visible || help.visible
     readonly property bool canControl: loaded && !episodes.editing && !syncPane.editing && !clipDrawer.editingText && !modalOpen && !next.visible
     readonly property bool canStep: canControl || next.visible
@@ -63,6 +69,7 @@ Rectangle {
         }
     }
     readonly property bool editingMedia: syncPane.visible || clips.editing
+    onEditingMediaChanged: if (!editingMedia && loaded) video.forceActiveFocus()
     function openSync(visual) {
         if (root.compact) shell.restore()
         if (clips.editing) clips.toggle()
@@ -304,13 +311,21 @@ Rectangle {
     Shortcut { sequence: "Ctrl+W"; enabled: !root.modalOpen; onActivated: root.Window.window.close() }
     Shortcut { sequence: "Ctrl+Q"; onActivated: Qt.quit() }
     Shortcut { sequence: "Ctrl+E"; enabled: root.loaded && !root.compact && !root.modalOpen && !next.visible; onActivated: root.showEpisodes = !root.showEpisodes }
-    Shortcut { objectName: "togglePlayback"; sequences: ["Space", "F8"]; enabled: root.canControl; onActivated: playback.togglePause() }
-    Shortcut { sequence: "Left"; enabled: root.canControl; onActivated: playback.skip(-10) }
-    Shortcut { sequence: "Right"; enabled: root.canControl; onActivated: playback.skip(10) }
-    Shortcut { sequence: "Shift+Left"; enabled: root.canControl; onActivated: playback.skip(-5) }
-    Shortcut { sequence: "Shift+Right"; enabled: root.canControl; onActivated: playback.skip(5) }
-    Shortcut { sequence: "Up"; enabled: root.canControl; onActivated: playback.volume += 5 }
-    Shortcut { sequence: "Down"; enabled: root.canControl; onActivated: playback.volume -= 5 }
+    Shortcut { objectName: "togglePlayback"; sequence: "F8"; enabled: root.canControl; onActivated: playback.togglePause() }
+    Keys.onPressed: event => {
+        if (!root.canControl || toolPopup.visible) return
+        const modifiers = event.modifiers & ~Qt.KeypadModifier
+        if (modifiers !== Qt.NoModifier && modifiers !== Qt.ShiftModifier) return
+        if (event.key === Qt.Key_Left || event.key === Qt.Key_Right) {
+            const seconds = modifiers === Qt.ShiftModifier ? 5 : 10
+            playback.skip(event.key === Qt.Key_Left ? -seconds : seconds)
+        } else if (modifiers !== Qt.NoModifier) return
+        else if (event.key === Qt.Key_Space) playback.togglePause()
+        else if (event.key === Qt.Key_Up) playback.volume += 5
+        else if (event.key === Qt.Key_Down) playback.volume -= 5
+        else return
+        event.accepted = true
+    }
     Shortcut { sequence: "I"; enabled: root.canControl; onActivated: segments.skip() }
     Shortcut { sequence: "M"; enabled: root.canControl; onActivated: playback.toggleMute() }
     Shortcut { sequences: ["P", "F7"]; enabled: root.canStep; onActivated: playback.stepEpisode(-1) }

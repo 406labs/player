@@ -36,6 +36,8 @@ Item {
     Slider {
         id: slider
         objectName: "timeline"
+        focusPolicy: Qt.TabFocus
+        readonly property real hoverSeconds: hover.second
         Accessible.name: qsTr("Playback position")
         Accessible.description: qsTr("%1 of %2").arg(strip.clock(playback.position)).arg(strip.clock(strip.duration))
         x: elapsed.visible ? elapsed.width + 8 : 0
@@ -125,7 +127,9 @@ Item {
                 anchors { bottom: parent.bottom; horizontalCenter: parent.horizontalCenter; bottomMargin: chapter.visible ? 21 : 5 }
                 color: "#fff"; font.pixelSize: 11
                 readonly property var segment: segments.ranges.find(r => hover.second >= r.start && hover.second < r.end)
-                text: (segment ? segment.name + " · " : "") + (picture.visible && (playback.previewApproximate || playback.previewSecond !== Math.floor(hover.second)) ? "≈ " : "") + strip.clock(hover.second)
+                readonly property bool approximate: playback.previewApproximate ||
+                                                    playback.previewUsec !== Math.round(hover.second * 1000000)
+                text: (segment ? segment.name + " · " : "") + (picture.visible && approximate ? "≈ " : "") + strip.clock(hover.second)
             }
             Text {
                 id: chapter

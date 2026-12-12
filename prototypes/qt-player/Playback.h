@@ -44,7 +44,7 @@ class Playback : public QObject {
     Q_PROPERTY(bool subtitles MEMBER subtitles NOTIFY changed)
     Q_PROPERTY(QString preview MEMBER preview NOTIFY previewChanged)
     Q_PROPERTY(bool previewApproximate MEMBER previewApproximate NOTIFY previewChanged)
-    Q_PROPERTY(qint64 previewSecond MEMBER previewSecond NOTIFY previewChanged)
+    Q_PROPERTY(qint64 previewUsec MEMBER previewUsec NOTIFY previewChanged)
     Q_PROPERTY(QStringList episodes MEMBER episodes NOTIFY folderChanged)
     Q_PROPERTY(int episode MEMBER episode NOTIFY folderChanged)
     Q_PROPERTY(QVariantList audioTracks MEMBER audioTracks NOTIFY tracksChanged)
@@ -102,7 +102,7 @@ public:
     Q_INVOKABLE void clearPreview();
     QString title, error, preview;
     bool previewApproximate = false;
-    qint64 previewSecond = -1;
+    qint64 previewUsec = -1;
     QStringList episodes;
     int episode = -1;
     QVariantList audioTracks, subtitleTracks;
@@ -163,7 +163,7 @@ private:
     void drain();
     void load();
     void startPreview(bool draft);
-    void showPreview(qint64 second, const QImage &image, bool draft = false);
+    void showPreview(qint64 usec, const QImage &image, bool draft = false);
     void command(const QStringList &arguments);
     std::unique_ptr<mpv_handle, decltype(&mpv_terminate_destroy)> client{nullptr, mpv_terminate_destroy};
     PreviewImages *images;
@@ -173,7 +173,8 @@ private:
     QTimer refine;
     QProcess decoder;
     bool decodingDraft = false;
-    qint64 desiredSecond = -1, decodingSecond = -1;
+    double demuxerStart = 0;
+    qint64 desiredUsec = -1, decodingUsec = -1;
     QString decodingFile;
     unsigned revision = 0;
 };

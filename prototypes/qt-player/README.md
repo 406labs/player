@@ -134,13 +134,13 @@ Trace each action from the rail, keyboard, PiP and system controls into the mode
 | `PictureInPicture.FloatingVideoIndicator` | A compact single-line card sits 10 points from the left and 48 from the top, without a progress bar. |
 | Track, delay and file actions in `PlayerModel` and tests in `PlayerApp.swift` | Check track number and label, subtitles off, signed offsets, destination file and folder boundaries. |
 
-The headless Qt run invokes the Space shortcut's activation handler directly because the hidden window has no keyboard focus. It also clicks the actual transport and PiP buttons. The suite also exports a clip and exercises automatic intro skipping. System media key dispatch and physical power-source changes remain outside this coverage.
+The headless Qt run sends Space and arrow key events to the offscreen window and checks focus during playback and search. It clicks the transport and PiP buttons, exports a clip and exercises automatic intro skipping. System media key dispatch and physical power-source changes remain outside this coverage.
 
 ## What the prototype establishes
 
 The same QML scene runs on Apple silicon, Ubuntu ARM64 and Windows ARM64. On the Mac and Ubuntu virgl device, libmpv renders into a Qt Quick OpenGL framebuffer. On Linux and Windows with Mesa llvmpipe or softpipe, libmpv renders in software and the same QML item uploads the frame to its texture. Qt and libmpv get frame updates via callbacks. FFmpeg decodes one thumbnail at a time, then picks up the latest hover position. The player caches up to 48 frames for the current file. A switch to Metal, Vulkan or Direct3D rendering would require another integration path. See [Qt's framebuffer documentation](https://doc.qt.io/qt-6/qquickframebufferobject.html).
 
-The offscreen test checks thumbnail pixels during playback and simulates PiP drags. Wayland skips absolute window movement and corner snapping. Native window-manager dragging, resizing, always-on-top behavior, pointer focus and transitions still need interactive verification. Startup time, dropped frames, power consumption, Windows packaging and hardware acceleration on physical PCs remain open.
+The offscreen test checks thumbnail pixels during playback and compares a frame counter in each settled preview with the paused video after clicking, including a repeat visit within the same second. It also simulates PiP drags. Wayland skips absolute window movement and corner snapping. Native window-manager dragging, resizing, always-on-top behavior, pointer focus and transitions still need interactive verification. Startup time, dropped frames, power consumption, Windows packaging and hardware acceleration on physical PCs remain open.
 
 ### Tested on December 12, 2026
 
@@ -148,11 +148,11 @@ The extended suite verifies clip export and cancellation, subtitle timing, mocke
 
 | Platform | Measured path | Headless result |
 | --- | --- | --- |
-| Apple M4 Pro, Qt 6.12.1 | OpenGL 4.1 on Metal, H.264 decoding through VideoToolbox | 167/167 |
-| Same Mac, forced software video | RGB24 upload using tightly packed rows | 167/167 |
-| Ubuntu 26.04.1 ARM64 in UTM, Qt 6.10.2, private Weston display | OpenGL 2.1 on virgl, CPU video decoding | 165/165 |
-| Same guest, private Xvfb display | Mesa llvmpipe, libmpv software video rendering | 167/167 |
-| Windows 11 Pro ARM64 in UTM, Qt 6.12.1 | Mesa 26.3.2 llvmpipe, libmpv software video rendering | 167/167 |
+| Apple M4 Pro, Qt 6.12.1 | OpenGL 4.1 on Metal, H.264 decoding through VideoToolbox | 181/181 |
+| Same Mac, forced software video | RGB24 upload using tightly packed rows | 181/181 |
+| Ubuntu 26.04.1 ARM64 in UTM, Qt 6.10.2, private Weston display | OpenGL 2.1 on virgl, CPU video decoding | 179/179 |
+| Same guest, private Xvfb display | Mesa llvmpipe, libmpv software video rendering | 181/181 |
+| Windows 11 Pro ARM64 in UTM, Qt 6.12.1 | Mesa 26.3.2 llvmpipe, libmpv software video rendering | 181/181 |
 
 All six portable CTest suites passed on all three systems. The seventh, a macOS-only Finder tag suite, passed on the Mac. A separate Mac run also exercised an ASS subtitle track with sine-wave audio. Live online requests, native credential prompts, saving real Finder comments and interactive waveform gestures remain unverified. Rendering tests verify the mpv option values. Visible differences between GPU scaling filters and actual power-source transitions were not measured. The private Wayland compositor reported missing drag-and-drop cursors. The macOS linker reported a newer deployment target for Homebrew libmpv than for the executable. Verify both with release dependencies.
 
