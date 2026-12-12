@@ -443,7 +443,8 @@ package final class PlayerModel {
     deinit { settingsSubscription?.cancel() }
 
     private func applyRenderingQuality() {
-        let quality = settings.videoRenderingQuality.resolved(isOnACPower: powerSource.isOnACPower)
+        let quality = environment.softwareRendering
+            ? .efficient : settings.videoRenderingQuality.resolved(isOnACPower: powerSource.isOnACPower)
         guard quality != appliedRenderingQuality else { return }
         appliedRenderingQuality = quality
         engine.applyRenderingQuality(quality)
@@ -454,7 +455,7 @@ package final class PlayerModel {
         guard connected != wasOnACPower else { return }
         wasOnACPower = connected
         applyRenderingQuality()
-        guard loaded, settings.videoRenderingQuality == .automatic else { return }
+        guard loaded, settings.videoRenderingQuality == .automatic, !environment.softwareRendering else { return }
         let quality: VideoRenderingQuality = connected ? .highQuality : .efficient
         showIndicator(symbol: connected ? "powerplug.fill" : "leaf.fill", text: quality.title)
     }

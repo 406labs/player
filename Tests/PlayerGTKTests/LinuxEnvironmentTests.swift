@@ -35,6 +35,15 @@ struct LinuxEnvironmentTests {
         #expect(!capabilities.subtitleStyling)
     }
 
+    @Test func onlyLlvmpipeCountsAsSoftwareRendering() {
+        #expect(SoftwareRenderer.isLlvmpipe("llvmpipe (LLVM 22.1.2, 128 bits)"))
+        #expect(SoftwareRenderer.isLlvmpipe("LLVMPIPE"))
+        #expect(!SoftwareRenderer.isLlvmpipe("softpipe"))
+        #expect(!SoftwareRenderer.isLlvmpipe("Mesa Intel(R) UHD Graphics 620 (KBL GT2)"))
+        #expect(!SoftwareRenderer.isLlvmpipe("AMD Radeon RX 6600 (radeonsi, navi23, LLVM 17.0.6)"))
+        #expect(!SoftwareRenderer.isLlvmpipe(""))
+    }
+
     @Test func filesAreShownInTheDesktopFileManager() {
         let application = adw_application_new("app.player.Tests", GApplicationFlags(rawValue: 0))!
         defer { g_object_unref(gpointer(application)) }

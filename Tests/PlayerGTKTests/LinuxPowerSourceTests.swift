@@ -70,4 +70,18 @@ struct LinuxPowerSourceTests {
         #expect(player.engine.renderingQuality == .efficient)
         #expect(player.model.indicator?.text == VideoRenderingQuality.efficient.title)
     }
+
+    @Test func onSoftwareRenderingThePowerSourceNeitherSwitchesNorAnnouncesQuality() throws {
+        let reading = Reading(true)
+        let power = LinuxPowerSource(readOnBattery: { reading.onBattery })
+        let player = try LoadedPlayer(powerSource: power, softwareRendering: true)
+        player.settings.videoRenderingQuality = .automatic
+        #expect(player.engine.renderingQuality == .efficient)
+
+        reading.onBattery = false
+        power.refresh()
+
+        #expect(player.engine.renderingQuality == .efficient)
+        #expect(player.model.indicator == nil)
+    }
 }
