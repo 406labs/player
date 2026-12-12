@@ -202,8 +202,6 @@ struct PlayerModelTests {
         _ = second
     }
 
-    /// Mesa's llvmpipe corrupts the picture with the High Quality options, so it always gets Efficient,
-    /// while the stored choice stays for machines with a real GPU.
     @Test func softwareRenderingUsesEfficientWithoutChangingTheStoredChoice() throws {
         let harness = try Harness(softwareRendering: true)
         #expect(harness.engine.renderingQuality == .efficient)

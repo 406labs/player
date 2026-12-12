@@ -71,7 +71,6 @@ struct LinuxPowerSourceTests {
         #expect(player.model.indicator?.text == VideoRenderingQuality.efficient.title)
     }
 
-    /// On llvmpipe the profile stays Efficient, so plugging in or unplugging announces nothing.
     @Test func onSoftwareRenderingThePowerSourceNeitherSwitchesNorAnnouncesQuality() throws {
         let reading = Reading(true)
         let power = LinuxPowerSource(readOnBattery: { reading.onBattery })

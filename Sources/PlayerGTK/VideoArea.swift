@@ -37,7 +37,6 @@ final class VideoArea {
     /// Set from `PLAYER_RENDER_PROBE` to report the first frame with picture content.
     private let probe = RenderProbe.isEnabled
     private var reportedContent = false
-    /// The size of the last frame reported to the probe, and renders since then.
     private var reportedSize = (width: Int32(0), height: Int32(0))
     private var rendersSinceReport = 0
     var onError: ((String) -> Void)?
