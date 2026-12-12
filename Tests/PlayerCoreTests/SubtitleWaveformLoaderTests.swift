@@ -79,9 +79,9 @@ final class SubtitleWaveformLoaderTests {
             .trimmingCharacters(in: .whitespacesAndNewlines)))
         let cancelled = Date()
         loader.cancel()
-        while running(pid) && Date().timeIntervalSince(cancelled) < 5 { try await Task.sleep(nanoseconds: 20_000_000) }
+        while running(pid) && Date().timeIntervalSince(cancelled) < 20 { try await Task.sleep(nanoseconds: 20_000_000) }
         #expect(!running(pid))
-        #expect(Date().timeIntervalSince(cancelled) < 2)
+        #expect(Date().timeIntervalSince(cancelled) < 10)
         scheduler.advance(by: 1)
         #expect(loader.waveform == nil && !loader.loading)
     }

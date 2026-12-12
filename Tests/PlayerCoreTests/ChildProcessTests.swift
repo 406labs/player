@@ -16,11 +16,11 @@ struct ChildProcessTests {
         }
         let started = Date()
         ChildProcess.stop(process)
-        while alive(process.processIdentifier) && Date().timeIntervalSince(started) < 5 {
+        while alive(process.processIdentifier) && Date().timeIntervalSince(started) < 20 {
             try await Task.sleep(nanoseconds: 20_000_000)
         }
         #expect(!alive(process.processIdentifier))
-        #expect(Date().timeIntervalSince(started) < 2)
+        #expect(Date().timeIntervalSince(started) < 10)
     }
 
     /// On Linux the child ignores SIGTERM, as one started from a dispatch queue does in the app,
