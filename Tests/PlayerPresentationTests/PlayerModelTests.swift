@@ -15,7 +15,8 @@ final class Harness {
     let model: PlayerModel
     let inhibitor = RecordingInhibitor()
 
-    init(capabilities: PlatformCapabilities = .none, playbackAttribute: String = "user.player.tests") throws {
+    init(capabilities: PlatformCapabilities = .none, playbackAttribute: String = "user.player.tests",
+         softwareRendering: Bool = false) throws {
         root = FileManager.default.temporaryDirectory.appendingPathComponent("player-model-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         // Named by a path, the settings are stored inside `root` rather than in ~/Library/Preferences.
@@ -24,7 +25,8 @@ final class Harness {
                                           storage: StorageLocations(dataRoot: root.appendingPathComponent("data"),
                                                                     cacheRoot: root.appendingPathComponent("cache"),
                                                                     playbackAttribute: playbackAttribute),
-                                          capabilities: capabilities, displaySleep: inhibitor)
+                                          capabilities: capabilities, displaySleep: inhibitor,
+                                          softwareRendering: softwareRendering)
         model = PlayerModel(environment: environment, settings: settings, engine: engine)
     }
 
@@ -198,6 +200,20 @@ struct PlayerModelTests {
         harness.settings.videoRenderingQuality = .highQuality
         #expect(harness.engine.renderingQuality == .highQuality)
         _ = second
+    }
+
+    /// Mesa's llvmpipe corrupts the picture with the High Quality options, so it always gets Efficient,
+    /// while the stored choice stays for machines with a real GPU.
+    @Test func softwareRenderingUsesEfficientWithoutChangingTheStoredChoice() throws {
+        let harness = try Harness(softwareRendering: true)
+        #expect(harness.engine.renderingQuality == .efficient)
+        harness.settings.videoRenderingQuality = .highQuality
+        #expect(harness.engine.renderingQuality == .efficient)
+        harness.settings.videoRenderingQuality = .automatic
+        #expect(harness.engine.renderingQuality == .efficient)
+        #expect(harness.settings.videoRenderingQuality == .automatic)
+        let stored = UserDefaults(suiteName: harness.root.appendingPathComponent("preferences").path)!
+        #expect(PlaybackPreferences(defaults: stored).videoRenderingQuality == .automatic)
     }
 
     /// The name Linux stores playback records under; the Mac uses `com.406labs.player.playback`.

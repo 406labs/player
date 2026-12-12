@@ -16,6 +16,8 @@ final class MainWindow {
     private var themeStyle: ThemeStyle?
     /// The intro and outro fingerprint store, measured and trimmed for Settings.
     private let fingerprints: FingerprintStorage
+    /// Whether video is drawn by llvmpipe, which Settings explains next to the quality choice.
+    private let softwareRendering: Bool
     private let engine: MPVEngine?
     private let navigation: Widget
     private let toasts: Widget
@@ -62,6 +64,7 @@ final class MainWindow {
         adw_toast_overlay_set_child(cast(toasts), navigation)
         adw_application_window_set_content(cast(window), toasts)
         fingerprints = FingerprintStorage(directory: environment.storage.introCache, scheduler: GLibScheduler.shared)
+        softwareRendering = environment.softwareRendering
         // GTK adopts the user's locale at startup; mpv refuses to start unless numbers use "C".
         setlocale(LC_NUMERIC, "C")
         engine = try? MPVEngine(scheduler: GLibScheduler.shared)
@@ -441,7 +444,8 @@ extension MainWindow: CommandWindow {
     /// Opens Settings, or closes it when it is already up.
     func showSettings() {
         if let settingsDialog { settingsDialog.close(); return }
-        let dialog = SettingsDialog(preferences: preferences, themes: themes, storage: fingerprints) { [weak self] in self?.settingsDialog = nil }
+        let dialog = SettingsDialog(preferences: preferences, themes: themes, storage: fingerprints,
+                                    softwareRendering: softwareRendering) { [weak self] in self?.settingsDialog = nil }
         settingsDialog = dialog
         dialog.present(in: window)
     }
