@@ -1,0 +1,92 @@
+import QtQuick
+import QtQuick.Controls.Basic
+
+Item {
+    id: strip
+    required property color accent
+    function clock(t) {
+        const n = Math.max(0, Math.floor(t))
+        const m = Math.floor(n / 60)
+        return (m >= 60 ? Math.floor(m / 60) + ":" + (m % 60).toString().padStart(2,"0") : m)
+               + ":" + (n % 60).toString().padStart(2,"0")
+    }
+    component Time: Text {
+        color: "#bccacf"
+        font.pixelSize: 11
+        font.family: Qt.platform.os === "windows" ? "Consolas" : Qt.platform.os === "osx" ? "Menlo" : "monospace"
+        anchors.verticalCenter: parent.verticalCenter
+    }
+    Time {
+        id: elapsed
+        text: strip.clock(slider.pressed ? slider.valueAt(slider.position) : playback.position)
+        visible: strip.width >= implicitWidth + 56
+    }
+    Time {
+        id: total
+        anchors.right: parent.right
+        text: strip.clock(playback.duration)
+        visible: strip.width >= elapsed.implicitWidth + implicitWidth + 64
+    }
+    Slider {
+        id: slider
+        objectName: "timeline"
+        Accessible.name: qsTr("Playback position")
+        x: elapsed.visible ? elapsed.width + 8 : 0
+        width: Math.max(0, strip.width - x - (total.visible ? total.width + 8 : 0))
+        height: strip.height
+        padding: 0
+        enabled: playback.duration > 0
+        from: 0
+        to: Math.max(1, playback.duration)
+        value: playback.position
+        live: false
+        onMoved: playback.seek(valueAt(position))
+        background: Rectangle {
+            y: (slider.height - height) / 2
+            height: 8
+            width: slider.availableWidth
+            radius: 4
+            color: "#404d53"
+            border.color: slider.visualFocus ? strip.accent : "transparent"
+            Rectangle {
+                height: parent.height
+                width: parent.width * slider.visualPosition
+                radius: 4
+                color: strip.accent
+            }
+        }
+        handle: Rectangle {
+            x: slider.visualPosition * (slider.availableWidth - width)
+            y: (slider.height - height) / 2
+            width: 12; height: 12; radius: 6; color: strip.accent
+        }
+        HoverHandler {
+            id: hover
+            readonly property real second: slider.valueAt(Math.max(0, Math.min(1,
+                (point.position.x - slider.handle.width / 2) / Math.max(1, slider.width - slider.handle.width))))
+            onSecondChanged: if (hovered) playback.requestPreview(second)
+            onHoveredChanged: {
+                if (hovered) playback.requestPreview(second)
+                else playback.clearPreview()
+            }
+        }
+        Rectangle {
+            visible: hover.hovered && slider.enabled
+            x: Math.max(-slider.x, Math.min(strip.width - slider.x - width, hover.point.position.x - width / 2))
+            y: -height - 4
+            width: Math.min(strip.width, 192)
+            height: picture.visible ? Math.round(width * 9 / 16) + 26 : 24
+            radius: 6; color: "#191f23"; border.color: "#53656c"
+            Image {
+                id: picture
+                visible: playback.preview.length > 0
+                anchors { fill: parent; margins: 3; bottomMargin: 23 }
+                source: playback.preview; cache: false; fillMode: Image.PreserveAspectFit
+            }
+            Text {
+                anchors { bottom: parent.bottom; horizontalCenter: parent.horizontalCenter; bottomMargin: 5 }
+                color: "#fff"; font.pixelSize: 11; text: strip.clock(hover.second)
+            }
+        }
+    }
+}
