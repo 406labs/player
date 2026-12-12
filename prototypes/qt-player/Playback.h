@@ -14,6 +14,7 @@
 #include <memory>
 
 class History;
+class TVmaze;
 
 class PreviewImages : public QQuickImageProvider {
 public:
@@ -27,6 +28,9 @@ private:
 
 class Playback : public QObject {
     friend class Navigation;
+    friend class Segments;
+    friend class SubtitleSync;
+    friend class ClipExport;
     Q_OBJECT
     Q_PROPERTY(QString title MEMBER title NOTIFY changed)
     Q_PROPERTY(bool loaded MEMBER loaded NOTIFY changed)
@@ -39,6 +43,7 @@ class Playback : public QObject {
     Q_PROPERTY(bool paused MEMBER paused NOTIFY changed)
     Q_PROPERTY(bool subtitles MEMBER subtitles NOTIFY changed)
     Q_PROPERTY(QString preview MEMBER preview NOTIFY previewChanged)
+    Q_PROPERTY(bool previewApproximate MEMBER previewApproximate NOTIFY previewChanged)
     Q_PROPERTY(qint64 previewSecond MEMBER previewSecond NOTIFY previewChanged)
     Q_PROPERTY(QStringList episodes MEMBER episodes NOTIFY folderChanged)
     Q_PROPERTY(int episode MEMBER episode NOTIFY folderChanged)
@@ -50,7 +55,14 @@ class Playback : public QObject {
 public:
     Playback(PreviewImages *images, History &history, bool headless);
     History &history;
+    void attachTVmaze(TVmaze &service);
+    Q_PROPERTY(bool hasPrevious READ hasPrevious NOTIFY folderChanged)
+    Q_PROPERTY(bool hasNext READ hasNext NOTIFY folderChanged)
+    bool hasPrevious() const { return previousIndex >= 0; }
+    bool hasNext() const { return nextIndex >= 0; }
     Navigation navigation{*this};
+    const QString &mediaPath() const { return file; }
+    SubtitleTiming timing() const { return record.subtitleTiming(subtitleKey); }
     QString policy() const { return completionPolicy; }
     void setPolicy(const QString &value);
     bool hasVideo = false, loaded = false;
@@ -60,6 +72,7 @@ public:
     void rendererReady();
     void fail(QString message);
     Q_INVOKABLE void open(const QString &path);
+    Q_INVOKABLE void openAt(const QString &path, double seconds);
     Q_INVOKABLE void showHistory();
     Q_INVOKABLE void reveal();
     Q_INVOKABLE void refreshEpisodes() { if (loaded) scanFolder(); }
@@ -77,7 +90,7 @@ public:
     void setVolume(int value);
     Q_INVOKABLE void toggleMute() { setVolume(level ? 0 : unmuted); }
     Q_INVOKABLE void chooseSubtitles();
-    Q_INVOKABLE void addSubtitles(const QString &path);
+    Q_INVOKABLE bool addSubtitles(const QString &path);
     Q_INVOKABLE void toggleSubtitles();
     Q_INVOKABLE void togglePause();
     Q_INVOKABLE void seek(double seconds);
@@ -88,6 +101,7 @@ public:
     Q_INVOKABLE void requestPreview(double seconds);
     Q_INVOKABLE void clearPreview();
     QString title, error, preview;
+    bool previewApproximate = false;
     qint64 previewSecond = -1;
     QStringList episodes;
     int episode = -1;
@@ -96,6 +110,7 @@ public:
     double position = 0, duration = 0;
     bool paused = false, subtitles = true;
 signals:
+    void subtitleTimingChanged();
     void changed();
     void previewChanged();
     void frameRequested();
@@ -107,6 +122,7 @@ signals:
     void seekRequested(double target, bool forward);
     void mediaChanging();
     void mediaReady();
+    void progressSaved(const QString &path, int percent);
     void policyChanged();
     void completionChanged();
     void restoreWindow();
@@ -123,6 +139,8 @@ private:
     PlaybackRecord record;
     QString completionPolicy;
     QString audioKey, subtitleKey;
+    int renderedSubtitleId = -1;
+    bool clipEditing = false;
     bool completed = false;
     unsigned scanId = 0;
     void seekTo(double seconds, bool forward, bool feedback = true);
@@ -134,21 +152,27 @@ private:
     QElapsedTimer lastScrubSeek;
     double seekTarget = 0;
     bool scrubbing = false, resumeAfterScrub = false, scrubForward = true;
+    double requestedStart = -1;
+    int previousIndex = -1, nextIndex = -1;
+    TVmaze *ordering = nullptr;
+    void updateOrder();
     void scanFolder(int direction = 0);
     void openAdjacent(int direction);
     void readTracks(const mpv_node &tracks);
     int level = 80, unmuted = 80;
     void drain();
     void load();
-    void startPreview();
-    void showPreview(qint64 second, const QImage &image);
+    void startPreview(bool draft);
+    void showPreview(qint64 second, const QImage &image, bool draft = false);
     void command(const QStringList &arguments);
     std::unique_ptr<mpv_handle, decltype(&mpv_terminate_destroy)> client{nullptr, mpv_terminate_destroy};
     PreviewImages *images;
     QString file;
     bool ready = false;
     QCache<qint64, QImage> thumbnails{48};
+    QTimer refine;
     QProcess decoder;
+    bool decodingDraft = false;
     qint64 desiredSecond = -1, decodingSecond = -1;
     QString decodingFile;
     unsigned revision = 0;

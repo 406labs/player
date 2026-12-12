@@ -8,6 +8,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QMap>
+#include <QRegularExpression>
 #include <QSettings>
 #include <algorithm>
 #include <cmath>
@@ -105,6 +106,10 @@ QJsonObject decode(const QByteArray &bytes) {
         const auto sync = value.toObject();
         const double rate = sync.value("rate").toDouble();
         if (!sync.value("offset").isDouble() || rate < 0.1 || rate > 10) return {};
+        const auto shifts = sync.value("shifts");
+        if (!shifts.isUndefined() && !shifts.isNull() && !shifts.isArray()) return {};
+        for (const QJsonValue shift : shifts.toArray())
+            if (!shift["start"].isDouble() || !shift["offset"].isDouble()) return {};
     }
     return data;
 }
@@ -210,6 +215,102 @@ double PlaybackRecord::delay(bool audio, const QString &key) const {
 
 double PlaybackRecord::subtitleRate(const QString &key) const {
     return data.value("syncByTrack").toObject().value(key).toObject().value("rate").toDouble(1.);
+}
+
+double SubtitleTiming::shift(double cueStart) const {
+    double sum = 0;
+    for (auto it = shifts.cbegin(); it != shifts.cend() && it.key() <= cueStart; ++it) sum += it.value();
+    return sum;
+}
+
+double SubtitleTiming::videoTime(double subtitleTime, double cueStart) const {
+    // Both edges use the original start, including cues spanning a correction boundary.
+    return subtitleTime * rate + offset + shift(cueStart);
+}
+
+void SubtitleTiming::shiftFollowing(double start, double delta) {
+    if (!std::isfinite(start) || !std::isfinite(delta)) return;
+    const double combined = shifts.value(start) + delta;
+    if (std::abs(combined) < .000001) shifts.remove(start);
+    else if (std::isfinite(combined)) shifts[start] = combined;
+}
+
+bool SubtitleTiming::match(double firstCue, double firstVideo, double secondCue, double secondVideo) {
+    if (std::abs(secondCue - firstCue) <= 1) return false;
+    const double first = firstVideo - shift(firstCue);
+    const double slope = (secondVideo - shift(secondCue) - first) / (secondCue - firstCue);
+    const double intercept = first - firstCue * slope;
+    if (!std::isfinite(intercept) || !std::isfinite(slope) || slope < .1 || slope > 10) return false;
+    rate = slope;
+    offset = intercept;
+    return true;
+}
+
+QList<SubtitleCue> SubtitleTiming::parseSrt(const QByteArray &source) {
+    static const QRegularExpression separator(R"(\n[ \t]*\n+)");
+    static const QRegularExpression pattern(
+        R"((?:^|\n)[ \t]*(?:(\d{1,5}):)?([0-5]?\d):([0-5]?\d)(?:[.,](\d+))?[ \t]*-->[ \t]*(?:(\d{1,5}):)?([0-5]?\d):([0-5]?\d)(?:[.,](\d+))?[^\n]*\n)");
+    const auto blocks = QString::fromUtf8(source).replace("\r\n", "\n").replace('\r', '\n').split(separator, Qt::SkipEmptyParts);
+    QList<SubtitleCue> cues;
+    for (const auto &block : blocks) {
+        const auto m = pattern.match(block);
+        if (!m.hasMatch()) continue;
+        const auto stamp = [&m](int group) {
+            return m.captured(group).toInt() * 3600. + m.captured(group+1).toInt() * 60. +
+                m.captured(group+2).toInt() + ("0." + m.captured(group+3)).toDouble();
+        };
+        auto cue = SubtitleCue{stamp(1), stamp(5), block.mid(m.capturedEnd()).trimmed()};
+        if (cue.end > cue.start && !cue.text.isEmpty()) cues.append(cue);
+    }
+    return cues;
+}
+
+QByteArray SubtitleTiming::retimeSrt(const QByteArray &source, double start, double end) const {
+    QList<SubtitleCue> result;
+    for (auto cue : parseSrt(source)) {
+        const double lower = qMax(start, videoTime(cue.start, cue.start));
+        const double upper = qMin(end, videoTime(cue.end, cue.start));
+        if (!(upper > lower) || upper - start > 360000000) continue;
+        if (qRound64((upper - start) * 1000) <= qRound64((lower - start) * 1000)) continue;
+        result.append({lower - start, upper - start, cue.text});
+    }
+    std::stable_sort(result.begin(), result.end(), [](const auto &a, const auto &b) { return a.start < b.start; });
+    const auto stamp = [](double seconds) {
+        const auto ms = qRound64(seconds * 1000);
+        return QString::asprintf("%02lld:%02lld:%02lld,%03lld", ms / 3600000, ms / 60000 % 60, ms / 1000 % 60, ms % 1000);
+    };
+    QString output;
+    int index = 0;
+    for (const auto &cue : result)
+        output += QString::number(++index) + '\n' + stamp(cue.start) + " --> " + stamp(cue.end) + '\n' + cue.text + "\n\n";
+    return output.toUtf8();
+}
+
+SubtitleTiming PlaybackRecord::subtitleTiming(const QString &key) const {
+    SubtitleTiming timing;
+    timing.offset = delay(false, key);
+    timing.rate = subtitleRate(key);
+    const auto sync = data.value("syncByTrack").toObject().value(key).toObject();
+    for (const QJsonValue shift : sync.value("shifts").toArray())
+        timing.shiftFollowing(shift["start"].toDouble(), shift["offset"].toDouble());
+    return timing;
+}
+
+void PlaybackRecord::setSubtitleTiming(const QString &key, const SubtitleTiming &value) {
+    if (key.isEmpty() || key == "off" || !std::isfinite(value.offset) ||
+        !std::isfinite(value.rate) || value.rate < .1 || value.rate > 10) return;
+    auto tracks = data.value("syncByTrack").toObject();
+    auto sync = tracks.value(key).toObject();
+    QJsonArray shifts;
+    for (auto it = value.shifts.cbegin(); it != value.shifts.cend(); ++it) {
+        if (!std::isfinite(it.key()) || !std::isfinite(it.value())) return;
+        shifts.append(QJsonObject{{"start", it.key()}, {"offset", it.value()}});
+    }
+    sync.insert("offset", value.offset);
+    sync.insert("rate", value.rate);
+    sync.insert("shifts", shifts);
+    tracks.insert(key, sync);
+    data.insert("syncByTrack", tracks);
 }
 
 void PlaybackRecord::setDelay(bool audio, const QString &key, double seconds) {

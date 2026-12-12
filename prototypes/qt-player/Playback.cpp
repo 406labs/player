@@ -1,5 +1,6 @@
 #include "Playback.h"
 #include "History.h"
+#include "TVmaze.h"
 #include "Navigation.h"
 #include "TrackPreferences.h"
 #include <QDir>
@@ -66,20 +67,28 @@ Playback::Playback(PreviewImages *provider, History &recent, bool headless) : hi
         auto *self = static_cast<Playback *>(ctx);
         QMetaObject::invokeMethod(self, &Playback::drain, Qt::QueuedConnection);
     }, this);
+    // A single decoder services both passes. While moving, only decode keyframes.
+    refine.setSingleShot(true);
+    refine.setInterval(140);
+    connect(&refine, &QTimer::timeout, this, [this] {
+        if (previewApproximate || previewSecond != desiredSecond) startPreview(false);
+    });
     connect(&decoder, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
         const auto data = decoder.readAllStandardOutput();
         if (desiredSecond < 0) return;
         if (decodingFile == file && status == QProcess::NormalExit && code == 0) {
             const QImage image = QImage::fromData(data);
             if (!image.isNull()) {
-                thumbnails.insert(decodingSecond, new QImage(image));
+                if (!decodingDraft) thumbnails.insert(decodingSecond, new QImage(image));
                 // Show intermediate frames during continuous motion. Never replace a cache hit
                 // at the pointer with an older in-flight result.
-                if (previewSecond != desiredSecond) showPreview(decodingSecond, image);
+                if (previewSecond != desiredSecond || previewApproximate)
+                    showPreview(decodingSecond, image, decodingDraft);
             }
         }
-        if (desiredSecond != previewSecond && (decodingFile != file || decodingSecond != desiredSecond))
-            startPreview();
+        if (previewSecond == desiredSecond && !previewApproximate) return;
+        if (decodingFile != file || decodingSecond != desiredSecond) startPreview(refine.isActive());
+        else if (decodingDraft && !refine.isActive()) startPreview(false);
     });
 }
 Playback::~Playback() {
@@ -124,14 +133,14 @@ void Playback::openDroppedFile(const QUrl &url) {
     }
     open(path);
 }
-void Playback::addSubtitles(const QString &path) {
-    if (!loaded) { fail(tr("Open media before adding subtitles.")); return; }
+bool Playback::addSubtitles(const QString &path) {
+    if (!loaded) { fail(tr("Open media before adding subtitles.")); return false; }
     const QFileInfo info(path);
-    if (!info.isFile() || !info.isReadable()) { fail(tr("Cannot read %1").arg(path)); return; }
+    if (!info.isFile() || !info.isReadable()) { fail(tr("Cannot read %1").arg(path)); return false; }
     const QString canonical = info.canonicalFilePath();
     const auto name = canonical.toUtf8();
     const char *args[] = {"sub-add", name.constData(), "select", nullptr};
-    if (mpv_command(handle(), args) < 0) { fail(tr("Cannot load subtitles from %1").arg(path)); return; }
+    if (mpv_command(handle(), args) < 0) { fail(tr("Cannot load subtitles from %1").arg(path)); return false; }
     mpv_set_property_string(handle(), "sub-visibility", "yes");
     refreshTracks();
     if (!record.externalSubtitles.contains(canonical)) record.externalSubtitles.append(canonical);
@@ -139,6 +148,7 @@ void Playback::addSubtitles(const QString &path) {
     for (const auto &entry : std::as_const(subtitleTracks))
         if (entry.toMap()["selected"].toBool()) TrackPreferences::remember(false, entry.toMap());
     save();
+    return true;
 }
 void Playback::setVolume(int value) {
     value = qBound(0, value, 100);
@@ -235,6 +245,7 @@ void Playback::applyTiming(bool audio, const QString &key) {
     if (!audio) {
         double rate = key.isEmpty() ? 1 : record.subtitleRate(key);
         mpv_set_property(handle(), "sub-speed", MPV_FORMAT_DOUBLE, &rate);
+        emit subtitleTimingChanged();
     }
     emit changed();
 }
@@ -247,6 +258,7 @@ void Playback::refreshTracks() {
 }
 void Playback::readTracks(const mpv_node &tracks) {
     QString audio, subtitle;
+    bool renderedSelected = false;
     hasVideo = false;
     audioTracks.clear();
     subtitleTracks.clear();
@@ -278,8 +290,16 @@ void Playback::readTracks(const mpv_node &tracks) {
             }
             if (type == "video" && !albumArt) hasVideo = true;
             if (type != "audio" && type != "sub") continue;
+            // A retimed track replaces the rendered cues, never the user's selection.
+            if (type == "sub" && id == renderedSubtitleId) {
+                renderedSelected = selected;
+                continue;
+            }
             const auto key = PlaybackStore::trackKey(type == "audio", id, stream, codec, name, language, external);
             if (selected) (type == "audio" ? audio : subtitle) = key;
+            metadata.insert("stream", stream);
+            metadata.insert("external", external);
+            metadata.insert("codec", codec);
             metadata.insert("title", name);
             metadata.insert("lang", language);
             if (name.isEmpty()) name = tr("Track %1").arg(id);
@@ -292,10 +312,42 @@ void Playback::readTracks(const mpv_node &tracks) {
             list.append(metadata);
         }
     }
+    if (renderedSelected) {
+        subtitle = subtitleKey;
+        for (auto &row : subtitleTracks) {
+            auto fields = row.toMap();
+            fields["selected"] = fields.value("key").toString() == subtitle;
+            row = fields;
+        }
+    }
     if (audio != audioKey) applyTiming(true, audioKey = audio);
     if (subtitle != subtitleKey) applyTiming(false, subtitleKey = subtitle);
     emit tracksChanged();
 }
+void Playback::attachTVmaze(TVmaze &service) {
+    ordering = &service;
+    connect(&service, &TVmaze::settingsChanged, this, [this] {
+        if (loaded) ordering->prepareOrder(file);
+        updateOrder();
+    });
+    connect(&service, &TVmaze::changed, this, &Playback::updateOrder);
+    connect(this, &Playback::mediaReady, this, [this] { ordering->prepareOrder(file); });
+}
+
+void Playback::updateOrder() {
+    auto adjacent = [this](int direction) {
+        if (episode < 0) return -1;
+        const int result = ordering ? ordering->adjacent(file, episodes, direction) : episode + direction;
+        return result >= 0 && result < episodes.size() && result != episode ? result : -1;
+    };
+    int before = adjacent(-1), after = adjacent(1);
+    if (before != previousIndex || after != nextIndex) {
+        previousIndex = before;
+        nextIndex = after;
+        emit folderChanged();
+    }
+}
+
 void Playback::scanFolder(int direction) {
     const QFileInfo current(file);
     const unsigned request = ++scanId;
@@ -305,12 +357,13 @@ void Playback::scanFolder(int direction) {
         if (request != scanId || file != current.filePath()) return;
         episodes = scan->result();
         episode = episodes.indexOf(current.fileName());
+        updateOrder();
         emit folderChanged();
         if (direction) { openAdjacent(direction); return; }
-        if (!completed || episode + 1 >= episodes.size()) return;
-        if (completionPolicy == "always") openEpisode(episode + 1);
+        if (!completed || clipEditing || !hasNext()) return;
+        if (completionPolicy == "always") openEpisode(nextIndex);
         else if (completionPolicy == "ask") {
-            nextFile = episodes.at(episode + 1);
+            nextFile = episodes.at(nextIndex);
             emit completionChanged();
         }
     });
@@ -329,7 +382,7 @@ void Playback::stepEpisode(int direction) {
     scanFolder(direction);
 }
 void Playback::openAdjacent(int direction) {
-    const int index = episode + direction;
+    const int index = direction < 0 ? previousIndex : nextIndex;
     const QString icon = direction > 0 ? "next" : "previous";
     if (index < 0 || index >= episodes.size()) {
         emit indicatorRequested(icon, direction > 0 ? tr("Last file in this folder") : tr("First file in this folder"), -1);
@@ -460,9 +513,11 @@ void Playback::resetMedia() {
     record = {};
     audioKey.clear();
     subtitleKey.clear();
+    renderedSubtitleId = -1;
     audioTracks.clear();
     subtitleTracks.clear();
-    episode = -1;
+    requestedStart = -1;
+    episode = previousIndex = nextIndex = -1;
     episodes.clear();
     emit tracksChanged();
     emit folderChanged();
@@ -477,13 +532,15 @@ void Playback::showHistory() {
     history.refresh();
     emit changed();
 }
-void Playback::open(const QString &path) {
+void Playback::open(const QString &path) { openAt(path, -1); }
+void Playback::openAt(const QString &path, double seconds) {
     const QFileInfo info(path);
     if (!info.isFile() || !info.isReadable() || !History::supportsMedia(info)) {
         fail(tr("Cannot open %1").arg(path));
         return;
     }
     resetMedia();
+    requestedStart = std::isfinite(seconds) ? seconds : -1;
     file = info.canonicalFilePath();
     title = info.fileName();
     record = store.load(file);
@@ -506,7 +563,8 @@ void Playback::fileLoaded() {
     restoreTracks();
     if (!hasVideo) emit restoreWindow();
     const double start = record.resumePosition();
-    if (start > 0 && duration - start > 5) seekTo(start, false, false);
+    if (requestedStart >= 0) seekTo(requestedStart, false, false);
+    else if (start > 0 && duration - start > 5) seekTo(start, false, false);
     emit mediaReady();
     history.opened(file, duration, record.bookmarks.size(), navigation.chapterTitle(record.position));
     mpv_set_property_string(handle(), "pause", "no");
@@ -517,6 +575,7 @@ void Playback::save() {
     if (!loaded) return;
     record.updateProgress(position, duration);
     if (!store.save(file, record)) fail(tr("Could not save playback progress."));
+    emit progressSaved(file, record.percent());
     history.updateProgress(file, record.position, record.duration > 0 ? record.duration : duration,
                            record.bookmarks.size(), navigation.chapterTitle(record.position));
 }
@@ -541,6 +600,7 @@ void Playback::finishPlayback() {
     position = duration;
     mpv_set_property_string(handle(), "pause", "yes");
     save();
+    if (clipEditing) return;
     if (completionPolicy == "history") showHistory();
     else if (completionPolicy != "never") scanFolder();
 }
@@ -577,7 +637,7 @@ void Playback::drain() {
             }
             if (name == "eof-reached" && *static_cast<int *>(p->data)) finishPlayback();
             if (name == "audio-delay") audioDelay = *static_cast<double *>(p->data);
-            if (name == "sub-delay") subtitleDelay = *static_cast<double *>(p->data);
+            if (name == "sub-delay" && renderedSubtitleId < 0) subtitleDelay = *static_cast<double *>(p->data);
             if (name == "time-pos" && !completed) {
                 const bool settling = seekInProgress();
                 observePosition(*static_cast<double *>(p->data));
@@ -596,17 +656,25 @@ void Playback::requestPreview(double seconds) {
     const qint64 next = qMax<qint64>(0, std::floor(qMin(seconds, duration - .1)));
     if (next == desiredSecond && (next == previewSecond || decoder.state() != QProcess::NotRunning)) return;
     desiredSecond = next;
-    if (const auto *hit = thumbnails.object(next)) showPreview(next, *hit);
-    else startPreview();
+    if (const auto *hit = thumbnails.object(next)) {
+        refine.stop();
+        showPreview(next, *hit);
+    } else {
+        refine.start();
+        startPreview(true);
+    }
 }
-void Playback::showPreview(qint64 second, const QImage &image) {
-    if (second == previewSecond) return;
+void Playback::showPreview(qint64 second, const QImage &image, bool draft) {
+    if (second == previewSecond && draft == previewApproximate) return;
+    previewApproximate = draft;
     images->set(image);
     previewSecond = second;
     preview = QString("image://frames/%1").arg(++revision);
     emit previewChanged();
 }
 void Playback::clearPreview() {
+    refine.stop();
+    previewApproximate = false;
     desiredSecond = -1;
     decodingFile.clear();
     if (decoder.state() != QProcess::NotRunning) decoder.kill();
@@ -614,12 +682,17 @@ void Playback::clearPreview() {
     preview.clear();
     emit previewChanged();
 }
-void Playback::startPreview() {
+void Playback::startPreview(bool draft) {
     if (desiredSecond < 0 || decoder.state() != QProcess::NotRunning) return;
     decodingSecond = desiredSecond;
     decodingFile = file;
-    decoder.start("ffmpeg", {"-nostdin", "-loglevel", "error", "-threads", "1", "-filter_threads", "1",
-        "-ss", QString::number(desiredSecond), "-i", file, "-frames:v", "1", "-an", "-sn",
-        "-vf", "scale=192:108:force_original_aspect_ratio=decrease", "-f", "image2pipe",
-        "-c:v", "mjpeg", "-threads", "1", "pipe:1"});
+    decodingDraft = draft;
+    QStringList args{"-nostdin", "-loglevel", "error", "-threads", "1", "-filter_threads", "1",
+                     "-ss", QString::number(desiredSecond)};
+    if (draft) args << "-noaccurate_seek" << "-skip_frame" << "nokey";
+    args << "-i" << file << "-frames:v" << "1" << "-an" << "-sn" << "-vf"
+         << (draft ? "scale=128:72:force_original_aspect_ratio=decrease"
+                   : "scale=384:216:force_original_aspect_ratio=decrease")
+         << "-f" << "image2pipe" << "-c:v" << "mjpeg" << "-threads" << "1" << "pipe:1";
+    decoder.start("ffmpeg", args);
 }

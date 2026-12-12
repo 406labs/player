@@ -4,7 +4,7 @@ This standalone C++ and QML executable exercises the shared desktop UI proposed 
 
 ## Try it
 
-From the repository root, with CMake, a C++17 compiler, Qt 6 Quick, OpenGL and Widgets development files, libmpv (mpv 0.38 or later), and FFmpeg on PATH:
+From the repository root, with CMake, a C++17 compiler, Qt 6.4+ Quick, Network, Concurrent, OpenGL and Widgets development files, libmpv (mpv 0.38 or later), and both ffmpeg and ffprobe on PATH, run
 
 ```sh
 cmake -S prototypes/qt-player -B .build/qt-player -DCMAKE_BUILD_TYPE=Release
@@ -24,7 +24,11 @@ Start on **History**. Open a local file, drop it into the window, or pass its pa
 | Frame backward / forward | Comma / period |
 | Bookmark now / bookmark a typed time / remove nearest | B / Ctrl+B / Shift+B |
 | Previous / next bookmark | Shift+P / Shift+N |
-| Open subtitle file | Ctrl+Shift+O |
+| Open subtitle file / find subtitles online | Ctrl+Shift+O / Ctrl+Shift+D |
+| Subtitle timing / visual sync | Ctrl+Alt+S / Ctrl+S |
+| Mark clip start / end | Alt+[ / Alt+] |
+| Open or close clip editor | Ctrl+Alt+E |
+| Skip detected intro or outro | I |
 | Settings / keyboard shortcuts | Ctrl+, / Ctrl+/ |
 | Skip 10 seconds / 5 seconds | Left or Right / Shift with Left or Right |
 | Adjust volume / mute and restore | Up or Down / M |
@@ -35,7 +39,7 @@ Start on **History**. Open a local file, drop it into the window, or pass its pa
 
 The default rail follows the Swift controller dimensions. Below 538 logical pixels the timeline moves above the buttons. Below 398 pixels the utility controls move into **More**. In fullscreen the controls overlay the video and hide during playback after pointer inactivity.
 
-Hover over the timeline during playback or while paused. An ≈ beside the time means the frame is catching up with the pointer. Click to seek. Play, pause, volume, seeks, track and timing changes, and previous or next file actions show brief feedback at the top left. Click outside **Episodes** to dismiss it. In PiP, drag the video to move the window or drag any edge or corner to resize it. Leaving PiP restores the previous window state.
+Hover over the timeline during playback or while paused. The ≈ marks an approximate keyframe or a frame from an earlier pointer position. Let the pointer settle to get a larger, accurately sought frame. Click to seek. Play, pause, volume, seeks, track and timing changes, and previous or next file actions show brief feedback at the top left. Click outside **Episodes** to dismiss it. In PiP, drag the video to move the window or drag any edge or corner to resize it. Leaving PiP restores the previous window state.
 
 Hold and drag the timeline to pause temporarily. Releasing it restores the prior playback state. When a file ends, the default prompt offers the next file or a return to History. Change this under **Settings → Playback**. A file left within five seconds of its end is marked watched and restarts at zero. Removing history keeps media and playback records.
 
@@ -43,7 +47,21 @@ Hold and drag the timeline to pause temporarily. Releasing it restores the prior
 
 Open **Settings** from History, press Command+, on macOS or Ctrl+, elsewhere, or launch with `--settings`. Appearance supports System, Light and Dark, three built-in themes and two editable examples based on the reference screenshots. Edit and duplicate work on a draft. Reset retains saved custom themes. The Qt preferences are independent of the Swift installation.
 
-Controller previews the actual rail with a sample time. Playback includes the Swift rendering profiles. Automatic checks power every ten seconds and uses High Quality on AC or when power status is unknown. The subtitle appearance controls update libmpv while playing. Finder, OpenSubtitles and TVmaze show the proposed settings with unavailable actions disabled. This build does not write Finder metadata, handle online credentials or fetch remote metadata.
+Controller previews the actual rail with a sample time. Playback includes the Swift rendering profiles. Automatic checks power every ten seconds and uses High Quality on AC or when power status is unknown. The subtitle appearance controls update libmpv while playing. Theme changes recolor the running app icon using the accent and background.
+
+### Integrations
+
+- **Finder** can move the last-seen tag within a folder and save watch progress in comments on macOS. Both options default to off. Comments require Automation permission. Turning either feature off leaves existing metadata in place.
+- **OpenSubtitles** uses a separate API key and optional sign-in. Keys and tokens use Keychain on macOS, Credential Manager on Windows and secret-tool with a Secret Service provider on Linux. Install libsecret-tools on Ubuntu. Passwords are used only for sign-in. Searches can send search terms and a media fingerprint. Downloaded subtitles are cached locally with an optional copy beside the file.
+- **TVmaze** features start off. Choose posters, episode details, missing episode warnings, season progress, series details, cast or episode order individually. When enabled, lookups can send a series name and episode identifiers to TVmaze. History uses a local frame when no remote image is available. **See Files** includes files in the folder that have never been opened.
+
+### Timing, clips and episode skipping
+
+Open **Visual sync** from the subtitle menu. Choose a line in the transcript, match it to playback, correct drift with a second match, or shift just the following cues. The waveform uses the selected audio track. Scoped corrections are stored per track and reapplied via a temporary subtitle file. Use Export for a corrected copy. Picture-based subtitles have no editable transcript.
+
+Right-click video for **Export clip** or set a range with two bookmarks. Drag to trim, preview the selection and choose an output folder. FFmpeg writes supported video and audio together or separately and can include a cropped text subtitle sidecar. The clip appears in the destination after successful export. Cancelling discards staged files.
+
+The player checks chapter names and can compare audio with nearby episodes. Local fingerprints are versioned separately from Swift and do not contain playable audio. Set the cache budget to zero to avoid retaining fingerprints. Automatic skipping defaults to off. Restore a dismissed segment from the video menu or seek back to watch an automatically skipped section.
 
 ### Trying a copy of Swift data
 
@@ -95,7 +113,7 @@ xvfb-run -a prototypes/qt-player/smoke.sh .build/qt-player/player-qt /tmp/player
 prototypes/qt-player/smoke-wayland.sh .build/qt-player/player-qt /tmp/player-wayland.png
 ```
 
-The smoke scripts create two numbered H.264 files with chapters, two silent audio tracks, an SRT sidecar, a nested file and an audio-only clip. They pass `--headless` with temporary settings, null audio output and Qt's offscreen renderer. The suite checks decoded pixels, track menus and timing, transport, scrubbing, previews, PiP, fullscreen, navigation, settings, history and completion. CTest covers record import, persistence and track matching. The capture path is optional. The Wayland script runs a private compositor.
+The smoke scripts create two numbered H.264 files with chapters, two silent audio tracks, an SRT sidecar, a nested file and an audio-only clip. They pass `--headless` with temporary settings, null audio output and Qt's offscreen renderer. The suite checks decoded pixels, track menus and timing, transport, scrubbing, previews, PiP, fullscreen, navigation, settings, history and completion. CTest covers record import, persistence, track matching, clip formats, decoded audio fingerprints, OpenSubtitles data, TVmaze fixtures and, on macOS, tags on temporary files. Smoke tests use mock subtitle responses, temporary credentials and no Finder automation. The capture path is optional. The Wayland script runs a private compositor.
 
 ## Checking each port against macOS
 
@@ -116,7 +134,7 @@ Trace each action from the rail, keyboard, PiP and system controls into the mode
 | `PictureInPicture.FloatingVideoIndicator` | A compact single-line card sits 10 points from the left and 48 from the top, without a progress bar. |
 | Track, delay and file actions in `PlayerModel` and tests in `PlayerApp.swift` | Check track number and label, subtitles off, signed offsets, destination file and folder boundaries. |
 
-The headless Qt run invokes the Space shortcut's activation handler directly because the hidden window has no keyboard focus. It also clicks the actual transport and PiP buttons. OS media key dispatch, clip editing, intro skipping and automatic quality changes remain outside this coverage.
+The headless Qt run invokes the Space shortcut's activation handler directly because the hidden window has no keyboard focus. It also clicks the actual transport and PiP buttons. The suite also exports a clip and exercises automatic intro skipping. System media key dispatch and physical power-source changes remain outside this coverage.
 
 ## What the prototype establishes
 
@@ -126,17 +144,17 @@ The offscreen test checks thumbnail pixels during playback and simulates PiP dra
 
 ### Tested on December 12, 2026
 
-The extended suite samples the first video frame at twelve widths during playback and while paused, and checks the Episodes title and controls down to 320 × 200. The Settings checks capture all seven destinations, light and dark palettes and a 660 × 360 window. They exercise theme draft cancellation, saved palettes, rail changes, rendering profile selection and subtitle settings. Wayland skips two position checks controlled by the compositor.
+The extended suite verifies clip export and cancellation, subtitle timing, mocked account recovery and downloads, plus authored intro detection, dismissal, automatic skipping and replay. It samples the first video frame at twelve widths during playback and while paused, and checks the Episodes title and controls down to 320 × 200. The Settings checks capture all seven destinations, light and dark palettes and a 660 × 360 window. They exercise theme draft cancellation, saved palettes, rail changes, rendering profile selection and subtitle settings. Wayland skips two position checks controlled by the compositor.
 
 | Platform | Measured path | Headless result |
 | --- | --- | --- |
-| Apple M4 Pro, Qt 6.12.1 | OpenGL 4.1 on Metal, H.264 decoding through VideoToolbox | 136/136 |
-| Same Mac, forced software video | RGB24 upload using tightly packed rows | 136/136 |
-| Ubuntu 26.04.1 ARM64 in UTM, Qt 6.10.2, private Weston display | OpenGL 2.1 on virgl, CPU video decoding | 134/134 |
-| Same guest, private Xvfb display | Mesa llvmpipe, libmpv software video rendering | 136/136 |
-| Windows 11 Pro ARM64 in UTM, Qt 6.12.1 | Mesa 26.3.2 llvmpipe, libmpv software video rendering | 136/136 |
+| Apple M4 Pro, Qt 6.12.1 | OpenGL 4.1 on Metal, H.264 decoding through VideoToolbox | 167/167 |
+| Same Mac, forced software video | RGB24 upload using tightly packed rows | 167/167 |
+| Ubuntu 26.04.1 ARM64 in UTM, Qt 6.10.2, private Weston display | OpenGL 2.1 on virgl, CPU video decoding | 165/165 |
+| Same guest, private Xvfb display | Mesa llvmpipe, libmpv software video rendering | 167/167 |
+| Windows 11 Pro ARM64 in UTM, Qt 6.12.1 | Mesa 26.3.2 llvmpipe, libmpv software video rendering | 167/167 |
 
-The two CTest suites also passed on all three operating systems. Rendering tests verify the mpv option values. Visible differences between GPU scaling filters and actual power-source transitions were not measured. The private Wayland compositor reported missing drag-and-drop cursors. The macOS linker reported a newer deployment target for Homebrew libmpv than for the executable. Verify both with release dependencies.
+All six portable CTest suites passed on all three systems. The seventh, a macOS-only Finder tag suite, passed on the Mac. A separate Mac run also exercised an ASS subtitle track with sine-wave audio. Live online requests, native credential prompts, saving real Finder comments and interactive waveform gestures remain unverified. Rendering tests verify the mpv option values. Visible differences between GPU scaling filters and actual power-source transitions were not measured. The private Wayland compositor reported missing drag-and-drop cursors. The macOS linker reported a newer deployment target for Homebrew libmpv than for the executable. Verify both with release dependencies.
 
 The Ubuntu VM exposed no hardware video decoder. Automatically probing hardware interop could crash the libmpv core thread on exit. The prototype skips that probe on the Linux renderers above. Warm Xvfb runs also exposed incomplete frames with the OpenGL video path on llvmpipe, which motivated the Linux software fallback.
 

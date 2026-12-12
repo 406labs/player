@@ -18,6 +18,10 @@ QtObject {
     readonly property string variant: mode === 2 || (mode === 0 && luminance(systemColors.window) < .18) ? "dark" : "light"
     readonly property color background: themes[selected][variant]
     readonly property color accent: themes[selected][variant + "Accent"]
+    function updateIcon() { shell.themeIcon(background, accent) }
+    Component.onCompleted: updateIcon()
+    onBackgroundChanged: Qt.callLater(updateIcon)
+    onAccentChanged: Qt.callLater(updateIcon)
     readonly property bool dark: luminance(background) < .18
     readonly property color ink: dark ? "#ffffff" : "#000000"
     readonly property color accentInk: luminance(themes[selected][variant + "Accent"]) <= .30 ? "white" : "black"

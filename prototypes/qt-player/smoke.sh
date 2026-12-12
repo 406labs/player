@@ -30,6 +30,21 @@ printf '1\n00:00:00,100 --> 00:00:11,000\nPlayer subtitle check\n' > "$tmp/Episo
 cp "$tmp/Episode 2.mkv" "$tmp/Episode 10.mkv"
 mkdir "$tmp/Season 2"
 cp "$tmp/Episode 2.mkv" "$tmp/Season 2/Episode 1.mkv"
+cat > "$tmp/intro.txt" <<'INTRO'
+;FFMETADATA1
+[CHAPTER]
+TIMEBASE=1/1000
+START=0
+END=10000
+title=Intro
+[CHAPTER]
+TIMEBASE=1/1000
+START=10000
+END=12000
+title=Main
+INTRO
+ffmpeg -nostdin -loglevel error -i "$tmp/Episode 2.mkv" -f ffmetadata -i "$tmp/intro.txt" \
+  -map 0 -map_chapters 1 -c copy "$tmp/Season 2/Intro.mkv"
 ffmpeg -nostdin -loglevel error -i "$tmp/Episode 2.mkv" -vn -c:a copy "$tmp/Season 2/Audio only.m4a"
 if [ "$#" -ge 2 ]; then
     "$binary" --headless --capture "$2" "$tmp/Episode 2.mkv"

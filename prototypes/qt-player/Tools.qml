@@ -4,6 +4,8 @@ import QtQuick.Controls.Basic
 Popup {
     id: tools
     required property color accent
+    signal downloadRequested()
+    signal syncRequested(bool visual)
     property string page: ""
     readonly property bool audio: page === "audio"
     readonly property bool tracks: audio || page === "cc"
@@ -18,7 +20,7 @@ Popup {
     focus: true
     width: page === "volume" ? 220 : 266
     height: Math.min(parent.height - 20, content.height + padding * 2)
-    background: Rectangle { color: "#1a252b"; border.color: "#42535c"; radius: 10 }
+    background: Rectangle { color: ui.panel; border.color: ui.border; radius: 10 }
     component ActionRow: ItemDelegate {
         width: content.width
         height: 32
@@ -28,10 +30,10 @@ Popup {
         Accessible.name: text
         background: Rectangle {
             radius: 5
-            color: parent.down || parent.hovered || parent.visualFocus ? "#364950" : "transparent"
+            color: parent.down || parent.hovered || parent.visualFocus ? ui.track : "transparent"
         }
         contentItem: Text {
-            color: parent.highlighted ? tools.accent : "#e6eef0"
+            color: parent.highlighted ? tools.accent : ui.text
             font.pixelSize: 13
             text: (parent.highlighted ? "✓  " : "") + parent.text
             textFormat: Text.PlainText
@@ -59,7 +61,7 @@ Popup {
                 visible: tools.page === "volume"
                 Item {
                     width: content.width; height: 26
-                    Text { x: 8; y: 5; text: qsTr("Volume"); font.bold: true; font.pixelSize: 12; color: "#eff5f7" }
+                    Text { x: 8; y: 5; text: qsTr("Volume"); font.bold: true; font.pixelSize: 12; color: ui.text }
                     Text {
                         anchors { right: parent.right; rightMargin: 8 }
                         y: 5; text: playback.volume + "%"; font.pixelSize: 12; color: tools.accent
@@ -83,7 +85,7 @@ Popup {
                             x: level.leftPadding
                             y: (level.height - height) / 2
                             width: level.availableWidth; height: 5; radius: 2.5
-                            color: "#46555c"
+                            color: ui.track
                             Rectangle {
                                 width: parent.width * level.visualPosition; height: parent.height
                                 radius: 2.5; color: tools.accent
@@ -94,8 +96,8 @@ Popup {
                             x: level.leftPadding + level.visualPosition * (level.availableWidth - width)
                             y: (level.height - height) / 2
                             width: 12; height: 12; radius: 6
-                            color: level.pressed ? "#fff" : tools.accent
-                            border.color: level.visualFocus ? "#fff" : "transparent"
+                            color: level.pressed ? ui.ink : tools.accent
+                            border.color: level.visualFocus ? ui.ink : "transparent"
                         }
                         onMoved: playback.volume = value
                     }
@@ -124,7 +126,22 @@ Popup {
                     text: qsTr("Open subtitle file…")
                     onClicked: { tools.close(); playback.chooseSubtitles() }
                 }
-                Rectangle { width: content.width; height: 1; color: "#38464b" }
+                ActionRow {
+                    visible: !tools.audio
+                    text: qsTr("Find subtitles online…")
+                    onClicked: { tools.close(); tools.downloadRequested() }
+                }
+                ActionRow {
+                    visible: !tools.audio
+                    text: qsTr("Subtitle timing…")
+                    onClicked: { tools.close(); tools.syncRequested(false) }
+                }
+                ActionRow {
+                    visible: !tools.audio
+                    text: qsTr("Visual sync…")
+                    onClicked: { tools.close(); tools.syncRequested(true) }
+                }
+                Rectangle { width: content.width; height: 1; color: ui.border }
                 ActionRow {
                     enabled: tools.delay !== 0
                     text: qsTr("Reset timing (%1 s)").arg(tools.delay.toFixed(2))

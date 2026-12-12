@@ -1,8 +1,25 @@
 #pragma once
 
 #include <QJsonObject>
+#include <QMap>
 #include <QStringList>
 #include <QVariantList>
+
+struct SubtitleCue {
+    double start, end;
+    QString text;
+};
+
+struct SubtitleTiming {
+    double offset = 0, rate = 1;
+    QMap<double,double> shifts;
+    double shift(double cueStart) const;
+    double videoTime(double subtitleTime, double cueStart) const;
+    void shiftFollowing(double start, double delta);
+    bool match(double firstCue, double firstVideo, double secondCue, double secondVideo);
+    static QList<SubtitleCue> parseSrt(const QByteArray &source);
+    QByteArray retimeSrt(const QByteArray &source, double start, double end) const;
+};
 
 struct PlaybackRecord {
     double position = 0;
@@ -19,6 +36,8 @@ struct PlaybackRecord {
     double delay(bool audio, const QString &key) const;
     void setDelay(bool audio, const QString &key, double seconds);
     double subtitleRate(const QString &key) const;
+    SubtitleTiming subtitleTiming(const QString &key) const;
+    void setSubtitleTiming(const QString &key, const SubtitleTiming &value);
 
 private:
     friend class PlaybackStore;

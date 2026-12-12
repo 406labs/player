@@ -26,18 +26,19 @@ Rectangle {
     x: leftInset + margin
     y: compact ? 48 : 28
     width: Math.max(bar.visible ? bar.width : 0, caption.width) + 2 * inset
-    height: caption.height + 2 * verticalInset + (bar.visible ? 15 : 0) + (chapter.visible ? 22 : 0)
+    height: caption.height + 2 * verticalInset + (bar.visible ? 15 : 0) + (chapter.visible ? (compact ? 15 : 22) : 0)
     radius: compact ? 8 : 14
+    // Swift keeps playback notices white on black in every theme. Only progress uses the accent.
     color: "#bf000000"
     border.color: compact ? "transparent" : "#1fffffff"
     Accessible.role: Accessible.StaticText
     Accessible.name: message + " " + detail
     Text {
         id: chapter
-        visible: !card.compact && card.detail.length > 0
+        visible: card.detail.length > 0
         text: card.detail; textFormat: Text.PlainText; elide: Text.ElideRight
-        x: card.inset; y: caption.y + caption.height + 4; width: card.width - 2 * card.inset
-        font.pixelSize: 13; color: card.accent
+        x: card.inset; y: caption.y + caption.height + (card.compact ? 2 : 4); width: card.width - 2 * card.inset
+        font.pixelSize: card.compact ? 10 : 13; font.weight: Font.Medium; color: "#bfffffff"
     }
     Row {
         id: caption

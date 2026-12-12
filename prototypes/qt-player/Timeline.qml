@@ -72,6 +72,20 @@ Item {
             width: Math.max(10, slider.background.height + 4); height: width; radius: width / 2; color: strip.accent
         }
         Repeater {
+            model: strip.preview ? [] : segments.ranges
+            Item {
+                required property var modelData
+                x: slider.width * modelData.start / slider.to
+                width: slider.width * (modelData.end - modelData.start) / slider.to
+                y: slider.height / 2 + slider.background.height / 2 + 2; height: 2
+                clip: true
+                Repeater {
+                    model: Math.ceil(parent.width / 6)
+                    Rectangle { required property int index; x: index * 6; width: 4; height: 2; color: ui.ink }
+                }
+            }
+        }
+        Repeater {
             model: strip.preview ? [] : nav.bookmarks
             Glyph {
                 required property var modelData
@@ -110,7 +124,8 @@ Item {
             Text {
                 anchors { bottom: parent.bottom; horizontalCenter: parent.horizontalCenter; bottomMargin: chapter.visible ? 21 : 5 }
                 color: "#fff"; font.pixelSize: 11
-                text: (picture.visible && playback.previewSecond !== Math.floor(hover.second) ? "≈ " : "") + strip.clock(hover.second)
+                readonly property var segment: segments.ranges.find(r => hover.second >= r.start && hover.second < r.end)
+                text: (segment ? segment.name + " · " : "") + (picture.visible && (playback.previewApproximate || playback.previewSecond !== Math.floor(hover.second)) ? "≈ " : "") + strip.clock(hover.second)
             }
             Text {
                 id: chapter

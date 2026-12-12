@@ -82,9 +82,13 @@
             if (!flick) return false;
             flick->setProperty("contentY", flick->property("contentHeight").toReal() - flick->height());
             frame();
+            click(item("autoIntro"), .5);
+            if (!until("intro preference is saved", [&] {
+                return QSettings().value("segments/intro").toBool();
+            })) return false;
             click(item("resetSettings"), .5);
             if (!until("playback reset restores previews and ask", [&] {
-                return prefs->property("previews").toBool() && player.policy() == "ask";
+                return prefs->property("previews").toBool() && player.policy() == "ask" && !QSettings().value("segments/intro").toBool();
             })) return false;
             click(item("subtitleSettings"), .5);
             if (!until("subtitle settings opens", [&] {
@@ -125,6 +129,17 @@
                     || !shot(name)) return false;
                 ++index;
             }
+            auto *posters = item("tvmaze_posters");
+            auto *resolution = item("tvmaze_highResolution");
+            if (!posters || !resolution || posters->property("checked").toBool() || resolution->isEnabled()) return false;
+            click(posters, .5);
+            if (!until("TVmaze poster setting enables resolution control and persists", [&] {
+                return resolution->isEnabled() && QSettings().value("tvmaze/options").toMap()["posters"].toBool();
+            })) return false;
+            click(posters, .5);
+            if (!until("disabling TVmaze posters restores offline defaults", [&] {
+                return !resolution->isEnabled() && !QSettings().value("tvmaze/options").toMap()["posters"].toBool();
+            })) return false;
             window.resize(660, 360);
             click(item("appearanceSettings"), .5);
             if (!shot("compact")) return false;

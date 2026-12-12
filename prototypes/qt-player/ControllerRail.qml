@@ -38,7 +38,7 @@ Rectangle {
         ControlButton {
             objectName: "previous"
             symbol: "previous"; label: qsTr("Previous file"); visible: !rail.compact && rail.options.previous
-            enabled: rail.preview || playback.episode > 0; onClicked: playback.stepEpisode(-1)
+            enabled: rail.preview || playback.hasPrevious; onClicked: playback.stepEpisode(-1)
         }
         ControlButton {
             objectName: "back"
@@ -59,7 +59,7 @@ Rectangle {
         ControlButton {
             objectName: "next"
             symbol: "next"; label: qsTr("Next file"); visible: !rail.compact && rail.options.previous
-            enabled: rail.preview || playback.episode + 1 < playback.episodes.length
+            enabled: rail.preview || playback.hasNext
             onClicked: playback.stepEpisode(1)
         }
     }

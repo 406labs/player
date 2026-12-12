@@ -1,0 +1,463 @@
+#include "SubtitleSync.h"
+#include "Playback.h"
+#include <QFileDialog>
+#include <QRegularExpression>
+#include <QSaveFile>
+#include <QUuid>
+#include <QtEndian>
+#include <algorithm>
+#include <cmath>
+
+namespace {
+QVariantMap selectedTrack(const QVariantList &tracks) {
+    for (const auto &item : tracks)
+        if (item.toMap()["selected"].toBool()) return item.toMap();
+    return {};
+}
+
+QStringList input(const QString &media, const QVariantMap &track, bool audio) {
+    const auto external = track["external"].toString();
+    const auto source = external.isEmpty() ? media : external;
+    const int stream = track.value("stream", -1).toInt();
+    if (!QFileInfo(source).isFile() || (external.isEmpty() && stream < 0)) return {};
+    return {"-i", source, "-map", external.isEmpty() ? QString("0:%1").arg(stream) : audio ? "0:a:0" : "0:s:0"};
+}
+
+void stop(QProcess *&process) {
+    if (!process) return;
+    process->disconnect();
+    if (process->state() != QProcess::NotRunning) {
+        QObject::connect(process, &QProcess::finished, process, &QObject::deleteLater);
+        process->kill();
+    } else process->deleteLater();
+    process = nullptr;
+}
+
+// One bounded, cancellable child for each source. Disconnected completions cannot
+// publish old cues or peaks after a file/track change.
+template<typename Done>
+void extract(QObject *owner, QProcess *&slot, const QStringList &args, Done done) {
+    stop(slot);
+    auto *task = slot = new QProcess(owner);
+    auto finish = [task, &slot, done](bool ok) {
+        slot = nullptr;
+        task->disconnect();
+        task->deleteLater();
+        done(ok ? task->readAllStandardOutput() : QByteArray());
+    };
+    task->setStandardErrorFile(QProcess::nullDevice());
+    QObject::connect(task, &QProcess::errorOccurred, owner, [finish](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart) finish(false);
+    });
+    QObject::connect(task, &QProcess::finished, owner, [finish](int code, QProcess::ExitStatus status) {
+        finish(code == 0 && status == QProcess::NormalExit);
+    });
+    QObject::connect(task, &QProcess::readyReadStandardOutput, task, [task] {
+        if (task->bytesAvailable() > 24 * 1024 * 1024) task->kill();
+    });
+    QTimer::singleShot(45000, task, [task] { if (task->state() != QProcess::NotRunning) task->kill(); });
+    task->start("ffmpeg", QStringList{"-nostdin", "-v", "error", "-threads", "1", "-protocol_whitelist", "file,pipe"} + args);
+}
+
+QString plain(QString text) {
+    static const QRegularExpression markup(R"(<[^>]+>|\{\\[^}]*\})");
+    return text.remove(markup).replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&").simplified();
+}
+
+QString folded(const QString &text) {
+    static const QRegularExpression accents(R"(\p{M})"), punctuation(R"([^\p{L}\p{N}]+)");
+    return text.normalized(QString::NormalizationForm_D).toCaseFolded().remove(accents).replace(punctuation, " ").simplified();
+}
+
+// FFmpeg normalizes ASS/SSA to standard ASS event columns. Preserve dialogue
+// text, styles and override tags when generating an adjusted track.
+QByteArray styledSource(const QByteArray &ass, const SubtitleTiming *timing) {
+    QStringList output;
+    const auto lines = QString::fromUtf8(ass).remove('\r').split('\n');
+    const auto seconds = [](const QString &stamp) {
+        const auto fields = stamp.split(':');
+        return fields.size() == 3 ? fields[0].toDouble() * 3600 + fields[1].toDouble() * 60 + fields[2].toDouble() : -1.;
+    };
+    auto format = [](double t) {
+        const auto cs = qRound64(t * 100.);
+        return QString::asprintf("%lld:%02lld:%02lld.%02lld", cs / 360000, cs / 6000 % 60, cs / 100 % 60, cs % 100);
+    };
+    int count = 0;
+    for (const auto &line : lines) {
+        if (!line.startsWith("Dialogue:")) {
+            if (timing) output << line;
+            continue;
+        }
+        auto fields = line.split(',');
+        if (fields.size() < 10) continue;
+        const auto start = seconds(fields[1]), end = seconds(fields[2]);
+        if (start < 0 || end <= start) continue;
+        if (!timing) {
+            auto text = fields.mid(9).join(',').replace("\\N", "\n").replace("\\n", "\n").replace("\\h", " ");
+            text.remove(QRegularExpression(R"(\{[^}]*\})"));
+            output << QString::number(++count) << fields[1] + " --> " + fields[2] << text << "";
+        } else {
+            const double a = qMax(0., timing->videoTime(start, start));
+            const double b = timing->videoTime(end, start);
+            if (b <= 0 || b > 360000000 || !std::isfinite(b) || !std::isfinite(a)) continue;
+            fields[1] = format(a); fields[2] = format(qMax(a + .01, b));
+            output << fields.join(',');
+            ++count;
+        }
+    }
+    return count ? output.join('\n').toUtf8() : QByteArray{};
+}
+}
+
+SubtitleSync::SubtitleSync(Playback &player) : player(player) {
+    connect(&player, &Playback::mediaChanging, this, &SubtitleSync::clear);
+    connect(&player, &Playback::mediaReady, this, &SubtitleSync::refresh);
+    connect(&player, &Playback::tracksChanged, this, &SubtitleSync::refresh);
+    connect(&player, &Playback::changed, this, &SubtitleSync::positionChanged);
+    connect(&player, &Playback::subtitleTimingChanged, this, [this] {
+        if (committing || key.isEmpty() || key != this->player.subtitleKey) return;
+        timing = this->player.timing();
+        previous.reset();
+        anchor.reset();
+        if (!timing.shifts.isEmpty() && !cues.isEmpty()) render(timing);
+        rebuild();
+    });
+    debounce.setSingleShot(true);
+    connect(&debounce, &QTimer::timeout, this, &SubtitleSync::decodeWave);
+}
+
+SubtitleSync::~SubtitleSync() {
+    stop(extractor);
+    stop(audio);
+}
+
+void SubtitleSync::setActive(bool value) {
+    active = value;
+    if (!active) {
+        debounce.stop();
+        stop(audio);
+    } else { refresh(); positionChanged(); }
+}
+
+void SubtitleSync::clear() {
+    stop(extractor);
+    stop(audio);
+    removeRendered(false);
+    debounce.stop();
+    cues.clear(); source.clear(); ass.clear();
+    key.clear(); label.clear(); search.clear(); message.clear();
+    previous.reset(); anchor.reset();
+    bins.clear(); onsets.clear(); audioKey.clear(); waveMessage.clear();
+    waveStart = waveEnd = desiredSpan = 0;
+    selection = originalId = -1;
+    timing = {};
+    requested = false;
+    rebuild();
+    emit selectionChanged();
+    emit waveformChanged();
+    emit sourceChanged();
+}
+
+void SubtitleSync::refresh() {
+    if (!player.loaded || committing) return;
+    if (key != player.subtitleKey) {
+        clear();
+        key = player.subtitleKey;
+        timing = player.timing();
+        const auto track = selectedTrack(player.subtitleTracks);
+        label = track["label"].toString();
+        originalId = track.value("trackId", -1).toInt();
+        emit rowsChanged();
+    }
+    if (active && audioKey != player.audioKey && desiredSpan > 0) waveform(desiredStart, desiredSpan);
+    // Saved scoped shifts require a corrected track even when the panel is closed.
+    if (!key.isEmpty() && !requested && (active || !timing.shifts.isEmpty())) decode();
+}
+
+void SubtitleSync::decode() {
+    const auto track = selectedTrack(player.subtitleTracks);
+    const auto args = input(player.mediaPath(), track, false);
+    requested = true;
+    if (args.isEmpty()) {
+        message = tr("Choose a local text subtitle track.");
+        emit rowsChanged();
+        return;
+    }
+    message = tr("Reading subtitles…");
+    emit rowsChanged();
+    const auto codec = track["codec"].toString().toLower();
+    const bool styles = codec == "ass" || codec == "ssa";
+    extract(this, extractor, args + QStringList{"-f", styles ? "ass" : "srt", "pipe:1"}, [this, styles](const QByteArray &data) {
+        if (styles) ass = data;
+        source = styles ? styledSource(data, nullptr) : data;
+        cues = SubtitleTiming::parseSrt(source);
+        message = cues.isEmpty() ? tr("No text lines. Image subtitles cannot be transcribed. Check the track and FFmpeg.") : QString();
+        if (!cues.isEmpty() && !timing.shifts.isEmpty() && !render(timing))
+            message = tr("Could not apply saved shifts.");
+        rebuild();
+    });
+}
+
+void SubtitleSync::setQuery(const QString &value) {
+    if (search == value) return;
+    search = value;
+    rebuild();
+}
+
+void SubtitleSync::rebuild() {
+    starts.clear(); visibleRows.clear();
+    const auto words = folded(search).split(' ', Qt::SkipEmptyParts);
+    for (int i = 0; i < cues.size(); ++i) {
+        const auto &cue = cues.at(i);
+        const auto start = timing.videoTime(cue.start, cue.start);
+        starts.insert(start, i);
+        const auto text = plain(cue.text);
+        if (!words.isEmpty()) {
+            const auto value = folded(text);
+            if (!std::all_of(words.begin(), words.end(), [&](const auto &word) { return value.contains(word); })) continue;
+        }
+        visibleRows.append(QVariantMap{{"index", i}, {"start", start}, {"text", text}});
+    }
+    emit rowsChanged();
+    positionChanged();
+}
+
+void SubtitleSync::positionChanged() {
+    if (!active) return;
+    if (delay != player.audioDelay && desiredSpan > 0) waveform(desiredStart, desiredSpan);
+    const auto it = starts.upperBound(player.position);
+    const int current = it == starts.cbegin() ? -1 : *std::prev(it);
+    const double at = current < 0 ? -1 : std::prev(it).key();
+    if (current == activeCue && at == latestStart) return;
+    activeCue = current;
+    latestStart = at;
+    emit currentChanged();
+}
+
+void SubtitleSync::select(int id) {
+    if (id < -1 || id >= cues.size()) return;
+    selection = id;
+    emit selectionChanged();
+}
+
+void SubtitleSync::shift(double delta, bool following) {
+    if (key.isEmpty() || !std::isfinite(delta) || qAbs(delta) < .000001) return;
+    auto next = timing;
+    if (following) {
+        if (selection < 0) return;
+        next.shiftFollowing(cues[selection].start, delta);
+    } else next.offset += delta;
+    commit(next);
+}
+
+void SubtitleSync::match(bool second) {
+    if (selection < 0) return;
+    auto next = timing;
+    const auto start = cues[selection].start;
+    const double now = player.position;
+    if (second) {
+        if (!anchor || !next.match(anchor->first, anchor->second, start, now)) {
+            message = tr("Choose a line farther away and pause when it is spoken.");
+            emit rowsChanged();
+            return;
+        }
+        commit(next);
+    } else {
+        next.rate = 1;
+        next.offset = now - start - timing.shift(start);
+        if (commit(next)) { anchor = qMakePair(start, now); emit rowsChanged(); }
+    }
+}
+
+void SubtitleSync::reset() { commit({}); }
+void SubtitleSync::undo() {
+    if (!previous) return;
+    auto target = *previous;
+    if (commit(target)) { previous.reset(); emit rowsChanged(); }
+}
+
+bool SubtitleSync::commit(const SubtitleTiming &value) {
+    if (key.isEmpty() || player.subtitleKey != key || !player.loaded || !std::isfinite(value.offset)) return false;
+    if (!render(value)) {
+        message = tr("Could not apply this correction. Original timing retained.");
+        emit rowsChanged();
+        return false;
+    }
+    previous = timing;
+    timing = value;
+    anchor.reset();
+    player.record.setSubtitleTiming(key, timing);
+    committing = true;
+    if (timing.shifts.isEmpty()) player.applyTiming(false, key);
+    else {
+        player.subtitleDelay = timing.offset;
+        emit player.changed();
+    }
+    player.save();
+    committing = false;
+    message.clear();
+    rebuild();
+    return true;
+}
+
+QByteArray SubtitleSync::contents(const SubtitleTiming &value, bool styles) const {
+    return styles ? styledSource(ass, &value) : value.retimeSrt(source, 0, 360000000);
+}
+
+void SubtitleSync::removeRendered(bool restore) {
+    if (player.renderedSubtitleId < 0) return;
+    if (restore && originalId > 0)
+        mpv_set_property_string(player.handle(), "sid", QByteArray::number(originalId).constData());
+    player.command({"sub-remove", QString::number(player.renderedSubtitleId)});
+    player.renderedSubtitleId = -1;
+    if (!renderedPath.isEmpty()) QFile::remove(renderedPath);
+    renderedPath.clear();
+}
+
+bool SubtitleSync::render(const SubtitleTiming &value) {
+    if (value.shifts.isEmpty()) {
+        removeRendered(true);
+        return true;
+    }
+    const auto data = contents(value, styled());
+    if (data.isEmpty() || !directory.isValid()) return false;
+    // Close the file handle before mpv reopens it, including on Windows.
+    const auto name = directory.filePath(QUuid::createUuid().toString(QUuid::Id128) + (styled() ? ".ass" : ".srt"));
+    QSaveFile file(name);
+    if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit()) return false;
+    const auto path = name.toUtf8();
+    const char *command[] = {"sub-add", path.constData(), "select", nullptr};
+    if (mpv_command(player.handle(), command) < 0) {
+        QFile::remove(name);
+        return false;
+    }
+    int64_t selected = -1;
+    if (mpv_get_property(player.handle(), "sid", MPV_FORMAT_INT64, &selected) < 0 || selected <= 0 || selected == originalId)
+        return false;
+    removeRendered(false);
+    player.renderedSubtitleId = int(selected);
+    renderedPath = name;
+    mpv_set_property_string(player.handle(), "sub-speed", "1");
+    mpv_set_property_string(player.handle(), "sub-delay", "0");
+    return true;
+}
+
+void SubtitleSync::exportFile(bool preserveStyle) {
+    if (cues.isEmpty() || (preserveStyle && !styled())) return;
+    const auto data = contents(timing, preserveStyle);
+    const auto media = QFileInfo(player.mediaPath());
+    const auto ext = preserveStyle ? ".synced.ass" : ".synced.srt";
+    const auto path = QFileDialog::getSaveFileName(nullptr, tr("Export synced subtitles"), media.dir().filePath(media.completeBaseName() + ext));
+    if (path.isEmpty()) return;
+    QSaveFile out(path);
+    message = !data.isEmpty() && out.open(QIODevice::WriteOnly) && out.write(data) == data.size() && out.commit()
+        ? tr("Saved %1").arg(QFileInfo(path).fileName()) : tr("Could not save subtitles.");
+    emit rowsChanged();
+}
+
+void SubtitleSync::waveform(double start, double span) {
+    if (!active || !std::isfinite(start) || !std::isfinite(span)) return;
+    desiredStart = qMax(0., start);
+    desiredSpan = std::clamp(span, 2., 120.);
+    if (audioKey != player.audioKey || delay != player.audioDelay) {
+        stop(audio);
+        debounce.stop();
+        audioKey = player.audioKey;
+        delay = player.audioDelay;
+        waveStart = waveEnd = 0;
+        bins.clear(); onsets.clear();
+    }
+    if (audioKey.isEmpty()) {
+        waveMessage = tr("Choose an audio track to see a waveform.");
+        emit waveformChanged();
+        return;
+    }
+    if ((desiredStart >= waveStart || waveStart == delay) && desiredStart + desiredSpan <= waveEnd && (audio || !bins.isEmpty())) return;
+    if (!debounce.isActive()) debounce.start(100);
+}
+
+void SubtitleSync::decodeWave() {
+    const auto args = input(player.mediaPath(), selectedTrack(player.audioTracks), true);
+    if (args.isEmpty()) {
+        waveMessage = tr("Select a local audio track.");
+        emit waveformChanged();
+        return;
+    }
+    const double start = std::floor(qMax(0., desiredStart - delay - desiredSpan) / 15.) * 15.;
+    const double length = std::clamp(desiredSpan * 3 + 15, 60., 390.);
+    waveStart = start + delay;
+    waveEnd = waveStart + length;
+    bins.clear(); onsets.clear();
+    waveMessage = tr("Reading audio…");
+    emit waveformChanged();
+    extract(this, audio, QStringList{"-ss", QString::number(start, 'f', 3)} + args +
+            QStringList{"-t", QString::number(length), "-vn", "-ac", "1", "-ar", "8000", "-f", "s16le", "pipe:1"},
+            [this](const QByteArray &data) {
+        // One absolute peak per 10 ms. Keep only these and the loud edges for snapping.
+        double peak = 0;
+        for (qsizetype offset = 0; offset + 160 <= data.size(); offset += 160) {
+            double value = 0;
+            for (int j = 0; j < 160; j += 2)
+                value = qMax(value, std::abs(int(qFromLittleEndian<qint16>(data.constData() + offset + j))) / 32768.);
+            bins.append(value);
+            peak = qMax(peak, value);
+        }
+        int quiet = 5;
+        for (int i = 0; i < bins.size(); ++i) {
+            if (bins.at(i) < qMax(.025, peak * .18)) ++quiet;
+            else {
+                if (quiet >= 5) onsets.append(waveStart + .01 * i);
+                quiet = 0;
+            }
+        }
+        waveMessage = bins.isEmpty() ? tr("Could not read the waveform.") : QString{};
+        emit waveformChanged();
+    });
+}
+
+QVariantList SubtitleSync::peaks(double start, double span, int count) const {
+    QVariantList result;
+    if (bins.isEmpty() || !std::isfinite(start) || !std::isfinite(span) || span <= 0) return result;
+    count = std::clamp(count, 1, 2000);
+    const double step = span * 100 / count;
+    const double begin = (start - waveStart) * 100;
+    for (int i = 0; i < count; ++i) {
+        double peak = 0;
+        const auto from = int(std::clamp(std::floor(begin + i * step), 0., double(bins.size())));
+        const auto to = int(std::clamp(std::ceil(begin + (i + 1) * step), 0., double(bins.size())));
+        for (int j = from; j < to; ++j) peak = qMax(peak, bins.at(j));
+        result.append(peak);
+    }
+    return result;
+}
+
+QVariantList SubtitleSync::range(double start, double span) const {
+    QVariantList result;
+    for (auto it = starts.cbegin(); it != starts.cend() && it.key() < start + span; ++it) {
+        const auto &cue = cues.at(*it);
+        const auto end = timing.videoTime(cue.end, cue.start);
+        if (end > start)
+            result.append(QVariantMap{{"index", *it}, {"start", it.key()}, {"end", end}, {"text", plain(cue.text)}});
+    }
+    return result;
+}
+
+double SubtitleSync::snap(double delta, double tolerance) const {
+    if (selection < 0 || selection >= cues.size()) return delta;
+    const auto &cue = cues.at(selection);
+    double adjustment = 0;
+    for (const auto edge : {cue.start, cue.end}) {
+        const auto at = timing.videoTime(edge, cue.start) + delta;
+        auto consider = [&](double time) {
+            if (qAbs(time - at) < tolerance) {
+                tolerance = qAbs(time - at);
+                adjustment = time - at;
+            }
+        };
+        consider(player.position);
+        const auto it = std::lower_bound(onsets.cbegin(), onsets.cend(), at);
+        if (it != onsets.cend()) consider(*it);
+        if (it != onsets.cbegin()) consider(*std::prev(it));
+    }
+    return delta + adjustment;
+}

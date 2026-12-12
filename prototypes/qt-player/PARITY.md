@@ -1,6 +1,6 @@
 # macOS to Qt parity audit
 
-**12 December 2026 · [Milestone #33](https://github.com/406labs/player/issues/33) · [macOS main at 94b2a5c](https://github.com/406labs/player/tree/94b2a5c) · Qt prototype at `7319e21`**
+**12 December 2026 · [Milestone #33](https://github.com/406labs/player/issues/33) · [macOS main at 94b2a5c](https://github.com/406labs/player/tree/94b2a5c) · Original Qt baseline at `7319e21`**
 
 ## Implementation update
 
@@ -11,15 +11,22 @@ The audit below records the original baseline at `7319e21`. Keep those observati
 | Area | Now in the prototype | Still to verify or port |
 | --- | --- | --- |
 | Playback | Held scrubbing, accumulated skips, track-specific timing, pause and EOF handoff, watched restart, exact EOF display, video-only PiP. Ask, Always, History and Never completion policies. | Unusual streams, repeated rapid replacements and real keyboard focus across desktops. |
-| Saved state | [Qt records](PlaybackStore.cpp), periodic progress, stable same-volume identity, [track matching](TrackPreferences.cpp), read-only import from copies, and independent recent history. | Opaque Mac file references, disconnected drives, cross-volume moves, legacy preferences, themes and interrupted upgrades. Scoped subtitle shifts survive storage but are not applied to playback. |
-| Browsing | [History](History.qml) with folder groups, local stills, search, next-file suggestions and removal. [Episodes](Episodes.qml) with progress, search and refresh. | History bookmark jumps, rich metadata, posters, cast and missing episodes. |
-| Navigation | [Jump, chapters, bookmarks and frame stepping](Navigation.cpp), timeline marks, chapter feedback, [shortcut help](Shortcuts.qml) and a video context menu. | Bookmark context menus, clip ranges, intro detection and progressive high-resolution previews. |
-| Settings | [Dedicated window](Preferences.qml), paired palettes, live controller layout, rendering profiles, playback and subtitle options. | Finder, OpenSubtitles and TVmaze pages show unavailable controls. Service backends, intro detection, subtitle transcript and waveform tools remain open. |
+| Saved state | [Qt records](PlaybackStore.cpp), periodic progress, stable same-volume identity, [track matching](TrackPreferences.cpp), read-only import from copies, and independent recent history. | Opaque Mac file references, disconnected drives, cross-volume moves, legacy preferences, themes and interrupted upgrades. |
+| Browsing | [History](History.qml) with folder groups, local stills, search, next-file suggestions and removal. [Episodes](Episodes.qml) with progress, search and refresh. | Verify bookmark jumps, covers, series details and missing episodes on large real libraries. |
+| Navigation | [Jump, chapters, bookmarks and frame stepping](Navigation.cpp), timeline marks, chapter feedback, [shortcut help](Shortcuts.qml) and a video context menu. | Compare keyframe drafts and refined previews on long-GOP media. Verify bookmark context menus and native keyboard layouts. |
+| Settings | [Dedicated window](Preferences.qml), paired palettes, live controller layout, rendering profiles, playback and subtitle options. | Verify native color selection, system palette changes and accessibility at large font sizes. |
+| Services | [TVmaze](TVmaze.cpp) metadata and episode order, [OpenSubtitles](OpenSubtitles.cpp) search, account and downloads, [Finder](FinderTracking.cpp) tags and comments. | Verify live services, credential storage and permission prompts. Tests use offline fixtures and temporary files. |
+| Editing | [Transcript, waveform and scoped timing](SubtitleSync.cpp), retimed subtitle export, [clip editor](ClipDrawer.qml), FFmpeg export and cancellation. | Verify styled exports, waveform gestures and source formats beyond the synthetic fixtures. |
+| Skipping | [Chapter and audio matching](Segments.cpp), manual and automatic skip, per-file dismissal and cache controls. | Compare against real episode libraries. The local matcher uses its own signatures and does not read the Swift cache. |
 | Window | Borderless PiP, placement memory, aspect-aware manual resize, corner snapping, overlay controls and subtitle clearance. Fullscreen inactivity timer follows the three-second rule. | Native inactive-window input, desktops and multiple displays. Wayland controls absolute placement and native resizing. PiP still uses the main Qt window. |
 
 The remaining baseline sections describe the original findings, including the seven reproduced differences. Use the table above when deciding what to work on next.
 
-## Seven reproduced differences
+## Original audit at `7319e21`
+
+All sections below describe the prototype **before** the implementation update above. The shortcut counts, missing services, page inventory and priorities are historical.
+
+### Seven reproduced differences
 
 The existing 61 Qt checks passed on macOS. I then instrumented a temporary copy of [Smoke.cpp](Smoke.cpp) and repeated each scenario twice on Apple silicon, using the same headless Qt renderer, libmpv, a 12.021-second two-track fixture and a separate audio-only file. The probes exercised the real slider and playback actions. They did not inject OS keyboard events. These results apply to this Qt revision on macOS. Retest the same cases on Windows and Linux.
 
@@ -96,7 +103,7 @@ The following inventory compares source paths and Swift test expectations. **Par
 
 Also check the alternate F7/F8/F9 keys and Control-Command-F in [installKeys](../../Sources/Player/PlayerApp.swift#L303). Test repeated keys, text focus, shifted punctuation on each keyboard layout and the priority of Escape. The Qt smoke test calls the Space handler directly.
 
-## All seven settings pages are absent
+## Original settings gap across all seven pages
 
 [SettingsSidebar.swift](../../Sources/Player/SettingsSidebar.swift) is the inventory. Some defaults are hard-coded in the prototype, and Qt saves volume, but users cannot configure the following pages.
 
@@ -120,7 +127,7 @@ Also check the alternate F7/F8/F9 keys and Control-Command-F in [installKeys](..
 | Missing | About, credits, licenses, version/build display, update discovery, verified download, staged install and restart. Package Qt plugins, mpv and helper binaries, test clean installs and upgrades, automate OS builds, tests and artifact checksums. The existing release pipeline targets the Swift and GTK products. | [About](../../Sources/Player/AboutPlayerView.swift), [updater](../../Sources/Player/PlayerUpdate.swift), [installer](../../Sources/Player/UpdateInstaller.swift), [release workflow](../../.github/workflows/release.yml) |
 | Verify | Measure launch, seek and preview latency, frame cadence, dropped frames, idle wakeups, CPU/GPU load and hardware decoding against the existing app. The VM software paths cannot establish physical PC performance or battery life. | [render tests](../../Sources/Player/RenderSmokeTest.swift), [benchmark](../../Sources/Player/EnergyBenchmark.swift), [tested renderers](README.md#tested-on-december-12-2026) |
 
-## Recommended order
+## Original recommended order
 
 1. **Stabilize the playback session.** Turn the seven reproductions into Qt regressions. Start with the paused handoff, seek target and held scrub, then completion, audio-only PiP and track changes. Include fresh and already-open files. Run the same cases on all three desktops.
 2. **Protect saved work.** Build a read-only compatibility test using copied records, settings and history, then implement per-file and per-track persistence. Compare progress, selections and bookmarks before and after moves and a second import. Establish this before letting Qt write to any shipping store.

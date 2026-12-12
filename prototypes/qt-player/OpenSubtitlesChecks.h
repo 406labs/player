@@ -1,0 +1,65 @@
+#pragma once
+#include "OpenSubtitles.h"
+#include <QNetworkReply>
+#include <QTemporaryDir>
+#include <QTimer>
+
+// Exercise Qt's actual request construction, reply handling and mpv attachment.
+// All requests terminate here and cached subtitles stay under a temporary root.
+class OpenSubtitlesFixture final : public QNetworkAccessManager {
+    class Reply final : public QNetworkReply {
+        QByteArray bytes;
+    public:
+        Reply(QObject *parent, int code, QByteArray data) : QNetworkReply(parent), bytes(std::move(data)) {
+            open(QIODevice::ReadOnly);
+            QTimer::singleShot(0, this, [this, code] {
+                if (isFinished()) return;
+                setAttribute(QNetworkRequest::HttpStatusCodeAttribute, code);
+                setFinished(true);
+                emit finished();
+            });
+        }
+        void abort() override {
+            setFinished(true);
+            emit finished();
+        }
+        qint64 bytesAvailable() const override { return bytes.size() + QNetworkReply::bytesAvailable(); }
+        qint64 readData(char *target, qint64 max) override {
+            if (bytes.isEmpty()) return -1;
+            const auto count = qMin(qint64(bytes.size()), max);
+            memcpy(target, bytes.constData(), count);
+            bytes.remove(0, count);
+            return count;
+        }
+    };
+    OpenSubtitles &service;
+public:
+    QTemporaryDir directory;
+    QList<QNetworkRequest> requests;
+    int status = 200;
+    explicit OpenSubtitlesFixture(OpenSubtitles &service) : service(service) {
+        if (!service.headless || service.network) qFatal("Fixture requires an offline subtitle service");
+        service.network = this;
+        service.cacheDirectory = directory.path();
+    }
+    ~OpenSubtitlesFixture() override {
+        service.cancel();
+        service.cancelLogin();
+        service.removeKey();
+        service.cacheDirectory.clear();
+        service.network = nullptr;
+    }
+    QNetworkReply *createRequest(Operation, const QNetworkRequest &request, QIODevice *) override {
+        requests.append(request);
+        const auto path = request.url().path();
+        if (path == "/api/v1/login")
+            return new Reply(this, status, R"({"token":"session-fixture","base_url":"vip-api.opensubtitles.com"})");
+        if (path == "/api/v1/subtitles")
+            return new Reply(this, status, R"({"total_pages":2,"data":[{"attributes":{"language":"en","release":"Sample release","download_count":10,"files":[{"file_id":42,"file_name":"Episode 10.srt"}]}}]})");
+        if (path == "/api/v1/download")
+            return new Reply(this, status, R"({"link":"https://files.opensubtitles.com/subtitle","remaining":4})");
+        if (path == "/subtitle")
+            return new Reply(this, status, "1\n00:00:00,000 --> 00:00:10,000\nFixture subtitle\n\n");
+        return new Reply(this, 404, {});
+    }
+};
