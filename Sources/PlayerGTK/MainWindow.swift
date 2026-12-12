@@ -9,6 +9,13 @@ import PlayerPresentation
 final class MainWindow {
     let window: Widget
     private let model: PlayerModel?
+    /// The settings the model reads; Settings and the main menu change them.
+    private let preferences = PlaybackPreferences()
+    /// The theme and light or dark appearance, applied across the app by `themeStyle`.
+    private let themes = ThemePreferences()
+    private var themeStyle: ThemeStyle?
+    /// The intro and outro fingerprint store, measured and trimmed for Settings.
+    private let fingerprints: FingerprintStorage
     private let engine: MPVEngine?
     private let navigation: Widget
     private let toasts: Widget
@@ -32,6 +39,7 @@ final class MainWindow {
     private var shutDown = false
     private var timeDialog: TimeDialog?
     private var shortcutsDialog: ShortcutsDialog?
+    private var settingsDialog: SettingsDialog?
     /// The window's `GAction` for each command, by command id.
     private var actions: [String: OpaquePointer] = [:]
     /// The main menu buttons of the history and player pages.
@@ -49,12 +57,15 @@ final class MainWindow {
         toasts = adw_toast_overlay_new()
         adw_toast_overlay_set_child(cast(toasts), navigation)
         adw_application_window_set_content(cast(window), toasts)
+        fingerprints = FingerprintStorage(directory: environment.storage.introCache, scheduler: GLibScheduler.shared)
         // GTK adopts the user's locale at startup; mpv refuses to start unless numbers use "C".
         setlocale(LC_NUMERIC, "C")
         engine = try? MPVEngine(scheduler: GLibScheduler.shared)
+        let preferences = self.preferences
         model = engine.map {
-            PlayerModel(environment: environment, settings: PlaybackPreferences(), engine: $0)
+            PlayerModel(environment: environment, settings: preferences, engine: $0)
         }
+        followPreferences()
         guard let model, let engine else {
             let status = adw_status_page_new()!
             adw_status_page_set_title(cast(status), "Playback Unavailable")
@@ -73,7 +84,8 @@ final class MainWindow {
             if model.media != nil { model.showHistory() }
         }
         installCommands(model: model)
-        PlayerMenus.installActions(on: OpaquePointer(window), model: model)
+        let nextFile = PlayerMenus.installActions(on: OpaquePointer(window), model: model)
+        PlayerMenus.followNextFileBehavior(nextFile, of: preferences, bridge: ObservationBridge(scheduler: GLibScheduler.shared))
         // Save while the widgets still exist: once the window is gone, history and playback
         // updates during the application's shutdown would reach destroyed widgets.
         onBoolSignal(raw(window), "close-request") { [weak self] in self?.shutdown(); return false }
@@ -353,6 +365,13 @@ final class MainWindow {
 
     // MARK: - Model state
 
+    /// The app-wide effects of settings: the theme and the fingerprint budget, from launch on.
+    private func followPreferences() {
+        themeStyle = ThemeStyle(preferences: themes)
+        let bridge = ObservationBridge(scheduler: GLibScheduler.shared)
+        FingerprintLimit.follow(preferences, storage: fingerprints, bridge: bridge)
+    }
+
     private func bind(model: PlayerModel) {
         let bridge = ObservationBridge(scheduler: GLibScheduler.shared)
         bridge.bind({ [weak model] in model?.media }) { [weak self] media in
@@ -404,6 +423,14 @@ extension MainWindow: CommandWindow {
 
     /// The application's shutdown saves progress, as closing the window does.
     func quit() { g_application_quit(cast(gtk_window_get_application(cast(window)))) }
+
+    /// Opens Settings, or closes it when it is already up.
+    func showSettings() {
+        if let settingsDialog { settingsDialog.close(); return }
+        let dialog = SettingsDialog(preferences: preferences, themes: themes, storage: fingerprints) { [weak self] in self?.settingsDialog = nil }
+        settingsDialog = dialog
+        dialog.present(in: window)
+    }
 
     /// Opens the keyboard shortcuts dialog, or closes it when it is already up.
     func showShortcuts() {

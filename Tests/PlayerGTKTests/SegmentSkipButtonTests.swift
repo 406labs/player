@@ -71,7 +71,7 @@ struct SegmentSkipButtonTests {
         #expect(player.model.outroDismissed && player.model.playbackOutro == nil)
     }
 
-    /// Automatic skipping has no switch on Linux, so playback runs through a detected intro untouched.
+    /// With automatic skipping off, the default, playback runs through a detected intro untouched.
     @Test func playbackRunsThroughADetectedIntroWithoutSkipping() throws {
         let player = try LoadedPlayer(capabilities: LinuxEnvironment.capabilities)
         player.force(intro: intro)

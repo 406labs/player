@@ -49,19 +49,24 @@ public final class PlaybackPreferences: PlaybackSettings {
     @ObservationIgnored public let changed = Signal()
 
     public var rememberVolume: Bool { didSet { save() } }
-    public var storedVolume: Double { didSet { save() } }
-    public var unmutedVolume: Double { didSet { save() } }
+    // Volume moves in small steps during playback; the app writes it to disk when it quits.
+    public var storedVolume: Double { didSet { save(toDisk: false) } }
+    public var unmutedVolume: Double { didSet { save(toDisk: false) } }
     public var rememberTrackChoices: Bool { didSet { save() } }
     public var trackPreferences: TrackPreferences {
         didSet {
             if let data = try? JSONEncoder().encode(trackPreferences) { defaults.set(data, forKey: "trackPreferences") }
-            changed.send()
+            persist()
         }
     }
     public var nextFileBehavior: NextFileBehavior { didSet { save() } }
     public var videoRenderingQuality: VideoRenderingQuality { didSet { save() } }
     public var autoSkipIntros: Bool { didSet { save() } }
     public var autoSkipOutros: Bool { didSet { save() } }
+    /// Megabytes of intro and outro fingerprints to keep; 0 keeps none. Only stored here:
+    /// the app applies it to the fingerprint store.
+    public var fingerprintStorageMB: Int { didSet { save() } }
+    public static let fingerprintStorageOptions = [0, 25, 50, 100, 250, 500, 1000]
     public var subtitleFont: String { didSet { save() } }
     public var subtitleSize: Double { didSet { save() } }
     public var subtitleOutline: Double { didSet { save() } }
@@ -85,6 +90,8 @@ public final class PlaybackPreferences: PlaybackSettings {
         videoRenderingQuality = (playback["videoRenderingQuality"] as? String).flatMap(VideoRenderingQuality.init(rawValue:)) ?? .efficient
         autoSkipIntros = playback["autoSkipIntros"] as? Bool ?? false
         autoSkipOutros = playback["autoSkipOutros"] as? Bool ?? false
+        let storageMB = playback["fingerprintStorageMB"] as? Int ?? 100
+        fingerprintStorageMB = Self.fingerprintStorageOptions.contains(storageMB) ? storageMB : 100
         subtitleFont = playback["subtitleFont"] as? String ?? "sans-serif"
         subtitleSize = min(80, max(16, playback["subtitleSize"] as? Double ?? 40))
         subtitleOutline = min(6, max(0, playback["subtitleOutline"] as? Double ?? 2))
@@ -93,7 +100,7 @@ public final class PlaybackPreferences: PlaybackSettings {
         overrideASS = playback["overrideASS"] as? Bool ?? false
     }
 
-    private func save() {
+    private func save(toDisk: Bool = true) {
         // Keep keys this object doesn't own (e.g. macOS-only timeline previews) intact.
         var playback = defaults.dictionary(forKey: "playbackPreferences") ?? [:]
         playback["rememberVolume"] = rememberVolume
@@ -104,6 +111,7 @@ public final class PlaybackPreferences: PlaybackSettings {
         playback["videoRenderingQuality"] = videoRenderingQuality.rawValue
         playback["autoSkipIntros"] = autoSkipIntros
         playback["autoSkipOutros"] = autoSkipOutros
+        playback["fingerprintStorageMB"] = fingerprintStorageMB
         playback["subtitleFont"] = subtitleFont
         playback["subtitleSize"] = subtitleSize
         playback["subtitleOutline"] = subtitleOutline
@@ -111,6 +119,21 @@ public final class PlaybackPreferences: PlaybackSettings {
         playback["subtitlePosition"] = subtitlePosition
         playback["overrideASS"] = overrideASS
         defaults.set(playback, forKey: "playbackPreferences")
+        persist(toDisk: toDisk)
+    }
+
+    /// Foundation on Linux writes settings to disk only when asked; a crash must not lose a settings change.
+    private func persist(toDisk: Bool = true) {
+        if toDisk { defaults.synchronize() }
         changed.send()
+    }
+
+    /// The macOS playback defaults, minus timeline previews, which only macOS has. Appearance and themes,
+    /// stored apart in `ThemePreferences`, are left alone.
+    public func resetPlayback() {
+        rememberVolume = true; storedVolume = 80; unmutedVolume = 80; nextFileBehavior = .ask
+        rememberTrackChoices = true; trackPreferences = TrackPreferences()
+        videoRenderingQuality = .efficient
+        autoSkipIntros = false; autoSkipOutros = false; fingerprintStorageMB = 100
     }
 }

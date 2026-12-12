@@ -27,7 +27,8 @@ enum LinuxEnvironment {
     static func make(application: UnsafeMutablePointer<AdwApplication>) -> PlatformEnvironment {
         PlatformEnvironment(scheduler: GLibScheduler.shared, storage: storage(), capabilities: capabilities,
                             displaySleep: IdleInhibitor(application: application),
-                            revealer: LinuxFileRevealer(), filePicker: LinuxFilePicker(), windowTitle: LinuxWindowTitle())
+                            revealer: LinuxFileRevealer(), filePicker: LinuxFilePicker(), windowTitle: LinuxWindowTitle(),
+                            powerSource: LinuxPowerSource.connect())
     }
 }
 

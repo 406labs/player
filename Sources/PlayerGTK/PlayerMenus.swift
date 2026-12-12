@@ -13,7 +13,7 @@ enum PlayerMenus {
     private static let playback = ["jump-to-time", "skip-segment", "dismiss-intro", "dismiss-outro", "previous-frame", "next-frame", "fullscreen"]
     private static let bookmarks = ["add-bookmark", "bookmark-time", "remove-bookmark", "previous-bookmark", "next-bookmark"]
     private static let chapters = ["previous-chapter", "next-chapter"]
-    private static let help = ["shortcuts", "quit"]
+    private static let help = ["settings", "shortcuts", "quit"]
 
     /// A new menu for the model's current bookmarks, chapters and dismissed segments. The caller owns it.
     static func menu(for model: PlayerModel) -> OpaquePointer {
@@ -87,6 +87,22 @@ enum PlayerMenus {
         g_action_map_add_action(map, nextFile)
         g_object_unref(gpointer(nextFile))
         return nextFile
+    }
+
+    /// Keeps the next-file action's state on the stored behavior when something else, such as Settings, changes it.
+    static func followNextFileBehavior(_ action: OpaquePointer, of preferences: PlaybackPreferences, bridge: ObservationBridge) {
+        let held = HeldObject(action)
+        bridge.bind({ [weak preferences] in preferences?.nextFileBehavior }) { behavior in
+            guard let behavior else { return }
+            g_simple_action_set_state(held.pointer, g_variant_new_string(behavior.rawValue))
+        }
+    }
+
+    /// A GObject reference that lives as long as the closure holding it.
+    private final class HeldObject {
+        let pointer: OpaquePointer
+        init(_ pointer: OpaquePointer) { self.pointer = pointer; g_object_ref(gpointer(pointer)) }
+        deinit { g_object_unref(gpointer(pointer)) }
     }
 
     private static func section(of menu: OpaquePointer, _ build: (OpaquePointer) -> Void) {
