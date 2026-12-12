@@ -162,6 +162,8 @@ int main(int argc, char **argv) {
         if (QByteArray(argv[i]) == "--headless") qputenv("QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM", "1");
     QSurfaceFormat format;
 #ifdef Q_OS_MACOS
+    // Finder launches with a minimal PATH. Keep the shell's FFmpeg first.
+    qputenv("PATH", qgetenv("PATH") + ":/opt/homebrew/bin:/usr/local/bin");
     format.setVersion(4, 1);
     format.setProfile(QSurfaceFormat::CoreProfile);
 #endif

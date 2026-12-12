@@ -4,6 +4,8 @@ Rectangle {
     id: card
     required property bool compact
     required property color accent
+    property real leftInset: 0
+    readonly property real margin: compact ? 10 : 28
     property string symbol: ""
     property string message: ""
     property string detail: ""
@@ -20,8 +22,8 @@ Rectangle {
     }
     function dismiss() { timeout.stop() }
     Timer { id: timeout; interval: 1500 }
-    visible: timeout.running
-    x: compact ? 10 : 28
+    visible: timeout.running && (leftInset === 0 || parent.width - leftInset >= 220 + 2 * margin)
+    x: leftInset + margin
     y: compact ? 48 : 28
     width: Math.max(bar.visible ? bar.width : 0, caption.width) + 2 * inset
     height: caption.height + 2 * verticalInset + (bar.visible ? 15 : 0) + (chapter.visible ? 22 : 0)
@@ -50,7 +52,8 @@ Rectangle {
             text: card.message; textFormat: Text.PlainText; color: "white"
             font.pixelSize: card.compact ? 12 : 18
             font.weight: Font.DemiBold
-            width: Math.min(implicitWidth, card.parent.width - 2 * (card.x + card.inset) - icon.width - caption.spacing)
+            width: Math.max(0, Math.min(implicitWidth,
+                card.parent.width - card.leftInset - 2 * (card.margin + card.inset) - icon.width - caption.spacing))
             wrapMode: Text.Wrap
             maximumLineCount: card.compact ? 1 : 2
             elide: Text.ElideRight
