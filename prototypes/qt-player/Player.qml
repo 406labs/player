@@ -12,18 +12,6 @@ Rectangle {
     readonly property color accent: "#a8d4e0"
     readonly property bool fullscreen: !compact && Window.window && Window.window.visibility === Window.FullScreen
     property bool activePointer: true
-    function skip(seconds) {
-        if (!loaded) return
-        const target = Math.max(0, Math.min(playback.duration, playback.position + seconds))
-        playback.seek(target)
-        feedback.show(seconds > 0 ? "skipForward" : "skipBack",
-                      strip.clock(target) + " / " + strip.clock(playback.duration), target / playback.duration)
-    }
-    function adjustVolume(delta) {
-        const previous = playback.volume
-        playback.volume += delta
-        if (previous === playback.volume) feedback.volume()
-    }
     function showControls() {
         activePointer = true
         if (fullscreen) idle.restart()
@@ -111,12 +99,12 @@ Rectangle {
             IconButton {
                 objectName: "previous"
                 y: 3; symbol: "previous"; label: qsTr("Previous file"); visible: !root.compact
-                enabled: playback.episode > 0; onClicked: playback.openEpisode(playback.episode - 1)
+                enabled: playback.episode > 0; onClicked: playback.stepEpisode(-1)
             }
             IconButton {
                 objectName: "back"
                 y: 3; symbol: "back"; label: qsTr("Back 10 seconds"); visible: !root.compact
-                onClicked: root.skip(-10)
+                onClicked: playback.skip(-10)
             }
             IconButton {
                 objectName: "play"
@@ -127,13 +115,13 @@ Rectangle {
             IconButton {
                 objectName: "forward"
                 y: 3; symbol: "forward"; label: qsTr("Forward 10 seconds"); visible: !root.compact
-                onClicked: root.skip(10)
+                onClicked: playback.skip(10)
             }
             IconButton {
                 objectName: "next"
                 y: 3; symbol: "next"; label: qsTr("Next file"); visible: !root.compact
                 enabled: playback.episode + 1 < playback.episodes.length
-                onClicked: playback.openEpisode(playback.episode + 1)
+                onClicked: playback.stepEpisode(1)
             }
         }
         Row {
@@ -186,48 +174,23 @@ Rectangle {
         visible: root.compact
         videoHeight: video.height
     }
-    Rectangle {
+    FeedbackCard {
         id: feedback
         objectName: "feedback"
-        property string symbol: ""
-        property string message: ""
-        property real progress: 0
-        function show(icon, text, fraction) {
-            symbol = icon
-            message = text
-            progress = fraction
-            timeout.restart()
-        }
-        function volume() {
-            show(playback.volume ? "volume" : "muted",
-                 playback.volume ? qsTr("Volume %1%").arg(playback.volume) : qsTr("Muted"), playback.volume / 100)
-        }
-        visible: timeout.running && root.loaded
-        x: 28; y: 28
-        width: Math.max(180, caption.width) + 40
-        height: caption.height + 47
-        radius: 14; color: "#bf000000"; border.color: "#1fffffff"
-        Accessible.name: message
-        Row {
-            id: caption
-            x: 20; y: 16; spacing: 8
-            Glyph { width: 22; height: 22; symbol: feedback.symbol; ink: "#ffffff" }
-            Text {
-                text: feedback.message; color: "white"
-                font.pixelSize: 18; font.weight: Font.DemiBold
-            }
-        }
-        Rectangle {
-            x: 20; y: caption.y + caption.height + 10
-            width: 180; height: 5; radius: 2.5; color: "#1fffffff"
-            Rectangle { width: parent.width * feedback.progress; height: parent.height; radius: 2.5; color: root.accent }
-        }
-        Timer { id: timeout; interval: 1500 }
+        compact: root.compact
+        accent: root.accent
         Connections {
             target: playback
-            function onVolumeChanged() { feedback.volume() }
+            function onMediaChanging() { feedback.dismiss() }
+            function onIndicatorRequested(symbol, text, progress) {
+                feedback.show(symbol, text, progress)
+            }
+            function onSeekRequested(target, forward) {
+                feedback.show(forward ? "skipForward" : "skipBack",
+                              strip.clock(target) + " / " + strip.clock(playback.duration),
+                              target / playback.duration)
+            }
         }
-        Connections { target: root; function onLoadedChanged() { if (!root.loaded) timeout.stop() } }
     }
     Shortcut {
         sequence: "Escape"; enabled: !tools.visible
@@ -235,18 +198,18 @@ Rectangle {
     }
     Shortcut { sequences: [StandardKey.Open]; onActivated: playback.chooseFile() }
     Shortcut { sequence: "Ctrl+E"; enabled: root.loaded && !root.compact; onActivated: root.showEpisodes = !root.showEpisodes }
-    Shortcut { sequence: "Space"; enabled: root.loaded; onActivated: playback.togglePause() }
-    Shortcut { sequence: "Left"; onActivated: root.skip(-10) }
-    Shortcut { sequence: "Right"; onActivated: root.skip(10) }
-    Shortcut { sequence: "Shift+Left"; onActivated: root.skip(-5) }
-    Shortcut { sequence: "Shift+Right"; onActivated: root.skip(5) }
-    Shortcut { sequence: "Up"; enabled: root.loaded; onActivated: root.adjustVolume(5) }
-    Shortcut { sequence: "Down"; enabled: root.loaded; onActivated: root.adjustVolume(-5) }
+    Shortcut { objectName: "togglePlayback"; sequence: "Space"; enabled: root.loaded; onActivated: playback.togglePause() }
+    Shortcut { sequence: "Left"; onActivated: playback.skip(-10) }
+    Shortcut { sequence: "Right"; onActivated: playback.skip(10) }
+    Shortcut { sequence: "Shift+Left"; onActivated: playback.skip(-5) }
+    Shortcut { sequence: "Shift+Right"; onActivated: playback.skip(5) }
+    Shortcut { sequence: "Up"; enabled: root.loaded; onActivated: playback.volume += 5 }
+    Shortcut { sequence: "Down"; enabled: root.loaded; onActivated: playback.volume -= 5 }
     Shortcut { sequence: "M"; enabled: root.loaded; onActivated: playback.toggleMute() }
-    Shortcut { sequence: "P"; onActivated: playback.openEpisode(playback.episode - 1) }
-    Shortcut { sequence: "N"; onActivated: playback.openEpisode(playback.episode + 1) }
-    Shortcut { sequence: "A"; onActivated: tools.cycle(true) }
-    Shortcut { sequence: "S"; onActivated: tools.cycle(false) }
+    Shortcut { sequence: "P"; onActivated: playback.stepEpisode(-1) }
+    Shortcut { sequence: "N"; onActivated: playback.stepEpisode(1) }
+    Shortcut { sequence: "A"; onActivated: playback.cycleTrack(true) }
+    Shortcut { sequence: "S"; onActivated: playback.cycleTrack(false) }
     Shortcut { sequence: "["; onActivated: playback.setDelay(false, playback.subtitleDelay - 0.1) }
     Shortcut { sequence: "]"; onActivated: playback.setDelay(false, playback.subtitleDelay + 0.1) }
     Shortcut { sequence: "Shift+["; onActivated: playback.setDelay(true, playback.audioDelay - 0.1) }

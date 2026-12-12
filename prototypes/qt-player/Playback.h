@@ -47,6 +47,8 @@ public:
     Q_INVOKABLE void chooseFile();
     Q_INVOKABLE void openDroppedFile(const QUrl &url);
     Q_INVOKABLE void openEpisode(int index);
+    Q_INVOKABLE void stepEpisode(int direction);
+    Q_INVOKABLE void cycleTrack(bool audio);
     Q_INVOKABLE void chooseTrack(bool audio, int id);
     Q_INVOKABLE void setDelay(bool audio, double seconds);
     int volume() const { return level; }
@@ -57,6 +59,7 @@ public:
     Q_INVOKABLE void toggleSubtitles();
     Q_INVOKABLE void togglePause();
     Q_INVOKABLE void seek(double seconds);
+    Q_INVOKABLE void skip(double seconds);
     Q_INVOKABLE void requestPreview(double seconds);
     Q_INVOKABLE void clearPreview();
     QString title, error, preview;
@@ -74,7 +77,12 @@ signals:
     void folderChanged();
     void tracksChanged();
     void volumeChanged();
+    // Only explicit actions request feedback. Engine observations and initial loading stay silent.
+    void indicatorRequested(QString symbol, QString text, double progress);
+    void seekRequested(double target, bool forward);
+    void mediaChanging();
 private:
+    void seekTo(double seconds, bool forward);
     void scanFolder();
     void readTracks(const mpv_node &tracks);
     int level = 80, unmuted = 80;
