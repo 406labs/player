@@ -8,7 +8,7 @@ struct ChildProcessTests {
     @Test func aChildStartedFromADispatchQueueStopsQuickly() async throws {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/sh")
-        process.arguments = ["-c", "sleep 30"]
+        process.arguments = ["-c", Self.ignoringTerm + "exec sleep 30"]
         try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, Error>) in
             DispatchQueue(label: "player.tests.child-process", qos: .userInitiated).async {
                 do { try process.run(); done.resume() } catch { done.resume(throwing: error) }
@@ -22,6 +22,14 @@ struct ChildProcessTests {
         #expect(!alive(process.processIdentifier))
         #expect(Date().timeIntervalSince(started) < 2)
     }
+
+    /// On Linux the child ignores SIGTERM, as one started from a dispatch queue does in the app,
+    /// so only a SIGKILL stops it in time. macOS stops children with SIGTERM.
+    #if os(Linux)
+    static let ignoringTerm = "trap '' TERM; "
+    #else
+    static let ignoringTerm = ""
+    #endif
 
     /// Whether the process still executes. `Process.isRunning` is not used: in the shared test binary
     /// GLib may reap the child first, so Foundation never hears that it ended.

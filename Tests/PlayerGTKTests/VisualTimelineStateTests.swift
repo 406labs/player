@@ -25,8 +25,8 @@ struct VisualTimelineStateTests {
                            SubtitleCue(id: 3, start: 10, end: 11, text: "c")]
         let blocks = state().blocks(overlapping, sync: SubtitleSync())
         #expect(blocks.map(\.y) == [92, 115, 92])
-        let hit = blocks.last { $0.contains(50, 100) }
-        #expect(hit?.cue.id == 2 || hit?.cue.id == 1)
+        #expect(blocks.first { $0.contains(50, 100) }?.cue.id == 1)
+        #expect(blocks.first { $0.contains(50, 120) }?.cue.id == 2)
         #expect(blocks.first { $0.contains(210, 95) }?.cue.id == 3)
         #expect(blocks.first { $0.contains(500, 95) } == nil)
     }
@@ -79,6 +79,16 @@ struct VisualTimelineStateTests {
         view.beginDrag(at: 40, cue: cues[0], sync: SubtitleSync(), session: session, track: 1, following: false)
         view.moveDrag(to: 100, targets: [], snapping: true, bypass: false)
         #expect(view.endDrag(session: session, track: 2, sync: SubtitleSync()) == nil)
+
+        view.beginDrag(at: 40, cue: cues[0], sync: SubtitleSync(), session: session, track: 1, following: false)
+        view.moveDrag(to: 100, targets: [], snapping: true, bypass: false)
+        #expect(view.endDrag(session: UUID(), track: 1, sync: SubtitleSync()) == nil)
+
+        view.beginDrag(at: 40, cue: cues[0], sync: SubtitleSync(), session: session, track: 1, following: false)
+        view.moveDrag(to: 100, targets: [], snapping: true, bypass: false)
+        var changed = SubtitleSync()
+        changed.offset = 0.5
+        #expect(view.endDrag(session: session, track: 1, sync: changed) == nil)
     }
 
     @Test func arrowsNudgeByATenthOrAHundredth() {

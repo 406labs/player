@@ -345,8 +345,9 @@ final class MainWindow {
     /// Shortcuts must not fire while the user types, while a dialog is up, or for keys meant for a popover.
     private func acceptsKeys(_ trigger: String, from controller: OpaquePointer?) -> Bool {
         if adw_application_window_get_visible_dialog(cast(window)) != nil { return false }
-        // The focused visual subtitle timeline moves lines with the arrows and cancels drags with Escape.
-        if VisualSyncText.timelineKeys.contains(trigger), visualSync?.ownsKeys == true { return false }
+        if let visualSync, VisualSyncText.timelineClaims(trigger, focused: visualSync.ownsKeys, dragging: visualSync.isDragging) {
+            return false
+        }
         if let event = gtk_event_controller_get_current_event(controller),
            gdk_event_get_surface(event) != gtk_native_get_surface(OpaquePointer(window)) { return false }
         guard let focus = gtk_window_get_focus(cast(window)), !PlayerCommands.firesWhileTyping(trigger) else { return true }

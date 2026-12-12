@@ -134,6 +134,14 @@ struct PlayerCommandsTests {
         for key in VisualSyncText.timelineKeys { #expect(command(triggeredBy: key) != nil, "\(key)") }
     }
 
+    @Test func escapeLeavesFullscreenUnlessATimelineDragIsUnderWay() {
+        #expect(VisualSyncText.timelineClaims("Left", focused: true, dragging: false))
+        #expect(!VisualSyncText.timelineClaims("Left", focused: false, dragging: false))
+        #expect(!VisualSyncText.timelineClaims("Escape", focused: true, dragging: false))
+        #expect(VisualSyncText.timelineClaims("Escape", focused: true, dragging: true))
+        #expect(!VisualSyncText.timelineClaims("space", focused: true, dragging: true))
+    }
+
     @Test func addingASubtitleFileOpensTheTimingPanel() throws {
         let player = try LoadedPlayer()
         player.model.showEpisodes = true

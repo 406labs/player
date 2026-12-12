@@ -68,7 +68,7 @@ final class SubtitleWaveformLoaderTests {
     @Test func cancellingStopsTheDecoderQuickly() async throws {
         let scheduler = ManualScheduler()
         let started = directory.appendingPathComponent("started")
-        let tool = try fakeTool(tail: "touch '\(started.path)'; exec sleep 30")
+        let tool = try fakeTool(tail: ChildProcessTests.ignoringTerm + "touch '\(started.path)'; exec sleep 30")
         let loader = SubtitleWaveformLoader(scheduler: scheduler, ffmpeg: { tool })
         let media = directory.appendingPathComponent("a.wav")
         try Data([0]).write(to: media)

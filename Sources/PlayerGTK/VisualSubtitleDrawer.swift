@@ -24,6 +24,13 @@ enum VisualSyncText {
     static func rate(_ rate: Double) -> String? { abs(rate - 1) > 0.0001 ? String(format: "Rate %.4f×", rate) : nil }
     /// Keys the focused timeline handles itself, ahead of the window's shortcuts.
     static let timelineKeys: Set<String> = ["Left", "Right", "<Shift>Left", "<Shift>Right", "Escape"]
+
+    /// Whether the timeline takes a window shortcut: the arrows while it has focus, and Escape only
+    /// while a drag is under way, so Escape still leaves fullscreen otherwise, as on macOS.
+    static func timelineClaims(_ trigger: String, focused: Bool, dragging: Bool) -> Bool {
+        guard timelineKeys.contains(trigger) else { return false }
+        return trigger == "Escape" ? dragging : focused
+    }
 }
 
 /// The visual subtitle sync drawer below the video: the selected audio track's waveform with the subtitle
@@ -62,7 +69,7 @@ final class VisualSubtitleDrawer {
 
     /// Whether the timeline has keyboard focus or a drag is under way, so it gets its own keys.
     var ownsKeys: Bool { !destroyed && (gtk_widget_has_focus(area) != 0 || isDragging) }
-    private var isDragging: Bool { state.drag != nil || cursorDrag != nil }
+    var isDragging: Bool { state.drag != nil || cursorDrag != nil }
 
     init(model: PlayerModel) {
         self.model = model
