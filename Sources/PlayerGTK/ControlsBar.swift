@@ -4,11 +4,12 @@ import Foundation
 import PlayerCore
 import PlayerPresentation
 
-/// Play/pause, the seek timeline with elapsed and total time, volume and mute,
+/// The episode sidebar toggle, play/pause, the seek timeline with elapsed and total time, volume and mute,
 /// audio and subtitle track menus, and the fullscreen toggle.
 final class ControlsBar {
     let widget: Widget
     private let model: PlayerModel
+    private let episodesButton: Widget
     private let playButton: Widget
     private let elapsed: Widget
     private let total: Widget
@@ -30,6 +31,11 @@ final class ControlsBar {
 
     init(model: PlayerModel) {
         self.model = model
+        episodesButton = gtk_toggle_button_new()
+        gtk_button_set_icon_name(cast(episodesButton), "sidebar-show-symbolic")
+        gtk_widget_add_css_class(episodesButton, "flat")
+        gtk_widget_set_tooltip_text(episodesButton, "Episodes (Ctrl+E)")
+        UI.setAccessibleLabel(episodesButton, "Episodes (Ctrl+E)")
         playButton = UI.iconButton("media-playback-start-symbolic", tooltip: "Play (Space)") { [weak model] in model?.togglePause() }
         elapsed = UI.label("0:00", classes: ["numeric", "caption"])
         total = UI.label("0:00", classes: ["numeric", "caption", "dim-label"])
@@ -53,11 +59,17 @@ final class ControlsBar {
         UI.setAccessibleLabel(subtitleMenu, "Subtitles")
         for menu in [audioMenu, subtitleMenu] { gtk_widget_add_css_class(menu, "flat") }
         let fullscreen = UI.iconButton("view-fullscreen-symbolic", tooltip: "Fullscreen (F)") {}
-        widget = UI.box(GTK_ORIENTATION_HORIZONTAL, spacing: 6, [playButton, elapsed, timeline, total, muteButton, volume,
-                                                                audioMenu, subtitleMenu, fullscreen])
+        widget = UI.box(GTK_ORIENTATION_HORIZONTAL, spacing: 6, [episodesButton, playButton, elapsed, timeline, total,
+                                                                muteButton, volume, audioMenu, subtitleMenu, fullscreen])
         gtk_widget_add_css_class(widget, "toolbar")
         gtk_widget_set_margin_start(widget, 6); gtk_widget_set_margin_end(widget, 6)
         onSignal(raw(fullscreen), "clicked") { [weak self] in self?.onToggleFullscreen?() }
+        onSignal(raw(episodesButton), "toggled") { [weak self] in
+            guard let self else { return }
+            let active = gtk_toggle_button_get_active(cast(self.episodesButton)) != 0
+            // Showing the sidebar re-reads the folder, so only a real change reaches the model.
+            if self.model.showEpisodes != active { self.model.showEpisodes = active }
+        }
         wireTimeline()
         onChangeValue(raw(volume)) { [weak model] value in model?.volume = min(100, max(0, value)); return false }
         let motion = gtk_event_controller_motion_new()
@@ -81,6 +93,10 @@ final class ControlsBar {
 
     private func bind() {
         let bridge = ObservationBridge(scheduler: GLibScheduler.shared)
+        bridge.bind({ [weak model] in model?.showEpisodes ?? false }) { [weak self] show in
+            guard let self else { return }
+            gtk_toggle_button_set_active(cast(self.episodesButton), show ? 1 : 0)
+        }
         bridge.bind({ [weak model] in model?.paused ?? true }) { [weak self] paused in
             guard let self else { return }
             gtk_button_set_icon_name(cast(self.playButton), paused ? "media-playback-start-symbolic" : "media-playback-pause-symbolic")

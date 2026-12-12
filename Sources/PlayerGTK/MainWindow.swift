@@ -17,6 +17,7 @@ final class MainWindow {
     private var playerToolbar: Widget?
     private var videoBox: Widget?
     private var overlay: Widget?
+    private var episodes: EpisodeSidebar?
     private var controls: ControlsBar?
     private var controlsRevealer: Widget?
     private var indicator: IndicatorOverlay?
@@ -154,7 +155,10 @@ final class MainWindow {
         let header = adw_header_bar_new()!
         adw_header_bar_pack_end(cast(header), makeMenuButton())
         adw_toolbar_view_add_top_bar(cast(toolbar), header)
-        adw_toolbar_view_set_content(cast(toolbar), overlay)
+        // The sidebar wraps the overlay, so fullscreen's moving of the controls leaves it alone.
+        let episodes = EpisodeSidebar(model: model, content: overlay)
+        self.episodes = episodes
+        adw_toolbar_view_set_content(cast(toolbar), episodes.widget)
         playerToolbar = toolbar
         let page = adw_navigation_page_new(toolbar, "Player")!
         // Keep the page (and its GL area) alive while it is off screen.
@@ -286,7 +290,7 @@ final class MainWindow {
         for command in PlayerCommands.all {
             for trigger in command.triggers {
                 addShortcut(controller, trigger) { [weak self, weak model] in
-                    guard let self, let model, self.acceptsKeys(from: controller) else { return false }
+                    guard let self, let model, self.acceptsKeys(trigger, from: controller) else { return false }
                     PlayerCommands.run(command, model: model, window: self)
                     self.revealControls()
                     return true
@@ -297,11 +301,11 @@ final class MainWindow {
     }
 
     /// Shortcuts must not fire while the user types, while a dialog is up, or for keys meant for a popover.
-    private func acceptsKeys(from controller: OpaquePointer?) -> Bool {
+    private func acceptsKeys(_ trigger: String, from controller: OpaquePointer?) -> Bool {
         if adw_application_window_get_visible_dialog(cast(window)) != nil { return false }
         if let event = gtk_event_controller_get_current_event(controller),
            gdk_event_get_surface(event) != gtk_native_get_surface(OpaquePointer(window)) { return false }
-        guard let focus = gtk_window_get_focus(cast(window)) else { return true }
+        guard let focus = gtk_window_get_focus(cast(window)), !PlayerCommands.firesWhileTyping(trigger) else { return true }
         return g_type_check_instance_is_a(UnsafeMutablePointer<GTypeInstance>(OpaquePointer(focus)), gtk_editable_get_type()) == 0
     }
 

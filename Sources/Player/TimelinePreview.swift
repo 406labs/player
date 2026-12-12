@@ -31,37 +31,10 @@ final class TimelinePreviewProvider: @unchecked Sendable {
     private let cache = NSCache<NSString, NSImage>()
     init() { cache.countLimit = 160; cache.totalCostLimit = 16 * 1024 * 1024 }
 
-    // History only needs one still per visible card. Serialize these requests
-    // separately from the interactive timeline and keep decoded frames bounded.
-    private static let historyQueue = DispatchQueue(label: "player.history-stills", qos: .utility)
-    private static let historyCache: NSCache<NSString, NSImage> = {
-        let cache = NSCache<NSString, NSImage>()
-        cache.countLimit = 32
-        cache.totalCostLimit = 12 * 1024 * 1024
-        return cache
-    }()
-
+    // History cards share the platform-neutral extractor and only wrap its JPEG bytes here.
     static func historyStill(media: URL, time: Double) async -> NSImage? {
-        let decoder = TimelinePreviewProvider()
-        return await withTaskCancellationHandler {
-            await withCheckedContinuation { continuation in
-                historyQueue.async {
-                    guard decoder.valid(0), FileManager.default.isReadableFile(atPath: media.path) else {
-                        continuation.resume(returning: nil)
-                        return
-                    }
-                    let source = TimelinePreviewSource(media)
-                    let key = decoder.key(source, time: floor(time), draft: false)
-                    if let image = historyCache.object(forKey: key) {
-                        continuation.resume(returning: image)
-                        return
-                    }
-                    let image = decoder.decode(source: source, time: floor(time), draft: false, token: 0)
-                    if let image { historyCache.setObject(image, forKey: key, cost: 448 * 300 * 4) }
-                    continuation.resume(returning: image)
-                }
-            }
-        } onCancel: { decoder.cancel() }
+        guard let data = await HistoryStill.shared.frame(media: media, time: time) else { return nil }
+        return NSImage(data: data)
     }
 
     func cancel() {

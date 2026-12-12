@@ -159,7 +159,7 @@ struct HistoryView: View {
             }
             if expanded {
                 Divider()
-                HistoryFolderFiles(anchor: entry.url, history: model.history.filter {
+                HistoryFolderFiles(anchor: entry.url, storage: model.environment.storage, history: model.history.filter {
                     $0.url.deletingLastPathComponent().standardizedFileURL == folder.id
                 }) { url, history, record in
                     historyRow(url, history, record, lastPlayed: entry)
@@ -282,42 +282,25 @@ struct HistoryView: View {
     }
 }
 
-private struct HistoryFolderFile: Identifiable, Sendable {
-    let id: URL
-    let record: PlaybackRecord
-
-    static func load(beside anchor: URL) async throws -> [Self] {
-        let store = RecordStore()
-        return try FolderQueue(current: anchor).files.map { url in
-            try Task.checkCancellation()
-            return Self(id: url, record: store.load(for: url))
-        }
-    }
-}
-
 private struct HistoryFolderFiles<Row: View>: View {
     let anchor: URL
+    let storage: StorageLocations
     let history: [PlaybackHistoryEntry]
     let row: (URL, PlaybackHistoryEntry?, PlaybackRecord?) -> Row
     private let files = State<[HistoryFolderFile]?>(initialValue: nil)
     private let readError = State<String?>(initialValue: nil)
 
     var body: some View {
-        let entries = Dictionary(grouping: history, by: { $0.url.standardizedFileURL })
-        return LazyVStack(spacing: 0) {
+        LazyVStack(spacing: 0) {
             if let files = files.wrappedValue {
-                let present = Set(files.map(\.id))
-                let missing = history.filter { !present.contains($0.url.standardizedFileURL) }
+                // Folder files first, then history entries whose file is gone so they can still be removed.
+                let rows = HistoryFolderFile.rows(files, history: history)
                 HStack(spacing: 6) {
                     Text("Folder files").font(.system(size: 12, weight: .semibold))
-                    Text("\(files.count + missing.count)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    Text("\(rows.count)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                     Spacer()
                 }.padding(.horizontal, 12).padding(.bottom, 5)
-                ForEach(files) { file in row(file.id, entries[file.id]?.first, file.record) }
-                // Disconnected or moved files can still be removed from history.
-                ForEach(missing) { entry in
-                    row(entry.url, entry, nil)
-                }
+                ForEach(rows) { file in row(file.url, file.entry, file.record) }
                 if let error = readError.wrappedValue {
                     Text(error).font(.caption).foregroundStyle(.secondary).padding(8)
                 }
@@ -328,13 +311,14 @@ private struct HistoryFolderFiles<Row: View>: View {
         .padding(.horizontal, 14).padding(.vertical, 10)
         .task(id: anchor) {
             do {
-                let listing = try await HistoryFolderFile.load(beside: anchor)
+                let listing = try await HistoryFolderFile.load(beside: anchor, records: storage.playbackRecords,
+                                                               attribute: storage.playbackAttribute)
                 try Task.checkCancellation()
                 readError.wrappedValue = nil
                 files.wrappedValue = listing
             } catch {
                 guard !Task.isCancelled else { return }
-                readError.wrappedValue = "Could not read this folder: \(error.localizedDescription)"
+                readError.wrappedValue = HistoryFolderFile.readFailure(error)
                 files.wrappedValue = []
             }
         }
@@ -411,8 +395,7 @@ struct HistoryArtwork: View {
             }
             .task(id: entry) {
                 still.wrappedValue = nil
-                let sample = entry.position > 1 && !entry.isFinished ? entry.position : entry.duration * 0.3
-                let image = await TimelinePreviewProvider.historyStill(media: entry.url, time: sample)
+                let image = await TimelinePreviewProvider.historyStill(media: entry.url, time: HistoryStill.sampleTime(for: entry))
                 if !Task.isCancelled { still.wrappedValue = image }
             }
     }

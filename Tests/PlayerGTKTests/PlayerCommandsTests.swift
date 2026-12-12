@@ -76,6 +76,7 @@ struct PlayerCommandsTests {
         "previous-chapter": ["<Alt>Left"], "next-chapter": ["<Alt>Right"],
         "open": ["<Control>o"],
         "history": ["<Control><Shift>h"],
+        "episodes": ["<Control>e"],
         "previous-file": ["p", "F7"], "next-file": ["n", "F9"],
         "show-in-files": ["<Control>r"],
         "close-window": ["<Control>w"],
@@ -120,6 +121,41 @@ struct PlayerCommandsTests {
         #expect(command(triggeredBy: "<Control><Shift>h")?.id == "history")
     }
 
+    @Test func ctrlEIsTheEpisodesCommand() {
+        #expect(command(triggeredBy: "<Control>e")?.id == "episodes")
+        #expect(PlayerCommands.command("episodes")?.group == .files)
+        #expect(PlayerCommands.command("episodes")?.help == .init(title: "Episodes", keys: "Ctrl+E"))
+    }
+
+    @Test func episodesNeedsMediaAndFlipsTheSidebar() throws {
+        let player = try LoadedPlayer()
+        let episodes = PlayerCommands.command("episodes")!
+        #expect(episodes.isAvailable(player.model))
+        #expect(!player.model.showEpisodes)
+        player.run("episodes")
+        #expect(player.model.showEpisodes)
+        player.run("episodes")
+        #expect(!player.model.showEpisodes)
+    }
+
+    @Test func episodesWithNothingLoadedIsConsumedAndChangesNothing() throws {
+        let player = try LoadedPlayer()
+        player.model.showHistory()
+        #expect(player.model.media == nil)
+        #expect(!PlayerCommands.command("episodes")!.isAvailable(player.model))
+        #expect(player.run("episodes"))
+        #expect(!player.model.showEpisodes)
+    }
+
+    @Test func historyClosesTheEpisodeSidebar() throws {
+        let player = try LoadedPlayer()
+        player.run("episodes")
+        #expect(player.model.showEpisodes)
+        player.run("history")
+        #expect(!player.model.showEpisodes)
+        #expect(player.model.media == nil)
+    }
+
     @Test func noKeyIsBoundTwice() {
         let canonical = commands.flatMap(\.triggers).map { trigger -> String in
             let parsed = gtk_shortcut_trigger_parse_string(trigger)
@@ -139,14 +175,30 @@ struct PlayerCommandsTests {
         }
     }
 
+    @Test func controlAndFunctionKeysStillWorkWhileTyping() {
+        for trigger in ["<Control>o", "<Control><Shift>h", "<Control>q", "<Control>e", "F1", "F11"] {
+            #expect(PlayerCommands.firesWhileTyping(trigger), "\(trigger)")
+        }
+        // Plain and Shift/Alt keys type or move the cursor in the field.
+        for trigger in ["space", "m", "Left", "<Shift>Left", "<Alt>Left", "bracketleft", "comma"] {
+            #expect(!PlayerCommands.firesWhileTyping(trigger), "\(trigger)")
+        }
+    }
+
+    @Test func noTypingShortcutUsesATextEditingKey() {
+        let editing = ["<Control>a", "<Control>c", "<Control>v", "<Control>x", "<Control>z", "<Control><Shift>z"]
+        let typing = commands.flatMap(\.triggers).filter(PlayerCommands.firesWhileTyping)
+        #expect(Set(typing).isDisjoint(with: editing))
+    }
+
     @Test func commandsForFeaturesLinuxLacksAreLeftOut() {
-        let words = ["intro", "outro", "episode", "timing", "sync", "clip", "picture", "settings", "online", "update", "finder"]
+        let words = ["intro", "outro", "timing", "sync", "clip", "picture", "settings", "online", "update", "finder"]
         for command in commands {
             let text = "\(command.id) \(command.title) \(command.help?.title ?? "")".lowercased()
             for word in words { #expect(!text.contains(word), "\(command.id) mentions \(word)") }
         }
         // The macOS keys for those features stay free.
-        for trigger in ["i", "<Control>e", "<Control>s", "<Alt>bracketleft", "<Alt>bracketright",
+        for trigger in ["i", "<Control>s", "<Alt>bracketleft", "<Alt>bracketright",
                         "<Control><Alt>e", "<Control><Alt>p", "<Control><Alt>s", "<Control>comma"] {
             #expect(command(triggeredBy: trigger) == nil, "\(trigger)")
         }
@@ -166,7 +218,7 @@ struct PlayerCommandsTests {
             ["Play / pause: Space, F8", "Seek back / forward 10 s: ← / →", "Seek back / forward 5 s: Shift+← / Shift+→",
              "Volume up / down: ↑ / ↓", "Mute / unmute: M", "Jump to time: Ctrl+J", "Previous / next frame: , / .",
              "Previous / next chapter: Alt+← / Alt+→"],
-            ["Open media: Ctrl+O", "Playback history: Ctrl+Shift+H", "Previous / next file: P / N, F7 / F9",
+            ["Open media: Ctrl+O", "Playback history: Ctrl+Shift+H", "Episodes: Ctrl+E", "Previous / next file: P / N, F7 / F9",
              "Show in Files: Ctrl+R", "Close window: Ctrl+W"],
             ["Bookmark current time: B", "Bookmark a time: Ctrl+B", "Remove nearest bookmark: Shift+B",
              "Previous / next bookmark: Shift+P / Shift+N"],
@@ -248,7 +300,7 @@ struct PlayerCommandsTests {
         let titles = sections.flatMap(\.rows).map(\.title)
         #expect(titles.count == commands.compactMap(\.help).count)
         // Deferred features and key-less commands have no row.
-        for hidden in ["Skip intro", "Episode", "Clip", "Picture", "Settings", "Remove all", "Restore"] {
+        for hidden in ["Skip intro", "Clip", "Picture", "Settings", "Remove all", "Restore"] {
             #expect(!titles.contains { $0.contains(hidden) })
         }
     }
@@ -260,7 +312,7 @@ struct PlayerCommandsTests {
                                     isAvailable: { _ in true }, perform: { _, _ in })
         let files = ShortcutsDialog.sections(from: commands + [extra, keyless]).first { $0.title == "Files" }
         #expect(files?.rows.last == .init(title: "Extra", keys: "Ctrl+F12"))
-        #expect(files?.rows.count == 6)
+        #expect(files?.rows.count == 7)
     }
 
     @Test func shortcutKeysRenderAlternativesSeparatedByDots() {

@@ -1,5 +1,6 @@
 import CAdwaita
 import CGtk4
+import Foundation
 
 typealias Widget = UnsafeMutablePointer<GtkWidget>
 
@@ -35,6 +36,39 @@ enum UI {
     }
 
     static func append(_ box: Widget, _ child: Widget) { gtk_box_append(cast(box), child) }
+
+    /// A search field that reports each edit, after GTK's short typing delay, to `changed`.
+    static func searchEntry(placeholder: String, _ changed: @escaping (String) -> Void) -> Widget {
+        let entry = gtk_search_entry_new()!
+        gtk_search_entry_set_placeholder_text(cast(entry), placeholder)
+        setAccessibleLabel(entry, placeholder)
+        onSignal(raw(entry), "search-changed") { changed(String(cString: gtk_editable_get_text(OpaquePointer(entry)))) }
+        return entry
+    }
+
+    /// An empty box that takes the spare width in a horizontal row.
+    static func spacer() -> Widget {
+        let spacer = box(GTK_ORIENTATION_HORIZONTAL)
+        gtk_widget_set_hexpand(spacer, 1)
+        return spacer
+    }
+
+    /// A list of rows that scrolls vertically only.
+    static func scrolledList(_ list: Widget) -> Widget {
+        let scroller = gtk_scrolled_window_new()!
+        gtk_scrolled_window_set_policy(cast(scroller), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC)
+        gtk_scrolled_window_set_child(cast(scroller), list)
+        gtk_widget_set_vexpand(scroller, 1)
+        return scroller
+    }
+
+    /// A texture decoded from image bytes such as a JPEG, or nil when GDK cannot read them.
+    /// The caller owns the returned reference.
+    static func texture(_ data: Data) -> OpaquePointer? {
+        let bytes = data.withUnsafeBytes { g_bytes_new($0.baseAddress, gsize($0.count)) }
+        defer { g_bytes_unref(bytes) }
+        return gdk_texture_new_from_bytes(bytes, nil)
+    }
 
     static func removeAll(_ box: Widget) {
         while let child = gtk_widget_get_first_child(box) { gtk_box_remove(cast(box), child) }

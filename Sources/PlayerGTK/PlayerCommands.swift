@@ -42,6 +42,12 @@ struct PlayerCommand {
 enum PlayerCommands {
     static func command(_ id: String) -> PlayerCommand? { all.first { $0.id == id } }
 
+    /// Ctrl and function-key shortcuts still work while a text field has focus, such as the history
+    /// search; plain, Shift and Alt keys stay with the field, where they type or move the cursor.
+    static func firesWhileTyping(_ trigger: String) -> Bool {
+        trigger.contains("<Control>") || (trigger.first == "F" && trigger.dropFirst().allSatisfy(\.isNumber) && trigger.count > 1)
+    }
+
     /// Performs the command when it applies. Its keys are consumed either way, so nothing else acts on them.
     @discardableResult
     static func run(_ command: PlayerCommand, model: PlayerModel, window: CommandWindow) -> Bool {
@@ -90,6 +96,8 @@ enum PlayerCommands {
         entry("open", "Open…", .files, ["<Control>o"], Help(title: "Open media", keys: "Ctrl+O")) { model, _ in model.openPanel() },
         entry("history", "Playback History", .files, ["<Control><Shift>h"], Help(title: "Playback history", keys: "Ctrl+Shift+H"),
               when: hasMedia) { model, _ in model.showHistory() },
+        entry("episodes", "Episodes", .files, ["<Control>e"], Help(title: "Episodes", keys: "Ctrl+E"),
+              when: hasMedia) { model, _ in model.showEpisodes.toggle() },
         entry("previous-file", "Previous File", .files, ["p", "F7"], Help(title: "Previous / next file", keys: "P / N, F7 / F9"),
               when: hasMedia) { model, _ in model.navigateFolder(-1) },
         entry("next-file", "Next File", .files, ["n", "F9"], when: hasMedia) { model, _ in model.navigateFolder(1) },
