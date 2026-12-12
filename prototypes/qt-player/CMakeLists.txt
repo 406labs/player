@@ -23,10 +23,14 @@ endif()
 add_executable(player-qt main.cpp Playback.cpp Playback.h History.cpp History.h Navigation.cpp Navigation.h
     Preferences.cpp Preferences.h VideoSurface.cpp VideoSurface.h Smoke.cpp Smoke.h)
 qt_add_resources(player-qt ui PREFIX "/" FILES Player.qml IconButton.qml Glyph.qml FeedbackCard.qml
-    Timeline.qml Tools.qml Episodes.qml PipHandles.qml History.qml Navigation.qml Preferences.qml Shortcuts.qml)
+    Timeline.qml Tools.qml Episodes.qml PipHandles.qml History.qml Navigation.qml Preferences.qml Shortcuts.qml
+    InterfaceStyle.qml ControllerRail.qml AppearancePage.qml ControllerPage.qml PlaybackPage.qml
+    SubtitlesPage.qml IntegrationPage.qml SettingsCard.qml SettingsText.qml SettingsButton.qml
+    SettingsCheck.qml SettingsChoice.qml SettingsSegments.qml SettingsSlider.qml SettingsField.qml)
 target_include_directories(player-qt PRIVATE "${MPV_INCLUDE_DIR}")
 target_link_libraries(player-qt PRIVATE playback-store Qt6::Quick Qt6::OpenGL Qt6::Widgets Qt6::Concurrent "${MPV_LIBRARY}")
 if(APPLE)
+    target_link_libraries(player-qt PRIVATE "-framework IOKit" "-framework CoreFoundation")
     option(PLAYER_QT_MAC_BUNDLE "Build a local Player Qt.app for Finder" OFF)
     if(PLAYER_QT_MAC_BUNDLE)
         set_target_properties(player-qt PROPERTIES MACOSX_BUNDLE TRUE OUTPUT_NAME "Player Qt"

@@ -1,13 +1,87 @@
         {
             auto *prefs = qmlContext(&root)->contextProperty("prefs").value<QObject *>();
-            auto *popup = root.findChild<QObject *>("settingsPopup");
-            if (!prefs || !popup || !QMetaObject::invokeMethod(popup, "open")) return false;
-            if (!until("settings opens with playback controls", [&] {
-                return popup->property("visible").toBool() && item("timelinePreviews") &&
-                    item("timelinePreviews")->isVisible();
+            auto *popup = item("settingsWindow");
+            if (!prefs || !popup) return false;
+            const auto previousSize = window.size();
+            window.resize(880, 780);
+            prefs->setProperty("appearance", QVariantMap{{"mode", 2}});
+            if (!QMetaObject::invokeMethod(popup, "open")) return false;
+            auto shot = [&](const char *name) {
+                QCoreApplication::processEvents();
+                frame();
+                QCoreApplication::processEvents();
+                return output.isEmpty() || capture().save(output + "." + name + ".png");
+            };
+            if (!until("settings opens to appearance", [&] {
+                return popup->isVisible() && item("editTheme") && item("editTheme")->isVisible();
+            }) || !shot("appearance")) return false;
+            auto *style = qmlContext(&root)->contextProperty("ui").value<QObject *>();
+            if (!until("red accent uses white labels", [&] {
+                return style && style->property("accentInk").value<QColor>() == QColor(Qt::white);
             })) return false;
+            prefs->setProperty("appearance", QVariantMap{{"mode", 1}});
+            if (!until("light palette keeps the selected theme", [&] {
+                return style->property("background").value<QColor>() == QColor("#f0f1f3");
+            }) || !shot("light")) return false;
+            prefs->setProperty("appearance", QVariantMap{{"mode", 2}});
+            click(item("duplicateTheme"), .5);
+            if (!until("duplicate opens isolated theme draft", [&] { return item("cancelTheme") != nullptr; })) return false;
+            click(item("cancelTheme"), .5);
+            if (!until("cancel preserves selected theme", [&] {
+                return item("editTheme")->isVisible() && !prefs->property("appearance").toMap().contains("custom");
+            })) return false;
+            click(item("duplicateTheme"), .5);
+            frame();
+            click(item("saveTheme"), .5);
+            if (!until("save selects a persistent paired palette", [&] {
+                const auto saved = QSettings().value("playbackSettings/appearance").toMap();
+                return saved["selected"].toInt() == 5 && saved["custom"].toList().size() == 3;
+            })) return false;
+            prefs->setProperty("appearance", QVariantMap{{"mode", 2}, {"selected", 0}});
+            if (!until("theme updates the player immediately", [&] {
+                return root.property("accent").value<QColor>() == QColor("#a8d4e0");
+            })) return false;
+            prefs->setProperty("appearance", QVariantMap{{"mode", 2}});
+            click(item("controllerSettings"), .5);
+            if (!until("controller preview uses actual rail height", [&] {
+                return item("previewRail") && item("previewRail")->height() == 48;
+            })) return false;
+            click(item("show_previous"), .5);
+            if (!until("previous and next hidden in preview and player", [&] {
+                return !rail->findChild<QQuickItem *>("previous")->isVisible() &&
+                    !item("previewRail")->findChild<QQuickItem *>("next")->isVisible();
+            })) return false;
+            click(item("heightSlider"), .7);
+            if (!until("height slider resizes both rails", [&] {
+                return rail->height() > 80 && rail->height() == item("previewRail")->height();
+            })) return false;
+            prefs->setProperty("controller", QVariantMap{{"size", 0}, {"thickness", 5}, {"time", 1},
+                {"volume", false}, {"audio", false}, {"cc", false}, {"full", false}});
+            if (!shot("controller")) return false;
+            click(item("resetLayout"), .5);
+            if (!until("layout reset restores visible buttons", [&] {
+                return rail->height() == 48 && rail->findChild<QQuickItem *>("previous")->isVisible();
+            })) return false;
+            click(item("playbackSettings"), .5);
+            if (!until("settings opens playback controls", [&] {
+                return item("timelinePreviews") && item("timelinePreviews")->isVisible();
+            }) || !shot("playback")) return false;
+            prefs->setProperty("quality", 1);
+            auto scale = [&] {
+                char *value = mpv_get_property_string(player.handle(), "scale");
+                const QByteArray name(value);
+                mpv_free(value);
+                return name;
+            };
+            if (!until("efficient rendering profile", [&] { return scale() == "bilinear"; })) return false;
+            prefs->setProperty("quality", 2);
+            if (!until("high quality rendering profile", [&] { return scale() == "lanczos"; })) return false;
             click(item("timelinePreviews"), .5);
             if (!until("preview setting switches off", [&] { return !prefs->property("previews").toBool(); })) return false;
+            auto *flick = item("settingsScroll")->property("contentItem").value<QQuickItem *>();
+            if (!flick) return false;
+            flick->setProperty("contentY", flick->property("contentHeight").toReal() - flick->height());
+            frame();
             click(item("resetSettings"), .5);
             if (!until("playback reset restores previews and ask", [&] {
                 return prefs->property("previews").toBool() && player.policy() == "ask";
@@ -16,6 +90,7 @@
             if (!until("subtitle settings opens", [&] {
                 return item("subtitleSizeSlider") && item("subtitleSizeSlider")->isVisible();
             })) return false;
+            if (!shot("subtitles")) return false;
             auto number = [&](const char *key) {
                 double value = -1;
                 mpv_get_property(player.handle(), key, MPV_FORMAT_DOUBLE, &value);
@@ -38,9 +113,22 @@
             })) return false;
             prefs->setProperty("overrideASS", true);
             if (!until("explicit ASS override", [&] { return assMode() == "force"; })) return false;
-            click(item("resetSettings"), .5);
+            click(item("resetSubtitles"), .5);
             if (!until("subtitle reset restores original styles", [&] {
                 return number("sub-font-size") == 40 && number("sub-pos") == 100 && assMode() == "no";
             })) return false;
+            int index = 4;
+            for (auto name : {"finder", "online", "tvmaze"}) {
+                const QByteArray key = QByteArray(name) + "Settings";
+                click(item(key.constData()), .5);
+                if (!until("integration page selected", [&] { return popup->property("page").toInt() == index; })
+                    || !shot(name)) return false;
+                ++index;
+            }
+            window.resize(660, 360);
+            click(item("appearanceSettings"), .5);
+            if (!shot("compact")) return false;
             QMetaObject::invokeMethod(popup, "close");
+            window.resize(previousSize);
+            frame();
         }

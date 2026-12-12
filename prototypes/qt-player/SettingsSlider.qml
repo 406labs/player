@@ -1,0 +1,52 @@
+import QtQuick
+import QtQuick.Controls.Basic
+
+Item {
+    id: row
+    required property string label
+    required property string field
+    property bool controller: false
+    property alias from: slider.from
+    property alias to: slider.to
+    property alias step: slider.stepSize
+    property string unit: " pt"
+    property int factor: 1
+    width: parent.width; height: 20
+    opacity: enabled ? 1 : .5
+    SettingsText { width: 148; anchors.verticalCenter: parent.verticalCenter; text: row.label }
+    Slider {
+        id: slider
+        objectName: row.field + "Slider"
+        Accessible.name: row.label
+        x: row.controller ? 146 : 158
+        width: parent.width - x - 68; height: 20; padding: 0
+        stepSize: 1
+        value: row.controller ? ui.layout[row.field] : prefs[row.field]
+        onMoved: {
+            if (row.controller) ui.change(row.field, value)
+            else prefs[row.field] = value
+        }
+        background: Rectangle {
+            x: 5; y: 8.5; width: slider.width - 10; height: 3; radius: 1.5; color: ui.track
+            Rectangle { width: parent.width * slider.visualPosition; height: 3; radius: 1.5; color: ui.accent }
+            Repeater {
+                model: row.controller ? Math.floor((slider.to - slider.from) / slider.stepSize) + 1 : 0
+                Rectangle {
+                    required property int index
+                    x: index * parent.width / Math.max(1, Math.floor((slider.to - slider.from) / slider.stepSize))
+                    y: 5; width: 1; height: 3; color: ui.muted
+                }
+            }
+        }
+        handle: Rectangle {
+            x: slider.visualPosition * (slider.width - width); y: 5
+            width: 10; height: 10; radius: 5; color: ui.accent
+            border.color: slider.visualFocus ? ui.ink : "transparent"
+        }
+    }
+    SettingsText {
+        anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+        width: 64; horizontalAlignment: Text.AlignRight
+        text: Math.round(slider.value * row.factor * 10) / 10 + row.unit
+    }
+}

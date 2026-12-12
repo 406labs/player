@@ -27,6 +27,28 @@ Item {
                 if (fill) { c.closePath(); c.fill() } else c.stroke()
             }
             switch (glyph.symbol) {
+            case "tick": c.lineWidth = 3; line([5,12,10,18,19,5],false); break
+            case "arrows": c.lineWidth = 2; line([8,9,12,5,16,9],false); line([8,15,12,19,16,15],false); break
+            case "palette":
+                c.beginPath(); c.arc(11,12,10,.8,6.3); c.bezierCurveTo(21,16,12,11,17.97,19.17); c.stroke()
+                for (const p of [[6,11],[10,7],[16,8],[11,15]]) {
+                    c.beginPath(); c.arc(p[0],p[1],1.4,0,Math.PI*2); c.stroke()
+                }
+                break
+            case "sliders":
+                for (let i=0;i<3;i++) {
+                    const x = [15,7,13][i], y = 6 + i * 6
+                    line([3,y,x-2,y],false); line([x+2,y,21,y],false)
+                    c.beginPath(); c.arc(x,y,2,0,Math.PI*2); c.stroke()
+                }
+                break
+            case "playCircle":
+                c.beginPath(); c.arc(12,12,9,0,Math.PI*2); c.stroke()
+                line([10,8,16,12,10,16],true); break
+            case "folder":
+                line([2,19,2,5,9,5,11,7,22,7,22,19,2,19],false); line([2,10,22,10],false); break
+            case "tv":
+                c.strokeRect(1,4,22,14); line([7,21,17,21],false); break
             case "bookmark": line([5,2,19,2,19,22,12,17,5,22],true); break
             case "skipBack": case "skipForward":
                 if (glyph.symbol === "skipBack") { c.translate(24,0); c.scale(-1,1) }

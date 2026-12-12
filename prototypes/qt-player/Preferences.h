@@ -2,11 +2,15 @@
 
 #include <QObject>
 #include <QSettings>
+#include <QVariantMap>
 
 class Playback;
 
 class Preferences final : public QObject {
     Q_OBJECT
+    Q_PROPERTY(QVariantMap appearance MEMBER appearance NOTIFY appearanceChanged)
+    Q_PROPERTY(QVariantMap controller MEMBER controller NOTIFY controllerChanged)
+    Q_PROPERTY(int quality MEMBER quality NOTIFY qualityChanged)
     Q_PROPERTY(bool rememberVolume MEMBER rememberVolume NOTIFY playbackChanged)
     Q_PROPERTY(bool previews MEMBER previews NOTIFY playbackChanged)
     Q_PROPERTY(bool rememberTrackChoices MEMBER rememberTrackChoices NOTIFY playbackChanged)
@@ -25,10 +29,16 @@ public:
     Q_INVOKABLE QString trackSummary(bool audio) const;
     Q_INVOKABLE void clearTrackChoices();
 signals:
+    void appearanceChanged();
+    void controllerChanged();
+    void qualityChanged();
     void playbackChanged();
     void styleChanged();
     void clearanceChanged();
 private:
+    void applyQuality();
+    QVariantMap appearance, controller;
+    int quality = 0, activeProfile = -1;
     void applyStyle();
     void applyPosition();
 

@@ -4,6 +4,8 @@
 
 ## Implementation update
 
+Settings follows the [appearance requirements](../../docs/brainstorms/2026-11-14-theming-requirements.md) and the seven Swift sidebar destinations. Match the 880 × 780 content area, 168-point sidebar, compact rows and scrollable sections. Use the same rail for preview and playback. Keep prototype preferences isolated and never imply an integration is connected when its service is unavailable.
+
 The audit below records the original baseline at `7319e21`. Keep those observations as regression cases. The current prototype covers all seven in [Smoke.cpp](Smoke.cpp) and [SeekChecks.inc](SeekChecks.inc). See the [test matrix](README.md#tested-on-december-12-2026) for platform results.
 
 | Area | Now in the prototype | Still to verify or port |
@@ -12,7 +14,7 @@ The audit below records the original baseline at `7319e21`. Keep those observati
 | Saved state | [Qt records](PlaybackStore.cpp), periodic progress, stable same-volume identity, [track matching](TrackPreferences.cpp), read-only import from copies, and independent recent history. | Opaque Mac file references, disconnected drives, cross-volume moves, legacy preferences, themes and interrupted upgrades. Scoped subtitle shifts survive storage but are not applied to playback. |
 | Browsing | [History](History.qml) with folder groups, local stills, search, next-file suggestions and removal. [Episodes](Episodes.qml) with progress, search and refresh. | History bookmark jumps, rich metadata, posters, cast and missing episodes. |
 | Navigation | [Jump, chapters, bookmarks and frame stepping](Navigation.cpp), timeline marks, chapter feedback, [shortcut help](Shortcuts.qml) and a video context menu. | Bookmark context menus, clip ranges, intro detection and progressive high-resolution previews. |
-| Settings | [Playback and subtitle options](Preferences.qml), including track defaults, previews, completion, typography, placement and style override. | Appearance and controller editors, rendering profiles, integrations, subtitle transcript and waveform tools. |
+| Settings | [Dedicated window](Preferences.qml), paired palettes, live controller layout, rendering profiles, playback and subtitle options. | Finder, OpenSubtitles and TVmaze pages show unavailable controls. Service backends, intro detection, subtitle transcript and waveform tools remain open. |
 | Window | Borderless PiP, placement memory, aspect-aware manual resize, corner snapping, overlay controls and subtitle clearance. Fullscreen inactivity timer follows the three-second rule. | Native inactive-window input, desktops and multiple displays. Wayland controls absolute placement and native resizing. PiP still uses the main Qt window. |
 
 The remaining baseline sections describe the original findings, including the seven reproduced differences. Use the table above when deciding what to work on next.

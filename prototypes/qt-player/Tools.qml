@@ -49,11 +49,11 @@ Popup {
             width: tools.availableWidth
             Column {
                 visible: tools.page === "more"
-                ActionRow { text: qsTr("Volume…"); onClicked: tools.show("volume") }
-                ActionRow { text: qsTr("Audio tracks…"); enabled: playback.audioTracks.length > 0; onClicked: tools.show("audio") }
-                ActionRow { text: qsTr("Subtitles…"); onClicked: tools.show("cc") }
-                ActionRow { text: qsTr("Picture in picture"); enabled: playback.hasVideo; onClicked: { tools.close(); shell.togglePip() } }
-                ActionRow { text: qsTr("Full screen"); onClicked: { tools.close(); shell.toggleFullscreen() } }
+                ActionRow { visible: ui.layout.volume; text: qsTr("Volume…"); onClicked: tools.show("volume") }
+                ActionRow { visible: ui.layout.audio; text: qsTr("Audio tracks…"); enabled: playback.audioTracks.length > 0; onClicked: tools.show("audio") }
+                ActionRow { visible: ui.layout.cc; text: qsTr("Subtitles…"); onClicked: tools.show("cc") }
+                ActionRow { visible: ui.layout.pip; text: qsTr("Picture in picture"); enabled: playback.hasVideo; onClicked: { tools.close(); shell.togglePip() } }
+                ActionRow { visible: ui.layout.full; text: qsTr("Full screen"); onClicked: { tools.close(); shell.toggleFullscreen() } }
             }
             Column {
                 visible: tools.page === "volume"

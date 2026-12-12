@@ -5,15 +5,15 @@ import PlayerPrototype 1.0
 
 Rectangle {
     id: root
-    color: "#10191d"
+    color: ui.background
     property bool compact: false
     property bool showEpisodes: false
     onShowEpisodesChanged: if (showEpisodes) feedback.dismiss()
     readonly property bool loaded: playback.loaded
-    readonly property bool modalOpen: navigation.visible || settings.visible || actions.visible || help.visible
+    readonly property bool modalOpen: navigation.visible || (headless && settings.visible) || actions.visible || help.visible
     readonly property bool canControl: loaded && !episodes.editing && !modalOpen && !next.visible
     readonly property bool canStep: canControl || next.visible
-    readonly property color accent: "#a8d4e0"
+    readonly property color accent: ui.accent
     readonly property bool fullscreen: !compact && Window.window && Window.window.visibility === Window.FullScreen
     property bool activePointer: true
     function showControls() {
@@ -24,7 +24,7 @@ Rectangle {
     onCompactChanged: {
         showControls()
         showEpisodes = false
-        tools.close()
+        toolPopup.close()
     }
     Timer { id: idle; interval: 3000; onTriggered: root.activePointer = false }
     HoverHandler {
@@ -97,110 +97,25 @@ Rectangle {
         onTapped: event => {
             const p = event.position
             if (!episodes.contains(episodes.mapFromItem(root, p)) &&
-                !episodesButton.contains(episodesButton.mapFromItem(root, p)))
+                !rail.episodesControl.contains(rail.episodesControl.mapFromItem(root, p)))
                 root.showEpisodes = false
         }
     }
-    Rectangle {
+    ControllerRail {
         id: rail
         objectName: "rail"
-        // Match the default ControllerRail budget: six transport buttons, five tools.
-        readonly property int transportWidth: 5 * 32 + 38
-        readonly property int toolsWidth: 5 * 32
-        readonly property bool stacked: !root.compact && width < transportWidth + toolsWidth + 180
-        readonly property bool overflow: !root.compact && width < transportWidth + toolsWidth + 40
-        readonly property bool expanded: (!root.fullscreen && !root.compact) || root.activePointer || hover.hovered ||
-                                         root.showEpisodes || tools.visible || root.modalOpen || strip.dragging
+        host: root
+        tools: toolPopup
+        readonly property bool expanded: (!root.fullscreen && !root.compact) || root.activePointer || busy ||
+                                         root.showEpisodes || toolPopup.visible || root.modalOpen
         opacity: expanded ? 1 : 0
         visible: root.loaded && opacity > 0
         enabled: root.loaded && expanded
         Behavior on opacity { NumberAnimation { duration: 160 } }
-        HoverHandler { id: hover }
         anchors { bottom: parent.bottom; left: parent.left; right: parent.right }
-        height: stacked ? 78 : 48
-        color: root.compact ? "#d9182126" : "#182126"
-        Rectangle { width: parent.width; height: 1; color: "#354046" }
-        Row {
-            id: transport
-            x: 10
-            y: rail.height - 43
-            height: 38
-            IconButton {
-                id: episodesButton; objectName: "episodesButton"
-                y: 3; symbol: "episodes"; label: qsTr("Episodes"); visible: !root.compact
-                selected: root.showEpisodes; onClicked: root.showEpisodes = !root.showEpisodes
-            }
-            IconButton {
-                objectName: "previous"
-                y: 3; symbol: "previous"; label: qsTr("Previous file"); visible: !root.compact
-                enabled: playback.episode > 0; onClicked: playback.stepEpisode(-1)
-            }
-            IconButton {
-                objectName: "back"
-                y: 3; symbol: "back"; label: qsTr("Back 10 seconds"); visible: !root.compact || root.width >= 320
-                onClicked: playback.skip(-10)
-            }
-            IconButton {
-                objectName: "play"
-                width: 38; height: 38; symbol: playback.paused ? "play" : "pause"
-                label: playback.paused ? qsTr("Play") : qsTr("Pause")
-                selected: true; onClicked: playback.togglePause()
-            }
-            IconButton {
-                objectName: "forward"
-                y: 3; symbol: "forward"; label: qsTr("Forward 10 seconds"); visible: !root.compact || root.width >= 320
-                onClicked: playback.skip(10)
-            }
-            IconButton {
-                objectName: "next"
-                y: 3; symbol: "next"; label: qsTr("Next file"); visible: !root.compact
-                enabled: playback.episode + 1 < playback.episodes.length
-                onClicked: playback.stepEpisode(1)
-            }
-        }
-        Row {
-            id: utility
-            anchors { right: parent.right; rightMargin: 10 }
-            y: transport.y + 3
-            component Tool: IconButton {
-                property string page: symbol
-                visible: !root.compact && !rail.overflow
-                selected: tools.visible && tools.page === page
-                onClicked: tools.show(page)
-            }
-            Tool {
-                objectName: "volumeButton"
-                visible: !rail.overflow && (!root.compact || root.width >= 250)
-                symbol: playback.volume ? "volume" : "muted"; label: qsTr("Volume")
-                page: "volume"
-            }
-            Tool { objectName: "audioButton"; symbol: "audio"; label: qsTr("Audio tracks"); enabled: playback.audioTracks.length > 0 }
-            Tool { objectName: "ccButton"; symbol: "cc"; label: qsTr("Subtitles") }
-            IconButton {
-                objectName: "pipButton"; symbol: "pip"; visible: !rail.overflow
-                enabled: root.compact || playback.hasVideo
-                label: root.compact ? qsTr("Restore window") : qsTr("Picture in picture")
-                selected: root.compact; onClicked: shell.togglePip()
-            }
-            IconButton {
-                objectName: "fullButton"; symbol: "full"; visible: !root.compact && !rail.overflow
-                label: root.fullscreen ? qsTr("Exit full screen") : qsTr("Full screen")
-                onClicked: shell.toggleFullscreen()
-            }
-            Tool { objectName: "more"; symbol: "more"; label: qsTr("More controls"); visible: rail.overflow }
-        }
-        Timeline {
-            id: strip
-            remaining: root.compact
-            accent: root.accent
-            x: rail.stacked ? 10 : transport.x + transport.width + 10
-            y: rail.stacked ? 4 : transport.y + 3
-            width: (rail.stacked ? rail.width : utility.x) - x - 10
-            height: 32
-        }
     }
     Tools {
-        id: tools
+        id: toolPopup
         objectName: "tools"
         accent: root.accent
         x: root.width - width - 10
@@ -224,7 +139,8 @@ Rectangle {
     }
     Shortcuts { id: help; accent: root.accent }
     Navigation { id: navigation; shortcutsEnabled: root.canControl; accent: root.accent }
-    Preferences { id: settings; accent: root.accent }
+    function openSettings() { settings.open() }
+    Preferences { id: settings }
     Popup {
         id: next
         objectName: "nextPrompt"
@@ -243,7 +159,7 @@ Rectangle {
             }
             contentItem: Text {
                 text: parent.text; font.pixelSize: 12; font.weight: Font.DemiBold
-                color: parent.primary ? "#112328" : "#eff5f7"
+                color: parent.primary ? ui.accentInk : "#eff5f7"
                 verticalAlignment: Text.AlignVCenter; horizontalAlignment: Text.AlignHCenter
             }
         }
@@ -270,7 +186,7 @@ Rectangle {
             target: playback
             function onCompletionChanged() {
                 if (!playback.nextFile) { next.close(); return }
-                tools.close()
+                toolPopup.close()
                 remember.checked = false
                 next.open()
             }
@@ -286,7 +202,7 @@ Rectangle {
             target: playback
             function onMediaChanging() {
                 feedback.dismiss()
-                tools.close()
+                toolPopup.close()
                 root.showEpisodes = false
                 navigation.close()
             }
@@ -295,7 +211,7 @@ Rectangle {
             }
             function onSeekRequested(target, forward) {
                 feedback.show(forward ? "skipForward" : "skipBack",
-                              strip.clock(target) + " / " + strip.clock(playback.duration),
+                              rail.clock(target) + " / " + rail.clock(playback.duration),
                               target / playback.duration, nav.chapterTitle(target))
             }
         }
@@ -305,7 +221,7 @@ Rectangle {
         value: (root.fullscreen || root.compact) && rail.visible && root.height > 0 ? (rail.height + 8) * 100 / root.height : 0
     }
     Shortcut {
-        sequence: "Escape"; enabled: !tools.visible && !root.modalOpen
+        sequence: "Escape"; enabled: !toolPopup.visible && !root.modalOpen
         onActivated: {
             if (next.visible) playback.respondToNext(false, remember.checked)
             else if (root.showEpisodes) root.showEpisodes = false

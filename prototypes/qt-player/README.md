@@ -1,6 +1,6 @@
 # Qt desktop playback prototype
 
-This standalone C++ and QML executable exercises the shared desktop UI proposed in [Player issue #33](https://github.com/406labs/player/issues/33). It mirrors the compact transport rail and Mineral colors and keeps libmpv in-process. The shipping Swift applications and their history stores are independent. The prototype saves resume positions in its own Qt settings.
+This standalone C++ and QML executable exercises the shared desktop UI proposed in [Player issue #33](https://github.com/406labs/player/issues/33). It uses the same Qt Quick interface on all three desktops and keeps libmpv in-process. The shipping Swift applications and their history stores are independent. The prototype saves resume positions in its own Qt settings.
 
 ## Try it
 
@@ -38,6 +38,12 @@ The default rail follows the Swift controller dimensions. Below 538 logical pixe
 Hover over the timeline during playback or while paused. An ≈ beside the time means the frame is catching up with the pointer. Click to seek. Play, pause, volume, seeks, track and timing changes, and previous or next file actions show brief feedback at the top left. Click outside **Episodes** to dismiss it. In PiP, drag the video to move the window or drag any edge or corner to resize it. Leaving PiP restores the previous window state.
 
 Hold and drag the timeline to pause temporarily. Releasing it restores the prior playback state. When a file ends, the default prompt offers the next file or a return to History. Change this under **Settings → Playback**. A file left within five seconds of its end is marked watched and restarts at zero. Removing history keeps media and playback records.
+
+### Settings
+
+Open **Settings** from History, press Command+, on macOS or Ctrl+, elsewhere, or launch with `--settings`. Appearance supports System, Light and Dark, three built-in themes and two editable examples based on the reference screenshots. Edit and duplicate work on a draft. Reset retains saved custom themes. The Qt preferences are independent of the Swift installation.
+
+Controller previews the actual rail with a sample time. Playback includes the Swift rendering profiles. Automatic checks power every ten seconds and uses High Quality on AC or when power status is unknown. The subtitle appearance controls update libmpv while playing. Finder, OpenSubtitles and TVmaze show the proposed settings with unavailable actions disabled. This build does not write Finder metadata, handle online credentials or fetch remote metadata.
 
 ### Trying a copy of Swift data
 
@@ -120,17 +126,17 @@ The offscreen test checks thumbnail pixels during playback and simulates PiP dra
 
 ### Tested on December 12, 2026
 
-The extended suite samples the first video frame at twelve widths during playback and while paused, and checks the Episodes title and controls down to 320 × 200. A retry could hide transient corruption while dragging a window edge. The Ubuntu results below are from the earlier run before those five checks were added.
+The extended suite samples the first video frame at twelve widths during playback and while paused, and checks the Episodes title and controls down to 320 × 200. The Settings checks capture all seven destinations, light and dark palettes and a 660 × 360 window. They exercise theme draft cancellation, saved palettes, rail changes, rendering profile selection and subtitle settings. Wayland skips two position checks controlled by the compositor.
 
 | Platform | Measured path | Headless result |
 | --- | --- | --- |
-| Apple M4 Pro, Qt 6.12.1 | OpenGL 4.1 on Metal, H.264 decoding through VideoToolbox | 120/120 |
-| Same Mac, forced software video | RGB24 upload using tightly packed rows | 120/120 |
-| Ubuntu 26.04.1 ARM64 in UTM, Qt 6.10.2, private Weston display | OpenGL 2.1 on virgl, CPU video decoding | 113/113 |
-| Same guest, private Xvfb display | Mesa llvmpipe, libmpv software video rendering | 115/115 |
-| Windows 11 Pro ARM64 in UTM, Qt 6.12.1 | Mesa 26.3.2 llvmpipe, libmpv software video rendering | 120/120 |
+| Apple M4 Pro, Qt 6.12.1 | OpenGL 4.1 on Metal, H.264 decoding through VideoToolbox | 136/136 |
+| Same Mac, forced software video | RGB24 upload using tightly packed rows | 136/136 |
+| Ubuntu 26.04.1 ARM64 in UTM, Qt 6.10.2, private Weston display | OpenGL 2.1 on virgl, CPU video decoding | 134/134 |
+| Same guest, private Xvfb display | Mesa llvmpipe, libmpv software video rendering | 136/136 |
+| Windows 11 Pro ARM64 in UTM, Qt 6.12.1 | Mesa 26.3.2 llvmpipe, libmpv software video rendering | 136/136 |
 
-The two CTest suites also passed on all three operating systems. The private Wayland compositor reported missing drag-and-drop cursors. The macOS linker reported a newer deployment target for Homebrew libmpv than for the executable. Verify both with release dependencies.
+The two CTest suites also passed on all three operating systems. Rendering tests verify the mpv option values. Visible differences between GPU scaling filters and actual power-source transitions were not measured. The private Wayland compositor reported missing drag-and-drop cursors. The macOS linker reported a newer deployment target for Homebrew libmpv than for the executable. Verify both with release dependencies.
 
 The Ubuntu VM exposed no hardware video decoder. Automatically probing hardware interop could crash the libmpv core thread on exit. The prototype skips that probe on the Linux renderers above. Warm Xvfb runs also exposed incomplete frames with the OpenGL video path on llvmpipe, which motivated the Linux software fallback.
 

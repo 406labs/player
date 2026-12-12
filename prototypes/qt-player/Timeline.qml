@@ -3,6 +3,9 @@ import QtQuick.Controls.Basic
 
 Item {
     id: strip
+    property bool preview: false
+    readonly property int display: remaining ? 0 : ui.layout.time
+    readonly property real duration: preview ? 236 : playback.duration
     property bool remaining: false
     readonly property bool dragging: slider.pressed
     required property color accent
@@ -13,36 +16,36 @@ Item {
                + ":" + (n % 60).toString().padStart(2,"0")
     }
     component Time: Text {
-        color: "#bccacf"
+        color: ui.muted
         font.pixelSize: 11
         font.family: Qt.platform.os === "windows" ? "Consolas" : Qt.platform.os === "osx" ? "Menlo" : "monospace"
         anchors.verticalCenter: parent.verticalCenter
     }
     Time {
         id: elapsed
-        readonly property real current: slider.pressed ? slider.valueAt(slider.position) : playback.position
-        text: strip.remaining ? "−" + strip.clock(playback.duration - current) : strip.clock(current)
-        visible: strip.width >= implicitWidth + 56
+        readonly property real current: strip.preview ? 84 : slider.pressed ? slider.valueAt(slider.position) : playback.position
+        text: strip.remaining ? "−" + strip.clock(strip.duration - current) : strip.clock(current)
+        visible: strip.display !== 3 && strip.width >= implicitWidth + 56
     }
     Time {
         id: total
         anchors.right: parent.right
-        text: strip.clock(playback.duration)
-        visible: !strip.remaining && strip.width >= elapsed.implicitWidth + implicitWidth + 64
+        text: strip.display === 1 ? "−" + strip.clock(strip.duration - elapsed.current) : strip.clock(strip.duration)
+        visible: !strip.remaining && strip.display < 2 && strip.width >= elapsed.implicitWidth + implicitWidth + 64
     }
     Slider {
         id: slider
         objectName: "timeline"
         Accessible.name: qsTr("Playback position")
-        Accessible.description: qsTr("%1 of %2").arg(strip.clock(playback.position)).arg(strip.clock(playback.duration))
+        Accessible.description: qsTr("%1 of %2").arg(strip.clock(playback.position)).arg(strip.clock(strip.duration))
         x: elapsed.visible ? elapsed.width + 8 : 0
         width: Math.max(0, strip.width - x - (total.visible ? total.width + 8 : 0))
         height: strip.height
         padding: 0
-        enabled: playback.duration > 0
+        enabled: !strip.preview && strip.duration > 0
         from: 0
-        to: playback.duration > 0 ? playback.duration : 1
-        value: playback.position
+        to: strip.duration > 0 ? strip.duration : 1
+        value: strip.preview ? 84 : playback.position
         live: false
         onPressedChanged: {
             if (pressed) playback.beginScrub()
@@ -51,10 +54,10 @@ Item {
         onMoved: playback.scrub(valueAt(position))
         background: Rectangle {
             y: (slider.height - height) / 2
-            height: 8
+            height: strip.remaining ? 8 : ui.layout.thickness
             width: slider.availableWidth
             radius: 4
-            color: "#404d53"
+            color: ui.track
             border.color: slider.visualFocus ? strip.accent : "transparent"
             Rectangle {
                 height: parent.height
@@ -66,10 +69,10 @@ Item {
         handle: Rectangle {
             x: slider.visualPosition * (slider.availableWidth - width)
             y: (slider.height - height) / 2
-            width: 12; height: 12; radius: 6; color: strip.accent
+            width: Math.max(10, slider.background.height + 4); height: width; radius: width / 2; color: strip.accent
         }
         Repeater {
-            model: nav.bookmarks
+            model: strip.preview ? [] : nav.bookmarks
             Glyph {
                 required property var modelData
                 objectName: "bookmarkMarker"
