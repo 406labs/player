@@ -35,7 +35,8 @@ final class LoadedPlayer {
     let settings: PlaybackPreferences
 
     init(chapters: [[String: Any]] = [], revealer: FileRevealer = NoFileRevealer(), capabilities: PlatformCapabilities = .none,
-         tracks: [[String: Any]] = [], powerSource: PowerSourceService = AlwaysOnACPower()) throws {
+         tracks: [[String: Any]] = [], powerSource: PowerSourceService = AlwaysOnACPower(),
+         filePicker: FilePicker = NoFilePicker()) throws {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defaults = UserDefaults(suiteName: root.appendingPathComponent("preferences").path)!
         settings = PlaybackPreferences(defaults: defaults)
@@ -43,7 +44,8 @@ final class LoadedPlayer {
                                               storage: StorageLocations(dataRoot: root.appendingPathComponent("data"),
                                                                         cacheRoot: root.appendingPathComponent("cache"),
                                                                         playbackAttribute: "user.player.tests"),
-                                              capabilities: capabilities, revealer: revealer, powerSource: powerSource)
+                                              capabilities: capabilities, revealer: revealer, filePicker: filePicker,
+                                              powerSource: powerSource)
         model = PlayerModel(environment: environment, settings: settings, engine: engine)
         let file = root.appendingPathComponent("Movie.mkv")
         try Data([0]).write(to: file)
@@ -93,6 +95,8 @@ struct PlayerCommandsTests {
         "next-audio": ["a"],
         "next-subtitle": ["s"],
         "open-subtitles": ["<Control><Shift>o"],
+        "subtitle-timing": ["<Control><Alt>s"],
+        "visual-subtitle-sync": ["<Control>s"],
         "subtitles-earlier": ["bracketleft"], "subtitles-later": ["bracketright"],
         "audio-earlier": ["braceleft"], "audio-later": ["braceright"],
         "fullscreen": ["<Control>f", "f", "F11"],
@@ -101,6 +105,52 @@ struct PlayerCommandsTests {
         "shortcuts": ["<Control>slash", "<Control>question", "F1"],
         "quit": ["<Control>q"]
     ]
+
+    @Test func subtitleTimingTogglesThePanelAndClosesEpisodes() throws {
+        let player = try LoadedPlayer()
+        player.model.showEpisodes = true
+        player.run("subtitle-timing")
+        #expect(player.model.showSubtitles)
+        #expect(!player.model.showEpisodes)
+        player.run("subtitle-timing")
+        #expect(!player.model.showSubtitles)
+        let help = PlayerCommands.command("subtitle-timing")?.help
+        #expect(help?.title == "Subtitle timing" && help?.keys == "Ctrl+Alt+S")
+    }
+
+    @Test func visualSubtitleSyncTogglesOnItsOwn() throws {
+        let player = try LoadedPlayer()
+        player.model.showSubtitles = true
+        player.run("visual-subtitle-sync")
+        #expect(player.model.showVisualSubtitleSync)
+        #expect(player.model.showSubtitles)
+        player.run("visual-subtitle-sync")
+        #expect(!player.model.showVisualSubtitleSync)
+    }
+
+    @Test func theFocusedTimelineKeepsArrowsAndEscape() {
+        #expect(VisualSyncText.timelineKeys == ["Left", "Right", "<Shift>Left", "<Shift>Right", "Escape"])
+        // Those keys are also the window's seek and fullscreen keys, which is why the timeline must claim them.
+        for key in VisualSyncText.timelineKeys { #expect(command(triggeredBy: key) != nil, "\(key)") }
+    }
+
+    @Test func escapeLeavesFullscreenUnlessATimelineDragIsUnderWay() {
+        #expect(VisualSyncText.timelineClaims("Left", focused: true, dragging: false))
+        #expect(!VisualSyncText.timelineClaims("Left", focused: false, dragging: false))
+        #expect(!VisualSyncText.timelineClaims("Escape", focused: true, dragging: false))
+        #expect(VisualSyncText.timelineClaims("Escape", focused: true, dragging: true))
+        #expect(!VisualSyncText.timelineClaims("space", focused: true, dragging: true))
+    }
+
+    @Test func addingASubtitleFileOpensTheTimingPanel() throws {
+        let player = try LoadedPlayer()
+        player.model.showEpisodes = true
+        let subtitles = player.root.appendingPathComponent("Movie.srt")
+        try "1\n00:00:01,000 --> 00:00:02,000\nHello\n".write(to: subtitles, atomically: true, encoding: .utf8)
+        #expect(player.model.addSubtitle(subtitles))
+        #expect(player.model.showSubtitles)
+        #expect(!player.model.showEpisodes)
+    }
 
     @Test func everyShortcutHasACommandWithExactlyItsKeys() {
         #expect(Set(commands.map(\.id)) == Set(table.keys))
@@ -198,14 +248,14 @@ struct PlayerCommandsTests {
     }
 
     @Test func commandsForFeaturesLinuxLacksAreLeftOut() {
-        let words = ["timing", "sync", "clip", "picture", "online", "update", "finder"]
+        let words = ["clip", "picture", "online", "update", "finder"]
         for command in commands {
             let text = "\(command.id) \(command.title) \(command.help?.title ?? "")".lowercased()
             for word in words { #expect(!text.contains(word), "\(command.id) mentions \(word)") }
         }
         // The macOS keys for those features stay free.
-        for trigger in ["<Control>s", "<Alt>bracketleft", "<Alt>bracketright",
-                        "<Control><Alt>e", "<Control><Alt>p", "<Control><Alt>s"] {
+        for trigger in ["<Alt>bracketleft", "<Alt>bracketright",
+                        "<Control><Alt>e", "<Control><Alt>p"] {
             #expect(command(triggeredBy: trigger) == nil, "\(trigger)")
         }
     }
@@ -230,7 +280,7 @@ struct PlayerCommandsTests {
             ["Bookmark current time: B", "Bookmark a time: Ctrl+B", "Remove nearest bookmark: Shift+B",
              "Previous / next bookmark: Shift+P / Shift+N"],
             ["Next audio track: A", "Next subtitle track / off: S", "Open subtitle file: Ctrl+Shift+O",
-             "Subtitles earlier / later: [ / ]", "Audio earlier / later: Shift+[ / Shift+]"],
+             "Subtitle timing: Ctrl+Alt+S", "Visual subtitle sync: Ctrl+S", "Subtitles earlier / later: [ / ]", "Audio earlier / later: Shift+[ / Shift+]"],
             ["Toggle fullscreen: Ctrl+F, F, F11", "Exit fullscreen: Esc", "Settings: Ctrl+,", "Keyboard shortcuts: Ctrl+/, Ctrl+?, F1", "Quit: Ctrl+Q"]
         ])
     }
