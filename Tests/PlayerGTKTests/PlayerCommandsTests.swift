@@ -99,6 +99,8 @@ struct PlayerCommandsTests {
         "visual-subtitle-sync": ["<Control>s"],
         "subtitles-earlier": ["bracketleft"], "subtitles-later": ["bracketright"],
         "audio-earlier": ["braceleft"], "audio-later": ["braceright"],
+        "mark-clip-start": ["<Alt>bracketleft"], "mark-clip-end": ["<Alt>bracketright"],
+        "export-clip": ["<Control><Alt>e"], "clip-between-bookmarks": [],
         "fullscreen": ["<Control>f", "f", "F11"],
         "exit-fullscreen": ["Escape"],
         "settings": ["<Control>comma"],
@@ -247,21 +249,49 @@ struct PlayerCommandsTests {
         #expect(Set(typing).isDisjoint(with: editing))
     }
 
+    @Test func clipBetweenBookmarksFollowsThePlayhead() throws {
+        let player = try LoadedPlayer(tracks: [["id": 1, "type": "video", "selected": true, "codec": "h264", "ff-index": 0]])
+        let between = try #require(PlayerCommands.command("clip-between-bookmarks"))
+        player.model.seek(60); player.model.addBookmark()
+        player.model.seek(120); player.model.addBookmark()
+        player.model.seek(90)
+        #expect(between.isAvailable(player.model))
+        player.run("clip-between-bookmarks")
+        #expect(player.model.showClipExport)
+        #expect(player.model.clipExporter.selection?.start == 60)
+        #expect(player.model.clipExporter.selection?.end == 120)
+        player.model.showClipExport = false
+        player.model.seek(130)
+        #expect(!between.isAvailable(player.model))
+    }
+
+    @Test func aMarkedClipStartCarriesIntoThePanel() throws {
+        let player = try LoadedPlayer(tracks: [["id": 1, "type": "video", "selected": true, "codec": "h264", "ff-index": 0]])
+        player.model.seek(30)
+        #expect(player.run("mark-clip-start"))
+        #expect(player.model.clipStart == 30)
+        player.run("export-clip")
+        #expect(player.model.showClipExport)
+        #expect(player.model.clipExporter.selection?.start == 30)
+        player.run("export-clip")
+        #expect(!player.model.showClipExport)
+    }
+
     @Test func commandsForFeaturesLinuxLacksAreLeftOut() {
-        let words = ["clip", "picture", "online", "update", "finder"]
+        let words = ["picture", "online", "update", "finder"]
         for command in commands {
             let text = "\(command.id) \(command.title) \(command.help?.title ?? "")".lowercased()
             for word in words { #expect(!text.contains(word), "\(command.id) mentions \(word)") }
         }
         // The macOS keys for those features stay free.
-        for trigger in ["<Alt>bracketleft", "<Alt>bracketright",
-                        "<Control><Alt>e", "<Control><Alt>p"] {
+        for trigger in ["<Control><Alt>p"] {
             #expect(command(triggeredBy: trigger) == nil, "\(trigger)")
         }
     }
 
     @Test func everyCommandBelongsToAShortcutGroup() {
-        #expect(PlayerCommand.Group.allCases.map(\.rawValue) == ["Playback", "Files", "Bookmarks", "Audio & subtitles", "Window & app"])
+        #expect(PlayerCommand.Group.allCases.map(\.rawValue)
+            == ["Playback", "Files", "Bookmarks", "Audio & subtitles", "Clip export", "Window & app"])
         #expect(Set(commands.map(\.group)) == Set(PlayerCommand.Group.allCases))
     }
 
@@ -281,6 +311,7 @@ struct PlayerCommandsTests {
              "Previous / next bookmark: Shift+P / Shift+N"],
             ["Next audio track: A", "Next subtitle track / off: S", "Open subtitle file: Ctrl+Shift+O",
              "Subtitle timing: Ctrl+Alt+S", "Visual subtitle sync: Ctrl+S", "Subtitles earlier / later: [ / ]", "Audio earlier / later: Shift+[ / Shift+]"],
+            ["Mark clip start / end: Alt+[ / Alt+]", "Export clip: Ctrl+Alt+E"],
             ["Toggle fullscreen: Ctrl+F, F, F11", "Exit fullscreen: Esc", "Settings: Ctrl+,", "Keyboard shortcuts: Ctrl+/, Ctrl+?, F1", "Quit: Ctrl+Q"]
         ])
     }
@@ -436,14 +467,14 @@ struct PlayerCommandsTests {
 
     @Test func shortcutsDialogSectionsFollowTheMacOSLayout() {
         let sections = ShortcutsDialog.sections()
-        #expect(sections.map(\.title) == ["Playback", "Files", "Bookmarks", "Audio & subtitles", "Window & app"])
+        #expect(sections.map(\.title) == ["Playback", "Files", "Bookmarks", "Audio & subtitles", "Clip export", "Window & app"])
         #expect(ShortcutsDialog.leftColumn == ["Playback", "Files", "Bookmarks"])
         let titles = sections.flatMap(\.rows).map(\.title)
         let playback = sections.first { $0.title == "Playback" }?.rows ?? []
         #expect(playback.contains(.init(title: "Skip intro or outro", keys: "I")))
         #expect(titles.count == commands.compactMap(\.help).count)
         // Deferred features and key-less commands have no row.
-        for hidden in ["Dismiss", "Clip", "Picture", "Remove all", "Restore"] {
+        for hidden in ["Dismiss", "Picture", "Remove all", "Restore", "Between Bookmarks"] {
             #expect(!titles.contains { $0.contains(hidden) })
         }
     }
