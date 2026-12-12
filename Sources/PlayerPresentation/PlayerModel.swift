@@ -1315,7 +1315,7 @@ package final class PlayerModel {
             || (!paused && Date().timeIntervalSince(lastSave) >= 15) { save() }
     }
     private func cancelExtraction() {
-        if let extraction, extraction.isRunning { extraction.terminate() }
+        if let extraction { ChildProcess.stop(extraction) }
         extraction = nil
     }
     package func save() {
