@@ -47,6 +47,17 @@ History import uses local URLs. It cannot resolve moved files through Apple's op
 
 On macOS the build dependencies are available with `brew install cmake qtdeclarative mpv ffmpeg`. Ubuntu needs `cmake g++ qt6-declarative-dev libqt6opengl6-dev libmpv-dev ffmpeg qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts qml6-module-qtquick-templates qml6-module-qtqml-workerscript qml6-module-qtquick-window`. Install `qt6-wayland` for Wayland.
 
+### macOS development app
+
+For a Finder-launchable local build, use a separate build directory. The app has its own bundle identifier and uses the Mac's installed Qt, libmpv and FFmpeg. The optional `PLAYER_QT_ICON` CMake variable accepts an absolute path to a Player icon in ICNS format.
+
+```sh
+cmake -S prototypes/qt-player -B .build/qt-macos -DCMAKE_BUILD_TYPE=Release -DPLAYER_QT_MAC_BUNDLE=ON
+cmake --build .build/qt-macos --parallel
+codesign --force --sign - ".build/qt-macos/Player Qt.app"
+open ".build/qt-macos/Player Qt.app"
+```
+
 ### Windows 11 ARM64 in UTM
 
 Use an up-to-date MSYS2 CLANGARM64 shell from the repository root. The following commands build a native ARM64 executable and select the software renderer for this shell only.
@@ -70,6 +81,8 @@ Run `"$build/player-qt.exe"` from the same shell to open a file. Keep `/clangarm
 ```sh
 ctest --test-dir .build/qt-player --output-on-failure
 prototypes/qt-player/smoke.sh .build/qt-player/player-qt /tmp/player-mac.png
+# Exercise the VM software video path even on machines with a GPU.
+PLAYER_QT_SOFTWARE_VIDEO=1 prototypes/qt-player/smoke.sh .build/qt-player/player-qt /tmp/player-software.png
 # Linux with Xvfb
 xvfb-run -a prototypes/qt-player/smoke.sh .build/qt-player/player-qt /tmp/player-x11.png
 # Linux with Weston and access to the GPU render node
@@ -107,12 +120,15 @@ The offscreen test checks thumbnail pixels during playback and simulates PiP dra
 
 ### Tested on December 12, 2026
 
+The extended suite samples the first video frame at twelve widths during playback and while paused, and checks the Episodes title and controls down to 320 × 200. A retry could hide transient corruption while dragging a window edge. The Ubuntu results below are from the earlier run before those five checks were added.
+
 | Platform | Measured path | Headless result |
 | --- | --- | --- |
-| Apple M4 Pro, Qt 6.12.1 | OpenGL 4.1 on Metal, H.264 decoding through VideoToolbox | 115/115 |
+| Apple M4 Pro, Qt 6.12.1 | OpenGL 4.1 on Metal, H.264 decoding through VideoToolbox | 120/120 |
+| Same Mac, forced software video | RGB24 upload using tightly packed rows | 120/120 |
 | Ubuntu 26.04.1 ARM64 in UTM, Qt 6.10.2, private Weston display | OpenGL 2.1 on virgl, CPU video decoding | 113/113 |
 | Same guest, private Xvfb display | Mesa llvmpipe, libmpv software video rendering | 115/115 |
-| Windows 11 Pro ARM64 in UTM, Qt 6.12.1 | Mesa 26.3.2 llvmpipe, libmpv software video rendering | 115/115 |
+| Windows 11 Pro ARM64 in UTM, Qt 6.12.1 | Mesa 26.3.2 llvmpipe, libmpv software video rendering | 120/120 |
 
 The two CTest suites also passed on all three operating systems. The private Wayland compositor reported missing drag-and-drop cursors. The macOS linker reported a newer deployment target for Homebrew libmpv than for the executable. Verify both with release dependencies.
 

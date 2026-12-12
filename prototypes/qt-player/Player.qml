@@ -8,6 +8,7 @@ Rectangle {
     color: "#10191d"
     property bool compact: false
     property bool showEpisodes: false
+    onShowEpisodesChanged: if (showEpisodes) feedback.dismiss()
     readonly property bool loaded: playback.loaded
     readonly property bool modalOpen: navigation.visible || settings.visible || actions.visible || help.visible
     readonly property bool canControl: loaded && !episodes.editing && !modalOpen && !next.visible
@@ -278,6 +279,7 @@ Rectangle {
     FeedbackCard {
         id: feedback
         objectName: "feedback"
+        leftInset: episodes.visible ? episodes.x + episodes.width : 0
         compact: root.compact
         accent: root.accent
         Connections {

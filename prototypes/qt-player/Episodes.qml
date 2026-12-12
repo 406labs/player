@@ -10,6 +10,8 @@ Rectangle {
     border.color: "#38464b"
     radius: 10
     width: Math.min(310, parent.width - 20)
+    readonly property bool showFolder: height >= 166
+    readonly property bool showFooter: height >= 205
     function centerCurrent() {
         if (list.currentIndex >= 0) list.positionViewAtIndex(list.currentIndex, ListView.Center)
     }
@@ -29,16 +31,29 @@ Rectangle {
     onFolderChanged: search.clear()
     component SideButton: Button {
         height: 28
-        palette.button: "#30434b"
-        palette.buttonText: panel.accent
+        horizontalPadding: 9
+        implicitWidth: Math.ceil(contentItem.implicitWidth) + leftPadding + rightPadding
         font.pixelSize: 12
+        background: Rectangle {
+            radius: 6
+            color: parent.down ? "#43555d" : parent.hovered ? "#3a5059" : "#30434b"
+            border.color: parent.visualFocus ? panel.accent : "transparent"
+        }
+        contentItem: Text {
+            text: parent.text; font: parent.font; color: panel.accent
+            horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+        }
     }
     Text {
-        anchors { left: parent.left; leftMargin: 14; top: parent.top; topMargin: 14 }
+        objectName: "episodesTitle"
+        anchors { left: parent.left; leftMargin: 14; right: actions.left; rightMargin: 8; verticalCenter: actions.verticalCenter }
         text: qsTr("Episodes")
+        elide: Text.ElideRight
         font.bold: true; font.pixelSize: 15; color: "#eff5f7"
     }
     Row {
+        id: actions
+        objectName: "episodeActions"
         anchors { right: parent.right; rightMargin: 10; top: parent.top; topMargin: 9 }
         spacing: 5
         SideButton {
@@ -53,13 +68,14 @@ Rectangle {
             onClicked: playback.refreshEpisodes()
         }
         SideButton {
-            text: "×"; width: 28
+            text: "×"; width: 28; horizontalPadding: 0
             font.pixelSize: 18
             Accessible.name: qsTr("Close episodes")
             onClicked: panel.closeRequested()
         }
     }
     Text {
+        visible: panel.showFolder
         x: 14; y: 39; width: parent.width - 28
         text: panel.folder; textFormat: Text.PlainText; elide: Text.ElideMiddle
         font.pixelSize: 12; color: "#b9ccd2"
@@ -67,7 +83,8 @@ Rectangle {
     TextField {
         id: search
         objectName: "episodeSearch"
-        x: 10; y: 62; width: parent.width - 20; height: 30
+        visible: panel.height >= 140
+        x: 10; y: panel.showFolder ? 62 : 44; width: parent.width - 20; height: 30
         placeholderText: qsTr("Search episodes")
         placeholderTextColor: "#a8bbc2"
         color: "#eff5f7"
@@ -80,7 +97,11 @@ Rectangle {
     ListView {
         id: list
         objectName: "episodeList"
-        anchors { fill: parent; margins: 8; topMargin: 100; bottomMargin: 44 }
+        anchors {
+            fill: parent; margins: 8
+            topMargin: search.visible ? search.y + search.height + 8 : 42
+            bottomMargin: panel.showFooter ? 44 : 6
+        }
         clip: true
         spacing: 4
         model: playback.episodes.map((name, index) => ({ name, index }))
@@ -99,7 +120,8 @@ Rectangle {
             readonly property var progress: highlighted
                 ? historyModel.progress(playback.position, playback.duration)
                 : historyModel.records[modelData.name] || {percent: 0, status: qsTr("Not started")}
-            width: list.width - 6; height: 59
+            width: list.width - 6; height: Math.min(59, list.height)
+            verticalPadding: 5
             highlighted: modelData.index === playback.episode
             Accessible.name: modelData.name + ", " + status.text
             background: Rectangle {
@@ -149,11 +171,15 @@ Rectangle {
         }
     }
     Text {
-        anchors { left: parent.left; leftMargin: 12; bottom: parent.bottom; bottomMargin: 15 }
-        text: historyModel.folderStatus || qsTr("%1 files").arg(playback.episodes.length)
+        visible: panel.showFooter
+        anchors { left: parent.left; leftMargin: 12; right: current.left; rightMargin: 6; verticalCenter: current.verticalCenter }
+        text: historyModel.folderStatus || (playback.episodes.length === 1 ? qsTr("1 file") : qsTr("%1 files").arg(playback.episodes.length))
+        elide: Text.ElideRight
         font.pixelSize: 12; color: "#b9ccd2"
     }
     SideButton {
+        id: current
+        visible: panel.showFooter
         objectName: "currentEpisode"
         anchors { right: parent.right; bottom: parent.bottom; margins: 8 }
         text: qsTr("Current episode")

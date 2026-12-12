@@ -40,19 +40,28 @@ private:
     void renderSoftwareFrame(QOpenGLFramebufferObject *fbo) {
         // On software GL the frame already lives in CPU memory. Upload it to
         // the same Quick texture instead of running mpv's shaders in llvmpipe.
-        if (pixels.size() != fbo->size()) pixels = QImage(fbo->size(), QImage::Format_RGB888);
-        int size[] = {pixels.width(), pixels.height()};
-        size_t stride = size_t(pixels.bytesPerLine());
+        // mpv requires a whole number of pixels per row. RGB888 QImages add
+        // 4-byte padding, which can split a three-byte pixel during a resize.
+        int size[] = {fbo->width(), fbo->height()};
+        size_t stride = size_t(size[0]) * 3;
+        pixels.resize(qsizetype(stride * size[1]));
         mpv_render_param params[] = {{MPV_RENDER_PARAM_SW_SIZE, size},
             {MPV_RENDER_PARAM_SW_FORMAT, const_cast<char *>("rgb24")},
-            {MPV_RENDER_PARAM_SW_STRIDE, &stride}, {MPV_RENDER_PARAM_SW_POINTER, pixels.bits()},
+            {MPV_RENDER_PARAM_SW_STRIDE, &stride}, {MPV_RENDER_PARAM_SW_POINTER, pixels.data()},
             {MPV_RENDER_PARAM_INVALID, nullptr}};
-        mpv_render_context_render(context, params);
+        const int result = mpv_render_context_render(context, params);
         auto *gl = QOpenGLContext::currentContext()->functions();
+        if (result < 0) {
+            gl->glClearColor(0, 0, 0, 1);
+            gl->glClear(GL_COLOR_BUFFER_BIT);
+            qWarning("Software video render failed: %s", mpv_error_string(result));
+            return;
+        }
         gl->glBindTexture(GL_TEXTURE_2D, fbo->texture());
-        gl->glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+        gl->glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
         gl->glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, size[0], size[1], GL_RGB,
-                            GL_UNSIGNED_BYTE, pixels.constBits());
+                            GL_UNSIGNED_BYTE, pixels.constData());
+        gl->glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
         gl->glBindTexture(GL_TEXTURE_2D, 0);
     }
     void initialize() {
@@ -63,10 +72,10 @@ private:
         };
         mpv_render_param params[] = {{MPV_RENDER_PARAM_API_TYPE, const_cast<char *>(MPV_RENDER_API_TYPE_OPENGL)},
             {MPV_RENDER_PARAM_OPENGL_INIT_PARAMS, &gl}, {MPV_RENDER_PARAM_INVALID, nullptr}};
-#if defined(Q_OS_LINUX) || defined(Q_OS_WIN)
         const auto *name = QOpenGLContext::currentContext()->functions()->glGetString(GL_RENDERER);
         const QByteArray renderer(reinterpret_cast<const char *>(name));
-        softwareSurface = renderer.startsWith("llvmpipe") || renderer == "softpipe";
+        softwareSurface = renderer.startsWith("llvmpipe") || renderer == "softpipe"
+            || qEnvironmentVariableIntValue("PLAYER_QT_SOFTWARE_VIDEO") == 1;
         if (softwareSurface || renderer.startsWith("virgl")) {
             // These virtual and software renderers do not supply a video decoder.
             // Configure before context creation, which otherwise probes interop drivers.
@@ -74,7 +83,6 @@ private:
             mpv_set_option_string(player->handle(), "hwdec", "no");
             qInfo("Using software video decoding on %s", renderer.constData());
         }
-#endif
         if (softwareSurface) {
             params[0].data = const_cast<char *>(MPV_RENDER_API_TYPE_SW);
             params[1] = {MPV_RENDER_PARAM_INVALID, nullptr};
@@ -93,7 +101,7 @@ private:
     Playback *player;
     mpv_render_context *context = nullptr;
     bool attempted = false, softwareSurface = false;
-    QImage pixels;
+    QByteArray pixels;
 };
 }
 VideoSurface::VideoSurface() {

@@ -26,3 +26,18 @@ qt_add_resources(player-qt ui PREFIX "/" FILES Player.qml IconButton.qml Glyph.q
     Timeline.qml Tools.qml Episodes.qml PipHandles.qml History.qml Navigation.qml Preferences.qml Shortcuts.qml)
 target_include_directories(player-qt PRIVATE "${MPV_INCLUDE_DIR}")
 target_link_libraries(player-qt PRIVATE playback-store Qt6::Quick Qt6::OpenGL Qt6::Widgets Qt6::Concurrent "${MPV_LIBRARY}")
+if(APPLE)
+    option(PLAYER_QT_MAC_BUNDLE "Build a local Player Qt.app for Finder" OFF)
+    if(PLAYER_QT_MAC_BUNDLE)
+        set_target_properties(player-qt PROPERTIES MACOSX_BUNDLE TRUE OUTPUT_NAME "Player Qt"
+            MACOSX_BUNDLE_GUI_IDENTIFIER "com.406labs.player.qt-prototype"
+            MACOSX_BUNDLE_BUNDLE_NAME "Player Qt"
+            MACOSX_BUNDLE_BUNDLE_VERSION "1" MACOSX_BUNDLE_SHORT_VERSION_STRING "0.1")
+        if(PLAYER_QT_ICON)
+            target_sources(player-qt PRIVATE "${PLAYER_QT_ICON}")
+            set_source_files_properties("${PLAYER_QT_ICON}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+            get_filename_component(icon_name "${PLAYER_QT_ICON}" NAME)
+            set_target_properties(player-qt PROPERTIES MACOSX_BUNDLE_ICON_FILE "${icon_name}")
+        endif()
+    endif()
+endif()

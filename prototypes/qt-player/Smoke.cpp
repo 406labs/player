@@ -91,6 +91,22 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         // Mirror PlayerApp.runInteractionSmokeTest. A property notification on its own
         // must never produce a card, even if it changes the transport button.
         if (!until("noAutomaticPlaybackIndicator", [&] { return !feedback->isVisible(); })) return false;
+        const auto resizeVideo = [&] {
+            // Inspect the very first frame at each size. Waiting for another frame
+            // can hide a single flash, and paused video may never get another one.
+            for (int width : {801, 802, 803, 804, 863, 901, 725, 658, 539, 537, 538, 800}) {
+                window.resize(width, 546);
+                QCoreApplication::processEvents();
+                if (!orientedVideo()) {
+                    qCritical() << "FAIL video on first resize frame" << width << "paused" << player.paused;
+                    if (!output.isEmpty()) target->toImage().save(output + ".resize-failed.png");
+                    return false;
+                }
+            }
+            qInfo("PASS first frame at every resize width while %s", player.paused ? "paused" : "playing");
+            return true;
+        };
+        if (!resizeVideo()) return false;
         const auto mouse = [&](QPointF point, QEvent::Type type, Qt::MouseButtons buttons) {
             const auto button = type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton;
             QMouseEvent event(type, point, point, window.mapToGlobal(point), button, buttons, Qt::NoModifier);
@@ -264,9 +280,24 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             return player.episodes == QStringList{"Episode 2.mkv", "Episode 10.mkv"} && player.episode == 0;
         })) return false;
         click(item("episodesButton"), .5);
-        if (!until("episodes sidebar", [&] { return item("episodeList")->isVisible(); })) return false;
+        if (!until("episodes sidebar clears stale feedback", [&] {
+            return item("episodeList")->isVisible() && !feedback->isVisible();
+        })) return false;
+        for (const auto size : {QSize(320,200), QSize(398,255), QSize(800,546)}) {
+            window.resize(size);
+            if (!until("episode header fits beside its actions and a row stays visible", [&] {
+                auto *heading = item("episodesTitle");
+                auto *actions = item("episodeActions");
+                return heading && actions && heading->isVisible() && heading->width() >= heading->implicitWidth()
+                    && heading->x() + heading->width() + 8 <= actions->x()
+                    && actions->x() + actions->width() <= actions->parentItem()->width()
+                    && item("episodeList")->height() >= 52;
+            })) return false;
+        }
+        if (!output.isEmpty()) capture().save(output + ".episodes.png");
         click(video, .8);
         if (!until("outside click dismisses episodes", [&] { return !item("episodeList")->isVisible(); })) return false;
+        if (!resizeVideo()) return false;
         for (int width : {538, 537, 398, 397, 320, 800}) {
             window.resize(width, 546);
             if (!until("adaptive rail fits window", [&] {
