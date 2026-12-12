@@ -1,3 +1,5 @@
+import CAdwaita
+import CGtk4
 import Foundation
 import Testing
 @testable import PlayerGTK
@@ -31,5 +33,11 @@ struct LinuxEnvironmentTests {
         #expect(!capabilities.episodeOrdering)
         #expect(!capabilities.fileManagerProgress)
         #expect(!capabilities.subtitleStyling)
+    }
+
+    @Test func filesAreShownInTheDesktopFileManager() {
+        let application = adw_application_new("app.player.Tests", GApplicationFlags(rawValue: 0))!
+        defer { g_object_unref(gpointer(application)) }
+        #expect(LinuxEnvironment.make(application: application).revealer is LinuxFileRevealer)
     }
 }

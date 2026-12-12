@@ -30,6 +30,11 @@ package final class PlayerModel {
     package var bookmarks: [Double] { bookmarkList.times }
     /// The last removal, kept for this media session so it can be put back.
     package private(set) var removedBookmarks: [Bookmark] = []
+    /// Bookmarks need a loaded file with a known duration.
+    package var canBookmark: Bool { loaded && duration > 0 }
+    package var canJumpToTime: Bool { media != nil && duration > 0 }
+    package var hasChapters: Bool { media != nil && !chapters.isEmpty }
+    package var canRestoreBookmarks: Bool { loaded && !removedBookmarks.isEmpty }
     /// The bookmark navigation last landed on; cleared by any other seek.
     private var visitedBookmark: Double?
     private var pendingStart: Double?

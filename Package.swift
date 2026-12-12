@@ -37,7 +37,7 @@ targets += [
     .systemLibrary(name: "CAdwaita", pkgConfig: "libadwaita-1", providers: [.apt(["libadwaita-1-dev"])]),
     .executableTarget(name: "PlayerGTK", dependencies: ["PlayerCore", "PlayerEngine", "PlayerPresentation",
                                                          "CMpv", "MPVBridge", "CEpoxy", "CGtk4", "CAdwaita"]),
-    .testTarget(name: "PlayerGTKTests", dependencies: ["PlayerGTK", "PlayerCore", "PlayerPresentation", "CGtk4"])
+    .testTarget(name: "PlayerGTKTests", dependencies: ["PlayerGTK", "PlayerCore", "PlayerEngine", "PlayerPresentation", "CGtk4"])
 ]
 products.append(.executable(name: "Player", targets: ["PlayerGTK"]))
 #endif

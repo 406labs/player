@@ -40,6 +40,24 @@ enum UI {
         while let child = gtk_widget_get_first_child(box) { gtk_box_remove(cast(box), child) }
     }
 
+    /// An arrowless popover menu, without a model yet, for right-clicks on `widget`.
+    static func contextPopover(on widget: Widget) -> Widget {
+        let popover = gtk_popover_menu_new_from_model(nil)!
+        gtk_popover_set_has_arrow(cast(popover), 0)
+        gtk_widget_set_halign(popover, GTK_ALIGN_START)
+        gtk_widget_set_parent(popover, widget)
+        // Widgets only unparent the children they made themselves.
+        onSignal(raw(widget), "destroy") { gtk_widget_unparent(popover) }
+        return popover
+    }
+
+    /// Opens `popover` pointing at a point in its parent's coordinates.
+    static func popup(_ popover: Widget, x: Double, y: Double) {
+        var point = GdkRectangle(x: Int32(x), y: Int32(y), width: 1, height: 1)
+        gtk_popover_set_pointing_to(cast(popover), &point)
+        gtk_popover_popup(cast(popover))
+    }
+
     static func setAccessibleLabel(_ widget: Widget, _ text: String) {
         var value = GValue()
         g_value_init(&value, GType(16 << 2)) // G_TYPE_STRING

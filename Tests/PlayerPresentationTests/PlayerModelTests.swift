@@ -6,7 +6,7 @@ import PlayerEngine
 @testable import PlayerPresentation
 
 /// A player model wired to a fake engine, a manual clock and a private folder.
-private final class Harness {
+final class Harness {
     let root: URL
     let scheduler = ManualScheduler()
     let engine = FakePlaybackEngine()
@@ -15,7 +15,7 @@ private final class Harness {
     let model: PlayerModel
     let inhibitor = RecordingInhibitor()
 
-    init(capabilities: PlatformCapabilities = .none) throws {
+    init(capabilities: PlatformCapabilities = .none, playbackAttribute: String = "user.player.tests") throws {
         root = FileManager.default.temporaryDirectory.appendingPathComponent("player-model-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         // Named by a path, the settings are stored inside `root` rather than in ~/Library/Preferences.
@@ -23,7 +23,7 @@ private final class Harness {
         environment = PlatformEnvironment(scheduler: scheduler,
                                           storage: StorageLocations(dataRoot: root.appendingPathComponent("data"),
                                                                     cacheRoot: root.appendingPathComponent("cache"),
-                                                                    playbackAttribute: "user.player.tests"),
+                                                                    playbackAttribute: playbackAttribute),
                                           capabilities: capabilities, displaySleep: inhibitor)
         model = PlayerModel(environment: environment, settings: settings, engine: engine)
     }
@@ -198,6 +198,56 @@ struct PlayerModelTests {
         harness.settings.videoRenderingQuality = .highQuality
         #expect(harness.engine.renderingQuality == .highQuality)
         _ = second
+    }
+
+    /// The name Linux stores playback records under; the Mac uses `com.406labs.player.playback`.
+    static let linuxAttribute = "user.406labs.player.playback"
+
+    @Test func bookmarksPersistAcrossSessionsOnLinux() throws {
+        let harness = try Harness(playbackAttribute: Self.linuxAttribute)
+        let file = try harness.media("Episode 1.mkv")
+        harness.play(file)
+        harness.model.addBookmark(at: 750, label: "Twist")
+        harness.model.showHistory()
+
+        let reopened = PlayerModel(environment: harness.environment, settings: harness.settings, engine: harness.engine)
+        reopened.open(file); harness.engine.finishLoading(duration: 1_400, tracks: Harness.tracks)
+        #expect(reopened.bookmarkList.items == [Bookmark(time: 750, label: "Twist")])
+    }
+
+    @Test func bookmarksSavedUnderAnotherPlatformsNameDoNotAppearOnLinux() throws {
+        let harness = try Harness(playbackAttribute: Self.linuxAttribute)
+        let file = try harness.media("Episode 1.mkv")
+        var record = PlaybackRecord(); record.duration = 1_400; record.bookmarks = [Bookmark(time: 750)]
+        // Linux only accepts `user.` names, so stand in for the other platform's record with another one.
+        #expect(ExtendedAttributes.write(try JSONEncoder().encode(record), named: "user.player.tests.other", at: file.path))
+        harness.play(file)
+        #expect(harness.model.bookmarkList.isEmpty)
+    }
+
+    @Test func commandAvailabilityFollowsWhatIsLoaded() throws {
+        let harness = try Harness()
+        let model = harness.model
+        #expect(!model.canBookmark && !model.canJumpToTime && !model.hasChapters && !model.canRestoreBookmarks)
+
+        // Before the duration is known nothing can be bookmarked or jumped to.
+        harness.play(try harness.media("Live.mkv"), duration: 0)
+        #expect(model.loaded)
+        #expect(!model.canBookmark && !model.canJumpToTime)
+
+        harness.play(try harness.media("Episode 1.mkv"))
+        #expect(model.canBookmark && model.canJumpToTime)
+        #expect(!model.hasChapters)
+        #expect(!model.canRestoreBookmarks)
+        model.addBookmark(at: 100)
+        model.removeAllBookmarks()
+        #expect(model.canRestoreBookmarks)
+        model.restoreRemovedBookmarks()
+        #expect(!model.canRestoreBookmarks)
+
+        harness.engine.lists["chapter-list"] = [["time": 0.0, "title": "Opening"], ["time": 90.0, "title": "Part A"]]
+        harness.play(try harness.media("Episode 2.mkv"))
+        #expect(model.hasChapters)
     }
 
     @Test func observedPropertyListCoversEveryObservedStoredProperty() throws {

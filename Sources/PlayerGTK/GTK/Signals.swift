@@ -48,6 +48,18 @@ func onPointerSignal(_ object: UnsafeMutableRawPointer?, _ signal: String, _ act
     return connect(object, signal, action, thunk: thunk)
 }
 
+/// Adds a plain `GSimpleAction` to `map` that runs `action` with its parameter, typed by `parameterType` when given.
+/// Returns the action, which `map` owns.
+@discardableResult
+func addAction(_ name: String, parameterType: OpaquePointer? = nil, to map: OpaquePointer,
+               _ action: @escaping (UnsafeMutableRawPointer?) -> Void) -> OpaquePointer {
+    let simple = g_simple_action_new(name, parameterType)!
+    onPointerSignal(raw(simple), "activate", action)
+    g_action_map_add_action(map, simple)
+    g_object_unref(gpointer(simple))
+    return simple
+}
+
 /// `GApplication::open`: `void (*)(GApplication *, GFile **, gint, gchar *, gpointer)`.
 @discardableResult
 func onOpen(_ application: UnsafeMutableRawPointer?, _ action: @escaping ([String]) -> Void) -> gulong {
@@ -128,4 +140,25 @@ func onEnter(_ controller: UnsafeMutableRawPointer?, _ action: @escaping () -> V
         (handler(data) as () -> Void)()
     }
     return connect(controller, "enter", action, thunk: thunk)
+}
+
+/// `GtkGestureClick::pressed` with the point pressed, in the widget's coordinates.
+@discardableResult
+func onClickAt(_ gesture: UnsafeMutableRawPointer?, _ signal: String, _ action: @escaping (Double, Double) -> Void) -> gulong {
+    let thunk: @convention(c) (gpointer?, gint, gdouble, gdouble, gpointer?) -> Void = { _, _, x, y, data in
+        (handler(data) as (Double, Double) -> Void)(x, y)
+    }
+    return connect(gesture, signal, action, thunk: thunk)
+}
+
+/// `GtkWidget::query-tooltip`: `gboolean (*)(GtkWidget *, gint, gint, gboolean, GtkTooltip *, gpointer)`.
+/// The action gets the pointer's x, or nil in keyboard mode, and returns the text to show, or nil for none.
+@discardableResult
+func onQueryTooltip(_ widget: UnsafeMutableRawPointer?, _ action: @escaping (Double?) -> String?) -> gulong {
+    let thunk: @convention(c) (gpointer?, gint, gint, gboolean, OpaquePointer?, gpointer?) -> gboolean = { _, x, _, keyboard, tooltip, data in
+        guard let text = (handler(data) as (Double?) -> String?)(keyboard != 0 ? nil : Double(x)) else { return 0 }
+        gtk_tooltip_set_text(tooltip, text)
+        return 1
+    }
+    return connect(widget, "query-tooltip", action, thunk: thunk)
 }
