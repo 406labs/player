@@ -178,6 +178,7 @@ int main(int argc, char **argv) {
     QCommandLineParser args;
     args.addHelpOption();
     args.addOption({"headless", "Run the graphics smoke test with an offscreen scene."});
+    args.addOption({"settings", "Open the Settings window."});
     args.addOption({"capture", "Save a smoke-test frame to this path.", "png"});
     args.addPositionalArgument("media", "Local media file.", "[media]");
     args.process(app);
@@ -228,6 +229,11 @@ int main(int argc, char **argv) {
     engine.rootContext()->setContextProperty("prefs", &preferences);
     engine.rootContext()->setContextProperty("playback", &player);
     engine.rootContext()->setContextProperty("shell", &shell);
+    engine.rootContext()->setContextProperty("headless", smoke);
+    QQmlComponent style(&engine, QUrl("qrc:/InterfaceStyle.qml"));
+    std::unique_ptr<QObject> interfaceStyle(style.create());
+    if (!interfaceStyle) { qCritical().noquote() << style.errorString(); return 2; }
+    engine.rootContext()->setContextProperty("ui", interfaceStyle.get());
     QQmlComponent component(&engine, QUrl("qrc:/Player.qml"));
     std::unique_ptr<QObject> object(component.create());
     shell.ui = qobject_cast<QQuickItem *>(object.get());
@@ -240,6 +246,7 @@ int main(int argc, char **argv) {
     if (smoke) return runSmoke(context, surface, *control, *window, *shell.ui, player, args.value("capture"));
     QObject::connect(&app, &QCoreApplication::aboutToQuit, &player, &Playback::save);
     window->show();
+    if (args.isSet("settings")) QMetaObject::invokeMethod(shell.ui, "openSettings");
     return app.exec();
 }
 #include "main.moc"

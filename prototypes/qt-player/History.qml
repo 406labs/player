@@ -9,7 +9,7 @@ Rectangle {
     readonly property bool editing: visible && search.activeFocus
     signal playFile(string path)
     signal settingsRequested()
-    color: "#10191d"
+    color: ui.background
     readonly property bool narrow: width < 540
     readonly property int inset: Math.max(12, (width - 880) / 2)
     readonly property var groups: visible ? historyModel.groups : []
@@ -27,7 +27,7 @@ Rectangle {
         opacity: enabled ? 1 : 0.6
         background: Rectangle {
             radius: 7
-            color: action.primary ? home.accent : action.hovered ? "#3c5058" : "#2a3b42"
+            color: action.primary ? home.accent : action.hovered ? ui.track : ui.field
             border.color: action.visualFocus ? "white" : "transparent"
         }
         contentItem: Text {
@@ -37,7 +37,7 @@ Rectangle {
             font.weight: Font.DemiBold
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
-            color: action.primary ? "#112328" : "#e5f0f3"
+            color: action.primary ? ui.accentInk : ui.text
             elide: Text.ElideRight
         }
     }
@@ -52,7 +52,7 @@ Rectangle {
             Text {
                 Layout.fillWidth: true
                 text: qsTr("History")
-                color: "#eff5f7"
+                color: ui.text
                 font.pixelSize: home.narrow ? 21 : 26
                 font.weight: Font.DemiBold
             }
@@ -82,12 +82,12 @@ Rectangle {
             visible: home.groups.length > 0
             Layout.fillWidth: true
             Layout.preferredHeight: 34
-            placeholderText: qsTr("Search history")
-            placeholderTextColor: "#a5b5bb"
-            color: "#eff5f7"
+            placeholderText: qsTr("Search history · words in any order")
+            placeholderTextColor: ui.muted
+            color: ui.text
             background: Rectangle {
-                radius: 7; color: "#1c292e"
-                border.color: search.activeFocus ? home.accent : "#33464d"
+                radius: 7; color: ui.field
+                border.color: search.activeFocus ? home.accent : ui.border
             }
             Keys.onEscapePressed: { clear(); focus = false }
         }
@@ -107,7 +107,7 @@ Rectangle {
                 wrapMode: Text.Wrap
                 visible: cards.count === 0
                 text: home.groups.length ? qsTr("No matching files") : qsTr("Open a file or drop it here to start watching.")
-                color: "#b7c9cf"
+                color: ui.muted
                 font.pixelSize: 15
             }
             delegate: Rectangle {
@@ -118,7 +118,7 @@ Rectangle {
                     : search.text.trim().length ? group.history.filter(row => home.matches(group, row)) : []
                 width: cards.width - 8
                 height: body.implicitHeight + 24
-                radius: 12; color: "#1b282e"; border.color: "#32444b"
+                radius: 12; color: ui.panel; border.color: ui.border
                 Image {
                     id: still
                     objectName: "historyStill"
@@ -141,9 +141,9 @@ Rectangle {
                             text: card.group.show
                             textFormat: Text.PlainText
                             font.pixelSize: 19; font.weight: Font.DemiBold
-                            color: "#eff5f7"; elide: Text.ElideRight
+                            color: ui.text; elide: Text.ElideRight
                         }
-                        Text { text: card.group.when; color: "#afc1c7"; font.pixelSize: 12 }
+                        Text { text: card.group.when; color: ui.muted; font.pixelSize: 12 }
                         Action {
                             text: "×"; implicitWidth: 30
                             Accessible.name: qsTr("Remove folder from history")
@@ -157,7 +157,7 @@ Rectangle {
                         text: card.group.title + (card.group.chapter && card.group.chapter.toLowerCase() !== "episode"
                             ? "  ·  " + card.group.chapter : "")
                         textFormat: Text.PlainText
-                        font.pixelSize: 14; color: "#e3ecef"; elide: Text.ElideMiddle
+                        font.pixelSize: 14; color: ui.text; elide: Text.ElideMiddle
                     }
                     Text {
                         Layout.fillWidth: true
@@ -171,7 +171,7 @@ Rectangle {
                     }
                     Rectangle {
                         Layout.fillWidth: true
-                        Layout.preferredHeight: 4; radius: 2; color: "#37484f"
+                        Layout.preferredHeight: 4; radius: 2; color: ui.track
                         Rectangle {
                             width: parent.width * card.group.percent / 100
                             height: parent.height; radius: 2; color: home.accent
@@ -181,7 +181,7 @@ Rectangle {
                         Layout.fillWidth: true
                         text: card.group.status + (card.group.percent ? "  ·  " + card.group.percent + "%" : "")
                             + (card.group.bookmarks ? "  ·  " + qsTr("%1 bookmarks").arg(card.group.bookmarks) : "")
-                        color: "#b9ccd2"; font.pixelSize: 12; elide: Text.ElideRight
+                        color: ui.muted; font.pixelSize: 12; elide: Text.ElideRight
                     }
                     RowLayout {
                         Layout.fillWidth: true
@@ -224,7 +224,7 @@ Rectangle {
                                 enabled: file.modelData.available
                                 Accessible.name: file.modelData.name
                                 background: Rectangle {
-                                    color: fileButton.hovered || fileButton.visualFocus ? "#34494f" : "#23343a"
+                                    color: fileButton.hovered || fileButton.visualFocus ? ui.track : ui.field
                                     radius: 6
                                 }
                                 contentItem: Column {
@@ -237,7 +237,7 @@ Rectangle {
                                         text: file.modelData.available ? file.modelData.status
                                             + (file.modelData.percent ? "  ·  " + file.modelData.percent + "%" : "")
                                             : qsTr("Unavailable")
-                                        color: "#b9ccd2"; font.pixelSize: 11
+                                        color: ui.muted; font.pixelSize: 11
                                     }
                                 }
                                 onClicked: home.playFile(file.modelData.path)

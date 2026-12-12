@@ -1,0 +1,107 @@
+import QtQuick
+
+Rectangle {
+    id: rail
+    property bool preview: false
+    property var host
+    property var tools
+    readonly property bool compact: !preview && host.compact
+    readonly property var options: ui.layout
+    readonly property int side: compact ? 32 : ui.buttonSize
+    readonly property int gap: compact ? 0 : options.gap
+    readonly property int toolCount: [options.volume,options.audio,options.cc,options.pip,options.full].filter(Boolean).length
+    readonly property int toolsWidth: toolCount * side + Math.max(0, toolCount - 1) * gap
+    readonly property bool stacked: !compact && (options.arrangement === 1 || width < transport.width + toolsWidth + 180)
+    readonly property bool overflow: !compact && toolCount > 0 && width < transport.width + toolsWidth + 40
+    readonly property bool busy: hover.hovered || strip.dragging
+    readonly property alias episodesControl: episodesButton
+    function clock(t) { return strip.clock(t) }
+    height: compact ? 48 : Math.max(options.height, side + (stacked ? 46 : 16))
+    color: compact ? Qt.rgba(ui.background.r,ui.background.g,ui.background.b,.86) : ui.background
+    Rectangle { width: parent.width; height: 1; color: ui.border }
+    HoverHandler { id: hover }
+    component ControlButton: IconButton {
+        width: rail.side; height: width
+        anchors.verticalCenter: parent.verticalCenter
+    }
+    Row {
+        id: transport
+        x: 10
+        spacing: Math.min(rail.gap, Math.max(0, (rail.width - 36 - 7 * rail.side) / 5))
+        y: (rail.height - height + (rail.stacked ? 30 : 0)) / 2
+        height: rail.side + 6
+        ControlButton {
+            id: episodesButton; objectName: "episodesButton"
+            symbol: "episodes"; label: qsTr("Episodes"); visible: !rail.compact && rail.options.episodes
+            selected: !rail.preview && host.showEpisodes; onClicked: host.showEpisodes = !host.showEpisodes
+        }
+        ControlButton {
+            objectName: "previous"
+            symbol: "previous"; label: qsTr("Previous file"); visible: !rail.compact && rail.options.previous
+            enabled: rail.preview || playback.episode > 0; onClicked: playback.stepEpisode(-1)
+        }
+        ControlButton {
+            objectName: "back"
+            symbol: "back"; label: qsTr("Back 10 seconds"); visible: rail.compact ? rail.width >= 320 : rail.options.skip
+            onClicked: playback.skip(-10)
+        }
+        ControlButton {
+            objectName: "play"
+            width: rail.side + 6; symbol: rail.preview || playback.paused ? "play" : "pause"
+            label: playback.paused ? qsTr("Play") : qsTr("Pause")
+            selected: true; onClicked: playback.togglePause()
+        }
+        ControlButton {
+            objectName: "forward"
+            symbol: "forward"; label: qsTr("Forward 10 seconds"); visible: rail.compact ? rail.width >= 320 : rail.options.skip
+            onClicked: playback.skip(10)
+        }
+        ControlButton {
+            objectName: "next"
+            symbol: "next"; label: qsTr("Next file"); visible: !rail.compact && rail.options.previous
+            enabled: rail.preview || playback.episode + 1 < playback.episodes.length
+            onClicked: playback.stepEpisode(1)
+        }
+    }
+    Row {
+        id: utility
+        anchors { right: parent.right; rightMargin: 10 }
+        y: transport.y + 3; height: rail.side; spacing: rail.gap
+        component Tool: ControlButton {
+            property string page: symbol
+            visible: !rail.compact && !rail.overflow && rail.options[page]
+            selected: !rail.preview && rail.tools.visible && rail.tools.page === page
+            onClicked: rail.tools.show(page)
+        }
+        Tool {
+            objectName: "volumeButton"
+            visible: !rail.overflow && (rail.compact ? rail.width >= 250 : rail.options.volume)
+            symbol: rail.preview || playback.volume ? "volume" : "muted"; label: qsTr("Volume")
+            page: "volume"
+        }
+        Tool { objectName: "audioButton"; symbol: "audio"; label: qsTr("Audio tracks"); enabled: rail.preview || playback.audioTracks.length > 0 }
+        Tool { objectName: "ccButton"; symbol: "cc"; label: qsTr("Subtitles") }
+        ControlButton {
+            objectName: "pipButton"; symbol: "pip"; visible: !rail.overflow && (rail.compact || rail.options.pip)
+            enabled: rail.preview || rail.compact || playback.hasVideo
+            label: rail.compact ? qsTr("Restore window") : qsTr("Picture in picture")
+            selected: rail.compact; onClicked: shell.togglePip()
+        }
+        ControlButton {
+            objectName: "fullButton"; symbol: "full"; visible: !rail.compact && !rail.overflow && rail.options.full
+            label: !rail.preview && host.fullscreen ? qsTr("Exit full screen") : qsTr("Full screen")
+            onClicked: shell.toggleFullscreen()
+        }
+        Tool { objectName: "more"; symbol: "more"; label: qsTr("More controls"); visible: rail.overflow }
+    }
+    Timeline {
+        id: strip
+        preview: rail.preview
+        remaining: rail.compact
+        accent: ui.accent
+        x: rail.stacked ? 10 : transport.x + transport.width + 10
+        y: rail.stacked ? 4 : (rail.height - height) / 2
+        width: (rail.stacked ? rail.width : utility.x) - x - 10
+        height: 32
+    }
+}

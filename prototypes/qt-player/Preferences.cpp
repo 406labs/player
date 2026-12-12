@@ -2,9 +2,68 @@
 #include "Playback.h"
 #include "TrackPreferences.h"
 #include <cmath>
+#include <QTimer>
+#include <QDir>
+#ifdef Q_OS_MACOS
+#include <IOKit/ps/IOPowerSources.h>
+#include <IOKit/ps/IOPSKeys.h>
+#elif defined(Q_OS_WIN)
+#include <qt_windows.h>
+#endif
+
+static bool onBattery() {
+#ifdef Q_OS_MACOS
+    auto info = IOPSCopyPowerSourcesInfo();
+    if (!info) return false;
+    auto source = IOPSGetProvidingPowerSourceType(info);
+    const bool battery = source && CFEqual(source, CFSTR(kIOPSBatteryPowerValue));
+    CFRelease(info);
+    return battery;
+#elif defined(Q_OS_WIN)
+    SYSTEM_POWER_STATUS status{};
+    return GetSystemPowerStatus(&status) && status.ACLineStatus == 0;
+#else
+    const QDir sources("/sys/class/power_supply");
+    for (const auto &entry : sources.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+        QFile file(sources.filePath(entry + "/status"));
+        if (file.open(QIODevice::ReadOnly) && file.readLine().trimmed() == "Discharging") return true;
+    }
+    return false;
+#endif
+}
+
+void Preferences::applyQuality() {
+    const bool efficient = quality == 1 || (quality == 0 && onBattery());
+    if (activeProfile == int(efficient)) return;
+    activeProfile = efficient;
+    auto set = [this](const char *key, const char *value) {
+        if (mpv_set_property_string(player.handle(), key, value) < 0)
+            qWarning("Unavailable video option %s", key);
+    };
+    set("scale", efficient ? "bilinear" : "lanczos");
+    set("cscale", efficient ? "bilinear" : "");
+    set("dscale", efficient ? "bilinear" : "hermite");
+    for (auto key : {"sigmoid-upscaling", "correct-downscaling", "linear-downscaling"})
+        set(key, efficient ? "no" : "yes");
+}
 
 Preferences::Preferences(Playback &player) : player(player) {
     settings.beginGroup("playbackSettings");
+    appearance = settings.value("appearance").toMap();
+    controller = settings.value("controller").toMap();
+    connect(this, &Preferences::appearanceChanged, this, [this] { settings.setValue("appearance", appearance); });
+    connect(this, &Preferences::controllerChanged, this, [this] { settings.setValue("controller", controller); });
+    quality = qBound(0, settings.value("quality", 0).toInt(), 2);
+    auto *power = new QTimer(this);
+    power->setInterval(10000);
+    connect(power, &QTimer::timeout, this, &Preferences::applyQuality);
+    connect(this, &Preferences::qualityChanged, this, [this, power] {
+        settings.setValue("quality", quality);
+        if (quality == 0) power->start(); else power->stop();
+        applyQuality();
+    });
+    if (quality == 0) power->start();
+    applyQuality();
     rememberVolume = settings.value("rememberVolume", true).toBool();
     previews = settings.value("previews", true).toBool();
     rememberTrackChoices = settings.value("rememberTrackChoices", true).toBool();
@@ -85,6 +144,8 @@ void Preferences::clearTrackChoices() {
 }
 
 void Preferences::resetPlayback() {
+    quality = 0;
+    emit qualityChanged();
     rememberVolume = previews = rememberTrackChoices = true;
     clearTrackChoices();
     // Restore launch defaults without changing the volume of the current session.
