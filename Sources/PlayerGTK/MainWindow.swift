@@ -25,6 +25,7 @@ final class MainWindow {
     private var videoBox: Widget?
     private var overlay: Widget?
     private var episodes: EpisodeSidebar?
+    private var subtitleTiming: SubtitleTimingPanel?
     private var controls: ControlsBar?
     private var controlsRevealer: Widget?
     private var indicator: IndicatorOverlay?
@@ -181,7 +182,10 @@ final class MainWindow {
         // The sidebar wraps the overlay, so fullscreen's moving of the controls leaves it alone.
         let episodes = EpisodeSidebar(model: model, content: overlay)
         self.episodes = episodes
-        adw_toolbar_view_set_content(cast(toolbar), episodes.widget)
+        // Subtitle timing sits on the other side, wrapping the episodes, so either can open beside the video.
+        let timing = SubtitleTimingPanel(model: model, content: episodes.widget)
+        subtitleTiming = timing
+        adw_toolbar_view_set_content(cast(toolbar), timing.widget)
         playerToolbar = toolbar
         let page = adw_navigation_page_new(toolbar, "Player")!
         // Keep the page (and its GL area) alive while it is off screen.
@@ -295,7 +299,10 @@ final class MainWindow {
         guard isFullscreen, let controls, let controlsRevealer else { return }
         // Hovering, scrubbing or an open menu keeps the controls up.
         let contextMenuOpen = contextMenu.map { gtk_widget_get_visible($0) != 0 } ?? false
-        if controls.hovered || controls.menuOpen || contextMenuOpen || model?.isSeeking == true { revealControls(); return }
+        // So does an open subtitle timing panel, as on macOS.
+        if controls.hovered || controls.menuOpen || contextMenuOpen || model?.isSeeking == true || model?.showSubtitles == true {
+            revealControls(); return
+        }
         gtk_revealer_set_reveal_child(cast(controlsRevealer), 0)
         skipButton?.avoidControls(height: 0)
         gtk_widget_set_cursor_from_name(overlay, "none")

@@ -184,3 +184,13 @@ func setDrawFunc(_ area: Widget, _ action: @escaping (OpaquePointer?) -> Void) {
         Unmanaged<AnyObject>.fromOpaque(data).release()
     }
 }
+
+/// `GtkEventControllerScroll::scroll`: `gboolean (*)(GtkEventControllerScroll *, gdouble, gdouble, gpointer)`.
+/// The action gets the horizontal and vertical deltas and returns whether it handled the scroll.
+@discardableResult
+func onScroll(_ controller: UnsafeMutableRawPointer?, _ action: @escaping (Double, Double) -> Bool) -> gulong {
+    let thunk: @convention(c) (gpointer?, gdouble, gdouble, gpointer?) -> gboolean = { _, dx, dy, data in
+        (handler(data) as (Double, Double) -> Bool)(dx, dy) ? 1 : 0
+    }
+    return connect(controller, "scroll", action, thunk: thunk)
+}

@@ -35,7 +35,8 @@ final class LoadedPlayer {
     let settings: PlaybackPreferences
 
     init(chapters: [[String: Any]] = [], revealer: FileRevealer = NoFileRevealer(), capabilities: PlatformCapabilities = .none,
-         tracks: [[String: Any]] = [], powerSource: PowerSourceService = AlwaysOnACPower()) throws {
+         tracks: [[String: Any]] = [], powerSource: PowerSourceService = AlwaysOnACPower(),
+         filePicker: FilePicker = NoFilePicker()) throws {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defaults = UserDefaults(suiteName: root.appendingPathComponent("preferences").path)!
         settings = PlaybackPreferences(defaults: defaults)
@@ -43,7 +44,8 @@ final class LoadedPlayer {
                                               storage: StorageLocations(dataRoot: root.appendingPathComponent("data"),
                                                                         cacheRoot: root.appendingPathComponent("cache"),
                                                                         playbackAttribute: "user.player.tests"),
-                                              capabilities: capabilities, revealer: revealer, powerSource: powerSource)
+                                              capabilities: capabilities, revealer: revealer, filePicker: filePicker,
+                                              powerSource: powerSource)
         model = PlayerModel(environment: environment, settings: settings, engine: engine)
         let file = root.appendingPathComponent("Movie.mkv")
         try Data([0]).write(to: file)
