@@ -133,6 +133,16 @@ func onClickGesture(_ gesture: UnsafeMutableRawPointer?, _ signal: String, _ act
     return connect(gesture, signal, action, thunk: thunk)
 }
 
+/// `GtkEventControllerLegacy::event`: `gboolean (*)(GtkEventControllerLegacy *, GdkEvent *, gpointer)`.
+/// The action sees every event and returns whether it consumed it.
+@discardableResult
+func onLegacyEvent(_ controller: UnsafeMutableRawPointer?, _ action: @escaping (OpaquePointer?) -> Bool) -> gulong {
+    let thunk: @convention(c) (gpointer?, OpaquePointer?, gpointer?) -> gboolean = { _, event, data in
+        (handler(data) as (OpaquePointer?) -> Bool)(event) ? 1 : 0
+    }
+    return connect(controller, "event", action, thunk: thunk)
+}
+
 /// `GtkEventControllerMotion::enter`: `void (*)(GtkEventControllerMotion *, gdouble, gdouble, gpointer)`.
 @discardableResult
 func onEnter(_ controller: UnsafeMutableRawPointer?, _ action: @escaping () -> Void) -> gulong {
@@ -161,4 +171,16 @@ func onQueryTooltip(_ widget: UnsafeMutableRawPointer?, _ action: @escaping (Dou
         return 1
     }
     return connect(widget, "query-tooltip", action, thunk: thunk)
+}
+
+/// `gtk_drawing_area_set_draw_func`: the action gets the area's cairo context. GTK releases it with the area.
+func setDrawFunc(_ area: Widget, _ action: @escaping (OpaquePointer?) -> Void) {
+    let draw: GtkDrawingAreaDrawFunc = { _, context, _, _, data in
+        (handler(data) as (OpaquePointer?) -> Void)(context)
+    }
+    let box = Unmanaged.passRetained(SignalBox(action) as AnyObject).toOpaque()
+    gtk_drawing_area_set_draw_func(cast(area), draw, box) { data in
+        guard let data else { return }
+        Unmanaged<AnyObject>.fromOpaque(data).release()
+    }
 }

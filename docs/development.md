@@ -6,7 +6,7 @@ The build downloads and verifies pinned mpv 0.42.0 source, applies Player's GPU-
 
 The build script reuses the **Player Local Development** signing identity from the login Keychain when available; `PLAYER_SIGNING_IDENTITY` can select another certificate. Otherwise it uses ad-hoc signing and warns that updates may trigger Keychain prompts. Keep the same signing identity across rebuilds. A self-signed local certificate stabilizes the code-signing requirement, but macOS still assigns it a per-build Keychain partition. Avoiding authorization prompts across updates requires an Apple-issued development or Developer ID identity with a stable Team ID. No full Xcode installation is required.
 
-`./scripts/package-appimage.sh <version>` builds the AppImage. It links the Swift runtime statically and bundles GTK, libadwaita and libmpv with linuxdeploy, whose GTK plugin also needs `dpkg-dev` and `librsvg2-dev`. Build it on the oldest distribution it should run on.
+`./scripts/package-appimage.sh <version>` builds the AppImage. It links the Swift runtime statically and bundles GTK, libadwaita, libmpv, ffmpeg, ffprobe and Chromaprint's `fpcalc` with linuxdeploy (so install `ffmpeg` and `libchromaprint-tools` first), whose GTK plugin also needs `dpkg-dev` and `librsvg2-dev`. Build it on the oldest distribution it should run on.
 
 Releases are built by GitHub Actions when a `v*` tag is pushed (`git tag v0.2.0 && git push origin v0.2.0`). To build the same package locally, run `./scripts/package-release.sh 0.2.0`.
 

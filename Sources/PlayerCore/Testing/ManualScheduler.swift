@@ -1,6 +1,8 @@
 import Foundation
 
 /// A deterministic scheduler for tests: nothing runs until the test advances its clock.
+/// Background work such as intro analysis may hand it blocks from other threads; the
+/// blocks still run only on the thread that advances the clock.
 public final class ManualScheduler: MainScheduler {
     private struct Entry {
         let id: Int
@@ -9,9 +11,12 @@ public final class ManualScheduler: MainScheduler {
         let work: () -> Void
     }
 
-    public private(set) var now: TimeInterval = 0
+    private let lock = NSLock()
+    private var clock: TimeInterval = 0
     private var entries: [Entry] = []
     private var nextID = 0
+
+    public var now: TimeInterval { lock.lock(); defer { lock.unlock() }; return clock }
 
     public init() {}
 
@@ -29,18 +34,23 @@ public final class ManualScheduler: MainScheduler {
     /// Moves the clock forward, running every block that comes due, in deadline order.
     public func advance(by seconds: TimeInterval) {
         let target = now + seconds
-        while let index = nextDueIndex(before: target) {
-            var entry = entries[index]
-            now = max(now, entry.due)
-            if let interval = entry.interval {
-                entry.due += interval
-                entries[index] = entry
-            } else {
-                entries.remove(at: index)
-            }
-            entry.work()
+        while let work = takeNextDue(before: target) { work() }
+        lock.lock(); clock = target; lock.unlock()
+    }
+
+    /// Removes or reschedules the next block due by `target` and returns it, to run outside the lock.
+    private func takeNextDue(before target: TimeInterval) -> (() -> Void)? {
+        lock.lock(); defer { lock.unlock() }
+        guard let index = nextDueIndex(before: target) else { return nil }
+        var entry = entries[index]
+        clock = max(clock, entry.due)
+        if let interval = entry.interval {
+            entry.due += interval
+            entries[index] = entry
+        } else {
+            entries.remove(at: index)
         }
-        now = target
+        return entry.work
     }
 
     private func nextDueIndex(before target: TimeInterval) -> Int? {
@@ -50,9 +60,14 @@ public final class ManualScheduler: MainScheduler {
     }
 
     private func add(after delay: TimeInterval, interval: TimeInterval?, _ work: @escaping () -> Void) -> SchedulerToken {
+        lock.lock(); defer { lock.unlock() }
         nextID += 1
         let id = nextID
-        entries.append(Entry(id: id, due: now + max(0, delay), interval: interval, work: work))
-        return SchedulerToken { [weak self] in self?.entries.removeAll { $0.id == id } }
+        entries.append(Entry(id: id, due: clock + max(0, delay), interval: interval, work: work))
+        return SchedulerToken { [weak self] in
+            guard let self else { return }
+            self.lock.lock(); defer { self.lock.unlock() }
+            self.entries.removeAll { $0.id == id }
+        }
     }
 }

@@ -55,6 +55,7 @@ package final class PlayerModel {
     package var introDismissed: Bool { episodeSegments[.intro]?.dismissed == true }
     package var outroDismissed: Bool { episodeSegments[.outro]?.dismissed == true }
     package var analyzingIntro: Bool { episodeSegments[.intro]?.analyzing == true }
+    package var analyzingOutro: Bool { episodeSegments[.outro]?.analyzing == true }
     package var playbackIntro: IntroInterval? { playbackSegment(.intro) }
     package var playbackOutro: IntroInterval? { playbackSegment(.outro) }
     private func playbackSegment(_ kind: EpisodeSegmentKind) -> IntroInterval? {

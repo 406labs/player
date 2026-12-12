@@ -15,6 +15,7 @@ final class ControlsBar {
     private let total: Widget
     private let timeline: Widget
     private let bookmarks: TimelineBookmarks
+    private let segments: TimelineSegments
     private let muteButton: Widget
     private let volume: Widget
     private let audioMenu: Widget
@@ -44,6 +45,7 @@ final class ControlsBar {
         gtk_widget_set_hexpand(timeline, 1)
         UI.setAccessibleLabel(timeline, "Timeline")
         bookmarks = TimelineBookmarks(scale: timeline, model: model)
+        segments = TimelineSegments(scale: timeline, model: model)
         muteButton = UI.iconButton("audio-volume-high-symbolic", tooltip: "Mute (M)") { [weak model] in model?.toggleMute() }
         volume = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL, 0, 100, 1)
         gtk_scale_set_draw_value(cast(volume), 0)
@@ -59,7 +61,7 @@ final class ControlsBar {
         UI.setAccessibleLabel(subtitleMenu, "Subtitles")
         for menu in [audioMenu, subtitleMenu] { gtk_widget_add_css_class(menu, "flat") }
         let fullscreen = UI.iconButton("view-fullscreen-symbolic", tooltip: "Fullscreen (F)") {}
-        widget = UI.box(GTK_ORIENTATION_HORIZONTAL, spacing: 6, [episodesButton, playButton, elapsed, timeline, total,
+        widget = UI.box(GTK_ORIENTATION_HORIZONTAL, spacing: 6, [episodesButton, playButton, elapsed, segments.widget, total,
                                                                 muteButton, volume, audioMenu, subtitleMenu, fullscreen])
         gtk_widget_add_css_class(widget, "toolbar")
         gtk_widget_set_margin_start(widget, 6); gtk_widget_set_margin_end(widget, 6)
@@ -81,13 +83,20 @@ final class ControlsBar {
 
     private func wireTimeline() {
         // Pressing starts a scrub, so dragging previews frames without queuing seeks.
-        let click = gtk_gesture_click_new()
-        // Only the primary button scrubs; a right-click opens the bookmark menu.
-        gtk_gesture_single_set_button(cast(click), guint(GDK_BUTTON_PRIMARY))
-        gtk_event_controller_set_propagation_phase(cast(click), GTK_PHASE_CAPTURE)
-        onClickGesture(raw(click), "pressed") { [weak model] in model?.setScrubbing(true) }
-        onClickGesture(raw(click), "released") { [weak model] in model?.setScrubbing(false) }
-        gtk_widget_add_controller(timeline, cast(click))
+        // Raw button events, not a gesture: the scale claims the pointer, which cancels
+        // other gestures before they report the release and left the player stuck scrubbing.
+        let buttons = gtk_event_controller_legacy_new()
+        gtk_event_controller_set_propagation_phase(buttons, GTK_PHASE_CAPTURE)
+        onLegacyEvent(raw(buttons)) { [weak model] event in
+            guard let event else { return false }
+            let type = gdk_event_get_event_type(event)
+            // Only the primary button scrubs; a right-click opens the bookmark menu.
+            guard type == GDK_BUTTON_PRESS || type == GDK_BUTTON_RELEASE,
+                  gdk_button_event_get_button(event) == guint(GDK_BUTTON_PRIMARY) else { return false }
+            model?.setScrubbing(type == GDK_BUTTON_PRESS)
+            return false
+        }
+        gtk_widget_add_controller(timeline, buttons)
         onChangeValue(raw(timeline)) { [weak model] value in model?.scrub(to: value); return false }
     }
 

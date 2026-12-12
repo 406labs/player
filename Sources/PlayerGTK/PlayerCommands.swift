@@ -1,3 +1,4 @@
+import PlayerCore
 import PlayerPresentation
 
 /// The window-level work a command can ask for.
@@ -33,6 +34,10 @@ struct PlayerCommand {
     let help: Help?
     let isAvailable: (PlayerModel) -> Bool
     let perform: (PlayerModel, CommandWindow) -> Void
+    /// The menu title for the model's state, when it differs from `title`.
+    var stateTitle: ((PlayerModel) -> String)? = nil
+
+    func title(for model: PlayerModel) -> String { stateTitle?(model) ?? title }
 
     /// For binding menu items to the command.
     var actionName: String { "win.\(id)" }
@@ -60,8 +65,23 @@ enum PlayerCommands {
 
     private static func entry(_ id: String, _ title: String, _ group: Group, _ triggers: [String], _ help: Help? = nil,
                               when isAvailable: @escaping (PlayerModel) -> Bool = { _ in true },
+                              stateTitle: ((PlayerModel) -> String)? = nil,
                               _ perform: @escaping (PlayerModel, CommandWindow) -> Void) -> PlayerCommand {
-        PlayerCommand(id: id, title: title, group: group, triggers: triggers, help: help, isAvailable: isAvailable, perform: perform)
+        PlayerCommand(id: id, title: title, group: group, triggers: triggers, help: help, isAvailable: isAvailable, perform: perform,
+                      stateTitle: stateTitle)
+    }
+
+    /// Dismissing hides a detected segment for the file; on a dismissed one the same item restores detection.
+    private static func dismissal(_ kind: EpisodeSegmentKind) -> PlayerCommand {
+        let dismissed: (PlayerModel) -> Bool = { kind == .intro ? $0.introDismissed : $0.outroDismissed }
+        let detected: (PlayerModel) -> Bool = { (kind == .intro ? $0.playbackIntro : $0.playbackOutro) != nil }
+        return entry("dismiss-\(kind.rawValue)", "Dismiss \(kind.title)", .playback, [], when: { model in
+            model.loaded && (dismissed(model) || detected(model))
+        }, stateTitle: { dismissed($0) ? "Restore \(kind.title) Detection" : "Dismiss \(kind.title)" }) { model, _ in
+            if !dismissed(model) { model.dismissSegment(kind) }
+            else if kind == .intro { model.detectIntro(reset: true) }
+            else { model.detectOutro(reset: true) }
+        }
     }
 
     private static let hasMedia: (PlayerModel) -> Bool = { $0.media != nil }
@@ -82,6 +102,10 @@ enum PlayerCommands {
         entry("mute", "Mute", .playback, ["m"], Help(title: "Mute / unmute", keys: "M")) { model, _ in model.toggleMute() },
         entry("jump-to-time", "Jump to Time…", .playback, ["<Control>j"], Help(title: "Jump to time", keys: "Ctrl+J"),
               when: { $0.canJumpToTime }) { model, _ in model.showJumpToTime = true },
+        entry("skip-segment", "Skip Intro or Outro", .playback, ["i"], Help(title: "Skip intro or outro", keys: "I"),
+              when: { $0.skippableSegment != nil }) { model, _ in model.skipCurrentSegment() },
+        dismissal(.intro),
+        dismissal(.outro),
         entry("previous-frame", "Previous Frame", .playback, ["comma"], Help(title: "Previous / next frame", keys: ", / ."),
               when: hasMedia) { model, _ in model.stepFrame(backward: true) },
         entry("next-frame", "Next Frame", .playback, ["period"], when: hasMedia) { model, _ in model.stepFrame(backward: false) },

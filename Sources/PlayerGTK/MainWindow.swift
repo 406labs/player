@@ -21,6 +21,9 @@ final class MainWindow {
     private var controls: ControlsBar?
     private var controlsRevealer: Widget?
     private var indicator: IndicatorOverlay?
+    private var skipButton: SegmentSkipButton?
+    /// Keeps the skip command's enabled state current as the playhead moves.
+    private var skipProgress: SchedulerToken?
     private var nextFileBar: Widget?
     private var nextFileLabel: Widget?
     private var video: VideoArea?
@@ -133,7 +136,15 @@ final class MainWindow {
         gtk_revealer_set_child(cast(nextBar), nextBox)
         nextFileBar = nextBar; nextFileLabel = nextLabel
 
-        let box = UI.box(GTK_ORIENTATION_VERTICAL, [nextBar, video.widget, controls.widget])
+        // The skip button overlays the video only, so in a window it never covers the controls below it.
+        let videoOverlay = gtk_overlay_new()!
+        gtk_overlay_set_child(cast(videoOverlay), video.widget)
+        gtk_widget_set_hexpand(videoOverlay, 1); gtk_widget_set_vexpand(videoOverlay, 1)
+        let skipButton = SegmentSkipButton(model: model)
+        gtk_overlay_add_overlay(cast(videoOverlay), skipButton.widget)
+        self.skipButton = skipButton
+
+        let box = UI.box(GTK_ORIENTATION_VERTICAL, [nextBar, videoOverlay, controls.widget])
         videoBox = box
         let overlay = gtk_overlay_new()!
         gtk_overlay_set_child(cast(overlay), box)
@@ -211,7 +222,7 @@ final class MainWindow {
         gtk_widget_add_controller(video, cast(click))
     }
 
-    /// Both menus show the same model, rebuilt when the file's bookmarks or chapters change.
+    /// Both menus show the same model, rebuilt when the file's bookmarks, chapters or detected segments change.
     private func showMenu(for model: PlayerModel) {
         let menu = PlayerMenus.menu(for: model)
         for button in menuButtons { gtk_menu_button_set_menu_model(cast(button), UnsafeMutablePointer(menu)) }
@@ -250,6 +261,7 @@ final class MainWindow {
             UI.append(videoBox, controls.widget)
             hideControls?.cancel()
             gtk_widget_set_cursor_from_name(overlay, nil)
+            skipButton?.avoidControls(height: 0)
         }
         g_object_unref(gpointer(controls.widget))
     }
@@ -257,6 +269,11 @@ final class MainWindow {
     private func revealControls() {
         guard isFullscreen, let controlsRevealer else { return }
         gtk_revealer_set_reveal_child(cast(controlsRevealer), 1)
+        if let controls {
+            var height: Int32 = 0
+            gtk_widget_measure(controls.widget, GTK_ORIENTATION_VERTICAL, -1, nil, &height, nil, nil)
+            skipButton?.avoidControls(height: height)
+        }
         gtk_widget_set_cursor_from_name(overlay, nil)
         hideControls?.cancel()
         hideControls = GLibScheduler.shared.schedule(after: 3) { [weak self] in self?.hideIdleControls() }
@@ -268,6 +285,7 @@ final class MainWindow {
         let contextMenuOpen = contextMenu.map { gtk_widget_get_visible($0) != 0 } ?? false
         if controls.hovered || controls.menuOpen || contextMenuOpen || model?.isSeeking == true { revealControls(); return }
         gtk_revealer_set_reveal_child(cast(controlsRevealer), 0)
+        skipButton?.avoidControls(height: 0)
         gtk_widget_set_cursor_from_name(overlay, "none")
     }
 
@@ -352,7 +370,16 @@ final class MainWindow {
                 if let action = self.actions[command.id] { g_simple_action_set_enabled(action, enabled ? 1 : 0) }
             }
         }
-        bridge.bind({ [weak model] in _ = (model?.bookmarkList.items, model?.chapters) }) { [weak self, weak model] in
+        // The playhead is not observed, so the skip command's availability follows playback progress.
+        let skip = PlayerCommands.command("skip-segment")
+        skipProgress = model.playbackProgress.changed.subscribe { [weak self, weak model] in
+            guard let model, let skip, let action = self?.actions[skip.id] else { return }
+            g_simple_action_set_enabled(action, skip.isAvailable(model) ? 1 : 0)
+        }
+        bridge.bind({ [weak model] in
+            _ = (model?.bookmarkList.items, model?.chapters, model?.introDismissed, model?.outroDismissed,
+                 model?.playbackIntro, model?.playbackOutro)
+        }) { [weak self, weak model] in
             guard let self, let model else { return }
             self.showMenu(for: model)
         }

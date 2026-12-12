@@ -108,7 +108,7 @@ jobs:
         run: |
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            pkg-config libgtk-4-dev libadwaita-1-dev libmpv-dev libepoxy-dev ffmpeg dbus
+            pkg-config libgtk-4-dev libadwaita-1-dev libmpv-dev libepoxy-dev ffmpeg libchromaprint-tools dbus
 
       - name: Build Player
         run: ./scripts/build-linux.sh debug

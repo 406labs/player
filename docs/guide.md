@@ -248,7 +248,7 @@ The Linux app plays a file with play/pause, seeking, volume and mute, audio and 
 
 ### Keyboard and menus
 
-The macOS shortcuts work with **Ctrl** in place of **⌘**. **Space** plays or pauses, **←/→** seek 10 seconds and **Shift+←/→** 5 seconds, **↑/↓** change the volume, **M** mutes, **F** or **F11** toggles fullscreen, **Esc** leaves fullscreen, and **Ctrl+Shift+H** returns to the history. **Alt+←/→** move between chapters. Press **F1** or **Ctrl+?** for the full list. The menu button in the header bar and a right-click on the video carry the same commands. The media keys and the GNOME media controls (MPRIS) control playback.
+The macOS shortcuts work with **Ctrl** in place of **⌘**. **Space** plays or pauses, **←/→** seek 10 seconds and **Shift+←/→** 5 seconds, **↑/↓** change the volume, **M** mutes, **F** or **F11** toggles fullscreen, **Esc** leaves fullscreen, **I** skips an intro or outro, and **Ctrl+Shift+H** returns to the history. **Alt+←/→** move between chapters. Press **F1** or **Ctrl+?** for the full list. The menu button in the header bar and a right-click on the video carry the same commands. The media keys and the GNOME media controls (MPRIS) control playback.
 
 ### Episode sidebar
 
@@ -262,6 +262,12 @@ Search matches titles and folder names with all words in any order; partial word
 
 Card frames come from ffmpeg, which the AppImage includes. A source build uses the system's ffmpeg when it is installed and shows a placeholder icon otherwise.
 
+### Intros and outros
+
+Player compares local audio fingerprints with nearby episodes and remembered ones, as on macOS, to find each episode's opening and ending theme. No setup is needed. While one plays, **Skip Intro** or **Skip Outro** appears over the video; click it or press **I** to jump to its end. The timeline marks detected intros and outros with dashes. If a detection is wrong, right-click the button and choose **Dismiss this intro** (or outro), or use **Dismiss Intro** / **Dismiss Outro** in the menu, which then read **Restore Intro Detection** / **Restore Outro Detection** to undo it. Automatic skipping is not available on Linux yet.
+
+Detection needs ffmpeg, ffprobe and Chromaprint's `fpcalc`, which the AppImage includes. A source build uses the system's tools (`sudo apt install ffmpeg libchromaprint-tools` on Ubuntu); without them, playback works normally with no skip button. Fingerprints and dismissals are kept under `~/.local/share/Player/Intros`, separately from any macOS data for the same file.
+
 ### Storage
 
-Progress is kept in the `user.406labs.player.playback` extended attribute of each file and under `$XDG_DATA_HOME/Player` (normally `~/.local/share/Player`), separately from any macOS progress for the same file. Skip intro/outro, subtitle timing, clip export, Picture in Picture, themes and the online integrations are macOS-only for now.
+Progress is kept in the `user.406labs.player.playback` extended attribute of each file and under `$XDG_DATA_HOME/Player` (normally `~/.local/share/Player`), separately from any macOS progress for the same file. Subtitle timing, clip export, Picture in Picture, themes and the online integrations are macOS-only for now.

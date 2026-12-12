@@ -19,8 +19,10 @@ enum LinuxEnvironment {
                                 playbackAttribute: RecordStore.defaultAttribute)
     }
 
-    /// The minimal Linux player has no views for the features that need helper tools.
-    static let capabilities = PlatformCapabilities.none
+    /// Intro and outro detection runs with the bundled ffmpeg, ffprobe and fpcalc; the other
+    /// features that need helper tools have no Linux views yet.
+    static let capabilities = PlatformCapabilities(introDetection: true, transcriptExtraction: false,
+                                                   episodeOrdering: false, fileManagerProgress: false, subtitleStyling: false)
 
     static func make(application: UnsafeMutablePointer<AdwApplication>) -> PlatformEnvironment {
         PlatformEnvironment(scheduler: GLibScheduler.shared, storage: storage(), capabilities: capabilities,
