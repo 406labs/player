@@ -22,6 +22,11 @@ final class MainWindow {
     private var history: HistoryPage?
     private var playerPage: UnsafeMutablePointer<AdwNavigationPage>?
     private var playerToolbar: Widget?
+    /// Holds the player and the error shown when video can't be shown, so the error never
+    /// destroys the player widgets that bindings and callbacks still refer to.
+    private var playerStack: Widget?
+    private var playerContent: Widget?
+    private var videoErrorPage: Widget?
     private var videoBox: Widget?
     private var overlay: Widget?
     private var episodes: EpisodeSidebar?
@@ -181,7 +186,20 @@ final class MainWindow {
         // The sidebar wraps the overlay, so fullscreen's moving of the controls leaves it alone.
         let episodes = EpisodeSidebar(model: model, content: overlay)
         self.episodes = episodes
-        adw_toolbar_view_set_content(cast(toolbar), episodes.widget)
+        let status = adw_status_page_new()!
+        adw_status_page_set_icon_name(cast(status), "dialog-error-symbolic")
+        adw_status_page_set_title(cast(status), "Video Can't Be Shown")
+        let back = UI.textButton("Back to History", classes: ["pill"]) { [weak self] in
+            self?.model?.showHistory()
+        }
+        gtk_widget_set_halign(back, GTK_ALIGN_CENTER)
+        adw_status_page_set_child(cast(status), back)
+        let stack = gtk_stack_new()!
+        gtk_stack_add_child(cast(stack), episodes.widget)
+        gtk_stack_add_child(cast(stack), status)
+        gtk_stack_set_visible_child(cast(stack), episodes.widget)
+        playerStack = stack; playerContent = episodes.widget; videoErrorPage = status
+        adw_toolbar_view_set_content(cast(toolbar), stack)
         playerToolbar = toolbar
         let page = adw_navigation_page_new(toolbar, "Player")!
         // Keep the page (and its GL area) alive while it is off screen.
@@ -191,24 +209,23 @@ final class MainWindow {
     }
 
     private func showVideoError(_ message: String) {
-        guard let playerToolbar else { return }
-        let status = adw_status_page_new()!
-        adw_status_page_set_icon_name(cast(status), "dialog-error-symbolic")
-        adw_status_page_set_title(cast(status), "Video Can't Be Shown")
-        adw_status_page_set_description(cast(status), message)
-        let back = UI.textButton("Back to History", classes: ["pill"]) { [weak self] in
-            self?.model?.showHistory()
+        guard let playerStack, let videoErrorPage else { return }
+        adw_status_page_set_description(cast(videoErrorPage), message)
+        gtk_stack_set_visible_child(cast(playerStack), videoErrorPage)
+        if ProcessInfo.processInfo.environment["PLAYER_RENDER_PROBE"] != nil {
+            FileHandle.standardError.write(Data("Player: video error\n".utf8))
         }
-        gtk_widget_set_halign(back, GTK_ALIGN_CENTER)
-        adw_status_page_set_child(cast(status), back)
-        adw_toolbar_view_set_content(cast(playerToolbar), status)
     }
 
     private func showPlayer(_ show: Bool) {
         guard let playerPage, show != showingPlayer else { return }
         showingPlayer = show
-        if show { adw_navigation_view_push(cast(navigation), playerPage) }
-        else { adw_navigation_view_pop(cast(navigation)) }
+        if show {
+            // A file opened after an error realizes the video area again and gets its own
+            // chance to render; popping the page unrealized it.
+            if let playerStack, let playerContent { gtk_stack_set_visible_child(cast(playerStack), playerContent) }
+            adw_navigation_view_push(cast(navigation), playerPage)
+        } else { adw_navigation_view_pop(cast(navigation)) }
     }
 
     // MARK: - Menus
