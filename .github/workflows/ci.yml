@@ -94,10 +94,19 @@ jobs:
           ./scripts/smoke-ci.sh --prepared "$PWD/dist/smoke-media" ${{ matrix.group }} ${{ strategy.job-total }}
 
   build_linux:
-    name: Build and test (Linux)
+    name: ${{ matrix.name }}
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.linux != 'false') }}
-    runs-on: ubuntu-24.04
+    # Releases ship an AppImage for each architecture, so test both natively.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Build and test (Linux)
+            runner: ubuntu-24.04
+          - name: Build and test (Linux, ARM64)
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     # Ubuntu 24.04 is the oldest distro the AppImage supports, so build and test there.
     container: swift:6.2-noble
