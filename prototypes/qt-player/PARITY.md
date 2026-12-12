@@ -2,7 +2,20 @@
 
 **12 December 2026 · [Milestone #33](https://github.com/406labs/player/issues/33) · [macOS main at 94b2a5c](https://github.com/406labs/player/tree/94b2a5c) · Qt prototype at `7319e21`**
 
-The prototype demonstrates a common playback UI. The biggest risk in replacing Player is losing the user's place, choices and edits. Fix the playback differences below first. Build the record reader and history on copies of saved data before switching any users over.
+## Implementation update
+
+The audit below records the original baseline at `7319e21`. Keep those observations as regression cases. The current prototype covers all seven in [Smoke.cpp](Smoke.cpp) and [SeekChecks.inc](SeekChecks.inc). See the [test matrix](README.md#tested-on-december-12-2026) for platform results.
+
+| Area | Now in the prototype | Still to verify or port |
+| --- | --- | --- |
+| Playback | Held scrubbing, accumulated skips, track-specific timing, pause and EOF handoff, watched restart, exact EOF display, video-only PiP. Ask, Always, History and Never completion policies. | Unusual streams, repeated rapid replacements and real keyboard focus across desktops. |
+| Saved state | [Qt records](PlaybackStore.cpp), periodic progress, stable same-volume identity, [track matching](TrackPreferences.cpp), read-only import from copies, and independent recent history. | Opaque Mac file references, disconnected drives, cross-volume moves, legacy preferences, themes and interrupted upgrades. Scoped subtitle shifts survive storage but are not applied to playback. |
+| Browsing | [History](History.qml) with folder groups, local stills, search, next-file suggestions and removal. [Episodes](Episodes.qml) with progress, search and refresh. | History bookmark jumps, rich metadata, posters, cast and missing episodes. |
+| Navigation | [Jump, chapters, bookmarks and frame stepping](Navigation.cpp), timeline marks, chapter feedback, [shortcut help](Shortcuts.qml) and a video context menu. | Bookmark context menus, clip ranges, intro detection and progressive high-resolution previews. |
+| Settings | [Playback and subtitle options](Preferences.qml), including track defaults, previews, completion, typography, placement and style override. | Appearance and controller editors, rendering profiles, integrations, subtitle transcript and waveform tools. |
+| Window | Borderless PiP, placement memory, aspect-aware manual resize, corner snapping, overlay controls and subtitle clearance. Fullscreen inactivity timer follows the three-second rule. | Native inactive-window input, desktops and multiple displays. Wayland controls absolute placement and native resizing. PiP still uses the main Qt window. |
+
+The remaining baseline sections describe the original findings, including the seven reproduced differences. Use the table above when deciding what to work on next.
 
 ## Seven reproduced differences
 

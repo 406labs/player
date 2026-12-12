@@ -1,0 +1,64 @@
+#pragma once
+#include <QDir>
+#include <QCache>
+#include <QQuickImageProvider>
+#include <QThreadPool>
+#include <QObject>
+#include <QVariant>
+
+class HistoryStills final : public QQuickAsyncImageProvider {
+public:
+    HistoryStills() { pool.setMaxThreadCount(1); }
+    QQuickImageResponse *requestImageResponse(const QString &id, const QSize &) override;
+private:
+    // The serial pool owns all cache access and drains before their destruction.
+    QCache<QString, QImage> frames{12 * 1024 * 1024};
+    QCache<QString, bool> failures{256};
+    QThreadPool pool;
+};
+
+// Recent files are a disposable index. PlaybackStore owns the independent resume records.
+class History final : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(QVariantList groups READ groups NOTIFY changed)
+    Q_PROPERTY(QString folderName READ folderName NOTIFY folderChanged)
+    Q_PROPERTY(QVariantMap records READ records NOTIFY folderChanged)
+    Q_PROPERTY(QString folderStatus MEMBER status NOTIFY folderChanged)
+public:
+    History();
+    static bool supportsMedia(const QFileInfo &info);
+    static QStringList folderFiles(const QDir &directory);
+    void opened(const QString &path, double duration, int bookmarkCount = 0, const QString &chapter = {});
+    void updateProgress(const QString &path, double position, double duration, int bookmarkCount = 0,
+                        const QString &chapter = {});
+    QVariantList groups() const;
+    QString folderName() const { return activeFolder.isEmpty() ? QString() : QDir(activeFolder).dirName(); }
+    QVariantMap records() const { return episodeRecords; }
+
+    Q_INVOKABLE void refresh();
+    Q_INVOKABLE void refreshEpisodes(const QStringList &files);
+    Q_INVOKABLE void expand(const QString &folder, bool expanded);
+    Q_INVOKABLE void removeFile(const QString &path);
+    Q_INVOKABLE void removeFolder(const QString &folder);
+    Q_INVOKABLE void clear();
+    Q_INVOKABLE bool reveal(const QString &folder) const;
+    Q_INVOKABLE bool matches(const QString &text, const QString &query) const;
+    Q_INVOKABLE QVariantMap progress(double position, double duration) const;
+signals:
+    void changed();
+    void folderChanged();
+private:
+    void persist();
+    void scan(const QString &folder);
+    struct Folder {
+        QStringList files;
+        QVariantMap records;
+        bool expanded = false, loading = true, readable = false;
+        unsigned revision = 0;
+    };
+    QHash<QString, Folder> folders;
+    QVariantList entries;
+    unsigned revision = 0, episodeRevision = 0;
+    QString activeFolder, status;
+    QVariantMap episodeRecords;
+};

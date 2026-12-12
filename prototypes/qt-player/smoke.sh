@@ -3,14 +3,34 @@ set -eu
 binary=${1:?usage: smoke.sh path/to/player-qt [capture.png]}
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
+cat > "$tmp/chapters.txt" <<'CHAPTERS'
+;FFMETADATA1
+[CHAPTER]
+TIMEBASE=1/1000
+START=0
+END=4000
+title=Opening
+[CHAPTER]
+TIMEBASE=1/1000
+START=4000
+END=8000
+title=Middle
+[CHAPTER]
+TIMEBASE=1/1000
+START=8000
+END=12000
+title=End
+CHAPTERS
 ffmpeg -nostdin -loglevel error -f lavfi -i 'color=red:size=640x360:rate=24:duration=12' \
-  -f lavfi -i 'anullsrc=r=48000:cl=stereo:d=12' -map 0:v -map 1:a -map 1:a \
+  -f lavfi -i 'anullsrc=r=48000:cl=stereo:d=12' -f ffmetadata -i "$tmp/chapters.txt" \
+  -map_chapters 2 -map 0:v -map 1:a -map 1:a \
   -metadata:s:a:0 title=Original -metadata:s:a:1 title=Commentary -c:a aac \
   -vf 'drawbox=x=0:y=180:w=640:h=180:color=blue:t=fill' -c:v libx264 -preset ultrafast -pix_fmt yuv420p "$tmp/Episode 2.mkv"
 printf '1\n00:00:00,100 --> 00:00:11,000\nPlayer subtitle check\n' > "$tmp/Episode 2.srt"
 cp "$tmp/Episode 2.mkv" "$tmp/Episode 10.mkv"
 mkdir "$tmp/Season 2"
 cp "$tmp/Episode 2.mkv" "$tmp/Season 2/Episode 1.mkv"
+ffmpeg -nostdin -loglevel error -i "$tmp/Episode 2.mkv" -vn -c:a copy "$tmp/Season 2/Audio only.m4a"
 if [ "$#" -ge 2 ]; then
     "$binary" --headless --capture "$2" "$tmp/Episode 2.mkv"
 else

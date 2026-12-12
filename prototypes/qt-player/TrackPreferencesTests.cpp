@@ -1,0 +1,91 @@
+#include "TrackPreferences.h"
+#include <QCoreApplication>
+#include <QDebug>
+#include <QSettings>
+#include <QTemporaryDir>
+
+#define CHECK(test) do { if (!(test)) { qCritical() << __LINE__ << #test; return 1; } } while (false)
+
+static QVariantMap track(int id, const QString &language = "eng",
+                         const QString &title = {}, QVariantMap flags = {}) {
+    flags.insert("trackId", id);
+    flags.insert("lang", language);
+    flags.insert("title", title);
+    flags.insert("key", QString::number(id));
+    return flags;
+}
+
+int main(int argc, char **argv) {
+    QCoreApplication app(argc, argv);
+    QTemporaryDir dir;
+    CHECK(dir.isValid());
+    app.setOrganizationName("PlayerTrackTests");
+    app.setApplicationName("Temporary");
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());
+
+    using Choices = TrackPreferences;
+    const auto english = track(1);
+    const auto spanish = track(2, "spa");
+    const auto forced = track(3, "en", {}, {{"forced", true}, {"default", true}});
+    const auto sdh = track(4, "en", "English SDH");
+    const auto cc = track(5, "en", {}, {{"hearing-impaired", true}});
+    const auto description = track(6, "en", {}, {{"visual-impaired", true}});
+    const auto commentary = track(7, "en", "Director's Commentary");
+    const auto preferred = track(8, "en", {}, {{"default", true}});
+    const auto selected = track(9, "en", {}, {{"selected", true}});
+
+    Choices::remember(true, track(2, "spa", {}, {{"codec", "aac"}}));
+    CHECK(Choices::preferred(true, {track(1, "es", {}, {{"codec", "ac3"}}), selected}, {}) == 1);
+    CHECK(Choices::preferred(true, {english, spanish}, "1") == 1);
+    CHECK(Choices::preferred(true, {english}, {}) == -1);
+    CHECK(Choices::preferred(true, {english, spanish}, "missing") == 2);
+    CHECK(Choices::preferred(false, {english, spanish}, {}) == -1);
+
+    Choices::remember(false, {});
+    CHECK(Choices::preferred(false, {english}, "1") == 1);
+    CHECK(Choices::preferred(false, {english}, {}) == 0);
+    Choices::remember(false, english);
+    CHECK(Choices::preferred(false, {english}, "off") == 0);
+    CHECK(Choices::preferred(false, {forced, sdh, english}, {}) == 1);
+    CHECK(Choices::preferred(false, {forced, sdh}, {}) == -1);
+    Choices::remember(false, sdh);
+    CHECK(Choices::preferred(false, {forced, english, cc}, {}) == 5);
+    Choices::remember(false, forced);
+    CHECK(Choices::preferred(false, {english, forced}, {}) == 3);
+    Choices::remember(true, english);
+    CHECK(Choices::preferred(true, {description, commentary, english}, {}) == 1);
+    Choices::remember(true, commentary);
+    CHECK(Choices::preferred(true, {english, commentary}, {}) == 7);
+    Choices::remember(true, track(10, "en", "Audio description"));
+    CHECK(Choices::preferred(true, {english, description}, {}) == 6);
+    Choices::remember(false, track(1, "eng", "Full dialogue"));
+    CHECK(Choices::preferred(false, {preferred, track(11, "en", " FULL Dialogue ")}, {}) == 11);
+    CHECK(Choices::preferred(false, {selected, preferred}, {}) == 8);
+    CHECK(Choices::preferred(false, {english, selected}, {}) == 9);
+    CHECK(Choices::preferred(false, {track(12), english}, {}) == 12);
+
+    for (const auto &pair : QStringList{"eng/en", "spa/es", "fre/fra", "ger/deu", "pt-BR/por", "es_MX/spa"}) {
+        Choices::remember(true, track(1, pair.section('/', 0, 0)));
+        CHECK(Choices::preferred(true, {track(5, pair.section('/', 1, 1))}, {}) == 5);
+    }
+    for (const auto &language : QStringList{"", "und", "unknown", "zxx", "mul"}) {
+        Choices::remember(false, {});
+        Choices::remember(false, track(1, language));
+        CHECK(Choices::summary(false).isEmpty());
+        CHECK(Choices::preferred(false, {track(1, language)}, {}) == -1);
+    }
+
+    Choices::remember(true, spanish);
+    QSettings().setValue("playbackSettings/rememberTrackChoices", false);
+    Choices::remember(true, english);
+    CHECK(Choices::preferred(true, {spanish, english}, {}) == -1);
+    CHECK(Choices::preferred(true, {spanish, english}, "1") == 1);
+    CHECK(Choices::preferred(false, {english}, "off") == 0);
+    QSettings().setValue("playbackSettings/rememberTrackChoices", true);
+    CHECK(Choices::preferred(true, {spanish, english}, {}) == 2);
+    CHECK(Choices::summary(true) == "Spanish");
+    Choices::clear();
+    CHECK(Choices::preferred(true, {spanish, english}, {}) == -1);
+    return 0;
+}

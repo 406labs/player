@@ -34,6 +34,7 @@ Popup {
             color: parent.highlighted ? tools.accent : "#e6eef0"
             font.pixelSize: 13
             text: (parent.highlighted ? "✓  " : "") + parent.text
+            textFormat: Text.PlainText
             verticalAlignment: Text.AlignVCenter
             elide: Text.ElideRight
         }
@@ -51,7 +52,7 @@ Popup {
                 ActionRow { text: qsTr("Volume…"); onClicked: tools.show("volume") }
                 ActionRow { text: qsTr("Audio tracks…"); enabled: playback.audioTracks.length > 0; onClicked: tools.show("audio") }
                 ActionRow { text: qsTr("Subtitles…"); onClicked: tools.show("cc") }
-                ActionRow { text: qsTr("Picture in picture"); onClicked: { tools.close(); shell.togglePip() } }
+                ActionRow { text: qsTr("Picture in picture"); enabled: playback.hasVideo; onClicked: { tools.close(); shell.togglePip() } }
                 ActionRow { text: qsTr("Full screen"); onClicked: { tools.close(); shell.toggleFullscreen() } }
             }
             Column {
@@ -115,7 +116,7 @@ Popup {
                         objectName: "track" + modelData.trackId
                         text: modelData.label
                         highlighted: modelData.selected && (tools.audio || playback.subtitles)
-                        onClicked: { playback.chooseTrack(tools.audio, modelData.trackId); tools.close() }
+                        onClicked: { tools.close(); playback.chooseTrack(tools.audio, modelData.trackId) }
                     }
                 }
                 ActionRow {

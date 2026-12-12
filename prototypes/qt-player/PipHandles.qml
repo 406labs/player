@@ -10,6 +10,7 @@ Item {
         required property int edges
         property bool manual: false
         preventStealing: true
+        onReleased: shell.finishDrag()
         onPressed: mouse => {
             manual = !shell.startDrag(edges, mapToGlobal(mouse.x, mouse.y))
         }
@@ -19,6 +20,7 @@ Item {
     }
     Grip {
         objectName: "pipMove"
+        onDoubleClicked: shell.togglePip()
         edges: 0
         width: parent.width; height: handles.videoHeight
         cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor

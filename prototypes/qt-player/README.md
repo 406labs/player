@@ -12,13 +12,20 @@ cmake --build .build/qt-player --parallel
 .build/qt-player/player-qt
 ```
 
-Open a local file with the empty window's **Open file** button, drop it on the window, or pass its path on the command line. Use **Open file** in the Episodes sidebar to switch folders. The sidebar lists readable media in the current folder in numeric order and skips subfolders. Drop a subtitle file onto an open video or use the captions menu.
+Start on **History**. Open a local file, drop it into the window, or pass its path on the command line. Right-click the video for navigation, settings, shortcut help and history. The Episodes sidebar lists readable media in the current folder in numeric order, skips subfolders and shows saved progress. Drop a subtitle file onto an open video or use the captions menu.
 
 | Action | Shortcut |
 | --- | --- |
 | Open file / show episodes | Ctrl+O / Ctrl+E (Command on macOS) |
-| Previous / next file | P / N |
-| Play or pause | Space |
+| Previous / next file | P / N or F7 / F9 |
+| Play or pause | Space or F8 |
+| History / open containing folder | Ctrl+Shift+H / Ctrl+R |
+| Jump to time / previous or next chapter | Ctrl+J / Alt+Left or Alt+Right |
+| Frame backward / forward | Comma / period |
+| Bookmark now / bookmark a typed time / remove nearest | B / Ctrl+B / Shift+B |
+| Previous / next bookmark | Shift+P / Shift+N |
+| Open subtitle file | Ctrl+Shift+O |
+| Settings / keyboard shortcuts | Ctrl+, / Ctrl+/ |
 | Skip 10 seconds / 5 seconds | Left or Right / Shift with Left or Right |
 | Adjust volume / mute and restore | Up or Down / M |
 | Cycle audio / subtitles including Off | A / S |
@@ -30,9 +37,15 @@ The default rail follows the Swift controller dimensions. Below 538 logical pixe
 
 Hover over the timeline during playback or while paused. An ≈ beside the time means the frame is catching up with the pointer. Click to seek. Play, pause, volume, seeks, track and timing changes, and previous or next file actions show brief feedback at the top left. Click outside **Episodes** to dismiss it. In PiP, drag the video to move the window or drag any edge or corner to resize it. Leaving PiP restores the previous window state.
 
-The prototype keeps volume and resume positions in separate Qt settings. Track timing resets when opening another file. The shipping app's saved data is untouched.
+Hold and drag the timeline to pause temporarily. Releasing it restores the prior playback state. When a file ends, the default prompt offers the next file or a return to History. Change this under **Settings → Playback**. A file left within five seconds of its end is marked watched and restarts at zero. Removing history keeps media and playback records.
 
-On macOS the build dependencies are available with `brew install cmake qtdeclarative mpv ffmpeg`. Ubuntu needs `cmake g++ qt6-declarative-dev libqt6opengl6-dev libmpv-dev ffmpeg qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-templates qml6-module-qtqml-workerscript qml6-module-qtquick-window`. Install `qt6-wayland` for Wayland.
+### Trying a copy of Swift data
+
+The prototype uses its own Qt settings under `PlayerPrototype/PlayerQt`. It remembers progress, bookmarks, track choices, per-track delays and external subtitle paths. On first use, set `PLAYER_QT_IMPORT_HISTORY` to a copy of Swift's History.json to seed the recent list. Set `PLAYER_QT_IMPORT_PLAYBACK` to a copy of the Playback directory for read-only lookup when opening media. Qt records take precedence. The reader tries Mac file identity where available and then path hashes. It reads attributes only on media inside the supplied copy directory. Unset both variables to stop looking up copies. Existing Qt records remain in place.
+
+History import uses local URLs. It cannot resolve moved files through Apple's opaque bookmarks or translate paths across machines. The importer leaves the input files and the shipping app's stores alone. Test with copies and a separate Qt profile before considering any upgrade.
+
+On macOS the build dependencies are available with `brew install cmake qtdeclarative mpv ffmpeg`. Ubuntu needs `cmake g++ qt6-declarative-dev libqt6opengl6-dev libmpv-dev ffmpeg qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts qml6-module-qtquick-templates qml6-module-qtqml-workerscript qml6-module-qtquick-window`. Install `qt6-wayland` for Wayland.
 
 ### Windows 11 ARM64 in UTM
 
@@ -55,6 +68,7 @@ Run `"$build/player-qt.exe"` from the same shell to open a file. Keep `/clangarm
 ## Verify
 
 ```sh
+ctest --test-dir .build/qt-player --output-on-failure
 prototypes/qt-player/smoke.sh .build/qt-player/player-qt /tmp/player-mac.png
 # Linux with Xvfb
 xvfb-run -a prototypes/qt-player/smoke.sh .build/qt-player/player-qt /tmp/player-x11.png
@@ -62,7 +76,7 @@ xvfb-run -a prototypes/qt-player/smoke.sh .build/qt-player/player-qt /tmp/player
 prototypes/qt-player/smoke-wayland.sh .build/qt-player/player-qt /tmp/player-wayland.png
 ```
 
-The smoke scripts create two numbered H.264 files, two silent audio tracks, an SRT sidecar and a nested file that should stay out of the queue. The executable uses temporary settings, null audio output and Qt's offscreen scene renderer. Checks cover decoded pixels, subtitle rendering, track menu clicks, timing, volume and mute, skip distance, six controller widths, timeline previews, PiP, fullscreen state, folder navigation and resume. The capture path is optional. The Wayland script runs a private compositor and leaves the desktop alone.
+The smoke scripts create two numbered H.264 files with chapters, two silent audio tracks, an SRT sidecar, a nested file and an audio-only clip. They pass `--headless` with temporary settings, null audio output and Qt's offscreen renderer. The suite checks decoded pixels, track menus and timing, transport, scrubbing, previews, PiP, fullscreen, navigation, settings, history and completion. CTest covers record import, persistence and track matching. The capture path is optional. The Wayland script runs a private compositor.
 
 ## Checking each port against macOS
 
@@ -83,22 +97,24 @@ Trace each action from the rail, keyboard, PiP and system controls into the mode
 | `PictureInPicture.FloatingVideoIndicator` | A compact single-line card sits 10 points from the left and 48 from the top, without a progress bar. |
 | Track, delay and file actions in `PlayerModel` and tests in `PlayerApp.swift` | Check track number and label, subtitles off, signed offsets, destination file and folder boundaries. |
 
-The headless Qt run invokes the Space shortcut's activation handler directly because the hidden window has no keyboard focus. It also clicks the actual transport and PiP buttons. OS media key dispatch, chapter detail, and feedback for features still absent from Qt (including bookmarks, clip editing, intro skipping and automatic quality changes) remain outside this coverage.
+The headless Qt run invokes the Space shortcut's activation handler directly because the hidden window has no keyboard focus. It also clicks the actual transport and PiP buttons. OS media key dispatch, clip editing, intro skipping and automatic quality changes remain outside this coverage.
 
 ## What the prototype establishes
 
 The same QML scene runs on Apple silicon, Ubuntu ARM64 and Windows ARM64. On the Mac and Ubuntu virgl device, libmpv renders into a Qt Quick OpenGL framebuffer. On Linux and Windows with Mesa llvmpipe or softpipe, libmpv renders in software and the same QML item uploads the frame to its texture. Qt and libmpv get frame updates via callbacks. FFmpeg decodes one thumbnail at a time, then picks up the latest hover position. The player caches up to 48 frames for the current file. A switch to Metal, Vulkan or Direct3D rendering would require another integration path. See [Qt's framebuffer documentation](https://doc.qt.io/qt-6/qquickframebufferobject.html).
 
-The offscreen test checks thumbnail pixels during playback and simulates PiP drags through the geometry fallback. Wayland skips the absolute window position check. Native window-manager dragging, resizing, always-on-top behavior, pointer focus and transitions still need interactive verification. Startup time, dropped frames, power consumption, Windows packaging and hardware acceleration on physical PCs remain open. The prototype covers the playback interaction only. Product history migration, settings, and the production Swift model are outside this first experiment.
+The offscreen test checks thumbnail pixels during playback and simulates PiP drags. Wayland skips absolute window movement and corner snapping. Native window-manager dragging, resizing, always-on-top behavior, pointer focus and transitions still need interactive verification. Startup time, dropped frames, power consumption, Windows packaging and hardware acceleration on physical PCs remain open.
 
 ### Tested on December 12, 2026
 
 | Platform | Measured path | Headless result |
 | --- | --- | --- |
-| Apple M4 Pro, Qt 6.12.1 | OpenGL 4.1 on Metal, H.264 decoding through VideoToolbox | 61/61 |
-| Ubuntu 26.04.1 ARM64 in UTM, Qt 6.10.2, private Weston display | OpenGL 2.1 on virgl, CPU video decoding | 60/60 |
-| Same guest, private Xvfb display | Mesa llvmpipe, libmpv software video rendering | 61/61 |
-| Windows 11 Pro ARM64 in UTM, Qt 6.12.1 | Mesa 26.3.2 llvmpipe, libmpv software video rendering | 61/61 |
+| Apple M4 Pro, Qt 6.12.1 | OpenGL 4.1 on Metal, H.264 decoding through VideoToolbox | 115/115 |
+| Ubuntu 26.04.1 ARM64 in UTM, Qt 6.10.2, private Weston display | OpenGL 2.1 on virgl, CPU video decoding | 113/113 |
+| Same guest, private Xvfb display | Mesa llvmpipe, libmpv software video rendering | 115/115 |
+| Windows 11 Pro ARM64 in UTM, Qt 6.12.1 | Mesa 26.3.2 llvmpipe, libmpv software video rendering | 115/115 |
+
+The two CTest suites also passed on all three operating systems. The private Wayland compositor reported missing drag-and-drop cursors. The macOS linker reported a newer deployment target for Homebrew libmpv than for the executable. Verify both with release dependencies.
 
 The Ubuntu VM exposed no hardware video decoder. Automatically probing hardware interop could crash the libmpv core thread on exit. The prototype skips that probe on the Linux renderers above. Warm Xvfb runs also exposed incomplete frames with the OpenGL video path on llvmpipe, which motivated the Linux software fallback.
 
@@ -110,8 +126,8 @@ The [macOS parity audit](PARITY.md) lists reproduced playback differences, missi
 
 | Existing component | Next compatibility check |
 | --- | --- |
-| `PlayerCore/PlaybackHistory.swift` and `RecordStore.swift` | Import copies of history and playback records read-only. Compare resume, completed items, bookmarks, moved files and missing volumes with Swift. |
-| `PlayerPresentation/PlayerModel.swift` and `PlaybackSettings.swift` | Match per-track preferences and sync, custom controller layouts, themed settings, automatic next episode and end-of-file behavior. |
+| `PlayerCore/PlaybackHistory.swift` and `RecordStore.swift` | Compare copied records from real libraries with Swift, including moved files, missing volumes, opaque references and interrupted imports. |
+| `PlayerPresentation/PlayerModel.swift` and `PlaybackSettings.swift` | Compare scoped timing shifts, overlapping cues, custom controller layouts, appearance and imported preferences. |
 | `PlayerCore` media services | Compare subtitle search and sync, intro detection, episode ordering, bookmarks and clip export on common fixtures. |
 | `PlayerEngine` and `MPVBridge` | Compare frame delivery, hover latency, idle wakeups and decoding on physical machines against the shipping player. |
 | `Player`, `PlayerGTK` and `PlatformEnvironment.swift` | Verify accessibility, keyboard focus, native PiP, media keys, file associations, credential storage, display sleep and packaging per desktop. |

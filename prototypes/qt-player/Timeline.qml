@@ -3,6 +3,8 @@ import QtQuick.Controls.Basic
 
 Item {
     id: strip
+    property bool remaining: false
+    readonly property bool dragging: slider.pressed
     required property color accent
     function clock(t) {
         const n = Math.max(0, Math.floor(t))
@@ -18,29 +20,35 @@ Item {
     }
     Time {
         id: elapsed
-        text: strip.clock(slider.pressed ? slider.valueAt(slider.position) : playback.position)
+        readonly property real current: slider.pressed ? slider.valueAt(slider.position) : playback.position
+        text: strip.remaining ? "−" + strip.clock(playback.duration - current) : strip.clock(current)
         visible: strip.width >= implicitWidth + 56
     }
     Time {
         id: total
         anchors.right: parent.right
         text: strip.clock(playback.duration)
-        visible: strip.width >= elapsed.implicitWidth + implicitWidth + 64
+        visible: !strip.remaining && strip.width >= elapsed.implicitWidth + implicitWidth + 64
     }
     Slider {
         id: slider
         objectName: "timeline"
         Accessible.name: qsTr("Playback position")
+        Accessible.description: qsTr("%1 of %2").arg(strip.clock(playback.position)).arg(strip.clock(playback.duration))
         x: elapsed.visible ? elapsed.width + 8 : 0
         width: Math.max(0, strip.width - x - (total.visible ? total.width + 8 : 0))
         height: strip.height
         padding: 0
         enabled: playback.duration > 0
         from: 0
-        to: Math.max(1, playback.duration)
+        to: playback.duration > 0 ? playback.duration : 1
         value: playback.position
         live: false
-        onMoved: playback.seek(valueAt(position))
+        onPressedChanged: {
+            if (pressed) playback.beginScrub()
+            else playback.endScrub()
+        }
+        onMoved: playback.scrub(valueAt(position))
         background: Rectangle {
             y: (slider.height - height) / 2
             height: 8
@@ -60,13 +68,26 @@ Item {
             y: (slider.height - height) / 2
             width: 12; height: 12; radius: 6; color: strip.accent
         }
+        Repeater {
+            model: nav.bookmarks
+            Glyph {
+                required property var modelData
+                objectName: "bookmarkMarker"
+                symbol: "bookmark"; ink: "#fff"
+                width: 12; height: 12
+                visible: modelData.time <= slider.to
+                y: (slider.height - height) / 2 - 9
+                x: (slider.availableWidth - width) * modelData.time / slider.to
+            }
+        }
         HoverHandler {
             id: hover
+            readonly property bool wantsImage: hovered && prefs.previews && slider.enabled
             readonly property real second: slider.valueAt(Math.max(0, Math.min(1,
                 (point.position.x - slider.handle.width / 2) / Math.max(1, slider.width - slider.handle.width))))
-            onSecondChanged: if (hovered) playback.requestPreview(second)
-            onHoveredChanged: {
-                if (hovered) playback.requestPreview(second)
+            onSecondChanged: if (wantsImage) playback.requestPreview(second)
+            onWantsImageChanged: {
+                if (wantsImage) playback.requestPreview(second)
                 else playback.clearPreview()
             }
         }
@@ -75,18 +96,28 @@ Item {
             x: Math.max(-slider.x, Math.min(strip.width - slider.x - width, hover.point.position.x - width / 2))
             y: -height - 4
             width: Math.min(strip.width, 192)
-            height: picture.visible ? Math.round(width * 9 / 16) + 26 : 24
+            height: (picture.visible ? Math.round(width * 9 / 16) + 26 : 24) + (chapter.visible ? 16 : 0)
             radius: 6; color: "#191f23"; border.color: "#53656c"
             Image {
                 id: picture; objectName: "previewImage"
-                visible: status === Image.Ready
-                anchors { fill: parent; margins: 3; bottomMargin: 23 }
+                visible: hover.wantsImage && status === Image.Ready
+                anchors { fill: parent; margins: 3; bottomMargin: chapter.visible ? 39 : 23 }
                 source: playback.preview; cache: false; fillMode: Image.PreserveAspectFit
             }
             Text {
-                anchors { bottom: parent.bottom; horizontalCenter: parent.horizontalCenter; bottomMargin: 5 }
+                anchors { bottom: parent.bottom; horizontalCenter: parent.horizontalCenter; bottomMargin: chapter.visible ? 21 : 5 }
                 color: "#fff"; font.pixelSize: 11
                 text: (picture.visible && playback.previewSecond !== Math.floor(hover.second) ? "≈ " : "") + strip.clock(hover.second)
+            }
+            Text {
+                id: chapter
+                objectName: "previewChapter"
+                anchors { bottom: parent.bottom; horizontalCenter: parent.horizontalCenter; bottomMargin: 5 }
+                width: parent.width - 12; visible: width > 60 && text.length > 0
+                color: "#bccacf"; font.pixelSize: 11
+                textFormat: Text.PlainText
+                horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
+                text: hover.hovered && nav.chapters.length ? nav.chapterTitle(hover.second) : ""
             }
         }
     }

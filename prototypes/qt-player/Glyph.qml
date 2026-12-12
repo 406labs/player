@@ -27,6 +27,7 @@ Item {
                 if (fill) { c.closePath(); c.fill() } else c.stroke()
             }
             switch (glyph.symbol) {
+            case "bookmark": line([5,2,19,2,19,22,12,17,5,22],true); break
             case "skipBack": case "skipForward":
                 if (glyph.symbol === "skipBack") { c.translate(24,0); c.scale(-1,1) }
                 line([1,5,12,12,1,19],true); line([12,5,23,12,12,19],true); break

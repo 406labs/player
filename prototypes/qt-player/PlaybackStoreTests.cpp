@@ -1,0 +1,119 @@
+#include "PlaybackStore.h"
+
+#include <QCoreApplication>
+#include <QCryptographicHash>
+#include <QDebug>
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QSettings>
+#include <QTemporaryDir>
+#include <limits>
+#if defined(Q_OS_MACOS) || defined(Q_OS_LINUX)
+#include <sys/xattr.h>
+#endif
+
+#define CHECK(test) do { if (!(test)) { qCritical() << __LINE__ << #test; return 1; } } while (false)
+
+static QString digest(const QString &path) {
+    return QString::fromLatin1(QCryptographicHash::hash(path.toUtf8(), QCryptographicHash::Sha256).toHex());
+}
+
+static bool write(const QString &path, const QByteArray &contents) {
+    QFile f(path);
+    return f.open(QIODevice::WriteOnly) && f.write(contents) == contents.size();
+}
+
+int main(int argc, char **argv) {
+    QCoreApplication app(argc, argv);
+    QTemporaryDir dir;
+    CHECK(dir.isValid());
+    app.setOrganizationName("PlayerStoreTests");
+    app.setApplicationName("Temporary");
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());
+    qunsetenv("PLAYER_QT_IMPORT_PLAYBACK");
+
+    PlaybackStore store;
+    PlaybackRecord record;
+    record.updateProgress(47.9, 100);
+    record.updateProgress(.5, 100);
+    record.updateProgress(0, 0);
+    record.updateProgress(std::numeric_limits<double>::quiet_NaN(), 100);
+    CHECK(record.percent() == 47 && record.resumePosition() == 47.9);
+    record.updateProgress(.5, 10);
+    CHECK(record.resumePosition() == 0 && record.percent() == 5);
+    record.updateProgress(1, 10);
+    CHECK(record.resumePosition() == 1);
+    record.updateProgress(95, 100);
+    CHECK(record.watched() && record.resumePosition() == 0);
+
+    const auto media = dir.filePath("Episode.mkv");
+    const auto other = dir.filePath("Other.mkv");
+    CHECK(write(media, "fixture") && write(other, "fixture"));
+    const auto json = dir.filePath(digest(media) + ".json");
+    const QByteArray swift = R"({
+        "version":1,"position":42,"duration":100,"subtitleKey":"English",
+        "externalSubtitles":["/tmp/test.srt"],"futureField":true,
+        "syncByTrack":{"English":{"offset":-1.25,"rate":1.001,"shifts":[{"start":90,"offset":-1}]}},
+        "bookmarks":[{"time":12},{"time":-4},{"time":6,"label":"A"},{"time":6.03}]
+    })";
+    CHECK(write(json, swift));
+    CHECK(store.load(media).position == 0);
+    CHECK(qputenv("PLAYER_QT_IMPORT_PLAYBACK", dir.path().toUtf8()));
+    CHECK(write(json, QByteArray(swift).replace("1.001", "-2")));
+    CHECK(store.load(media).position == 0);
+    CHECK(write(json, swift));
+    record = store.load(media);
+    CHECK(record.resumePosition() == 42 && record.subtitleKey == "English" && record.audioKey.isEmpty());
+    CHECK(record.externalSubtitles == QStringList{"/tmp/test.srt"});
+    CHECK(record.delay(false, "English") == -1.25 && record.subtitleRate("English") == 1.001);
+    CHECK(record.bookmarks.size() == 2 && record.bookmarks.first().toMap().value("label") == "A");
+
+    record.audioKey = PlaybackStore::trackKey(true, 1, 4, "aac", "Main", "en");
+    CHECK(record.audioKey == QStringLiteral("embedded:4:aac:Main \u00b7 en"));
+    CHECK(PlaybackStore::trackKey(false, 3, -1, "srt", {}, {}) == "embedded:3:srt:Subtitle 3");
+    record.subtitleKey = "off";
+    record.setDelay(true, record.audioKey, .2);
+    record.setDelay(true, "Spanish", -.1);
+    record.setDelay(false, "English", 2);
+    record.updateProgress(95, 100);
+    CHECK(store.save(media, record));
+    CHECK(store.load(media).watched());
+    QFile original(json);
+    CHECK(original.open(QIODevice::ReadOnly) && original.readAll() == swift);
+    QSettings settings;
+    CHECK(settings.allKeys().size() == 1);
+    const auto saved = QJsonDocument::fromJson(settings.value(settings.allKeys().first()).toByteArray()).object();
+    CHECK(saved.value("futureField").toBool());
+    CHECK(saved.value("syncByTrack").toObject().value("English").toObject().value("shifts").toArray().size() == 1);
+
+    const auto moved = dir.filePath("Renamed.mkv");
+    CHECK(QFile::rename(media, moved));
+    auto restored = store.load(moved);
+    CHECK(restored.watched() && restored.resumePosition() == 0 && restored.duration == 100);
+    CHECK(restored.audioKey == record.audioKey && restored.subtitleKey == "off");
+    CHECK(restored.delay(true, record.audioKey) == .2 && restored.delay(true, "Spanish") == -.1);
+    CHECK(restored.delay(false, "English") == 2 && restored.subtitleRate("English") == 1.001);
+    CHECK(restored.bookmarks == record.bookmarks && restored.externalSubtitles == record.externalSubtitles);
+    CHECK(store.load(other).percent() == 0);
+    settings.setValue("resume/" + digest(other), 12.);
+    CHECK(store.load(other).resumePosition() == 12);
+
+#if defined(Q_OS_MACOS) || defined(Q_OS_LINUX)
+    const auto path = QFile::encodeName(other);
+#ifdef Q_OS_MACOS
+    CHECK(setxattr(path.constData(), "com.carlos.player.playback", swift.constData(), swift.size(), 0, 0) == 0);
+    CHECK(store.load(other).resumePosition() == 42);
+    const auto current = QByteArray(swift).replace("42", "17");
+    CHECK(setxattr(path.constData(), "com.406labs.player.playback", current.constData(), current.size(), 0, 0) == 0);
+    CHECK(store.load(other).resumePosition() == 17);
+#else
+    if (setxattr(path.constData(), "user.406labs.player.playback", swift.constData(), swift.size(), 0) == 0)
+        CHECK(store.load(other).resumePosition() == 42);
+#endif
+    qunsetenv("PLAYER_QT_IMPORT_PLAYBACK");
+    CHECK(store.load(other).resumePosition() == 12);
+#endif
+    return 0;
+}

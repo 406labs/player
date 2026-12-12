@@ -1,0 +1,93 @@
+#include "TrackPreferences.h"
+#include <QCoreApplication>
+#include <QLocale>
+#include <QRegularExpression>
+#include <QSettings>
+
+namespace {
+QString settingsKey(bool audio) {
+    return audio ? "trackChoices/audio" : "trackChoices/subtitles";
+}
+
+bool enabled(const QSettings &settings) {
+    return settings.value("playbackSettings/rememberTrackChoices", true).toBool();
+}
+
+// Only carry semantic choices between files. A track ID, codec or release-specific
+// stream order is not a reliable substitute for a language tag.
+QVariantMap preference(const QVariantMap &track) {
+    const auto tag = track.value("lang").toString().trimmed().toLower()
+                         .section('-', 0, 0).section('_', 0, 0);
+    const auto code = QLocale::languageToCode(QLocale::codeToLanguage(tag));
+    if (code.size() != 2) return {};
+    const auto title = track.value("title").toString().trimmed().toLower();
+    static const QRegularExpression hearing(R"(\b(sdh|cc|hearing.impaired)\b)");
+    static const QRegularExpression description(R"(\b(audio.description|descriptive.audio)\b)");
+    static const QRegularExpression commentary(R"(\bcommentary\b)");
+    return {
+        {"language", code}, {"name", title}, {"forced", track.value("forced").toBool()},
+        {"hearing", track.value("hearing-impaired").toBool() || title.contains(hearing)},
+        {"description", track.value("visual-impaired").toBool() || title.contains(description)},
+        {"commentary", track.value("commentary").toBool() || title.contains(commentary)}
+    };
+}
+}
+
+void TrackPreferences::remember(bool audio, const QVariantMap &track) {
+    QSettings settings;
+    if (!enabled(settings)) return;
+    auto choice = preference(track);
+    if (!audio && track.isEmpty()) choice.insert("off", true);
+    if (choice.isEmpty()) settings.remove(settingsKey(audio));
+    else settings.setValue(settingsKey(audio), choice);
+}
+
+int TrackPreferences::preferred(bool audio, const QVariantList &tracks, const QString &savedKey) {
+    if (!audio && savedKey == "off") return 0;
+    if (!savedKey.isEmpty()) {
+        for (const auto &entry : tracks) {
+            const auto track = entry.toMap();
+            if (track.value("key") == savedKey) return track.value("trackId").toInt();
+        }
+    }
+
+    QSettings settings;
+    if (!enabled(settings)) return -1;
+    auto choice = settings.value(settingsKey(audio)).toMap();
+    if (!audio && choice.value("off").toBool()) return 0;
+    const auto name = choice.take("name").toString();
+    if (choice.value("language").toString().isEmpty()) return -1;
+
+    int best = -1, bestRank = -1;
+    for (const auto &entry : tracks) {
+        const auto track = entry.toMap();
+        auto candidate = preference(track);
+        const auto title = candidate.take("name").toString();
+        if (candidate != choice) continue;
+        const int rank = (!name.isEmpty() && title == name ? 4 : 0)
+            + (track.value("default").toBool() ? 2 : 0) + (track.value("selected").toBool() ? 1 : 0);
+        if (rank > bestRank) {
+            best = track.value("trackId").toInt();
+            bestRank = rank;
+        }
+    }
+    return best;
+}
+
+QString TrackPreferences::summary(bool audio) {
+    const auto choice = QSettings().value(settingsKey(audio)).toMap();
+    if (choice.isEmpty()) return {};
+    auto tr = [](const char *label) { return QCoreApplication::translate("TrackPreferences", label); };
+    if (choice.value("off").toBool()) return tr("Off");
+    const auto code = choice.value("language").toString();
+    QStringList parts{QLocale::languageToString(QLocale::codeToLanguage(code))};
+    if (choice.value("forced").toBool()) parts << tr("Forced");
+    if (choice.value("hearing").toBool()) parts << tr("SDH/CC");
+    if (choice.value("description").toBool()) parts << tr("Audio description");
+    if (choice.value("commentary").toBool()) parts << tr("Commentary");
+    return parts.join(QStringLiteral(" \u00b7 "));
+}
+
+void TrackPreferences::clear() {
+    QSettings().remove("trackChoices");
+}

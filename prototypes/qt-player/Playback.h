@@ -1,13 +1,19 @@
 #pragma once
+#include "PlaybackStore.h"
+#include "Navigation.h"
 #include <QObject>
 #include <QProcess>
 #include <QQuickImageProvider>
 #include <QMutex>
 #include <QCache>
+#include <QElapsedTimer>
+#include <QTimer>
 #include <QVariant>
 #include <QUrl>
 #include <mpv/client.h>
 #include <memory>
+
+class History;
 
 class PreviewImages : public QQuickImageProvider {
 public:
@@ -20,8 +26,13 @@ private:
 };
 
 class Playback : public QObject {
+    friend class Navigation;
     Q_OBJECT
     Q_PROPERTY(QString title MEMBER title NOTIFY changed)
+    Q_PROPERTY(bool loaded MEMBER loaded NOTIFY changed)
+    Q_PROPERTY(bool hasVideo MEMBER hasVideo NOTIFY tracksChanged)
+    Q_PROPERTY(QString nextFile MEMBER nextFile NOTIFY completionChanged)
+    Q_PROPERTY(QString policy READ policy WRITE setPolicy NOTIFY policyChanged)
     Q_PROPERTY(QString error MEMBER error NOTIFY changed)
     Q_PROPERTY(double position MEMBER position NOTIFY changed)
     Q_PROPERTY(double duration MEMBER duration NOTIFY changed)
@@ -37,12 +48,23 @@ class Playback : public QObject {
     Q_PROPERTY(double audioDelay MEMBER audioDelay NOTIFY changed)
     Q_PROPERTY(double subtitleDelay MEMBER subtitleDelay NOTIFY changed)
 public:
-    Playback(PreviewImages *images, bool headless);
+    Playback(PreviewImages *images, History &history, bool headless);
+    History &history;
+    Navigation navigation{*this};
+    QString policy() const { return completionPolicy; }
+    void setPolicy(const QString &value);
+    bool hasVideo = false, loaded = false;
+    QString nextFile;
     ~Playback() override;
     mpv_handle *handle() const { return client.get(); }
     void rendererReady();
     void fail(QString message);
-    void open(const QString &path);
+    Q_INVOKABLE void open(const QString &path);
+    Q_INVOKABLE void showHistory();
+    Q_INVOKABLE void reveal();
+    Q_INVOKABLE void refreshEpisodes() { if (loaded) scanFolder(); }
+    Q_INVOKABLE void respondToNext(bool playNext, bool remember);
+    Q_INVOKABLE void dismissError() { fail({}); }
     void save();
     Q_INVOKABLE void chooseFile();
     Q_INVOKABLE void openDroppedFile(const QUrl &url);
@@ -60,6 +82,9 @@ public:
     Q_INVOKABLE void togglePause();
     Q_INVOKABLE void seek(double seconds);
     Q_INVOKABLE void skip(double seconds);
+    Q_INVOKABLE void beginScrub();
+    Q_INVOKABLE void scrub(double seconds);
+    Q_INVOKABLE void endScrub();
     Q_INVOKABLE void requestPreview(double seconds);
     Q_INVOKABLE void clearPreview();
     QString title, error, preview;
@@ -81,9 +106,36 @@ signals:
     void indicatorRequested(QString symbol, QString text, double progress);
     void seekRequested(double target, bool forward);
     void mediaChanging();
+    void mediaReady();
+    void policyChanged();
+    void completionChanged();
+    void restoreWindow();
 private:
-    void seekTo(double seconds, bool forward);
-    void scanFolder();
+    void resetMedia();
+    void fileLoaded();
+    void clearCompletion();
+    void finishPlayback();
+    void applyTiming(bool audio, const QString &key);
+    void restoreTracks();
+    bool selectTrack(bool audio, int id);
+    void refreshTracks();
+    PlaybackStore store;
+    PlaybackRecord record;
+    QString completionPolicy;
+    QString audioKey, subtitleKey;
+    bool completed = false;
+    unsigned scanId = 0;
+    void seekTo(double seconds, bool forward, bool feedback = true);
+    void observePosition(double seconds);
+    bool seekInProgress() const { return scrubbing || seekTimeout.isActive(); }
+    void cancelScrubAndSeek();
+    void previewScrub();
+    QTimer seekTimeout, scrubTimer;
+    QElapsedTimer lastScrubSeek;
+    double seekTarget = 0;
+    bool scrubbing = false, resumeAfterScrub = false, scrubForward = true;
+    void scanFolder(int direction = 0);
+    void openAdjacent(int direction);
     void readTracks(const mpv_node &tracks);
     int level = 80, unmuted = 80;
     void drain();
@@ -93,8 +145,8 @@ private:
     void command(const QStringList &arguments);
     std::unique_ptr<mpv_handle, decltype(&mpv_terminate_destroy)> client{nullptr, mpv_terminate_destroy};
     PreviewImages *images;
-    QString file, resumeKey;
-    bool ready = false, loaded = false;
+    QString file;
+    bool ready = false;
     QCache<qint64, QImage> thumbnails{48};
     QProcess decoder;
     qint64 desiredSecond = -1, decodingSecond = -1;
