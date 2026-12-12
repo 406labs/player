@@ -7,7 +7,13 @@ package final class ClipExportController {
     /// Export progress arrives on a background thread; the environment's scheduler moves it
     /// back to the main thread before it touches the state the views read.
     @ObservationIgnored private let environment: PlatformEnvironment
-    package init(environment: PlatformEnvironment) { self.environment = environment }
+    /// Finds ffmpeg for each export; tests can supply a stand-in.
+    private let ffmpeg: () -> String?
+
+    package init(environment: PlatformEnvironment, ffmpeg: @escaping () -> String? = { ExternalTool.path("ffmpeg") }) {
+        self.environment = environment
+        self.ffmpeg = ffmpeg
+    }
     package var startText = "0"
     package var endText = "0"
     package var name = "Clip"
@@ -123,7 +129,7 @@ package final class ClipExportController {
         guard !running else { return }
         do {
             let request = try request(directory: directory)
-            let job = ClipExportJob(request: request)
+            let job = ClipExportJob(request: request, ffmpeg: ffmpeg)
             self.job = job; running = true; cancelling = false; progress = 0; error = nil; outputs = []
             let scheduler = environment.scheduler
             let onMain: (@escaping () -> Void) -> Void = { scheduler.perform($0) }

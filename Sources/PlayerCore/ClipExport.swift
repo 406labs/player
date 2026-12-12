@@ -171,16 +171,18 @@ public final class ClipExportJob: @unchecked Sendable {
     private var started = false
     private var finished = false
 
-    public init(request: ClipExportRequest, executable: URL? = nil) {
+    /// `executable` runs instead of ffmpeg when given; otherwise `ffmpeg` finds the tool.
+    public init(request: ClipExportRequest, executable: URL? = nil,
+                ffmpeg: () -> String? = { ExternalTool.path("ffmpeg") }) {
         self.request = request
-        self.executable = executable ?? ExternalTool.path("ffmpeg").map { URL(fileURLWithPath: $0) }
+        self.executable = executable ?? ffmpeg().map { URL(fileURLWithPath: $0) }
     }
 
     public func cancel() {
         lock.lock(); defer { lock.unlock() }
         guard !finished else { return }
         cancelled = true
-        if let process, process.isRunning { process.terminate() }
+        if let process { ChildProcess.stop(process) }
     }
 
     public func start(progress: @escaping (Double) -> Void, completion: @escaping (Result<[URL], Error>) -> Void) {
@@ -195,6 +197,12 @@ public final class ClipExportJob: @unchecked Sendable {
         }
     }
 
+    #if os(Linux)
+    private static let missingFFmpeg = "FFmpeg is required to export clips. Install it with your package manager and try again."
+    #else
+    private static let missingFFmpeg = "FFmpeg is required to export clips. Install it with Homebrew and try again."
+    #endif
+
     private func checkCancellation() throws {
         lock.lock(); let value = cancelled; lock.unlock()
         if value { throw ClipExportError.cancelled }
@@ -202,7 +210,7 @@ public final class ClipExportJob: @unchecked Sendable {
 
     private func export(progress: (Double) -> Void) throws -> [URL] {
         try checkCancellation()
-        guard let executable else { throw ClipExportError.failed("FFmpeg is required to export clips. Install it with Homebrew and try again.") }
+        guard let executable else { throw ClipExportError.failed(Self.missingFFmpeg) }
         let manager = FileManager.default
         let staging = request.directory.appendingPathComponent(".player-clip-\(UUID().uuidString)", isDirectory: true)
         try manager.createDirectory(at: staging, withIntermediateDirectories: false)

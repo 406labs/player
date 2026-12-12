@@ -110,6 +110,21 @@ struct HistoryStillTests {
         #expect(runs(log).count == 1)
     }
 
+    @Test func cardFramesShareASecondWhileTimelineFramesKeepMilliseconds() async throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let (tool, log) = try fakeTool()
+        let file = try media()
+        let cards = HistoryStill(ffmpeg: { tool })
+        #expect(await cards.frame(media: file, time: 10.25) != nil)
+        #expect(await cards.frame(media: file, time: 10.5) != nil)
+        #expect(runs(log).count == 1)
+        let timeline = HistoryStill(ffmpeg: { tool }, precise: true)
+        #expect(await timeline.frame(media: file, time: 10.25) != nil)
+        #expect(await timeline.frame(media: file, time: 10.5) != nil)
+        #expect(await timeline.frame(media: file, time: 10.5) != nil)
+        #expect(runs(log).count == 3)
+    }
+
     @Test func aHungRunIsStoppedAfterFourSecondsAndNotRetried() async throws {
         defer { try? FileManager.default.removeItem(at: directory) }
         let (tool, log) = try fakeTool(tail: "exec sleep 30")
