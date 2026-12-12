@@ -201,6 +201,7 @@ void ClipExport::scrub(double time) {
 void ClipExport::preview() {
     if (previewing()) return stopPreview();
     if (!editable()) return;
+    player.restoreDecoder();
     player.seekTo(start(), false, false);
     armed = false;
     elapsed.start();

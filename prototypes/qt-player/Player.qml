@@ -20,15 +20,22 @@ FocusScope {
     readonly property bool canControl: loaded && !episodes.editing && !syncPane.editing && !clipDrawer.editingText && !modalOpen && !next.visible
     readonly property bool canStep: canControl || next.visible
     readonly property color accent: ui.accent
-    readonly property bool fullscreen: !compact && Window.window && Window.window.visibility === Window.FullScreen
-    property bool activePointer: true
+    readonly property bool fullscreen: !compact && shell.fullscreen
+    readonly property bool autoHide: loaded && (fullscreen || compact) && !rail.dragging &&
+                                     !editingMedia && !showEpisodes && !toolPopup.visible && !modalOpen && !next.visible
+    property bool controlsIdle: false
     function showControls() {
-        activePointer = true
-        if (fullscreen || compact) idle.restart()
+        controlsIdle = false
+        if (autoHide) idle.restart()
+        else idle.stop()
     }
-    onFullscreenChanged: showControls()
+    onAutoHideChanged: showControls()
+    Connections {
+        target: shell
+        enabled: root.autoHide
+        function onPointerActivity() { root.showControls() }
+    }
     onCompactChanged: {
-        showControls()
         showEpisodes = false
         toolPopup.close()
         if (compact) {
@@ -36,9 +43,8 @@ FocusScope {
             if (clips.editing) clips.toggle()
         }
     }
-    Timer { id: idle; interval: 3000; onTriggered: root.activePointer = false }
+    Timer { id: idle; interval: 3000; onTriggered: root.controlsIdle = true }
     HoverHandler {
-        onPointChanged: root.showControls()
         cursorShape: root.fullscreen && root.loaded && !rail.expanded && !next.visible ? Qt.BlankCursor : undefined
     }
     DropArea {
@@ -144,12 +150,11 @@ FocusScope {
         objectName: "rail"
         host: root
         tools: toolPopup
-        readonly property bool expanded: (!root.fullscreen && !root.compact) || root.activePointer || busy ||
-                                         root.editingMedia || root.showEpisodes || toolPopup.visible || root.modalOpen
+        readonly property bool expanded: !root.controlsIdle
         opacity: expanded ? 1 : 0
         visible: root.loaded && opacity > 0
         enabled: root.loaded && expanded
-        Behavior on opacity { NumberAnimation { duration: 160 } }
+        Behavior on opacity { NumberAnimation { duration: rail.expanded ? 0 : 160 } }
         anchors { bottom: parent.bottom; left: parent.left; right: parent.right }
     }
     Tools {
@@ -321,6 +326,8 @@ FocusScope {
             playback.skip(event.key === Qt.Key_Left ? -seconds : seconds)
         } else if (modifiers !== Qt.NoModifier) return
         else if (event.key === Qt.Key_Space) playback.togglePause()
+        else if (event.key === Qt.Key_Comma) nav.frame(-1)
+        else if (event.key === Qt.Key_Period) nav.frame(1)
         else if (event.key === Qt.Key_Up) playback.volume += 5
         else if (event.key === Qt.Key_Down) playback.volume -= 5
         else return

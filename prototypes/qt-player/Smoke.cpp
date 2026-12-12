@@ -81,6 +81,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         const auto originalFile = QFileInfo(QCoreApplication::arguments().last()).canonicalFilePath();
         if (!until("playback and correctly oriented video pixels", [&] { return player.position > .1 && orientedVideo(); })) return false;
         char *hwdec = mpv_get_property_string(player.handle(), "hwdec-current");
+        const QByteArray startingDecoder(hwdec);
         qInfo("Active video decoder backend: %s", hwdec ? hwdec : "unreported");
         mpv_free(hwdec);
         auto *timeline = item("timeline");
@@ -419,6 +420,27 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         if (!output.isEmpty()) capture().save(output + ".pip.png");
         click(item("play"), .5);
         if (!until("PiP pause uses compact card", [&] { return player.paused && card("pause", "Paused"); })) return false;
+        const auto hiddenControls = [&] { return !rail->isVisible() && !rail->isEnabled() && rail->opacity() == 0; };
+        const auto shownControls = [&] { return rail->isVisible() && rail->isEnabled() && rail->opacity() == 1; };
+        pointer(item("play"), .5, QEvent::MouseMove);
+        if (!until("paused PiP hides controls under a stationary cursor", hiddenControls)) return false;
+        pointer(video, .4, QEvent::MouseMove);
+        if (!until("PiP movement reveals controls", shownControls)) return false;
+        QElapsedTimer idleTime;
+        idleTime.start();
+        if (!until("controls stay up before the idle deadline", [&] {
+            return idleTime.elapsed() > 1750 && shownControls();
+        })) return false;
+        pointer(video, .6, QEvent::MouseMove);
+        idleTime.restart();
+        if (!until("movement extends PiP visibility past the original deadline", [&] {
+            return idleTime.elapsed() > 1750 && shownControls();
+        })) return false;
+        if (!until("PiP hides again after three seconds", [&] {
+            return hiddenControls() && idleTime.elapsed() >= 2900 && idleTime.elapsed() < 4400;
+        })) return false;
+        pointer(video, .3, QEvent::MouseMove);
+        if (!until("PiP controls can be revealed again", shownControls)) return false;
         const auto drag = [&](QPointF start, QPointF delta) {
             mouse(start, QEvent::MouseButtonPress, Qt::LeftButton);
             mouse(start + delta, QEvent::MouseMove, Qt::LeftButton);
@@ -452,13 +474,21 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         auto *full = root.findChild<QQuickItem *>("fullButton");
         if (!full) return false;
         click(full, .5);
-        if (!until("fullscreen state", [&] { return window.windowState() == Qt::WindowFullScreen; })) return false;
+        if (!until("fullscreen state", [&] { return root.property("fullscreen").toBool() && shownControls(); })) return false;
         if (!space() || !until("indicatorAvailableInFullscreen", [&] {
             return !player.paused && card("play", "Playing") && feedback->position() == QPointF(28,28);
         })) return false;
-        if (!space()) return false;
+        pointer(timeline, .65, QEvent::MouseMove);
+        if (!until("fullscreen playback hides controls and the stationary preview", [&] {
+            return hiddenControls() && !picture->isVisible() && !player.paused;
+        })) return false;
+        if (!space() || !until("pause feedback leaves fullscreen controls hidden", [&] {
+            return player.paused && card("pause", "Paused") && hiddenControls();
+        })) return false;
+        pointer(video, .5, QEvent::MouseMove);
+        if (!until("fullscreen movement restores controls", shownControls)) return false;
         click(full, .5);
-        if (!until("exit fullscreen", [&] { return window.windowState() == Qt::WindowNoState; })) return false;
+        if (!until("exit fullscreen", [&] { return window.windowState() == Qt::WindowNoState && shownControls(); })) return false;
         player.seek(6);
         if (!until("seek before episode switch", [&] { return std::abs(player.position - 6.) < .2; })) return false;
 #include "NavigationChecks.inc"
