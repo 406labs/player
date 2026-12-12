@@ -1,0 +1,71 @@
+        {
+            auto *navigation = player.findChild<Navigation *>();
+            auto *panel = root.findChild<QObject *>("navigation");
+            if (!navigation || !panel) { qCritical("Missing navigation controls"); return false; }
+            if (!until("chapter list names the current section", [&] {
+                return navigation->chapterAt(player.position) == 1 &&
+                    navigation->chapterTitle(player.position) == "Middle";
+            })) return false;
+            navigation->chapter(1);
+            if (!until("next chapter names destination", [&] {
+                return std::abs(player.position - 8.) < .1 && feedback->property("detail") == "End";
+            })) return false;
+            navigation->chapter(-1);
+            if (!until("previous chapter seeks back", [&] {
+                return std::abs(player.position - 4.) < .1 && feedback->property("detail") == "Middle";
+            })) return false;
+            if (!QMetaObject::invokeMethod(panel, "show") || !until("navigation popup", [&] {
+                return panel->property("visible").toBool() && item("navigationTime") && item("navigationSubmit");
+            })) return false;
+            item("navigationTime")->setProperty("text", "0:99");
+            click(item("navigationSubmit"), .5);
+            if (!until("invalid jump keeps the form open", [&] {
+                return panel->property("visible").toBool() && navigation->parseTime("0::1") < 0 &&
+                    navigation->parseTime("1.5:20") < 0 && navigation->parseTime("13") < 0;
+            })) return false;
+            item("navigationTime")->setProperty("text", "0:00:02.5");
+            click(item("navigationSubmit"), .5);
+            if (!until("jump accepts fractional seconds and stays paused", [&] {
+                double time = 0;
+                int seeking = 1;
+                return !panel->property("visible").toBool() && player.paused &&
+                    mpv_get_property(player.handle(), "seeking", MPV_FORMAT_FLAG, &seeking) >= 0 && !seeking &&
+                    mpv_get_property(player.handle(), "time-pos", MPV_FORMAT_DOUBLE, &time) >= 0 && std::abs(time - 2.5) < .05;
+            })) return false;
+            const double origin = player.position;
+            navigation->frame(1);
+            if (!until("next frame pauses and advances one frame", [&] {
+                return player.paused && player.position > origin + .01 && player.position < origin + .1;
+            })) return false;
+            navigation->frame(-1);
+            if (!until("previous frame returns to origin", [&] {
+                return player.paused && std::abs(player.position - origin) < .03;
+            })) return false;
+            navigation->markCurrent();
+            navigation->mark(5.05, "  second   cue ");
+            navigation->mark(5.08, "");
+            if (!until("bookmarks collapse near duplicates and clean labels", [&] {
+                const auto marks = navigation->bookmarks();
+                return marks.size() == 2 && marks.last().toMap().value("label") == "second cue" &&
+                    !marks.first().toMap().value("label").toString().isEmpty();
+            })) return false;
+            if (navigation->mark(5.02, "conflict", 0) || !navigation->mark(5.6, "Later", 0)) return false;
+            navigation->visit(1);
+            navigation->bookmark(-1);
+            if (!until("edited bookmarks sort and disambiguate shared seconds", [&] {
+                return navigation->bookmarkClock(5.05) == "0:05.0" && navigation->bookmarkClock(5.6) == "0:05.6" &&
+                    std::abs(player.position - 5.05) < .1 && card("bookmark", "Bookmark 0:05.0 · second cue", true);
+            })) return false;
+            navigation->bookmark(1);
+            navigation->remove();
+            navigation->restore();
+            navigation->removeAll();
+            navigation->mark(5.6, "New label");
+            navigation->restore();
+            if (!until("bookmark undo preserves newer edits", [&] {
+                const auto marks = navigation->bookmarks();
+                return marks.size() == 2 && marks.last().toMap().value("label") == "New label" &&
+                    !navigation->removedCount();
+            })) return false;
+            player.seek(6);
+        }

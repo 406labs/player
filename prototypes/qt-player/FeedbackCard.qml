@@ -6,13 +6,15 @@ Rectangle {
     required property color accent
     property string symbol: ""
     property string message: ""
+    property string detail: ""
     // A negative value means no progress bar. Zero is a real level.
     property real progress: -1
     readonly property int inset: compact ? 10 : 20
     readonly property int verticalInset: compact ? 7 : 16
-    function show(icon, text, fraction) {
+    function show(icon, text, fraction, chapter = "") {
         symbol = icon
         message = text
+        detail = chapter
         progress = fraction
         timeout.restart()
     }
@@ -22,12 +24,19 @@ Rectangle {
     x: compact ? 10 : 28
     y: compact ? 48 : 28
     width: Math.max(bar.visible ? bar.width : 0, caption.width) + 2 * inset
-    height: caption.height + 2 * verticalInset + (bar.visible ? 15 : 0)
+    height: caption.height + 2 * verticalInset + (bar.visible ? 15 : 0) + (chapter.visible ? 22 : 0)
     radius: compact ? 8 : 14
     color: "#bf000000"
     border.color: compact ? "transparent" : "#1fffffff"
     Accessible.role: Accessible.StaticText
-    Accessible.name: message
+    Accessible.name: message + " " + detail
+    Text {
+        id: chapter
+        visible: !card.compact && card.detail.length > 0
+        text: card.detail; textFormat: Text.PlainText; elide: Text.ElideRight
+        x: card.inset; y: caption.y + caption.height + 4; width: card.width - 2 * card.inset
+        font.pixelSize: 13; color: card.accent
+    }
     Row {
         id: caption
         x: card.inset; y: card.verticalInset; spacing: card.compact ? 5 : 8
@@ -38,7 +47,7 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter
         }
         Text {
-            text: card.message; color: "white"
+            text: card.message; textFormat: Text.PlainText; color: "white"
             font.pixelSize: card.compact ? 12 : 18
             font.weight: Font.DemiBold
             width: Math.min(implicitWidth, card.parent.width - 2 * (card.x + card.inset) - icon.width - caption.spacing)
@@ -52,7 +61,7 @@ Rectangle {
         id: bar
         objectName: "feedbackProgress"
         visible: !card.compact && card.progress >= 0
-        x: card.inset; y: caption.y + caption.height + 10
+        x: card.inset; y: caption.y + caption.height + 10 + (chapter.visible ? 22 : 0)
         width: 180; height: 5; radius: 2.5; color: "#1fffffff"
         Rectangle {
             width: parent.width * Math.max(0, Math.min(1, card.progress))

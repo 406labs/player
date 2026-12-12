@@ -1,4 +1,7 @@
 #include "Playback.h"
+#include "History.h"
+#include "Navigation.h"
+#include "Preferences.h"
 #include "Smoke.h"
 #include "VideoSurface.h"
 #include <QApplication>
@@ -12,6 +15,7 @@
 #include <QQuickGraphicsDevice>
 #include <QQuickRenderControl>
 #include <QQuickWindow>
+#include <QScreen>
 #include <QSettings>
 #include <QTemporaryDir>
 #include <clocale>
@@ -19,13 +23,25 @@
 class Shell : public QObject {
     Q_OBJECT
 public:
-    Shell(QQuickWindow &window, bool hidden) : window(window), hidden(hidden) {}
+    Shell(QQuickWindow &window, Playback &player, bool hidden) : window(window), player(player), hidden(hidden) {
+        connect(&player, &Playback::restoreWindow, this, [this] {
+            if (ui && ui->property("compact").toBool()) togglePip();
+        });
+        connect(&player, &Playback::mediaReady, this, [this] {
+            if (ui && ui->property("compact").toBool()) fitPip(this->window.screen(), this->window.width());
+        });
+        connect(qApp, &QCoreApplication::aboutToQuit, this, [this] {
+            if (ui && ui->property("compact").toBool()) savePip();
+        });
+    }
     QQuickItem *ui = nullptr;
     Q_INVOKABLE bool startDrag(int edges, QPoint global) {
         dragEdges = Qt::Edges::fromInt(edges);
         dragStart = global;
         dragRect = window.geometry();
-        if (hidden) return false;
+        // Compositors own Wayland placement. Elsewhere use our own edge handling
+        // to keep a fixed video aspect and the opposite edge anchored.
+        if (hidden || !wayland) return false;
         return dragEdges ? window.startSystemResize(dragEdges) : window.startSystemMove();
     }
     Q_INVOKABLE void dragTo(QPoint global) {
@@ -41,19 +57,53 @@ public:
             rect.setTop(qMin(rect.top() + delta.y(), rect.bottom() - window.minimumHeight() + 1));
         if (dragEdges & Qt::BottomEdge)
             rect.setHeight(qMax(window.minimumHeight(), rect.height() + delta.y()));
+        if (dragEdges) {
+            const bool vertical = dragEdges & (Qt::TopEdge | Qt::BottomEdge);
+            const bool horizontal = dragEdges & (Qt::LeftEdge | Qt::RightEdge);
+            const bool byHeight = vertical && (!horizontal || qAbs(delta.y()) * ratio > qAbs(delta.x()));
+            rect.setSize(pipSize(byHeight ? qRound(rect.height() * ratio) : rect.width()));
+            if (dragEdges & Qt::LeftEdge) rect.moveRight(dragRect.right());
+            if (dragEdges & Qt::TopEdge) rect.moveBottom(dragRect.bottom());
+        }
         window.setGeometry(rect);
+    }
+    Q_INVOKABLE void finishDrag() {
+        if (wayland || dragEdges || !window.screen()) return;
+        const QRect area = window.screen()->availableGeometry().adjusted(20, 20, -20, -20);
+        const QPoint target(window.x() < area.center().x() ? area.left() : area.right() + 1 - window.width(),
+                            window.y() < area.center().y() ? area.top() : area.bottom() + 1 - window.height());
+        const QPoint distance = target - window.position();
+        if (qAbs(distance.x()) <= 40 && qAbs(distance.y()) <= 40) window.setPosition(target);
     }
     Q_INVOKABLE void togglePip() {
         if (!ui) return;
         const bool entering = !ui->property("compact").toBool();
         if (entering) {
+            if (!player.loaded || !player.hasVideo) return;
             previousState = window.windowState();
             if (previousState != Qt::WindowNoState) window.setWindowState(Qt::WindowNoState);
             previous = window.geometry();
-            window.setFlag(Qt::WindowStaysOnTopHint, true);
-            window.resize(380, 260);
+            previousFlags = window.flags();
+            window.setFlags(previousFlags | Qt::WindowStaysOnTopHint | Qt::FramelessWindowHint);
+            QSettings settings;
+            auto *screen = window.screen();
+            const auto name = settings.value("pip/screen").toString();
+            for (auto *candidate : QGuiApplication::screens())
+                if (!name.isEmpty() && candidate->name() == name) screen = candidate;
+            fitPip(screen, settings.value("pip/width", 400).toInt());
+            if (!wayland && screen) {
+                const auto area = screen->availableGeometry();
+                const int dx = area.width() - window.width(), dy = area.height() - window.height();
+                const auto x = settings.value("pip/x", 1.).toDouble(), y = settings.value("pip/y", 0.).toDouble();
+                window.setPosition(area.topLeft() + (settings.contains("pip/x")
+                    ? QPoint(qRound(dx * qBound(0., x, 1.)), qRound(dy * qBound(0., y, 1.)))
+                    : QPoint(qMax(0, dx - 20), 20)));
+            }
         } else {
-            window.setFlag(Qt::WindowStaysOnTopHint, false);
+            savePip();
+            window.setFlags(previousFlags);
+            window.setMaximumSize({16777215, 16777215});
+            window.setMinimumSize({320, 200});
             window.setGeometry(previous);
         }
         ui->setProperty("compact", entering);
@@ -69,7 +119,36 @@ public:
         else if (window.windowState() == Qt::WindowFullScreen) toggleFullscreen();
     }
 private:
+    QSize pipSize(int width) const {
+        const int w = qBound(window.minimumWidth(), width, window.maximumWidth());
+        return {w, qRound(w / ratio)};
+    }
+    void fitPip(QScreen *screen, int width) {
+        int64_t w = 0, h = 0;
+        mpv_get_property(player.handle(), "dwidth", MPV_FORMAT_INT64, &w);
+        mpv_get_property(player.handle(), "dheight", MPV_FORMAT_INT64, &h);
+        ratio = w > 0 && h > 0 ? qBound(.25, double(w) / h, 4.) : 16. / 9.;
+        const auto area = screen ? screen->availableSize() : QSize(1280, 800);
+        const int maximum = qRound(qMin(qMin(900., area.width() * .8), qMin(600., area.height() * .8) * ratio));
+        const int minimum = qMin(maximum, qMax(240, qRound(156 * ratio)));
+        window.setMinimumSize({minimum, qRound(minimum / ratio)});
+        window.setMaximumSize({maximum, qRound(maximum / ratio)});
+        window.resize(pipSize(width));
+    }
+    void savePip() {
+        QSettings settings;
+        settings.setValue("pip/width", window.width());
+        if (wayland || !window.screen()) return;
+        const auto area = window.screen()->availableGeometry();
+        settings.setValue("pip/screen", window.screen()->name());
+        settings.setValue("pip/x", double(window.x() - area.x()) / qMax(1, area.width() - window.width()));
+        settings.setValue("pip/y", double(window.y() - area.y()) / qMax(1, area.height() - window.height()));
+    }
+    const bool wayland = QGuiApplication::platformName().startsWith("wayland");
+    double ratio = 16. / 9.;
+    Qt::WindowFlags previousFlags;
     QQuickWindow &window;
+    Playback &player;
     bool hidden;
     Qt::WindowState previousState = Qt::WindowNoState;
     Qt::Edges dragEdges;
@@ -104,6 +183,8 @@ int main(int argc, char **argv) {
     const QString media = args.positionalArguments().value(0);
     QTemporaryDir settings;
     if (smoke) {
+        qunsetenv("PLAYER_QT_IMPORT_HISTORY");
+        qunsetenv("PLAYER_QT_IMPORT_PLAYBACK");
         if (!settings.isValid() || !QFileInfo(media).isFile()) { qCritical("Smoke test requires a fixture file"); return 2; }
         QSettings::setDefaultFormat(QSettings::IniFormat);
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settings.path());
@@ -122,9 +203,13 @@ int main(int argc, char **argv) {
     }
     // Destroy mpv after the Quick window and before releasing the GL context.
     auto *images = new PreviewImages;
-    Playback player(images, smoke);
+    History history;
+    Playback player(images, history, smoke);
+    Preferences preferences(player);
     QQmlEngine engine;
+    QObject::connect(&engine, &QQmlEngine::quit, &app, &QCoreApplication::quit);
     engine.addImageProvider("frames", images);
+    engine.addImageProvider("history", new HistoryStills);
     std::unique_ptr<QQuickWindow> window(smoke ? new QQuickWindow(control.get()) : new QQuickWindow);
     window->setFormat(format);
     if (smoke) window->setGraphicsDevice(QQuickGraphicsDevice::fromOpenGLContext(&context));
@@ -135,7 +220,10 @@ int main(int argc, char **argv) {
     });
     window->resize(800, 546);
     window->setMinimumSize({320, 200});
-    Shell shell(*window, smoke);
+    Shell shell(*window, player, smoke);
+    engine.rootContext()->setContextProperty("historyModel", &history);
+    engine.rootContext()->setContextProperty("nav", &player.navigation);
+    engine.rootContext()->setContextProperty("prefs", &preferences);
     engine.rootContext()->setContextProperty("playback", &player);
     engine.rootContext()->setContextProperty("shell", &shell);
     QQmlComponent component(&engine, QUrl("qrc:/Player.qml"));

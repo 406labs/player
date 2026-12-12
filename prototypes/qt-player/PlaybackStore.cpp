@@ -1,0 +1,285 @@
+#include "PlaybackStore.h"
+
+#include <QCryptographicHash>
+#include <QDateTime>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QMap>
+#include <QSettings>
+#include <algorithm>
+#include <cmath>
+
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#else
+#include <sys/stat.h>
+#endif
+#if defined(Q_OS_MACOS) || defined(Q_OS_LINUX)
+#include <sys/xattr.h>
+#endif
+#ifdef Q_OS_MACOS
+#include <CoreFoundation/CoreFoundation.h>
+#endif
+
+namespace {
+QString digest(const QString &value) {
+    return QString::fromLatin1(QCryptographicHash::hash(value.toUtf8(), QCryptographicHash::Sha256).toHex());
+}
+
+// Prefer an ID that survives renames and same-volume moves. Include creation time
+// where available so reusing an inode doesn't resurrect a deleted file's progress.
+QString identity(const QString &path) {
+#ifdef Q_OS_WIN
+    const auto native = QDir::toNativeSeparators(path);
+    HANDLE handle = CreateFileW(reinterpret_cast<LPCWSTR>(native.utf16()), 0,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (handle != INVALID_HANDLE_VALUE) {
+        BY_HANDLE_FILE_INFORMATION info{};
+        bool valid = GetFileInformationByHandle(handle, &info);
+        CloseHandle(handle);
+        if (valid && (info.nFileIndexHigh || info.nFileIndexLow))
+            return QString("win:%1:%2:%3:%4:%5").arg(info.dwVolumeSerialNumber)
+                .arg(info.nFileIndexHigh).arg(info.nFileIndexLow)
+                .arg(info.ftCreationTime.dwHighDateTime).arg(info.ftCreationTime.dwLowDateTime);
+    }
+#else
+    struct stat info{};
+    if (::stat(QFile::encodeName(path).constData(), &info) == 0 && info.st_ino) {
+        const auto birth = QFileInfo(path).birthTime();
+        return QString("unix:%1:%2:%3").arg(info.st_dev).arg(info.st_ino)
+            .arg(birth.isValid() ? birth.toMSecsSinceEpoch() : 0);
+    }
+#endif
+    return QFileInfo(path).absoluteFilePath();
+}
+
+#ifdef Q_OS_MACOS
+// RecordStore hashes the textual description of Foundation's resource IDs.
+// CFCopyDescription includes process-specific addresses, unlike NSData.description.
+QString resourceId(CFURLRef url, CFStringRef property) {
+    CFTypeRef value = nullptr;
+    if (!CFURLCopyResourcePropertyForKey(url, property, &value, nullptr) || !value) return {};
+    QString description;
+    if (CFGetTypeID(value) == CFDataGetTypeID()) {
+        const auto bytes = static_cast<CFDataRef>(value);
+        const auto size = CFDataGetLength(bytes);
+        const auto data = QByteArray::fromRawData(reinterpret_cast<const char *>(CFDataGetBytePtr(bytes)), size);
+        description = QString("{length = %1, bytes = 0x%2}").arg(size).arg(QString::fromLatin1(data.toHex()));
+    }
+    CFRelease(value);
+    return description;
+}
+
+QString swiftIdentity(const QString &path) {
+    const auto bytes = QFile::encodeName(path);
+    auto url = CFURLCreateFromFileSystemRepresentation(nullptr,
+        reinterpret_cast<const UInt8 *>(bytes.constData()), bytes.size(), false);
+    if (!url) return {};
+    const auto volume = resourceId(url, kCFURLVolumeIdentifierKey);
+    const auto file = resourceId(url, kCFURLFileResourceIdentifierKey);
+    CFRelease(url);
+    return volume.isEmpty() || file.isEmpty() ? QString() : volume + ":" + file;
+}
+#endif
+
+QJsonObject decode(const QByteArray &bytes) {
+    const auto data = QJsonDocument::fromJson(bytes).object();
+    if (data.value("version").toInt() != 1 || !data.value("position").isDouble() ||
+        !data.value("duration").isDouble() || !data.value("externalSubtitles").isArray() ||
+        !data.value("syncByTrack").isObject()) return {};
+    for (const auto &field : {"audioKey", "subtitleKey"}) {
+        const auto value = data.value(field);
+        if (!value.isUndefined() && !value.isNull() && !value.isString()) return {};
+    }
+    const auto audio = data.value("audioDelayByTrack"), marks = data.value("bookmarks");
+    if (!audio.isUndefined() && !audio.isNull() && !audio.isObject()) return {};
+    if (!marks.isUndefined() && !marks.isNull() && !marks.isArray()) return {};
+    for (const auto &path : data.value("externalSubtitles").toArray())
+        if (!path.isString()) return {};
+    for (const auto &delay : data.value("audioDelayByTrack").toObject())
+        if (!delay.isDouble()) return {};
+    for (const auto &value : data.value("syncByTrack").toObject()) {
+        const auto sync = value.toObject();
+        const double rate = sync.value("rate").toDouble();
+        if (!sync.value("offset").isDouble() || rate < 0.1 || rate > 10) return {};
+    }
+    return data;
+}
+
+QVariantList orderedBookmarks(const QJsonArray &items) {
+    // As in BookmarkList, the first entry within 100 ms wins.
+    QMap<double, QVariant> ordered;
+    for (const auto &value : items) {
+        auto item = value.toObject();
+        const double time = item.value("time").toDouble(-1);
+        if (time < 0) continue;
+        const auto next = ordered.lowerBound(time);
+        if (next != ordered.end() && next.key() - time < .1) continue;
+        if (next != ordered.begin() && time - std::prev(next).key() < .1) continue;
+        const auto label = item.value("label").toString().simplified();
+        if (label.isEmpty()) item.remove("label");
+        else item.insert("label", label.size() > 80 ? label.left(79).trimmed() + QChar(0x2026) : label);
+        ordered.insert(time, item.toVariantMap());
+    }
+    return ordered.values();
+}
+
+#if defined(Q_OS_MACOS) || defined(Q_OS_LINUX)
+QJsonObject attribute(const QString &path, const char *name) {
+    const auto encoded = QFile::encodeName(path);
+    auto read = [&](char *buffer, size_t size) {
+#ifdef Q_OS_MACOS
+        return getxattr(encoded.constData(), name, buffer, size, 0, 0);
+#else
+        return getxattr(encoded.constData(), name, buffer, size);
+#endif
+    };
+    const auto length = read(nullptr, 0);
+    if (length <= 0 || length > 1048576) return {};
+    QByteArray bytes(length, Qt::Uninitialized);
+    if (read(bytes.data(), length) != length) return {};
+    return decode(bytes);
+}
+#endif
+
+QJsonObject imported(const QString &path) {
+    const auto folder = qEnvironmentVariable("PLAYER_QT_IMPORT_PLAYBACK");
+    if (folder.isEmpty() || !QFileInfo(folder).isDir()) return {};
+    const QDir copies(folder);
+    QStringList ids;
+#ifdef Q_OS_MACOS
+    const auto macId = swiftIdentity(path);
+    if (!macId.isEmpty()) ids << macId;
+#endif
+    ids << QFileInfo(path).absoluteFilePath();
+    for (const auto &id : ids) {
+        QFile json(copies.filePath(digest(id) + ".json"));
+        if (json.open(QIODevice::ReadOnly)) {
+            const auto record = decode(json.readAll());
+            if (!record.isEmpty()) return record;
+        }
+    }
+    // Never inspect the original media's attributes. Only accept copied media
+    // inside the explicitly supplied directory, even when given a symlink.
+#if defined(Q_OS_MACOS) || defined(Q_OS_LINUX)
+    const auto root = copies.canonicalPath();
+    const auto file = QFileInfo(path).canonicalFilePath();
+    if (root.isEmpty() || !file.startsWith(root + "/")) return {};
+#ifdef Q_OS_MACOS
+    const auto record = attribute(file, "com.406labs.player.playback");
+    return record.isEmpty() ? attribute(file, "com.carlos.player.playback") : record;
+#else
+    return attribute(file, "user.406labs.player.playback");
+#endif
+#else
+    return {};
+#endif
+}
+
+int watchPercent(double seconds, double length) {
+    if (!std::isfinite(seconds) || !std::isfinite(length) || seconds < 0 || length <= 0) return 0;
+    const int percent = int(std::min(1., seconds / length) * 100);
+    return percent > 0 && length - seconds <= 5 ? 100 : percent;
+}
+}
+
+int PlaybackRecord::percent() const {
+    return watchPercent(position, duration);
+}
+
+void PlaybackRecord::updateProgress(double seconds, double length) {
+    if (!watchPercent(seconds, length)) return;
+    position = seconds;
+    duration = length;
+    legacyResume = 0;
+}
+
+double PlaybackRecord::resumePosition() const {
+    if (duration == 0 && std::isfinite(legacyResume) && legacyResume >= 1) return legacyResume;
+    return std::isfinite(position) && std::isfinite(duration) && position >= 1 && duration - position > 5
+        ? position : 0;
+}
+
+double PlaybackRecord::delay(bool audio, const QString &key) const {
+    if (audio) return data.value("audioDelayByTrack").toObject().value(key).toDouble();
+    return data.value("syncByTrack").toObject().value(key).toObject().value("offset").toDouble();
+}
+
+double PlaybackRecord::subtitleRate(const QString &key) const {
+    return data.value("syncByTrack").toObject().value(key).toObject().value("rate").toDouble(1.);
+}
+
+void PlaybackRecord::setDelay(bool audio, const QString &key, double seconds) {
+    if (key.isEmpty() || key == "off" || !std::isfinite(seconds)) return;
+    if (audio) {
+        auto delays = data.value("audioDelayByTrack").toObject();
+        delays.insert(key, seconds);
+        data.insert("audioDelayByTrack", delays);
+    } else {
+        auto tracks = data.value("syncByTrack").toObject();
+        auto sync = tracks.value(key).toObject();
+        sync.insert("offset", seconds);
+        sync.insert("rate", subtitleRate(key));
+        tracks.insert(key, sync);
+        data.insert("syncByTrack", tracks);
+    }
+}
+
+QString PlaybackStore::trackKey(bool audio, int id, int ffIndex, const QString &codec,
+                                const QString &title, const QString &language, const QString &externalFile) {
+    if (!externalFile.isEmpty()) return "external:" + QFileInfo(externalFile).absoluteFilePath();
+    QStringList parts;
+    if (!title.isEmpty()) parts << title;
+    if (!language.isEmpty()) parts << language;
+    if (parts.isEmpty()) parts << (audio ? "Audio " : "Subtitle ") + QString::number(id);
+    return "embedded:" + QString::number(ffIndex < 0 ? id : ffIndex) + ":" + codec + ":" + parts.join(QStringLiteral(" \u00b7 "));
+}
+
+PlaybackRecord PlaybackStore::load(const QString &file) const {
+    PlaybackRecord record;
+    if (file.isEmpty()) return record;
+    QSettings settings;
+    record.loadedPath = file;
+    record.storageKey = "playback/" + digest(identity(file));
+    auto data = decode(settings.value(record.storageKey).toByteArray());
+    if (data.isEmpty()) data = imported(file);
+    if (data.isEmpty()) {
+        // Earlier versions only saved a position. Duration is unknown until playback.
+        record.legacyResume = settings.value("resume/" + digest(file)).toDouble();
+        return record;
+    }
+    record.data = data;
+    record.legacyResume = data.value("legacyResume").toDouble();
+    record.position = data.value("position").toDouble();
+    record.duration = data.value("duration").toDouble();
+    record.audioKey = data.value("audioKey").toString();
+    record.subtitleKey = data.value("subtitleKey").toString();
+    for (const auto &value : data.value("externalSubtitles").toArray())
+        record.externalSubtitles << value.toString();
+    record.bookmarks = orderedBookmarks(data.value("bookmarks").toArray());
+    return record;
+}
+
+bool PlaybackStore::save(const QString &file, const PlaybackRecord &record) const {
+    if (file.isEmpty() || !std::isfinite(record.position) || !std::isfinite(record.duration)) return false;
+    auto data = record.data; // Preserve Swift sync shifts and future fields on round trips.
+    data.insert("version", 1);
+    data.insert("position", record.position);
+    data.insert("duration", record.duration);
+    if (record.legacyResume >= 1) data.insert("legacyResume", record.legacyResume);
+    else data.remove("legacyResume");
+    data.insert("audioKey", record.audioKey.isEmpty() ? QJsonValue::Undefined : QJsonValue(record.audioKey));
+    data.insert("subtitleKey", record.subtitleKey.isEmpty() ? QJsonValue::Undefined : QJsonValue(record.subtitleKey));
+    data.insert("externalSubtitles", QJsonArray::fromStringList(record.externalSubtitles));
+    data.insert("bookmarks", QJsonArray::fromVariantList(record.bookmarks));
+    if (!data.contains("syncByTrack")) data.insert("syncByTrack", QJsonObject{});
+    QSettings settings;
+    // A rename or replacement during playback must not redirect the next periodic save.
+    const auto key = file == record.loadedPath ? record.storageKey : "playback/" + digest(identity(file));
+    settings.setValue(key, QJsonDocument(data).toJson(QJsonDocument::Compact));
+    settings.sync();
+    return settings.status() == QSettings::NoError;
+}

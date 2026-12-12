@@ -1,5 +1,9 @@
 #include "Smoke.h"
 #include "Playback.h"
+#include "History.h"
+#include "Navigation.h"
+#include "Preferences.h"
+#include <QFileInfo>
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QGuiApplication>
@@ -67,6 +71,8 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         return count;
     };
     auto test = [&] {
+        History &history = player.history;
+        const auto originalFile = QFileInfo(QCoreApplication::arguments().last()).canonicalFilePath();
         if (!until("playback and correctly oriented video pixels", [&] { return player.position > .1 && orientedVideo(); })) return false;
         char *hwdec = mpv_get_property_string(player.handle(), "hwdec-current");
         qInfo("Active video decoder backend: %s", hwdec ? hwdec : "unreported");
@@ -119,6 +125,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         if (!output.isEmpty()) capture().save(output + ".hover.png");
         pointer(video, .7, QEvent::MouseMove);
         if (!until("leaving timeline clears preview", [&] { return player.preview.isEmpty() && !picture->isVisible(); })) return false;
+#include "SeekChecks.inc"
         click(item("play"), .5);
         if (!until("pauseIndicator from transport", [&] {
             return player.paused && card("pause", "Paused") && feedback->position() == QPointF(28,28)
@@ -200,6 +207,17 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             return player.audioTracks.size() == 2 && player.audioTracks.last().toMap()["selected"].toBool()
                 && std::abs(player.audioDelay - .1) < .001 && std::abs(player.subtitleDelay + .2) < .001;
         })) return false;
+        const auto timing = [&](const char *property, double expected) {
+            double value = 0;
+            return mpv_get_property(player.handle(), property, MPV_FORMAT_DOUBLE, &value) >= 0 &&
+                std::abs(value - expected) < .001;
+        };
+        player.chooseTrack(true, player.audioTracks.first().toMap()["trackId"].toInt());
+        if (!until("switching audio resets only audio timing", [&] {
+            return timing("audio-delay", 0) && timing("sub-delay", -.2);
+        })) return false;
+        player.chooseTrack(true, player.audioTracks.last().toMap()["trackId"].toInt());
+        if (!until("switching back restores audio timing", [&] { return timing("audio-delay", .1); })) return false;
         selectTrack("ccButton", player.subtitleTracks.first());
         if (!until("subtitleTrackIndicator and visible glyphs", [&] {
             return player.subtitles && whitePixels() > 70 &&
@@ -271,7 +289,8 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         pointer(pip, .5, QEvent::MouseMove);
         click(pip, .5);
         if (!until("compact video and floating window flag", [&] {
-            return root.property("compact").toBool() && window.width() == 380 &&
+            return root.property("compact").toBool() && window.size() == QSize(400,225) &&
+                window.flags().testFlag(Qt::FramelessWindowHint) &&
                 window.flags().testFlag(Qt::WindowStaysOnTopHint) && orientedVideo();
         })) return false;
         click(item("play"), .5);
@@ -288,21 +307,26 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             mouse(start + delta, QEvent::MouseButtonRelease, Qt::NoButton);
         };
         const auto original = window.position();
-        drag({130,80}, {35,23});
+        drag({130,80}, {-74,62});
         const bool wayland = QGuiApplication::platformName().startsWith("wayland");
         if (!wayland && !until("PiP video drag moves window", [&] {
-            return window.position() == original + QPoint(35,23);
+            return window.position() == original + QPoint(-74,62);
         })) return false;
-        drag({377,257}, {52,30});
-        if (!until("PiP corner drag resizes video", [&] { return window.size() == QSize(432,290) && orientedVideo(); })) return false;
+        if (!wayland) {
+            drag({130,80}, {64,-52});
+            if (!until("PiP snaps near a screen corner", [&] { return window.position() == original; })) return false;
+        }
+        drag({397,222}, {52,18});
+        if (!until("PiP corner drag keeps video aspect", [&] { return window.size() == QSize(452,254) && orientedVideo(); })) return false;
         drag({2,100}, {200,0});
         if (!until("PiP edge drag respects minimum", [&] { return window.width() == window.minimumWidth(); })) return false;
+        const auto savedSize = window.size();
         click(pip, .5);
         if (!until("restored window geometry", [&] { return !root.property("compact").toBool() && window.size() == QSize(800,546) && orientedVideo(); })) return false;
         window.setWindowState(Qt::WindowMaximized);
         click(pip, .5);
         if (!until("PiP leaves maximized state", [&] {
-            return window.windowState() == Qt::WindowNoState && window.width() == 380;
+            return window.windowState() == Qt::WindowNoState && window.size() == savedSize;
         })) return false;
         click(pip, .5);
         if (!until("PiP restores maximized state", [&] { return window.windowState() == Qt::WindowMaximized; })) return false;
@@ -319,33 +343,111 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         if (!until("exit fullscreen", [&] { return window.windowState() == Qt::WindowNoState; })) return false;
         player.seek(6);
         if (!until("seek before episode switch", [&] { return std::abs(player.position - 6.) < .2; })) return false;
+#include "NavigationChecks.inc"
         click(item("next"), .5);
         if (!until("nextFileIndicator", [&] { return card("next", "2/2 · Episode 10.mkv"); })) return false;
-        if (!until("next episode loads and clears timing", [&] {
-            return player.episode == 1 && player.duration > 5 && player.audioDelay == 0 && player.subtitleDelay == 0
+        if (!until("next episode advances after paused switch and clears timing", [&] {
+            return player.episode == 1 && player.position > .08 && !player.paused && player.audioDelay == 0 && player.subtitleDelay == 0
                 && item("previous")->isEnabled() && !item("next")->isEnabled() && orientedVideo();
         })) return false;
         player.stepEpisode(1);
         if (!until("last file boundary", [&] { return card("next", "Last file in this folder"); })) return false;
         click(item("previous"), .5);
         if (!until("previousFileIndicator", [&] { return card("previous", "1/2 · Episode 2.mkv"); })) return false;
-        if (!until("resume on reopen", [&] { return player.duration > 5 && std::abs(player.position-player.duration*.5) < .4; })) return false;
+        if (!until("reopen restores position, bookmarks, audio, timing and captions off", [&] {
+            return player.duration > 5 && std::abs(player.position-player.duration*.5) < .4
+                && player.navigation.bookmarks().size() == 2 && player.audioTracks.size() == 2
+                && player.audioTracks.last().toMap()["selected"].toBool() && timing("audio-delay", .1)
+                && !player.subtitleTracks.isEmpty() && !player.subtitleTracks.first().toMap()["selected"].toBool();
+        })) return false;
+        player.chooseTrack(false, player.subtitleTracks.first().toMap()["trackId"].toInt());
+        if (!until("subtitle timing retained while off across files", [&] { return timing("sub-delay", -.2); })) return false;
+        player.togglePause();
+        player.seek(9);
+        if (!until("pause near end is not EOF", [&] {
+            return player.paused && player.nextFile.isEmpty() && std::abs(player.position - 9) < .2;
+        })) return false;
         player.openEpisode(1);
         if (!until("direct open clears feedback", [&] {
             return player.episode == 1 && player.duration > 5 && !feedback->isVisible();
         })) return false;
+        player.openEpisode(0);
+        if (!until("final five seconds restart at zero and retain watched record", [&] {
+            return player.episode == 0 && player.position > .05 && player.position < 2 && !player.paused &&
+                PlaybackStore().load(originalFile).watched();
+        })) return false;
         const char *nearEnd[] = {"seek", "11.7", "absolute+exact", nullptr};
         int resume = 0;
-        if (mpv_command(player.handle(), nearEnd) < 0 ||
-            mpv_set_property(player.handle(), "pause", MPV_FORMAT_FLAG, &resume) < 0) return false;
+        const auto finish = [&] {
+            return mpv_command(player.handle(), nearEnd) >= 0 &&
+                mpv_set_property(player.handle(), "pause", MPV_FORMAT_FLAG, &resume) >= 0;
+        };
+        auto *prompt = root.findChild<QObject *>("nextPrompt");
+        if (!finish() || !until("first EOF pins slider and prompts for next file", [&] {
+            return player.paused && player.position == player.duration && timeline->property("position").toDouble() == 1 &&
+                player.nextFile == "Episode 10.mkv" && prompt && prompt->property("visible").toBool();
+        })) return false;
+        if (!output.isEmpty()) capture().save(output + ".prompt.png");
+        player.seek(10);
+        player.respondToNext(true, true);
+        if (!until("seeking invalidates prompt and stale remembered decision", [&] {
+            return player.nextFile.isEmpty() && !prompt->property("visible").toBool() && player.episode == 0 &&
+                player.policy() == "ask" && std::abs(player.position - 10) < .2;
+        })) return false;
+        player.togglePause();
+        if (!until("reaching EOF again prompts again", [&] { return !player.nextFile.isEmpty(); })) return false;
+        player.stepEpisode(-1);
+        if (!until("previous at folder start preserves prompt", [&] {
+            return !player.nextFile.isEmpty() && card("previous", "First file in this folder");
+        })) return false;
+        player.stepEpisode(1);
+        if (!until("next at EOF clears prompt and starts new clock", [&] {
+            return player.episode == 1 && player.nextFile.isEmpty() && player.position > .1 && !player.paused;
+        })) return false;
+        if (!finish()) return false;
         if (!until("automatic EOF pause stays silent", [&] {
             int eof = 0;
-            return player.paused && !feedback->isVisible() &&
+            return player.paused && player.position == player.duration && !feedback->isVisible() &&
                 mpv_get_property(player.handle(), "eof-reached", MPV_FORMAT_FLAG, &eof) >= 0 && eof;
         })) return false;
         click(item("play"), .5);
-        return until("replay starts at zero with only the play card", [&] {
+        if (!until("replay starts at zero with only the play card", [&] {
             return !player.paused && player.position > .05 && player.position < 2 && card("play", "Playing");
+        })) return false;
+#include "PreferencesChecks.inc"
+        auto *help = root.findChild<QObject *>("shortcutsPopup");
+        if (!help || !QMetaObject::invokeMethod(help, "open") ||
+            !until("shortcut help opens and blocks playback keys", [&] {
+                return help->property("visible").toBool() && !toggle->property("enabled").toBool();
+            })) return false;
+        QMetaObject::invokeMethod(help, "close");
+#include "HistoryChecks.inc"
+        player.open(originalFile);
+        if (!until("video from home", [&] { return player.loaded && player.hasVideo && player.episode == 0; })) return false;
+        click(pip, .5);
+        if (!until("enter PiP before audio", [&] { return root.property("compact").toBool(); })) return false;
+        player.open(QFileInfo(originalFile).dir().filePath("Season 2/Audio only.m4a"));
+        if (!until("audio exits PiP and disables video actions", [&] {
+            return player.loaded && !player.hasVideo && !pip->isEnabled() && !root.property("compact").toBool() &&
+                player.position > .1 && window.size() == QSize(800,546);
+        })) return false;
+        auto *shell = qmlContext(&root)->contextProperty("shell").value<QObject *>();
+        QMetaObject::invokeMethod(shell, "togglePip");
+        player.requestPreview(2);
+        if (!until("audio rejects PiP and preview", [&] { return !root.property("compact").toBool() && player.preview.isEmpty(); })) return false;
+        player.setPolicy("history");
+        if (!finish() || !until("history policy returns home on completion", [&] { return item("historyHome")->isVisible(); })) return false;
+        player.setPolicy("always");
+        player.open(originalFile);
+        if (!until("play before automatic handoff", [&] { return player.loaded && player.episode == 0; })) return false;
+        if (!finish() || !until("always policy advances without a prompt", [&] {
+            return player.episode == 1 && !player.paused && player.position > .1 && player.nextFile.isEmpty();
+        })) return false;
+        player.setPolicy("never");
+        player.openEpisode(0);
+        if (!until("play before never policy", [&] { return player.loaded && player.episode == 0; })) return false;
+        return finish() && until("never policy holds the completed file", [&] {
+            return player.paused && player.position == player.duration && player.episode == 0 && player.nextFile.isEmpty();
         });
     };
     const bool success = test();
