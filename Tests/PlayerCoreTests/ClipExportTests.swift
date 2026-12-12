@@ -160,4 +160,54 @@ struct ClipExportTests {
         try FileManager.default.removeItem(at: sleeper)
         #expect(try FileManager.default.contentsOfDirectory(atPath: root.path).isEmpty)
     }
+
+    /// Cancelling stops a running ffmpeg at once, even one that ignores SIGTERM as children started
+    /// from dispatch queues do on Linux, and leaves nothing behind.
+    @Test func cancellingStopsARunningExportQuickly() async throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("player-clip-cancel-\(UUID().uuidString)")
+        try fm.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? fm.removeItem(at: root) }
+        let tools = fm.temporaryDirectory.appendingPathComponent("player-clip-tool-\(UUID().uuidString)")
+        try fm.createDirectory(at: tools, withIntermediateDirectories: false)
+        defer { try? fm.removeItem(at: tools) }
+        let started = tools.appendingPathComponent("started")
+        let tool = tools.appendingPathComponent("ffmpeg")
+        try Data("#!/bin/sh\n\(ChildProcessTests.ignoringTerm)touch '\(started.path)'; exec /bin/sleep 30\n".utf8).write(to: tool)
+        try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: tool.path)
+        let request = try ClipExportRequest(source: source, start: 1, end: 2, mode: .separate, directory: root, name: "Clip")
+        let job = ClipExportJob(request: request, executable: tool)
+        let waiter = Task { () -> Result<[URL], Error> in
+            await withCheckedContinuation { continuation in
+                job.start(progress: { _ in }, completion: { continuation.resume(returning: $0) })
+            }
+        }
+        let deadline = Date().addingTimeInterval(10)
+        while !fm.fileExists(atPath: started.path) && Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
+        #expect(fm.fileExists(atPath: started.path))
+        let cancelled = Date()
+        job.cancel()
+        let result = await waiter.value
+        #expect(Date().timeIntervalSince(cancelled) < 10)
+        if case .failure(let error) = result { #expect(error.localizedDescription == "Export cancelled.") }
+        else { Issue.record("Expected cancellation") }
+        #expect(try fm.contentsOfDirectory(atPath: root.path).isEmpty)
+    }
+
+    @Test func aMissingFFmpegSaysHowToInstallIt() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("player-clip-missing-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let request = try ClipExportRequest(source: source, start: 1, end: 2, mode: .separate, directory: root, name: "Clip")
+        let job = ClipExportJob(request: request, ffmpeg: { nil })
+        let result: Result<[URL], Error> = await withCheckedContinuation { continuation in
+            job.start(progress: { _ in }, completion: { continuation.resume(returning: $0) })
+        }
+        guard case .failure(let error) = result else { Issue.record("Expected a missing-ffmpeg failure"); return }
+        #if os(Linux)
+        #expect(error.localizedDescription == "FFmpeg is required to export clips. Install it with your package manager and try again.")
+        #else
+        #expect(error.localizedDescription == "FFmpeg is required to export clips. Install it with Homebrew and try again.")
+        #endif
+    }
 }
