@@ -14,6 +14,7 @@
 #include <QGuiApplication>
 #include <QOffscreenSurface>
 #include <QMouseEvent>
+#include <QKeyEvent>
 #include <QOpenGLContext>
 #include <QOpenGLFramebufferObject>
 #include <QOpenGLFunctions>
@@ -89,6 +90,18 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         auto *bar = item("feedbackProgress");
         auto *toggle = root.findChild<QObject *>("togglePlayback");
         if (!timeline || !picture || !pip || !feedback || !bar || !toggle) return false;
+        QFocusEvent focusIn(QEvent::FocusIn);
+        QCoreApplication::sendEvent(&window, &focusIn);
+        const auto keyPress = [&](Qt::Key key, Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
+            QKeyEvent press(QEvent::KeyPress, key, modifiers, key == Qt::Key_Space ? " " : "");
+            QCoreApplication::sendEvent(&window, &press);
+            QKeyEvent release(QEvent::KeyRelease, key, modifiers);
+            QCoreApplication::sendEvent(&window, &release);
+            return press.isAccepted();
+        };
+        if (!until("History releases keyboard focus on playback", [&] {
+            return window.activeFocusItem() == video;
+        })) return false;
         const auto card = [&](const QString &symbol, const QString &message, bool progress = false) {
             return feedback->isVisible() && feedback->property("symbol") == symbol &&
                 feedback->property("message") == message && bar->isVisible() == progress;
@@ -133,6 +146,11 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             const auto bottom = im.pixelColor(picture->mapToScene({picture->width()/2, picture->height()*3/4}).toPoint());
             return top.red() > top.blue()+80 && bottom.blue() > bottom.red()+80;
         };
+        const auto previewReady = [&] {
+            const double target = timeline->property("hoverSeconds").toDouble();
+            return player.previewUsec == qRound64(target * 1000000.) &&
+                !player.previewApproximate && previewVisible();
+        };
         const double beforeHover = player.position;
         int motion = 0;
         if (!until("moving hover shows thumbnail pixels while playing", [&] {
@@ -141,7 +159,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         })) return false;
         pointer(timeline, .42, QEvent::MouseMove);
         if (!until("live preview catches up with final hover", [&] {
-            return player.previewSecond == 5 && !player.previewApproximate && previewVisible() && !player.paused;
+            return previewReady() && !player.paused;
         })) return false;
         if (!output.isEmpty()) capture().save(output + ".hover.png");
         pointer(video, .7, QEvent::MouseMove);
@@ -153,11 +171,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
                 && feedback->width() < 220 && item("play")->property("symbol") == "play";
         })) return false;
         if (!output.isEmpty()) capture().save(output + ".paused.png");
-        // A hidden QQuickWindow cannot be the active shortcut window. Exercise the
-        // actual Space shortcut's activation handler without taking desktop focus.
-        const auto space = [&] {
-            return toggle->property("enabled").toBool() && QMetaObject::invokeMethod(toggle, "activated");
-        };
+        const auto space = [&] { return keyPress(Qt::Key_Space); };
         const double pausedAt = player.position;
         if (!space() || !until("playIndicator from Space", [&] {
             return !player.paused && player.position > pausedAt + .05 && card("play", "Playing");
@@ -300,6 +314,33 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         click(mute, .5);
         if (!until("unmute restores previous level", [&] { return volumeIs(50); })) return false;
         closeTools();
+        if (!keyPress(Qt::Key_Up) || !until("Up raises volume after closing popover", [&] { return volumeIs(55); })) return false;
+        if (!keyPress(Qt::Key_Down) || !until("Down lowers volume", [&] { return volumeIs(50); })) return false;
+
+        // Read the five-bit frame counter drawn by smoke.sh. A whole-second
+        // cache key, a stale image or a one-frame seek error changes the code.
+        const auto frameCode = [&](QQuickItem *surface) {
+            const auto im = capture();
+            int code = 0;
+            for (int bit = 0; bit < 5; ++bit) {
+                const auto point = surface->mapToScene({surface->width() * (376 + 48 * bit) / 640, surface->height() / 4});
+                if (im.pixelColor(point.toPoint()).green() > 128) code |= 1 << bit;
+            }
+            return code;
+        };
+        int previousCode = -1;
+        for (double fraction : {.44, .48, .44}) {
+            pointer(timeline, fraction, QEvent::MouseMove);
+            if (!until("settled preview at fractional timestamp", previewReady)) return false;
+            const int expected = frameCode(picture);
+            click(timeline, fraction);
+            if (!until("paused click matches the preview frame within the same second", [&] {
+                return player.paused && player.position >= 5 && player.position < 6 &&
+                    expected != previousCode && frameCode(video) == expected;
+            })) return false;
+            previousCode = expected;
+        }
+        pointer(video, .7, QEvent::MouseMove);
         click(item("back"), .5);
         if (!until("backward skip clamps to zero and shows feedback", [&] {
             return player.position < .2 && feedback->isVisible() && feedback->property("symbol") == "skipBack"
@@ -330,8 +371,19 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             })) return false;
         }
         if (!output.isEmpty()) capture().save(output + ".episodes.png");
+        auto *search = item("episodeSearch");
+        search->forceActiveFocus();
+        keyPress(Qt::Key_Space);
+        keyPress(Qt::Key_Left);
+        if (!until("visible episode search keeps Space and Left", [&] {
+            return search->property("text") == " " && search->property("cursorPosition") == 0 &&
+                player.paused && std::abs(player.position - 10) < .2;
+        })) return false;
+        search->setProperty("text", "");
         click(video, .8);
-        if (!until("outside click dismisses episodes", [&] { return !item("episodeList")->isVisible(); })) return false;
+        if (!until("outside click dismisses episodes and restores playback focus", [&] {
+            return !item("episodeList")->isVisible() && window.activeFocusItem() == video;
+        })) return false;
         if (!resizeVideo()) return false;
         for (int width : {538, 537, 398, 397, 320, 800}) {
             window.resize(width, 546);
@@ -347,7 +399,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             }
         }
         pointer(timeline, .42, QEvent::MouseMove);
-        if (!until("paused hover shows cached preview", [&] { return player.previewSecond == 5 && previewVisible(); })) return false;
+        if (!until("paused hover shows cached preview", previewReady)) return false;
         click(timeline, .5);
         if (!until("timeline click seeks backward with feedback", [&] {
             return std::abs(player.position-player.duration*.5) < .4 && card("skipBack", "0:06 / 0:12", true);

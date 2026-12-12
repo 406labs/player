@@ -21,11 +21,16 @@ START=8000
 END=12000
 title=End
 CHAPTERS
+# Encode the frame number modulo 32 as five red/green blocks above the timeline.
+filter='drawbox=x=0:y=180:w=640:h=180:color=blue:t=fill'
+for bit in 0 1 2 3 4; do
+  filter="$filter,drawbox=x=$((352 + 48 * bit)):y=60:w=48:h=60:color=lime:t=fill:enable='bitand(n,$((1 << bit)))'"
+done
 ffmpeg -nostdin -loglevel error -f lavfi -i 'color=red:size=640x360:rate=24:duration=12' \
   -f lavfi -i 'anullsrc=r=48000:cl=stereo:d=12' -f ffmetadata -i "$tmp/chapters.txt" \
   -map_chapters 2 -map 0:v -map 1:a -map 1:a \
   -metadata:s:a:0 title=Original -metadata:s:a:1 title=Commentary -c:a aac \
-  -vf 'drawbox=x=0:y=180:w=640:h=180:color=blue:t=fill' -c:v libx264 -preset ultrafast -pix_fmt yuv420p "$tmp/Episode 2.mkv"
+  -vf "$filter" -c:v libx264 -preset ultrafast -pix_fmt yuv420p "$tmp/Episode 2.mkv"
 printf '1\n00:00:00,100 --> 00:00:11,000\nPlayer subtitle check\n' > "$tmp/Episode 2.srt"
 cp "$tmp/Episode 2.mkv" "$tmp/Episode 10.mkv"
 mkdir "$tmp/Season 2"
