@@ -5,7 +5,6 @@ import PlayerCore
 /// canvas: a track inset 12 px on each side, handles picked within 10 px, a move strip along the
 /// selection's top edge, and eight thumbnail tiles.
 struct ClipTimelineState {
-    /// The visible section, in seconds, and the drawing width in pixels.
     var viewport: ClosedRange<Double>
     var width: Double
 
@@ -16,12 +15,10 @@ struct ClipTimelineState {
     private var span: Double { max(0.001, viewport.upperBound - viewport.lowerBound) }
 
     func x(_ time: Double) -> Double { Self.inset + (time - viewport.lowerBound) / span * trackWidth }
-    /// The time under `x`, clamped to the visible section.
     func time(_ x: Double) -> Double {
         viewport.lowerBound + max(0, min(1, (x - Self.inset) / trackWidth)) * span
     }
 
-    /// The times the thumbnails show: the middle of each of the eight tiles.
     var frameTimes: [Double] {
         (0..<Self.frameCount).map { viewport.lowerBound + (Double($0) + 0.5) / Double(Self.frameCount) * span }
     }

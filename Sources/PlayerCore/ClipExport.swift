@@ -198,9 +198,9 @@ public final class ClipExportJob: @unchecked Sendable {
     }
 
     #if os(Linux)
-    static let missingFFmpeg = "FFmpeg is required to export clips. Install it with your package manager and try again."
+    private static let missingFFmpeg = "FFmpeg is required to export clips. Install it with your package manager and try again."
     #else
-    static let missingFFmpeg = "FFmpeg is required to export clips. Install it with Homebrew and try again."
+    private static let missingFFmpeg = "FFmpeg is required to export clips. Install it with Homebrew and try again."
     #endif
 
     private func checkCancellation() throws {

@@ -39,7 +39,6 @@ enum ClipExportText {
     static func subtitle(_ title: String, available: Bool) -> String { title + (available ? "" : " · unavailable as SRT") }
     static func audio(_ title: String) -> String { "Audio: \(title)" }
 
-    /// The panel's status line: an error, an invalid range, the export result, or the hint.
     static func status(error: String?, validRange: Bool, outputs: Int) -> String {
         if let error { return error }
         if !validRange { return invalidRange }
@@ -47,7 +46,6 @@ enum ClipExportText {
         return hint
     }
 
-    /// The status bar's text while the panel is closed.
     static func bar(running: Bool, cancelling: Bool, progress: Double, error: String?) -> String {
         if running { return cancelling ? "Cancelling export…" : "Exporting clip · \(Int(progress * 100))%" }
         return error ?? exported
@@ -58,7 +56,6 @@ enum ClipExportText {
 enum ClipPanelKeys {
     static let timelineKeys: Set<String> = ["Left", "Right", "<Shift>Left", "<Shift>Right"]
 
-    /// The arrows move a handle while the clip timeline has focus.
     static func timelineClaims(_ trigger: String, focused: Bool) -> Bool { focused && timelineKeys.contains(trigger) }
 
     /// Escape closes an open panel unless a text field is being edited or a visual subtitle drag
@@ -113,11 +110,12 @@ final class ClipTrimPanel {
     private var frameDelay: SchedulerToken?
     private var textures: [OpaquePointer?] = Array(repeating: nil, count: ClipTimelineState.frameCount)
     private var dragOrigin = (x: 0.0, y: 0.0)
+    private var playheadX: Double?
+    private var cursorMode: ClipTimelineState.Mode?
     private var clock: SchedulerToken?
     private var destroyed = false
     private let font = pango_font_description_from_string("Sans 8")
 
-    /// Whether the timeline has keyboard focus or a drag is under way, so it gets the arrows.
     var ownsKeys: Bool { !destroyed && (gtk_widget_has_focus(area) != 0 || state.drag != nil) }
 
     private var editable: Bool {
@@ -250,8 +248,6 @@ final class ClipTrimPanel {
         bind()
     }
 
-    // MARK: - Building
-
     private func edgeControls(_ edge: ClipSelection.Edge, into row: Widget) -> Widget {
         let entry = gtk_entry_new()!
         gtk_entry_set_placeholder_text(cast(entry), ClipExportText.placeholder)
@@ -326,14 +322,12 @@ final class ClipTrimPanel {
         gtk_drop_down_set_selected(cast(drop), guint(max(0, selected)))
     }
 
-    // MARK: - Binding
-
     private func bind() {
         let bridge = ObservationBridge(scheduler: GLibScheduler.shared)
         bridge.bind({ [weak model] in model?.showClipExport ?? false }) { [weak self] show in
             guard let self, !self.destroyed else { return }
             gtk_revealer_set_reveal_child(cast(self.widget), show ? 1 : 0)
-            if !show { self.cancelDrag() }
+            if !show { self.endDrag() }
             self.refresh()
         }
         bridge.bind({ [weak model] () -> String in
@@ -346,6 +340,10 @@ final class ClipTrimPanel {
         }) { [weak self] _ in self?.refresh() }
         clock = model.playbackProgress.changed.subscribe { [weak self] in
             guard let self, !self.destroyed, self.model.showClipExport else { return }
+            let x = self.state.viewport.contains(self.model.playbackProgress.position)
+                ? self.state.x(self.model.playbackProgress.position).rounded() : nil
+            guard x != self.playheadX else { return }
+            self.playheadX = x
             gtk_widget_queue_draw(self.area)
         }
     }
@@ -401,11 +399,11 @@ final class ClipTrimPanel {
         gtk_widget_set_visible(exportButton, !running && !done ? 1 : 0)
         gtk_widget_set_sensitive(exportButton, editable && exporter.selection != nil ? 1 : 0)
 
-        let invalid = exporter.error == nil && exporter.selection == nil
         gtk_label_set_text(cast(statusLabel), ClipExportText.status(error: exporter.error, validRange: exporter.selection != nil,
                                                                      outputs: exporter.outputs.count))
-        if exporter.error != nil || invalid { gtk_widget_add_css_class(statusLabel, "error"); gtk_widget_remove_css_class(statusLabel, "dim-label") }
-        else { gtk_widget_remove_css_class(statusLabel, "error"); gtk_widget_add_css_class(statusLabel, "dim-label") }
+        let problem = exporter.error != nil || exporter.selection == nil
+        gtk_widget_remove_css_class(statusLabel, problem ? "dim-label" : "error")
+        gtk_widget_add_css_class(statusLabel, problem ? "error" : "dim-label")
 
         let showBar = !model.showClipExport && (running || done || exporter.error != nil)
         gtk_widget_set_visible(bar, showBar ? 1 : 0)
@@ -424,13 +422,10 @@ final class ClipTrimPanel {
         gtk_widget_queue_draw(area)
     }
 
-    /// Writes model text into a field unless the user is typing in it.
     private func setText(_ entry: Widget, _ text: String) {
         guard gtk_widget_get_focus_child(entry) == nil else { return }
         if String(cString: gtk_editable_get_text(cast(entry))) != text { gtk_editable_set_text(cast(entry), text) }
     }
-
-    // MARK: - Frames
 
     private func loadFrames() {
         let media = model.showClipExport && exporter.source?.videoStream != nil ? exporter.source?.media : nil
@@ -458,7 +453,6 @@ final class ClipTrimPanel {
         }
     }
 
-    /// Stops pending frames, which stops their ffmpeg, and lets go of the shown ones.
     private func clearFrames() {
         frameDelay?.cancel(); frameDelay = nil
         frameTask?.cancel(); frameTask = nil
@@ -468,8 +462,6 @@ final class ClipTrimPanel {
             textures[index] = nil
         }
     }
-
-    // MARK: - Input
 
     private func wireInput() {
         let drag = gtk_gesture_drag_new()!
@@ -481,7 +473,7 @@ final class ClipTrimPanel {
         onDragPoint(raw(drag), "drag-end") { [weak self] dx, _ in
             guard let self else { return }
             self.updateDrag(x: self.dragOrigin.x + dx)
-            self.finishDrag()
+            self.endDrag()
         }
         gtk_widget_add_controller(area, cast(drag))
 
@@ -537,21 +529,15 @@ final class ClipTrimPanel {
 
     private func updateDrag(x: Double) {
         guard let drag = state.drag else { return }
-        guard state.dragIsValid(session: model.mediaSession), model.isSeeking else { cancelDrag(); return }
+        guard state.dragIsValid(session: model.mediaSession), model.isSeeking else { endDrag(); return }
         if drag.mode == .scrub { model.scrub(to: state.time(x)); return }
         guard let next = state.dragged(to: x, step: model.clipFrameStep) else { return }
         exporter.setSelection(next.selection)
         model.scrub(to: next.preview)
     }
 
-    private func finishDrag() {
-        guard state.drag != nil else { return }
-        state.endDrag()
-        endTracking()
-        gtk_widget_queue_draw(area)
-    }
-
-    private func cancelDrag() {
+    /// Ends a drag, whether released or cut short by closing the panel or changing files.
+    private func endDrag() {
         guard state.drag != nil else { return }
         state.endDrag()
         endTracking()
@@ -572,17 +558,20 @@ final class ClipTrimPanel {
     }
 
     private func updateCursor(x: Double, y: Double) {
-        guard editable, state.drag == nil, let selection = exporter.selection else { gtk_widget_set_cursor_from_name(area, nil); return }
-        state.width = Double(gtk_widget_get_width(area))
-        let inTrack = y >= ClipTimelineState.trackTop - 5 && y <= ClipTimelineState.trackTop + ClipTimelineState.trackHeight + 5
-        switch inTrack ? state.hit(x: x, y: y, selection: selection) : .scrub {
+        var mode = ClipTimelineState.Mode.scrub
+        if editable, state.drag == nil, let selection = exporter.selection,
+           y >= ClipTimelineState.trackTop - 5, y <= ClipTimelineState.trackTop + ClipTimelineState.trackHeight + 5 {
+            state.width = Double(gtk_widget_get_width(area))
+            mode = state.hit(x: x, y: y, selection: selection)
+        }
+        guard mode != cursorMode else { return }
+        cursorMode = mode
+        switch mode {
         case .start, .end: gtk_widget_set_cursor_from_name(area, "ew-resize")
         case .move: gtk_widget_set_cursor_from_name(area, "grab")
         case .scrub: gtk_widget_set_cursor_from_name(area, nil)
         }
     }
-
-    // MARK: - Drawing
 
     private func draw(_ context: OpaquePointer?) {
         guard let context, !destroyed else { return }
@@ -602,8 +591,8 @@ final class ClipTrimPanel {
             cairo_fill(context)
         }
         let selection = exporter.selection
-        if let selection {
-            let a = max(left, min(right, state.x(selection.start))), b = max(left, min(right, state.x(selection.end)))
+        let edges = selection.map { (a: max(left, min(right, state.x($0.start))), b: max(left, min(right, state.x($0.end)))) }
+        if let (a, b) = edges {
             cairo_set_source_rgba(context, 0, 0, 0, 0.65)
             cairo_rectangle(context, left, top, a - left, height)
             cairo_rectangle(context, b, top, right - b, height)
@@ -614,8 +603,7 @@ final class ClipTrimPanel {
             let label = clockTime(value)
             text(context, label, x: min(state.width - 40, max(0, state.x(value) - 16)), y: 2, color: foreground, alpha: 0.65)
         }
-        if let selection {
-            let a = max(left, min(right, state.x(selection.start))), b = max(left, min(right, state.x(selection.end)))
+        if let selection, let (a, b) = edges {
             source(accent, 1)
             cairo_set_line_width(context, 2)
             cairo_rectangle(context, a, top - 2, b - a, height + 4)
