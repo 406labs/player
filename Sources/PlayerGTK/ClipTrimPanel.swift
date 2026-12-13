@@ -52,6 +52,20 @@ enum ClipExportText {
     }
 }
 
+/// Track IDs are local to a file. Rebuild the menu when a reused ID gets a new label or format.
+struct ClipSubtitleChoice: Equatable {
+    let id: Int
+    let label: String
+    let available: Bool
+
+    static func choices(_ tracks: [MediaTrack], canExport: (MediaTrack) -> Bool) -> [Self] {
+        [Self(id: 0, label: ClipExportText.noSubtitles, available: true)] + tracks.map { track in
+            let available = canExport(track)
+            return Self(id: track.id, label: ClipExportText.subtitle(track.title, available: available), available: available)
+        }
+    }
+}
+
 /// Which keys the clip panel takes from the window's shortcuts, as on macOS.
 enum ClipPanelKeys {
     static let timelineKeys: Set<String> = ["Left", "Right", "<Shift>Left", "<Shift>Right"]
@@ -103,7 +117,7 @@ final class ClipTrimPanel {
     private let barDismiss: Widget
     private var state = ClipTimelineState(viewport: 0...1, width: 1)
     private var modes: [ClipExportMode] = []
-    private var subtitleIDs: [Int] = []
+    private var subtitleChoices: [ClipSubtitleChoice] = []
     private var settingText = false
     private var frameKey = ""
     private var frameTask: Task<Void, Never>?
@@ -298,11 +312,11 @@ final class ClipTrimPanel {
         onPointerSignal(raw(subtitleDrop), "notify::selected") { [weak self] _ in
             guard let self, !self.settingText else { return }
             let index = Int(gtk_drop_down_get_selected(cast(self.subtitleDrop)))
-            guard self.subtitleIDs.indices.contains(index) else { return }
-            let id = self.subtitleIDs[index]
+            guard self.subtitleChoices.indices.contains(index) else { return }
+            let choice = self.subtitleChoices[index]
             // A track that cannot become SRT stays unchosen, as the disabled macOS menu item does.
-            if id == 0 || self.exporter.subtitleTracks.first(where: { $0.id == id }).map(self.exporter.canExportSubtitle) == true {
-                self.exporter.subtitleID = id
+            if choice.available {
+                self.exporter.subtitleID = choice.id
             } else {
                 self.refresh()
             }
@@ -376,13 +390,11 @@ final class ClipTrimPanel {
         gtk_widget_set_sensitive(modeDrop, editable ? 1 : 0)
 
         let tracks = exporter.subtitleTracks
-        let ids = [0] + tracks.map(\.id)
-        let selected = ids.firstIndex(of: exporter.subtitleID) ?? 0
-        if ids != subtitleIDs {
-            subtitleIDs = ids
-            setDropDown(subtitleDrop, items: [ClipExportText.noSubtitles] + tracks.map {
-                ClipExportText.subtitle($0.title, available: exporter.canExportSubtitle($0))
-            }, selected: selected)
+        let choices = ClipSubtitleChoice.choices(tracks, canExport: exporter.canExportSubtitle)
+        let selected = choices.firstIndex { $0.id == exporter.subtitleID } ?? 0
+        if choices != subtitleChoices {
+            subtitleChoices = choices
+            setDropDown(subtitleDrop, items: choices.map(\.label), selected: selected)
         } else if gtk_drop_down_get_selected(cast(subtitleDrop)) != guint(selected) {
             gtk_drop_down_set_selected(cast(subtitleDrop), guint(selected))
         }

@@ -26,6 +26,19 @@ final class ClipTrimPanelTests {
 
     // MARK: - Wording
 
+    @Test func reusedTrackIDsRefreshTheSubtitleMenu() {
+        let first = MediaTrack(["id": 1, "type": "sub", "title": "English"])
+        let second = MediaTrack(["id": 1, "type": "sub", "title": "Spanish"])
+        let original = ClipSubtitleChoice.choices([first]) { _ in true }
+        let renamed = ClipSubtitleChoice.choices([second]) { _ in true }
+        let unavailable = ClipSubtitleChoice.choices([second]) { _ in false }
+        #expect(original.map(\.id) == renamed.map(\.id))
+        #expect(original != renamed)
+        #expect(renamed.map(\.label) == ["No subtitles", "Spanish"])
+        #expect(renamed != unavailable)
+        #expect(unavailable.last?.available == false)
+    }
+
     @Test func statusLineShowsErrorsInvalidRangesResultsOrTheHint() {
         #expect(ClipExportText.status(error: "Export cancelled.", validRange: false, outputs: 2) == "Export cancelled.")
         #expect(ClipExportText.status(error: nil, validRange: false, outputs: 0)

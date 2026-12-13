@@ -289,4 +289,3 @@ flowchart TB
 - `docs/guide.md` and `README.md` describe clip export on Linux.
 - No experimental or abandoned code remains in the diff.
 - The pull request is open against `feat/linux-subtitle-timing`, notes that it retargets to `main` after #36 merges, and lists the owner's manual GNOME checks.
-
