@@ -59,7 +59,7 @@ public final class HistoryStill: @unchecked Sendable {
         process.standardOutput = FileHandle.nullDevice; process.standardError = FileHandle.nullDevice
         guard job.run(process) else { return nil }
         let timeout = DispatchWorkItem { [weak process] in
-            if let process { Self.stop(process) }
+            if let process { ChildProcess.stop(process) }
         }
         DispatchQueue.global().asyncAfter(deadline: .now() + 4, execute: timeout)
         process.waitUntilExit(); timeout.cancel()
@@ -91,17 +91,7 @@ public final class HistoryStill: @unchecked Sendable {
         func cancel() {
             lock.lock(); defer { lock.unlock() }
             cancelled = true
-            if let process { HistoryStill.stop(process) }
+            if let process { ChildProcess.stop(process) }
         }
-    }
-
-    private static func stop(_ process: Process) {
-        guard process.isRunning else { return }
-        #if os(Linux)
-        // The child inherits the dispatch thread's blocked signals, so SIGTERM would never arrive.
-        kill(process.processIdentifier, SIGKILL)
-        #else
-        process.terminate()
-        #endif
     }
 }

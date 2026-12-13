@@ -26,10 +26,10 @@ struct LinuxEnvironmentTests {
         #expect(storage.historyFile.path == "/home/viewer/.local/share/Player/History.json")
     }
 
-    @Test func onlyIntroDetectionIsOnAmongTheHelperToolFeatures() {
+    @Test func introDetectionAndTranscriptsAreOnAmongTheHelperToolFeatures() {
         let capabilities = LinuxEnvironment.capabilities
         #expect(capabilities.introDetection)
-        #expect(!capabilities.transcriptExtraction)
+        #expect(capabilities.transcriptExtraction)
         #expect(!capabilities.episodeOrdering)
         #expect(!capabilities.fileManagerProgress)
         #expect(!capabilities.subtitleStyling)

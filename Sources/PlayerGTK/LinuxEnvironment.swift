@@ -19,9 +19,9 @@ enum LinuxEnvironment {
                                 playbackAttribute: RecordStore.defaultAttribute)
     }
 
-    /// Intro and outro detection runs with the bundled ffmpeg, ffprobe and fpcalc; the other
-    /// features that need helper tools have no Linux views yet.
-    static let capabilities = PlatformCapabilities(introDetection: true, transcriptExtraction: false,
+    /// Intro and outro detection and subtitle transcripts run with the bundled ffmpeg, ffprobe and fpcalc;
+    /// the other features that need helper tools have no Linux views yet.
+    static let capabilities = PlatformCapabilities(introDetection: true, transcriptExtraction: true,
                                                    episodeOrdering: false, fileManagerProgress: false, subtitleStyling: false)
 
     static func make(application: UnsafeMutablePointer<AdwApplication>) -> PlatformEnvironment {
