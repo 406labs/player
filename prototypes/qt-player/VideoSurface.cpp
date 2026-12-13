@@ -38,8 +38,7 @@ public:
     }
 private:
     void renderSoftwareFrame(QOpenGLFramebufferObject *fbo) {
-        // On software GL the frame already lives in CPU memory. Upload it to
-        // the same Quick texture instead of running mpv's shaders in llvmpipe.
+        // Upload the CPU-rendered frame to the existing Quick texture.
         // mpv requires a whole number of pixels per row. RGB888 QImages add
         // 4-byte padding, which can split a three-byte pixel during a resize.
         int size[] = {fbo->width(), fbo->height()};
@@ -74,16 +73,16 @@ private:
             {MPV_RENDER_PARAM_OPENGL_INIT_PARAMS, &gl}, {MPV_RENDER_PARAM_INVALID, nullptr}};
         const auto *name = QOpenGLContext::currentContext()->functions()->glGetString(GL_RENDERER);
         const QByteArray renderer(reinterpret_cast<const char *>(name));
-        softwareSurface = renderer.startsWith("llvmpipe") || renderer == "softpipe"
+        // With virgl, mpv's GL path can retain a sync_file descriptor per
+        // presented frame until the render thread stalls. Keep Qt on GL.
+        softwareSurface = renderer.startsWith("virgl") || renderer.startsWith("llvmpipe") || renderer == "softpipe"
             || qEnvironmentVariableIntValue("PLAYER_QT_SOFTWARE_VIDEO") == 1;
-        if (softwareSurface || renderer.startsWith("virgl")) {
+        if (softwareSurface) {
             // These virtual and software renderers do not supply a video decoder.
             // Configure before context creation, which otherwise probes interop drivers.
             mpv_set_option_string(player->handle(), "gpu-hwdec-interop", "no");
             mpv_set_option_string(player->handle(), "hwdec", "no");
-            qInfo("Using software video decoding on %s", renderer.constData());
-        }
-        if (softwareSurface) {
+            qInfo("Using software video rendering on %s", renderer.constData());
             params[0].data = const_cast<char *>(MPV_RENDER_API_TYPE_SW);
             params[1] = {MPV_RENDER_PARAM_INVALID, nullptr};
         }

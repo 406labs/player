@@ -15,4 +15,7 @@ until [ -S "$runtime/$WAYLAND_DISPLAY" ]; do
     attempt=$((attempt + 1))
     sleep 0.1
 done
+ffmpeg -nostdin -loglevel error -f lavfi -i 'testsrc2=size=640x360:rate=24:duration=10' \
+    -c:v libx264 -preset ultrafast "$runtime/presentation.mp4"
+timeout -k 3 25 "$1" --headless --settings "$runtime/presentation.mp4"
 "$(dirname "$0")/smoke.sh" "$@"

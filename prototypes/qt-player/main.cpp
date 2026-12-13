@@ -245,6 +245,10 @@ int main(int argc, char **argv) {
     args.addPositionalArgument("media", "Local media file.", "[media]");
     args.process(app);
     const bool smoke = args.isSet("headless");
+    // Only the private Weston smoke run presents real Wayland surfaces.
+    const bool presentationTest = smoke && args.isSet("settings")
+        && app.platformName().startsWith("wayland") && qgetenv("WAYLAND_DISPLAY") == "player-qt-smoke";
+    const bool offscreen = smoke && !presentationTest;
     const QString media = args.positionalArguments().value(0);
     QTemporaryDir settings;
     if (smoke) {
@@ -259,7 +263,7 @@ int main(int argc, char **argv) {
     QOpenGLContext context;
     QOffscreenSurface surface;
     std::unique_ptr<QQuickRenderControl> control;
-    if (smoke) {
+    if (offscreen) {
         context.setFormat(format);
         if (!context.create()) { qCritical("Cannot create offscreen GL context"); return 2; }
         surface.setFormat(context.format());
@@ -283,9 +287,9 @@ int main(int argc, char **argv) {
     QObject::connect(&engine, &QQmlEngine::quit, &app, &QCoreApplication::quit);
     engine.addImageProvider("frames", images);
     engine.addImageProvider("history", new HistoryStills);
-    std::unique_ptr<QQuickWindow> window(smoke ? new QQuickWindow(control.get()) : new QQuickWindow);
+    std::unique_ptr<QQuickWindow> window(offscreen ? new QQuickWindow(control.get()) : new QQuickWindow);
     window->setFormat(format);
-    if (smoke) window->setGraphicsDevice(QQuickGraphicsDevice::fromOpenGLContext(&context));
+    if (offscreen) window->setGraphicsDevice(QQuickGraphicsDevice::fromOpenGLContext(&context));
     window->setTitle("Player");
     QObject::connect(&player, &Playback::changed, window.get(), [&] {
         const QString title = player.title.isEmpty() ? "Player" : player.title;
@@ -301,7 +305,7 @@ int main(int argc, char **argv) {
     engine.rootContext()->setContextProperty("prefs", &preferences);
     engine.rootContext()->setContextProperty("playback", &player);
     engine.rootContext()->setContextProperty("shell", &shell);
-    engine.rootContext()->setContextProperty("headless", smoke);
+    engine.rootContext()->setContextProperty("headless", offscreen);
     engine.rootContext()->setContextProperty("finderTracking", &finder);
     engine.rootContext()->setContextProperty("segments", &segments);
     engine.rootContext()->setContextProperty("subtitleSync", &subtitleSync);
@@ -319,10 +323,11 @@ int main(int argc, char **argv) {
     QObject::connect(window.get(), &QWindow::widthChanged, shell.ui, &QQuickItem::setWidth);
     QObject::connect(window.get(), &QWindow::heightChanged, shell.ui, &QQuickItem::setHeight);
     if (!media.isEmpty()) player.open(media);
-    if (smoke) return runSmoke(context, surface, *control, *window, *shell.ui, player, args.value("capture"));
+    if (offscreen) return runSmoke(context, surface, *control, *window, *shell.ui, player, args.value("capture"));
     QObject::connect(&app, &QCoreApplication::aboutToQuit, &player, &Playback::save);
     window->show();
     if (args.isSet("settings")) QMetaObject::invokeMethod(shell.ui, "openSettings");
+    if (presentationTest) return runPresentationSmoke(*window, *shell.ui, player);
     return app.exec();
 }
 #include "main.moc"
