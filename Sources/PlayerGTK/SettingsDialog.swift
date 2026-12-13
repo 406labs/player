@@ -27,7 +27,10 @@ enum SettingsText {
     static let storageLimit = SettingsChoice(PlaybackPreferences.fingerprintStorageOptions) { $0 == 0 ? "Don't save" : "\($0) MB" }
 
     static let qualityCaption = "Applies immediately, including during playback."
-    static func qualityDetail(_ quality: VideoRenderingQuality) -> String { quality.detail }
+    static let softwareRenderingNote = "This computer renders video in software, so Player uses Efficient to avoid picture faults."
+    static func qualityDetail(_ quality: VideoRenderingQuality, softwareRendering: Bool) -> String {
+        softwareRendering ? quality.detail + " " + softwareRenderingNote : quality.detail
+    }
     static let nextFileHeading = "Playing the next file"
     static let nextFileHelp = "Choose what happens when playback finishes. The next file comes from the same folder and resumes from its saved position. Playback stops at the end of the folder."
     static let trackChoicesHelp = "Choosing an audio or subtitle track remembers its language and type for other files, including the next episode. Subtitles Off is remembered too. Each file\u{2019}s saved choices take priority; files without a matching track use their defaults."
@@ -89,6 +92,7 @@ final class SettingsDialog {
     private let preferences: PlaybackPreferences
     private let themes: ThemePreferences
     private let storage: FingerprintStorage
+    private let softwareRendering: Bool
     /// False until the store has been measured since the window opened.
     private var measured = false
     /// The theme gallery, one card per theme in `shownThemes` order.
@@ -98,7 +102,8 @@ final class SettingsDialog {
     private var editor: ThemeEditor?
 
     init(preferences: PlaybackPreferences, themes: ThemePreferences, storage: FingerprintStorage,
-         onClosed: @escaping () -> Void) {
+         softwareRendering: Bool, onClosed: @escaping () -> Void) {
+        self.softwareRendering = softwareRendering
         self.preferences = preferences
         self.themes = themes
         self.storage = storage
@@ -222,7 +227,10 @@ final class SettingsDialog {
 
     private func playbackPage(_ bridge: ObservationBridge) -> Widget {
         let quality = combo("Rendering quality", SettingsText.quality, bridge, \.videoRenderingQuality)
-        bind(bridge, { $0.videoRenderingQuality }) { adw_action_row_set_subtitle(cast(quality), SettingsText.qualityDetail($0)) }
+        let softwareRendering = self.softwareRendering
+        bind(bridge, { $0.videoRenderingQuality }) {
+            adw_action_row_set_subtitle(cast(quality), SettingsText.qualityDetail($0, softwareRendering: softwareRendering))
+        }
         let rendering = group("Video rendering", description: SettingsText.qualityCaption, [quality])
 
         let behavior = group("Playback behavior", [

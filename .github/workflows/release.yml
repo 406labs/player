@@ -78,8 +78,9 @@ jobs:
 
           ### Linux
 
-          Download **Player-${version}-Linux-x86_64.AppImage**, make it executable (\`chmod +x\`), and run it.
-          It needs an x86_64 distro from 2024 or later (Ubuntu 24.04, Fedora 40 or newer). libmpv, GTK and libadwaita are bundled.
+          Download **Player-${version}-Linux-x86_64.AppImage** for Intel and AMD PCs, or **Player-${version}-Linux-aarch64.AppImage** for ARM64,
+          make it executable (\`chmod +x\`), and run it. Each AppImage is attached to this release once its build finishes.
+          It needs a distro from 2024 or later (Ubuntu 24.04, Fedora 40 or newer). libmpv, GTK and libadwaita are bundled.
           NOTES
           prerelease=()
           [[ "$version" == *-* ]] && prerelease=(--prerelease)
@@ -91,8 +92,18 @@ jobs:
           fi
 
   linux-appimage:
+    name: ${{ matrix.name }}
     needs: release
-    runs-on: ubuntu-24.04
+    # Each architecture builds, checks and uploads its own AppImage; one failing leaves the other's files.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux AppImage (x86_64)
+            runner: ubuntu-24.04
+          - name: Linux AppImage (aarch64)
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     # Building on Ubuntu 24.04 sets the oldest glibc, GTK and libadwaita the AppImage supports.
     container: swift:6.2-noble
