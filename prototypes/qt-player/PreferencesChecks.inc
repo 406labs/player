@@ -121,8 +121,25 @@
             if (!until("subtitle reset restores original styles", [&] {
                 return number("sub-font-size") == 40 && number("sub-pos") == 100 && assMode() == "no";
             })) return false;
-            int index = 4;
+#ifdef Q_OS_MACOS
+            constexpr bool hasFinder = true;
+#else
+            constexpr bool hasFinder = false;
+#endif
+            auto *finder = item("finderSettings");
+            if (!until("Finder appears only on macOS", [&] {
+                return finder && finder->isVisible() == hasFinder;
+            })) return false;
+            item("subtitleSettings")->forceActiveFocus();
+            if (!keyPress(Qt::Key_Down) || !until("Down selects the first available integration", [&] {
+                return popup->property("page").toInt() == (hasFinder ? 4 : 5);
+            })) return false;
+            if (!keyPress(Qt::Key_Up) || !until("Up returns to Subtitles", [&] {
+                return popup->property("page").toInt() == 3;
+            })) return false;
+            int index = hasFinder ? 4 : 5;
             for (auto name : {"finder", "online", "tvmaze"}) {
+                if (!hasFinder && QByteArray(name) == "finder") continue;
                 const QByteArray key = QByteArray(name) + "Settings";
                 click(item(key.constData()), .5);
                 if (!until("integration page selected", [&] { return popup->property("page").toInt() == index; })

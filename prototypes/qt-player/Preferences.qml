@@ -51,11 +51,16 @@ Item {
             Column {
                 id: sidebar
                 x: 10; y: 14; width: 148; spacing: 2
-                property var pages: [appearance, controller, play, subtitles, finder, online, tvmazeTab]
+                // Keep page numbers stable for links into Settings.
+                readonly property var pages: [appearance, controller, play, subtitles, finder, online, tvmazeTab]
                 function select(index) {
-                    if (index < 0 || index >= pages.length) return
+                    if (!pages[index] || !pages[index].visible) return
                     settings.page = index
                     pages[index].forceActiveFocus()
+                }
+                function move(index, step) {
+                    do { index += step } while (pages[index] && !pages[index].visible)
+                    select(index)
                 }
                 component Destination: Button {
                     id: dest
@@ -65,8 +70,8 @@ Item {
                     width: 148; height: 32; padding: 8
                     Accessible.checked: chosen
                     onClicked: sidebar.select(number)
-                    Keys.onUpPressed: sidebar.select(number - 1)
-                    Keys.onDownPressed: sidebar.select(number + 1)
+                    Keys.onUpPressed: sidebar.move(number, -1)
+                    Keys.onDownPressed: sidebar.move(number, 1)
                     background: Rectangle {
                         radius: 6
                         color: dest.chosen ? ui.accent : dest.hovered ? ui.field : "transparent"
@@ -91,7 +96,11 @@ Item {
                     topPadding: 16; bottomPadding: 4; leftPadding: 8
                     font.pixelSize: 11; font.bold: true; color: ui.muted; text: qsTr("Integrations")
                 }
-                Destination { id: finder; objectName: "finderSettings"; number: 4; text: qsTr("Finder"); symbol: "folder" }
+                Destination {
+                    id: finder; objectName: "finderSettings"; number: 4
+                    visible: Qt.platform.os === "osx"
+                    text: qsTr("Finder"); symbol: "folder"
+                }
                 Destination { id: online; objectName: "onlineSettings"; number: 5; text: qsTr("OpenSubtitles"); symbol: "cc" }
                 Destination { id: tvmazeTab; objectName: "tvmazeSettings"; number: 6; text: qsTr("TVmaze"); symbol: "tv" }
             }
