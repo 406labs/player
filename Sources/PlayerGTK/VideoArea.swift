@@ -18,6 +18,16 @@ private let resolveGL: player_proc_resolver = { name in
     }
 }
 
+/// Diagnostics switched on by `PLAYER_RENDER_PROBE`: lines on stderr that headless checks wait for.
+enum RenderProbe {
+    static let isEnabled = ProcessInfo.processInfo.environment["PLAYER_RENDER_PROBE"] != nil
+
+    static func log(_ line: String) {
+        guard isEnabled else { return }
+        FileHandle.standardError.write(Data("Player: \(line)\n".utf8))
+    }
+}
+
 /// Renders mpv into a GtkGLArea. The render context lives from `realize` to `unrealize`,
 /// while GTK's GL context is current, and is always freed before the mpv handle.
 final class VideoArea {
@@ -25,7 +35,7 @@ final class VideoArea {
     private let engine: MPVEngine
     private var renderer: OpaquePointer?
     /// Set from `PLAYER_RENDER_PROBE` to report the first frame with picture content.
-    private let probe = ProcessInfo.processInfo.environment["PLAYER_RENDER_PROBE"] != nil
+    private let probe = RenderProbe.isEnabled
     private var reportedContent = false
     var onError: ((String) -> Void)?
 
@@ -34,8 +44,9 @@ final class VideoArea {
         widget = gtk_gl_area_new()
         let area: UnsafeMutablePointer<GtkGLArea> = cast(widget)
         gtk_gl_area_set_auto_render(area, 0)
-        gtk_gl_area_set_allowed_apis(area, GDK_GL_API_GL)
-        gtk_gl_area_set_required_version(area, 3, 2)
+        // mpv renders with desktop OpenGL or OpenGL ES, so take whichever the driver offers.
+        // GTK's own minimum versions apply; a fixed version would also be asked of OpenGL ES.
+        gtk_gl_area_set_allowed_apis(area, GdkGLAPI(rawValue: GDK_GL_API_GL.rawValue | GDK_GL_API_GLES.rawValue))
         gtk_widget_set_hexpand(widget, 1)
         gtk_widget_set_vexpand(widget, 1)
         engine.validateFrames = probe
@@ -50,7 +61,7 @@ final class VideoArea {
         let area: UnsafeMutablePointer<GtkGLArea> = cast(widget)
         gtk_gl_area_make_current(area)
         if let error = gtk_gl_area_get_error(area) {
-            onError?("Video can't be shown: \(String(cString: error.pointee.message))")
+            report("Video can't be shown: \(String(cString: error.pointee.message))")
             return
         }
         let display = gtk_widget_get_display(widget)
@@ -64,7 +75,7 @@ final class VideoArea {
             isWayland ? UnsafeMutableRawPointer(gdk_wayland_display_get_wl_display(display)) : nil,
             isWayland ? nil : UnsafeMutableRawPointer(gdk_x11_display_get_xdisplay(display)))
         guard let renderer, error >= 0 else {
-            onError?("Video can't be shown: \(String(cString: mpv_error_string(error)))")
+            report("Video can't be shown: \(String(cString: mpv_error_string(error)))")
             return
         }
         mpv_render_context_set_update_callback(renderer, { context in
@@ -73,8 +84,18 @@ final class VideoArea {
             let area = Unmanaged<VideoArea>.fromOpaque(context).takeUnretainedValue()
             GLibScheduler.shared.perform { area.queueRender() }
         }, Unmanaged.passUnretained(self).toOpaque())
+        if probe {
+            let api = gdk_gl_context_get_api(gtk_gl_area_get_context(area)) == GDK_GL_API_GLES ? "gles" : "gl"
+            RenderProbe.log("renderer ready (\(api))")
+        }
         engine.rendererReady = true
         engine.onRendererReady?()
+    }
+
+    /// Reports a failure once GTK has finished realizing and mapping the page: changing widgets
+    /// in the middle of that pass trips GTK's map assertion and aborts the app.
+    private func report(_ message: String) {
+        GLibScheduler.shared.perform { [weak self] in self?.onError?(message) }
     }
 
     private func queueRender() {
@@ -96,7 +117,7 @@ final class VideoArea {
         if probe, !reportedContent, player_frame_has_content(width, height) != 0 {
             reportedContent = true
             engine.renderedVideo = true
-            FileHandle.standardError.write(Data("Player: rendered video\n".utf8))
+            RenderProbe.log("rendered video")
         }
         return true
     }

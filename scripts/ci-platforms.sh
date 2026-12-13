@@ -25,7 +25,7 @@ if [[ -n "$base" && ! "$base" =~ ^0+$ ]] &&
                 macos=true ;;
             Sources/PlayerGTK/*|Sources/CAdwaita/*|Sources/CGtk4/*|Sources/CEpoxy/*|\
             Sources/CXattr/*|Tests/PlayerGTKTests/*|Support/linux/*|scripts/build-linux.sh|\
-            scripts/test-linux.sh|scripts/package-appimage.sh)
+            scripts/test-linux.sh|scripts/test-linux-graphics.sh|scripts/package-appimage.sh)
                 linux=true ;;
             *) macos=true; linux=true; break ;;
         esac

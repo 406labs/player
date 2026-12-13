@@ -108,10 +108,14 @@ jobs:
         run: |
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            pkg-config libgtk-4-dev libadwaita-1-dev libmpv-dev libepoxy-dev ffmpeg libchromaprint-tools dbus
+            pkg-config libgtk-4-dev libadwaita-1-dev libmpv-dev libepoxy-dev ffmpeg libchromaprint-tools dbus \
+            xvfb xauth libgl1-mesa-dri libegl-mesa0
 
       - name: Build Player
         run: ./scripts/build-linux.sh debug
 
       - name: Run tests
         run: ./scripts/test-linux.sh
+
+      - name: Check video with each kind of OpenGL
+        run: ./scripts/test-linux-graphics.sh
