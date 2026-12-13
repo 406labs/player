@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Player Qt Preview
+Exec=player-qt %f
+Icon=video-x-generic
+Terminal=false
+Categories=AudioVideo;Video;Player;

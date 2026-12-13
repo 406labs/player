@@ -141,10 +141,14 @@ Popup {
                 Entry { action: qsTr("Audio earlier or later by 0.1 s"); keys: "Shift + [ / ]" }
                 Entry { action: qsTr("Find subtitles online"); keys: panel.primary + " + Shift + D" }
                 Entry { action: qsTr("Open subtitle file"); keys: panel.primary + " + Shift + O" }
-                Entry { action: qsTr("Subtitle timing"); keys: panel.primary + " + Alt + S" }
+                Entry { action: qsTr("Subtitle timing"); keys: panel.primary + " + " + panel.alt + " + S" }
                 Entry { action: qsTr("Visual sync"); keys: panel.primary + " + S" }
-                Entry { action: qsTr("Mark clip start or end"); keys: "Alt + [ / ]" }
-                Entry { action: qsTr("Export clip"); keys: panel.primary + " + Alt + E" }
+                Entry { action: qsTr("Focused waveform, shift by 0.1 s or 0.01 s"); keys: "← / → · Shift + ← / →" }
+                Entry { action: qsTr("Shift from selected subtitle onward"); keys: panel.primary + " + ← / →" }
+                Section { text: qsTr("Clips") }
+                Entry { action: qsTr("Mark clip start or end"); keys: panel.alt + " + [ / ]" }
+                Entry { action: qsTr("Export clip"); keys: panel.primary + " + " + panel.alt + " + E" }
+                Entry { action: qsTr("Focused trim handle, one frame or one second"); keys: "← / → · Shift + ← / →" }
                 Section { text: qsTr("Files and windows") }
                 Entry { action: qsTr("Open file"); keys: panel.primary + " + O" }
                 Entry { action: qsTr("Playback history"); keys: panel.primary + " + Shift + H" }

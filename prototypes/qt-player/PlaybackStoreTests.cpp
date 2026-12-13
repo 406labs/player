@@ -35,6 +35,9 @@ int main(int argc, char **argv) {
     qunsetenv("PLAYER_QT_IMPORT_PLAYBACK");
 
     PlaybackStore store;
+    CHECK(!PlaybackStore::canRoundTrip("{"));
+    CHECK(PlaybackStore::canRoundTrip(R"({"version":1,"position":4.1,"duration":20,"externalSubtitles":[],
+        "syncByTrack":{"a":{"offset":0.3,"rate":1,"shifts":[{"start":2.5,"offset":0.2}]}},"future":{"k":1}})"));
     PlaybackRecord record;
     record.updateProgress(47.9, 100);
     record.updateProgress(.5, 100);

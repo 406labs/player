@@ -26,6 +26,71 @@
 #include <QQuickItem>
 #include <QThread>
 #include <cmath>
+#include "PlaybackSoak.h"
+#include "RenderBenchmark.h"
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#include <QEventLoop>
+#include <QTimer>
+
+// An offscreen render control can't exercise native window destruction or
+// competing swaps while the user switches Settings pages during playback.
+int runPresentationSmoke(QQuickWindow &window, QQuickItem &root, Playback &player) {
+    auto *settings = root.findChild<QQuickItem *>("settingsWindow");
+    const char *pages[] = {"controllerSettings", "playbackSettings", "subtitleSettings",
+                           "onlineSettings", "tvmazeSettings", "appearanceSettings"};
+    auto *first = root.findChild<QQuickItem *>(pages[0]);
+    if (!settings || !first || !first->window() || first->window() == &window) return 2;
+    auto *dialog = first->window();
+    window.showMaximized();
+    int swaps = 0, paints = 0, clicks = 0, reopens = 0;
+    qint64 last = 0, worst = 0;
+    QElapsedTimer clock;
+    clock.start();
+    QEventLoop loop;
+    QObject::connect(&window, &QQuickWindow::frameSwapped, &loop, [&] { ++swaps; }, Qt::QueuedConnection);
+    QObject::connect(dialog, &QQuickWindow::frameSwapped, &loop, [&] { ++paints; }, Qt::QueuedConnection);
+    QTimer step;
+    QObject::connect(&step, &QTimer::timeout, &loop, [&] {
+        if (!player.error.isEmpty() || clock.elapsed() > 48000) return loop.exit(2);
+        if (!dialog->isVisible()) {
+            ++reopens;
+            QMetaObject::invokeMethod(settings, "open");
+            return;
+        }
+        if (!dialog->isExposed() || player.position < .2) return;
+        const auto now = clock.elapsed();
+        if (last) worst = qMax(worst, now - last);
+        last = now;
+        if (clicks >= 120 && reopens >= 4 && paints >= 60 && swaps >= 60 && player.position > 5
+            && player.paused && player.position >= player.duration - .1 && clicks % 24 == 12) {
+            return loop.exit(worst < 1500 ? 0 : 2);
+        }
+        auto *item = root.findChild<QQuickItem *>(pages[clicks % std::size(pages)]);
+        if (!item || !item->isVisible()) return loop.exit(2);
+        const auto point = item->mapToScene(item->boundingRect().center());
+        for (auto type : {QEvent::MouseMove, QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+            QMouseEvent event(type, point, point, dialog->mapToGlobal(point),
+                              type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                              type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, Qt::NoModifier);
+            QCoreApplication::sendEvent(dialog, &event);
+        }
+        if (!item->property("chosen").toBool()) return loop.exit(2);
+        if (++clicks % 24 == 0) {
+            DWORD handles = 0;
+            GetProcessHandleCount(GetCurrentProcess(), &handles);
+            qInfo() << clicks << "switches," << paints << "settings swaps," << swaps << "video swaps," << player.position << "time," << worst << "max gap," << handles << "handles";
+            dialog->close();
+        }
+    });
+    step.start(50);
+    const int result = loop.exec();
+    qInfo() << "Windows Settings" << clicks << "switches," << reopens << "reopens, max gap (ms)" << worst << player.error;
+    if (result) qCritical("FAIL Windows Settings switching during playback");
+    else qInfo("PASS Windows Settings switching during playback");
+    return result;
+}
+#else
 
 // Offscreen FBO tests never swap Wayland buffers. Drive both native windows on
 // a private compositor and check that descriptors stay bounded across swaps.
@@ -69,10 +134,11 @@ int runPresentationSmoke(QQuickWindow &window, QQuickItem &root, Playback &playe
     qCritical() << "FAIL Wayland presentation" << player.error << player.position << swaps << hovers;
     return 2;
 }
+#endif
 
 // Render the same QML scene and libmpv FBO as the interactive app, without mapping a window.
 int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl &control,
-             QQuickWindow &window, QQuickItem &root, Playback &player, const QString &output) {
+             QQuickWindow &window, QQuickItem &root, Playback &player, const QString &output, int soakSeconds, int benchmark) {
     if (!control.initialize()) { qCritical("Cannot initialize the Qt Quick renderer"); return 2; }
     auto item = [&](const char *name) { return root.findChild<QQuickItem *>(name); };
     auto *video = item("video");
@@ -259,6 +325,19 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
                 return sync->peaks(0, 12, 120).size() == 120;
             })) return false;
             sync->select(0);
+            auto *plot = item("subtitleTimeline");
+            if (!plot) return false;
+            plot->forceActiveFocus();
+            const auto before = player.position;
+            if (!keyPress(Qt::Key_Right) || !until("focused waveform adjusts the whole track without seeking", [&] {
+                return std::abs(player.timing().offset - .1) < .001 && std::abs(player.position - before) < .1;
+            })) return false;
+            sync->undo();
+            if (!keyPress(Qt::Key_Left, Qt::ControlModifier | Qt::ShiftModifier)
+                || !until("fine adjustment from selected subtitle leaves global timing unchanged", [&] {
+                    return std::abs(player.timing().shift(.1) + .01) < .001 && std::abs(player.timing().offset) < .001;
+                })) return false;
+            sync->undo();
             sync->shift(.3, true);
             if (!until("scoped correction keeps original track selected", [&] {
                 return player.timing().shift(.1) > .29 && player.subtitleTracks.size() == 1 &&
@@ -563,7 +642,13 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         if (!until("direct open clears feedback", [&] {
             return player.episode == 1 && player.duration > 5 && !feedback->isVisible();
         })) return false;
+        auto *checkpoint = player.findChild<QTimer *>("progressCheckpoint");
+        if (!checkpoint) return false;
         player.openEpisode(0);
+        if (checkpoint->isActive()) { qCritical("FAIL previous file checkpoint still active"); return false; }
+        if (!until("reopening starts a new progress checkpoint interval", [&] {
+            return player.loaded && checkpoint->remainingTime() > 12000;
+        })) return false;
         if (!until("final five seconds restart at zero and retain watched record", [&] {
             return player.episode == 0 && player.position > .05 && player.position < 2 && !player.paused &&
                 PlaybackStore().load(originalFile).watched();
@@ -660,7 +745,16 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             return player.position > 1.15 && player.position < 2 && segments->active() == 1;
         });
     };
-    const bool success = test();
+    VideoSurface::Counters counters;
+    bool success;
+    if (benchmark) {
+        auto *surfaceItem = qobject_cast<VideoSurface *>(video);
+        if (!surfaceItem) { control.invalidate(); return 2; }
+        surfaceItem->counters = &counters;
+        success = runRenderBenchmark(window, control, player, counters, frame, benchmark);
+        surfaceItem->counters = nullptr;
+    } else if (soakSeconds) success = runPlaybackSoak(window, root, player, soakSeconds, frame, orientedVideo);
+    else success = test();
     gl.makeCurrent(&surface);
     window.setRenderTarget({});
     control.invalidate();

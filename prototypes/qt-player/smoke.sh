@@ -51,7 +51,9 @@ INTRO
 ffmpeg -nostdin -loglevel error -i "$tmp/Episode 2.mkv" -f ffmetadata -i "$tmp/intro.txt" \
   -map 0 -map_chapters 1 -c copy "$tmp/Season 2/Intro.mkv"
 ffmpeg -nostdin -loglevel error -i "$tmp/Episode 2.mkv" -vn -c:a copy "$tmp/Season 2/Audio only.m4a"
-if [ "$#" -ge 2 ]; then
+if [ -n "${PLAYER_QT_SOAK_SECONDS:-}" ]; then
+    "$binary" --headless --soak "$PLAYER_QT_SOAK_SECONDS" "$tmp/Episode 2.mkv"
+elif [ "$#" -ge 2 ]; then
     "$binary" --headless --capture "$2" "$tmp/Episode 2.mkv"
 else
     "$binary" --headless "$tmp/Episode 2.mkv"

@@ -34,10 +34,16 @@ Playback::Playback(PreviewImages *provider, History &recent, bool headless) : hi
     QSettings settings;
     completionPolicy = settings.value("completion", "ask").toString();
     auto *checkpoint = new QTimer(this);
+    checkpoint->setObjectName("progressCheckpoint");
+    checkpoint->setInterval(15000);
     connect(checkpoint, &QTimer::timeout, this, [this] {
         if (loaded && !paused && !seekInProgress()) save();
     });
-    checkpoint->start(15000);
+    // Match PlayerModel.lastSave. A deadline from the previous file can
+    // erase a watched marker within the first frames of a replay.
+    connect(this, &Playback::mediaReady, checkpoint, [checkpoint] { checkpoint->start(); });
+    connect(this, &Playback::progressSaved, checkpoint, [checkpoint] { checkpoint->start(); });
+    connect(this, &Playback::mediaChanging, checkpoint, &QTimer::stop);
     if (settings.value("playbackSettings/rememberVolume", true).toBool())
         level = qBound(0, settings.value("volume", 80).toInt(), 100);
     unmuted = level ? level : qBound(1, settings.value("unmuted", 80).toInt(), 100);
@@ -394,21 +400,35 @@ void Playback::openAdjacent(int direction) {
     if (title == name) emit indicatorRequested(icon, message, -1);
 }
 void Playback::toggleSubtitles() { command({"cycle", "sub-visibility"}); }
-void Playback::prepareBackstep() {
+void Playback::stepFrame(bool back) {
+    if (!back) {
+        backstepAfterRestart = false;
+        command({"frame-step"});
+        return;
+    }
+    if (backstepAfterRestart) return;
     // VideoToolbox can take hundreds of milliseconds to decode a long GOP
     // on every backstep. Keep mpv's exact previous-frame operation, but use
     // the software decoder for this paused inspection session.
-    if (!savedDecoder.isEmpty()) return;
-    char *active = mpv_get_property_string(handle(), "hwdec-current");
-    const bool videoToolbox = active && QByteArray(active).startsWith("videotoolbox");
-    mpv_free(active);
-    if (!videoToolbox) return;
-    char *mode = mpv_get_property_string(handle(), "hwdec");
-    if (mode && *mode && mpv_set_property_string(handle(), "hwdec", "no") >= 0)
-        savedDecoder = mode;
-    mpv_free(mode);
+    if (savedDecoder.isEmpty()) {
+        char *active = mpv_get_property_string(handle(), "hwdec-current");
+        const bool videoToolbox = active && QByteArray(active).startsWith("videotoolbox");
+        mpv_free(active);
+        if (videoToolbox) {
+            char *mode = mpv_get_property_string(handle(), "hwdec");
+            if (mode && *mode && mpv_set_property_string(handle(), "hwdec", "no") >= 0) {
+                savedDecoder = mode;
+                // The decoder change seeks back to the current frame. mpv can
+                // accept a backstep during that seek and silently discard it.
+                backstepAfterRestart = true;
+            }
+            mpv_free(mode);
+        }
+    }
+    if (!backstepAfterRestart) command({"frame-back-step"});
 }
 void Playback::restoreDecoder() {
+    backstepAfterRestart = false;
     if (savedDecoder.isEmpty()) return;
     if (mpv_set_property_string(handle(), "hwdec", savedDecoder.constData()) >= 0)
         savedDecoder.clear();
@@ -444,6 +464,7 @@ void Playback::skip(double seconds) {
 }
 void Playback::seekTo(double seconds, bool forward, bool feedback) {
     if (!loaded || !std::isfinite(seconds) || duration <= 0) return;
+    backstepAfterRestart = false;
     clearCompletion();
     const double target = qBound(0., seconds, duration);
     if (!seekTimeout.isActive() || seekTarget != target) {
@@ -476,6 +497,7 @@ void Playback::cancelScrubAndSeek() {
 }
 void Playback::beginScrub() {
     if (!loaded || scrubbing) return;
+    backstepAfterRestart = false;
     int current = 0, hold = 1;
     if (mpv_get_property(handle(), "pause", MPV_FORMAT_FLAG, &current) < 0 ||
         mpv_set_property(handle(), "pause", MPV_FORMAT_FLAG, &hold) < 0) return;
@@ -640,6 +662,13 @@ void Playback::drain() {
     for (;;) {
         mpv_event *event = mpv_wait_event(handle(), 0);
         if (event->event_id == MPV_EVENT_NONE) break;
+        if (event->event_id == MPV_EVENT_PLAYBACK_RESTART && backstepAfterRestart) {
+            int seeking = 0;
+            if (mpv_get_property(handle(), "seeking", MPV_FORMAT_FLAG, &seeking) >= 0 && !seeking) {
+                backstepAfterRestart = false;
+                if (loaded && paused) command({"frame-back-step"});
+            }
+        }
         if (event->event_id == MPV_EVENT_FILE_LOADED) {
             fileLoaded();
         } else if (event->event_id == MPV_EVENT_END_FILE) {

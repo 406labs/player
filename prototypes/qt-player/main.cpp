@@ -10,12 +10,18 @@
 #include "SubtitleSync.h"
 #include "Smoke.h"
 #include "VideoSurface.h"
+#include "UiWatchdog.h"
+#ifdef Q_OS_MACOS
+#include "SwiftPreferences.h"
+#endif
 #include <QApplication>
 #include <QColorDialog>
 #include <QPainter>
 #include <QPainterPath>
 #include <QCommandLineParser>
 #include <QFileInfo>
+#include <QDir>
+#include <QFile>
 #include <QOffscreenSurface>
 #include <QOpenGLContext>
 #include <QQmlComponent>
@@ -29,6 +35,9 @@
 #include <QTemporaryDir>
 #include <QStandardPaths>
 #include <clocale>
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#endif
 
 class Shell : public QObject {
     Q_OBJECT
@@ -220,12 +229,24 @@ private:
 
 int main(int argc, char **argv) {
     // Keep the smoke process out of the Dock, including during QApplication startup.
-    for (int i = 1; i < argc; ++i)
-        if (QByteArray(argv[i]) == "--headless") qputenv("QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM", "1");
+    const auto arguments = QList<QByteArray>(argv + 1, argv + argc);
+    if (arguments.contains("--headless")) qputenv("QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM", "1");
+#ifdef Q_OS_WIN
+    // Isolate the GUI thread before Qt creates any HWNDs. The private desktop
+    // stays inactive and Windows releases it when the smoke process exits.
+    const bool privateDesktop = arguments.contains("--headless") && arguments.contains("--settings");
+    if (privateDesktop) {
+        const auto name = QStringLiteral("PlayerSmoke-%1").arg(GetCurrentProcessId());
+        auto desktop = CreateDesktopW(reinterpret_cast<LPCWSTR>(name.utf16()), nullptr, nullptr,
+                                      0, GENERIC_ALL, nullptr);
+        if (!desktop || !SetThreadDesktop(desktop)) {
+            qCritical("Cannot isolate test desktop: %lu", GetLastError());
+            return 2;
+        }
+    }
+#endif
     QSurfaceFormat format;
 #ifdef Q_OS_MACOS
-    // Finder launches with a minimal PATH. Keep the shell's FFmpeg first.
-    qputenv("PATH", qgetenv("PATH") + ":/opt/homebrew/bin:/usr/local/bin");
     format.setVersion(4, 1);
     format.setProfile(QSurfaceFormat::CoreProfile);
 #endif
@@ -234,20 +255,47 @@ int main(int argc, char **argv) {
     QSurfaceFormat::setDefaultFormat(format);
     QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
     QApplication app(argc, argv);
+#ifdef Q_OS_MACOS
+    // A staged bundle must also work on a Mac without Homebrew.
+    const auto helpers = QCoreApplication::applicationDirPath() + "/../Helpers";
+    if (QFileInfo(helpers + "/ffmpeg").isExecutable() && QFileInfo(helpers + "/ffprobe").isExecutable())
+        qputenv("PATH", QFile::encodeName(QDir::cleanPath(helpers)) + ":" + qgetenv("PATH"));
+    else // Finder launches unbundled development builds with a minimal PATH.
+        qputenv("PATH", qgetenv("PATH") + ":/opt/homebrew/bin:/usr/local/bin");
+#endif
     std::setlocale(LC_NUMERIC, "C");
     app.setOrganizationName("PlayerPrototype");
     app.setApplicationName("PlayerQt");
     QCommandLineParser args;
     args.addHelpOption();
     args.addOption({"headless", "Run the graphics smoke test with an offscreen scene."});
+#ifdef Q_OS_MACOS
+    args.addOption({"check-migration", "Rehearse migration from a copied Swift profile into temporary storage.", "directory"});
+#endif
+    args.addOption({"soak", "Repeat the headless playback stress test for at least this many seconds.", "seconds"});
+    args.addOption({"benchmark", "Measure event-driven headless playback after a four-second warmup.", "seconds"});
     args.addOption({"settings", "Open the Settings window."});
     args.addOption({"capture", "Save a smoke-test frame to this path.", "png"});
     args.addPositionalArgument("media", "Local media file.", "[media]");
     args.process(app);
     const bool smoke = args.isSet("headless");
-    // Only the private Weston smoke run presents real Wayland surfaces.
+    const int soakSeconds = args.value("soak").toInt();
+    const int benchmark = args.value("benchmark").toInt();
+    if (args.isSet("benchmark") && (!smoke || args.isSet("settings") || args.isSet("soak")
+                                   || benchmark < 1 || benchmark > 3600)) {
+        qCritical("Use --headless --benchmark <1-3600 seconds> with a local media file");
+        return 2;
+    }
+    if (args.isSet("soak") && (!smoke || args.isSet("settings") || soakSeconds < 1)) {
+        qCritical("Use --headless --soak <positive seconds> with the smoke.sh fixtures");
+        return 2;
+    }
+#ifdef Q_OS_WIN
+    const bool presentationTest = smoke && args.isSet("settings") && privateDesktop;
+#else
     const bool presentationTest = smoke && args.isSet("settings")
         && app.platformName().startsWith("wayland") && qgetenv("WAYLAND_DISPLAY") == "player-qt-smoke";
+#endif
     const bool offscreen = smoke && !presentationTest;
     const QString media = args.positionalArguments().value(0);
     QTemporaryDir settings;
@@ -255,10 +303,28 @@ int main(int argc, char **argv) {
         QStandardPaths::setTestModeEnabled(true);
         qunsetenv("PLAYER_QT_IMPORT_HISTORY");
         qunsetenv("PLAYER_QT_IMPORT_PLAYBACK");
-        if (!settings.isValid() || !QFileInfo(media).isFile()) { qCritical("Smoke test requires a fixture file"); return 2; }
+        if (!settings.isValid()) { qCritical("Cannot create temporary profile"); return 2; }
         QSettings::setDefaultFormat(QSettings::IniFormat);
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settings.path());
+#ifdef Q_OS_MACOS
+        if (args.isSet("check-migration")) {
+            if (args.value("check-migration").isEmpty() || soakSeconds || benchmark || !media.isEmpty() || args.isSet("settings")) return 2;
+            return checkMigration(args.value("check-migration"));
+        }
+#endif
+        if (!QFileInfo(media).isFile()) { qCritical("Smoke test requires a fixture file"); return 2; }
+        if (benchmark) QSettings().setValue("playbackSettings/quality", 1);
     }
+#ifdef Q_OS_MACOS
+    if (args.isSet("check-migration")) { qCritical("Migration rehearsal requires --headless"); return 2; }
+    if (!smoke && qEnvironmentVariableIsSet("PLAYER_QT_IMPORT_PREFERENCES")) {
+        QSettings destination;
+        if (!importSwiftPreferences(qEnvironmentVariable("PLAYER_QT_IMPORT_PREFERENCES"), destination)) {
+            qCritical("Could not import the copied Swift preferences");
+            return 2;
+        }
+    }
+#endif
     qmlRegisterType<VideoSurface>("PlayerPrototype", 1, 0, "VideoSurface");
     QOpenGLContext context;
     QOffscreenSurface surface;
@@ -323,7 +389,11 @@ int main(int argc, char **argv) {
     QObject::connect(window.get(), &QWindow::widthChanged, shell.ui, &QQuickItem::setWidth);
     QObject::connect(window.get(), &QWindow::heightChanged, shell.ui, &QQuickItem::setHeight);
     if (!media.isEmpty()) player.open(media);
-    if (offscreen) return runSmoke(context, surface, *control, *window, *shell.ui, player, args.value("capture"));
+    std::unique_ptr<UiWatchdog> watchdog;
+    const auto stallLog = qEnvironmentVariable("PLAYER_QT_STALL_LOG");
+    if (!stallLog.isEmpty())
+        watchdog = std::make_unique<UiWatchdog>(stallLog, shell.ui->findChild<QQuickItem *>("settingsWindow"));
+    if (offscreen) return runSmoke(context, surface, *control, *window, *shell.ui, player, args.value("capture"), soakSeconds, benchmark);
     QObject::connect(&app, &QCoreApplication::aboutToQuit, &player, &Playback::save);
     window->show();
     if (args.isSet("settings")) QMetaObject::invokeMethod(shell.ui, "openSettings");

@@ -352,6 +352,11 @@ PlaybackRecord PlaybackStore::load(const QString &file) const {
         record.legacyResume = settings.value("resume/" + digest(file)).toDouble();
         return record;
     }
+    populate(record, data);
+    return record;
+}
+
+void PlaybackStore::populate(PlaybackRecord &record, const QJsonObject &data) {
     record.data = data;
     record.legacyResume = data.value("legacyResume").toDouble();
     record.position = data.value("position").toDouble();
@@ -361,11 +366,9 @@ PlaybackRecord PlaybackStore::load(const QString &file) const {
     for (const auto &value : data.value("externalSubtitles").toArray())
         record.externalSubtitles << value.toString();
     record.bookmarks = orderedBookmarks(data.value("bookmarks").toArray());
-    return record;
 }
 
-bool PlaybackStore::save(const QString &file, const PlaybackRecord &record) const {
-    if (file.isEmpty() || !std::isfinite(record.position) || !std::isfinite(record.duration)) return false;
+QByteArray PlaybackStore::encode(const PlaybackRecord &record) {
     auto data = record.data; // Preserve Swift sync shifts and future fields on round trips.
     data.insert("version", 1);
     data.insert("position", record.position);
@@ -377,10 +380,24 @@ bool PlaybackStore::save(const QString &file, const PlaybackRecord &record) cons
     data.insert("externalSubtitles", QJsonArray::fromStringList(record.externalSubtitles));
     data.insert("bookmarks", QJsonArray::fromVariantList(record.bookmarks));
     if (!data.contains("syncByTrack")) data.insert("syncByTrack", QJsonObject{});
+    return QJsonDocument(data).toJson(QJsonDocument::Compact);
+}
+
+bool PlaybackStore::canRoundTrip(const QByteArray &bytes) {
+    auto original = decode(bytes);
+    if (original.isEmpty()) return false;
+    PlaybackRecord record;
+    populate(record, original);
+    if (!original.contains("bookmarks")) original.insert("bookmarks", QJsonArray{});
+    return decode(encode(record)) == original;
+}
+
+bool PlaybackStore::save(const QString &file, const PlaybackRecord &record) const {
+    if (file.isEmpty() || !std::isfinite(record.position) || !std::isfinite(record.duration)) return false;
     QSettings settings;
     // A rename or replacement during playback must not redirect the next periodic save.
     const auto key = file == record.loadedPath ? record.storageKey : "playback/" + digest(identity(file));
-    settings.setValue(key, QJsonDocument(data).toJson(QJsonDocument::Compact));
+    settings.setValue(key, encode(record));
     settings.sync();
     return settings.status() == QSettings::NoError;
 }

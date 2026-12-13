@@ -106,8 +106,7 @@ void Navigation::frame(int direction) {
     player.paused = true;
     const bool back = direction < 0;
     emit player.indicatorRequested(back ? "previous" : "next", back ? tr("Previous frame") : tr("Next frame"), -1);
-    if (back) player.prepareBackstep();
-    player.command({back ? "frame-back-step" : "frame-step"});
+    player.stepFrame(back);
     emit player.changed();
 }
 void Navigation::jump(double time) {

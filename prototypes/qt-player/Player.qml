@@ -316,7 +316,7 @@ FocusScope {
     Shortcut { sequence: "Ctrl+W"; enabled: !root.modalOpen; onActivated: root.Window.window.close() }
     Shortcut { sequence: "Ctrl+Q"; onActivated: Qt.quit() }
     Shortcut { sequence: "Ctrl+E"; enabled: root.loaded && !root.compact && !root.modalOpen && !next.visible; onActivated: root.showEpisodes = !root.showEpisodes }
-    Shortcut { objectName: "togglePlayback"; sequence: "F8"; enabled: root.canControl; onActivated: playback.togglePause() }
+    Shortcut { objectName: "togglePlayback"; sequence: "F8"; autoRepeat: false; enabled: root.canControl; onActivated: playback.togglePause() }
     Keys.onPressed: event => {
         if (!root.canControl || toolPopup.visible) return
         const modifiers = event.modifiers & ~Qt.KeypadModifier
@@ -335,8 +335,8 @@ FocusScope {
     }
     Shortcut { sequence: "I"; enabled: root.canControl; onActivated: segments.skip() }
     Shortcut { sequence: "M"; enabled: root.canControl; onActivated: playback.toggleMute() }
-    Shortcut { sequences: ["P", "F7"]; enabled: root.canStep; onActivated: playback.stepEpisode(-1) }
-    Shortcut { sequences: ["N", "F9"]; enabled: root.canStep; onActivated: playback.stepEpisode(1) }
+    Shortcut { sequences: ["P", "F7"]; autoRepeat: false; enabled: root.canStep; onActivated: playback.stepEpisode(-1) }
+    Shortcut { sequences: ["N", "F9"]; autoRepeat: false; enabled: root.canStep; onActivated: playback.stepEpisode(1) }
     Shortcut { sequence: "A"; enabled: root.canControl; onActivated: playback.cycleTrack(true) }
     Shortcut { sequence: "S"; enabled: root.canControl; onActivated: playback.cycleTrack(false) }
     Shortcut { sequence: "["; enabled: root.canControl; onActivated: playback.setDelay(false, playback.subtitleDelay - 0.1) }
