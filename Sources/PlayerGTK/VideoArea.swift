@@ -37,6 +37,8 @@ final class VideoArea {
     /// Set from `PLAYER_RENDER_PROBE` to report the first frame with picture content.
     private let probe = RenderProbe.isEnabled
     private var reportedContent = false
+    private var reportedSize = (width: Int32(0), height: Int32(0))
+    private var rendersSinceReport = 0
     var onError: ((String) -> Void)?
 
     init(engine: MPVEngine) {
@@ -119,7 +121,18 @@ final class VideoArea {
             engine.renderedVideo = true
             RenderProbe.log("rendered video")
         }
+        if probe, reportedContent { reportFrame(width: width, height: height) }
         return true
+    }
+
+    /// Reports how much of the frame is nearly black when its size changes and every 48 renders,
+    /// so headless checks can catch a picture the driver corrupted after a resize.
+    private func reportFrame(width: Int32, height: Int32) {
+        rendersSinceReport += 1
+        guard (width, height) != reportedSize || rendersSinceReport >= 48 else { return }
+        reportedSize = (width, height); rendersSinceReport = 0
+        gtk_gl_area_attach_buffers(cast(widget))
+        RenderProbe.log("frame \(width)x\(height) dark \(player_frame_dark_percent(width, height))%")
     }
 
     private func unrealize() {

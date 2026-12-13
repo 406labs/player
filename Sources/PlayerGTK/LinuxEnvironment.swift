@@ -28,7 +28,7 @@ enum LinuxEnvironment {
         PlatformEnvironment(scheduler: GLibScheduler.shared, storage: storage(), capabilities: capabilities,
                             displaySleep: IdleInhibitor(application: application),
                             revealer: LinuxFileRevealer(), filePicker: LinuxFilePicker(), windowTitle: LinuxWindowTitle(),
-                            powerSource: LinuxPowerSource.connect())
+                            powerSource: LinuxPowerSource.connect(), softwareRendering: SoftwareRenderer.probe())
     }
 }
 
