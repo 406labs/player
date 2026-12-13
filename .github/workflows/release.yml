@@ -8,6 +8,10 @@ on:
       tag:
         description: Existing tag to (re)build, for example v0.2.0
         required: true
+      linux_only:
+        description: Rebuild the AppImages for an existing GitHub release
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -23,6 +27,7 @@ env:
 
 jobs:
   release:
+    if: ${{ !inputs.linux_only }}
     runs-on: macos-15
     timeout-minutes: 60
     steps:
@@ -94,6 +99,7 @@ jobs:
   linux-appimage:
     name: ${{ matrix.name }}
     needs: release
+    if: ${{ !cancelled() && (needs.release.result == 'success' || (inputs.linux_only && needs.release.result == 'skipped')) }}
     # Each architecture builds, checks and uploads its own AppImage; one failing leaves the other's files.
     strategy:
       fail-fast: false
@@ -130,10 +136,13 @@ jobs:
 
       - name: Check it starts without system libmpv, ffmpeg or Chromaprint
         run: |
+          # linuxdeploy excludes the host audio and USB libraries. Keep them installed
+          # when removing the media packages that pulled them into this minimal image.
+          apt-mark manual libasound2t64 libjack0 libpipewire-0.3-0t64 libusb-1.0-0
           # ffmpeg and Chromaprint are installed here only because the packaging script bundles
           # them; remove them and their library packages so the bundled copies run on their own.
-          apt-get remove -y libmpv-dev libmpv2 ffmpeg libchromaprint-tools libchromaprint1 || true
-          apt-get autoremove -y --purge || true
+          apt-get remove -y libmpv-dev libmpv2 ffmpeg libchromaprint-tools libchromaprint1
+          apt-get autoremove -y --purge
           for tool in ffmpeg ffprobe fpcalc; do
             if command -v "$tool"; then echo "system $tool is still installed"; exit 1; fi
           done
@@ -145,6 +154,7 @@ jobs:
           for tool in ffmpeg ffprobe fpcalc; do
             env -u LD_LIBRARY_PATH "$extract/squashfs-root/usr/bin/$tool" -version > /dev/null
           done
+          (cd dist && sha256sum --check *.AppImage.sha256)
 
       - name: Upload to the GitHub release
         env:
