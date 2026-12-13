@@ -37,7 +37,13 @@ Rectangle {
         }
     }
     onVisualChanged: if (visible) wave.center(playback.position)
-    Shortcut { sequence: "Escape"; enabled: pane.visible; onActivated: pane.close() }
+    Shortcut {
+        sequence: "Escape"; enabled: pane.visible
+        onActivated: {
+            if (wave.gesture) wave.cancelDrag()
+            else pane.close()
+        }
+    }
     Connections {
         target: playback
         function onMediaChanging() { pane.close() }
@@ -104,7 +110,12 @@ Rectangle {
                     width: parent.width; visible: pane.visual; spacing: 6
                     property real span: 12
                     property real origin: 0
-                    property bool gesture: false
+                    property Item dragging: null
+                    readonly property bool gesture: dragging !== null
+                    function cancelDrag() {
+                        if (dragging) dragging.dragTime = 0
+                        dragging = null
+                    }
                     property var lines: []
                     function center(t) { pan(t - span / 2) }
                     function pan(t) {
@@ -141,6 +152,19 @@ Rectangle {
                     }
                     Rectangle {
                         id: plot
+                        objectName: "subtitleTimeline"
+                        activeFocusOnTab: true
+                        Accessible.name: qsTr("Subtitle timeline")
+                        border.color: activeFocus ? ui.accent : "transparent"
+                        Keys.onPressed: event => {
+                            if (!visible || (event.key !== Qt.Key_Left && event.key !== Qt.Key_Right)
+                                || event.modifiers & (Qt.AltModifier | Qt.MetaModifier)) return
+                            event.accepted = true
+                            if (!pane.hasLine || wave.gesture) return
+                            const step = event.modifiers & Qt.ShiftModifier ? .01 : .1
+                            subtitleSync.shift(event.key === Qt.Key_Left ? -step : step,
+                                               !!(event.modifiers & Qt.ControlModifier))
+                        }
                         clip: true; radius: 6
                         width: parent.width; height: 90; color: ui.field
                         Canvas {
@@ -162,6 +186,7 @@ Rectangle {
                         MouseArea {
                             anchors.fill: parent
                             function seek(x) { playback.seek(wave.origin + x / width * wave.span) }
+                            onPressed: plot.forceActiveFocus()
                             onClicked: mouse => seek(mouse.x)
                         }
                         Repeater {
@@ -184,21 +209,23 @@ Rectangle {
                                     anchors.fill: parent; cursorShape: Qt.SizeHorCursor
                                     property real startX
                                     onPressed: mouse => {
-                                        wave.gesture = true
+                                        plot.forceActiveFocus()
+                                        wave.dragging = block
                                         startX = mapToItem(plot, mouse.x, mouse.y).x
                                         subtitleSync.select(block.modelData.index)
                                     }
                                     onPositionChanged: mouse => {
+                                        if (wave.dragging !== block) return
                                         let px = mapToItem(plot, mouse.x, mouse.y).x - startX
                                         let raw = px * wave.span / plot.width
                                         block.dragTime = Math.abs(px) < 3 ? 0 : mouse.modifiers & Qt.AltModifier ?
                                                 raw : subtitleSync.snap(raw, wave.span * 5 / plot.width)
                                     }
-                                    onCanceled: { block.dragTime = 0; wave.gesture = false }
+                                    onCanceled: if (wave.dragging === block) wave.cancelDrag()
                                     onReleased: {
+                                        if (wave.dragging !== block) return
                                         let delta = block.dragTime
-                                        block.dragTime = 0
-                                        wave.gesture = false
+                                        wave.cancelDrag()
                                         if (delta !== 0) subtitleSync.shift(delta, following.checked)
                                     }
                                 }

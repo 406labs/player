@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# Run from the MSYS2 toolchain used to build player-qt.exe.
+set -euo pipefail
+exe=${1:?usage: stage-windows.sh path/to/player-qt.exe fresh-output-directory}
+out=${2:?provide a fresh output directory}
+here=$(cd "$(dirname "$0")" && pwd)
+bin="${MINGW_PREFIX:?run from the active MSYS2 toolchain}/bin"
+mkdir "$out"
+dir="$out/PlayerQt"
+mkdir "$dir"
+cp "$exe" "$dir/player-qt.exe"
+cp "$bin/ffmpeg.exe" "$bin/ffprobe.exe" "$dir/"
+"$bin/windeployqt6.exe" --release --no-translations --no-compiler-runtime --qmldir "$here" "$dir/player-qt.exe"
+# MSYS2's default Qt prefix looks outside the package for QML imports.
+cat > "$dir/qt.conf" <<'CONF'
+[Paths]
+Prefix=.
+Plugins=.
+QmlImports=qml
+CONF
+# windeployqt can copy Mesa as opengl32.dll. That shadows Windows OpenGL
+# and initializes the desktop before --headless --settings can isolate it.
+if [[ -f "$dir/opengl32.dll" ]]; then
+    mv "$dir/opengl32.dll" "$dir/opengl32sw.dll"
+fi
+# The ARM64 VM uses Mesa. Preserve native GL as the default elsewhere.
+if [[ -f "$bin/libgallium_wgl.dll" ]]; then
+    [[ -f "$dir/opengl32sw.dll" ]] || cp "$bin/opengl32.dll" "$dir/opengl32sw.dll"
+    cp "$bin/libgallium_wgl.dll" "$dir/"
+    cat > "$dir/Player-VM.cmd" <<'CMD'
+@echo off
+setlocal
+set "QT_OPENGL=software"
+set "GALLIUM_DRIVER=llvmpipe"
+start "" "%~dp0player-qt.exe" %*
+CMD
+fi
+# windeployqt only collects Qt imports. Resolve transitive MSYS2 imports
+# from this toolchain, never from System32 or the working directory.
+mapfile -d '' files < <(find "$dir" -type f \( -iname '*.exe' -o -iname '*.dll' \) -print0)
+while (( ${#files[@]} )); do
+    printf '%s\0' "${files[@]}" | xargs -0 "$bin/llvm-objdump.exe" -p |
+        awk '/DLL Name:/ { sub(/\r$/, "", $3); print $3 }' | sort -fu > "$out/imports.txt"
+    files=()
+    while IFS= read -r lib; do
+        [[ "${lib,,}" == opengl32.dll || -f "$dir/$lib" || ! -f "$bin/$lib" ]] && continue
+        cp "$bin/$lib" "$dir/"
+        files+=("$dir/$lib")
+    done < "$out/imports.txt"
+done
+cat > "$out/test-player" <<'RUN'
+#!/usr/bin/bash
+cd "$(dirname "$0")"
+export PATH="/c/Windows/System32:/c/Windows"
+unset QML_IMPORT_PATH QML2_IMPORT_PATH QT_PLUGIN_PATH
+exec ./PlayerQt/player-qt.exe "$@"
+RUN
+chmod +x "$out/test-player"
+ffmpeg -nostdin -loglevel error -f lavfi -i 'testsrc2=size=640x360:rate=24:duration=15' \
+    -c:v libx264 -preset ultrafast "$out/window-test.mp4"
+"$out/test-player" --headless --settings "$(cygpath -am "$out/window-test.mp4")"
+bash "$here/smoke.sh" "$out/test-player"
+cd "$out"
+powershell.exe -NoProfile -NonInteractive -Command 'Compress-Archive -Path PlayerQt -DestinationPath PlayerQt-local.zip -ErrorAction Stop'
+sha256sum PlayerQt-local.zip > SHA256SUMS

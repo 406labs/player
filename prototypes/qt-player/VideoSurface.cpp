@@ -9,7 +9,7 @@
 namespace {
 class VideoRenderer final : public QQuickFramebufferObject::Renderer {
 public:
-    explicit VideoRenderer(Playback *player) : player(player) {}
+    VideoRenderer(Playback *player, VideoSurface::Counters *counters) : player(player), counters(counters) {}
     ~VideoRenderer() override {
         if (context) {
             mpv_render_context_set_update_callback(context, nullptr, nullptr);
@@ -21,6 +21,16 @@ public:
         if (!attempted) initialize();
         auto *fbo = framebufferObject();
         if (context) mpv_render_context_update(context);
+        if (context && counters) {
+            // Match the Swift MPVBridge definition of a new frame.
+            mpv_render_frame_info info{};
+            mpv_render_context_get_info(context, {MPV_RENDER_PARAM_NEXT_FRAME_INFO, &info});
+            ++counters->renders;
+            counters->size = fbo->size();
+            if ((info.flags & MPV_RENDER_FRAME_INFO_PRESENT)
+                && !(info.flags & (MPV_RENDER_FRAME_INFO_REPEAT | MPV_RENDER_FRAME_INFO_REDRAW)))
+                ++counters->newFrames;
+        }
         if (context && softwareSurface) {
             renderSoftwareFrame(fbo);
         } else if (context) {
@@ -98,6 +108,7 @@ private:
         QMetaObject::invokeMethod(player, &Playback::rendererReady, Qt::QueuedConnection);
     }
     Playback *player;
+    VideoSurface::Counters *counters;
     mpv_render_context *context = nullptr;
     bool attempted = false, softwareSurface = false;
     QByteArray pixels;
@@ -114,5 +125,5 @@ void VideoSurface::setPlayer(Playback *value) {
     if (playback) connect(playback, &Playback::frameRequested, this, &QQuickItem::update);
 }
 QQuickFramebufferObject::Renderer *VideoSurface::createRenderer() const {
-    return new VideoRenderer(playback);
+    return new VideoRenderer(playback, counters);
 }

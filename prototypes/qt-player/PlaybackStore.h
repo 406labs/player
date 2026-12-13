@@ -32,6 +32,7 @@ struct PlaybackRecord {
     double resumePosition() const;
     int percent() const;
     bool watched() const { return percent() == 100; }
+    bool hasSavedData() const { return !data.isEmpty(); }
 
     double delay(bool audio, const QString &key) const;
     void setDelay(bool audio, const QString &key, double seconds);
@@ -51,7 +52,11 @@ class PlaybackStore {
 public:
     PlaybackRecord load(const QString &file) const;
     bool save(const QString &file, const PlaybackRecord &record) const;
+    static bool canRoundTrip(const QByteArray &bytes);
     static QString trackKey(bool audio, int id, int ffIndex, const QString &codec,
                             const QString &title, const QString &language,
                             const QString &externalFile = {});
+private:
+    static void populate(PlaybackRecord &record, const QJsonObject &data);
+    static QByteArray encode(const PlaybackRecord &record);
 };

@@ -17,6 +17,7 @@ Rectangle {
     Connections {
         target: clips
         function onPrepared() {
+            strip.editEnd = false
             nameField.text = clips.name
             outputMode.currentIndex = 0
             caption.currentIndex = clips.selectedSubtitle
@@ -119,6 +120,17 @@ Rectangle {
             Item {
                 id: strip
                 objectName: "clipTimeline"
+                activeFocusOnTab: true
+                property bool editEnd: false
+                Accessible.name: editEnd ? qsTr("Clip end") : qsTr("Clip start")
+                Keys.onPressed: event => {
+                    if (!visible || (event.key !== Qt.Key_Left && event.key !== Qt.Key_Right)
+                        || event.modifiers & (Qt.ControlModifier | Qt.MetaModifier | Qt.AltModifier)) return
+                    event.accepted = true
+                    const edge = editEnd ? last : first
+                    const delta = event.modifiers & Qt.ShiftModifier ? 1 : clips.step
+                    edge.change(edge.value + (event.key === Qt.Key_Left ? -delta : delta))
+                }
                 width: parent.width; height: 82
                 enabled: drawer.editable
                 property real origin: 0
@@ -182,6 +194,7 @@ Rectangle {
                             objectName: index ? "clipRightHandle" : "clipLeftHandle"
                             x: modelData - (index ? 0 : width); width: 11; y: -4; height: track.height + 8
                             visible: modelData >= 0 && modelData <= track.width
+                            border.color: strip.activeFocus && strip.editEnd === (index === 1) ? ui.ink : "transparent"
                             radius: 3; color: ui.accent
                             Rectangle { anchors.centerIn: parent; height: 20; width: 2; color: ui.accentInk }
                         }
@@ -213,8 +226,9 @@ Rectangle {
                             return gesture === 3 ? Qt.SizeAllCursor : gesture ? Qt.SizeHorCursor : Qt.CrossCursor
                         }
                         onPressed: mouse => {
-                            drawer.forceActiveFocus()
+                            strip.forceActiveFocus()
                             down = mouse.x - 12; action = hit(down, mouse.y - 12)
+                            strip.editEnd = action === 2
                             initial = action === 2 ? clips.end : clips.start
                             if (!action) update(down)
                         }

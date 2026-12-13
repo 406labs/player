@@ -11,6 +11,25 @@
                     clips.property("subtitles").toStringList().size() == 2;
             })) return false;
             player.navigation.removeAll();
+            // Repeater delegates live in the visual tree, outside findChild().
+            const auto trimHandle = [&](const char *name) -> QQuickItem * {
+                auto pending = drawer->childItems();
+                while (!pending.isEmpty()) {
+                    auto *child = pending.takeLast();
+                    if (child->objectName() == name) return child;
+                    pending.append(child->childItems());
+                }
+                return nullptr;
+            };
+            click(trimHandle("clipLeftHandle"), .5);
+            if (!keyPress(Qt::Key_Right) || !until("left trim handle moves by one frame", [&] {
+                return std::abs(clips.start() - 3. - clips.property("step").toDouble()) < .001 && clips.end() == 5.;
+            })) return false;
+            click(trimHandle("clipRightHandle"), .5);
+            if (!keyPress(Qt::Key_Left, Qt::ShiftModifier) || !until("right trim handle moves by one second", [&] {
+                return std::abs(clips.end() - 4.) < .001;
+            })) return false;
+            clips.adjust(true, 5.);
             clips.adjust(false, 3.5);
             clips.adjust(true, 4.5);
             if (!until("trim handles snap to the current video frame", [&] {

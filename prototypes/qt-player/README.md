@@ -2,6 +2,8 @@
 
 This standalone C++ and QML executable exercises the shared desktop UI proposed in [Player issue #33](https://github.com/406labs/player/issues/33). It uses the same Qt Quick interface on all three desktops and keeps libmpv in-process. The shipping Swift applications and their history stores are independent. The prototype saves resume positions in its own Qt settings.
 
+See [beta qualification](BETA.md) for current test results, packaging, extended playback tests, a Swift comparison and migration checks. The Swift apps remain the release builds.
+
 ## Try it
 
 From the repository root, with CMake, a C++17 compiler, Qt 6.4+ Quick, Network, Concurrent, OpenGL and Widgets development files, libmpv (mpv 0.38 or later), and both ffmpeg and ffprobe on PATH, run
@@ -28,6 +30,9 @@ Start on **History**. Open a local file, drop it into the window, or pass its pa
 | Subtitle timing / visual sync | Ctrl+Alt+S / Ctrl+S |
 | Mark clip start / end | Alt+[ / Alt+] |
 | Open or close clip editor | Ctrl+Alt+E |
+| Adjust a focused trim handle by one frame or one second | Left or Right / Shift with Left or Right |
+| Adjust a focused waveform by 0.1 or 0.01 seconds | Left or Right / Shift with Left or Right |
+| Apply the waveform adjustment from the selected subtitle onward | Hold Ctrl (Command on macOS) with the arrows |
 | Skip detected intro or outro | I |
 | Settings / keyboard shortcuts | Ctrl+, / Ctrl+/ |
 | Skip 10 seconds / 5 seconds | Left or Right / Shift with Left or Right |
@@ -67,6 +72,8 @@ The player checks chapter names and can compare audio with nearby episodes. Loca
 
 ### Trying a copy of Swift data
 
+Start with the [temporary migration check](BETA.md#4-data-migration) on macOS. To seed the independent Qt profile later, set `PLAYER_QT_IMPORT_PREFERENCES` to a copy of the Swift preferences plist. This fills absent Qt keys for version 3 appearance, custom themes, controller layout, playback and subtitle options. Importing ignores credentials, network integrations and Finder settings. Unset the variable after import.
+
 The prototype uses its own Qt settings under `PlayerPrototype/PlayerQt`. It remembers progress, bookmarks, track choices, per-track delays and external subtitle paths. On first use, set `PLAYER_QT_IMPORT_HISTORY` to a copy of Swift's History.json to seed the recent list. Set `PLAYER_QT_IMPORT_PLAYBACK` to a copy of the Playback directory for read-only lookup when opening media. Qt records take precedence. The reader tries Mac file identity where available and then path hashes. It reads attributes only on media inside the supplied copy directory. Unset both variables to stop looking up copies. Existing Qt records remain in place.
 
 History import uses local URLs. It cannot resolve moved files through Apple's opaque bookmarks or translate paths across machines. The importer leaves the input files and the shipping app's stores alone. Test with copies and a separate Qt profile before considering any upgrade.
@@ -101,6 +108,14 @@ bash prototypes/qt-player/smoke.sh "$build/player-qt.exe" "$build/windows.png"
 ```
 
 Run `"$build/player-qt.exe"` from the same shell to open a file. Keep `/clangarm64/bin` on PATH for Qt, libmpv and FFmpeg. This is a development build. It requires the MSYS2 runtime libraries and Qt modules installed above.
+
+For a separate two-window stress test on Windows, use a short video (10–30 seconds) in a folder with no other videos. The test creates an inactive desktop, maximizes the player, clicks through all six Settings pages, closes and reopens Settings, and checks both windows through the end of playback. Run directly in MSYS2. Its external `timeout` ended a run prematurely in the ARM64 VM.
+
+```bash
+"$build/player-qt.exe" --headless --settings C:/PlayerQt/Sample.mp4
+```
+
+For intermittent freezes, set `PLAYER_QT_STALL_LOG` to a writable local file before launch. A separate thread records startup, missed GUI heartbeats lasting at least two seconds, recovery and shutdown. The last sampled Settings page is -1 when closed, 0 for Appearance, 1 for Controller, 2 for Playback, 3 for Subtitles, 4 for Finder, 5 for OpenSubtitles and 6 for TVmaze. Samples contain no filenames, typed text or credentials. A gap can also occur when the VM is suspended. The log is off by default.
 
 ## Verify
 
@@ -142,9 +157,11 @@ The headless Qt run sends Space and arrow key events to the offscreen window and
 
 The same QML scene runs on Apple silicon, Ubuntu ARM64 and Windows ARM64. On the Mac, libmpv renders into a Qt Quick OpenGL framebuffer. On Mesa virgl, llvmpipe and softpipe, libmpv renders in software and the same QML item uploads the frame to its texture. Qt and libmpv get frame updates via callbacks. FFmpeg decodes one thumbnail at a time, then picks up the latest hover position. The player caches up to 48 frames for the current file. A switch to Metal, Vulkan or Direct3D rendering would require another integration path. See [Qt's framebuffer documentation](https://doc.qt.io/qt-6/qquickframebufferobject.html).
 
-The offscreen test checks thumbnail pixels during playback and compares a frame counter in each settled preview with the paused video after clicking, including a repeat visit within the same second. It also simulates PiP drags. Wayland skips absolute window movement and corner snapping. Native window-manager dragging, resizing, always-on-top behavior, pointer focus and transitions still need interactive verification. Startup time, dropped frames, power consumption, Windows packaging and hardware acceleration on physical PCs remain open.
+The offscreen test checks thumbnail pixels during playback and compares a frame counter in each settled preview with the paused video after clicking, including a repeat visit within the same second. It also simulates PiP drags. Wayland skips absolute window movement and corner snapping. Native window-manager dragging, resizing, always-on-top behavior, pointer focus and transitions still need interactive verification. Startup time, power consumption and hardware acceleration on physical PCs remain open.
 
 ### Tested on December 12, 2026
+
+This is the earlier 195-check baseline. See the [beta results](BETA.md) for the expanded suite.
 
 The extended suite verifies clip export and cancellation, subtitle timing, mocked account recovery and downloads, plus authored intro detection, dismissal, automatic skipping and replay. It samples the first video frame at twelve widths during playback and while paused, and checks the Episodes title and controls down to 320 × 200. The Settings checks cover the six shared destinations, the macOS-only Finder page, arrow-key navigation across available integrations, light and dark palettes and a 660 × 360 window. They exercise theme draft cancellation, saved palettes, rail changes, rendering profile selection and subtitle settings. Wayland skips two position checks controlled by the compositor. The private Weston script also runs `--headless --settings` on its own display to exercise real buffer swaps in separate video and Settings windows. It verifies that playback progresses and file descriptors stay bounded while hovering the sidebar.
 

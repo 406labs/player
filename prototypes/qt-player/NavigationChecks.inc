@@ -41,7 +41,10 @@
             if (!keyPress(Qt::Key_Comma) || !until("comma returns to the original frame with feedback", [&] {
                 return player.paused && std::abs(player.position - origin) < .002 &&
                     card("previous", "Previous frame") && frameCode(video) == firstFrame;
-            })) return false;
+            })) {
+                qCritical() << "step origin" << origin << firstFrame << "now" << player.position << frameCode(video);
+                return false;
+            }
             if (!output.isEmpty()) capture().save(output + ".frame.png");
             if (!keyPress(Qt::Key_Comma) || !until("repeated backstep reaches the adjacent frame", [&] {
                 return player.paused && std::abs(player.position - origin + 1./24) < .002 &&
