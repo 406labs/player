@@ -10,6 +10,7 @@
 #include "Preferences.h"
 #include <QFileInfo>
 #include <QCoreApplication>
+#include <QDir>
 #include <QElapsedTimer>
 #include <QGuiApplication>
 #include <QOffscreenSurface>
@@ -25,6 +26,49 @@
 #include <QQuickItem>
 #include <QThread>
 #include <cmath>
+
+// Offscreen FBO tests never swap Wayland buffers. Drive both native windows on
+// a private compositor and check that descriptors stay bounded across swaps.
+int runPresentationSmoke(QQuickWindow &window, QQuickItem &root, Playback &player) {
+    auto *settings = root.findChild<QQuickItem *>("settingsWindow");
+    auto *subtitles = root.findChild<QQuickItem *>("subtitleSettings");
+    auto *controller = root.findChild<QQuickItem *>("controllerSettings");
+    if (!settings || !subtitles || !controller || !subtitles->window() || subtitles->window() == &window)
+        return 2;
+    settings->setProperty("page", 2);
+    QDir descriptors("/proc/self/fd");
+    if (!descriptors.exists()) return 2;
+    int swaps = 0, hovers = 0;
+    QObject receiver;
+    QObject::connect(&window, &QQuickWindow::frameSwapped, &receiver, [&] { ++swaps; }, Qt::QueuedConnection);
+    QElapsedTimer timer;
+    timer.start();
+    int baseline = -1;
+    while (timer.elapsed() < 15000 && player.error.isEmpty()) {
+        QCoreApplication::processEvents();
+        auto *item = hovers % 2 ? controller : subtitles;
+        auto *dialog = item->window();
+        if (dialog->isExposed() && player.position > 0.5) {
+            const auto point = item->mapToScene(item->boundingRect().center());
+            QMouseEvent move(QEvent::MouseMove, point, point, dialog->mapToGlobal(point),
+                             Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+            QCoreApplication::sendEvent(dialog, &move);
+            if (item->property("hovered").toBool()) ++hovers;
+            if (baseline < 0) baseline = descriptors.entryList().size();
+            if (player.position > 5 && swaps >= 60 && hovers >= 40) {
+                descriptors.refresh(); // entryList() caches the initial /proc snapshot.
+                const int growth = descriptors.entryList().size() - baseline;
+                qInfo() << "Settings hovers" << hovers << "video swaps" << swaps << "descriptor growth" << growth;
+                if (growth > 20) break;
+                qInfo("PASS Wayland playback stays responsive with Settings hover and bounded descriptors");
+                return 0;
+            }
+        }
+        QThread::msleep(40);
+    }
+    qCritical() << "FAIL Wayland presentation" << player.error << player.position << swaps << hovers;
+    return 2;
+}
 
 // Render the same QML scene and libmpv FBO as the interactive app, without mapping a window.
 int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl &control,

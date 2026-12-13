@@ -140,23 +140,25 @@ The headless Qt run sends Space and arrow key events to the offscreen window and
 
 ## What the prototype establishes
 
-The same QML scene runs on Apple silicon, Ubuntu ARM64 and Windows ARM64. On the Mac and Ubuntu virgl device, libmpv renders into a Qt Quick OpenGL framebuffer. On Linux and Windows with Mesa llvmpipe or softpipe, libmpv renders in software and the same QML item uploads the frame to its texture. Qt and libmpv get frame updates via callbacks. FFmpeg decodes one thumbnail at a time, then picks up the latest hover position. The player caches up to 48 frames for the current file. A switch to Metal, Vulkan or Direct3D rendering would require another integration path. See [Qt's framebuffer documentation](https://doc.qt.io/qt-6/qquickframebufferobject.html).
+The same QML scene runs on Apple silicon, Ubuntu ARM64 and Windows ARM64. On the Mac, libmpv renders into a Qt Quick OpenGL framebuffer. On Mesa virgl, llvmpipe and softpipe, libmpv renders in software and the same QML item uploads the frame to its texture. Qt and libmpv get frame updates via callbacks. FFmpeg decodes one thumbnail at a time, then picks up the latest hover position. The player caches up to 48 frames for the current file. A switch to Metal, Vulkan or Direct3D rendering would require another integration path. See [Qt's framebuffer documentation](https://doc.qt.io/qt-6/qquickframebufferobject.html).
 
 The offscreen test checks thumbnail pixels during playback and compares a frame counter in each settled preview with the paused video after clicking, including a repeat visit within the same second. It also simulates PiP drags. Wayland skips absolute window movement and corner snapping. Native window-manager dragging, resizing, always-on-top behavior, pointer focus and transitions still need interactive verification. Startup time, dropped frames, power consumption, Windows packaging and hardware acceleration on physical PCs remain open.
 
 ### Tested on December 12, 2026
 
-The extended suite verifies clip export and cancellation, subtitle timing, mocked account recovery and downloads, plus authored intro detection, dismissal, automatic skipping and replay. It samples the first video frame at twelve widths during playback and while paused, and checks the Episodes title and controls down to 320 × 200. The Settings checks capture all seven destinations, light and dark palettes and a 660 × 360 window. They exercise theme draft cancellation, saved palettes, rail changes, rendering profile selection and subtitle settings. Wayland skips two position checks controlled by the compositor.
+The extended suite verifies clip export and cancellation, subtitle timing, mocked account recovery and downloads, plus authored intro detection, dismissal, automatic skipping and replay. It samples the first video frame at twelve widths during playback and while paused, and checks the Episodes title and controls down to 320 × 200. The Settings checks capture all seven destinations, light and dark palettes and a 660 × 360 window. They exercise theme draft cancellation, saved palettes, rail changes, rendering profile selection and subtitle settings. Wayland skips two position checks controlled by the compositor. The private Weston script also runs `--headless --settings` on its own display to exercise real buffer swaps in separate video and Settings windows. It verifies that playback progresses and file descriptors stay bounded while hovering the sidebar.
 
 | Platform | Measured path | Headless result |
 | --- | --- | --- |
 | Apple M4 Pro, Qt 6.12.1 | OpenGL 4.1 on Metal, H.264 decoding through VideoToolbox | 192/192 |
 | Same Mac, forced software video | RGB24 upload using tightly packed rows | 192/192 |
-| Ubuntu 26.04.1 ARM64 in UTM, Qt 6.10.2, private Weston display | OpenGL 2.1 on virgl, CPU video decoding | 190/190 |
+| Ubuntu 26.04.1 ARM64 in UTM, Qt 6.10.2, private Weston display | Qt OpenGL 2.1 on virgl, libmpv software video rendering | 191/191 |
 | Same guest, private Xvfb display | Mesa llvmpipe, libmpv software video rendering | 192/192 |
 | Windows 11 Pro ARM64 in UTM, Qt 6.12.1 | Mesa 26.3.2 llvmpipe, libmpv software video rendering | 192/192 |
 
 All six portable CTest suites passed on all three systems. The seventh, a macOS-only Finder tag suite, passed on the Mac. A separate Mac run also exercised an ASS subtitle track with sine-wave audio. Live online requests, native credential prompts, saving real Finder comments and interactive waveform gestures remain unverified. Rendering tests verify the mpv option values. Visible differences between GPU scaling filters and actual power-source transitions were not measured. The private Wayland compositor reported missing drag-and-drop cursors. The macOS linker reported a newer deployment target for Homebrew libmpv than for the executable. Verify both with release dependencies.
+
+On Ubuntu ARM64 in UTM with Mesa 26.2.4, virgl retained about one synchronization descriptor per frame during OpenGL video playback, even with Settings closed. At the open file limit, the render thread stalled waiting for the virtual GPU. On virgl the prototype keeps Qt Quick on OpenGL and uses libmpv’s CPU renderer for video. GPU scaling options do not apply to this path.
 
 The Ubuntu VM exposed no hardware video decoder. Automatically probing hardware interop could crash the libmpv core thread on exit. The prototype skips that probe on the Linux renderers above. Warm Xvfb runs also exposed incomplete frames with the OpenGL video path on llvmpipe, which motivated the Linux software fallback.
 
