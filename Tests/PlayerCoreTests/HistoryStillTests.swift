@@ -20,7 +20,7 @@ struct HistoryStillTests {
         #expect(HistoryStill.sampleTime(for: entry(position: 0.5, duration: 600)) == 180)
     }
 
-    /// A stand-in for ffmpeg that logs each run's output path, writes a fake JPEG there, then runs `tail`.
+    /// The cancellation test treats the log entry as a signal that the fake JPEG is ready.
     private func fakeTool(tail: String = "") throws -> (tool: String, log: URL) {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let log = directory.appendingPathComponent("runs.log")
@@ -28,8 +28,8 @@ struct HistoryStillTests {
         try """
         #!/bin/sh
         for out; do :; done
+        printf '\\377\\330fake' > "$out" || exit 1
         echo "$out" >> '\(log.path)'
-        printf '\\377\\330fake' > "$out"
         \(tail)
         """.write(to: tool, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tool.path)
