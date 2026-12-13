@@ -13,7 +13,7 @@ A small player for local video and audio on macOS and Linux, built on mpv. Nativ
 
 ![Subtitle timing sidebar and the Visual Subtitle Sync waveform drawer open together](docs/screenshots/subtitle-sync.webp)
 
-The Linux app covers playback, track choice, fullscreen, resume, the episode sidebar, the card-based history with video frames, intro and outro skipping, subtitle timing with visual subtitle sync, a Settings window, plus bookmarks, the macOS keyboard shortcuts (with Ctrl for ⌘), a main menu and a right-click menu, and the media keys and GNOME media controls (MPRIS). The other features are macOS-only for now.
+The Linux app covers playback, track choice, fullscreen, resume, the episode sidebar, the card-based history with video frames, intro and outro skipping, subtitle timing with visual subtitle sync, clip export, a Settings window, plus bookmarks, the macOS keyboard shortcuts (with Ctrl for ⌘), a main menu and a right-click menu, and the media keys and GNOME media controls (MPRIS). The other features are macOS-only for now.
 
 The [guide](docs/guide.md) covers every feature and shortcut.
 

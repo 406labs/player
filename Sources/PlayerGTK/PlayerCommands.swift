@@ -16,7 +16,7 @@ struct PlayerCommand {
     /// The sections of the keyboard shortcuts window, in order.
     enum Group: String, CaseIterable {
         case playback = "Playback", files = "Files", bookmarks = "Bookmarks"
-        case audioAndSubtitles = "Audio & subtitles", windowAndApp = "Window & app"
+        case audioAndSubtitles = "Audio & subtitles", clip = "Clip export", windowAndApp = "Window & app"
     }
 
     /// A row of the shortcuts window. Paired commands put it on the first of the pair.
@@ -168,6 +168,16 @@ enum PlayerCommands {
         entry("audio-earlier", "Audio Earlier", .audioAndSubtitles, ["braceleft"],
               Help(title: "Audio earlier / later", keys: "Shift+[ / Shift+]"), when: hasMedia) { model, _ in model.nudgeAudio(-0.1) },
         entry("audio-later", "Audio Later", .audioAndSubtitles, ["braceright"], when: hasMedia) { model, _ in model.nudgeAudio(0.1) },
+
+        entry("mark-clip-start", "Mark Clip Start", .clip, ["<Alt>bracketleft"],
+              Help(title: "Mark clip start / end", keys: "Alt+[ / Alt+]"), when: { $0.canExportClip }) { model, _ in model.markClipStart() },
+        entry("mark-clip-end", "Mark Clip End", .clip, ["<Alt>bracketright"], when: { $0.canExportClip }) { model, _ in model.markClipEnd() },
+        entry("export-clip", "Export Clip\u{2026}", .clip, ["<Control><Alt>e"], Help(title: "Export clip", keys: "Ctrl+Alt+E"),
+              when: { $0.showClipExport || $0.canExportClip || $0.clipExporter.running }) { model, _ in model.openClipExport() },
+        entry("clip-between-bookmarks", "Export Clip Between Bookmarks\u{2026}", .clip, [],
+              when: { $0.bookmarkClipRange != nil && !$0.showClipExport && !$0.clipExporter.running }) { model, _ in
+            model.clipBetweenBookmarks()
+        },
 
         entry("fullscreen", "Toggle Fullscreen", .windowAndApp, ["<Control>f", "f", "F11"],
               Help(title: "Toggle fullscreen", keys: "Ctrl+F, F, F11"), when: { $0.media != nil || $0.isFullscreen }) { _, window in
