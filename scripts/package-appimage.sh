@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build a self-contained x86_64 AppImage of Player.
+# Build a self-contained AppImage of Player for this machine's architecture (x86_64 or aarch64).
 # Usage: scripts/package-appimage.sh <version>   (for example 0.2.0)
 #
 # Build on the oldest distro the AppImage should support (Ubuntu 24.04): it links
