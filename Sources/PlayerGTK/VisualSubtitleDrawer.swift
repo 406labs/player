@@ -296,6 +296,8 @@ final class VisualSubtitleDrawer {
             guard let self else { return }
             self.endDrag(x: self.dragOrigin.x + dx)
         }
+        // Losing the gesture to another widget must also release the playback scrub.
+        onPointerSignal(raw(drag), "cancel") { [weak self] _ in self?.cancelDrag() }
         gtk_widget_add_controller(area, cast(drag))
 
         let scroll = gtk_event_controller_scroll_new(GtkEventControllerScrollFlags(rawValue:
