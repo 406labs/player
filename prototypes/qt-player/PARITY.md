@@ -4,7 +4,7 @@
 
 ## Implementation update
 
-Settings follows the [appearance requirements](../../docs/brainstorms/2026-11-14-theming-requirements.md) and the seven Swift sidebar destinations. Match the 880 × 780 content area, 168-point sidebar, compact rows and scrollable sections. Use the same rail for preview and playback. Keep prototype preferences isolated and never imply an integration is connected when its service is unavailable.
+Settings follows the [appearance requirements](../../docs/brainstorms/2026-11-14-theming-requirements.md). Show the six shared destinations everywhere and Finder only on macOS. Match the 880 × 780 content area, 168-point sidebar, compact rows and scrollable sections. Use the same rail for preview and playback. Keep prototype preferences isolated and never imply an integration is connected when its service is unavailable.
 
 The audit below records the original baseline at `7319e21`. Keep those observations as regression cases. The current prototype covers all seven in [Smoke.cpp](Smoke.cpp) and [SeekChecks.inc](SeekChecks.inc). See the [test matrix](README.md#tested-on-december-12-2026) for platform results.
 

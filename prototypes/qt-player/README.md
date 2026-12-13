@@ -53,7 +53,7 @@ Controller previews the actual rail with a sample time. Playback includes the Sw
 
 ### Integrations
 
-- **Finder** can move the last-seen tag within a folder and save watch progress in comments on macOS. Both options default to off. Comments require Automation permission. Turning either feature off leaves existing metadata in place.
+- **Finder** appears only on macOS. It can move the last-seen tag within a folder and save watch progress in comments. Both options default to off. Comments require Automation permission. Turning either feature off leaves existing metadata in place.
 - **OpenSubtitles** uses a separate API key and optional sign-in. Keys and tokens use Keychain on macOS, Credential Manager on Windows and secret-tool with a Secret Service provider on Linux. Install libsecret-tools on Ubuntu. Passwords are used only for sign-in. Searches can send search terms and a media fingerprint. Downloaded subtitles are cached locally with an optional copy beside the file.
 - **TVmaze** features start off. Choose posters, episode details, missing episode warnings, season progress, series details, cast or episode order individually. When enabled, lookups can send a series name and episode identifiers to TVmaze. History uses a local frame when no remote image is available. **See Files** includes files in the folder that have never been opened.
 
@@ -146,15 +146,15 @@ The offscreen test checks thumbnail pixels during playback and compares a frame 
 
 ### Tested on December 12, 2026
 
-The extended suite verifies clip export and cancellation, subtitle timing, mocked account recovery and downloads, plus authored intro detection, dismissal, automatic skipping and replay. It samples the first video frame at twelve widths during playback and while paused, and checks the Episodes title and controls down to 320 × 200. The Settings checks capture all seven destinations, light and dark palettes and a 660 × 360 window. They exercise theme draft cancellation, saved palettes, rail changes, rendering profile selection and subtitle settings. Wayland skips two position checks controlled by the compositor. The private Weston script also runs `--headless --settings` on its own display to exercise real buffer swaps in separate video and Settings windows. It verifies that playback progresses and file descriptors stay bounded while hovering the sidebar.
+The extended suite verifies clip export and cancellation, subtitle timing, mocked account recovery and downloads, plus authored intro detection, dismissal, automatic skipping and replay. It samples the first video frame at twelve widths during playback and while paused, and checks the Episodes title and controls down to 320 × 200. The Settings checks cover the six shared destinations, the macOS-only Finder page, arrow-key navigation across available integrations, light and dark palettes and a 660 × 360 window. They exercise theme draft cancellation, saved palettes, rail changes, rendering profile selection and subtitle settings. Wayland skips two position checks controlled by the compositor. The private Weston script also runs `--headless --settings` on its own display to exercise real buffer swaps in separate video and Settings windows. It verifies that playback progresses and file descriptors stay bounded while hovering the sidebar.
 
 | Platform | Measured path | Headless result |
 | --- | --- | --- |
-| Apple M4 Pro, Qt 6.12.1 | OpenGL 4.1 on Metal, H.264 decoding through VideoToolbox | 192/192 |
-| Same Mac, forced software video | RGB24 upload using tightly packed rows | 192/192 |
-| Ubuntu 26.04.1 ARM64 in UTM, Qt 6.10.2, private Weston display | Qt OpenGL 2.1 on virgl, libmpv software video rendering | 191/191 |
-| Same guest, private Xvfb display | Mesa llvmpipe, libmpv software video rendering | 192/192 |
-| Windows 11 Pro ARM64 in UTM, Qt 6.12.1 | Mesa 26.3.2 llvmpipe, libmpv software video rendering | 192/192 |
+| Apple M4 Pro, Qt 6.12.1 | OpenGL 4.1 on Metal, H.264 decoding through VideoToolbox | 195/195 |
+| Same Mac, forced software video | RGB24 upload using tightly packed rows | 195/195 |
+| Ubuntu 26.04.1 ARM64 in UTM, Qt 6.10.2, private Weston display | Qt OpenGL 2.1 on virgl, libmpv software video rendering | 193/193 |
+| Same guest, private Xvfb display | Mesa llvmpipe, libmpv software video rendering | 194/194 |
+| Windows 11 Pro ARM64 in UTM, Qt 6.12.1 | Mesa 26.3.2 llvmpipe, libmpv software video rendering | 194/194 |
 
 All six portable CTest suites passed on all three systems. The seventh, a macOS-only Finder tag suite, passed on the Mac. A separate Mac run also exercised an ASS subtitle track with sine-wave audio. Live online requests, native credential prompts, saving real Finder comments and interactive waveform gestures remain unverified. Rendering tests verify the mpv option values. Visible differences between GPU scaling filters and actual power-source transitions were not measured. The private Wayland compositor reported missing drag-and-drop cursors. The macOS linker reported a newer deployment target for Homebrew libmpv than for the executable. Verify both with release dependencies.
 

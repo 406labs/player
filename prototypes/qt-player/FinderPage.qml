@@ -35,7 +35,6 @@ Column {
             SettingsText { secondary: true; text: qsTr("Adds the watched percentage to the file’s comment, keeping your other notes.") }
             SettingsText { secondary: true; text: qsTr("Requires permission to control Finder.") }
             SettingsText {
-                visible: Qt.platform.os === "osx"
                 linkColor: ui.accent; textFormat: Text.StyledText
                 text: qsTr("<a href='automation'>Open Automation Settings…</a>")
                 onLinkActivated: Qt.openUrlExternally("x-apple.systempreferences:com.apple.preference.security?Privacy_Automation")
@@ -45,7 +44,6 @@ Column {
     SettingsText { visible: text.length > 0; text: finderTracking.warning }
     SettingsText {
         secondary: true
-        text: Qt.platform.os === "osx" ? qsTr("Turning these off leaves existing tags and comments in place. Player still remembers your playback position and subtitle timing.")
-                                        : qsTr("Finder is a macOS feature. Player remembers playback position and subtitle timing locally on this device.")
+        text: qsTr("Turning these off leaves existing tags and comments in place. Player still remembers your playback position and subtitle timing.")
     }
 }
