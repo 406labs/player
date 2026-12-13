@@ -171,24 +171,24 @@ struct ClipExportTests {
         let tools = fm.temporaryDirectory.appendingPathComponent("player-clip-tool-\(UUID().uuidString)")
         try fm.createDirectory(at: tools, withIntermediateDirectories: false)
         defer { try? fm.removeItem(at: tools) }
-        let started = tools.appendingPathComponent("started")
         let tool = tools.appendingPathComponent("ffmpeg")
-        try Data("#!/bin/sh\n\(ChildProcessTests.ignoringTerm)touch '\(started.path)'; exec /bin/sleep 30\n".utf8).write(to: tool)
+        try Data("#!/bin/sh\n\(ChildProcessTests.ignoringTerm)echo out_time_us=500000; exec /bin/sleep 30\n".utf8).write(to: tool)
         try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: tool.path)
         let request = try ClipExportRequest(source: source, start: 1, end: 2, mode: .separate, directory: root, name: "Clip")
         let job = ClipExportJob(request: request, executable: tool)
-        let waiter = Task { () -> Result<[URL], Error> in
-            await withCheckedContinuation { continuation in
-                job.start(progress: { _ in }, completion: { continuation.resume(returning: $0) })
-            }
+        // Both callbacks run on the export queue. Time only cancellation, excluding CI scheduling
+        // delays before the child starts and after the awaiting test resumes.
+        let (result, elapsed): (Result<[URL], Error>, Duration?) = await withCheckedContinuation { continuation in
+            var cancelled: ContinuousClock.Instant?
+            job.start(progress: { _ in
+                cancelled = .now
+                job.cancel()
+            }, completion: { result in
+                continuation.resume(returning: (result, cancelled?.duration(to: .now)))
+            })
         }
-        let deadline = Date().addingTimeInterval(10)
-        while !fm.fileExists(atPath: started.path) && Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
-        #expect(fm.fileExists(atPath: started.path))
-        let cancelled = Date()
-        job.cancel()
-        let result = await waiter.value
-        #expect(Date().timeIntervalSince(cancelled) < 10)
+        let latency = try #require(elapsed, "The encoder must report progress before cancellation")
+        #expect(latency < .seconds(10))
         if case .failure(let error) = result { #expect(error.localizedDescription == "Export cancelled.") }
         else { Issue.record("Expected cancellation") }
         #expect(try fm.contentsOfDirectory(atPath: root.path).isEmpty)
