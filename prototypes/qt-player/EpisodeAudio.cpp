@@ -1,227 +1,399 @@
-#include "EpisodeAudio.h"
+#include "FingerprintLibrary.h"
 #include <QCryptographicHash>
-#include <QDateTime>
+#include <QDeadlineTimer>
 #include <QDir>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QProcess>
 #include <QRegularExpression>
-#include <QSaveFile>
 #include <QSet>
-#include <QtEndian>
 #include <algorithm>
-#include <array>
 #include <cmath>
-#include <complex>
 
 namespace EpisodeAudio {
-namespace {
-constexpr int fps = 8, samples = 512;
-using Complex = std::complex<float>;
-using Spectrum = std::array<Complex, samples>;
-struct Transform {
-    Spectrum roots;
-    std::array<float, samples> window;
-    std::array<int, samples> reversed{};
-    Transform() {
-        for (int i = 0; i < samples; ++i) {
-            roots[i] = std::polar(1.f, -6.283185307f * i / samples);
-            window[i] = .5f * (1 - roots[i].real());
-            for (int j = 1; j < samples; j *= 2)
-                reversed[i] = reversed[i] * 2 + ((i & j) ? 1 : 0);
+bool Theme::extends(const Theme &shorter) const {
+    for (const auto &full : members)
+        for (const auto &part : shorter.members)
+            if (full.sameFile(part) && encloses(full.interval,part.interval)) return true;
+    return false;
+}
+
+Span Theme::match(const Window &current, bool ending) const {
+    const auto &source = current.source;
+    const auto &reference = members.first();
+    if (!reference.accepts(source.track)) return {};
+    for (const auto &m : members) {
+        if (m.hash != source.hash) continue;
+        const auto s = shifted(m.interval,current.offset-scanStart(ending,m.duration));
+        return source.valid(s,ending) ? s : Span{};
+    }
+    auto forward = matches(current.words,words,ending,current.end(),reference.duration-offset);
+    // The template is a crop, so its midpoint is not the middle of the episode.
+    auto reverse = matches(words,current.words,ending,ending ? reference.duration-offset : 0,current.end());
+    const auto known = shifted(reference.interval,-offset);
+    Span result;
+    if (forward.size()==1 && reverse.size()==1 && agrees(reverse[0].span,known) &&
+        qAbs(length(forward[0].span)-length(known)) <= 3) {
+        result = forward[0].span;
+    } else {
+        result = confirmed(current.words,words,known,ending);
+        if (!result.second) return {};
+        for (const auto &m : std::as_const(forward))
+            if (m.span.first < result.first-3 || m.span.second > result.second+3) return {};
+    }
+    result = shifted(result,current.offset);
+    if (ending && qAbs(reference.interval.second-reference.duration) < .05) {
+        if (qAbs(result.second-source.duration)>3 || qAbs(current.end()-current.words.size()*step-2*midpoint)>3) return {};
+        result.second = source.duration;
+    }
+    return source.valid(result,ending) ? result : Span{};
+}
+
+// A longer confirmed opening may supersede its inset only when the same
+// recording actually participated in both templates.
+struct Candidate {
+    Theme *theme = nullptr;
+    Span span, visual;
+};
+static Candidate lookup(Library &library, const Window &current, bool ending) {
+    QList<Candidate> candidates;
+    for (auto &theme : library.themes) {
+        if (current.words.isEmpty()) {
+            for (const auto &m : std::as_const(theme.members)) {
+                if (m.sameFile(current.source) && m.accepts(current.source.track) &&
+                    current.source.valid(m.interval,ending)) {
+                    candidates.append(Candidate{&theme,m.interval,m.visual});
+                    break;
+                }
+            }
+        } else {
+            const auto s = theme.match(current,ending);
+            if (s.second) candidates.append(Candidate{&theme,s,{}});
         }
     }
-    void run(const char *pcm, Spectrum &bins) const {
-        for (int j = 0; j < samples; ++j)
-            bins[reversed[j]] = window[j] * qFromLittleEndian<qint16>(pcm + j * 2);
-        for (int half = 1; half < samples; half *= 2)
-            for (int start = 0; start < samples; start += 2 * half)
-                for (int j = 0; j < half; ++j) {
-                    auto &a = bins[start + j], &b = bins[start + half + j];
-                    const auto product = b * roots[j * samples / (half * 2)];
-                    b = a - product;
-                    a += product;
-                }
+    if (candidates.isEmpty()) return {};
+    const auto best = *std::max_element(candidates.cbegin(),candidates.cend(),
+        [](const Candidate &a,const Candidate &b){return length(a.span)<length(b.span);});
+    for (const auto &m : std::as_const(candidates)) {
+        if (agrees(m.span,best.span)) continue;
+        if (ending || !encloses(best.span,m.span) || !best.theme->extends(*m.theme)) return {};
+    }
+    if (!ending && current.words.isEmpty() && length(best.span)<28)
+        for (const auto &theme : std::as_const(library.themes))
+            if (theme.extends(*best.theme)) return {};
+    return best;
+}
+
+struct Evidence {
+    Window window;
+    QList<Match> forward, reverse;
+};
+
+// A strong, unique match must hold in both directions. Otherwise require
+// independent recordings to agree on a single interval.
+class Consensus {
+public:
+    Consensus(const Window &primary,bool ending) : primary(primary), ending(ending) {}
+    bool consider(const Window &ref) {
+        const auto &s = ref.source;
+        if (ref.words.isEmpty() || s.path == primary.source.path || !s.accepts(primary.source.track) ||
+            s.hash == primary.source.hash || sameRecording(primary.words,ref.words)) return false;
+        for (const auto &e : std::as_const(evidence))
+            if (e.window.source.path == s.path || e.window.source.hash == s.hash ||
+                sameRecording(e.window.words,ref.words)) return false;
+        auto f = matches(primary.words,ref.words,ending,primary.end(),ref.end());
+        if (f.isEmpty()) return false;
+        auto r = matches(ref.words,primary.words,ending,ref.end(),primary.end());
+        if (r.size()!=1 || !s.valid(shifted(r.first().span,ref.offset),ending)) return false;
+        evidence.append(Evidence{ref,f,r});
+        auto &latest = evidence.last();
+        if (f.size()==1 && f.first().strong && r.first().strong) {
+            bool unambiguous = true;
+            for (const auto &e : std::as_const(evidence))
+                for (auto m : e.forward) unambiguous &= agrees(m.span,f.first().span);
+            if (unambiguous) return accept(f.first().span,latest,nullptr);
+        }
+        Span agreed;
+        Evidence *left = nullptr, *right = nullptr;
+        for (int i = 0; i < evidence.size(); ++i)
+            for (int j = 0; j < i; ++j)
+                for (auto a : std::as_const(evidence[i].forward))
+                    for (auto b : std::as_const(evidence[j].forward)) {
+                        if (!agrees(a.span,b.span)) continue;
+                        Span shared{qMax(a.span.first,b.span.first),qMin(a.span.second,b.span.second)};
+                        if (left && !agrees(shared,agreed)) return false;
+                        if (!left) { agreed = shared; left = &evidence[i]; right = &evidence[j]; }
+                    }
+        if (!left) return confirmSharedOpening();
+        if (!ending && length(agreed)<28) recover(agreed,*left,*right);
+        return accept(agreed,*left,right);
+    }
+    Theme learned;
+private:
+    const Window &primary;
+    bool ending;
+    QList<Evidence> evidence;
+
+    // Two episodes can share a few extra seconds after the title sequence.
+    // Require a third, independent alignment to establish the earlier cut.
+    bool confirmSharedOpening() {
+        if (ending || evidence.size()!=2) return false;
+        auto &a = evidence[0], &b = evidence[1];
+        if (a.forward.size()!=1 || b.forward.size()!=1) return false;
+        const auto x = a.forward.first().span, y = b.forward.first().span;
+        const Span common{qMax(x.first,y.first),qMin(x.second,y.second)};
+        if (length(common)<40 || qAbs(x.first-y.first)>1 || qAbs(x.second-y.second)>6) return false;
+        auto verify = [&](const Evidence &ref, const Evidence &other) {
+            auto peer = matches(ref.window.words,other.window.words);
+            if (peer.size()!=1) return Span{};
+            const auto projected = confirmed(ref.window.words,primary.words,common);
+            if (!ref.window.source.valid(projected,false) || !agrees(projected,peer.first().span) ||
+                qAbs(projected.first-ref.reverse.first().span.first)>1) return Span{};
+            return projected;
+        };
+        const auto inA = verify(a,b), inB = verify(b,a);
+        if (!inA.second || !inB.second) return false;
+        a.reverse.first().span = inA;
+        b.reverse.first().span = inB;
+        return accept(common,a,&b);
+    }
+
+    void recover(Span &part, Evidence &a, Evidence &b) const {
+        auto ab = matches(a.window.words,b.window.words), ba = matches(b.window.words,a.window.words);
+        if (ab.size()!=1 || ba.size()!=1 || !a.window.source.valid(ab[0].span,false) ||
+            !b.window.source.valid(ba[0].span,false)) return;
+        auto x = confirmed(primary.words,a.window.words,ab[0].span);
+        auto y = confirmed(primary.words,b.window.words,ba[0].span);
+        Span full{qMax(x.first,y.first),qMin(x.second,y.second)};
+        if (!agrees(x,y) || !encloses(full,part) || !primary.source.valid(full,false)) return;
+        for (const auto &e : evidence)
+            for (auto m : e.forward)
+                if (m.span.first < full.first-3 || m.span.second > full.second+3) return;
+        part = full;
+        a.reverse = ab;
+        b.reverse = ba;
+    }
+
+    bool accept(Span relative, const Evidence &a, const Evidence *b) {
+        auto source = primary.source;
+        source.interval = shifted(relative,primary.offset);
+        if (!source.valid(source.interval,ending)) return false;
+        const int first = qMax(0,int(std::floor((relative.first-midpoint-15)/step)));
+        const int last = qMin<int>(primary.words.size(),int(std::ceil((relative.second-midpoint+15)/step)));
+        if (last-first <= 180) return false;
+        learned.words = primary.words.mid(first,last-first);
+        learned.offset = primary.offset + first*step;
+        learned.required = b ? 3 : 2;
+        learned.members = {source};
+        for (const auto *ref : {&a,b}) {
+            if (!ref) continue;
+            auto r = ref->window.source;
+            r.interval = shifted(ref->reverse.first().span,ref->window.offset);
+            learned.members.append(r);
+        }
+        return true;
     }
 };
-QString digest(const QString &s) {
-    return QCryptographicHash::hash(s.toUtf8(), QCryptographicHash::Sha256).toHex();
-}
-}
 
-// A local, versioned signature. One bit per band records changes in spectral
-// energy. It uses the shipped ffmpeg on all three platforms and stores no PCM.
-Words fingerprint(const QByteArray &pcm) {
-    static const Transform transform;
-    Spectrum bins;
-    Words result;
-    std::array<float,32> previous{};
-    for (int start = 0; start + samples * 2 <= pcm.size(); start += samples * 2) {
-        transform.run(pcm.constData() + start, bins);
-        quint32 word = 0;
-        float total = 0;
-        for (int band = 0; band < 32; ++band) {
-            float energy = 0;
-            for (int j = 0; j < 7; ++j) energy += std::norm(bins[5 + band * 7 + j]);
-            if (energy > previous[band]) word |= quint32(1) << band;
-            previous[band] = energy;
-            total += energy;
-        }
-        result.append(total < 1e7f ? 0 : word);
-    }
-    return result;
-}
+class Analysis {
+public:
+    Analysis(const std::atomic_uint &generation, unsigned request, QStringList local, const QStringList &files)
+        : generation(generation), request(request), local(std::move(local)), files(files) {}
+    bool stopped() const { return generation.load()!=request || deadline.hasExpired(); }
 
-Span match(const Words &a, const Words &b, bool ending) {
-    // Vote for offsets with matching half-words. Ignore silence and tones.
-    QHash<unsigned, QList<int>> locations;
-    for (int j = 0; j < b.size(); ++j) if (b[j]) {
-        for (unsigned key : {b[j] & 65535u, (b[j] >> 16) | 65536u})
-            if (locations[key].size() < 40) locations[key].append(j);
-    }
-    QHash<int,int> votes;
-    for (int i = 0; i < a.size(); i += 2) if (a[i]) {
-        for (unsigned key : {a[i] & 65535u, (a[i] >> 16) | 65536u}) {
-            auto it = locations.constFind(key);
-            if (it != locations.cend() && it->size() < 40)
-                for (int j : *it) ++votes[i-j];
-        }
-    }
-    auto offsets = votes.keys();
-    std::sort(offsets.begin(), offsets.end(), [&](int x, int y) { return votes.value(x) > votes.value(y); });
-    Span best{};
-    for (int offset : offsets.mid(0, 12)) {
-        if (votes.value(offset) < 5) break;
-        int first = -1, last = -1, strong = 0;
-        const int lo = std::max(0, offset), hi = std::min<int>(a.size(), b.size() + offset);
-        auto consider = [&] {
-            const int length = last - first + 1;
-            if (first < 0 || length < 28 * fps || length > (ending ? 300 : 180) * fps ||
-                length + 15 * fps > std::min(a.size(), b.size()) || strong < length * .85 ||
-                (ending && first < lo + fps)) return;
-            if (last >= hi - fps && (!ending || hi != a.size() || hi - offset != b.size())) return;
-            QSet<quint32> distinct(a.cbegin()+first, a.cbegin()+last+1);
-            if (distinct.size() < 150) return;
-            Span next{double(first) / fps, double(last + 1) / fps};
-            if (best.second && (std::abs(best.first-next.first) > 3 || std::abs(best.second-next.second) > 3))
-                best = {-1, -1}; // More than one plausible common segment.
-            else if (best.first >= 0) best = next;
-        };
-        for (int i = lo; i < hi; ++i) {
-            const auto other = b[i-offset];
-            if (a[i] && other && qPopulationCount(a[i] ^ other) <= 8) {
-                if (first < 0) first = i;
-                last = i;
-                ++strong;
-            } else if (first >= 0 && i-last > fps) {
-                consider();
-                first = -1;
-                strong = 0;
-            }
-        }
-        consider();
-    }
-    return best.first >= 0 ? best : Span{};
-}
-
-qint64 trim(const QString &cache, qint64 limit) {
-    if (cache.isEmpty()) return 0;
-    qint64 used = 0;
-    for (const auto &item : QDir(cache).entryInfoList({"*.sig"}, QDir::Files | QDir::NoSymLinks, QDir::Time)) {
-        if (used + item.size() > limit && QFile::remove(item.filePath())) continue;
-        used += item.size();
-    }
-    return used;
-}
-
-Result analyze(const QString &path, int ordinal, double duration, QStringList files,
-               const QString &cache, const std::atomic_uint &generation, unsigned request) {
-    auto cancelled = [&] { return generation.load() != request; };
-    auto run = [&](const QString &command, const QStringList &args) {
+    QByteArray run(const QString &program, const QStringList &args, qint64 timeout = 60000) const {
+        if (stopped() || timeout <= 0) return {};
         QProcess process;
         process.setStandardErrorFile(QProcess::nullDevice());
-        process.start(command, args);
-        if (!process.waitForStarted(3000)) return QByteArray{};
-        for (int tick = 0; !cancelled() && tick < 600; ++tick) {
-            if (process.waitForFinished(100) || process.state() == QProcess::NotRunning) {
-                if (!cancelled() && process.exitCode() == 0 && process.exitStatus() == QProcess::NormalExit)
+        process.start(program,args);
+        if (!process.waitForStarted(3000)) return {};
+        QDeadlineTimer limit(timeout);
+        while (!stopped() && !limit.hasExpired()) {
+            if (process.waitForFinished(100) || process.state()==QProcess::NotRunning) {
+                if (!stopped() && process.exitCode()==0 && process.exitStatus()==QProcess::NormalExit)
                     return process.readAllStandardOutput();
-                return QByteArray{};
+                return {};
             }
         }
         process.kill();
         process.waitForFinished();
-        return QByteArray{};
-    };
-    const QFileInfo current(path);
-    const int index = files.indexOf(current.fileName());
-    if (index < 0) return {};
-    QStringList nearby;
-    static const QRegularExpression episode(R"((?:[ ._-]s(\d{1,2})e\d+|[ ._-](\d{1,2})x\d+| - \d+|episode[ ._-]*\d+))", QRegularExpression::CaseInsensitiveOption);
-    auto series = [](const QString &name) {
-        auto m = episode.match(name);
-        return m.hasMatch() ? name.left(m.capturedStart()).toLower() + "|" + m.captured(1) + m.captured(2) : QString();
-    };
-    const auto group = series(current.fileName());
-    for (int delta = 1; delta < files.size() && nearby.size() < 3; ++delta)
-        for (int other : {index - delta, index + delta}) {
-            if (other < 0 || other >= files.size() || series(files[other]) != group) continue;
-            auto ref = QFileInfo(current.dir(), files[other]).canonicalFilePath();
-            if (!ref.isEmpty() && ref != path && !nearby.contains(ref)) nearby.append(ref);
+        return {};
+    }
+
+    Recording probe(const QString &path, const Track &requested) const {
+        const auto doc = QJsonDocument::fromJson(run("ffprobe",{"-v","error","-protocol_whitelist","file,pipe",
+            "-select_streams","a","-show_entries","stream=index:stream_tags=language:format=duration","-of","json",path})).object();
+        const auto duration = doc["format"].toObject()["duration"].toString().toDouble();
+        const auto streams = doc["streams"].toArray();
+        if (!std::isfinite(duration) || duration<100 || streams.isEmpty()) return {};
+        auto language = [&](int i) { return streams[i].toObject()["tags"].toObject()["language"].toString(); };
+        const auto tag = normalized(requested.language);
+        int ordinal = requested.ordinal;
+        if (!tag.isEmpty()) {
+            QList<int> matching;
+            for (int i=0; i<streams.size(); ++i)
+                if (normalized(language(i))==tag) matching.append(i);
+            if (matching.size()==1) ordinal = matching.first();
+            else if (streams.size()==1 && normalized(language(0)).isEmpty()) ordinal = 0;
+            else if (!matching.contains(ordinal)) return {};
         }
-    if (nearby.isEmpty()) return {};
-    auto signature = [&](const QString &name, double start, double seconds) {
-        const QFileInfo info(name);
-        const auto key = digest(QString("v1:%1:%2:%3:%4:%5:%6").arg(info.size()).arg(info.lastModified().toMSecsSinceEpoch())
-                                .arg(ordinal).arg(start,0,'f',3).arg(seconds,0,'f',3).arg(name));
-        const QString file = QDir(cache).filePath(key + ".sig");
-        if (!cache.isEmpty()) {
-            QFile input(file);
-            if (input.open(QIODevice::ReadWrite | QIODevice::ExistingOnly) && input.size() > 0 &&
-                input.size() <= 900 * fps * 4 && input.size() % 4 == 0) {
-                Words words(input.size() / 4);
-                if (input.read(reinterpret_cast<char *>(words.data()), input.size()) == input.size()) {
-                    input.setFileTime(QDateTime::currentDateTimeUtc(), QFileDevice::FileModificationTime);
-                    return words;
-                }
-            }
-        }
-        if (cancelled()) return Words{};
-        auto pcm = run("ffmpeg", {"-v","error","-nostdin","-ss",QString::number(start,'f',3),"-threads","1",
-            "-protocol_whitelist","file,pipe","-i",name,"-map","0:a:" + QString::number(ordinal),
-            "-t",QString::number(seconds,'f',3),"-vn","-ac","1","-ar","4096","-f","s16le","pipe:1"});
-        if (pcm.isEmpty() || cancelled()) return Words{};
+        if (ordinal<0 || ordinal>=streams.size()) return {};
+        const int stream = streams[ordinal].toObject()["index"].toInt(-1);
+        return Recording::fromFile(path,{stream,ordinal,int(streams.size()),language(ordinal)},duration);
+    }
+
+    Window decode(Recording r, const Library &library, bool ending) const {
+        if (r.path.isEmpty() || r.track.stream<0 || stopped()) return {};
+        auto saved = library.cached(r);
+        if (!saved.words.isEmpty()) return saved;
+        const double offset = scanStart(ending,r.duration);
+        const auto pcm = run("ffmpeg",{"-v","error","-nostdin","-ss",QString::number(offset,'f',6),"-threads","1",
+            "-protocol_whitelist","file,pipe","-i",r.path,"-map","0:"+QString::number(r.track.stream),
+            "-t",ending ? "600" : "900","-vn","-ac","1","-ar","11025","-f","s16le","pipe:1"});
+        if (pcm.isEmpty() || stopped()) return {};
         auto words = fingerprint(pcm);
-        if (!cache.isEmpty() && !words.isEmpty() && !cancelled() && QDir().mkpath(cache)) {
-            QSaveFile output(file);
-            if (output.open(QIODevice::WriteOnly) &&
-                output.write(reinterpret_cast<const char *>(words.constData()), words.size()*4) == words.size()*4)
-                output.commit();
-        }
-        return words;
-    };
-    Result result;
-    QHash<QString,double> lengths;
-    for (bool ending : {false,true}) {
-        const auto start = [ending](double seconds) { return ending ? std::max(seconds / 2., seconds - 600) : 0.; };
-        const auto length = [ending](double seconds) { return ending ? std::min(600., seconds / 2.) : std::min(900., seconds / 2.); };
-        auto a = signature(path, start(duration), length(duration));
-        if (a.isEmpty() || cancelled()) continue;
-        for (const auto &ref : nearby) {
-            if (cancelled()) return {};
-            if (!lengths.contains(ref))
-                lengths[ref] = run("ffprobe", {"-v","error","-protocol_whitelist","file,pipe","-show_entries","format=duration",
-                    "-of","csv=p=0",ref}).trimmed().toDouble();
-            double other = lengths.value(ref);
-            if (!std::isfinite(other) || other < 100) continue;
-            auto b = signature(ref, start(other), length(other));
-            auto span = match(a,b,ending);
-            if (span.second && match(b,a,ending).second) {
-                const double base = start(duration);
-                auto &segment = ending ? result.ending : result.opening;
-                segment = Span(span.first + base, span.second + base);
-                break;
-            }
+        if (words.size()<=180 || stopped() || !r.sameFile(Recording::fromFile(r.path,r.track,r.duration))) return {};
+        auto raw = QByteArray::fromRawData(reinterpret_cast<const char *>(words.constData()),words.size()*4);
+        r.hash = QCryptographicHash::hash(raw,QCryptographicHash::Sha256).toHex();
+        return {r,words,offset};
+    }
+
+    void refine(Recording &target, const QList<Recording> &members) const {
+        const auto interval = target.interval;
+        if (length(interval)<28 || length(interval)>=40) return;
+        // Only decode a live neighbor, never a path supplied by an imported cache.
+        for (const auto &ref : members) {
+            const auto name = QFileInfo(ref.path).fileName();
+            if (ref.path==target.path || !files.contains(name) ||
+                QFileInfo(QFileInfo(target.path).dir(),name).canonicalFilePath()!=ref.path ||
+                !ref.sameFile(Recording::fromFile(ref.path,ref.track,ref.duration))) continue;
+            QDeadlineTimer budget(5000);
+            auto frames = [&](const QString &file,double time) {
+                if (time<3) return QByteArray{};
+                return run("ffmpeg",{"-v","error","-nostdin","-threads","1","-ss",QString::number(time-3,'f',6),
+                    "-protocol_whitelist","file,pipe","-i",file,"-map","0:V:0","-t","6","-vf",
+                    "fps=8,scale=24:16:flags=area,format=gray","-threads","1","-f","rawvideo","pipe:1"},budget.remainingTime());
+            };
+            auto adjust = [&](double time,double other,bool start) {
+                auto a = frames(target.path,time);
+                if (a.isEmpty()) return time;
+                return time + visualCorrection(a,frames(ref.path,other),start);
+            };
+            Span visual{adjust(interval.first,ref.interval.first,true),adjust(interval.second,ref.interval.second,false)};
+            if (target.valid(visual,false) && visual!=interval) target.visual = visual;
+            return;
         }
     }
-    return result;
+
+    Recording detect(const Recording &source, const QString &cache, bool ending) {
+        Library library(cache,ending);
+        Window current{source,{},scanStart(ending,source.duration)};
+        auto known = lookup(library,current,ending);
+        if (known.theme) {
+            Library::touch(known.theme->file);
+            auto r = source;
+            r.interval = known.span;
+            if (r.valid(known.visual,ending) && agrees(known.visual,r.interval)) r.visual = known.visual;
+            return r;
+        }
+        current = decode(source,library,ending);
+        if (current.words.isEmpty() || stopped()) return {};
+        auto hit = lookup(library,current,ending);
+        if (hit.theme) {
+            auto r = current.source;
+            r.interval = hit.span;
+            if (!ending) refine(r,hit.theme->members);
+            if (!stopped()) library.save(*hit.theme,{r});
+            return r;
+        }
+        library.remember(current);
+        Consensus consensus(current,ending);
+        QSet<QString> tried{source.path};
+        auto finish = [&]() {
+            auto &theme = consensus.learned;
+            auto r = theme.members.first();
+            if (!ending) refine(r,theme.members);
+            theme.members.first() = r;
+            // A strong pair can settle a third, previously unmatched
+            // observation. Attach it without promoting it to founding evidence.
+            if (!stopped() && !cache.isEmpty()) {
+                library.themes.append(theme);
+                auto &learned = library.themes.last();
+                for (const auto &file : library.observations()) {
+                    if (stopped()) return Recording{};
+                    auto other = library.read(file);
+                    if (other.words.isEmpty() || std::any_of(learned.members.cbegin(),learned.members.cend(),
+                        [&](const Recording &m){return m.sameFile(other.source);})) continue;
+                    if (!learned.match(other,ending).second) continue;
+                    const auto candidate = lookup(library,other,ending);
+                    if (candidate.theme != &learned) continue;
+                    other.source.interval = candidate.span;
+                    learned.members.append(other.source);
+                }
+                if (!stopped()) library.save(learned,{});
+            }
+            return r;
+        };
+        for (const auto &file : library.observations()) {
+            if (stopped()) return {};
+            const auto ref = library.read(file);
+            if (ref.words.isEmpty() || tried.contains(ref.source.path) || !ref.source.accepts(source.track)) continue;
+            tried.insert(ref.source.path);
+            if (consensus.consider(ref)) return finish();
+        }
+        for (const auto &path : std::as_const(local)) {
+            if (stopped()) return {};
+            if (tried.contains(path)) continue;
+            if (!metadata.contains(path)) metadata.insert(path,probe(path,source.track));
+            const auto ref = metadata.value(path);
+            if (ref.path.isEmpty() || !ref.usable(ending)) continue;
+            auto window = decode(ref,library,ending);
+            if (stopped()) return {};
+            if (consensus.consider(window)) return finish();
+            library.remember(window);
+        }
+        return {};
+    }
+private:
+    const std::atomic_uint &generation;
+    unsigned request;
+    QStringList local;
+    const QStringList &files;
+    QHash<QString,Recording> metadata;
+    QDeadlineTimer deadline{120000};
+};
+
+Result analyze(const QString &path, Track track, double duration, const QStringList &files,
+               const QString &cache, const std::atomic_uint &generation, unsigned request, int kinds) {
+    if (generation.load()!=request || !std::isfinite(duration) || duration<100) return {};
+    const auto source = Recording::fromFile(path,track,duration);
+    if (source.path.isEmpty()) return {};
+    const QFileInfo current(path);
+    const int index = files.indexOf(current.fileName());
+    static const QRegularExpression episode(R"((?:[ ._-]s(\d{1,2})e\d+|[ ._-](\d{1,2})x\d+| - \d+|episode[ ._-]*\d+))",QRegularExpression::CaseInsensitiveOption);
+    auto group = [](const QString &name) {
+        auto m = episode.match(name);
+        return m.hasMatch() ? name.left(m.capturedStart()).toLower()+"|"+m.captured(1)+m.captured(2) : QString();
+    };
+    QStringList nearby;
+    const auto series = group(current.fileName());
+    for (int delta=1; index>=0 && delta<files.size() && nearby.size()<3; ++delta) {
+        for (int other : {index-delta,index+delta}) {
+            if (other<0 || other>=files.size() || group(files[other])!=series) continue;
+            auto ref = QFileInfo(current.dir(),files[other]).canonicalFilePath();
+            if (!ref.isEmpty() && ref!=source.path && !nearby.contains(ref)) nearby.append(ref);
+        }
+    }
+    Analysis analysis(generation,request,nearby,files);
+    Result result;
+    if (kinds & 1) {
+        auto r = analysis.detect(source,cache,false);
+        result.opening = r.visual.second ? r.visual : r.interval;
+        if (result.opening.second) result.offerStart = result.opening.first==r.interval.first ?
+            qMax(0.,r.interval.first-midpoint) : result.opening.first;
+    }
+    if ((kinds & 2) && !analysis.stopped()) result.ending = analysis.detect(source,cache,true).interval;
+    return generation.load()==request && source.sameFile(Recording::fromFile(path,track,duration)) ? result : Result{};
 }
 }

@@ -6,6 +6,11 @@ set(CMAKE_AUTOMOC ON)
 find_package(Qt6 6.4 REQUIRED COMPONENTS Quick OpenGL Widgets Concurrent Network)
 find_path(MPV_INCLUDE_DIR mpv/client.h REQUIRED)
 find_library(MPV_LIBRARY NAMES mpv REQUIRED)
+find_path(CHROMAPRINT_INCLUDE_DIR chromaprint.h REQUIRED)
+find_library(CHROMAPRINT_LIBRARY NAMES chromaprint REQUIRED)
+add_library(episode-audio STATIC EpisodeAudio.cpp FingerprintMatch.cpp FingerprintLibrary.cpp)
+target_include_directories(episode-audio PRIVATE "${CHROMAPRINT_INCLUDE_DIR}")
+target_link_libraries(episode-audio PUBLIC Qt6::Core PRIVATE "${CHROMAPRINT_LIBRARY}")
 add_library(playback-store STATIC PlaybackStore.cpp TrackPreferences.cpp)
 target_link_libraries(playback-store PUBLIC Qt6::Core)
 if(APPLE)
@@ -16,8 +21,8 @@ if(BUILD_TESTING)
     add_executable(clip-format-tests ClipFormatTests.cpp ClipFormat.cpp)
     target_link_libraries(clip-format-tests PRIVATE Qt6::Core)
     add_test(NAME clip-format COMMAND clip-format-tests)
-    add_executable(episode-audio-tests EpisodeAudioTests.cpp EpisodeAudio.cpp)
-    target_link_libraries(episode-audio-tests PRIVATE Qt6::Core)
+    add_executable(episode-audio-tests EpisodeAudioTests.cpp)
+    target_link_libraries(episode-audio-tests PRIVATE episode-audio)
     add_test(NAME episode-audio COMMAND episode-audio-tests)
     add_executable(open-subtitles-tests OpenSubtitlesTests.cpp OpenSubtitlesData.cpp)
     target_link_libraries(open-subtitles-tests PRIVATE Qt6::Core)
@@ -34,7 +39,7 @@ if(BUILD_TESTING)
 endif()
 add_executable(player-qt main.cpp Playback.cpp Playback.h History.cpp History.h Navigation.cpp Navigation.h
     SubtitleSync.cpp SubtitleSync.h ClipExport.cpp ClipExport.h ClipFormat.cpp ClipFormat.h
-    Segments.cpp Segments.h EpisodeAudio.cpp EpisodeAudio.h
+    Segments.cpp Segments.h
     TVmaze.cpp TVmaze.h OpenSubtitles.cpp OpenSubtitles.h OpenSubtitlesStore.cpp OpenSubtitlesStore.h
     OpenSubtitlesData.cpp OpenSubtitlesData.h
     FinderTracking.cpp FinderTracking.h Preferences.cpp Preferences.h VideoSurface.cpp VideoSurface.h Smoke.cpp Smoke.h)
@@ -46,7 +51,7 @@ qt_add_resources(player-qt ui PREFIX "/" FILES Player.qml IconButton.qml Glyph.q
     HistoryGlyph.qml HistoryDetails.qml HistoryFiles.qml SettingsCard.qml SettingsText.qml SettingsButton.qml
     SettingsCheck.qml SettingsChoice.qml SettingsSegments.qml SettingsSlider.qml SettingsField.qml)
 target_include_directories(player-qt PRIVATE "${MPV_INCLUDE_DIR}")
-target_link_libraries(player-qt PRIVATE playback-store Qt6::Quick Qt6::OpenGL Qt6::Widgets Qt6::Concurrent Qt6::Network "${MPV_LIBRARY}")
+target_link_libraries(player-qt PRIVATE playback-store episode-audio Qt6::Quick Qt6::OpenGL Qt6::Widgets Qt6::Concurrent Qt6::Network "${MPV_LIBRARY}")
 if(WIN32)
     target_link_libraries(player-qt PRIVATE advapi32 psapi)
 endif()
