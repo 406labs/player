@@ -124,12 +124,18 @@ Item {
                 break
             case "play": line([7,4,20,12,7,20], true); break
             case "pause": c.fillRect(6,5,4,14); c.fillRect(14,5,4,14); break
-            case "back": case "forward":
+            case "back10": case "forward10": case "back5": case "forward5":
                 c.save()
-                if (glyph.symbol === "forward") { c.translate(24,0); c.scale(-1,1) }
+                if (glyph.symbol.startsWith("forward")) { c.translate(24,0); c.scale(-1,1) }
                 c.beginPath(); c.arc(12,13,9,4.4,10); c.stroke()
                 line([13,1,9,4.5,13,8], false); c.restore()
                 c.lineWidth = 1.45
+                if (glyph.symbol.endsWith("5")) {
+                    line([14,10,10.3,10,10,13])
+                    c.beginPath(); c.moveTo(10,13)
+                    c.bezierCurveTo(15.6,11.4,15.5,18.8,9.8,16.2); c.stroke()
+                    break
+                }
                 line([7.5,11.5,9.5,10.5,9.5,16.5],false)
                 c.beginPath(); c.ellipse(12,10.5,4.5,6); c.stroke(); break
             case "cc":

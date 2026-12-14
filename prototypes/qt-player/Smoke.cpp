@@ -899,6 +899,41 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
                 && feedback->property("symbol") == "skipForward" && feedback->property("message") == "0:10 / 0:12";
         })) return false;
         if (!output.isEmpty()) capture().save(output + ".seek.png");
+        const auto shiftKey = [&](bool held) {
+            QKeyEvent key(held ? QEvent::KeyPress : QEvent::KeyRelease, Qt::Key_Shift,
+                          held ? Qt::NoModifier : Qt::ShiftModifier);
+            QCoreApplication::sendEvent(&window, &key);
+        };
+        const auto skipButtons = [&](int seconds) {
+            for (const auto *name : {"back", "forward"}) {
+                auto *button = item(name);
+                if (!button || !button->isVisible() ||
+                    button->property("symbol").toString() != QString::fromLatin1(name) + QString::number(seconds) ||
+                    !button->property("label").toString().contains(QString::number(seconds))) return false;
+            }
+            return true;
+        };
+        const auto shiftClick = [&](const char *name) {
+            auto *button = item(name);
+            const auto point = button->mapToScene(button->boundingRect().center());
+            mouse(point, QEvent::MouseButtonPress, Qt::LeftButton, Qt::ShiftModifier);
+            mouse(point, QEvent::MouseButtonRelease, Qt::NoButton, Qt::ShiftModifier);
+        };
+        shiftKey(true);
+        if (!until("holding Shift changes both skip icons and labels before a click", [&] {
+            return skipButtons(5) && std::abs(player.position - 10) < .2;
+        })) return false;
+        if (!output.isEmpty()) capture().save(output + ".shift.png");
+        shiftClick("back");
+        if (!until("Shift-click skips back five seconds", [&] {
+            return skipButtons(5) && std::abs(player.position - 5) < .2;
+        })) return false;
+        shiftClick("forward");
+        if (!until("Shift-click skips forward five seconds", [&] {
+            return skipButtons(5) && std::abs(player.position - 10) < .2;
+        })) return false;
+        shiftKey(false);
+        if (!until("releasing Shift restores ten-second skips", [&] { return skipButtons(10); })) return false;
         if (!until("numeric episode order, no subfolders", [&] {
             return player.episodes == QStringList{"Episode 2.mkv", "Episode 10.mkv"} && player.episode == 0;
         })) return false;
@@ -1046,6 +1081,9 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         })) return false;
         if (!output.isEmpty()) capture().save(output + ".pip-audio.png");
         window.resize(400, 225);
+        shiftKey(true);
+        if (!until("PiP shows five-second skips while Shift is held", [&] { return skipButtons(5); })) return false;
+        shiftKey(false);
         const auto hiddenControls = [&] {
             return !rail->isVisible() && !rail->isEnabled() && rail->y() == root.height() && timing("sub-pos", 100);
         };
@@ -1213,6 +1251,9 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         if (!full) return false;
         click(full, .5);
         if (!until("fullscreen state", [&] { return root.property("fullscreen").toBool() && shownControls(); })) return false;
+        shiftKey(true);
+        if (!until("fullscreen shows five-second skips while Shift is held", [&] { return skipButtons(5); })) return false;
+        shiftKey(false);
         if (!space() || !until("indicatorAvailableInFullscreen", [&] {
             return !player.paused && card("play", "Playing") && feedback->position() == QPointF(28,28);
         })) return false;
