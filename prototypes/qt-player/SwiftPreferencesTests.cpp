@@ -20,6 +20,8 @@ int main(int argc, char **argv) {
     source.setValue("controllerLayout", QByteArray(R"({"size":"small","timeDisplay":"remaining",
         "visibleButtons":["volume","pictureInPicture"],"spacing":22})"));
     source.setValue("finderPreferences", QVariantMap{{"tags", true}});
+    source.setValue("trackPreferences", QByteArray(R"({"audio":{"language":"es","name":"main","visualImpaired":true},
+                      "subtitlesOff":true})"));
     source.setValue("themes", QByteArray("invalid"));
     source.sync();
     QSettings destination(output, QSettings::IniFormat);
@@ -37,6 +39,9 @@ int main(int argc, char **argv) {
     CHECK(importSwiftPreferences(copy, destination) && destination.allKeys() == keys);
     CHECK(destination.value("volume").toInt() == 30 && destination.value("completion") == "always");
     CHECK(!destination.contains("finderPreferences"));
+    const auto audio = destination.value("trackChoices/audio").toMap();
+    CHECK(audio["language"] == "es" && audio["description"].toBool() && audio["name"] == "main");
+    CHECK(destination.value("trackChoices/subtitles").toMap()["off"].toBool());
     CHECK(!destination.value("playbackSettings/previews", true).toBool());
     CHECK(destination.value("playbackSettings/quality").toInt() == 2);
     CHECK(destination.value("playbackSettings/subtitleOutline").toDouble() == 3.5);

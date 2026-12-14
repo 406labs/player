@@ -150,16 +150,26 @@ QJsonObject attribute(const QString &path, const char *name) {
 }
 #endif
 
-QJsonObject imported(const QString &path) {
+QJsonObject imported(const QString &path, const QSettings &settings) {
     const auto folder = qEnvironmentVariable("PLAYER_QT_IMPORT_PLAYBACK");
-    if (folder.isEmpty() || !QFileInfo(folder).isDir()) return {};
-    const QDir copies(folder);
+    const bool persisted = settings.value("swiftRecords/available", false).toBool();
+    if (!persisted && folder.isEmpty()) return {};
     QStringList ids;
 #ifdef Q_OS_MACOS
     const auto macId = swiftIdentity(path);
     if (!macId.isEmpty()) ids << macId;
 #endif
     ids << QFileInfo(path).absoluteFilePath();
+    // Swift names its records by resource ID, including for files outside recent
+    // history. Resolve the ID when the volume is mounted and the file is opened.
+    if (persisted && !settings.contains("resume/" + digest(path))) {
+        for (const auto &id : ids) {
+            const auto bytes = settings.value("swiftRecords/" + digest(id)).toByteArray();
+            if (!bytes.isEmpty()) return decode(bytes);
+        }
+    }
+    if (folder.isEmpty() || !QFileInfo(folder).isDir()) return {};
+    const QDir copies(folder);
     for (const auto &id : ids) {
         QFile json(copies.filePath(digest(id) + ".json"));
         if (json.open(QIODevice::ReadOnly)) {
@@ -346,7 +356,7 @@ PlaybackRecord PlaybackStore::load(const QString &file) const {
     record.loadedPath = file;
     record.storageKey = "playback/" + digest(identity(file));
     auto data = decode(settings.value(record.storageKey).toByteArray());
-    if (data.isEmpty()) data = imported(file);
+    if (data.isEmpty()) data = imported(file, settings);
     if (data.isEmpty()) {
         // Earlier versions only saved a position. Duration is unknown until playback.
         record.legacyResume = settings.value("resume/" + digest(file)).toDouble();

@@ -1,4 +1,5 @@
 #include "History.h"
+#include "SwiftHistory.h"
 #include "PlaybackStore.h"
 #include "TVmaze.h"
 #include <QCollator>
@@ -147,23 +148,7 @@ History::History() {
     if (copy.fileName().isEmpty() || !copy.open(QIODevice::ReadOnly)) return;
     const auto document = QJsonDocument::fromJson(copy.readAll());
     if (!document.isArray()) return;
-    auto rows = document.array().toVariantList();
-    std::stable_sort(rows.begin(), rows.end(), [](const QVariant &a, const QVariant &b) {
-        return a.toMap()["lastPlayed"].toDouble() > b.toMap()["lastPlayed"].toDouble();
-    });
-    QSet<QString> seen;
-    for (const auto &row : rows) {
-        auto data = row.toMap();
-        const auto url = data["url"].toUrl();
-        if (!url.isLocalFile() || !QDir::isAbsolutePath(url.toLocalFile())) continue;
-        const auto path = QDir::cleanPath(url.toLocalFile());
-        if (seen.contains(path)) continue;
-        seen.insert(path);
-        entries.append(QVariantMap{{"path", path}, {"position", qMax(0., data["position"].toDouble())},
-            {"duration", qMax(0., data["duration"].toDouble())}, {"chapter", data["chapterTitle"].toString()},
-            {"bookmarks", data["bookmarkCount"].toInt()}, {"date", data["lastPlayed"].toLongLong() + 978307200}});
-        if (entries.size() == limit) break;
-    }
+    entries = swiftHistory(document.array(), limit);
     persist();
 }
 
