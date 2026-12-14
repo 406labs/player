@@ -18,6 +18,7 @@ struct ClipFormat {
     ClipRange range;
     QString source, externalAudio, subtitle, name;
     int videoStream = -1, audioStream = -1, subtitleStream = -1;
+    bool copySrt = false;
     Mode mode = Joined;
     double scanEnd = 0;
 

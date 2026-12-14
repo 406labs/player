@@ -15,9 +15,13 @@ class SubtitleSync final : public QObject {
     Q_PROPERTY(QString query READ query WRITE setQuery NOTIFY rowsChanged)
     Q_PROPERTY(QString status READ status NOTIFY rowsChanged)
     Q_PROPERTY(QString track READ track NOTIFY rowsChanged)
+    Q_PROPERTY(bool hasTrack READ hasTrack NOTIFY rowsChanged)
+    Q_PROPERTY(bool hasCues READ hasCues NOTIFY rowsChanged)
+    Q_PROPERTY(bool adjusted READ adjusted NOTIFY rowsChanged)
     Q_PROPERTY(bool styled READ styled NOTIFY rowsChanged)
     Q_PROPERTY(bool canUndo READ canUndo NOTIFY rowsChanged)
     Q_PROPERTY(bool anchored READ anchored NOTIFY rowsChanged)
+    Q_PROPERTY(int firstLine READ firstLine NOTIFY rowsChanged)
     Q_PROPERTY(double rate READ rate NOTIFY rowsChanged)
     Q_PROPERTY(int selected READ selected NOTIFY selectionChanged)
     Q_PROPERTY(int current READ current NOTIFY currentChanged)
@@ -30,9 +34,13 @@ public:
     QString query() const { return search; }
     QString status() const { return message; }
     QString track() const { return label; }
+    bool hasTrack() const { return !key.isEmpty(); }
+    bool hasCues() const { return !cues.isEmpty(); }
+    bool adjusted() const { return timing.offset != 0 || timing.rate != 1 || !timing.shifts.empty(); }
     bool styled() const { return !ass.isEmpty(); }
-    bool canUndo() const { return previous.has_value(); }
+    bool canUndo() const { return !history.isEmpty(); }
     bool anchored() const { return anchor.has_value(); }
+    int firstLine() const { return anchor ? anchor->line : -1; }
     double rate() const { return timing.rate; }
     int selected() const { return selection; }
     int current() const { return activeCue; }
@@ -41,12 +49,15 @@ public:
     void setQuery(const QString &value);
     Q_INVOKABLE void setActive(bool active);
     Q_INVOKABLE void select(int id);
+    Q_INVOKABLE QVariantList findLines(const QString &text) const;
     Q_INVOKABLE void shift(double delta, bool following);
     Q_INVOKABLE void match(bool second);
     Q_INVOKABLE void reset();
     Q_INVOKABLE void undo();
     Q_INVOKABLE void exportFile(bool preserveStyle);
+    bool exportTo(const QString &path, bool preserveStyle) const;
     Q_INVOKABLE void waveform(double start, double span);
+    Q_INVOKABLE void stopWaveform();
     Q_INVOKABLE QVariantList peaks(double start, double span, int bins) const;
     Q_INVOKABLE QVariantList range(double start, double span) const;
     Q_INVOKABLE double snap(double delta, double tolerance) const;
@@ -63,7 +74,7 @@ private:
     void positionChanged();
     void decode();
     void decodeWave();
-    bool commit(const SubtitleTiming &value);
+    bool commit(const SubtitleTiming &value, bool undoing = false);
     bool render(const SubtitleTiming &value);
     void removeRendered(bool restore);
     QByteArray contents(const SubtitleTiming &value, bool styles) const;
@@ -74,12 +85,14 @@ private:
     int selection = -1, activeCue = -1, originalId = -1;
     QString renderedPath;
     double latestStart = -1;
-    std::optional<SubtitleTiming> previous;
-    std::optional<QPair<double,double>> anchor;
+    QList<SubtitleTiming> history;
+    struct MatchPoint { int line; double videoTime; };
+    std::optional<MatchPoint> anchor;
     SubtitleTiming timing;
     QTemporaryDir directory;
     QByteArray source, ass;
     QList<SubtitleCue> cues;
+    QStringList searchText;
     QVariantList visibleRows;
     QMultiMap<double,int> starts;
     QProcess *extractor = nullptr, *audio = nullptr;

@@ -241,6 +241,7 @@ bool ClipExport::configure(QString name, int mode, int subtitle) {
     if (subtitle > 0) {
         const auto track = textTracks.at(subtitle - 1).toMap();
         job.subtitle = track.value("external").toString();
+        job.copySrt = SubtitleTiming::isSrtSidecar(track);
         job.subtitleStream = job.subtitle.isEmpty() ? track.value("stream").toInt() : -1;
         if (job.subtitle.isEmpty()) job.subtitle = job.source;
         timing = track.value("selected").toBool() ? player.timing() : player.record.subtitleTiming(track.value("key").toString());

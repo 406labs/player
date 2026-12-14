@@ -119,6 +119,16 @@ int main(int argc, char **argv) {
                                       "2\n00:00:03,400 --> 00:00:04,000\nSecond\n\n");
     CHECK(cut.retimeSrt(raw, 11, 15).isEmpty());
     CHECK(cut.retimeSrt("invalid", 1, 3).isEmpty());
+    const QByteArray stamp = "1\r\n00:00:01,000 --> 00:00:02,000\r\n";
+    const auto legacy = stamp + "\x93\xBFQu\xE9 tal?\x94 \x95 ma\xF1" "ana\r\n";
+    const auto decoded = SubtitleTiming::parseSrt(legacy);
+    CHECK(decoded.size() == 1 && decoded.first().text == QStringLiteral("“¿Qué tal?” • mañana"));
+    CHECK(cut.retimeSrt(legacy, 0, 3).contains(decoded.first().text.toUtf8()));
+    const auto unicode = SubtitleTiming::parseSrt(stamp + QStringLiteral("東京 • mañana").toUtf8());
+    CHECK(unicode.size() == 1 && unicode.first().text == QStringLiteral("東京 • mañana"));
+    CHECK(SubtitleTiming::isSrtSidecar({{"external", "Episode.srt"}, {"codec", "subrip"}}));
+    CHECK(!SubtitleTiming::isSrtSidecar({{"codec", "subrip"}}));
+    CHECK(!SubtitleTiming::isSrtSidecar({{"external", "Episode.ass"}, {"codec", "ass"}}));
     CHECK(restored.bookmarks == record.bookmarks && restored.externalSubtitles == record.externalSubtitles);
     CHECK(store.load(other).percent() == 0);
     settings.setValue("resume/" + digest(other), 12.);
