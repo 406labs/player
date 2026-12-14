@@ -71,7 +71,7 @@ public:
     QString nextFile;
     ~Playback() override;
     mpv_handle *handle() const { return client.get(); }
-    void rendererReady();
+    void rendererReady(bool software);
     void fail(QString message);
     Q_INVOKABLE void open(const QString &path);
     Q_INVOKABLE void openAt(const QString &path, double seconds);
@@ -112,6 +112,7 @@ public:
     double position = 0, duration = 0;
     bool paused = false, subtitles = true;
 signals:
+    void rendererConfigured(bool software);
     void subtitleTimingChanged();
     void changed();
     void previewChanged();

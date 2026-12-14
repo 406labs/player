@@ -113,7 +113,11 @@
             })) return false;
             if (!until("efficient rendering profile", [&] { return scale() == "bilinear"; })) return false;
             prefs->setProperty("quality", 2);
-            if (!until("high quality rendering profile", [&] { return scale() == "lanczos"; })) return false;
+            if (!until("saved quality and effective renderer agree with Settings", [&] {
+                auto *status = item("renderingStatus");
+                return scale() == highScale && QSettings().value("playbackSettings/quality").toInt() == 2 &&
+                    status && status->property("text").toString().contains("Software rendering") == softwareVideo;
+            })) return false;
             click(item("timelinePreviews"), .5);
             if (!until("preview setting switches off", [&] { return !prefs->property("previews").toBool(); })) return false;
             auto *flick = item("settingsScroll")->property("contentItem").value<QQuickItem *>();
