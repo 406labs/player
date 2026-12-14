@@ -1,8 +1,5 @@
 #include "Segments.h"
 #include "Playback.h"
-#include <QCryptographicHash>
-#include <QFileInfo>
-#include <QDateTime>
 #include <QLocale>
 #include <QSettings>
 #include <QStandardPaths>
@@ -77,23 +74,26 @@ void Segments::clear() {
 
 void Segments::detect() {
     if (!player.loaded || !player.hasVideo || player.duration <= 0) return;
-    int ordinal = 0;
+    EpisodeAudio::Track audio;
+    audio.count = 0;
     bool found = false;
     for (const auto &item : std::as_const(player.audioTracks)) {
         const auto track = item.toMap();
         if (!track["external"].toString().isEmpty()) continue;
-        if (track["selected"].toBool()) { found = true; break; }
-        ++ordinal;
+        if (track["selected"].toBool()) {
+            audio.stream = track.value("stream",-1).toInt();
+            audio.language = track["lang"].toString();
+            audio.ordinal = audio.count;
+            found = audio.stream >= 0;
+        }
+        ++audio.count;
     }
     const auto path = player.mediaPath();
-    const auto next = QString::number(found ? ordinal : -1) + "|" + player.episodes.join('\n');
+    const auto next = QString::number(audio.stream) + "|" + player.episodes.join('\n');
     if (next == key) return;
     key = next;
     unsigned request = ++generation;
-    const QFileInfo file(path);
-    const auto identity = path.toUtf8() + ":" + QByteArray::number(file.size()) + ":" +
-                          QByteArray::number(file.lastModified().toMSecsSinceEpoch());
-    dismissalKey = "segments/dismissed/" + QCryptographicHash::hash(identity, QCryptographicHash::Sha256).toHex();
+    dismissalKey = EpisodeAudio::dismissalKey(path);
     dismissed = QSettings().value(dismissalKey, 0).toInt();
     result = {};
     // Prefer authored chapter boundaries, including the start of post-credit scenes.
@@ -113,16 +113,17 @@ void Segments::detect() {
     }
     emit rangesChanged();
     update();
-    if (!found || player.duration < 100 || player.episodes.size() < 2 ||
-        ((result.opening.second || (dismissed & 1)) && (result.ending.second || (dismissed & 2)))) return;
-    queue.start([this, request, path, ordinal, duration = player.duration, files = player.episodes, budget = limit] {
+    const int kinds = ((result.opening.second ? 0 : 1) | (result.ending.second ? 0 : 2)) & ~dismissed;
+    if (!found || player.duration < 100 || !kinds || ((!limit || cache.isEmpty()) && player.episodes.size()<2)) return;
+    queue.start([this, request, path, audio, kinds, duration = player.duration, files = player.episodes, budget = limit] {
         if (request != generation) return;
-        auto matches = EpisodeAudio::analyze(path, ordinal, duration, files, budget ? cache : QString(), generation, request);
+        auto matches = EpisodeAudio::analyze(path, audio, duration, files, budget ? cache : QString(), generation, request, kinds);
         auto count = EpisodeAudio::trim(cache, budget * 1000000LL);
         QMetaObject::invokeMethod(this, [this, matches, request, count] {
             if (request != generation) return;
             bytes = count;
             if (!result.opening.second) result.opening = matches.opening;
+            result.offerStart = matches.offerStart;
             if (!result.ending.second) result.ending = matches.ending;
             emit usedChanged();
             emit rangesChanged();
@@ -153,6 +154,8 @@ void Segments::update() {
     int kind = 0;
     for (int id : {1,2}) {
         auto span = range(id);
+        if (id == 1 && span.second && result.offerStart >= 0)
+            span.first = qMax(0.,result.offerStart + delay);
         if (player.position >= span.first && player.position < span.second) kind = id;
     }
     if (current != kind) { current = kind; emit activeChanged(); }

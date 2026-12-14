@@ -7,10 +7,16 @@
 namespace EpisodeAudio {
 using Words = QList<quint32>;
 using Span = QPair<double, double>;
-struct Result { Span opening, ending; };
-Words fingerprint(const QByteArray &pcm);
-Span match(const Words &current, const Words &reference, bool ending);
-Result analyze(const QString &path, int ordinal, double duration, QStringList files,
-               const QString &cache, const std::atomic_uint &generation, unsigned request);
+struct Result {
+    Span opening, ending;
+    double offerStart = -1; // May precede the first fingerprint midpoint.
+};
+struct Track {
+    int stream = -1, ordinal = 0, count = 1;
+    QString language;
+};
+QString dismissalKey(const QString &path);
+Result analyze(const QString &path, Track track, double duration, const QStringList &files,
+               const QString &cache, const std::atomic_uint &generation, unsigned request, int kinds = 3);
 qint64 trim(const QString &cache, qint64 limit);
 }
