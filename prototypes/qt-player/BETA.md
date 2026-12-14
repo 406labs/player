@@ -2,11 +2,15 @@
 
 [Issue #33](https://github.com/406labs/player/issues/33) · 13 December 2026 · ARM64 desktop preview
 
-**Keep the Swift apps as the release builds.** The prototype now includes main through `da2dcf0`. All 300 Swift tests passed after the merge. The original [parity audit](PARITY.md) used `94b2a5c`. Recheck software rendering quality, waveform decoding and clip export against the newer Swift apps. Test Qt side by side with its own data directory. The checks here cover the preview on an Apple M4 Pro, Windows 11 Pro ARM64 in UTM and Ubuntu 26.04 ARM64 in UTM. Qt checks its own release tags. Automatic migration, system file associations and default player changes remain disabled.
+**Keep the Swift apps as the release builds.** The prototype includes main through `da2dcf0`. All 300 Swift tests passed after the merge. The original [parity audit](PARITY.md) used `94b2a5c`. Test Qt side by side with its own data directory. The checks here cover the preview on an Apple M4 Pro, Windows 11 Pro ARM64 in UTM and Ubuntu 26.04 ARM64 in UTM. Qt checks its own release tags. Automatic migration, system file associations and default player changes remain disabled.
+
+The follow-up against `da2dcf0` covers the effective software rendering profile, keeping recent waveform ranges during pan and zoom, pausing on a trim press and cancelling a running export. The Qt clip editor already refreshes its subtitle choices in `ClipExport::prepare` each time a new edit starts. Run the normal packaged checks and repeat the headless smoke test with `PLAYER_QT_SOFTWARE_VIDEO=1` on a GPU host to exercise both rendering paths.
 
 Run commands from `prototypes/qt-player`. [Setup and dependencies](README.md#try-it) include separate instructions for each host.
 
 ## 1. Stability
+
+After beta.2, the Mac package built with Homebrew mpv passed all 11 CTest suites and 333 headless playback checks. The build using the Swift app’s patched mpv passed the same checks and a 94-second stress run with 14 cycles, 84 Settings switches and a longest tick of 634 ms. A separate forced software video run passed 333 checks. The table below records the earlier beta baseline.
 
 | Host | CTest | Packaged playback checks | Separate Settings test |
 | --- | --- | --- | --- |
@@ -99,17 +103,17 @@ bash qualify.sh build preview
 
 ### Packaging updates
 
-The local ARM64 rehearsal used disposable copies of `0.1.0-beta.1` and a temporary `0.1.0-beta.2`. Each package passed SHA-256 verification. A live Mac feed check found no newer release. The upgrade tests supplied the packages locally and used headless version checks for relaunch.
+The local ARM64 rehearsal used disposable copies of `0.1.0-beta.1` and a temporary `0.1.0-beta.2`. Each package passed SHA-256 verification. The upgrade tests used headless version checks for relaunch.
 
 - macOS exchanged the signed bundles and restored beta.1 after a simulated launch failure. The test used ad hoc signatures.
 - Ubuntu installed the DEBs under a temporary dpkg root, upgraded to beta.2 and rejected a downgrade through the installer. Explicitly reinstalling the beta.1 DEB restored the original version. The test omitted the interactive PolicyKit prompt.
 - Windows upgraded the portable folder under the default Restricted PowerShell policy and kept the previous copy. A simulated launch failure restored beta.1 and the restored executable reported the expected version.
 
-Before publishing, test a real feed download, production signatures, interactive authorization and normal desktop relaunch.
+The subsequent [unsigned beta.2 prerelease](https://github.com/406labs/player/releases/tag/qt-v0.1.0-beta.2) exercised the live feed on all three ARM64 platforms. Beta.1 offered it on Beta, skipped it on Stable and verified the downloaded packages. Upgrades used disposable installs and headless version checks. Production signatures, interactive authorization and normal desktop relaunch still need qualification.
 
-Set [VERSION.txt](VERSION.txt) to a newer version such as `0.1.0-beta.2` or `0.1.0` before building. The manual [preview workflow](../../.github/workflows/qt-preview.yml) runs qualification on macOS, Linux and Windows, verifies each checksum, and retains packages and checksums for seven days. The Windows and Linux hosted jobs use x64. For additional architectures, run `bash update/prepare-release.sh preview Linux ARM64 dist` or its Windows equivalent on a matching qualified preview. Include the resulting packages and checksum files in the same release.
+The [preview workflow](../../.github/workflows/qt-preview.yml) runs on relevant pull requests, manual dispatch and `qt-v*` tags. Each runner builds, tests and stages a package, runs headless playback and a 90-second stress test, and uploads the package and SHA-256 file for seven days. A separate job [checks the exact five filenames and digests](update/verify-release.sh) for macOS ARM64, Linux ARM64 and x64, and Windows ARM64 and x64. Pull request jobs have read-only access.
 
-The optional draft input prepares an unpublished GitHub release after all jobs pass. Review its contents, signing and checksums before publishing. Keep **Set as latest release** off so the existing Player feed stays separate. Mark only beta tags as prereleases. Until a matching package is published, Player Qt will report no newer release for that platform. Rehearse installation and rollback on disposable copies first.
+For the next preview, bump [VERSION.txt](VERSION.txt) to a new version such as `0.1.0-beta.3`. A matching tag push (for example `qt-v0.1.0-beta.3`) or a manual run with **draft** enabled prepares an unpublished release after verification. A mismatched tag fails the build. Review the unsigned assets, installation and rollback before publishing. Keep **Set as latest release** off so the existing Player feed stays separate. Only beta tags are marked as prereleases.
 
 For local signing, configure the platform before invoking `qualify.sh`. Leave these variables unset for ordinary preview checks.
 
