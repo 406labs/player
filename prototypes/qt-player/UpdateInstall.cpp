@@ -72,13 +72,25 @@ void UpdateInstall::start(QObject *owner, QTemporaryDir &stage, const QString &a
 #ifdef Q_OS_WIN
     wchar_t system[MAX_PATH];
     const auto length = GetSystemDirectoryW(system, MAX_PATH);
-    if (!length || length >= MAX_PATH || !QFile::copy(":/update/windows.ps1", dir + "/windows.ps1")) {
+    const auto commands = script("windows.ps1");
+    if (!length || length >= MAX_PATH || commands.isEmpty()) {
+        job->deleteLater();
         done(QObject::tr("Couldn’t prepare the Windows installer."));
         return;
     }
     const auto program = QString::fromWCharArray(system) + "/WindowsPowerShell/v1.0/powershell.exe";
-    const QStringList arguments{"-NoLogo", "-NoProfile", "-NonInteractive", "-File", dir + "/windows.ps1",
-        live, archive, digest, Updates::version(), release.version, pid};
+    // Use the built-in commands directly. Never interpolate paths or release data
+    // into PowerShell code or load a writable script from the staging folder.
+    const QStringList arguments{"-NoLogo", "-NoProfile", "-NonInteractive", "-Command", commands};
+    auto env = QProcessEnvironment::systemEnvironment();
+    env.insert("PLAYER_LIVE", QDir::toNativeSeparators(live));
+    env.insert("PLAYER_ARCHIVE", QDir::toNativeSeparators(archive));
+    env.insert("PLAYER_DIGEST", digest);
+    env.insert("PLAYER_CURRENT", Updates::version());
+    env.insert("PLAYER_NEXT", release.version);
+    env.insert("PLAYER_PID", pid);
+    env.insert("PLAYER_RESTART", "0");
+    job->setProcessEnvironment(env);
     job->setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments *args) {
         args->flags |= CREATE_NO_WINDOW;
     });
@@ -108,7 +120,10 @@ void UpdateInstall::start(QObject *owner, QTemporaryDir &stage, const QString &a
 #ifdef Q_OS_MACOS
         const bool launched = exchange(live, dir);
 #elif defined(Q_OS_WIN)
-        const bool launched = QProcess::startDetached(program, arguments + QStringList{"-Restart"}, QDir::tempPath());
+        auto restartEnv = job->processEnvironment();
+        restartEnv.insert("PLAYER_RESTART", "1");
+        job->setProcessEnvironment(restartEnv);
+        const bool launched = job->startDetached();
 #else
         const bool launched = QProcess::startDetached("/bin/sh", {"-c",
             "while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; exec /usr/bin/player-qt",

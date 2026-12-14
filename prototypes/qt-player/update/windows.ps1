@@ -1,8 +1,14 @@
-param([string]$Live, [string]$Archive, [string]$Digest, [string]$Current,
-      [string]$Next, [int]$PlayerPid, [switch]$Restart)
 $ErrorActionPreference = 'Stop'
-$stage = Join-Path $PSScriptRoot 'PlayerQt'
-$previous = Join-Path $PSScriptRoot 'previous'
+$Live = $env:PLAYER_LIVE
+$Archive = $env:PLAYER_ARCHIVE
+$Digest = $env:PLAYER_DIGEST
+$Current = $env:PLAYER_CURRENT
+$Next = $env:PLAYER_NEXT
+$PlayerPid = [int]$env:PLAYER_PID
+$Restart = $env:PLAYER_RESTART -eq '1'
+$root = (Get-Location).Path
+$stage = Join-Path $root 'PlayerQt'
+$previous = Join-Path $root 'previous'
 function Confirm-Player([string]$Folder, [string]$Version) {
     if ((Get-Item -LiteralPath $Folder).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected link' }
     if ((Get-Content -LiteralPath (Join-Path $Folder 'PlayerQt.version') -Raw).Trim() -ne $Version) { throw 'Wrong Player version' }
@@ -11,7 +17,7 @@ function Confirm-Player([string]$Folder, [string]$Version) {
 Confirm-Player $Live $Current
 if (!$Restart) {
     if ((Get-FileHash -LiteralPath $Archive -Algorithm SHA256).Hash -ne $Digest) { throw 'Checksum mismatch' }
-    Expand-Archive -LiteralPath $Archive -DestinationPath $PSScriptRoot
+    Expand-Archive -LiteralPath $Archive -DestinationPath $root
     Confirm-Player $stage $Next
     $old = Get-AuthenticodeSignature -LiteralPath (Join-Path $Live 'player-qt.exe')
     if ($old.Status -ne 'NotSigned') {
