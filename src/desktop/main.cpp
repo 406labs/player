@@ -78,7 +78,7 @@ public:
     }
     Q_INVOKABLE void themeIcon(QColor background, QColor accent) {
         if (hidden || !background.isValid() || !accent.isValid()) return;
-        // Mirror Sources/Player/AppIcon.swift in its 1024-point, bottom-up coordinate space.
+        // Mirror macos/AppIcon.swift in its 1024-point, bottom-up coordinate space.
         QPixmap icon(512,512);
         icon.fill(Qt::transparent);
         QPainter paint(&icon);

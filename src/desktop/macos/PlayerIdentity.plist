@@ -4,18 +4,9 @@
     <key>CFBundleExecutable</key><string>Player</string>
     <key>CFBundleIdentifier</key><string>com.406labs.player</string>
     <key>CFBundleName</key><string>Player</string>
-    <key>CFBundleIconFile</key><string>Player</string>
-    <key>CFBundleDisplayName</key><string>Player</string>
-    <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>0.2.0</string>
-    <key>CFBundleVersion</key><string>1</string>
-    <key>LSMinimumSystemVersion</key><string>14.0</string>
-    <key>NSHighResolutionCapable</key><true/>
-    <key>NSAppleEventsUsageDescription</key><string>Player saves watch progress in your media files’ Finder comments while preserving your own notes.</string>
     <key>CFBundleDocumentTypes</key><array><dict>
         <key>CFBundleTypeName</key><string>Media files</string>
         <key>CFBundleTypeRole</key><string>Viewer</string>
-        <key>CFBundleTypeIconFile</key><string>PlayerDocument.icns</string>
         <key>LSHandlerRank</key><string>Default</string>
         <key>LSItemContentTypes</key><array>
             <string>org.matroska.mkv</string><string>public.mpeg-4</string><string>com.apple.m4v-video</string>
@@ -37,7 +28,6 @@
     </dict><dict>
         <key>CFBundleTypeName</key><string>Subtitle files</string>
         <key>CFBundleTypeRole</key><string>Viewer</string>
-        <key>CFBundleTypeIconFile</key><string>PlayerDocument.icns</string>
         <key>LSHandlerRank</key><string>Alternate</string>
         <key>CFBundleTypeExtensions</key><array>
             <string>srt</string><string>vtt</string><string>ass</string><string>ssa</string><string>sub</string>
