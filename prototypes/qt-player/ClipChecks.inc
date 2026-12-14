@@ -4,7 +4,7 @@
             clips.betweenBookmarks();
             auto *drawer = item("clipDrawer");
             if (!until("clip drawer opens between bookmarks and keeps video visible", [&] {
-                return drawer && drawer->height() > 180 && item("clipSubtitleChoice")->width() >= 200 &&
+                return drawer && drawer->opacity() == 1 && drawer->height() > 180 && item("clipSubtitleChoice")->width() >= 200 &&
                     video->height() > 50 && player.paused &&
                     clips.isEditing() && clips.start() == 3. && clips.end() == 5. &&
                     clips.property("modes").toStringList().size() == 4 &&
@@ -44,7 +44,8 @@
             clips.exportTo(destination.path(), "Cut", 3, 1);
             if (!until("export finished", [&] { return !clips.running(); })) return false;
             QFile srt(destination.filePath("Cut/Cut.srt"));
-            if (!srt.open(QFile::ReadOnly) || !srt.readAll().contains("00:00:00,000 --> 00:00:01,000") ||
+            const auto captions = srt.open(QFile::ReadOnly) ? srt.readAll() : QByteArray();
+            if (!captions.contains("00:00:00,000 --> 00:00:01,000") || !captions.contains(QStringLiteral("“café”").toUtf8()) ||
                 QFileInfo(destination.filePath("Cut/Cut.mp4")).size() <= 0 ||
                 QFileInfo(destination.filePath("Cut/Cut.m4a")).size() <= 0) {
                 qCritical() << "FAIL separate clip files and cropped SRT" << clips.property("error");
@@ -65,5 +66,5 @@
             clips.dismiss();
             player.seek(4.);
             if (!until("clip drawer closes and restores paused playback", [&] {
-                return player.paused && drawer->height() == 0 && std::abs(player.position - 4.) < .1;
+                return player.paused && !drawer->isVisible() && std::abs(player.position - 4.) < .1;
             })) return false;

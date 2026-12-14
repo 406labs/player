@@ -1,7 +1,7 @@
         {
             click(item("episodesButton"), .5);
             if (!until("current episode selected", [&] {
-                return item("episodeList")->isVisible() && item("episodeList")->property("currentIndex") == 1;
+                return item("leftPanel")->opacity() == 1 && item("episodeList")->property("currentIndex") == 1;
             })) return false;
             item("episodeSearch")->setProperty("text", "10 épiso");
             if (!until("episode search keeps source index", [&] {

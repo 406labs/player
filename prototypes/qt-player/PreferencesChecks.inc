@@ -169,8 +169,14 @@
                 return finder && finder->isVisible() == hasFinder;
             })) return false;
             item("subtitleSettings")->forceActiveFocus();
+            if (!keyPress(Qt::Key_Down) || !until("Down selects Updates", [&] {
+                return popup->property("page").toInt() == 7;
+            })) return false;
             if (!keyPress(Qt::Key_Down) || !until("Down selects the first available integration", [&] {
                 return popup->property("page").toInt() == (hasFinder ? 4 : 5);
+            })) return false;
+            if (!keyPress(Qt::Key_Up) || !until("Up returns to Updates", [&] {
+                return popup->property("page").toInt() == 7;
             })) return false;
             if (!keyPress(Qt::Key_Up) || !until("Up returns to Subtitles", [&] {
                 return popup->property("page").toInt() == 3;
@@ -195,7 +201,49 @@
             if (!until("disabling TVmaze posters restores offline defaults", [&] {
                 return !resolution->isEnabled() && !QSettings().value("tvmaze/options").toMap()["posters"].toBool();
             })) return false;
+            if (!keyPress(Qt::Key_W, Qt::ControlModifier) || !until("Close dismisses Settings and keeps the video loaded", [&] {
+                return !popup->isVisible() && player.loaded;
+            })) return false;
+            if (!QMetaObject::invokeMethod(&root, "openAbout") || !until("About opens Updates with the running version", [&] {
+                return popup->isVisible() && item("aboutVersion") &&
+                    item("aboutVersion")->property("text").toString().contains(QCoreApplication::applicationVersion());
+            })) return false;
+            click(item("updatesSettings"), .5);
+            if (!until("Updates shows automatic checks and a manual check", [&] {
+                return item("checkUpdates") && item("automaticUpdates") && item("automaticUpdates")->property("checked").toBool();
+            }) || !shot("updates")) return false;
+            click(item("automaticUpdates"), .5);
+            if (!until("automatic check opt-out persists", [&] {
+                return !QSettings().value("updates/automatic", true).toBool();
+            })) return false;
+            click(item("checkUpdates"), .5);
+            if (!until("headless update check stays offline", [&] {
+                return item("updateStatus")->property("text").toString().contains("headless");
+            })) return false;
+            if (!keyPress(Qt::Key_W, Qt::ControlModifier) || !until("Close dismisses About and keeps the video loaded", [&] {
+                return !popup->isVisible() && player.loaded;
+            })) return false;
+            if (!QMetaObject::invokeMethod(&root, "openSettings")) return false;
             window.resize(660, 360);
+            prefs->setProperty("appearance", QVariantMap{{"mode", 1}});
+            click(item("onlineSettings"), .5);
+            if (!until("compact settings show language picker", [&] { return item("languageChoiceInput"); })) return false;
+            auto *language = item("languageChoiceInput");
+            const auto savedLanguage = language->property("currentIndex");
+            click(language, .5);
+            auto *languages = language->property("popup").value<QObject *>();
+            if (!until("long language menu fits the light compact window", [&] {
+                auto *bg = languages ? languages->property("background").value<QQuickItem *>() : nullptr;
+                return bg && bg->isVisible() && bg->height() == 200 && bg->mapToScene({}).y() >= 0
+                    && bg->mapToScene({bg->width(), bg->height()}).y() <= window.height();
+            }) || !shot("languages")) return false;
+            keyPress(Qt::Key_Down);
+            keyPress(Qt::Key_Escape);
+            if (!until("Escape closes only the menu and preserves the selected language", [&] {
+                return popup->isVisible() && !languages->property("visible").toBool()
+                    && language->property("currentIndex") == savedLanguage;
+            })) return false;
+            prefs->setProperty("appearance", QVariantMap{{"mode", 2}});
             click(item("appearanceSettings"), .5);
             if (!shot("compact")) return false;
             QMetaObject::invokeMethod(popup, "close");
