@@ -1,8 +1,9 @@
-name: Qt desktop release
+name: Player desktop
 
 on:
   pull_request:
     paths:
+      - "CMakeLists.txt"
       - "src/desktop/**"
       - ".github/workflows/release.yml"
       - "Support/Info.plist"
@@ -10,6 +11,7 @@ on:
       - "Sources/Player/AppIcon.swift"
       - "Support/CreateIcon.swift"
   push:
+    branches: [main]
     tags: ["qt-v*", "v*"]
   workflow_dispatch:
     inputs:
@@ -27,7 +29,7 @@ concurrency:
 
 jobs:
   preview:
-    name: Preview on ${{ matrix.os }}
+    name: Player on ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
@@ -74,8 +76,22 @@ jobs:
                 qml6-module-qtquick-templates qml6-module-qtquick-window qml6-module-qtqml-workerscript \
                 libgl1-mesa-dri libxcb-cursor0 xvfb xauth fonts-dejavu-core dpkg-dev file
               bash qualify.sh build preview
-              apt-get -s install "$PWD"/preview/*.deb
               python3 update/rehearse.py preview Linux "$RUNNER_ARCH"
+            '
+      - name: Install and remove the DEB in a clean Ubuntu container
+        if: runner.os == 'Linux'
+        working-directory: src/desktop
+        run: |
+          docker run --rm -v "$PWD:/src:ro" -w /src -e DEBIAN_FRONTEND=noninteractive \
+            ubuntu:26.04 bash -ec '
+              apt-get update
+              apt-get install -y --no-install-recommends /src/preview/*.deb \
+                xvfb xauth fonts-dejavu-core desktop-file-utils
+              desktop-file-validate /usr/share/applications/player-qt.desktop
+              xvfb-run -a bash smoke.sh /usr/bin/player-qt
+              apt-get remove -y player-qt-preview
+              test ! -e /usr/bin/player-qt
+              test ! -e /usr/share/applications/player-qt.desktop
             '
       - uses: msys2/setup-msys2@v2
         if: runner.os == 'Windows'
@@ -99,13 +115,14 @@ jobs:
         shell: bash
         working-directory: src/desktop
         run: bash update/prepare-release.sh preview "$RUNNER_OS" "$RUNNER_ARCH" dist
-      - name: Package Player.app for existing Mac installations on stable releases
+      - name: Package Player.app for Mac release candidates and final releases
         if: runner.os == 'macOS'
         working-directory: src/desktop
         run: |
           tag=$(bash update/release-tag.sh)
           if [[ $tag == v* ]]; then
             bash update/prepare-successor-mac.sh "preview/Player Qt.app" successor
+            python3 update/rehearse.py successor macOS "$RUNNER_ARCH" --successor
             cp successor/*.zip successor/*.sha256 dist/
           fi
       - uses: actions/upload-artifact@v4
@@ -134,7 +151,7 @@ jobs:
           bash src/desktop/update/verify-release.sh dist
 
   draft:
-    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.draft)
+    if: (github.event_name == 'push' && github.ref_type == 'tag') || (github.event_name == 'workflow_dispatch' && inputs.draft)
     needs: verify
     runs-on: ubuntu-24.04
     permissions:
@@ -162,6 +179,10 @@ jobs:
             flags+=(--prerelease)
             title="Player Qt ${tag#qt-v} (unsigned preview)"
             notes="Unsigned Qt preview for side-by-side testing. macOS builds are ad hoc signed and not notarized."
+          elif [[ $tag == v*-rc.* ]]; then
+            flags+=(--prerelease)
+            title="Player ${tag#v} (unsigned release candidate)"
+            notes="Unsigned release candidate. The macOS builds are ad hoc signed and unnotarized. Use Player-Qt for side-by-side testing. Player is the Mac replacement bundle. Back up your profile before upgrading."
           else
             [[ $GITHUB_REF_TYPE == tag && $GITHUB_REF_NAME == "$tag" ]] || { echo "Stable drafts require a matching tag"; exit 1; }
             title="Player ${tag#v}"

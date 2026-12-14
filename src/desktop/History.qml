@@ -123,7 +123,7 @@ Rectangle {
             Action {
                 visible: updater.phase === "available" || updater.phase === "ready"
                 text: home.narrow ? "" : qsTr("Update available")
-                hint: qsTr("Player Qt %1 is available").arg(updater.available)
+                hint: qsTr("Player %1 is available").arg(updater.available)
                 glyph: "up"
                 onClicked: home.updatesRequested()
             }

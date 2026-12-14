@@ -1,7 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=Player Qt Preview
+Name=Player
 Exec=player-qt %f
 Icon=video-x-generic
 Terminal=false
 Categories=AudioVideo;Video;Player;
+MimeType=video/mp4;video/x-matroska;video/webm;video/quicktime;video/x-msvideo;audio/mpeg;audio/flac;audio/ogg;audio/mp4;audio/x-wav;

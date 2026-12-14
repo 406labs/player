@@ -102,7 +102,7 @@ void UpdateInstall::start(QObject *owner, QTemporaryDir &stage, const QString &a
 #else
     const auto prepare = script("install-deb.sh");
 #endif
-    if (prepare.isEmpty()) { done(QObject::tr("The installer is missing. Reinstall Player Qt.")); return; }
+    if (prepare.isEmpty()) { done(QObject::tr("The installer is missing. Reinstall Player.")); return; }
     QStringList arguments{"-c", prepare, "player-update", live, archive, digest,
                                 Updates::version(), release.version, QSysInfo::buildCpuArchitecture()};
 #ifdef Q_OS_MACOS
@@ -135,7 +135,7 @@ void UpdateInstall::start(QObject *owner, QTemporaryDir &stage, const QString &a
         QFile::remove(archive);
         QDir().rmdir(dir);
 #endif
-        done(launched ? QString() : QObject::tr("Couldn’t restart Player Qt. Reopen it and check for updates again."));
+        done(launched ? QString() : QObject::tr("Couldn’t restart Player. Reopen it and check for updates again."));
     });
     job->start(program, arguments);
 }

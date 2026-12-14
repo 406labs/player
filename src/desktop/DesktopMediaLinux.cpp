@@ -28,7 +28,7 @@ public:
     RootAdaptor(QObject *parent, QWindow &window) : QDBusAbstractAdaptor(parent), window(window) {}
     bool yes() const { return true; }
     bool no() const { return false; }
-    QString identity() const { return "Player Qt"; }
+    QString identity() const { return "Player"; }
     QString desktopEntry() const { return "player-qt"; }
     QStringList empty() const { return {}; }
 public slots:
@@ -134,7 +134,7 @@ class LinuxMedia final : public QObject, public DesktopMediaBackend {
         if (pending || cookie) return;
         pending = true;
         auto call = sleepCall(true);
-        call << QString("Player Qt");
+        call << QString("Player");
         if (gnome) call << uint(0);
         call << QString("Video playback");
         if (gnome) call << uint(8); // GNOME_SESSION_INHIBITOR_FLAG_IDLE
@@ -159,7 +159,7 @@ public:
         adaptor = new PlayerAdaptor(this, controller);
         if (!bus.isConnected()) return;
         registered = bus.registerObject(path, this, QDBusConnection::ExportAdaptors) && bus.registerService(service);
-        if (!registered) qWarning("Could not register Player Qt with MPRIS");
+        if (!registered) qWarning("Could not register Player with MPRIS");
     }
     void publish(const DesktopMediaState &s, bool seeked) override {
         if (registered) adaptor->publish(s, seeked);
