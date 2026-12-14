@@ -114,6 +114,21 @@ Column {
         }
         SettingsText { secondary: true; text: qsTr("Selecting a theme applies it immediately. Customize both palettes before saving.") }
     }
+    SettingsCard {
+        visible: !page.draft
+        SettingsCheck {
+            objectName: "themeAppIcon"
+            text: qsTr("Match the app icon to the theme")
+            checked: ui.themeAppIcon
+            onToggled: ui.appearance({themeAppIcon: checked})
+        }
+        SettingsText {
+            secondary: true
+            text: Qt.platform.os === "osx"
+                ? qsTr("Finder and the Dock keep the theme colors after you quit. Turn this off to restore Mono.")
+                : qsTr("Changes the window icon while Player is running. Launchers and pinned shortcuts may keep their own icons.")
+        }
+    }
     Loader {
         active: !!page.draft; visible: active; width: parent.width
         sourceComponent: SettingsCard {
@@ -191,8 +206,9 @@ Column {
         }
     }
     SettingsButton {
+        objectName: "resetAppearance"
         visible: !page.draft; anchors.right: parent.right
         text: qsTr("Reset appearance")
-        onClicked: { page.removing = false; ui.appearance({mode:0,selected:0}) }
+        onClicked: { page.removing = false; ui.appearance({mode:0,selected:0,themeAppIcon:false}) }
     }
 }

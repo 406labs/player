@@ -82,6 +82,7 @@ jobs:
               apt-get install -y --no-install-recommends /src/preview/*.deb \
                 xvfb xauth fonts-dejavu-core desktop-file-utils
               desktop-file-validate /usr/share/applications/player-qt.desktop
+              test -s /usr/share/icons/hicolor/512x512/apps/player-qt.png
               xvfb-run -a bash smoke.sh /usr/bin/player-qt
               apt-get remove -y player-qt-preview
               test ! -e /usr/bin/player-qt

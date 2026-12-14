@@ -79,14 +79,16 @@ public:
     Q_INVOKABLE void themeIcon(QColor background, QColor accent) {
         if (hidden || !background.isValid() || !accent.isValid()) return;
         if (background == iconBackground && accent == iconAccent) return;
-        iconBackground = background;
-        iconAccent = accent;
         const auto icon = AppIcon::render(background, accent);
         QApplication::setWindowIcon(QIcon(QPixmap::fromImage(icon)));
 #ifdef Q_OS_MACOS
         const bool monoDark = background == QColor(Qt::black) && accent == QColor(Qt::white);
-        AppIcon::persist(monoDark ? QImage() : icon);
+        // Leave a user's own Finder override alone on an ordinary Mono launch.
+        if (!monoDark || iconBackground.isValid())
+            AppIcon::persist(monoDark ? QImage() : icon);
 #endif
+        iconBackground = background;
+        iconAccent = accent;
     }
     Q_INVOKABLE bool startDrag(int edges, QPoint global) {
         dragEdges = Qt::Edges::fromInt(edges);
@@ -307,6 +309,9 @@ int main(int argc, char **argv) {
     app.setOrganizationName("PlayerPrototype");
     app.setApplicationName("PlayerQt");
     app.setApplicationDisplayName("Player");
+#ifdef Q_OS_LINUX
+    app.setDesktopFileName("player-qt");
+#endif
     app.setApplicationVersion(Updates::version());
     QCommandLineParser args;
     args.addVersionOption();

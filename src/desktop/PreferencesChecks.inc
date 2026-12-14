@@ -39,10 +39,35 @@
                 return style->property("accent").value<QColor>() == QColor(Qt::red) &&
                     style->property("accentInk").value<QColor>() == QColor(Qt::white);
             })) return false;
-            prefs->setProperty("appearance", QVariantMap{{"mode", 1}, {"selected", 3}});
+            auto *iconToggle = item("themeAppIcon");
+            auto iconMatches = [&](QColor tile, QColor play) {
+                return style->property("iconBackground").value<QColor>() == tile &&
+                    style->property("iconAccent").value<QColor>() == play;
+            };
+            if (!until("existing themes leave the app icon Mono by default", [&] {
+                return iconToggle && !iconToggle->property("checked").toBool() && iconMatches(Qt::black, Qt::white);
+            })) return false;
+            click(iconToggle, .5);
+            if (!until("app icon opt-in is saved and uses both theme colors", [&] {
+                return QSettings().value("playbackSettings/appearance").toMap().value("themeAppIcon").toBool()
+                    && iconMatches(QColor("#0f0f11"), Qt::red);
+            })) return false;
+            if (!QMetaObject::invokeMethod(style, "appearance", Q_ARG(QVariant, lightMode))) return false;
             if (!until("light palette keeps the selected theme", [&] {
-                return style->property("background").value<QColor>() == QColor("#f0f1f3");
+                return style->property("background").value<QColor>() == QColor("#f0f1f3")
+                    && iconMatches(QColor("#f0f1f3"), QColor("#e00000"));
             }) || !shot("light")) return false;
+            click(iconToggle, .5);
+            if (!until("turning off themed icons restores Mono without changing the theme", [&] {
+                return iconMatches(Qt::black, Qt::white) && style->property("selected").toInt() == 4
+                    && !QSettings().value("playbackSettings/appearance").toMap().value("themeAppIcon", true).toBool();
+            })) return false;
+            click(iconToggle, .5);
+            click(item("resetAppearance"), .5);
+            if (!until("reset appearance also clears app icon opt-in", [&] {
+                return !iconToggle->property("checked").toBool() && style->property("selected").toInt() == 0
+                    && style->property("mode").toInt() == 0 && iconMatches(Qt::black, Qt::white);
+            })) return false;
             prefs->setProperty("appearance", QVariantMap{{"mode", 2}, {"selected", 3}});
             click(item("duplicateTheme"), .5);
             if (!until("Create new opens a draft of the current theme", [&] {
