@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Playback.h"
+#include "Smoke.h"
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
@@ -69,10 +70,7 @@ inline bool runPlaybackSoak(QQuickWindow &window, QQuickItem &root, Playback &pl
     auto wait = [&](const char *step, auto ready) {
         const auto start = clock.elapsed();
         do {
-            QCoreApplication::processEvents();
-            // processEvents() alone never returns to exec() to retire the
-            // previous page and the episode's completed future watchers.
-            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            processSmokeEvents();
             frame();
             const auto now = clock.elapsed();
             worst = qMax(worst, now - last);
@@ -107,7 +105,7 @@ inline bool runPlaybackSoak(QQuickWindow &window, QQuickItem &root, Playback &pl
         player.clearPreview();
         for (int width : {538, 725, 801, 880}) {
             window.resize(width, 546);
-            QCoreApplication::processEvents();
+            processSmokeEvents();
             if (!orientedVideo()) return fail("resize");
         }
         if (!QMetaObject::invokeMethod(settings, "open")) return fail("open settings");

@@ -11,9 +11,9 @@
             prefs->setProperty("appearance", QVariantMap{{"mode", 2}});
             if (!QMetaObject::invokeMethod(popup, "open")) return false;
             auto shot = [&](const char *name) {
-                QCoreApplication::processEvents();
+                processSmokeEvents();
                 frame();
-                QCoreApplication::processEvents();
+                processSmokeEvents();
                 return output.isEmpty() || capture().save(output + "." + name + ".png");
             };
             if (!until("settings opens to appearance", [&] {

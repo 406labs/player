@@ -171,7 +171,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
     auto until = [&](const char *name, auto passed) {
         QElapsedTimer timeout; timeout.start();
         do {
-            QCoreApplication::processEvents();
+            processSmokeEvents();
             frame();
             if (!player.error.isEmpty()) break;
             if (passed()) { qInfo("PASS %s", name); return true; }
@@ -241,7 +241,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             // can hide a single flash, and paused video may never get another one.
             for (int width : {801, 802, 803, 804, 863, 901, 725, 658, 539, 537, 538, 800}) {
                 window.resize(width, 546);
-                QCoreApplication::processEvents();
+                processSmokeEvents();
                 if (!orientedVideo()) {
                     qCritical() << "FAIL video on first resize frame" << width << "paused" << player.paused;
                     if (!output.isEmpty()) target->toImage().save(output + ".resize-failed.png");
@@ -528,7 +528,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
                 // Render before dispatching queued callbacks. An eventual match
                 // would miss a one-frame jump back to the pre-drag positions.
                 for (int i = 0; i < 4; ++i) {
-                    if (i) QCoreApplication::processEvents();
+                    if (i) processSmokeEvents();
                     const auto image = capture();
                     const auto actual = cueRects();
                     bool stable = actual.size() == expected.size();
@@ -903,7 +903,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         if (!until("chapters tab follows the current time", [&] {
             return item("episodeList")->property("count") == 3 && item("episodeList")->property("currentIndex") == 2;
         })) return false;
-        QCoreApplication::processEvents();
+        processSmokeEvents();
         if (!output.isEmpty()) capture().save(output + ".chapters.png");
         auto *search = item("episodeSearch");
         search->setProperty("text", "Middle");
@@ -1390,8 +1390,10 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         })) return false;
         segments->toggle(1);
         segments->setProperty("autoIntro", true);
+        // seekTo publishes its target immediately. Wait for decoded playback to
+        // advance beyond the cut before sending a second, reverse seek.
         if (!until("automatic intro skip lands in the main chapter", [&] {
-            return player.position >= 9.95 && !player.paused && segments->active() == 0;
+            return player.position > 10.15 && player.position < 12 && !player.paused && segments->active() == 0;
         })) return false;
         if (!until("played intro keeps its gaps and uses the progress color", [&] {
             return checkTrack(false, true);
