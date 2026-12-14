@@ -57,7 +57,7 @@ if(BUILD_TESTING)
     target_link_libraries(track-preferences-tests PRIVATE playback-store)
     add_test(NAME track-preferences COMMAND track-preferences-tests)
 endif()
-add_executable(player-qt main.cpp Playback.cpp Playback.h History.cpp History.h Navigation.cpp Navigation.h
+add_executable(player-qt main.cpp AppIcon.cpp Playback.cpp Playback.h History.cpp History.h Navigation.cpp Navigation.h
     DesktopMedia.cpp DesktopMedia.h DesktopMenus.cpp DesktopMenus.h
     SubtitleSync.cpp SubtitleSync.h ClipExport.cpp ClipExport.h ClipFormat.cpp ClipFormat.h
     Segments.cpp Segments.h
@@ -113,9 +113,9 @@ if(APPLE)
     target_link_libraries(player-qt PRIVATE "-framework Security" "-framework IOKit" "-framework CoreFoundation")
     enable_language(OBJCXX)
     set_target_properties(player-qt PROPERTIES OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
-    set_source_files_properties(DesktopMediaMac.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
-    target_link_libraries(player-qt PRIVATE "-framework MediaPlayer" "-framework Foundation")
-    target_sources(player-qt PRIVATE DesktopMediaMac.mm FinderTags.cpp)
+    set_source_files_properties(DesktopMediaMac.mm macos/FinderIcon.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+    target_link_libraries(player-qt PRIVATE "-framework MediaPlayer" "-framework Foundation" "-framework AppKit")
+    target_sources(player-qt PRIVATE DesktopMediaMac.mm macos/FinderIcon.mm FinderTags.cpp)
     set(finder_scripts "${CMAKE_CURRENT_SOURCE_DIR}/macos")
     qt_add_resources(player-qt finder PREFIX "/" BASE "${finder_scripts}" FILES "${finder_scripts}/FinderProgress.applescript")
     if(BUILD_TESTING)
@@ -129,11 +129,27 @@ if(APPLE)
             MACOSX_BUNDLE_GUI_IDENTIFIER "com.406labs.player.qt-prototype"
             MACOSX_BUNDLE_BUNDLE_NAME "Player Qt"
             MACOSX_BUNDLE_BUNDLE_VERSION "1" MACOSX_BUNDLE_SHORT_VERSION_STRING "${PLAYER_QT_VERSION}")
-        if(PLAYER_QT_ICON)
-            target_sources(player-qt PRIVATE "${PLAYER_QT_ICON}")
-            set_source_files_properties("${PLAYER_QT_ICON}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
-            get_filename_component(icon_name "${PLAYER_QT_ICON}" NAME)
-            set_target_properties(player-qt PROPERTIES MACOSX_BUNDLE_ICON_FILE "${icon_name}")
+        if(NOT PLAYER_QT_ICON)
+            add_executable(player-icon macos/CreateIcon.cpp AppIcon.cpp)
+            target_link_libraries(player-icon PRIVATE Qt6::Gui)
+            set(PLAYER_QT_ICON "${CMAKE_CURRENT_BINARY_DIR}/Player.icns")
+            add_custom_command(OUTPUT "${PLAYER_QT_ICON}"
+                COMMAND player-icon Player.iconset
+                COMMAND iconutil -c icns Player.iconset -o "${PLAYER_QT_ICON}"
+                DEPENDS player-icon VERBATIM)
+        endif()
+        target_sources(player-qt PRIVATE "${PLAYER_QT_ICON}")
+        set_source_files_properties("${PLAYER_QT_ICON}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+        get_filename_component(icon_name "${PLAYER_QT_ICON}" NAME)
+        set_target_properties(player-qt PROPERTIES MACOSX_BUNDLE_ICON_FILE "${icon_name}")
+        if(BUILD_TESTING AND TARGET player-icon)
+            add_executable(finder-icon-tests MACOSX_BUNDLE macos/FinderIconTests.mm macos/FinderIcon.mm AppIcon.cpp)
+            set_target_properties(finder-icon-tests PROPERTIES OBJCXX_STANDARD 17
+                MACOSX_BUNDLE_GUI_IDENTIFIER "com.406labs.player.icon-tests" MACOSX_BUNDLE_ICON_FILE "${icon_name}")
+            target_link_libraries(finder-icon-tests PRIVATE Qt6::Gui "-framework AppKit")
+            add_dependencies(finder-icon-tests player-qt)
+            target_sources(finder-icon-tests PRIVATE "${PLAYER_QT_ICON}")
+            add_test(NAME finder-icon COMMAND finder-icon-tests)
         endif()
     endif()
 endif()

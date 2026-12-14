@@ -52,10 +52,7 @@ jobs:
         working-directory: src/desktop
         run: |
           brew install qtdeclarative qtsvg mpv ffmpeg chromaprint
-          cat macos/AppIcon.swift macos/CreateIcon.swift > "$RUNNER_TEMP/CreateIcon.swift"
-          swift "$RUNNER_TEMP/CreateIcon.swift" "$RUNNER_TEMP/Player.iconset"
-          iconutil -c icns "$RUNNER_TEMP/Player.iconset" -o "$RUNNER_TEMP/Player.icns"
-          bash qualify.sh build preview -DPLAYER_QT_ICON="$RUNNER_TEMP/Player.icns"
+          bash qualify.sh build preview
           python3 update/rehearse.py preview macOS "$RUNNER_ARCH"
       - name: Qualify Ubuntu DEB
         if: runner.os == 'Linux'

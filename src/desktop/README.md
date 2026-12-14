@@ -76,7 +76,9 @@ Hold and drag the timeline to pause temporarily. Releasing it restores the prior
 
 Open **Settings** from History, press Command+, on macOS or Ctrl+, elsewhere, or launch with `--settings`. Appearance offers four built-in themes and two editable examples. New installs start with **Mono** in System mode, with black accents on white in Light and white accents on black in Dark. Existing profiles keep their theme. **Create new…** starts a draft with both palettes from the selected theme. Reset retains saved custom themes. The Qt preferences are independent of the Swift installation.
 
-Controller previews the actual rail with a sample time. Playback includes the Swift rendering profiles. Automatic uses High Quality on AC or when power status is unknown, and Efficient on battery. When the power source switches profiles, a brief card appears over playing or paused media. Software video rendering stays on Efficient and preserves the selected profile for GPU rendering. macOS uses power notifications, with a ten-second polling fallback also used on Windows and Linux. Manual choices apply silently. The subtitle appearance controls update libmpv while playing. Theme changes recolor the running app icon using the accent and background.
+The app icon uses the active theme's accent and background. Mac bundles ship with the white-on-black Mono icon. On writable installations, Player saves the active palette as a Finder custom icon so the Dock keeps it after quit. Returning to Mono dark restores the bundled icon. Read-only copies, including those running directly from a disk image, can change the icon only while running.
+
+Controller previews the actual rail with a sample time. Playback includes the Swift rendering profiles. Automatic uses High Quality on AC or when power status is unknown, and Efficient on battery. When the power source switches profiles, a brief card appears over playing or paused media. Software video rendering stays on Efficient and preserves the selected profile for GPU rendering. macOS uses power notifications, with a ten-second polling fallback also used on Windows and Linux. Manual choices apply silently. The subtitle appearance controls update libmpv while playing.
 
 ### Integrations
 
@@ -147,7 +149,9 @@ On macOS the build dependencies are available with `brew install cmake qtdeclara
 
 ### macOS development app
 
-For a Finder-launchable local build, use a separate build directory. The app has its own bundle identifier and uses the Mac's installed Qt, libmpv and FFmpeg. The optional `PLAYER_QT_ICON` CMake variable accepts an absolute path to a Player icon in ICNS format.
+For a Finder-launchable local build, use a separate build directory. The app has its own bundle identifier and uses the Mac's installed Qt, libmpv and FFmpeg. CMake generates the Mono icon by default. The optional `PLAYER_QT_ICON` variable accepts an absolute path to an alternate ICNS file.
+
+Finder custom icons add metadata that `codesign --verify --strict` rejects. Verify release builds before opening them. The staging script copies only the bundle's Contents directory so local theme metadata stays out of the signed package.
 
 ```sh
 cmake -S src/desktop -B .build/qt-macos -DCMAKE_BUILD_TYPE=Release -DPLAYER_QT_MAC_BUNDLE=ON
