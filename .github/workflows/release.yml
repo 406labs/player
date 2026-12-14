@@ -3,7 +3,7 @@ name: Qt desktop release
 on:
   pull_request:
     paths:
-      - "prototypes/qt-player/**"
+      - "src/desktop/**"
       - ".github/workflows/release.yml"
       - "Support/Info.plist"
       - "Sources/Player/Resources/FinderProgress.applescript"
@@ -44,14 +44,14 @@ jobs:
       - name: Match the Qt tag to the packaged version
         if: github.ref_type == 'tag'
         shell: bash
-        run: test "$GITHUB_REF_NAME" = "$(bash prototypes/qt-player/update/release-tag.sh)"
+        run: test "$GITHUB_REF_NAME" = "$(bash src/desktop/update/release-tag.sh)"
       - name: Qualify macOS bundle
         if: runner.os == 'macOS'
         # Hosted Macs use Apple's software OpenGL renderer. Avoid emulating
         # mpv's GPU filters on the CPU while exercising the real Qt scene.
         env:
           PLAYER_QT_SOFTWARE_VIDEO: "1"
-        working-directory: prototypes/qt-player
+        working-directory: src/desktop
         run: |
           brew install qtdeclarative qtsvg mpv ffmpeg chromaprint
           cat ../../Sources/Player/AppIcon.swift ../../Support/CreateIcon.swift > "$RUNNER_TEMP/CreateIcon.swift"
@@ -61,7 +61,7 @@ jobs:
           python3 update/rehearse.py preview macOS "$RUNNER_ARCH"
       - name: Qualify Ubuntu DEB
         if: runner.os == 'Linux'
-        working-directory: prototypes/qt-player
+        working-directory: src/desktop
         # Match the VM's Qt and mpv packages. Xvfb uses software OpenGL.
         run: |
           docker run --rm -v "$PWD:/src" -w /src -e PLAYER_QT_SOAK_SECONDS -e RUNNER_ARCH \
@@ -88,20 +88,20 @@ jobs:
       - name: Qualify Windows ZIP
         if: runner.os == 'Windows'
         shell: msys2 {0}
-        working-directory: prototypes/qt-player
+        working-directory: src/desktop
         run: bash qualify.sh build preview
       - name: Rehearse Windows portable upgrade and recovery
         if: runner.os == 'Windows'
         shell: pwsh
-        working-directory: prototypes/qt-player
+        working-directory: src/desktop
         run: python update/rehearse.py preview Windows "$env:RUNNER_ARCH"
       - name: Verify and name update package
         shell: bash
-        working-directory: prototypes/qt-player
+        working-directory: src/desktop
         run: bash update/prepare-release.sh preview "$RUNNER_OS" "$RUNNER_ARCH" dist
       - name: Package Player.app for existing Mac installations on stable releases
         if: runner.os == 'macOS'
-        working-directory: prototypes/qt-player
+        working-directory: src/desktop
         run: |
           tag=$(bash update/release-tag.sh)
           if [[ $tag == v* ]]; then
@@ -114,7 +114,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
-          path: prototypes/qt-player/dist/*
+          path: src/desktop/dist/*
 
   verify:
     needs: preview
@@ -130,8 +130,8 @@ jobs:
           path: dist
       - name: Check the complete updater asset set
         run: |
-          bash prototypes/qt-player/update/test-release.sh
-          bash prototypes/qt-player/update/verify-release.sh dist
+          bash src/desktop/update/test-release.sh
+          bash src/desktop/update/verify-release.sh dist
 
   draft:
     if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.draft)
@@ -154,8 +154,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
-          tag=$(bash ../prototypes/qt-player/update/release-tag.sh)
-          bash ../prototypes/qt-player/update/verify-release.sh .
+          tag=$(bash ../src/desktop/update/release-tag.sh)
+          bash ../src/desktop/update/verify-release.sh .
           flags=(--draft --latest=false)
           if [[ $GITHUB_REF_TYPE == tag ]]; then flags+=(--verify-tag); fi
           if [[ $tag == qt-v* ]]; then

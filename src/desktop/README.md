@@ -23,7 +23,7 @@ See [beta qualification](BETA.md#packaging-updates) for packaging. The default t
 From the repository root, with CMake, a C++17 compiler, Qt 6.4+ Quick, Network, Concurrent, OpenGL and Widgets development files, libchromaprint, libmpv (mpv 0.38 or later), and both ffmpeg and ffprobe on PATH, run
 
 ```sh
-cmake -S prototypes/qt-player -B .build/qt-player -DCMAKE_BUILD_TYPE=Release
+cmake -S src/desktop -B .build/qt-player -DCMAKE_BUILD_TYPE=Release
 cmake --build .build/qt-player --parallel
 .build/qt-player/player-qt
 ```
@@ -106,7 +106,7 @@ The local cache holds fingerprints, file paths and track metadata. It contains n
 
 ### Optional fingerprint import
 
-Qt never reads the original Player library automatically. To reuse a private copy of the Mac library, quit Player Qt and run this from `prototypes/qt-player`. Replace the first path with the copied `Library-v1` directory and use the cache limit from Playback settings.
+Qt never reads the original Player library automatically. To reuse a private copy of the Mac library, quit Player Qt and run this from `src/desktop`. Replace the first path with the copied `Library-v1` directory and use the cache limit from Playback settings.
 
 ```sh
 python3 import-fingerprints.py "/path/to/copy/Library-v1" \
@@ -150,7 +150,7 @@ On macOS the build dependencies are available with `brew install cmake qtdeclara
 For a Finder-launchable local build, use a separate build directory. The app has its own bundle identifier and uses the Mac's installed Qt, libmpv and FFmpeg. The optional `PLAYER_QT_ICON` CMake variable accepts an absolute path to a Player icon in ICNS format.
 
 ```sh
-cmake -S prototypes/qt-player -B .build/qt-macos -DCMAKE_BUILD_TYPE=Release -DPLAYER_QT_MAC_BUNDLE=ON
+cmake -S src/desktop -B .build/qt-macos -DCMAKE_BUILD_TYPE=Release -DPLAYER_QT_MAC_BUNDLE=ON
 cmake --build .build/qt-macos --parallel
 codesign --force --sign - ".build/qt-macos/Player Qt.app"
 open ".build/qt-macos/Player Qt.app"
@@ -163,13 +163,13 @@ Use an up-to-date MSYS2 CLANGARM64 shell from the repository root. The following
 ```bash
 pacman -S --needed mingw-w64-clang-aarch64-{clang,cmake,ninja,qt6-declarative,mpv,ffmpeg,chromaprint,mesa}
 build=.build/qt-player
-cmake -S prototypes/qt-player -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+cmake -S src/desktop -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_PREFIX_PATH="$(cygpath -m /clangarm64)"
 cmake --build "$build" --parallel 3
 cp /clangarm64/bin/opengl32.dll "$build/opengl32sw.dll"
 cp /clangarm64/bin/libgallium_wgl.dll "$build/"
 export QT_OPENGL=software GALLIUM_DRIVER=llvmpipe QT_FORCE_STDERR_LOGGING=1
-bash prototypes/qt-player/smoke.sh "$build/player-qt.exe" "$build/windows.png"
+bash src/desktop/smoke.sh "$build/player-qt.exe" "$build/windows.png"
 ```
 
 Run `"$build/player-qt.exe"` from the same shell to open a file. Keep `/clangarm64/bin` on PATH for Qt, libmpv and FFmpeg. This is a development build. It requires the MSYS2 runtime libraries and Qt modules installed above.
@@ -186,13 +186,13 @@ For intermittent freezes, set `PLAYER_QT_STALL_LOG` to a writable local file bef
 
 ```sh
 ctest --test-dir .build/qt-player --output-on-failure
-prototypes/qt-player/smoke.sh .build/qt-player/player-qt /tmp/player-mac.png
+src/desktop/smoke.sh .build/qt-player/player-qt /tmp/player-mac.png
 # Exercise the VM software video path even on machines with a GPU.
-PLAYER_QT_SOFTWARE_VIDEO=1 prototypes/qt-player/smoke.sh .build/qt-player/player-qt /tmp/player-software.png
+PLAYER_QT_SOFTWARE_VIDEO=1 src/desktop/smoke.sh .build/qt-player/player-qt /tmp/player-software.png
 # Linux with Xvfb
-xvfb-run -a prototypes/qt-player/smoke.sh .build/qt-player/player-qt /tmp/player-x11.png
+xvfb-run -a src/desktop/smoke.sh .build/qt-player/player-qt /tmp/player-x11.png
 # Linux with Weston and access to the GPU render node
-prototypes/qt-player/smoke-wayland.sh .build/qt-player/player-qt /tmp/player-wayland.png
+src/desktop/smoke-wayland.sh .build/qt-player/player-qt /tmp/player-wayland.png
 ```
 
 The smoke scripts create two numbered H.264 files with chapters, two silent audio tracks, an SRT sidecar, a nested file and an audio-only clip. They pass `--headless` with temporary settings, null audio output and Qt's offscreen renderer. The suite checks decoded pixels, track menus and timing, transport, scrubbing, previews, PiP, fullscreen, navigation, settings, history and completion. CTest covers record import, persistence, track matching, clip formats, decoded audio fingerprints, OpenSubtitles data, TVmaze fixtures and, on macOS, tags on temporary files. Smoke tests use mock subtitle responses, temporary credentials and no Finder automation. The capture path is optional. The Wayland script runs a private compositor.

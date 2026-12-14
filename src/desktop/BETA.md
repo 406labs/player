@@ -6,7 +6,7 @@
 
 The follow-up against `da2dcf0` covers the effective software rendering profile, keeping recent waveform ranges during pan and zoom, pausing on a trim press and cancelling a running export. The Qt clip editor already refreshes its subtitle choices in `ClipExport::prepare` each time a new edit starts. Run the normal packaged checks and repeat the headless smoke test with `PLAYER_QT_SOFTWARE_VIDEO=1` on a GPU host to exercise both rendering paths.
 
-Run commands from `prototypes/qt-player`. [Setup and dependencies](README.md#try-it) include separate instructions for each host.
+Run commands from `src/desktop`. [Setup and dependencies](README.md#try-it) include separate instructions for each host.
 
 ## 1. Stability
 
