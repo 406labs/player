@@ -102,7 +102,9 @@ On macOS or Linux, supply a private directory containing copies named `Preferenc
 
 The beta.3 Mac rehearsal decoded and re-encoded 1,324 playback records without semantic differences. All eight recent files passed the Qt save and reload check. Two custom themes were read. Import and rollback in a temporary profile restored the preexisting settings. Source checksums were unchanged.
 
-The [first-launch importer](README.md#first-launch-and-rollback) detects the Mac or GTK profile and requests permission before making a private snapshot. A pending journal triggers recovery before the next interactive launch. The opt-in [profile importer](README.md#trying-a-copy-of-swift-data) accepts version 3 paired palettes, remembers global track choices, fills missing Qt keys and omits external services and credentials. [Migration tests](MigrationTests.cpp) exercise invalid input, duplicate imports, an offline file, partial writes, later playback saves and rollback with edited history. Earlier themes, opaque references, physical volume changes and interruptions during live upgrades still need coverage. Keep backups before trying an import.
+The [first-launch importer](README.md#first-launch-and-rollback) detects the Mac or GTK profile and requests permission before making a private snapshot. A pending journal triggers recovery before the next interactive launch. The opt-in [profile importer](README.md#trying-a-copy-of-swift-data) accepts paired palettes and legacy single-palette skins, preserves pending color edits and global track choices, fills missing Qt keys and omits external services and credentials.
+
+On macOS, beta.4 resolves Finder bookmarks without prompting or mounting volumes. It keeps the original path when resolution fails. A replacement at the old path can still prevent tracking a move. [Migration tests](MigrationTests.cpp) exercise a same-volume rename, deduplication, invalid input, duplicate imports, an offline file, partial writes, later playback saves and rollback with edited history. Physical volume changes and interruptions during live upgrades still need coverage. Keep backups before trying an import.
 
 ## 5. Distribution
 
@@ -128,7 +130,9 @@ The subsequent [unsigned beta.2 prerelease](https://github.com/406labs/player/re
 
 The [preview workflow](../../.github/workflows/qt-preview.yml) runs on relevant pull requests, manual dispatch and `qt-v*` tags. Each runner builds, tests and stages a package, runs headless playback and a 90-second stress test, and uploads the package and SHA-256 file for seven days. A separate job [checks the exact five filenames and digests](update/verify-release.sh) for macOS ARM64, Linux ARM64 and x64, and Windows ARM64 and x64. Pull request jobs have read-only access.
 
-For each preview, set [VERSION.txt](VERSION.txt) to its new version. A matching tag push (for example `qt-v0.1.0-beta.3`) or a manual run with **draft** enabled prepares an unpublished release after verification. A mismatched tag fails the build. Review the unsigned assets, installation and rollback before publishing. Keep **Set as latest release** off so the existing Player feed stays separate. Only beta tags are marked as prereleases.
+Starting with beta.4, each runner [rehearses an upgrade and rollback](update/rehearse.py) from a disposable copy of beta.3, the first preview with all five packages. The script checks the published package against a pinned SHA-256 before running it. It checks the executable version before, during and after the upgrade using a temporary dpkg root, a Mac bundle swap or Windows portable directory moves. Windows uses the installer for staging and simulates the restart moves. The rehearsal skips interactive prompts and desktop relaunch.
+
+For each preview, set [VERSION.txt](VERSION.txt) to its new version. A matching tag push (for example `qt-v0.1.0-beta.4`) or a manual run with **draft** enabled prepares an unpublished release after verification. A mismatched tag fails the build. Review the unsigned assets, installation and rollback before publishing. Keep **Set as latest release** off so the existing Player feed stays separate. Only beta tags are marked as prereleases.
 
 For local signing, configure the platform before invoking `qualify.sh`. Leave these variables unset for ordinary preview checks.
 

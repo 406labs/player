@@ -57,22 +57,24 @@ jobs:
           swift "$RUNNER_TEMP/CreateIcon.swift" "$RUNNER_TEMP/Player.iconset"
           iconutil -c icns "$RUNNER_TEMP/Player.iconset" -o "$RUNNER_TEMP/Player.icns"
           bash qualify.sh build preview -DPLAYER_QT_ICON="$RUNNER_TEMP/Player.icns"
+          python3 update/rehearse.py preview macOS "$RUNNER_ARCH"
       - name: Qualify Ubuntu DEB
         if: runner.os == 'Linux'
         working-directory: prototypes/qt-player
         # Match the VM's Qt and mpv packages. Xvfb uses software OpenGL.
         run: |
-          docker run --rm -v "$PWD:/src" -w /src -e PLAYER_QT_SOAK_SECONDS \
+          docker run --rm -v "$PWD:/src" -w /src -e PLAYER_QT_SOAK_SECONDS -e RUNNER_ARCH \
             -e DEBIAN_FRONTEND=noninteractive ubuntu:26.04 bash -ec '
               apt-get update
               apt-get install -y --no-install-recommends \
-                cmake build-essential qt6-declarative-dev libqt6opengl6-dev \
+                ca-certificates curl python3 cmake build-essential qt6-declarative-dev libqt6opengl6-dev \
                 libmpv-dev libchromaprint-dev ffmpeg qt6-qpa-plugins \
                 qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts \
                 qml6-module-qtquick-templates qml6-module-qtquick-window qml6-module-qtqml-workerscript \
                 libgl1-mesa-dri libxcb-cursor0 xvfb xauth fonts-dejavu-core dpkg-dev file
               bash qualify.sh build preview
               apt-get -s install "$PWD"/preview/*.deb
+              python3 update/rehearse.py preview Linux "$RUNNER_ARCH"
             '
       - uses: msys2/setup-msys2@v2
         if: runner.os == 'Windows'
@@ -87,6 +89,11 @@ jobs:
         shell: msys2 {0}
         working-directory: prototypes/qt-player
         run: bash qualify.sh build preview
+      - name: Rehearse Windows portable upgrade and recovery
+        if: runner.os == 'Windows'
+        shell: pwsh
+        working-directory: prototypes/qt-player
+        run: python update/rehearse.py preview Windows "$env:RUNNER_ARCH"
       - name: Verify and name update package
         shell: bash
         working-directory: prototypes/qt-player
