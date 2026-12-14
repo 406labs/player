@@ -171,7 +171,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
     const auto capture = [&] { frame(); return target->toImage(); };
     // A software-rendered frame can take longer than the middle of a 200 ms
     // slide. Limit animation steps only while sampling intermediate geometry.
-    // The idle deadline and settled caption checks still run on the normal clock.
+    // Idle deadlines and settled states still run on the normal clock.
     struct SlideClock : QAnimationDriver {
         qint64 time = 0;
         QElapsedTimer wall;
@@ -202,6 +202,10 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         if (!output.isEmpty()) capture().save(output + ".failed.png");
         qCritical().noquote() << "FAIL" << name << player.error << "time" << player.position << "/" << player.duration;
         return false;
+    };
+    const auto waitForSlide = [&](const char *name, auto check) {
+        SlideClock clock;
+        return until(name, check, &clock);
     };
     const auto orientedVideo = [&] {
         const QImage im = capture();
@@ -412,7 +416,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             };
             const auto originalSize = video->size();
             pointer(video, .12, QEvent::MouseMove);
-            if (!toggleSync(true) || !until("drawer animates over stable video backing", [&] {
+            if (!toggleSync(true) || !waitForSlide("drawer animates over stable video backing", [&] {
                 return bottom->opacity() > 0 && bottom->opacity() < 1 && viewport->height() < originalSize.height()
                     && video->size() == originalSize;
             })) return false;
@@ -719,7 +723,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
                 if (!toggleSync(true) || !until("closing visual sync restores playback geometry and focus", [&] {
                     return !bottom->isVisible() && video->size() == originalSize && window.activeFocusItem() == video;
                 })) return false;
-                if (!toggleSync(true) || !until("visual sync begins reopening", [&] {
+                if (!toggleSync(true) || !waitForSlide("visual sync begins reopening", [&] {
                     return bottom->opacity() > .1 && bottom->opacity() < .95;
                 })) return false;
                 if (!toggleSync(true) || !until("reversing the drawer restores full video", [&] {
@@ -760,7 +764,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
                 if (!toggleSync(false) || !until("closing timing restores playback geometry and focus", [&] {
                     return !side->isVisible() && video->size() == originalSize && window.activeFocusItem() == video;
                 })) return false;
-                if (!toggleSync(false) || !until("timing slides beside a stable video surface", [&] {
+                if (!toggleSync(false) || !waitForSlide("timing slides beside a stable video surface", [&] {
                     return side->opacity() > .1 && side->opacity() < .95 && video->size() == originalSize
                         && viewport->width() == side->x() && viewport->width() < originalSize.width();
                 })) return false;
@@ -902,7 +906,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         auto *left = item("leftPanel");
         auto *pictureArea = item("videoViewport");
         click(item("episodesButton"), .5);
-        if (!until("left sidebar moves video and controls together with a stable backing", [&] {
+        if (!waitForSlide("left sidebar moves video and controls together with a stable backing", [&] {
             return left && left->opacity() > 0 && left->opacity() < 1 && pictureArea->x() > 0
                 && pictureArea->x() == rail->x() && video->size() == beforeSidebar;
         })) return false;
@@ -1054,10 +1058,6 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             return rail->isVisible() && fraction > .1 && fraction < .9 && video->height() == root.height()
                 && std::abs(qualityPrefs->property("clearance").toDouble() - lift) < .001
                 && timing("sub-pos", 100 - lift);
-        };
-        const auto waitForSlide = [&](const char *name, auto check) {
-            SlideClock clock;
-            return until(name, check, &clock);
         };
         // Track the actual paused SRT glyphs above the moving rail, excluding its icons.
         const auto captionBottom = [&] {
