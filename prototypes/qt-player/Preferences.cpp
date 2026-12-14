@@ -32,9 +32,8 @@ static bool onBattery() {
 #endif
 }
 
-void Preferences::applyQuality() {
-    const bool efficient = quality == 1 || (quality == 0 && onBattery());
-    if (activeProfile == int(efficient)) return;
+bool Preferences::applyProfile(bool efficient) {
+    if (activeProfile == int(efficient)) return false;
     activeProfile = efficient;
     auto set = [this](const char *key, const char *value) {
         if (mpv_set_property_string(player.handle(), key, value) < 0)
@@ -45,6 +44,34 @@ void Preferences::applyQuality() {
     set("dscale", efficient ? "bilinear" : "hermite");
     for (auto key : {"sigmoid-upscaling", "correct-downscaling", "linear-downscaling"})
         set(key, efficient ? "no" : "yes");
+    return true;
+}
+
+void Preferences::powerSourceChanged(bool battery) {
+    // Only a power-driven change in Automatic gets a card, including while paused.
+    if (quality != 0 || !applyProfile(battery) || !player.loaded) return;
+    emit player.indicatorRequested(battery ? "leaf" : "powerplug",
+                                   battery ? tr("Efficient") : tr("High Quality"), -1);
+}
+
+static QTimer *watchPower(Preferences *prefs) {
+#ifdef Q_OS_MACOS
+    auto source = IOPSCreateLimitedPowerNotification([](void *context) {
+        static_cast<Preferences *>(context)->powerSourceChanged(onBattery());
+    }, prefs);
+    if (source) {
+        CFRunLoopAddSource(CFRunLoopGetMain(), source, kCFRunLoopCommonModes);
+        QObject::connect(prefs, &QObject::destroyed, [source] {
+            CFRunLoopSourceInvalidate(source);
+            CFRelease(source);
+        });
+        return nullptr;
+    }
+#endif
+    auto *timer = new QTimer(prefs);
+    timer->setInterval(10000);
+    QObject::connect(timer, &QTimer::timeout, prefs, [prefs] { prefs->powerSourceChanged(onBattery()); });
+    return timer;
 }
 
 Preferences::Preferences(Playback &player) : player(player) {
@@ -63,16 +90,18 @@ Preferences::Preferences(Playback &player) : player(player) {
     connect(this, &Preferences::appearanceChanged, this, [this] { settings.setValue("appearance", appearance); });
     connect(this, &Preferences::controllerChanged, this, [this] { settings.setValue("controller", controller); });
     quality = qBound(0, settings.value("quality", 0).toInt(), 2);
-    auto *power = new QTimer(this);
-    power->setInterval(10000);
-    connect(power, &QTimer::timeout, this, &Preferences::applyQuality);
-    connect(this, &Preferences::qualityChanged, this, [this, power] {
+    auto *poll = watchPower(this);
+    const auto applySetting = [this, poll] {
+        if (poll) {
+            if (quality == 0) poll->start(); else poll->stop();
+        }
+        applyProfile(quality == 1 || (quality == 0 && onBattery()));
+    };
+    connect(this, &Preferences::qualityChanged, this, [this, applySetting] {
         settings.setValue("quality", quality);
-        if (quality == 0) power->start(); else power->stop();
-        applyQuality();
+        applySetting();
     });
-    if (quality == 0) power->start();
-    applyQuality();
+    applySetting();
     rememberVolume = settings.value("rememberVolume", true).toBool();
     previews = settings.value("previews", true).toBool();
     rememberTrackChoices = settings.value("rememberTrackChoices", true).toBool();

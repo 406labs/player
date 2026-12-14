@@ -27,6 +27,20 @@ Item {
                 if (fill) { c.closePath(); c.fill() } else c.stroke()
             }
             switch (glyph.symbol) {
+            case "close": line([5,5,19,19]); line([5,19,19,5]); break
+            case "search":
+                c.beginPath(); c.arc(10,10,7,0,Math.PI*2); c.stroke(); line([15,15,21,21]); break
+            case "export":
+                line([4,14,4,21,20,21,20,14]); line([12,15,12,3]); line([6,9,12,3,18,9]); break
+            case "earlier": line([15,4,7,12,15,20]); break
+            case "later": line([9,4,17,12,9,20]); break
+            case "follow": line([2,11,21,3,13,22,11,13],true); break
+            case "undo":
+                line([9,3,3,9,9,15]); c.beginPath(); c.moveTo(3,9); c.lineTo(15,9)
+                c.arc(15,14,5,-Math.PI/2,Math.PI/2); c.lineTo(10,19); c.stroke(); break
+            case "target":
+                c.beginPath(); c.arc(12,12,8,0,Math.PI*2); c.stroke()
+                line([12,1,12,7]); line([12,17,12,23]); line([1,12,7,12]); line([17,12,23,12]); break
             case "scissors":
                 for (const y of [6,18]) {
                     c.beginPath(); c.arc(5,y,3,0,Math.PI*2); c.stroke()
@@ -47,6 +61,12 @@ Item {
                     c.beginPath(); c.arc(x,y,2,0,Math.PI*2); c.stroke()
                 }
                 break
+            case "refresh":
+                c.beginPath(); c.arc(12,12,8,-Math.PI/4,Math.PI*1.56); c.stroke()
+                line([19,3,19,9,13,9]); break
+            case "history":
+                c.beginPath(); c.arc(12,12,9,Math.PI,Math.PI*2.82); c.stroke()
+                line([1,7,3,12,8,10]); line([12,7,12,12,16,14]); break
             case "playCircle":
                 c.beginPath(); c.arc(12,12,9,0,Math.PI*2); c.stroke()
                 line([10,8,16,12,10,16],true); break
@@ -54,6 +74,21 @@ Item {
                 line([2,19,2,5,9,5,11,7,22,7,22,19,2,19],false); line([2,10,22,10],false); break
             case "tv":
                 c.strokeRect(1,4,22,14); line([7,21,17,21],false); break
+            case "leaf":
+                c.beginPath(); c.moveTo(21,2)
+                c.bezierCurveTo(16,6,6,3,4,12)
+                c.quadraticCurveTo(3,15,5,18)
+                c.quadraticCurveTo(9,12,17,9)
+                c.quadraticCurveTo(10,13,7,19)
+                c.bezierCurveTo(16,23,23,14,21,2); c.fill()
+                c.beginPath(); c.moveTo(2,22); c.quadraticCurveTo(4,17,11,13); c.stroke()
+                break
+            case "powerplug":
+                c.lineWidth = 2.3
+                line([8,2,8,8]); line([16,2,16,8]); line([4,8,20,8])
+                c.beginPath(); c.moveTo(5,8); c.lineTo(5,11)
+                c.bezierCurveTo(5,20,19,20,19,11); c.lineTo(19,8); c.fill()
+                line([12,17,12,22]); break
             case "bookmark": line([5,2,19,2,19,22,12,17,5,22],true); break
             case "skipBack": case "skipForward":
                 if (glyph.symbol === "skipBack") { c.translate(24,0); c.scale(-1,1) }

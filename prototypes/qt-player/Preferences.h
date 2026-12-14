@@ -24,6 +24,7 @@ class Preferences final : public QObject {
     Q_PROPERTY(double clearance MEMBER clearance NOTIFY clearanceChanged)
 public:
     explicit Preferences(Playback &player);
+    void powerSourceChanged(bool battery);
     Q_INVOKABLE void resetSubtitles();
     Q_INVOKABLE void resetPlayback();
     Q_INVOKABLE QString trackSummary(bool audio) const;
@@ -36,7 +37,7 @@ signals:
     void styleChanged();
     void clearanceChanged();
 private:
-    void applyQuality();
+    bool applyProfile(bool efficient);
     QVariantMap appearance, controller;
     int quality = 0, activeProfile = -1;
     void applyStyle();

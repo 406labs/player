@@ -13,6 +13,8 @@ Rectangle {
     property real progress: -1
     readonly property int inset: compact ? 10 : 20
     readonly property int verticalInset: compact ? 7 : 16
+    readonly property real availableWidth: Math.max(0, parent.width - leftInset - 2 * (margin + inset))
+    readonly property real chapterSpace: chapter.visible ? chapter.height + (compact ? 2 : 4) : 0
     function show(icon, text, fraction, chapter = "") {
         symbol = icon
         message = text
@@ -25,8 +27,8 @@ Rectangle {
     visible: timeout.running && (leftInset === 0 || parent.width - leftInset >= 220 + 2 * margin)
     x: leftInset + margin
     y: compact ? 48 : 28
-    width: Math.max(bar.visible ? bar.width : 0, caption.width) + 2 * inset
-    height: caption.height + 2 * verticalInset + (bar.visible ? 15 : 0) + (chapter.visible ? (compact ? 15 : 22) : 0)
+    width: Math.max(bar.visible ? bar.width : 0, caption.width, chapter.width) + 2 * inset
+    height: caption.height + 2 * verticalInset + (bar.visible ? 15 : 0) + chapterSpace
     radius: compact ? 8 : 14
     // Swift keeps playback notices white on black in every theme. Only progress uses the accent.
     color: "#bf000000"
@@ -35,10 +37,25 @@ Rectangle {
     Accessible.name: message + " " + detail
     Text {
         id: chapter
+        objectName: "feedbackChapter"
         visible: card.detail.length > 0
         text: card.detail; textFormat: Text.PlainText; elide: Text.ElideRight
-        x: card.inset; y: caption.y + caption.height + (card.compact ? 2 : 4); width: card.width - 2 * card.inset
+        x: card.inset; y: caption.y + caption.height + (card.compact ? 2 : 4)
+        width: Math.min(Math.ceil(chapterMetrics.advanceWidth), card.availableWidth)
+        wrapMode: Text.Wrap
+        maximumLineCount: 2
         font.pixelSize: card.compact ? 10 : 13; font.weight: Font.Medium; color: "#bfffffff"
+    }
+    TextMetrics {
+        id: chapterMetrics
+        font: chapter.font
+        text: card.detail
+    }
+    // Measure the full message independently of the previous notice's elided layout.
+    TextMetrics {
+        id: messageMetrics
+        font: messageLabel.font
+        text: card.message
     }
     Row {
         id: caption
@@ -50,13 +67,15 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter
         }
         Text {
+            id: messageLabel
+            objectName: "feedbackMessage"
             text: card.message; textFormat: Text.PlainText; color: "white"
             font.pixelSize: card.compact ? 12 : 18
             font.weight: Font.DemiBold
-            width: Math.max(0, Math.min(implicitWidth,
-                card.parent.width - card.leftInset - 2 * (card.margin + card.inset) - icon.width - caption.spacing))
+            width: Math.max(0, Math.min(Math.ceil(messageMetrics.advanceWidth),
+                card.availableWidth - icon.width - caption.spacing))
             wrapMode: Text.Wrap
-            maximumLineCount: card.compact ? 1 : 2
+            maximumLineCount: 2
             elide: Text.ElideRight
             anchors.verticalCenter: parent.verticalCenter
         }
@@ -65,7 +84,7 @@ Rectangle {
         id: bar
         objectName: "feedbackProgress"
         visible: !card.compact && card.progress >= 0
-        x: card.inset; y: caption.y + caption.height + 10 + (chapter.visible ? 22 : 0)
+        x: card.inset; y: caption.y + caption.height + 10 + card.chapterSpace
         width: 180; height: 5; radius: 2.5; color: "#1fffffff"
         Rectangle {
             width: parent.width * Math.max(0, Math.min(1, card.progress))
