@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
 
-Popup {
+PanelPopup {
     id: popup
     property string path: ""
     property bool choosing: false
