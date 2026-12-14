@@ -33,8 +33,9 @@ Span Theme::match(const Window &current, bool ending) const {
     auto reverse = matches(words,current.words,ending,ending ? reference.duration-offset : 0,current.end());
     const auto known = shifted(reference.interval,-offset);
     Span result;
-    if (forward.size()==1 && reverse.size()==1 && agrees(reverse[0].span,known) &&
-        qAbs(length(forward[0].span)-length(known)) <= 3) {
+    const bool reciprocal = forward.size()==1 && reverse.size()==1 && agrees(reverse[0].span,known) &&
+                            qAbs(length(forward[0].span)-length(known)) <= 3;
+    if (reciprocal) {
         result = forward[0].span;
     } else {
         result = confirmed(current.words,words,known,ending);
@@ -44,8 +45,9 @@ Span Theme::match(const Window &current, bool ending) const {
     }
     result = shifted(result,current.offset);
     if (ending && qAbs(reference.interval.second-reference.duration) < .05) {
-        if (qAbs(result.second-source.duration)>3 || qAbs(current.end()-current.words.size()*step-2*midpoint)>3) return {};
-        result.second = source.duration;
+        if (qAbs(current.end()-current.words.size()*step-2*midpoint)>3) return {};
+        if (qAbs(result.second-source.duration)<=3) result.second = source.duration;
+        else if (!reciprocal || !forward[0].hasTrailingFootage) return {};
     }
     return source.valid(result,ending) ? result : Span{};
 }

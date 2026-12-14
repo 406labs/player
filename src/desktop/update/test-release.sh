@@ -33,6 +33,12 @@ for version in 0.1.0-beta.4 1.0.0-rc.1 1.0.0; do
         [[ $(bash ../update/release-tag.sh) == "v$version" ]]
         reject bash ../update/verify-release.sh .
         asset "Player-$version-macOS-arm64.zip"
+        reject bash ../update/verify-release.sh .
+        asset "Player-$version-macOS-arm64.dmg"
+        bash ../update/verify-release.sh .
+        echo damaged >> "Player-$version-macOS-arm64.dmg"
+        reject bash ../update/verify-release.sh .
+        asset "Player-$version-macOS-arm64.dmg"
         bash ../update/verify-release.sh .
         echo damaged >> "Player-$version-macOS-arm64.zip"
     else

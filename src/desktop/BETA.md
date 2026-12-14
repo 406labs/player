@@ -128,6 +128,8 @@ bash qualify.sh build preview
 
 ### Packaging updates
 
+For release candidates and stable builds, [prepare-dmg.sh](update/prepare-dmg.sh) creates a drag-to-Applications disk image from the verified Player.app updater ZIP. It mounts the image read-only, verifies the app signature, executable, version and Applications shortcut, then writes the DMG checksum. Both Mac ZIPs remain available to their respective updaters.
+
 The local ARM64 rehearsal used disposable copies of `0.1.0-beta.1` and a temporary `0.1.0-beta.2`. Each package passed SHA-256 verification. The upgrade tests used headless version checks for relaunch.
 
 - macOS exchanged the signed bundles and restored beta.1 after a simulated launch failure. The test used ad hoc signatures.

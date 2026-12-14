@@ -83,6 +83,7 @@ int main(int argc,char **argv) {
     CHECK(tail.size()==1 && tail[0].span.second==end);
     // A short match cannot justify extending a fade to the end of the file.
     CHECK(matches(a.mid(0,1080),b,true,end-20*step,end).isEmpty());
+    CHECK(matches(a.mid(0,1040),b,true,end-60*step,end).isEmpty());
     for (int i=400; i<780; ++i) b[i] = a[i];
     const auto early = a.mid(0,1080);
     const double earlyEnd = end-20*step;
@@ -90,7 +91,32 @@ int main(int argc,char **argv) {
     CHECK(credits.size()==1 && credits.first().strong && credits.first().span.second==earlyEnd);
     auto reverse = matches(b,early,true,end,earlyEnd);
     CHECK(reverse.size()==1 && reverse.first().strong && reverse.first().span.second==end);
-    CHECK(matches(a.mid(0,1075),b,true,end-25*step,end).isEmpty());
+    // Credits end at the shorter cut. A logo or extra scene belongs outside
+    // the skip range in the longer cut, even with a cached shorter theme.
+    for (int suffix : {25, 39, 60}) {
+        const auto shorter = a.mid(0,a.size()-suffix);
+        const double cut = end-suffix*step;
+        auto shortMatch = matches(shorter,b,true,cut,end);
+        auto longMatch = matches(b,shorter,true,end,cut);
+        CHECK(shortMatch.size()==1 && !shortMatch.first().hasTrailingFootage && shortMatch.first().span.second==cut);
+        CHECK(longMatch.size()==1 && longMatch.first().hasTrailingFootage && longMatch.first().span.second==cut);
+        Recording ref, target;
+        ref.duration = 200+cut;
+        ref.interval = shifted(shortMatch.first().span,200);
+        ref.hash = "short";
+        target.duration = 200+end;
+        target.hash = "long";
+        Theme known{{},shorter,200,2,{ref}};
+        const auto projected = known.match({target,b,200},true);
+        CHECK(projected.first==ref.interval.first && projected.second==ref.interval.second);
+        auto weak = shorter;
+        for (int i=400;i<weak.size();++i) weak[i] ^= 31u;
+        CHECK(matches(b,weak,true,end,cut).isEmpty());
+        auto broken = shorter;
+        broken.last() = ~broken.last();
+        CHECK(matches(b,broken,true,end,cut).isEmpty());
+    }
+    CHECK(matches(a.mid(0,1010),b,true,end-90*step,end).isEmpty());
     CHECK(matches(early,b,true,earlyEnd+10,end+10).isEmpty());
     CHECK(matches(early,b,false,earlyEnd,end).isEmpty());
     QByteArray frames, other;
