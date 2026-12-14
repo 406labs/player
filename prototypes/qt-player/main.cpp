@@ -271,6 +271,8 @@ int main(int argc, char **argv) {
     args.addOption({"headless", "Run the graphics smoke test with an offscreen scene."});
 #ifdef Q_OS_MACOS
     args.addOption({"check-migration", "Rehearse migration from a copied Swift profile into temporary storage.", "directory"});
+    args.addOption({"import-profile", "Import a copied Swift profile into Player Qt and exit.", "directory"});
+    args.addOption({"rollback-profile", "Undo the last profile import and exit."});
 #endif
     args.addOption({"soak", "Repeat the headless playback stress test for at least this many seconds.", "seconds"});
     args.addOption({"benchmark", "Measure event-driven headless playback after a four-second warmup.", "seconds"});
@@ -298,6 +300,18 @@ int main(int argc, char **argv) {
 #endif
     const bool offscreen = smoke && !presentationTest;
     const QString media = args.positionalArguments().value(0);
+#ifdef Q_OS_MACOS
+    const bool importing = args.isSet("import-profile");
+    const bool rollback = args.isSet("rollback-profile");
+    if (importing || rollback) {
+        if (importing == rollback || (importing && args.value("import-profile").trimmed().isEmpty())
+            || smoke || args.isSet("settings") || args.isSet("check-migration") || !args.positionalArguments().isEmpty()) {
+            qCritical("Run one profile operation on its own with Player Qt closed.");
+            return 2;
+        }
+        return migrateProfile(args.value("import-profile"), rollback);
+    }
+#endif
     QTemporaryDir settings;
     if (smoke) {
         QStandardPaths::setTestModeEnabled(true);

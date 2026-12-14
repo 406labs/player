@@ -16,10 +16,12 @@ bool importSwiftPreferences(const QString &copy, QSettings &destination) {
     const auto playback = source.value("playbackPreferences").toMap();
     const auto layout = QJsonDocument::fromJson(source.value("controllerLayout").toByteArray());
     const auto themes = QJsonDocument::fromJson(source.value("themes").toByteArray());
+    const auto tracks = QJsonDocument::fromJson(source.value("trackPreferences").toByteArray());
     // Older single-palette skins need Swift's legacy conversion first.
     if (source.status() != QSettings::NoError || appearance.value("themeVersion").toInt() != 3
         || (source.contains("controllerLayout") && !layout.isObject())
-        || (source.contains("themes") && !themes.isArray())) return false;
+        || (source.contains("themes") && !themes.isArray())
+        || (source.contains("trackPreferences") && !tracks.isObject())) return false;
 
     QVariantList custom;
     QStringList ids{"Mineral", "Graphite", "Paper"};
@@ -76,6 +78,20 @@ bool importSwiftPreferences(const QString &copy, QSettings &destination) {
     };
     put("playbackSettings/appearance", style);
     put("playbackSettings/controller", controller);
+    const auto choices = tracks.object();
+    for (const auto kind : {QStringLiteral("audio"), QStringLiteral("subtitles")}) {
+        const auto key = "trackChoices/" + kind;
+        if (kind == "subtitles" && choices["subtitlesOff"].toBool()) {
+            put(key, QVariantMap{{"off", true}});
+            continue;
+        }
+        const auto track = choices[kind].toObject();
+        const auto language = track["language"].toString();
+        if (language.size() != 2) continue;
+        put(key, QVariantMap{{"language", language}, {"name", track["name"].toString()},
+            {"forced", track["forced"].toBool()}, {"hearing", track["hearingImpaired"].toBool()},
+            {"description", track["visualImpaired"].toBool()}, {"commentary", track["commentary"].toBool()}});
+    }
     for (auto key : {"rememberVolume", "rememberTrackChoices", "subtitleFont", "subtitleSize",
                      "subtitleOutline", "subtitleBackground", "subtitlePosition", "overrideASS"})
         if (playback.contains(key)) put(QStringLiteral("playbackSettings/") + key, playback[key]);
