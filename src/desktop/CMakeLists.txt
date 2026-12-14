@@ -35,6 +35,9 @@ if(BUILD_TESTING)
     endif()
     target_link_libraries(update-tests PRIVATE player-updates)
     add_test(NAME updates COMMAND update-tests)
+    add_executable(single-instance-tests SingleInstanceTests.cpp SingleInstance.cpp SingleInstance.h)
+    target_link_libraries(single-instance-tests PRIVATE Qt6::Network)
+    add_test(NAME single-instance COMMAND single-instance-tests)
     add_executable(desktop-media-tests DesktopMediaTests.cpp)
     target_link_libraries(desktop-media-tests PRIVATE Qt6::Core)
     add_test(NAME desktop-media COMMAND desktop-media-tests)
@@ -58,7 +61,7 @@ if(BUILD_TESTING)
     add_test(NAME track-preferences COMMAND track-preferences-tests)
 endif()
 add_executable(player-qt main.cpp AppIcon.cpp Playback.cpp Playback.h History.cpp History.h Navigation.cpp Navigation.h
-    DesktopMedia.cpp DesktopMedia.h DesktopMenus.cpp DesktopMenus.h
+    DesktopMedia.cpp DesktopMedia.h DesktopMenus.cpp DesktopMenus.h SingleInstance.cpp SingleInstance.h
     SubtitleSync.cpp SubtitleSync.h ClipExport.cpp ClipExport.h ClipFormat.cpp ClipFormat.h
     Segments.cpp Segments.h
     TVmaze.cpp TVmaze.h OpenSubtitles.cpp OpenSubtitles.h OpenSubtitlesStore.cpp OpenSubtitlesStore.h

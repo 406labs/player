@@ -16,6 +16,7 @@
 #include "UiWatchdog.h"
 #include "Updates.h"
 #include "WindowsIntegration.h"
+#include "SingleInstance.h"
 #if defined(Q_OS_MACOS) || defined(Q_OS_LINUX)
 #include "SwiftPreferences.h"
 #include <QMessageBox>
@@ -364,6 +365,15 @@ int main(int argc, char **argv) {
         return migrateProfile(args.value("import-profile"), rollback);
     }
 #endif
+    // Desktop launches share one window. Headless runs stay independent.
+    std::unique_ptr<SingleInstance> instance;
+    if (!smoke) {
+        instance = std::make_unique<SingleInstance>();
+        if (instance->forward(media)) return 0;
+        instance->listen([&app](const QString &path) {
+            app.open(path.isEmpty() ? QUrl() : QUrl::fromLocalFile(path));
+        });
+    }
     QTemporaryDir settings;
     if (smoke) {
         QStandardPaths::setTestModeEnabled(true);
