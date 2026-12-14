@@ -1337,11 +1337,33 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         })) return false;
 #include "PreferencesChecks.inc"
 #include "OnlineChecks.inc"
+        auto *menu = root.findChild<QObject *>("playbackMenu");
+        {
+            const QPointF point = video->mapToScene({video->width() * .85, video->height() * .8});
+            for (auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+                QMouseEvent event(type, point, point, window.mapToGlobal(point), Qt::RightButton,
+                                  type == QEvent::MouseButtonPress ? Qt::RightButton : Qt::NoButton, Qt::NoModifier);
+                QCoreApplication::sendEvent(&window, &event);
+            }
+        }
+        if (!menu || !until("right click opens an undimmed playback menu inside the window", [&] {
+            auto *bg = menu->property("background").value<QQuickItem *>();
+            return menu->property("opened").toBool() && !menu->property("dim").toBool()
+                && bg && root.boundingRect().contains(bg->mapRectToScene(bg->boundingRect()))
+                && item("menuJump") && item("menuHelp")
+                && !toggle->property("enabled").toBool();
+        })) return false;
+        pointer(item("menuJump"), .5, QEvent::MouseMove);
+        if (!until("playback menu highlights navigation on hover", [&] {
+            return item("menuJump")->property("highlighted").toBool();
+        })) return false;
+        if (!output.isEmpty()) capture().save(output + ".menu.png");
         auto *help = root.findChild<QObject *>("shortcutsPopup");
-        if (!help || !QMetaObject::invokeMethod(help, "open") ||
-            !until("shortcut help opens and blocks playback keys", [&] {
-                return help->property("visible").toBool() && !toggle->property("enabled").toBool();
-            })) return false;
+        click(item("menuHelp"), .5);
+        if (!help || !until("menu opens shortcut help and blocks playback keys", [&] {
+            return !menu->property("visible").toBool() && help->property("visible").toBool()
+                && !toggle->property("enabled").toBool();
+        })) return false;
         auto *list = item("shortcutList");
         auto *done = item("closeShortcuts");
         const auto beforeHelp = window.size();

@@ -45,6 +45,9 @@ Item {
             case "target":
                 c.beginPath(); c.arc(12,12,8,0,Math.PI*2); c.stroke()
                 line([12,1,12,7]); line([12,17,12,23]); line([1,12,7,12]); line([17,12,23,12]); break
+            case "markStart": case "markEnd":
+                if (glyph.symbol === "markEnd") { c.translate(24,0); c.scale(-1,1) }
+                line([10,4,5,4,5,20,10,20]); line([5,12,21,12]); break
             case "scissors":
                 for (const y of [6,18]) {
                     c.beginPath(); c.arc(5,y,3,0,Math.PI*2); c.stroke()
