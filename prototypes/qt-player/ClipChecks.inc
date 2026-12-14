@@ -21,7 +21,15 @@
                 }
                 return nullptr;
             };
-            click(trimHandle("clipLeftHandle"), .5);
+            auto *leftHandle = trimHandle("clipLeftHandle");
+            if (!leftHandle) return false;
+            clips.preview();
+            if (!until("clip preview plays before trimming", [&] { return clips.previewing() && !player.paused; })) return false;
+            pointer(leftHandle, .5, QEvent::MouseButtonPress);
+            if (!until("holding a trim handle immediately pauses the preview", [&] {
+                return !clips.previewing() && player.paused && clips.start() == 3. && clips.end() == 5.;
+            })) return false;
+            pointer(leftHandle, .5, QEvent::MouseButtonRelease);
             if (!keyPress(Qt::Key_Right) || !until("left trim handle moves by one frame", [&] {
                 return std::abs(clips.start() - 3. - clips.property("step").toDouble()) < .001 && clips.end() == 5.;
             })) return false;
@@ -62,6 +70,24 @@
                        destination.isValid() && QDir(destination.path()).entryList({".player-clip-*"},
                            QDir::Dirs | QDir::Hidden | QDir::NoDotAndDotDot).isEmpty();
             })) return false;
+            clips.dismiss();
+            bool cancelledAtProgress = false;
+            QElapsedTimer stopping;
+            const auto connection = QObject::connect(&clips, &ClipExport::progressChanged, &clips, [&] {
+                if (!clips.running() || cancelledAtProgress || clips.property("progress").toDouble() <= 0) return;
+                cancelledAtProgress = true;
+                stopping.start();
+                clips.cancel();
+            });
+            clips.exportTo(destination.path(), "In progress", 3, 1);
+            const bool stopped = until("cancelling a running export discards all staged files promptly", [&] {
+                return cancelledAtProgress && !clips.running() && stopping.elapsed() < 10000 &&
+                       clips.property("error").toString() == "Export cancelled." &&
+                       !QFileInfo::exists(destination.filePath("In progress")) &&
+                       QDir(destination.path()).entryList({".player-clip-*"}, QDir::Dirs | QDir::Hidden).isEmpty();
+            });
+            QObject::disconnect(connection);
+            if (!stopped) return false;
             clips.toggle();
             clips.dismiss();
             player.seek(4.);
