@@ -87,6 +87,29 @@ Column {
         }
     }
     SettingsCard {
+        objectName: "windowsIntegration"
+        visible: windowsIntegration.supported
+        SettingsText { heading: true; text: qsTr("Start menu and Open with") }
+        SettingsText {
+            secondary: true
+            text: windowsIntegration.registered
+                ? qsTr("Player is in the Start menu and in Open with for video and audio files. It stays registered after updates.")
+                : qsTr("Add Player to the Start menu and to Open with for video and audio files. Your default apps don’t change.")
+        }
+        SettingsText {
+            visible: text.length > 0
+            heading: true
+            text: windowsIntegration.error
+            color: ui.dark ? "#ff827a" : "#b42321"
+        }
+        SettingsButton {
+            objectName: "windowsIntegrationButton"
+            height: 28
+            text: windowsIntegration.registered ? qsTr("Remove from Start Menu and Open With") : qsTr("Add to Start Menu and Open With")
+            onClicked: windowsIntegration.registered ? windowsIntegration.remove() : windowsIntegration.install()
+        }
+    }
+    SettingsCard {
         SettingsText { heading: true; text: qsTr("About Player") }
         SettingsText { text: qsTr("Developed by 406 Labs and contributors.") }
         SettingsText {

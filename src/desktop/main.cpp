@@ -15,6 +15,7 @@
 #include "VideoSurface.h"
 #include "UiWatchdog.h"
 #include "Updates.h"
+#include "WindowsIntegration.h"
 #if defined(Q_OS_MACOS) || defined(Q_OS_LINUX)
 #include "SwiftPreferences.h"
 #include <QMessageBox>
@@ -438,6 +439,9 @@ int main(int argc, char **argv) {
     ClipExport exporter(player);
     QNetworkAccessManager updateNetwork;
     Updates updater(updateNetwork, smoke);
+    WindowsIntegration windowsIntegration(WindowsIntegration::userLocations());
+    // Headless runs must never register this copy with the desktop shell.
+    if (!smoke) windowsIntegration.refresh();
     QQmlEngine engine;
     QObject::connect(&engine, &QQmlEngine::quit, &app, &QCoreApplication::quit);
     engine.addImageProvider("frames", images);
@@ -465,6 +469,7 @@ int main(int argc, char **argv) {
     }
     Shell shell(*window, player, smoke);
     engine.rootContext()->setContextProperty("updater", &updater);
+    engine.rootContext()->setContextProperty("windowsIntegration", &windowsIntegration);
     engine.rootContext()->setContextProperty("onlineSubs", &onlineSubs);
     engine.rootContext()->setContextProperty("tvmaze", &tvmaze);
     engine.rootContext()->setContextProperty("historyModel", &history);
