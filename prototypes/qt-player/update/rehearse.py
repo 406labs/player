@@ -81,8 +81,13 @@ def windows(root, old, new):
     check(executable, BASE)
     env = dict(os.environ, PLAYER_LIVE=str(live), PLAYER_ARCHIVE=str(new), PLAYER_DIGEST=digest(new),
                PLAYER_CURRENT=BASE, PLAYER_NEXT=NEXT, PLAYER_RESTART="0", PLAYER_PID="0")
-    run("powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
-        (HERE / "windows.ps1").read_text(), cwd=stage, env=env)
+    command = ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+               (HERE / "windows.ps1").read_text()]
+    rejected = subprocess.run(command, cwd=stage, env=dict(env, PLAYER_DIGEST="0" * 64),
+                              capture_output=True, timeout=180)
+    if not rejected.returncode or b"Checksum mismatch" not in rejected.stderr or any(stage.iterdir()):
+        raise RuntimeError(f"Expected checksum rejection before extraction: {rejected.stderr!r}")
+    run(*command, cwd=stage, env=env)
     # Keep the desktop closed. Simulate the moves around a failed launch.
     previous = stage / "previous"
     live.rename(previous)

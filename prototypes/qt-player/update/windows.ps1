@@ -1,4 +1,7 @@
 $ErrorActionPreference = 'Stop'
+# A PowerShell 7 parent can leave Windows PowerShell without its inbox
+# cmdlets. Use only this interpreter's modules for the installer process.
+$env:PSModulePath = [IO.Path]::Combine($PSHOME, 'Modules')
 $Live = $env:PLAYER_LIVE
 $Archive = $env:PLAYER_ARCHIVE
 $Digest = $env:PLAYER_DIGEST
@@ -16,7 +19,15 @@ function Confirm-Player([string]$Folder, [string]$Version) {
 }
 Confirm-Player $Live $Current
 if (!$Restart) {
-    if ((Get-FileHash -LiteralPath $Archive -Algorithm SHA256).Hash -ne $Digest) { throw 'Checksum mismatch' }
+    # Get-FileHash is a script function on Windows PowerShell and may be
+    # unavailable even when the other utility cmdlets work.
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try {
+        $stream = [IO.File]::OpenRead($Archive)
+        try { $hash = [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '') }
+        finally { $stream.Dispose() }
+    } finally { $sha.Dispose() }
+    if ($hash -ne $Digest) { throw 'Checksum mismatch' }
     Expand-Archive -LiteralPath $Archive -DestinationPath $root
     Confirm-Player $stage $Next
     $old = Get-AuthenticodeSignature -LiteralPath (Join-Path $Live 'player-qt.exe')
