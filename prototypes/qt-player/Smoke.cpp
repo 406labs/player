@@ -1342,7 +1342,29 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             !until("shortcut help opens and blocks playback keys", [&] {
                 return help->property("visible").toBool() && !toggle->property("enabled").toBool();
             })) return false;
-        QMetaObject::invokeMethod(help, "close");
+        auto *list = item("shortcutList");
+        auto *done = item("closeShortcuts");
+        const auto beforeHelp = window.size();
+        window.resize(980, 960);
+        if (!until("wide shortcut sheet uses platform keys and two columns", [&] {
+            return list && done && help->property("opened").toBool() && help->property("wide").toBool()
+#ifdef Q_OS_MACOS
+                && help->property("primary").toString() == QStringLiteral("⌘ ")
+#else
+                && help->property("primary").toString() == "Ctrl+"
+#endif
+                && list->width() > 660 && done->isVisible();
+        })) return false;
+        if (!output.isEmpty()) capture().save(output + ".shortcuts.png");
+        window.resize(420, 470);
+        if (!until("compact shortcut sheet scrolls with Done outside the list", [&] {
+            return !help->property("wide").toBool() && list->width() < 400 &&
+                list->property("contentHeight").toReal() > list->height() &&
+                done->mapToScene({0, 0}).y() >= list->mapToScene({0, list->height()}).y();
+        })) return false;
+        if (!output.isEmpty()) capture().save(output + ".shortcuts-compact.png");
+        click(done, .5);
+        window.resize(beforeHelp);
         if (!until("shortcut help releases the modal overlay before the next click", [&] {
             return !help->property("visible").toBool() && toggle->property("enabled").toBool();
         })) return false;

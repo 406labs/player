@@ -27,6 +27,10 @@ Item {
                 if (fill) { c.closePath(); c.fill() } else c.stroke()
             }
             switch (glyph.symbol) {
+            case "keyboard":
+                c.roundedRect(1,6,22,12,2,2); c.stroke()
+                for (let y of [8,11]) for (let i=0; i<6; ++i) c.fillRect(4+i*3,y,1.4,1.4)
+                c.fillRect(7,14,10,1.5); break
             case "close": line([5,5,19,19]); line([5,19,19,5]); break
             case "search":
                 c.beginPath(); c.arc(10,10,7,0,Math.PI*2); c.stroke(); line([15,15,21,21]); break
