@@ -137,7 +137,8 @@ struct IntroFingerprintConsensus {
             let interval = IntroInterval(start: pair.primary.start + start, end: min(primary.duration, pair.primary.end + start))
             if matches.flatMap({ $0 }).allSatisfy({ abs($0.start - interval.start) <= 3 && abs($0.end - interval.end) <= 3 }) { strong = interval }
         }
-        guard let interval = strong ?? IntroDetection.consensus(matches), interval.isValid(duration: primary.duration),
+        guard let interval = strong ?? IntroDetection.consensus(matches) else { return confirmSharedOpening() }
+        guard interval.isValid(duration: primary.duration),
               kind == .outro || interval.start < primary.duration / 2 else { return nil }
         var supporting = zip(matches, evidence).compactMap { ranges, snapshot in
             ranges.contains { abs($0.start - interval.start) <= 3 && abs($0.end - interval.end) <= 3 } ? snapshot : nil
@@ -164,6 +165,28 @@ struct IntroFingerprintConsensus {
             }
         }
         return .init(interval: interval, supporting: supporting, strongPair: strong != nil)
+    }
+
+    // Two episodes can share a few extra seconds after the title sequence.
+    // Require a third, independent alignment to establish the earlier cut.
+    private func confirmSharedOpening() -> IntroFingerprintConfirmation? {
+        guard primary.kind == .intro, evidence.count == 2,
+              matches[0].count == 1, matches[1].count == 1 else { return nil }
+        let x = matches[0][0], y = matches[1][0]
+        let common = IntroInterval(start: max(x.start, y.start), end: min(x.end, y.end))
+        guard common.isValid(duration: primary.duration), common.start < primary.duration / 2,
+              common.length >= 40, abs(x.start - y.start) <= 1, abs(x.end - y.end) <= 6 else { return nil }
+        var intervals: [String: IntroInterval] = [:]
+        for (index, ref) in evidence.enumerated() {
+            let peer = IntroDetection.matches(ref.words, evidence[1 - index].words)
+            let reverse = IntroDetection.matches(ref.words, primary.words)
+            guard peer.count == 1, reverse.count == 1,
+                  let projected = IntroDetection.matchConfirmed(ref.words, primary.words, interval: common),
+                  projected.isValid(duration: ref.duration), projected.start < ref.duration / 2,
+                  projected.agrees(with: peer[0]), abs(projected.start - reverse[0].start) <= 1 else { return nil }
+            intervals[ref.identity.path] = projected
+        }
+        return .init(interval: common, supporting: evidence, strongPair: false, referenceIntervals: intervals)
     }
 }
 
