@@ -48,8 +48,17 @@ void Preferences::applyQuality() {
 }
 
 Preferences::Preferences(Playback &player) : player(player) {
+    // Older profiles could use Youtube without ever saving an appearance.
+    // Record the fresh-install default separately so a later import can still set a theme.
+    if (!settings.contains("playbackSettings/appearance") && !settings.contains("playbackSettings/defaultTheme")) {
+        settings.setFallbacksEnabled(false);
+        const bool fresh = settings.childGroups().isEmpty() && settings.childKeys().isEmpty();
+        settings.setFallbacksEnabled(true);
+        settings.setValue("playbackSettings/defaultTheme", fresh ? -1 : 3);
+    }
     settings.beginGroup("playbackSettings");
     appearance = settings.value("appearance").toMap();
+    if (!appearance.contains("selected")) appearance.insert("selected", settings.value("defaultTheme", 3));
     controller = settings.value("controller").toMap();
     connect(this, &Preferences::appearanceChanged, this, [this] { settings.setValue("appearance", appearance); });
     connect(this, &Preferences::controllerChanged, this, [this] { settings.setValue("controller", controller); });

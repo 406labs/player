@@ -9,6 +9,7 @@ Column {
     SettingsCard {
         SettingsText { heading: true; text: qsTr("Video rendering") }
         SettingsChoice {
+            objectName: "renderingChoice"
             label: qsTr("Rendering quality")
             model: [qsTr("Automatic"), qsTr("Efficient"), qsTr("High Quality")]
             currentIndex: prefs.quality

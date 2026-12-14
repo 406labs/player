@@ -2,6 +2,10 @@
             auto *prefs = qmlContext(&root)->contextProperty("prefs").value<QObject *>();
             auto *popup = item("settingsWindow");
             if (!prefs || !popup) return false;
+            auto *style = qmlContext(&root)->contextProperty("ui").value<QObject *>();
+            if (!until("new profiles start with Mono in System mode", [&] {
+                return style && style->property("selected").toInt() == 0 && style->property("mode").toInt() == 0;
+            })) return false;
             const auto previousSize = window.size();
             window.resize(880, 780);
             prefs->setProperty("appearance", QVariantMap{{"mode", 2}});
@@ -15,17 +19,36 @@
             if (!until("settings opens to appearance", [&] {
                 return popup->isVisible() && item("editTheme") && item("editTheme")->isVisible();
             }) || !shot("appearance")) return false;
-            auto *style = qmlContext(&root)->contextProperty("ui").value<QObject *>();
-            if (!until("red accent uses white labels", [&] {
-                return style && style->property("accentInk").value<QColor>() == QColor(Qt::white);
+            auto mono = [&](Qt::GlobalColor background, Qt::GlobalColor accent) {
+                return style && style->property("selected").toInt() == 0 &&
+                    style->property("background").value<QColor>() == QColor(background) &&
+                    style->property("accent").value<QColor>() == QColor(accent) &&
+                    style->property("accentInk").value<QColor>() == QColor(background);
+            };
+            if (!until("Mono defaults to white on black in dark mode", [&] {
+                return mono(Qt::black, Qt::white);
             })) return false;
-            prefs->setProperty("appearance", QVariantMap{{"mode", 1}});
+            const QVariant lightMode = QVariantMap{{"mode", 1}};
+            if (!QMetaObject::invokeMethod(style, "appearance", Q_ARG(QVariant, lightMode))) return false;
+            if (!until("Mono uses black on white in light mode", [&] {
+                return mono(Qt::white, Qt::black) &&
+                    QSettings().value("playbackSettings/appearance").toMap().value("selected").toInt() == -1;
+            }) || !shot("mono-light")) return false;
+            prefs->setProperty("appearance", QVariantMap{{"mode", 2}, {"selected", 3}});
+            if (!until("red accent uses white labels", [&] {
+                return style->property("accent").value<QColor>() == QColor(Qt::red) &&
+                    style->property("accentInk").value<QColor>() == QColor(Qt::white);
+            })) return false;
+            prefs->setProperty("appearance", QVariantMap{{"mode", 1}, {"selected", 3}});
             if (!until("light palette keeps the selected theme", [&] {
                 return style->property("background").value<QColor>() == QColor("#f0f1f3");
             }) || !shot("light")) return false;
-            prefs->setProperty("appearance", QVariantMap{{"mode", 2}});
+            prefs->setProperty("appearance", QVariantMap{{"mode", 2}, {"selected", 3}});
             click(item("duplicateTheme"), .5);
-            if (!until("duplicate opens isolated theme draft", [&] { return item("cancelTheme") != nullptr; })) return false;
+            if (!until("Create new opens a draft of the current theme", [&] {
+                return item("duplicateTheme")->property("text") == "Create new…" && item("themeName") &&
+                    item("themeName")->property("text") == "Youtube copy";
+            })) return false;
             click(item("cancelTheme"), .5);
             if (!until("cancel preserves selected theme", [&] {
                 return item("editTheme")->isVisible() && !prefs->property("appearance").toMap().contains("custom");
@@ -35,7 +58,11 @@
             click(item("saveTheme"), .5);
             if (!until("save selects a persistent paired palette", [&] {
                 const auto saved = QSettings().value("playbackSettings/appearance").toMap();
-                return saved["selected"].toInt() == 5 && saved["custom"].toList().size() == 3;
+                const auto custom = saved["custom"].toList();
+                if (saved["selected"].toInt() != 5 || custom.size() != 3 || style->property("selected").toInt() != 6) return false;
+                auto copy = custom.last().toMap();
+                copy["name"] = "Youtube";
+                return copy == custom.first().toMap();
             })) return false;
             prefs->setProperty("appearance", QVariantMap{{"mode", 2}, {"selected", 0}});
             if (!until("theme updates the player immediately", [&] {
@@ -66,13 +93,24 @@
             if (!until("settings opens playback controls", [&] {
                 return item("timelinePreviews") && item("timelinePreviews")->isVisible();
             }) || !shot("playback")) return false;
-            prefs->setProperty("quality", 1);
-            auto scale = [&] {
-                char *value = mpv_get_property_string(player.handle(), "scale");
-                const QByteArray name(value);
-                mpv_free(value);
-                return name;
-            };
+            auto *quality = item("renderingChoiceInput");
+            if (!quality) return false;
+            click(quality, .5);
+            auto *menu = quality->property("popup").value<QObject *>();
+            if (!until("compact quality menu aligns with its field", [&] {
+                auto *bg = menu ? menu->property("background").value<QQuickItem *>() : nullptr;
+                return bg && bg->isVisible() && bg->height() == 80 && bg->width() == quality->width()
+                    && bg->mapToScene({}).toPoint() == quality->mapToScene({0, quality->height() + 4}).toPoint()
+                    && quality->property("highlightedIndex").toInt() == 0;
+            }) || !shot("choices")) return false;
+            keyPress(Qt::Key_Down);
+            if (!until("menu highlight moves without changing quality", [&] {
+                return quality->property("highlightedIndex").toInt() == 1 && prefs->property("quality").toInt() == 0;
+            }) || !shot("choices-highlight")) return false;
+            keyPress(Qt::Key_Return);
+            if (!until("Return commits the highlighted option", [&] {
+                return !menu->property("visible").toBool() && prefs->property("quality").toInt() == 1;
+            })) return false;
             if (!until("efficient rendering profile", [&] { return scale() == "bilinear"; })) return false;
             prefs->setProperty("quality", 2);
             if (!until("high quality rendering profile", [&] { return scale() == "lanczos"; })) return false;
