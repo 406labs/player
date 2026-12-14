@@ -13,7 +13,7 @@ app="$out/Player.app"
 ditto "$source_app" "$app"
 mv "$app/Contents/MacOS/Player Qt" "$app/Contents/MacOS/Player"
 /usr/bin/lipo "$app/Contents/MacOS/Player" -verify_arch arm64
-python3 - "$app/Contents" "$here/../../Support/Info.plist" <<'PY'
+python3 - "$app/Contents" "$here/macos/PlayerIdentity.plist" <<'PY'
 from pathlib import Path
 import plistlib
 import sys
@@ -24,8 +24,6 @@ info = plistlib.loads(path.read_bytes())
 original = plistlib.loads(Path(sys.argv[2]).read_bytes())
 for key in ("CFBundleName", "CFBundleIdentifier", "CFBundleExecutable", "CFBundleDocumentTypes"):
     info[key] = original[key]
-for document in info["CFBundleDocumentTypes"]:
-    document.pop("CFBundleTypeIconFile", None)
 
 path.write_bytes(plistlib.dumps(info))
 PY

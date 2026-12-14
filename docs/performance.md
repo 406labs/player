@@ -1,13 +1,13 @@
 # Playback performance and battery findings
 
-Last updated: November 23, 2026. Read this before proposing or measuring playback power optimizations. Results describe this Mac and the workloads below; verify the running build and settings before reusing them.
+These November 2026 measurements cover the original Swift Mac app. Measure the Qt desktop build separately before drawing conclusions about Player 1.0.
 
 ## Current state and decisions
 
 - Playback already uses VideoToolbox for the tested H.264 clip. Decoder worker names alone do not mean software decoding. The render path remains libmpv OpenGL through `NSOpenGLView` and Apple's OpenGL-to-Metal driver.
 - Efficient is the default rendering choice. It uses bilinear luma/chroma/downscaling and disables sigmoid upscaling and corrected/linear downscaling. High Quality restores Lanczos, inherited chroma scaling, Hermite downscaling and the previous processing options. Automatic selects High Quality on AC and Efficient on battery through power-source notifications, without a polling timer. The user's saved choice at the end of this investigation is **Automatic**; do not silently replace it with Efficient for ordinary use.
 - The user compared original captured frames and found the Efficient difference mainly when zooming deeply. Keep the quality choice configurable. The user is not interested in prioritizing offscreen/other-Desktop playback savings because they normally pause when not watching.
-- GPU timing suppression is now **bundled and installed in Player**. `scripts/build-mpv.py` builds pinned mpv 0.42.0 with `Support/mpv/optional-gpu-timers.patch`; `scripts/build-app.sh` packages/signs it and records build inputs and hashes. Normal playback disables diagnostic timing queries; `PLAYER_MPV_GPU_TIMERS=1` explicitly restores them for profiling. Homebrew's copy is untouched. Transitive codecs still depend on Homebrew, so this is not a standalone distribution. See [build notes](../Support/mpv/README.md) and the [installation/validation report](../.context/measurements/bundled-mpv-2026-11-23/report.md).
+- GPU timing suppression is now **bundled and installed in Player**. `scripts/build-mpv.py` builds pinned mpv 0.42.0 with `Support/mpv/optional-gpu-timers.patch`; `scripts/build-app.sh` packages/signs it and records build inputs and hashes. Normal playback disables diagnostic timing queries; `PLAYER_MPV_GPU_TIMERS=1` explicitly restores them for profiling. Homebrew's copy is untouched. Transitive codecs still depend on Homebrew, so this is not a standalone distribution. See [build notes](https://github.com/406labs/player/blob/v1.0.0/Support/mpv/README.md) and the [installation/validation report](../.context/measurements/bundled-mpv-2026-11-23/report.md).
 
 ## Results worth carrying forward
 

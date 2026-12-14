@@ -2,7 +2,7 @@
 
 [Issue #33](https://github.com/406labs/player/issues/33) · 14 December 2026
 
-Qt is the primary source build. The existing stable downloads remain available during RC testing. Use the side-by-side Mac package to keep the original app installed. A fresh Mac or Linux profile offers to copy existing data on first launch. Keep the original profile for rollback.
+[Player 1.0.0](https://github.com/406labs/player/releases/tag/v1.0.0) is the first stable Qt release. All five [platform builds](https://github.com/406labs/player/actions/runs/49318626970) passed, and the six published packages matched the tested SHA-256 digests. The builds have no publisher signature. Use the side-by-side Mac package to keep the original app installed. A fresh Mac or Linux profile offers to copy existing data on first launch. Keep the original profile for rollback.
 
 The earlier beta checks below used an Apple M4 Pro, Windows 11 Pro ARM64 in UTM and Ubuntu 26.04 ARM64 in UTM. The [parity audit](PARITY.md) records the original differences.
 
@@ -20,7 +20,7 @@ The regression test checks the active mpv option and counts visible subtitle pix
 
 ### Ubuntu virtual GPU regression
 
-For [#27](https://github.com/406labs/player/issues/27), build GTK Player from the current source, install Weston, FFmpeg, mpv and the D-Bus command-line tools, then run as the guest desktop user with access to the render node.
+For [#27](https://github.com/406labs/player/issues/27), build GTK Player from the [archived source](https://github.com/406labs/player/blob/v1.0.0/docs/development.md#reproducing-the-original-swift-apps), install Weston, FFmpeg, mpv and the D-Bus command-line tools, then run as the guest desktop user with access to the render node.
 
 ```sh
 bash probe-wayland.sh --headless /path/to/Player /path/to/mpv
@@ -83,12 +83,12 @@ The local audio check found nine openings and three endings in ten episodes of o
 
 ## 3. Performance
 
-Build the Swift reference and the Qt bundle with the same libmpv. For the measured runs the Qt CMake configuration used `MPV_LIBRARY` and `MPV_INCLUDE_DIR` from the repository's patched `.build/vendor/mpv/install` tree.
+Build the [archived Swift reference](https://github.com/406labs/player/blob/v1.0.0/docs/development.md#reproducing-the-original-swift-apps) in a separate checkout. Set `SWIFT_PLAYER` to the path of its release executable. For a like-for-like comparison, set Qt’s CMake options `MPV_LIBRARY` and `MPV_INCLUDE_DIR` to the patched libmpv library and headers from that checkout’s `.build/vendor/mpv/install` tree.
 
 ```sh
 ffmpeg -nostdin -loglevel error -f lavfi -i 'testsrc2=size=1280x720:rate=24:duration=70' \
   -c:v libx264 -threads 3 -preset veryfast -pix_fmt yuv420p fixture.mp4
-python3 compare-macos.py ../../.build/release/Player \
+python3 compare-macos.py "$SWIFT_PLAYER" \
   'build/Player Qt.app/Contents/MacOS/Player Qt' fixture.mp4
 ```
 
@@ -171,4 +171,4 @@ The additional Player.app rehearsal starts from the original 0.4.0 and the RC1 r
 
 Local RC1 testing also exercised the Swift installer’s staging checks. Eight Homebrew libraries required macOS 27.2 on a 27.0 host. The local rehearsal used matching libraries from the verified beta.4 package and recomputed the bundle minimum before signing. CI builds packages independently.
 
-Before stable publication, check interactive authorization, real restart and rollback, opening files from the desktop, production signing and playback on physical hardware. Linux users moving from the GTK AppImage need to install the DEB manually. Windows has no legacy Swift app. Keep the original builds available for recovery until the transition is verified.
+The 1.0 headless tests leave interactive authorization, visible desktop relaunch, opening files from the desktop, production signing and physical Windows and Linux graphics hardware for manual verification. Linux users moving from the GTK AppImage need to install the DEB manually. Windows has no legacy Swift app. Keep the original builds available for recovery until the transition is verified.

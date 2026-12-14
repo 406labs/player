@@ -12,7 +12,7 @@ Stable follows final releases. Beta includes betas and release candidates. The f
 
 The [Qt feed](Updates.cpp) accepts published `qt-vX.Y.Z` releases and `vX.Y.Z` releases as well as `qt-vX.Y.Z-beta.N` and `vX.Y.Z-rc.N` prereleases with a matching OS and processor. It verifies size and SHA-256 against the GitHub release asset metadata. This trusts GitHub and the release account. A checksum alone cannot establish publisher identity.
 
-Beta.4 does not recognize RC tags. Install RC1 manually or wait for the final release. A shared release must carry a matching `Player-Qt-X.Y.Z-<platform>-<arch>` package. Qt skips Swift-only releases. The side-by-side installation continues to download the Qt package. A Mac installation upgraded in place from Swift uses the separate `Player-X.Y.Z-macOS-arm64.zip` asset and keeps its Player identity. See the [transition rehearsal](BETA.md#6-transition).
+Beta.4 can upgrade directly to 1.0.0. It skips RC tags. A shared release must carry a matching `Player-Qt-X.Y.Z-<platform>-<arch>` package. Qt skips Swift-only releases. The side-by-side installation continues to download the Qt package. A Mac installation upgraded in place from Swift uses the separate `Player-X.Y.Z-macOS-arm64.zip` asset and keeps its Player identity. See the [transition rehearsal](BETA.md#6-transition).
 
 Use a writable macOS application folder, an extracted Windows portable package with its version marker, or an installed Ubuntu DEB. macOS checks the bundle identity, architecture, version and signature before exchanging bundles. Windows checks the portable package version and preserves the previous folder in a sibling staging directory. Signed builds also check the Mac team or Windows publisher. Ubuntu requires system approval through PolicyKit and currently supports upgrades with dependencies already installed.
 
@@ -199,7 +199,7 @@ The smoke scripts create two numbered H.264 files with chapters, two silent audi
 
 ## Checking each port against macOS
 
-Start from the behavior in the Swift model and the assertions that exercise it. For example, to inventory playback feedback from the repository root, run
+For comparison with the original Mac app, run these commands in a checkout of the [v1.0.0 source snapshot](https://github.com/406labs/player/tree/v1.0.0). They identify the Swift model and smoke tests for playback feedback.
 
 ```sh
 rg -n 'showIndicator\(|indicatorTimer|indicator = nil|showFeedback: false' Sources/PlayerPresentation
@@ -246,11 +246,11 @@ The Ubuntu VM exposed no hardware video decoder. Automatically probing hardware 
 
 In the Windows VM, Mesa initially selected D3D12 on the Microsoft Basic Render Driver. The process exited before the first playback assertion. Selecting llvmpipe explicitly passed all 13 initial checks with the same executable. This validates functional behavior under software rendering. Playback efficiency and hardware decoding need separate tests on physical Windows machines.
 
-## Remaining migration work
+## Migration regression checks
 
-The [macOS parity audit](PARITY.md) lists reproduced playback differences, missing workflows, settings, shortcuts and the desktop checks still needed for [issue #33](https://github.com/406labs/player/issues/33).
+The [macOS parity audit](PARITY.md) records differences in the original prototype. Use the archived Swift code and these checks when changing the [1.0 importer](Migration.cpp) or desktop integrations.
 
-| Existing component | Next compatibility check |
+| Archived component | Compatibility check |
 | --- | --- |
 | `PlayerCore/PlaybackHistory.swift` and `RecordStore.swift` | Compare copied records from real libraries with Swift, including moved files, missing volumes, opaque references and interrupted imports. |
 | `PlayerPresentation/PlayerModel.swift` and `PlaybackSettings.swift` | Compare scoped timing shifts, overlapping cues, custom controller layouts, appearance and imported preferences. |
@@ -258,4 +258,4 @@ The [macOS parity audit](PARITY.md) lists reproduced playback differences, missi
 | `PlayerEngine` and `MPVBridge` | Compare frame delivery, hover latency, idle wakeups and decoding on physical machines against the shipping player. |
 | `Player`, `PlayerGTK` and `PlatformEnvironment.swift` | Verify accessibility, keyboard focus, native PiP, media keys, file associations, credential storage, display sleep and packaging per desktop. |
 
-For the history import, keep the original `History.json`, local `Playback` records, file attributes and preferences intact. The current Swift store prefers the local record keyed by volume and file identity, then checks file attributes including the older macOS name. A hash of the path alone cannot reproduce that behavior. Preserve unknown fields and opaque file bookmarks in the import copy. Verify a second import creates no duplicates and that the shipping app can reopen the originals before enabling migration writes.
+For the history import, keep the original `History.json`, local `Playback` records, file attributes and preferences intact. The original Swift store prefers the local record keyed by volume and file identity, then checks file attributes including the older macOS name. A hash of the path alone cannot reproduce that behavior. Preserve unknown fields and opaque file bookmarks in the import copy. Verify a second import creates no duplicates and that the original app can reopen the source data.
