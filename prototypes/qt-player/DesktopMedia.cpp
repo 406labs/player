@@ -1,0 +1,51 @@
+#include "DesktopMedia.h"
+#include "Playback.h"
+#include <QFileInfo>
+
+DesktopMedia::DesktopMedia(Playback &player, QWindow &window, bool enabled) : player(player) {
+    // Headless runs must never claim system playback or keep the display awake.
+    if (!enabled) return;
+    backend = DesktopMediaBackend::create(*this, window);
+    for (auto signal : {&Playback::changed, &Playback::tracksChanged,
+                        &Playback::folderChanged, &Playback::volumeChanged})
+        connect(&player, signal, this, &DesktopMedia::refresh);
+    refresh();
+}
+
+double DesktopMedia::position() const {
+    return player.loaded ? player.position : 0;
+}
+
+void DesktopMedia::refresh() {
+    DesktopMediaState state;
+    state.loaded = player.loaded;
+    state.volume = player.volume();
+    if (state.loaded) {
+        state.title = published.loaded ? published.title : QFileInfo(player.title).completeBaseName();
+        state.position = position();
+        state.duration = player.duration;
+        state.video = player.hasVideo;
+        state.paused = player.paused;
+        state.previous = player.hasPrevious();
+        state.next = player.hasNext();
+    }
+    const bool seeked = clock.isValid() && state.loaded && published.jumped(state.position, clock.elapsed() / 1000.);
+    if (clock.isValid() && state.sameMetadata(published) && !seeked) return;
+    published = state;
+    clock.start();
+    backend->publish(state, seeked);
+}
+
+void DesktopMedia::command(MediaCommand action, double value) {
+    if (!published.accepts(action) || !std::isfinite(value)) return;
+    switch (action) {
+    case MediaCommand::Play:
+    case MediaCommand::Pause:
+    case MediaCommand::Toggle: player.togglePause(); break;
+    case MediaCommand::Previous: player.stepEpisode(-1); break;
+    case MediaCommand::Next: player.stepEpisode(1); break;
+    case MediaCommand::Seek: player.seek(value); break;
+    case MediaCommand::Skip: player.skip(value); break;
+    case MediaCommand::Volume: player.setVolume(qRound(qBound(0., value, 1.) * 100)); break;
+    }
+}

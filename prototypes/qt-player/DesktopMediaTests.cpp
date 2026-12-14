@@ -1,0 +1,28 @@
+#include "DesktopMedia.h"
+#include <QDebug>
+#define CHECK(test) do { if (!(test)) { qCritical() << __LINE__ << #test; return 1; } } while (false)
+
+int main() {
+    DesktopMediaState state;
+    CHECK(!state.inhibitSleep() && !state.accepts(MediaCommand::Toggle));
+    state.loaded = true;
+    CHECK(!state.inhibitSleep() && !state.accepts(MediaCommand::Seek));
+    state.video = true;
+    state.duration = 30;
+    state.position = 8;
+    CHECK(state.inhibitSleep() && state.accepts(MediaCommand::Seek));
+    CHECK(state.accepts(MediaCommand::Pause) && !state.accepts(MediaCommand::Play));
+    CHECK(!state.accepts(MediaCommand::Previous) && !state.accepts(MediaCommand::Next));
+    DesktopMediaState updated = state;
+    updated.position = 10;
+    CHECK(state.sameMetadata(updated) && !state.jumped(updated.position, 2.01));
+    CHECK(state.jumped(22, 2) && state.jumped(0, 2));
+    updated.next = true;
+    CHECK(!state.sameMetadata(updated) && updated.accepts(MediaCommand::Next));
+    updated.paused = true;
+    CHECK(!updated.inhibitSleep() && updated.accepts(MediaCommand::Play));
+    CHECK(!updated.accepts(MediaCommand::Pause) && !updated.jumped(10, 30));
+    CHECK(updated.jumped(10.04, 30));
+    updated.loaded = false;
+    CHECK(!updated.inhibitSleep() && !updated.accepts(MediaCommand::Next));
+}
