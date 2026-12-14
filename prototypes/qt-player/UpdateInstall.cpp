@@ -1,0 +1,122 @@
+#include "UpdateInstall.h"
+#include "Updates.h"
+#include <QCoreApplication>
+#include <QDir>
+#include <QProcess>
+#include <QSysInfo>
+#ifdef Q_OS_MACOS
+#include <stdio.h>
+#include <fcntl.h>
+#include <sys/file.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#endif
+
+namespace {
+QString target() {
+#ifdef Q_OS_MACOS
+    return QDir::cleanPath(QCoreApplication::applicationDirPath() + "/../..");
+#else
+    return QCoreApplication::applicationDirPath();
+#endif
+}
+QString script(const QString &name) {
+    QFile file(":/update/" + name);
+    if (!file.open(QIODevice::ReadOnly)) return {};
+    return QString::fromUtf8(file.readAll());
+}
+
+#ifdef Q_OS_MACOS
+// The relauncher only opens a bundle if this process exchanged it successfully.
+bool exchange(const QString &live, const QString &dir) {
+    const auto old = QFile::encodeName(live);
+    const auto next = QFile::encodeName(dir + "/Player Qt.app");
+    const int fd = ::open(old.constData(), O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
+    if (fd < 0) return false;
+    struct stat info{};
+    const bool locked = flock(fd, LOCK_EX | LOCK_NB) == 0 && lstat(next.constData(), &info) == 0;
+    const auto helper = script("relaunch-mac.sh");
+    const bool ok = locked && !helper.isEmpty() &&
+        QProcess::startDetached("/bin/sh", {"-c", helper, "player-relaunch",
+            QString::number(QCoreApplication::applicationPid()), live, dir, QString::number(info.st_ino)}) &&
+        renamex_np(old.constData(), next.constData(), RENAME_SWAP) == 0;
+    close(fd);
+    return ok;
+}
+#endif
+}
+
+QString UpdateInstall::directoryTemplate() {
+#ifdef Q_OS_MACOS
+    if (!target().endsWith(".app")) return QDir::tempPath() + "/player-qt-update-XXXXXX";
+#endif
+#if defined(Q_OS_MACOS) || defined(Q_OS_WIN)
+    // Keep replacements and rollback copies on the same filesystem.
+    return QFileInfo(target()).absolutePath() + "/.player-qt-update-XXXXXX";
+#else
+    return QDir::tempPath() + "/player-qt-update-XXXXXX";
+#endif
+}
+
+void UpdateInstall::start(QObject *owner, QTemporaryDir &stage, const QString &archive,
+                          const QtRelease &release, std::function<void(QString)> done) {
+    const auto dir = stage.path();
+    const auto live = target();
+    const auto pid = QString::number(QCoreApplication::applicationPid());
+    const auto digest = QString::fromLatin1(release.digest.toHex());
+    auto *job = new QProcess(owner);
+    job->setWorkingDirectory(dir);
+#ifdef Q_OS_WIN
+    wchar_t system[MAX_PATH];
+    const auto length = GetSystemDirectoryW(system, MAX_PATH);
+    if (!length || length >= MAX_PATH || !QFile::copy(":/update/windows.ps1", dir + "/windows.ps1")) {
+        done(QObject::tr("Couldn’t prepare the Windows installer."));
+        return;
+    }
+    const auto program = QString::fromWCharArray(system) + "/WindowsPowerShell/v1.0/powershell.exe";
+    const QStringList arguments{"-NoLogo", "-NoProfile", "-NonInteractive", "-File", dir + "/windows.ps1",
+        live, archive, digest, Updates::version(), release.version, pid};
+    job->setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments *args) {
+        args->flags |= CREATE_NO_WINDOW;
+    });
+#else
+    const QString program = "/bin/sh";
+#ifdef Q_OS_MACOS
+    const auto prepare = script("stage-mac.sh");
+#else
+    const auto prepare = script("install-deb.sh");
+#endif
+    if (prepare.isEmpty()) { done(QObject::tr("The installer is missing. Reinstall Player Qt.")); return; }
+    const QStringList arguments{"-c", prepare, "player-update", live, archive, digest,
+                                Updates::version(), release.version, QSysInfo::buildCpuArchitecture()};
+#endif
+    QObject::connect(job, &QProcess::errorOccurred, owner, [=](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart) {
+            job->deleteLater();
+            done(QObject::tr("Couldn’t start the system installer."));
+        }
+    });
+    QObject::connect(job, &QProcess::finished, owner, [=](int code, QProcess::ExitStatus status) {
+        job->deleteLater();
+        if (code || status != QProcess::NormalExit) {
+            done(QObject::tr("Installation failed. Check the package, permissions and available disk space."));
+            return;
+        }
+#ifdef Q_OS_MACOS
+        const bool launched = exchange(live, dir);
+#elif defined(Q_OS_WIN)
+        const bool launched = QProcess::startDetached(program, arguments + QStringList{"-Restart"}, QDir::tempPath());
+#else
+        const bool launched = QProcess::startDetached("/bin/sh", {"-c",
+            "while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; exec /usr/bin/player-qt",
+            "player-relaunch", pid}, QDir::homePath());
+        QFile::remove(archive);
+        QDir().rmdir(dir);
+#endif
+        done(launched ? QString() : QObject::tr("Couldn’t restart Player Qt. Reopen it and check for updates again."));
+    });
+    job->start(program, arguments);
+}

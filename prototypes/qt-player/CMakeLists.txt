@@ -1,9 +1,19 @@
 cmake_minimum_required(VERSION 3.21)
 project(PlayerQtPrototype LANGUAGES CXX)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/VERSION.txt")
+file(READ "VERSION.txt" PLAYER_QT_VERSION)
+string(STRIP "${PLAYER_QT_VERSION}" PLAYER_QT_VERSION)
+if(NOT PLAYER_QT_VERSION MATCHES "^(0|[1-9][0-9]*)[.](0|[1-9][0-9]*)[.](0|[1-9][0-9]*)(-beta[.][1-9][0-9]*)?$"
+        OR PLAYER_QT_VERSION MATCHES "[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]")
+    message(FATAL_ERROR "Expected a Qt release version such as 1.0.0 or 1.0.0-beta.1")
+endif()
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 find_package(Qt6 6.4 REQUIRED COMPONENTS Quick OpenGL Widgets Concurrent Network)
+add_library(player-updates STATIC Updates.cpp UpdateInstall.cpp)
+target_link_libraries(player-updates PUBLIC Qt6::Network)
+target_compile_definitions(player-updates PRIVATE PLAYER_QT_VERSION="${PLAYER_QT_VERSION}")
 find_path(MPV_INCLUDE_DIR mpv/client.h REQUIRED)
 find_library(MPV_LIBRARY NAMES mpv REQUIRED)
 find_path(CHROMAPRINT_INCLUDE_DIR chromaprint.h REQUIRED)
@@ -18,6 +28,9 @@ if(APPLE)
 endif()
 include(CTest)
 if(BUILD_TESTING)
+    add_executable(update-tests UpdateTests.cpp)
+    target_link_libraries(update-tests PRIVATE player-updates)
+    add_test(NAME updates COMMAND update-tests)
     add_executable(desktop-media-tests DesktopMediaTests.cpp)
     target_link_libraries(desktop-media-tests PRIVATE Qt6::Core)
     add_test(NAME desktop-media COMMAND desktop-media-tests)
@@ -47,7 +60,9 @@ add_executable(player-qt main.cpp Playback.cpp Playback.h History.cpp History.h 
     TVmaze.cpp TVmaze.h OpenSubtitles.cpp OpenSubtitles.h OpenSubtitlesStore.cpp OpenSubtitlesStore.h
     OpenSubtitlesData.cpp OpenSubtitlesData.h
     FinderTracking.cpp FinderTracking.h Preferences.cpp Preferences.h VideoSurface.cpp VideoSurface.h Smoke.cpp Smoke.h)
+target_link_libraries(player-qt PRIVATE player-updates)
 qt_add_resources(player-qt ui PREFIX "/" FILES Player.qml IconButton.qml Glyph.qml FeedbackCard.qml
+    update/stage-mac.sh update/relaunch-mac.sh update/windows.ps1 update/install-deb.sh
     ClipDrawer.qml SubtitleSyncPanel.qml
     Timeline.qml Tools.qml Episodes.qml PipHandles.qml History.qml Navigation.qml Preferences.qml Shortcuts.qml
     InterfaceStyle.qml ControllerRail.qml AppearancePage.qml ControllerPage.qml PlaybackPage.qml
@@ -68,12 +83,12 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     install(FILES player-qt.desktop DESTINATION share/applications)
     set(CPACK_GENERATOR DEB)
     set(CPACK_PACKAGE_NAME player-qt-preview)
-    set(CPACK_PACKAGE_VERSION 0.1.0)
+    string(REPLACE "-beta." "~beta." CPACK_PACKAGE_VERSION "${PLAYER_QT_VERSION}")
     set(CPACK_PACKAGE_CONTACT "406labs")
     set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Player Qt desktop preview")
     set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
     set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
-    set(CPACK_DEBIAN_PACKAGE_DEPENDS "ffmpeg, qt6-qpa-plugins, qml6-module-qtquick, qml6-module-qtquick-controls, qml6-module-qtquick-layouts, qml6-module-qtquick-templates, qml6-module-qtquick-window, qml6-module-qtqml-workerscript")
+    set(CPACK_DEBIAN_PACKAGE_DEPENDS "ffmpeg, pkexec, qt6-qpa-plugins, qml6-module-qtquick, qml6-module-qtquick-controls, qml6-module-qtquick-layouts, qml6-module-qtquick-templates, qml6-module-qtquick-window, qml6-module-qtqml-workerscript")
     set(CPACK_DEBIAN_PACKAGE_RECOMMENDS "qt6-wayland")
     set(CPACK_PACKAGE_CHECKSUM SHA256)
     include(CPack)
@@ -103,7 +118,7 @@ if(APPLE)
         set_target_properties(player-qt PROPERTIES MACOSX_BUNDLE TRUE MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/MacInfo.plist.in" OUTPUT_NAME "Player Qt"
             MACOSX_BUNDLE_GUI_IDENTIFIER "com.406labs.player.qt-prototype"
             MACOSX_BUNDLE_BUNDLE_NAME "Player Qt"
-            MACOSX_BUNDLE_BUNDLE_VERSION "1" MACOSX_BUNDLE_SHORT_VERSION_STRING "0.1")
+            MACOSX_BUNDLE_BUNDLE_VERSION "1" MACOSX_BUNDLE_SHORT_VERSION_STRING "${PLAYER_QT_VERSION}")
         if(PLAYER_QT_ICON)
             target_sources(player-qt PRIVATE "${PLAYER_QT_ICON}")
             set_source_files_properties("${PLAYER_QT_ICON}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
