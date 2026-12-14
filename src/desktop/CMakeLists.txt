@@ -35,6 +35,10 @@ if(BUILD_TESTING)
     endif()
     target_link_libraries(update-tests PRIVATE player-updates)
     add_test(NAME updates COMMAND update-tests)
+    add_executable(playback-errors-tests PlaybackErrorsTests.cpp PlaybackErrors.cpp)
+    target_include_directories(playback-errors-tests PRIVATE "${MPV_INCLUDE_DIR}")
+    target_link_libraries(playback-errors-tests PRIVATE Qt6::Core "${MPV_LIBRARY}")
+    add_test(NAME playback-errors COMMAND playback-errors-tests)
     add_executable(desktop-media-tests DesktopMediaTests.cpp)
     target_link_libraries(desktop-media-tests PRIVATE Qt6::Core)
     add_test(NAME desktop-media COMMAND desktop-media-tests)
@@ -57,7 +61,7 @@ if(BUILD_TESTING)
     target_link_libraries(track-preferences-tests PRIVATE playback-store)
     add_test(NAME track-preferences COMMAND track-preferences-tests)
 endif()
-add_executable(player-qt main.cpp AppIcon.cpp Playback.cpp Playback.h History.cpp History.h Navigation.cpp Navigation.h
+add_executable(player-qt main.cpp AppIcon.cpp Playback.cpp Playback.h PlaybackErrors.cpp PlaybackErrors.h History.cpp History.h Navigation.cpp Navigation.h
     DesktopMedia.cpp DesktopMedia.h DesktopMenus.cpp DesktopMenus.h
     SubtitleSync.cpp SubtitleSync.h ClipExport.cpp ClipExport.h ClipFormat.cpp ClipFormat.h
     Segments.cpp Segments.h
