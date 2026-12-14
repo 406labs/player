@@ -5,6 +5,7 @@ Column {
     id: page
     signal styling()
     property bool changing: false
+    property bool savingPassword: false
     readonly property bool enteringKey: changing || !onlineSubs.configured
     spacing: 14
     Component.onCompleted: onlineSubs.initialize()
@@ -13,6 +14,8 @@ Column {
         target: onlineSubs
         function onCredentialsSaved() {
             page.changing = false
+            page.savingPassword = false
+            remember.checked = false
             apiKey.clear()
             password.clear()
             username.text = onlineSubs.username
@@ -21,6 +24,7 @@ Column {
     SettingsText { title: true; text: qsTr("OpenSubtitles") }
     SettingsText { text: qsTr("Find and download subtitles for the video you’re watching.") }
     SettingsChoice {
+        objectName: "languageChoice"
         label: qsTr("Default language")
         model: onlineSubs.languages
         currentIndex: onlineSubs.language
@@ -96,7 +100,7 @@ Column {
                 anchors.right: parent.right; spacing: 8
                 SettingsButton {
                     text: qsTr("Change API key…")
-                    onClicked: { page.changing = true; apiKey.forceActiveFocus() }
+                    onClicked: { page.savingPassword = false; password.clear(); page.changing = true; apiKey.forceActiveFocus() }
                 }
                 SettingsButton { text: qsTr("Remove"); onClicked: onlineSubs.removeKey() }
             }
@@ -111,16 +115,37 @@ Column {
             }
             SettingsButton { id: signOut; anchors.right: parent.right; text: qsTr("Sign out"); onClicked: onlineSubs.signOut() }
         }
+        Row {
+            visible: onlineSubs.signedIn && !page.enteringKey && !page.savingPassword
+            enabled: !onlineSubs.busy
+            width: parent.width; spacing: 8
+            SettingsButton {
+                id: managePassword
+                objectName: "onlineManagePassword"
+                text: onlineSubs.passwordSaved ? qsTr("Forget password") : qsTr("Remember password…")
+                onClicked: {
+                    if (onlineSubs.passwordSaved) onlineSubs.forgetPassword()
+                    else { page.savingPassword = true; password.forceActiveFocus() }
+                }
+            }
+            SettingsText {
+                width: parent.width - managePassword.width - 8
+                secondary: true
+                text: onlineSubs.passwordSaved ? qsTr("Automatic sign-in is on.") : qsTr("Automatic sign-in is off.")
+            }
+        }
         Column {
-            visible: !onlineSubs.signedIn; enabled: !onlineSubs.busy
+            visible: !onlineSubs.signedIn || page.savingPassword; enabled: !onlineSubs.busy
             width: parent.width; spacing: 16
             SettingsText {
                 secondary: true
-                text: onlineSubs.needsSignIn ? qsTr("Sign in again to use your account’s download allowance.")
+                text: page.savingPassword ? qsTr("Enter your password once to sign in automatically when your session expires.")
+                    : onlineSubs.needsSignIn ? qsTr("Sign in again to use your account’s download allowance.")
                                              : qsTr("Optional account login increases your download allowance.")
             }
             SettingsField {
                 id: username
+                visible: !page.savingPassword
                 objectName: "onlineUsername"
                 text: onlineSubs.username
                 placeholderText: qsTr("OpenSubtitles username"); Accessible.name: placeholderText
@@ -133,14 +158,30 @@ Column {
                 echoMode: TextInput.Password
                 onAccepted: if (login.enabled) login.clicked()
             }
+            SettingsCheck {
+                id: remember
+                objectName: "onlineRemember"
+                visible: !page.savingPassword && !page.enteringKey
+                text: onlineSubs.rememberLabel
+            }
             Row {
                 spacing: 8
                 SettingsButton {
                     id: login
                     objectName: "onlineLogin"
-                    text: onlineSubs.needsSignIn ? qsTr("Sign in again") : qsTr("Sign in")
-                    enabled: !page.enteringKey && username.text.trim().length > 0 && password.text.length > 0
-                    onClicked: { onlineSubs.signIn(username.text, password.text); password.clear() }
+                    primary: onlineSubs.needsSignIn || page.savingPassword
+                    text: page.savingPassword ? qsTr("Save password") : onlineSubs.needsSignIn ? qsTr("Sign in again") : qsTr("Sign in")
+                    enabled: !page.enteringKey && (page.savingPassword || username.text.trim().length > 0) && password.text.length > 0
+                    onClicked: {
+                        onlineSubs.signIn(page.savingPassword ? onlineSubs.username : username.text,
+                                          password.text, page.savingPassword || remember.checked)
+                        password.clear()
+                    }
+                }
+                SettingsButton {
+                    visible: page.savingPassword
+                    text: qsTr("Cancel")
+                    onClicked: { page.savingPassword = false; password.clear() }
                 }
                 SettingsButton {
                     visible: onlineSubs.needsSignIn && !page.enteringKey
@@ -153,14 +194,15 @@ Column {
                 }
             }
         }
-        SettingsText { visible: text.length > 0; text: onlineSubs.message }
+        OpenSubtitlesAlert { visible: onlineSubs.settingsError; text: onlineSubs.message }
+        SettingsText { visible: !onlineSubs.settingsError && !!text; text: onlineSubs.message }
     }
     SettingsText {
         secondary: true
         text: (onlineSubs.temporary
             ? qsTr("Secure storage is unavailable. Your API key and login token will only last for this session. ")
             : qsTr("Player uses the system credential store for API keys and login tokens. "))
-            + qsTr("Passwords are never saved. Searches send a file fingerprint or your search text to OpenSubtitles. Videos stay on this device.")
+            + qsTr("Remember password enables automatic sign-in when a session expires. Searches send a file fingerprint or your search text to OpenSubtitles. Videos stay on this device.")
     }
     SettingsText {
         secondary: true; textFormat: Text.StyledText; linkColor: ui.accent

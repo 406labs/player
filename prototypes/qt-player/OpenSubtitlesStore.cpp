@@ -4,25 +4,38 @@
 #include <Security/Security.h>
 
 namespace {
-CFMutableDictionaryRef keychainQuery() {
+CFMutableDictionaryRef keychainQuery(CFStringRef service = CFSTR("com.406labs.player.qt-prototype.opensubtitles"),
+                                     CFStringRef account = CFSTR("OpenSubtitles")) {
     auto query = CFDictionaryCreateMutable(nullptr, 0, &kCFTypeDictionaryKeyCallBacks,
                                            &kCFTypeDictionaryValueCallBacks);
     CFDictionarySetValue(query, kSecClass, kSecClassGenericPassword);
-    CFDictionarySetValue(query, kSecAttrService, CFSTR("com.406labs.player.qt-prototype.opensubtitles"));
-    CFDictionarySetValue(query, kSecAttrAccount, CFSTR("OpenSubtitles"));
+    CFDictionarySetValue(query, kSecAttrService, service);
+    CFDictionarySetValue(query, kSecAttrAccount, account);
     return query;
 }
-}
 
-bool SubtitleStore::load(QByteArray &data) {
-    auto query = keychainQuery();
+OSStatus readItem(CFMutableDictionaryRef query, QByteArray &data) {
     CFDictionarySetValue(query, kSecReturnData, kCFBooleanTrue);
     CFTypeRef result = nullptr;
     const OSStatus status = SecItemCopyMatching(query, &result);
     CFRelease(query);
-    if (status != errSecSuccess) return false;
+    if (status != errSecSuccess) return status;
     data = QByteArray::fromCFData(static_cast<CFDataRef>(result));
     CFRelease(result);
+    return errSecSuccess;
+}
+}
+
+bool SubtitleStore::load(QByteArray &data) {
+    return readItem(keychainQuery(), data) == errSecSuccess;
+}
+
+bool SubtitleStore::loadPlayer(QByteArray &data) {
+    data.clear();
+    for (auto service : {CFSTR("com.406labs.player.opensubtitles"), CFSTR("com.carlos.player.opensubtitles")}) {
+        const auto status = readItem(keychainQuery(service, CFSTR("credentials")), data);
+        if (status != errSecItemNotFound) return status == errSecSuccess && !data.isEmpty();
+    }
     return true;
 }
 

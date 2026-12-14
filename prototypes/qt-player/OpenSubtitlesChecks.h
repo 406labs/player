@@ -1,5 +1,7 @@
 #pragma once
 #include "OpenSubtitles.h"
+#include <QJsonDocument>
+#include <memory>
 #include <QNetworkReply>
 #include <QTemporaryDir>
 #include <QTimer>
@@ -10,7 +12,8 @@ class OpenSubtitlesFixture final : public QNetworkAccessManager {
     class Reply final : public QNetworkReply {
         QByteArray bytes;
     public:
-        Reply(QObject *parent, int code, QByteArray data) : QNetworkReply(parent), bytes(std::move(data)) {
+        Reply(QObject *parent, int code, QByteArray data, const QUrl &target = {}) : QNetworkReply(parent), bytes(std::move(data)) {
+            if (!target.isEmpty()) setAttribute(QNetworkRequest::RedirectionTargetAttribute, target);
             open(QIODevice::ReadOnly);
             QTimer::singleShot(0, this, [this, code] {
                 if (isFinished()) return;
@@ -33,31 +36,50 @@ class OpenSubtitlesFixture final : public QNetworkAccessManager {
         }
     };
     OpenSubtitles &service;
+    const std::shared_ptr<QByteArray> store = std::make_shared<QByteArray>();
 public:
     QTemporaryDir directory;
     QList<QNetworkRequest> requests;
     int status = 200;
+    QList<int> responses;
+    QList<QUrl> redirects;
+    bool validLoginBody = true;
+    QByteArray token = "session-fixture";
+    bool storedPassword() const {
+        return !service.busy() && QJsonDocument::fromJson(*store).object().value("password") == "password-fixture";
+    }
     explicit OpenSubtitlesFixture(OpenSubtitles &service) : service(service) {
         if (!service.headless || service.network) qFatal("Fixture requires an offline subtitle service");
         service.network = this;
+        service.writeCredential = [store = store](const QByteArray &data) { *store = data; return true; };
+        service.readCredential = [store = store](QByteArray &data) { data = *store; return true; };
         service.cacheDirectory = directory.path();
     }
     ~OpenSubtitlesFixture() override {
         service.cancel();
         service.cancelLogin();
-        service.removeKey();
+        service.writeCredential = {};
+        service.readCredential = {};
         service.cacheDirectory.clear();
         service.network = nullptr;
     }
-    QNetworkReply *createRequest(Operation, const QNetworkRequest &request, QIODevice *) override {
+    QNetworkReply *createRequest(Operation, const QNetworkRequest &request, QIODevice *body) override {
         requests.append(request);
         const auto path = request.url().path();
-        if (path == "/api/v1/login")
-            return new Reply(this, status, R"({"token":"session-fixture","base_url":"vip-api.opensubtitles.com"})");
+        const int code = responses.isEmpty() ? status : responses.takeFirst();
+        if (code >= 300 && code < 400 && !redirects.isEmpty())
+            return new Reply(this, code, {}, redirects.takeFirst());
+        if (path == "/api/v1/login") {
+            const auto login = QJsonDocument::fromJson(body ? body->readAll() : QByteArray()).object();
+            if (code == 200) validLoginBody &= login.value("username") == "Viewer" &&
+                login.value("password") == "password-fixture" && !request.hasRawHeader("Authorization") &&
+                request.url().host() == "api.opensubtitles.com";
+            return new Reply(this, code, R"({"token":")" + token + R"(","base_url":"vip-api.opensubtitles.com"})");
+        }
         if (path == "/api/v1/subtitles")
-            return new Reply(this, status, R"({"total_pages":2,"data":[{"attributes":{"language":"en","release":"Sample release","download_count":10,"files":[{"file_id":42,"file_name":"Episode 10.srt"}]}}]})");
+            return new Reply(this, code, R"({"total_pages":2,"data":[{"attributes":{"language":"en","release":"Sample release","download_count":10,"files":[{"file_id":42,"file_name":"Episode 10.srt"}]}}]})");
         if (path == "/api/v1/download")
-            return new Reply(this, status, R"({"link":"https://files.opensubtitles.com/subtitle","remaining":4})");
+            return new Reply(this, code, R"({"link":"https://files.opensubtitles.com/subtitle","remaining":4})");
         if (path == "/subtitle")
             return new Reply(this, status, "1\n00:00:00,000 --> 00:00:10,000\nFixture subtitle\n\n");
         return new Reply(this, 404, {});

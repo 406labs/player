@@ -1,17 +1,19 @@
 import QtQuick
 import QtQuick.Controls.Basic
 
-Popup {
+PanelPopup {
     id: panel
     signal settingsRequested()
     anchors.centerIn: parent
-    width: Math.min(680, parent.width - 20)
-    height: Math.min(510, parent.height - 20)
+    width: Math.min(recovering ? 440 : 680, parent.width - 20)
+    height: Math.min(recovering ? recovery.implicitHeight + padding * 2 : 510, parent.height - 20)
     padding: width < 440 ? 12 : 22
     modal: true; focus: true
     readonly property bool compact: availableWidth < 440
-    readonly property bool ready: !onlineSubs.busy && onlineSubs.configured && !onlineSubs.needsSignIn
+    readonly property bool recovering: onlineSubs.needsSignIn
+    readonly property bool ready: !onlineSubs.busy && onlineSubs.configured && !recovering
     property int selectedLanguage: onlineSubs.language
+    property bool submitted: false
     background: Rectangle { color: ui.background; border.color: ui.track; radius: 12 }
 
     onAboutToShow: {
@@ -23,8 +25,25 @@ Popup {
         scroll.contentItem.contentY = 0
         tvmaze.prepareHints(onlineSubs.mediaPath)
     }
-    onOpened: { query.forceActiveFocus(); query.selectAll() }
-    onClosed: onlineSubs.cancel()
+    function focusInput() {
+        scroll.contentItem.contentY = 0
+        if (recovering) password.forceActiveFocus()
+        else { query.forceActiveFocus(); query.selectAll() }
+    }
+    onOpened: focusInput()
+    onRecoveringChanged: {
+        submitted = false
+        remember.checked = false
+        password.clear()
+        if (opened) focusInput()
+    }
+    onAboutToHide: {
+        password.clear()
+        remember.checked = false
+        if (submitted) onlineSubs.cancelLogin()
+        submitted = false
+        onlineSubs.cancel()
+    }
     Connections {
         target: onlineSubs
         function onLanguageChanged() { panel.selectedLanguage = onlineSubs.language }
@@ -33,18 +52,77 @@ Popup {
     }
     contentItem: ScrollView {
         id: scroll
-        clip: true; contentWidth: width; contentHeight: form.height
+        clip: true; contentWidth: width; contentHeight: panel.recovering ? recovery.height : form.height
         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
         Column {
+            id: recovery
+            visible: panel.recovering
+            width: scroll.width; spacing: 14
+            Item {
+                width: parent.width; height: 21
+                SettingsText { title: true; text: qsTr("Sign in again") }
+                SettingsButton {
+                    anchors.right: parent.right; enabled: !onlineSubs.busy
+                    text: qsTr("Settings…")
+                    onClicked: panel.settingsRequested()
+                }
+            }
+            SettingsText {
+                text: qsTr("Enter your OpenSubtitles password to continue as %1.").arg(onlineSubs.username)
+                maximumLineCount: 3; elide: Text.ElideRight
+            }
+            SettingsField {
+                id: password
+                objectName: "onlineRecoveryPassword"
+                height: 32; leftPadding: 10
+                echoMode: TextInput.Password
+                readOnly: onlineSubs.busy
+                placeholderText: qsTr("Password"); Accessible.name: placeholderText
+                onAccepted: if (signIn.enabled) signIn.clicked()
+            }
+            SettingsCheck {
+                id: remember
+                objectName: "onlineRecoveryRemember"
+                enabled: !onlineSubs.busy
+                text: onlineSubs.rememberLabel
+            }
+            OpenSubtitlesAlert {
+                objectName: "onlineRecoveryError"
+                visible: panel.submitted && onlineSubs.settingsError
+                text: onlineSubs.message
+            }
+            SettingsButton {
+                id: signIn
+                objectName: "onlineRecoverySubmit"
+                width: parent.width; height: 34; primary: true
+                text: onlineSubs.busy ? qsTr("Signing in…") : qsTr("Sign in again")
+                enabled: !onlineSubs.busy && password.length > 0
+                onClicked: {
+                    panel.submitted = true
+                    onlineSubs.signIn(onlineSubs.username, password.text, remember.checked)
+                    password.clear()
+                    password.forceActiveFocus()
+                }
+            }
+            Row {
+                width: parent.width; spacing: 8; layoutDirection: Qt.RightToLeft
+                SettingsButton { text: qsTr("Close"); onClicked: panel.close() }
+                SettingsButton {
+                    text: qsTr("Continue without account"); enabled: !onlineSubs.busy
+                    onClicked: onlineSubs.signOut()
+                }
+            }
+        }
+        Column {
             id: form
+            visible: !panel.recovering
             width: scroll.width; spacing: 12
             Item {
                 width: parent.width; height: 21
                 SettingsText { title: true; text: qsTr("Find subtitles online") }
                 SettingsButton {
                     anchors.right: parent.right; enabled: !onlineSubs.busy
-                    text: panel.compact ? qsTr("Settings…") : onlineSubs.needsSignIn
-                          ? qsTr("Sign in again…") : qsTr("OpenSubtitles settings…")
+                    text: panel.compact ? qsTr("Settings…") : qsTr("OpenSubtitles settings…")
                     onClicked: panel.settingsRequested()
                 }
             }
@@ -53,6 +131,7 @@ Popup {
                 width: parent.width; spacing: 8; enabled: !onlineSubs.busy
                 SettingsField {
                     id: query
+                    objectName: "onlineQuery"
                     width: parent.width - search.width - 8
                     placeholderText: qsTr("Movie or episode title"); Accessible.name: placeholderText
                     onAccepted: if (search.enabled) search.clicked()
@@ -69,22 +148,35 @@ Popup {
             }
             Grid {
                 width: parent.width; columns: panel.compact ? 1 : 2
+                verticalItemAlignment: Grid.AlignVCenter
                 spacing: 8; enabled: !onlineSubs.busy
                 SettingsChoice {
-                    width: panel.compact ? parent.width : parent.width - hash.width - 8
+                    width: panel.compact ? parent.width : parent.width - hash.width - parent.spacing
                     label: qsTr("Language")
                     model: onlineSubs.languages; currentIndex: panel.selectedLanguage
                     onChosen: index => panel.selectedLanguage = index
                 }
-                SettingsCheck { id: hash; width: 166; text: qsTr("Prefer file matches") }
+                SettingsCheck { id: hash; width: Math.min(parent.width, implicitWidth); text: qsTr("Prefer file matches") }
+            }
+            OpenSubtitlesAlert {
+                id: alert
+                objectName: "onlineAlert"
+                visible: !onlineSubs.busy && !!title
+                readonly property bool setupFailed: !onlineSubs.configured && onlineSubs.settingsError
+                title: setupFailed ? qsTr("OpenSubtitles setup failed") : onlineSubs.searchErrorTitle
+                text: setupFailed ? onlineSubs.message : onlineSubs.status
+                onVisibleChanged: if (visible) scroll.contentItem.contentY = 0
             }
             Rectangle {
-                width: parent.width; height: Math.max(120, panel.availableHeight - 243)
+                width: parent.width
+                height: Math.max(120, panel.availableHeight - 243 - (alert.visible ? alert.height - 16 : 0))
                 color: ui.panel; border.color: ui.border; radius: 8
                 SettingsText {
-                    visible: matches.count === 0 && !onlineSubs.busy
+                    objectName: "onlineEmpty"
+                    visible: matches.count === 0 && !onlineSubs.busy && !alert.visible
                     anchors.centerIn: parent; width: parent.width - 24; horizontalAlignment: Text.AlignHCenter
-                    secondary: true; text: qsTr("Search OpenSubtitles to see available releases.")
+                    secondary: true
+                    text: onlineSubs.status || qsTr("Search OpenSubtitles to see available releases.")
                 }
                 BusyIndicator {
                     anchors.centerIn: parent
@@ -131,8 +223,8 @@ Popup {
                 }
             }
             SettingsText {
+                visible: !alert.visible && (!onlineSubs.configured || matches.count > 0 || !onlineSubs.status || onlineSubs.busy)
                 text: !onlineSubs.configured ? qsTr("Add your API key in OpenSubtitles settings to start searching.")
-                    : onlineSubs.needsSignIn ? qsTr("Sign in again in OpenSubtitles settings to use your account.")
                     : onlineSubs.status || qsTr("Choose a language, then search.")
             }
             SettingsCheck {
