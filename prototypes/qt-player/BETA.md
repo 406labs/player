@@ -98,7 +98,7 @@ bash qualify.sh build preview
 ```
 
 - macOS needs Homebrew Qt including QtSvg, macdeployqt, FFmpeg and Python 3.9+. The [staging script](stage-macos.sh) bundles FFmpeg and FFprobe, checks linked libraries inside the bundle, signs ad hoc and creates a ZIP. The preview is for local testing. Developer ID signing and notarization remain open.
-- Ubuntu needs dpkg-dev, Xvfb and xauth. CPack produces an architecture-specific DEB with system dependencies. The test extracts the package and runs it under Xvfb. A simulated install resolved dependencies in the Ubuntu test VM. Set `PLAYER_QT_TEST_WAYLAND=1` with Weston and an accessible render node for the separate Wayland run. Verify installation and removal on a fresh system.
+- Ubuntu needs `dpkg-dev`, `file`, Xvfb and xauth. CPack uses `file` to identify binaries before scanning their shared library dependencies for the DEB. The test extracts the package and runs it under Xvfb. A simulated install resolved dependencies in the Ubuntu test VM. Set `PLAYER_QT_TEST_WAYLAND=1` with Weston and an accessible render node for the separate Wayland run. Verify installation and removal on a fresh system.
 - Windows uses MSYS2 CLANGARM64 with LLVM tools and Mesa. [Staging](stage-windows.sh) bundles Qt modules and runtime DLLs, tests with a restricted PATH and produces an unsigned ZIP. Extract the whole folder. Use `Player-VM.cmd` for llvmpipe in UTM. The ordinary executable uses the platform default. The package keeps Mesa under the software-specific filename to avoid shadowing the system OpenGL library.
 
 ### Packaging updates
