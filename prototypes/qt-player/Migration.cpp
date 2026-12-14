@@ -80,8 +80,11 @@ bool stage(const QDir &source, QSettings &stage, QSettings &destination, bool no
     auto rows = existing.array();
     QSet<QString> seen;
     for (QJsonValue row : rows) seen.insert(row["path"].toString());
-    const auto recent = swiftHistory(doc.array(), 50);
-    if (recent.size() != doc.array().size()) return false;
+    // Two old locations can resolve to the same file after a move. Keep
+    // the most recent row while still rejecting malformed history.
+    bool valid = false;
+    const auto recent = swiftHistory(doc.array(), 50, &valid);
+    if (!valid || doc.array().size() > 50) return false;
     for (const auto &item : recent) {
         if (rows.size() >= 50) break;
         if (!seen.contains(item.toMap()["path"].toString())) rows.append(QJsonValue::fromVariant(item));

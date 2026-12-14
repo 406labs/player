@@ -1,4 +1,5 @@
 #include "SwiftPreferences.h"
+#include "SwiftHistory.h"
 #include "History.h"
 #include "PlaybackStore.h"
 #include <QFile>
@@ -18,11 +19,12 @@ int checkMigration(const QString &directory) {
         return 2;
     }
     const auto original = QJsonDocument::fromJson(history.readAll());
+    const auto expected = swiftHistory(original.array(), 50).size();
     QSettings destination;
     const LegacyProfile profile{directory, preferences};
     if (!original.isArray() || !shouldOfferImport(profile) || importInstalledProfile(profile) != 0
         || shouldOfferImport(profile) || !recoverInterruptedImport()
-        || QJsonDocument::fromJson(destination.value("history/recent").toByteArray()).array().size() != original.array().size()
+        || QJsonDocument::fromJson(destination.value("history/recent").toByteArray()).array().size() != expected
         || migrateProfile({}, true) != 0 || !destination.allKeys().isEmpty()) {
         qCritical("First-launch import and rollback rehearsal failed");
         return 2;
@@ -71,7 +73,7 @@ int checkMigration(const QString &directory) {
             << "unavailable" << unavailable << "without_local_record" << noRecord
             << "round_trips" << matched << "mismatches" << mismatch
             << "custom_themes" << style.value("custom").toList().size();
-    if (incompatible || mismatch || items.size() != original.array().size() || unavailable || noRecord) {
+    if (incompatible || mismatch || items.size() != expected || unavailable || noRecord) {
         qWarning("Incomplete migration. Original data has not been changed.");
         return 1;
     }

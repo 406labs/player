@@ -121,7 +121,7 @@ On macOS and Linux, a new Qt profile offers **Import from Player** when it finds
 
 Quit the original Player first. Qt copies the available data into a private temporary directory, validates it and journals the import. The source stays intact. If writing the Qt profile is interrupted, the next launch rolls back the incomplete import before loading playback settings. With an existing Qt profile, quit Player Qt and run the executable with `--import-installed-profile` to fill missing settings and history. Use `--rollback-profile` to undo that import.
 
-On macOS, the source is `~/Library/Application Support/Player` and `~/Library/Preferences/com.406labs.player.plist`. Linux uses `$XDG_DATA_HOME/Player` and `$XDG_CONFIG_HOME/Player.plist`, defaulting to `~/.local/share` and `~/.config`. The Linux reader supports the GTK app’s XML property list. The Mac reader requires paired version 3 themes.
+On macOS, the source is `~/Library/Application Support/Player` and `~/Library/Preferences/com.406labs.player.plist`. Linux uses `$XDG_DATA_HOME/Player` and `$XDG_CONFIG_HOME/Player.plist`, defaulting to `~/.local/share` and `~/.config`. The Linux reader supports the GTK app’s XML property list. The Mac reader accepts paired version 3 themes and earlier single-palette skins. It fills in the missing light or dark palette and keeps pending color edits in a separate custom theme.
 
 ### Trying a copy of Swift data
 
@@ -137,11 +137,11 @@ The import fills missing Qt preferences, including remembered track choices. It 
 
 To undo a completed or interrupted import, quit Player Qt and run `"$player" --rollback-profile`. A journal protects the original history and preserves subsequent edits, new history entries and playback saves. A second import is blocked until rollback. The separate cache importer and older environment-variable imports have no journal.
 
-For preferences alone, set `PLAYER_QT_IMPORT_PREFERENCES` to a copy of the Swift preferences plist. This fills absent Qt keys for version 3 appearance, custom themes, controller layout, playback and subtitle options. Unset the variable after import.
+For preferences alone, set `PLAYER_QT_IMPORT_PREFERENCES` to a copy of the Swift preferences plist. This fills absent Qt keys for appearance, custom themes, controller layout, playback and subtitle options. Unset the variable after import.
 
 The prototype uses its own Qt settings under `PlayerPrototype/PlayerQt`. It remembers progress, bookmarks, track choices, per-track delays and external subtitle paths. On first use, set `PLAYER_QT_IMPORT_HISTORY` to a copy of Swift's History.json to seed the recent list. Set `PLAYER_QT_IMPORT_PLAYBACK` to a copy of the Playback directory for read-only lookup when opening media. Qt records take precedence. The reader tries Mac file identity where available and then path hashes. It reads attributes only on media inside the supplied copy directory. Unset both variables to stop looking up copies. Existing Qt records remain in place.
 
-History import uses local URLs. It cannot resolve moved files through Apple's opaque bookmarks or translate paths across machines. The importer leaves the input files and the shipping app's stores alone. Test with copies and a separate Qt profile before considering any upgrade.
+History import uses local URLs. On macOS, Qt asks Finder to resolve saved file bookmarks without prompting or mounting volumes. Unresolved bookmarks keep their last known paths. A move across volumes or machines can change file identity. The importer does not guess matches by filename. Test with copies and a separate Qt profile before considering any upgrade.
 
 On macOS the build dependencies are available with `brew install cmake qtdeclarative mpv ffmpeg chromaprint`. Ubuntu needs `cmake g++ qt6-declarative-dev libqt6opengl6-dev libmpv-dev libchromaprint-dev ffmpeg qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts qml6-module-qtquick-templates qml6-module-qtqml-workerscript qml6-module-qtquick-window`. Install `qt6-wayland` for Wayland.
 

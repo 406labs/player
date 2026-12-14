@@ -10,6 +10,21 @@ Run commands from `prototypes/qt-player`. [Setup and dependencies](README.md#try
 
 ## 1. Stability
 
+### Ubuntu virtual GPU regression
+
+For [#27](https://github.com/406labs/player/issues/27), build GTK Player from the current source, install Weston, FFmpeg, mpv and the D-Bus command-line tools, then run as the guest desktop user with access to the render node.
+
+```sh
+bash probe-wayland.sh --headless /path/to/Player /path/to/mpv
+PLAYER_QT_SOAK_SECONDS=100 bash smoke-wayland.sh /path/to/player-qt
+```
+
+The first command uses a private Weston display, session bus and generated MP4s. It checks the standalone mpv playlist and GTK playback with the default driver and again with Mesa software rendering. A failed run leaves the logs for diagnosis. The second runs the packaged Qt Settings and playback tests on a separate compositor.
+
+On Ubuntu ARM64 in UTM with virgl, both mpv 0.41 and the GTK build from `7904550` completed the two modes. GTK rendered the first video, paused, resumed, switched files six times and shut down. Qt beta.3 selected software video on virgl and passed 19 cycles with a longest tick of 247 ms. The original fence stall remains unexplained. A private compositor does not cover every desktop compositor or kernel interaction.
+
+If GTK stalls, try `LIBGL_ALWAYS_SOFTWARE=true GSK_RENDERER=cairo Player` for that process only. CPU load may increase. Qt already renders video in software on virgl while using OpenGL for the UI. To test Qt with Mesa software rendering throughout, launch it with `LIBGL_ALWAYS_SOFTWARE=true`.
+
 After beta.2, the Mac package built with Homebrew mpv passed all 11 CTest suites and 333 headless playback checks. The build using the Swift app’s patched mpv passed the same checks and a 94-second stress run with 14 cycles, 84 Settings switches and a longest tick of 634 ms. A separate forced software video run passed 333 checks. The table below records the earlier beta baseline.
 
 | Host | CTest | Packaged playback checks | Separate Settings test |
@@ -87,7 +102,9 @@ On macOS or Linux, supply a private directory containing copies named `Preferenc
 
 The beta.3 Mac rehearsal decoded and re-encoded 1,324 playback records without semantic differences. All eight recent files passed the Qt save and reload check. Two custom themes were read. Import and rollback in a temporary profile restored the preexisting settings. Source checksums were unchanged.
 
-The [first-launch importer](README.md#first-launch-and-rollback) detects the Mac or GTK profile and requests permission before making a private snapshot. A pending journal triggers recovery before the next interactive launch. The opt-in [profile importer](README.md#trying-a-copy-of-swift-data) accepts version 3 paired palettes, remembers global track choices, fills missing Qt keys and omits external services and credentials. [Migration tests](MigrationTests.cpp) exercise invalid input, duplicate imports, an offline file, partial writes, later playback saves and rollback with edited history. Earlier themes, opaque references, physical volume changes and interruptions during live upgrades still need coverage. Keep backups before trying an import.
+The [first-launch importer](README.md#first-launch-and-rollback) detects the Mac or GTK profile and requests permission before making a private snapshot. A pending journal triggers recovery before the next interactive launch. The opt-in [profile importer](README.md#trying-a-copy-of-swift-data) accepts paired palettes and legacy single-palette skins, preserves pending color edits and global track choices, fills missing Qt keys and omits external services and credentials.
+
+On macOS, beta.4 resolves Finder bookmarks without prompting or mounting volumes. It keeps the original path when resolution fails. A replacement at the old path can still prevent tracking a move. [Migration tests](MigrationTests.cpp) exercise a same-volume rename, deduplication, invalid input, duplicate imports, an offline file, partial writes, later playback saves and rollback with edited history. Physical volume changes and interruptions during live upgrades still need coverage. Keep backups before trying an import.
 
 ## 5. Distribution
 
@@ -111,9 +128,11 @@ The local ARM64 rehearsal used disposable copies of `0.1.0-beta.1` and a tempora
 
 The subsequent [unsigned beta.2 prerelease](https://github.com/406labs/player/releases/tag/qt-v0.1.0-beta.2) exercised the live feed on all three ARM64 platforms. Beta.1 offered it on Beta, skipped it on Stable and verified the downloaded packages. Upgrades used disposable installs and headless version checks. Production signatures, interactive authorization and normal desktop relaunch still need qualification.
 
-The [preview workflow](../../.github/workflows/qt-preview.yml) runs on relevant pull requests, manual dispatch and `qt-v*` tags. Each runner builds, tests and stages a package, runs headless playback and a 90-second stress test, and uploads the package and SHA-256 file for seven days. A separate job [checks the exact five filenames and digests](update/verify-release.sh) for macOS ARM64, Linux ARM64 and x64, and Windows ARM64 and x64. Pull request jobs have read-only access.
+The [desktop workflow](../../.github/workflows/release.yml) runs on relevant pull requests, manual dispatch and release tags. Each runner builds, tests and stages a package, runs headless playback and a 90-second stress test, and uploads the package and SHA-256 file for seven days. A separate job [checks filenames and digests](update/verify-release.sh) for macOS ARM64, Linux ARM64 and x64, and Windows ARM64 and x64. Pull request jobs have read-only access.
 
-For each preview, set [VERSION.txt](VERSION.txt) to its new version. A matching tag push (for example `qt-v0.1.0-beta.3`) or a manual run with **draft** enabled prepares an unpublished release after verification. A mismatched tag fails the build. Review the unsigned assets, installation and rollback before publishing. Keep **Set as latest release** off so the existing Player feed stays separate. Only beta tags are marked as prereleases.
+Starting with beta.4, each runner [rehearses an upgrade and rollback](update/rehearse.py) from a disposable copy of beta.3, the first preview with all five packages. The script checks the published package against a pinned SHA-256 before running it. It checks the executable version before, during and after the upgrade using a temporary dpkg root, a Mac bundle swap or Windows portable directory moves. Windows uses the installer for staging and simulates the restart moves. The rehearsal skips interactive prompts and desktop relaunch.
+
+For each preview, set [VERSION.txt](VERSION.txt) to its new version. A matching tag push (for example `qt-v0.1.0-beta.4`) or a manual run with **draft** enabled prepares an unpublished release after verification. A mismatched tag fails the build. Review the unsigned assets, installation and rollback before publishing. Keep **Set as latest release** off so the existing Player feed stays separate. Only beta tags are marked as prereleases.
 
 For local signing, configure the platform before invoking `qualify.sh`. Leave these variables unset for ordinary preview checks.
 
@@ -135,7 +154,7 @@ For a future stable build, qualify a three-part final version above the installe
 bash update/prepare-successor-mac.sh "preview/Player Qt.app" successor
 ```
 
-This separate step creates a second ZIP with the name, executable, identifier and media types expected by the Swift updater. Both bundles record the minimum OS required by their bundled libraries. Keep the Qt asset beside the successor ZIP on a shared final release so the two installations can update independently. The current `v*` workflow still builds Swift. Change that workflow before a stable cutover. Never include the successor in a side-by-side beta.
+The workflow runs this step only for a final version. It creates a second Qt ZIP with the name, executable, identifier and media types expected by the Swift updater. Both bundles record the minimum OS required by their bundled libraries. The release check requires both ZIPs on stable and rejects the successor ZIP on beta. A matching `vX.Y.Z` tag prepares an unpublished stable draft after all five builds pass. Check the version against the last published Player, verify signatures and review the extracted apps before publishing manually. No Swift or GTK app is built by this workflow.
 
 A disposable build using version 0.5.0 passed staging through the original Swift updater and Qt installer with compatible dependencies. No stable release or in-place installation was made. Still exercise a real restart, file associations and rollback with production signatures. The Linux GTK AppImage requires an explicit move to the DEB. Windows has no legacy Swift app.
 
