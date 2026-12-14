@@ -30,7 +30,7 @@ Column {
         SettingsText { heading: true; text: qsTr("History cards") }
         Option { key: "posters";
             label: qsTr("Show series posters")
-            detail: qsTr("Show the full series cover on each card. When it is off or no poster is found, the card shows a frame from the local file.")
+            detail: qsTr("Fill the artwork area with the series poster. When this is off or no poster is found, the card shows a frame from the local file.")
         }
         Option { key: "highResolution"; enabled: tvmaze.options.posters
             label: qsTr("Use high-resolution posters")
