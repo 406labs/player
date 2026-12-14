@@ -279,6 +279,13 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             return player.previewUsec == qRound64(target * 1000000.) &&
                 !player.previewApproximate && previewVisible();
         };
+        // Software GL can spend most of the 12-second fixture rendering the
+        // first frame at each width. Give the live hover its own playback time.
+        player.seek(1.);
+        if (player.paused) player.togglePause();
+        if (!until("playback advances from the start before live hover", [&] {
+            return !player.paused && player.position > 1.1 && player.position < 6. && !feedback->isVisible();
+        })) return false;
         const double beforeHover = player.position;
         int motion = 0;
         if (!until("moving hover shows thumbnail pixels while playing", [&] {
