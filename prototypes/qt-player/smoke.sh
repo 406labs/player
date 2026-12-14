@@ -31,7 +31,24 @@ ffmpeg -nostdin -loglevel error -f lavfi -i 'color=red:size=640x360:rate=24:dura
   -map_chapters 2 -map 0:v -map 1:a -map 1:a \
   -metadata:s:a:0 title=Original -metadata:s:a:1 title=Commentary -c:a aac \
   -vf "$filter" -c:v libx264 -preset ultrafast -pix_fmt yuv420p "$tmp/Episode 2.mkv"
-printf '1\n00:00:00,100 --> 00:00:11,000\nPlayer subtitle check\n' > "$tmp/Episode 2.srt"
+cat > "$tmp/Episode 2.srt" <<'SUBTITLES'
+1
+00:00:00,100 --> 00:00:02,500
+Opening line
+
+2
+00:00:03,000 --> 00:00:06,500
+SUBTITLES
+# Windows-1252 quotes and an accented vowel exercise sidecar decoding in sync and clip export.
+# Keep enough bright glyphs for the pixel check even when the sync drawer
+# shrinks the video to 236 px high and libass renders a compact fallback font.
+printf 'Player subtitle check \223caf\351\224\nSecond line for the timing check\n' >> "$tmp/Episode 2.srt"
+cat >> "$tmp/Episode 2.srt" <<'SUBTITLES'
+
+3
+00:00:07,000 --> 00:00:11,000
+Closing line
+SUBTITLES
 cp "$tmp/Episode 2.mkv" "$tmp/Episode 10.mkv"
 mkdir "$tmp/Season 2"
 cp "$tmp/Episode 2.mkv" "$tmp/Season 2/Episode 1.mkv"
@@ -45,11 +62,16 @@ title=Intro
 [CHAPTER]
 TIMEBASE=1/1000
 START=10000
-END=12000
+END=20000
 title=Main
+[CHAPTER]
+TIMEBASE=1/1000
+START=20000
+END=32000
+title=Outro
 INTRO
-ffmpeg -nostdin -loglevel error -i "$tmp/Episode 2.mkv" -f ffmetadata -i "$tmp/intro.txt" \
-  -map 0 -map_chapters 1 -c copy "$tmp/Season 2/Intro.mkv"
+ffmpeg -nostdin -loglevel error -stream_loop 2 -i "$tmp/Episode 2.mkv" -f ffmetadata -i "$tmp/intro.txt" \
+  -map 0 -map_chapters 1 -t 32 -c copy "$tmp/Season 2/Intro.mkv"
 ffmpeg -nostdin -loglevel error -i "$tmp/Episode 2.mkv" -vn -c:a copy "$tmp/Season 2/Audio only.m4a"
 if [ -n "${PLAYER_QT_SOAK_SECONDS:-}" ]; then
     "$binary" --headless --soak "$PLAYER_QT_SOAK_SECONDS" "$tmp/Episode 2.mkv"

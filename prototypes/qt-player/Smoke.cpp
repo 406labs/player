@@ -12,9 +12,14 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QElapsedTimer>
+#include <QEnterEvent>
 #include <QGuiApplication>
+#include <QJSValue>
 #include <QOffscreenSurface>
 #include <QMouseEvent>
+#include <QMap>
+#include <QWheelEvent>
+#include <QPointingDevice>
 #include <QKeyEvent>
 #include <QOpenGLContext>
 #include <QOpenGLFramebufferObject>
@@ -24,6 +29,7 @@
 #include <QQuickRenderTarget>
 #include <QQuickWindow>
 #include <QQuickItem>
+#include <QScreen>
 #include <QThread>
 #include <cmath>
 #include "PlaybackSoak.h"
@@ -140,6 +146,12 @@ int runPresentationSmoke(QQuickWindow &window, QQuickItem &root, Playback &playe
 int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl &control,
              QQuickWindow &window, QQuickItem &root, Playback &player, const QString &output, int soakSeconds, int benchmark) {
     if (!control.initialize()) { qCritical("Cannot initialize the Qt Quick renderer"); return 2; }
+    // An unmapped window gets no native resize event. Give Qt's popup overlay
+    // the same bounds as the rendered scene so it can place and flip menus.
+    auto *content = window.contentItem();
+    content->setSize(window.size());
+    QObject::connect(&window, &QWindow::widthChanged, content, &QQuickItem::setWidth);
+    QObject::connect(&window, &QWindow::heightChanged, content, &QQuickItem::setHeight);
     auto item = [&](const char *name) { return root.findChild<QQuickItem *>(name); };
     auto *video = item("video");
     auto *rail = item("rail");
@@ -179,7 +191,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
     const auto whitePixels = [&] {
         QImage im = capture();
         int count = 0;
-        for (int y = im.height()/2; y < video->height(); ++y)
+        for (int y = video->height()/2; y < video->height(); ++y)
             for (int x = video->width()/5; x < video->width()*4/5; ++x) {
                 auto c = im.pixelColor(x,y);
                 if (c.red()>200 && c.green()>200 && c.blue()>200) ++count;
@@ -198,9 +210,11 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         auto *picture = item("previewImage");
         auto *pip = item("pipButton");
         auto *feedback = item("feedback");
+        auto *feedbackMessage = item("feedbackMessage");
+        auto *feedbackChapter = item("feedbackChapter");
         auto *bar = item("feedbackProgress");
         auto *toggle = root.findChild<QObject *>("togglePlayback");
-        if (!timeline || !picture || !pip || !feedback || !bar || !toggle) return false;
+        if (!timeline || !picture || !pip || !feedback || !feedbackMessage || !feedbackChapter || !bar || !toggle) return false;
         QFocusEvent focusIn(QEvent::FocusIn);
         QCoreApplication::sendEvent(&window, &focusIn);
         const auto keyPress = [&](Qt::Key key, Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
@@ -215,7 +229,9 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         })) return false;
         const auto card = [&](const QString &symbol, const QString &message, bool progress = false) {
             return feedback->isVisible() && feedback->property("symbol") == symbol &&
-                feedback->property("message") == message && bar->isVisible() == progress;
+                feedbackMessage->property("text") == message && !feedbackMessage->property("truncated").toBool() &&
+                feedback->x() + feedback->width() <= root.width() - feedback->property("margin").toReal() &&
+                bar->isVisible() == progress;
         };
         // Mirror PlayerApp.runInteractionSmokeTest. A property notification on its own
         // must never produce a card, even if it changes the transport button.
@@ -236,9 +252,10 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             return true;
         };
         if (!resizeVideo()) return false;
-        const auto mouse = [&](QPointF point, QEvent::Type type, Qt::MouseButtons buttons) {
+        const auto mouse = [&](QPointF point, QEvent::Type type, Qt::MouseButtons buttons,
+                               Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
             const auto button = type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton;
-            QMouseEvent event(type, point, point, window.mapToGlobal(point), button, buttons, Qt::NoModifier);
+            QMouseEvent event(type, point, point, window.mapToGlobal(point), button, buttons, modifiers);
             QCoreApplication::sendEvent(&window, &event);
         };
         const auto pointer = [&](QQuickItem *item, qreal fraction, QEvent::Type type) {
@@ -288,6 +305,21 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             return !player.paused && player.position > pausedAt + .05 && card("play", "Playing");
         })) return false;
         if (!output.isEmpty()) capture().save(output + ".playing.png");
+        auto *qualityPrefs = qobject_cast<Preferences *>(qmlContext(&root)->contextProperty("prefs").value<QObject *>());
+        if (!qualityPrefs) return false;
+        const auto scale = [&] {
+            char *value = mpv_get_property_string(player.handle(), "scale");
+            const QByteArray name(value);
+            mpv_free(value);
+            return name;
+        };
+        // Drive the same callback as the power monitor without changing host power.
+        qualityPrefs->powerSourceChanged(false);
+        qualityPrefs->powerSourceChanged(true);
+        if (!until("automatic unplug shows Efficient with a leaf during playback", [&] {
+            return !player.paused && scale() == "bilinear" && card("leaf", "Efficient");
+        })) return false;
+        if (!output.isEmpty()) capture().save(output + ".efficient.png");
         if (!space() || !space() || !space() || !until("rapid toggles end paused", [&] {
             int paused = 0;
             return player.paused && card("pause", "Paused")
@@ -308,6 +340,24 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             qCritical() << "Unexpected card lifetime (ms)" << elapsed.elapsed();
             return false;
         }
+        qualityPrefs->powerSourceChanged(false);
+        if (!until("automatic plug-in shows High Quality with a plug while paused", [&] {
+            return player.paused && scale() == "lanczos" && card("powerplug", "High Quality")
+                && qualityPrefs->property("quality").toInt() == 0;
+        })) return false;
+        if (!output.isEmpty()) capture().save(output + ".high-quality.png");
+        if (!until("quality card dismisses while paused", [&] { return player.paused && !feedback->isVisible(); })) return false;
+        qualityPrefs->powerSourceChanged(false);
+        if (feedback->isVisible()) { qCritical("FAIL repeated AC notification showed a card"); return false; }
+        qualityPrefs->setProperty("quality", 1);
+        qualityPrefs->powerSourceChanged(false);
+        if (feedback->isVisible() || scale() != "bilinear") return false;
+        qualityPrefs->setProperty("quality", 2);
+        qualityPrefs->powerSourceChanged(true);
+        if (feedback->isVisible() || scale() != "lanczos") return false;
+        qualityPrefs->setProperty("quality", 0);
+        if (feedback->isVisible()) return false;
+        qInfo("PASS unchanged power, manual overrides and choosing Automatic stay silent");
         player.seek(4);
         if (!until("exact seek with feedback", [&] {
             return std::abs(player.position - 4.) < .2 && card("skipForward", "0:04 / 0:12", true);
@@ -317,9 +367,28 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         {
             auto *sync = qobject_cast<SubtitleSync *>(qmlContext(&root)->contextProperty("subtitleSync").value<QObject *>());
             if (!sync) return false;
-            QMetaObject::invokeMethod(&root, "openSync", Q_ARG(QVariant, true));
-            if (!until("visual sync loads selected text track", [&] {
-                return item("syncPane")->isVisible() && !sync->rows().isEmpty();
+            auto *side = item("syncPane");
+            auto *bottom = item("visualSync");
+            auto *viewport = item("videoViewport");
+            const bool transcript = root.property("transcriptEnabled").toBool();
+            if (!bottom || !viewport || (transcript && !side)) return false;
+            // The offscreen window has no platform shortcut dispatcher.
+            const auto toggleSync = [&](bool visual) {
+                auto *shortcut = root.findChild<QObject *>(visual ? "toggleVisualSync" : "toggleSubtitleTiming");
+                return shortcut && shortcut->property("enabled").toBool()
+                    && shortcut->property("sequence").toString() == (visual ? "Ctrl+S" : "Ctrl+Alt+S")
+                    && QMetaObject::invokeMethod(shortcut, "activated");
+            };
+            const auto originalSize = video->size();
+            pointer(video, .12, QEvent::MouseMove);
+            if (!toggleSync(true) || !until("drawer animates over stable video backing", [&] {
+                return bottom->opacity() > 0 && bottom->opacity() < 1 && viewport->height() < originalSize.height()
+                    && video->size() == originalSize;
+            })) return false;
+            if (!until("visual sync opens below the full-width controller without the transcript", [&] {
+                return bottom->opacity() == 1 && (!side || !side->isVisible()) && !sync->rows().isEmpty()
+                    && rail->width() == root.width() && rail->y() + rail->height() == bottom->y()
+                    && video->height() == rail->y();
             })) return false;
             if (!until("visual sync decodes the selected audio waveform", [&] {
                 return sync->peaks(0, 12, 120).size() == 120;
@@ -327,6 +396,160 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             sync->select(0);
             auto *plot = item("subtitleTimeline");
             if (!plot) return false;
+            const auto wheel = [&](int delta, Qt::KeyboardModifiers modifiers = Qt::ControlModifier) {
+                const auto point = plot->mapToScene(plot->boundingRect().center());
+                QWheelEvent event(point, window.mapToGlobal(point), {}, QPoint(0, delta), Qt::NoButton,
+                                  modifiers, Qt::NoScrollPhase, false);
+                QCoreApplication::sendEvent(&window, &event);
+            };
+            wheel(120);
+            if (!until("modified scroll zooms the visual timeline", [&] {
+                return bottom->property("span").toDouble() < 30;
+            })) return false;
+            wheel(-120);
+            if (!until("reverse zoom restores the thirty-second range", [&] {
+                return std::abs(bottom->property("span").toDouble() - 30.) < .001;
+            })) return false;
+            // The fixture lasts 12 seconds. Zoom in five notches and pan to its start.
+            wheel(600);
+            wheel(1200, Qt::NoModifier);
+            const auto origin = [&] { return bottom->property("origin").toDouble(); };
+            const auto span = [&] { return bottom->property("span").toDouble(); };
+            const double zoomed = span();
+            const auto cueRects = [&] {
+                QMap<int, QRectF> rects;
+                for (auto *child : plot->childItems())
+                    if (child->objectName() == "waveformCue")
+                        rects.insert(child->property("index").toInt(), child->mapRectToScene(child->boundingRect()));
+                return rects.values();
+            };
+            if (!until("zoomed timeline shows all three test cues", [&] {
+                return origin() == 0 && zoomed < player.duration && cueRects().size() == 3;
+            })) return false;
+            const auto cueX = cueRects()[1].x();
+            const auto pausedPosition = player.position;
+            QPointingDevice pad("Test trackpad", 42, QInputDevice::DeviceType::TouchPad,
+                                QPointingDevice::PointerType::Finger, QInputDevice::Capability::PixelScroll, 2, 0);
+            const auto swipe = [&](QPoint pixels, Qt::KeyboardModifiers modifiers = Qt::NoModifier,
+                                   Qt::ScrollPhase phase = Qt::ScrollUpdate) {
+                const auto point = plot->mapToScene({plot->width() / 4, plot->property("cueTop").toReal() + 8});
+                // A gesture can start with just pixels. Subsequent updates also carry wheel units.
+                QWheelEvent event(point, window.mapToGlobal(point), pixels,
+                                  phase == Qt::ScrollBegin ? QPoint() : pixels * 2, Qt::NoButton, modifiers,
+                                  phase, false, Qt::MouseEventSynthesizedBySystem, &pad);
+                QCoreApplication::sendEvent(&window, &event);
+            };
+            swipe({40, 0}, Qt::NoModifier, Qt::ScrollBegin);
+            if (!until("horizontal trackpad scroll pans visual sync by the finger distance", [&] {
+                const auto rects = cueRects();
+                return rects.size() == 3 && std::abs(cueX - rects[1].x() - 40) < .01 && span() == zoomed;
+            })) return false;
+            swipe({1, 30});
+            if (!until("vertical trackpad scroll uses the dominant axis", [&] {
+                return std::abs(origin() * plot->width() / span() - 70) < .01;
+            })) return false;
+            const double anchorTime = origin() + span() / 4;
+            swipe({50, 0}, Qt::ControlModifier);
+            if (!until("modified trackpad scroll zooms around the pointer without seeking", [&] {
+                return span() < zoomed && std::abs(origin() + span() / 4 - anchorTime) < .001
+                    && std::abs(player.position - pausedPosition) < .01 && !sync->canUndo();
+            })) return false;
+            swipe({0, -50}, Qt::ControlModifier);
+            swipe({-160, 0});
+            swipe({}, Qt::NoModifier, Qt::ScrollEnd);
+            if (!until("reverse scroll stops at the start of the timeline", [&] {
+                return origin() == 0 && std::abs(span() - zoomed) < .001;
+            })) return false;
+            wheel(-120, Qt::NoModifier);
+            if (!until("mouse wheel pans without zooming or seeking", [&] {
+                return origin() > 0 && std::abs(span() - zoomed) < .001 && std::abs(player.position - pausedPosition) < .01;
+            })) return false;
+            wheel(120, Qt::NoModifier);
+            wheel(-600);
+            // Compare the drag preview with the first frames after mouse-up.
+            if (!until("three subtitle cues ready for dragging", [&] {
+                return std::abs(span() - 30.) < .001 && cueRects().size() == 3;
+            })) return false;
+            if (!until("sync preserves Windows-1252 accents and punctuation", [&] {
+                const auto rows = sync->range(4., .1);
+                return rows.size() == 1 && rows.first().toMap()["text"].toString().contains(QStringLiteral("“café”"));
+            })) return false;
+            const auto original = cueRects();
+            const QPointF middle = original[1].center();
+            const auto preview = [&](int dx, bool scoped) {
+                const auto rects = cueRects();
+                if (rects.size() != 3 || sync->canUndo() || !bottom->property("gesture").toBool()) return false;
+                for (int i = 0; i < 3; ++i) {
+                    const int expected = scoped && i == 0 ? 0 : dx;
+                    if (std::abs(rects[i].x() - original[i].x() - expected) > .1) return false;
+                }
+                return true;
+            };
+            const QPointF right = middle + QPointF(52, 0);
+            mouse(middle, QEvent::MouseButtonPress, Qt::LeftButton);
+            mouse(right, QEvent::MouseMove, Qt::LeftButton, Qt::AltModifier);
+            swipe({0, 40}, Qt::ControlModifier);
+            if (!until("all cues move together during drag before committing", [&] { return preview(52, false); })) return false;
+            if (!output.isEmpty()) capture().save(output + ".dragging.png");
+            if (!until("focus outline covers the zero-second gridline", [&] {
+                const auto im = capture();
+                const auto corner = plot->mapToScene({}).toPoint();
+                return plot->hasActiveFocus()
+                    && im.pixelColor(corner + QPoint(0, 45)).rgb() == root.property("accent").value<QColor>().rgb();
+            })) return false;
+            QMetaObject::invokeMethod(bottom, "cancelDrag");
+            mouse(right, QEvent::MouseButtonRelease, Qt::NoButton);
+            if (!until("cancel restores every cue without an undo entry", [&] {
+                return cueRects() == original && !sync->canUndo();
+            })) return false;
+            const auto drop = [&](QPointF point, const QString &name) {
+                const auto expected = cueRects();
+                const auto selected = expected[1].toAlignedRect().adjusted(2, 2, -2, -2);
+                const auto previewImage = capture().copy(selected);
+                mouse(point, QEvent::MouseButtonRelease, Qt::NoButton);
+                // Render before dispatching queued callbacks. An eventual match
+                // would miss a one-frame jump back to the pre-drag positions.
+                for (int i = 0; i < 4; ++i) {
+                    if (i) QCoreApplication::processEvents();
+                    const auto image = capture();
+                    const auto actual = cueRects();
+                    bool stable = actual.size() == expected.size();
+                    for (int j = 0; stable && j < actual.size(); ++j)
+                        stable = actual[j].toRect() == expected[j].toRect();
+                    const bool sameText = image.copy(selected) == previewImage;
+                    if (!sync->canUndo() || bottom->property("gesture").toBool() || !stable || !sameText) {
+                        qCritical() << "FAIL subtitle drop" << name << "frame" << i << expected << actual
+                                    << "undo" << sync->canUndo() << "gesture" << bottom->property("gesture")
+                                    << "geometry" << stable << "pixels" << sameText;
+                        if (!output.isEmpty()) image.save(output + ".drop-failed.png");
+                        return false;
+                    }
+                }
+                qInfo().noquote() << "PASS" << name << "drop preserves preview from the first frame";
+                return true;
+            };
+            mouse(middle, QEvent::MouseButtonPress, Qt::LeftButton);
+            mouse(right, QEvent::MouseMove, Qt::LeftButton, Qt::AltModifier);
+            if (!preview(52, false) || !drop(right, "whole-track")) return false;
+            sync->undo();
+            if (!until("undo restores the original positions after a drop", [&] {
+                return cueRects() == original && !sync->canUndo();
+            })) return false;
+            const QPointF left = middle - QPointF(26, 0);
+            mouse(middle, QEvent::MouseButtonPress, Qt::LeftButton, Qt::ControlModifier);
+            mouse(left, QEvent::MouseMove, Qt::LeftButton, Qt::AltModifier);
+            if (!until("scoped drag moves later cues and separates overlaps live", [&] {
+                return preview(-26, true) && cueRects()[1].top() > original[0].bottom();
+            })) return false;
+            if (!drop(left, "scoped")) return false;
+            if (!until("release applies the previewed scope once", [&] {
+                const double delta = -26 * 30. / plot->width();
+                return sync->canUndo() && player.timing().shift(.1) == 0
+                    && std::abs(player.timing().shift(3) - delta) < .001
+                    && std::abs(player.timing().shift(7) - delta) < .001;
+            })) return false;
+            sync->undo();
+            sync->select(0);
             plot->forceActiveFocus();
             const auto before = player.position;
             if (!keyPress(Qt::Key_Right) || !until("focused waveform adjusts the whole track without seeking", [&] {
@@ -348,10 +571,156 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
                 return false;
             }
             if (!output.isEmpty()) capture().save(output + ".sync.png");
-            sync->undo();
-            if (!until("undo restores original cues", [&] { return player.timing().shifts.empty(); })) return false;
-            QMetaObject::invokeMethod(item("syncPane"), "close");
-            frame();
+            window.resize(320, 200);
+            if (!until("small visual drawer keeps controller and plot in bounds", [&] {
+                return rail->y() > 0 && plot->height() >= 50 && bottom->y() + bottom->height() == 200;
+            })) return false;
+            if (!output.isEmpty()) capture().save(output + ".small-sync.png");
+            auto *search = item("syncSearch");
+            auto *undo = item("syncUndo");
+            auto *save = item("syncExport");
+            if (!search || !undo || !save || !save->isEnabled() || item("syncMore")) return false;
+            click(item("syncOpenSearch"), .5);
+            if (!until("compact drawer shows inline search and export together", [&] {
+                return search->hasActiveFocus() && search->isVisible() && save->isVisible()
+                    && search->mapToScene({search->width(), 0}).x() < undo->mapToScene({}).x();
+            })) return false;
+            search->setProperty("text", "cafe subtitel");
+            if (!until("accent-insensitive fuzzy match selects the line without seeking", [&] {
+                return sync->selected() == 1 && !root.property("canControl").toBool()
+                    && std::abs(player.position - before) < .1;
+            })) return false;
+            if (!output.isEmpty()) capture().save(output + ".small-sync-search.png");
+            search->setProperty("text", "line");
+            if (!until("search leaves surrounding subtitle blocks visible", [&] {
+                return sync->selected() == 0 && item("syncNextMatch")->isVisible() && cueRects().size() == 3;
+            })) return false;
+            click(item("syncNextMatch"), .5);
+            if (!until("next result selects the second subtitle", [&] { return sync->selected() == 1; })) return false;
+            keyPress(Qt::Key_Escape);
+            if (!until("Escape clears search without closing the waveform", [&] {
+                return !search->isVisible() && bottom->isEnabled() && sync->adjusted();
+            })) return false;
+            window.resize(800, 546);
+            if (!until("visual drawer recovers after resizing", [&] { return bottom->width() == 800; })) return false;
+            player.setDelay(false, .4);
+            sync->shift(.6, true);
+            click(undo, .5);
+            if (!until("undo removes only the last scoped edit", [&] {
+                return sync->canUndo() && std::abs(player.timing().offset-.4)<.001 &&
+                    std::abs(player.timing().shift(3)-.3)<.001;
+            })) return false;
+            click(undo, .5);
+            if (!until("undo restores prior whole-track timing", [&] {
+                return sync->canUndo() && std::abs(player.timing().offset)<.001 && player.timing().shift(.1)>.29;
+            })) return false;
+            click(undo, .5);
+            if (!until("undo restores original cues and exhausts history", [&] {
+                return !sync->canUndo() && !undo->isEnabled() && player.timing().shifts.empty();
+            })) return false;
+            const auto selectCue = [&](int index) {
+                const auto point = cueRects().at(index).center();
+                mouse(point, QEvent::MouseButtonPress, Qt::LeftButton);
+                mouse(point, QEvent::MouseButtonRelease, Qt::NoButton);
+            };
+            search->setProperty("text","cafe");
+            if (!output.isEmpty()) capture().save(output + ".sync-search.png");
+            search->setProperty("text","");
+            selectCue(1);
+            const double firstPoint = player.position;
+            sync->match(false);
+            if (!until("matched cue starts at the paused cursor", [&] {
+                return sync->firstLine() == 1 &&
+                    std::abs(player.timing().videoTime(3, 3) - firstPoint) < .001;
+            })) return false;
+            player.seek(9);
+            if (!until("first match survives seeking", [&] {
+                return sync->anchored() && std::abs(player.position - 9.) < .1;
+            })) return false;
+            const double secondPoint = player.position;
+            selectCue(2);
+            sync->match(true);
+            if (!until("two-point correction aligns both cues and changes the rate", [&] {
+                return !sync->anchored() && sync->rate() > 1.1 &&
+                    std::abs(player.timing().videoTime(3, 3) - firstPoint) < .001 &&
+                    std::abs(player.timing().videoTime(7, 7) - secondPoint) < .001;
+            })) return false;
+            QTemporaryDir exports;
+            QFile captions(exports.filePath("corrected.srt"));
+            if (!exports.isValid() || !sync->exportTo(captions.fileName(), false) || !captions.open(QIODevice::ReadOnly)) return false;
+            const auto exported = SubtitleTiming::parseSrt(captions.readAll());
+            if (!until("standalone SRT preserves both matches and text", [&] {
+                return exported.size() == 3 && std::abs(exported[1].start - firstPoint) < .001
+                    && std::abs(exported[2].start - secondPoint) < .001 && exported[1].text.contains(QStringLiteral("café"));
+            })) return false;
+            sync->reset();
+            if (!until("reset restores the track after drift correction", [&] {
+                return !sync->adjusted() && sync->canUndo() && !sync->anchored() && cueRects() == original;
+            })) return false;
+            sync->select(0);
+            player.seek(4);
+            if (!until("subtitle reset restores playback text", [&] {
+                return std::abs(player.position - 4.) < .1 && whitePixels() > 70;
+            })) return false;
+            if (!transcript) {
+                if (!until("transcript disabled without a search field or active shortcut", [&] {
+                    const auto rects = cueRects();
+                    return !side && !item("subtitleSearch") && !toggleSync(false)
+                        && !rects.isEmpty() && rects.first().height() == 21;
+                })) return false;
+                plot->forceActiveFocus();
+                if (!toggleSync(true) || !until("closing visual sync restores playback geometry and focus", [&] {
+                    return !bottom->isVisible() && video->size() == originalSize && window.activeFocusItem() == video;
+                })) return false;
+                if (!toggleSync(true) || !until("visual sync begins reopening", [&] {
+                    return bottom->opacity() > .1 && bottom->opacity() < .95;
+                })) return false;
+                if (!toggleSync(true) || !until("reversing the drawer restores full video", [&] {
+                    return !bottom->isVisible() && viewport->size() == originalSize && video->size() == originalSize;
+                })) return false;
+            } else {
+                if (!toggleSync(false) || !until("timing panel shares selection with full-width visual drawer", [&] {
+                    return side->opacity() == 1 && side->height() == bottom->y() && side->x() == rail->width()
+                        && video->width() == rail->width() && bottom->width() == root.width() && sync->selected() == 0;
+                })) return false;
+                // ListView and Repeater delegates belong to the visual tree.
+                const auto visualChild = [](QQuickItem *parent, const char *name) -> QQuickItem * {
+                    auto pending = parent->childItems();
+                    while (!pending.isEmpty()) {
+                        auto *child = pending.takeLast();
+                        if (child->objectName() == name) return child;
+                        pending.append(child->childItems());
+                    }
+                    return nullptr;
+                };
+                if (!until("subtitle sidecar hides format, aligns time above dialogue and uses slim cues", [&] {
+                    const auto *stamp = visualChild(side, "cueTimestamp");
+                    const auto *text = visualChild(side, "cueDialogue");
+                    const auto *cue = visualChild(plot, "waveformCue");
+                    if (!stamp || !text || !cue || !sync->hasTrack() || item("subtitleTrackLabel")->isVisible()) return false;
+                    const auto top = stamp->mapToScene({});
+                    const auto below = text->mapToScene({});
+                    return top.x() == below.x() && top.y() + stamp->height() < below.y() && cue->height() == 21;
+                })) return false;
+                pointer(video, .5, QEvent::MouseMove);
+                if (!output.isEmpty()) capture().save(output + ".both.png");
+                item("subtitleSearch")->forceActiveFocus();
+                if (!toggleSync(true) || !until("timing panel stays beside controller when visual sync closes", [&] {
+                    return side->height() == root.height() && !bottom->isVisible() && side->isVisible()
+                        && video->height() == rail->y() && sync->selected() == 0;
+                })) return false;
+                if (!output.isEmpty()) capture().save(output + ".timing.png");
+                if (!toggleSync(false) || !until("closing timing restores playback geometry and focus", [&] {
+                    return !side->isVisible() && video->size() == originalSize && window.activeFocusItem() == video;
+                })) return false;
+                if (!toggleSync(false) || !until("timing slides beside a stable video surface", [&] {
+                    return side->opacity() > .1 && side->opacity() < .95 && video->size() == originalSize
+                        && viewport->width() == side->x() && viewport->width() < originalSize.width();
+                })) return false;
+                if (!toggleSync(false) || !until("reversing mid-transition restores full video", [&] {
+                    return !side->isVisible() && viewport->size() == originalSize && video->size() == originalSize;
+                })) return false;
+            }
         }
         {
             auto &clips = *qobject_cast<ClipExport *>(qmlContext(&root)->contextProperty("clips").value<QObject *>());
@@ -361,7 +730,10 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         if (!until("subtitle toggle removes glyphs", [&] { return !player.subtitles && whitePixels() < 20; })) return false;
         auto *tools = root.findChild<QObject *>("tools");
         if (!tools) return false;
-        const auto closeTools = [&] { QMetaObject::invokeMethod(tools, "close"); frame(); };
+        const auto closeTools = [&] {
+            QMetaObject::invokeMethod(tools, "close");
+            return until("tools finish closing", [&] { return !tools->property("visible").toBool(); });
+        };
         if (!until("two audio tracks and an SRT sidecar", [&] {
             return player.audioTracks.size() == 2 && player.subtitleTracks.size() == 1;
         })) return false;
@@ -437,7 +809,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         })) return false;
         click(mute, .5);
         if (!until("unmute restores previous level", [&] { return volumeIs(50); })) return false;
-        closeTools();
+        if (!closeTools()) return false;
         if (!keyPress(Qt::Key_Up) || !until("Up raises volume after closing popover", [&] { return volumeIs(55); })) return false;
         if (!keyPress(Qt::Key_Down) || !until("Down lowers volume", [&] { return volumeIs(50); })) return false;
 
@@ -479,23 +851,58 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         if (!until("numeric episode order, no subfolders", [&] {
             return player.episodes == QStringList{"Episode 2.mkv", "Episode 10.mkv"} && player.episode == 0;
         })) return false;
+        const auto beforeSidebar = video->size();
+        auto *left = item("leftPanel");
+        auto *pictureArea = item("videoViewport");
         click(item("episodesButton"), .5);
-        if (!until("episodes sidebar clears stale feedback", [&] {
-            return item("episodeList")->isVisible() && !feedback->isVisible();
+        if (!until("left sidebar moves video and controls together with a stable backing", [&] {
+            return left && left->opacity() > 0 && left->opacity() < 1 && pictureArea->x() > 0
+                && pictureArea->x() == rail->x() && video->size() == beforeSidebar;
+        })) return false;
+        if (!until("episodes dock beside video and controls and clear stale feedback", [&] {
+            return left->opacity() == 1 && left->height() == root.height() && left->width() == 281
+                && rail->x() == left->width() && rail->width() + rail->x() == root.width()
+                && video->width() == rail->width() && video->height() == rail->y()
+                && item("episodeList")->isVisible() && !feedback->isVisible();
         })) return false;
         for (const auto size : {QSize(320,200), QSize(398,255), QSize(800,546)}) {
             window.resize(size);
             if (!until("episode header fits beside its actions and a row stays visible", [&] {
                 auto *heading = item("episodesTitle");
                 auto *actions = item("episodeActions");
+                auto *chapters = item("chaptersTab");
                 return heading && actions && heading->isVisible() && heading->width() >= heading->implicitWidth()
-                    && heading->x() + heading->width() + 8 <= actions->x()
+                    && chapters && chapters->isVisible() && chapters->width() >= chapters->implicitWidth()
+                    && heading->x() + heading->width() + 8 <= chapters->x()
+                    && chapters->x() + chapters->width() <= actions->x() && rail->width() >= 320
                     && actions->x() + actions->width() <= actions->parentItem()->width()
                     && item("episodeList")->height() >= 52;
             })) return false;
         }
+        pointer(video, .5, QEvent::MouseMove);
         if (!output.isEmpty()) capture().save(output + ".episodes.png");
+        click(item("chaptersTab"), .5);
+        if (!until("chapters tab follows the current time", [&] {
+            return item("episodeList")->property("count") == 3 && item("episodeList")->property("currentIndex") == 2;
+        })) return false;
+        QCoreApplication::processEvents();
+        if (!output.isEmpty()) capture().save(output + ".chapters.png");
         auto *search = item("episodeSearch");
+        search->setProperty("text", "Middle");
+        if (!until("chapters search filters by title", [&] { return item("episodeList")->property("count") == 1; })) return false;
+        auto *chapterList = item("episodeList");
+        const auto chapterPoint = chapterList->mapToScene(QPointF(70, 20));
+        mouse(chapterPoint, QEvent::MouseButtonPress, Qt::LeftButton);
+        mouse(chapterPoint, QEvent::MouseButtonRelease, Qt::NoButton);
+        if (!until("choosing a filtered chapter seeks and keeps the panel open", [&] {
+            return left->isEnabled() && std::abs(player.position - 4.) < .2;
+        })) return false;
+        click(item("episodesTitle"), .5);
+        player.seek(10);
+        if (!until("switching back restores the folder list", [&] {
+            return item("episodeList")->property("count") == 2 && search->property("text").toString().isEmpty()
+                && std::abs(player.position - 10.) < .2;
+        })) return false;
         search->forceActiveFocus();
         keyPress(Qt::Key_Space);
         keyPress(Qt::Key_Left);
@@ -506,7 +913,8 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         search->setProperty("text", "");
         click(video, .8);
         if (!until("outside click dismisses episodes and restores playback focus", [&] {
-            return !item("episodeList")->isVisible() && window.activeFocusItem() == video;
+            return !item("episodeList")->isVisible() && window.activeFocusItem() == video
+                && rail->x() == 0 && video->size() == beforeSidebar;
         })) return false;
         if (!resizeVideo()) return false;
         for (int width : {538, 537, 398, 397, 320, 800}) {
@@ -519,7 +927,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             if (width == 320) {
                 click(item("more"), .5);
                 if (!until("overflow menu opens", [&] { return tools->property("visible").toBool() && tools->property("page") == "more"; })) return false;
-                closeTools();
+                if (!closeTools()) return false;
             }
         }
         pointer(timeline, .42, QEvent::MouseMove);
@@ -543,14 +951,125 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         if (!output.isEmpty()) capture().save(output + ".pip.png");
         click(item("play"), .5);
         if (!until("PiP pause uses compact card", [&] { return player.paused && card("pause", "Paused"); })) return false;
-        const auto hiddenControls = [&] { return !rail->isVisible() && !rail->isEnabled() && rail->opacity() == 0; };
-        const auto shownControls = [&] { return rail->isVisible() && rail->isEnabled() && rail->opacity() == 1; };
-        pointer(item("play"), .5, QEvent::MouseMove);
-        if (!until("paused PiP hides controls under a stationary cursor", hiddenControls)) return false;
+        {
+            auto *style = qmlContext(&root)->contextProperty("ui").value<QObject *>();
+            auto *bubble = picture->parentItem();
+            auto *time = item("previewTime");
+            auto *chapter = item("previewChapter");
+            if (!style || !bubble || !time || !chapter) return false;
+            const auto saved = qualityPrefs->property("appearance");
+            pointer(timeline, .5, QEvent::MouseMove);
+            for (const int mode : {2, 1}) {
+                qualityPrefs->setProperty("appearance", QVariantMap{{"mode", mode}, {"selected", 3}});
+                if (!until(mode == 2 ? "PiP thumbnail uses the dark theme" : "hovered PiP thumbnail follows the light theme", [&] {
+                    if (!previewReady() || !chapter->isVisible() || style->property("mode").toInt() != mode) return false;
+                    const auto footer = bubble->mapToScene({10, bubble->height() - 12}).toPoint();
+                    return capture().pixelColor(footer).rgb() == style->property("panel").value<QColor>().rgb()
+                        && time->property("color").value<QColor>().rgb() == style->property("text").value<QColor>().rgb()
+                        && chapter->property("color").value<QColor>().rgb() == style->property("muted").value<QColor>().rgb();
+                })) return false;
+                if (!output.isEmpty()) capture().save(output + (mode == 2 ? ".pip-hover-dark.png" : ".pip-hover-light.png"));
+            }
+            pointer(video, .5, QEvent::MouseMove);
+            qualityPrefs->setProperty("appearance", saved);
+        }
+        const QString trackNotice = QStringLiteral("Subtitles 2/3 · Spanish (Latin America) · SDH");
+        window.resize(880, 495);
+        emit player.indicatorRequested("cc", trackNotice, -1);
+        if (!until("wide PiP shows the full subtitle track after a short notice", [&] {
+            return card("cc", trackNotice) && feedbackMessage->property("lineCount").toInt() == 1;
+        })) return false;
+        if (!output.isEmpty()) capture().save(output + ".pip-track.png");
+        window.resize(280, 158);
+        if (!until("narrow PiP wraps the subtitle track within the window", [&] {
+            return card("cc", trackNotice) && feedbackMessage->property("lineCount").toInt() == 2;
+        })) return false;
+        if (!output.isEmpty()) capture().save(output + ".pip-track-small.png");
+        player.cycleTrack(true);
+        if (!until("narrow PiP shows the complete audio track", [&] {
+            return card("audio", "Audio 1/2 · " + player.audioTracks.first().toMap()["label"].toString());
+        })) return false;
+        player.cycleTrack(true);
+        if (!until("PiP shows the full commentary track after switching back", [&] {
+            return card("audio", "Audio 2/2 · " + player.audioTracks.last().toMap()["label"].toString());
+        })) return false;
+        if (!output.isEmpty()) capture().save(output + ".pip-audio.png");
+        window.resize(400, 225);
+        const auto hiddenControls = [&] {
+            return !rail->isVisible() && !rail->isEnabled() && rail->y() == root.height() && timing("sub-pos", 100);
+        };
+        const auto shownControls = [&] {
+            return rail->isVisible() && rail->isEnabled() && rail->y() + rail->height() == root.height();
+        };
+        const auto sliding = [&] {
+            const double fraction = (root.height() - rail->y()) / rail->height();
+            const double lift = fraction * (rail->height() + 8) * 100 / root.height();
+            return rail->isVisible() && fraction > .1 && fraction < .9 && video->height() == root.height()
+                && std::abs(qualityPrefs->property("clearance").toDouble() - lift) < .001
+                && timing("sub-pos", 100 - lift);
+        };
+        // Track the actual paused SRT glyphs above the moving rail, excluding its icons.
+        const auto captionBottom = [&] {
+            const auto im = capture();
+            for (int y = int(rail->y()) - 2; y >= im.height() / 2; --y)
+                for (int x = im.width() / 4; x < 3 * im.width() / 4; ++x) {
+                    const auto pixel = im.pixelColor(x, y);
+                    if (pixel.red() > 200 && pixel.green() > 200 && pixel.blue() > 200) return y;
+                }
+            return -1;
+        };
+        player.chooseTrack(false, player.subtitleTracks.first().toMap()["trackId"].toInt());
+        if (!until("PiP subtitle switch shows the complete track name", [&] {
+            return card("cc", "Subtitles 1/1 · " + player.subtitleTracks.first().toMap()["label"].toString());
+        })) return false;
+        player.seek(4);
+        feedback->setProperty("detail", QStringLiteral("Chapter 2 · The journey back to the city begins after a long winter"));
+        if (!until("PiP seek card fits a chapter name wider than its timestamp", [&] {
+            return card("skipBack", "0:04 / 0:12") && feedbackChapter->isVisible()
+                && !feedbackChapter->property("truncated").toBool()
+                && feedbackChapter->width() > feedbackMessage->width()
+                && feedbackChapter->y() + feedbackChapter->height() <= feedback->height();
+        })) return false;
+        if (!output.isEmpty()) capture().save(output + ".pip-chapter.png");
+        if (!until("paused PiP captions clear the rail", [&] {
+            return player.paused && std::abs(player.position - 4) < .2 && !feedback->isVisible() && captionBottom() > 0;
+        })) return false;
+        const int raised = captionBottom();
+        const auto leaveWindow = [&] {
+            QEvent leave(QEvent::Leave);
+            QCoreApplication::sendEvent(&window, &leave);
+        };
+        const auto enterWindow = [&] {
+            const QPoint point(80, 60);
+            QEnterEvent enter(point, point, window.mapToGlobal(point));
+            QCoreApplication::sendEvent(&window, &enter);
+        };
         pointer(video, .4, QEvent::MouseMove);
-        if (!until("PiP movement reveals controls", shownControls)) return false;
         QElapsedTimer idleTime;
         idleTime.start();
+        leaveWindow();
+        if (!until("leaving PiP immediately slides controls and subtitles down", [&] {
+            return idleTime.elapsed() < 1000 && !rail->isEnabled() && sliding();
+        })) return false;
+        if (!until("PiP exit lowers paused subtitles", [&] {
+            return hiddenControls() && captionBottom() > raised + rail->height() / 2;
+        })) return false;
+        enterWindow();
+        if (!until("entering PiP without a click or move slides controls up", sliding)) return false;
+        if (!until("PiP entry restores raised captions", [&] {
+            return shownControls() && std::abs(captionBottom() - raised) <= 1;
+        })) return false;
+        pointer(item("play"), .5, QEvent::MouseMove);
+        if (!until("PiP slides down with subtitles under a stationary cursor", sliding)) return false;
+        if (!until("paused captions settle below the former PiP controls", [&] {
+            return hiddenControls() && captionBottom() > raised + rail->height() / 2;
+        })) return false;
+        pointer(video, .4, QEvent::MouseMove);
+        if (!until("PiP movement slides controls and subtitles up together", sliding)) return false;
+        if (!until("PiP restores the original raised caption position", [&] {
+            return shownControls() && std::abs(captionBottom() - raised) <= 1;
+        })) return false;
+        idleTime.restart();
         if (!until("controls stay up before the idle deadline", [&] {
             return idleTime.elapsed() > 1750 && shownControls();
         })) return false;
@@ -564,6 +1083,19 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         })) return false;
         pointer(video, .3, QEvent::MouseMove);
         if (!until("PiP controls can be revealed again", shownControls)) return false;
+        pointer(timeline, .5, QEvent::MouseButtonPress);
+        leaveWindow();
+        if (!until("PiP keeps controls visible during a scrub outside", [&] {
+            return rail->property("dragging").toBool() && shownControls();
+        })) return false;
+        idleTime.restart();
+        mouse({timeline->mapToScene({timeline->width() / 2, 0}).x(), root.height() + 10},
+              QEvent::MouseButtonRelease, Qt::NoButton);
+        if (!until("releasing the scrub outside PiP hides the controls", [&] {
+            return idleTime.elapsed() < 1000 && hiddenControls();
+        })) return false;
+        enterWindow();
+        if (!until("PiP reopens after the scrub", shownControls)) return false;
         const auto drag = [&](QPointF start, QPointF delta) {
             mouse(start, QEvent::MouseButtonPress, Qt::LeftButton);
             mouse(start + delta, QEvent::MouseMove, Qt::LeftButton);
@@ -576,8 +1108,34 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             return window.position() == original + QPoint(-74,62);
         })) return false;
         if (!wayland) {
-            drag({130,80}, {64,-52});
-            if (!until("PiP snaps near a screen corner", [&] { return window.position() == original; })) return false;
+            const auto area = window.screen()->availableGeometry();
+            const int right = area.width() - window.width(), bottom = area.height() - window.height();
+            const int midX = right / 2, midY = bottom / 2;
+            // One uninterrupted drag. Keep the pointer relative to the original grab
+            // even when snapping moves the window underneath it.
+            const QPoint grab(130,80);
+            mouse(grab, QEvent::MouseButtonPress, Qt::LeftButton);
+            const auto moveHeld = [&](const char *name, QPoint proposed, QPoint expected) {
+                mouse(window.mapFromGlobal(area.topLeft() + proposed + grab), QEvent::MouseMove, Qt::LeftButton);
+                return until(name, [&] {
+                    return item("pipMove")->property("pressed").toBool() &&
+                        window.position() == area.topLeft() + expected && window.size() == QSize(400,225);
+                });
+            };
+            if (!moveHeld("PiP moves freely at 21 points", {21,midY}, {21,midY}) ||
+                !moveHeld("PiP snaps flush at 20 points while held", {20,midY}, {0,midY}) ||
+                !moveHeld("PiP slides along the left edge", {5,midY+15}, {0,midY+15}) ||
+                !moveHeld("PiP can drag past the edge without releasing", {-25,midY}, {-25,midY}) ||
+                !moveHeld("PiP snaps on the way back", {-10,midY}, {0,midY}) ||
+                !moveHeld("PiP breaks free inward", {24,midY}, {24,midY}) ||
+                !moveHeld("PiP snaps flush right", {right-12,midY}, {right,midY}) ||
+                !moveHeld("PiP snaps flush bottom", {midX,bottom-12}, {midX,bottom}) ||
+                !moveHeld("PiP snaps flush top", {midX,12}, {midX,0}) ||
+                !moveHeld("PiP snaps both axes at a corner", {right-10,10}, {right,0})) return false;
+            mouse(grab + QPoint(-10,10), QEvent::MouseButtonRelease, Qt::NoButton);
+            if (!until("PiP release leaves the flush position unchanged", [&] {
+                return !item("pipMove")->property("pressed").toBool() && window.position() == area.topLeft() + QPoint(right,0);
+            })) return false;
         }
         drag({397,222}, {52,18});
         if (!until("PiP corner drag keeps video aspect", [&] { return window.size() == QSize(452,254) && orientedVideo(); })) return false;
@@ -594,6 +1152,12 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         click(pip, .5);
         if (!until("PiP restores maximized state", [&] { return window.windowState() == Qt::WindowMaximized; })) return false;
         window.setWindowState(Qt::WindowNoState);
+        // The preceding PiP scrub can end near EOF. Give the idle timer and
+        // slide enough playing time even when the renderer is under load.
+        player.seek(2);
+        if (!until("fullscreen test starts away from EOF", [&] {
+            return player.paused && std::abs(player.position - 2) < .2;
+        })) return false;
         auto *full = root.findChild<QQuickItem *>("fullButton");
         if (!full) return false;
         click(full, .5);
@@ -601,7 +1165,11 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         if (!space() || !until("indicatorAvailableInFullscreen", [&] {
             return !player.paused && card("play", "Playing") && feedback->position() == QPointF(28,28);
         })) return false;
+        leaveWindow();
+        if (root.property("controlsIdle").toBool()) return false;
+        enterWindow();
         pointer(timeline, .65, QEvent::MouseMove);
+        if (!until("fullscreen slides controls and subtitles down during playback", sliding)) return false;
         if (!until("fullscreen playback hides controls and the stationary preview", [&] {
             return hiddenControls() && !picture->isVisible() && !player.paused;
         })) return false;
@@ -609,9 +1177,21 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             return player.paused && card("pause", "Paused") && hiddenControls();
         })) return false;
         pointer(video, .5, QEvent::MouseMove);
+        if (!until("fullscreen slides controls and subtitles up while paused", sliding)) return false;
         if (!until("fullscreen movement restores controls", shownControls)) return false;
+        root.setProperty("controlsIdle", true);
+        if (!until("fullscreen begins another slide", sliding)) return false;
+        const auto interruptedY = rail->y();
+        pointer(video, .6, QEvent::MouseMove);
+        if (!until("pointer reverses the slide from its current position", [&] {
+            return rail->isEnabled() && rail->y() < interruptedY && rail->y() > root.height() - rail->height();
+        })) return false;
+        if (!until("reversed slide reaches the top", shownControls)) return false;
         click(full, .5);
-        if (!until("exit fullscreen", [&] { return window.windowState() == Qt::WindowNoState && shownControls(); })) return false;
+        if (!until("exit fullscreen restores windowed subtitle position", [&] {
+            return window.windowState() == Qt::WindowNoState && shownControls() && timing("sub-pos", 100);
+        })) return false;
+        player.chooseTrack(false, 0);
         player.seek(6);
         if (!until("seek before episode switch", [&] { return std::abs(player.position - 6.) < .2; })) return false;
 #include "NavigationChecks.inc"
@@ -699,6 +1279,9 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
                 return help->property("visible").toBool() && !toggle->property("enabled").toBool();
             })) return false;
         QMetaObject::invokeMethod(help, "close");
+        if (!until("shortcut help releases the modal overlay before the next click", [&] {
+            return !help->property("visible").toBool() && toggle->property("enabled").toBool();
+        })) return false;
 #include "HistoryChecks.inc"
         player.open(originalFile);
         if (!until("video from home", [&] { return player.loaded && player.hasVideo && player.episode == 0; })) return false;
@@ -715,6 +1298,10 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         if (!until("audio rejects PiP and preview", [&] { return !root.property("compact").toBool() && player.preview.isEmpty(); })) return false;
         player.setPolicy("history");
         if (!finish() || !until("history policy returns home on completion", [&] { return item("historyHome")->isVisible(); })) return false;
+        qualityPrefs->powerSourceChanged(true);
+        qualityPrefs->powerSourceChanged(false);
+        if (feedback->isVisible() || scale() != "lanczos") return false;
+        qInfo("PASS automatic power changes apply silently in History");
         player.setPolicy("always");
         player.open(originalFile);
         if (!until("play before automatic handoff", [&] { return player.loaded && player.episode == 0; })) return false;
@@ -731,18 +1318,107 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         if (!segments) return false;
         player.open(QFileInfo(originalFile).dir().filePath("Season 2/Intro.mkv"));
         if (!until("authored opening offers a skip button", [&] {
-            return player.loaded && !player.paused && segments->active() == 1 && item("skipSegment")->isVisible();
+            auto *skip = item("skipSegment");
+            return player.loaded && !player.paused && segments->active() == 1 && skip->isVisible()
+                && skip->property("text") == "Skip Intro" && skip->height() == 32
+                && skip->x() + skip->width() == root.width() - 24 && skip->y() + skip->height() == rail->y() - 24;
+        })) return false;
+        auto *track = item("progressTrack");
+        if (!track) return false;
+        // Sample an interior dash, the next cutout and the background below it.
+        const auto checkTrack = [&](bool dismissed, bool played) {
+            const auto im = capture();
+            const auto at = [&](double x, double dy = 0.) {
+                const auto p = track->mapToScene({x, track->height()/2 + dy});
+                return im.pixelColor(int(p.x()), int(p.y())).rgb();
+            };
+            const auto background = rail->property("color").value<QColor>().rgb();
+            const auto accent = root.property("accent").value<QColor>().rgb();
+            const double outro = 20 * track->width() / player.duration;
+            const auto unplayed = at(track->width() * .5);
+            return unplayed != background && unplayed != accent
+                && at(34) == (played ? accent : unplayed)
+                && at(38.5) == (dismissed ? unplayed : background)
+                && at(36, track->height()/2 + 3) == background
+                && at(outro + 10) == unplayed && at(outro + 14.5) == background;
+        };
+        if (!until("intro and outro cut gaps into the unplayed track", [&] {
+            return segments->ranges().size() == 2 && checkTrack(false, false);
+        })) return false;
+        if (!output.isEmpty()) capture().save(output + ".skip.png");
+        if (!until("short intro cuts stay within the detected interval at every rail width", [&] {
+            constexpr double start = 413.375, end = 443.25, duration = 2658.963;
+            const QVariantList ranges{QVariantMap{{"start", start}, {"end", end}}};
+            for (int width : {160, 360, 650, 1200, 2400}) {
+                QVariant result;
+                if (!QMetaObject::invokeMethod(track, "piecesFor", Q_RETURN_ARG(QVariant, result),
+                        Q_ARG(QVariant, ranges), Q_ARG(QVariant, duration), Q_ARG(QVariant, width))) return false;
+                if (result.userType() == qMetaTypeId<QJSValue>()) result = result.value<QJSValue>().toVariant();
+                const auto pieces = result.toList();
+                if (pieces.size() < 3) return false;
+                for (int i = 1; i < pieces.size(); ++i) {
+                    const auto previous = pieces[i - 1].toMap();
+                    const double left = previous["x"].toDouble() + previous["width"].toDouble();
+                    const double right = pieces[i].toMap()["x"].toDouble();
+                    if (right <= left || right - left > 4.001 ||
+                        left * duration / width < start - .001 || right * duration / width > end + .001) return false;
+                }
+            }
+            return true;
         })) return false;
         segments->toggle(1);
-        if (!until("dismissing intro removes the offer", [&] { return segments->ranges().isEmpty(); })) return false;
+        if (!until("dismissing intro restores only that stretch of track", [&] {
+            return segments->ranges().size() == 1 && !item("skipSegment")->isVisible() && checkTrack(true, false);
+        })) return false;
         segments->toggle(1);
         segments->setProperty("autoIntro", true);
         if (!until("automatic intro skip lands in the main chapter", [&] {
             return player.position >= 9.95 && !player.paused && segments->active() == 0;
         })) return false;
+        if (!until("played intro keeps its gaps and uses the progress color", [&] {
+            return checkTrack(false, true);
+        })) return false;
+        if (!output.isEmpty()) capture().save(output + ".segments.png");
         player.seek(1.);
-        return until("seeking back allows watching the intro", [&] {
+        if (!until("seeking back allows watching the intro", [&] {
             return player.position > 1.15 && player.position < 2 && segments->active() == 1;
+        })) return false;
+        player.seek(21.);
+        if (!until("closing segment offers Skip Outro", [&] {
+            return segments->active() == 2 && item("skipSegment")->property("text") == "Skip Outro";
+        })) return false;
+        // Use a separate track on the final fixture so other tests retain
+        // their original subtitle menus and remembered preferences.
+        QTemporaryDir directory;
+        if (!directory.isValid()) return false;
+        QFile styled(directory.filePath("source.ass"));
+        if (!styled.open(QIODevice::WriteOnly)) return false;
+        styled.write("[Script Info]\nScriptType: v4.00+\n[Events]\n"
+                     "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+                     "Dialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,{\\i1\\k10\\fad(100,200)}Styled, text{\\i0}\n"
+                     "Dialogue: 0,0:00:03.00,0:00:04.00,Default,,0,0,0,,{\\move(5,6,7,8,20,40)}Literal \\k10\n");
+        styled.close();
+        auto *sync = qobject_cast<SubtitleSync *>(qmlContext(&root)->contextProperty("subtitleSync").value<QObject *>());
+        if (!sync || !player.addSubtitles(styled.fileName())) return false;
+        sync->setActive(true);
+        player.togglePause();
+        player.seek(2);
+        if (!until("ASS source enables style-preserving export", [&] {
+            return player.paused && std::abs(player.position - 2.) < .005 && sync->rows().size() == 2 && sync->styled();
+        })) return false;
+        sync->select(0);
+        sync->match(false);
+        player.seek(5);
+        if (!until("ASS second point ready", [&] { return std::abs(player.position - 5.) < .005; })) return false;
+        sync->select(1);
+        sync->match(true);
+        QFile adjusted(directory.filePath("synced.ass"));
+        if (sync->exportTo(styled.fileName(), true) || !sync->exportTo(adjusted.fileName(), true)
+            || !adjusted.open(QIODevice::ReadOnly)) return false;
+        const auto data = adjusted.readAll();
+        return until("standalone ASS scales effect times and preserves coordinates, tags and plain dialogue", [&] {
+            return data.contains("0:00:02.00,0:00:03.50") && data.contains("{\\i1\\k15\\fad(150,300)}Styled, text{\\i0}")
+                && data.contains("{\\move(5,6,7,8,30,60)}Literal \\k10");
         });
     };
     VideoSurface::Counters counters;
