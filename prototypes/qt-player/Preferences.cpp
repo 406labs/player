@@ -33,6 +33,8 @@ static bool onBattery() {
 }
 
 bool Preferences::applyProfile(bool efficient) {
+    // mpv's CPU surface cannot use the high-quality OpenGL filters.
+    efficient = efficient || softwareVideo;
     if (activeProfile == int(efficient)) return false;
     activeProfile = efficient;
     auto set = [this](const char *key, const char *value) {
@@ -49,7 +51,7 @@ bool Preferences::applyProfile(bool efficient) {
 
 void Preferences::powerSourceChanged(bool battery) {
     // Only a power-driven change in Automatic gets a card, including while paused.
-    if (quality != 0 || !applyProfile(battery) || !player.loaded) return;
+    if (softwareVideo || quality != 0 || !applyProfile(battery) || !player.loaded) return;
     emit player.indicatorRequested(battery ? "leaf" : "powerplug",
                                    battery ? tr("Efficient") : tr("High Quality"), -1);
 }
@@ -93,10 +95,16 @@ Preferences::Preferences(Playback &player) : player(player) {
     auto *poll = watchPower(this);
     const auto applySetting = [this, poll] {
         if (poll) {
-            if (quality == 0) poll->start(); else poll->stop();
+            if (quality == 0 && !softwareVideo) poll->start(); else poll->stop();
         }
         applyProfile(quality == 1 || (quality == 0 && onBattery()));
     };
+    connect(&player, &Playback::rendererConfigured, this, [this, applySetting](bool software) {
+        if (softwareVideo == software) return;
+        softwareVideo = software;
+        applySetting();
+        emit softwareVideoChanged();
+    });
     connect(this, &Preferences::qualityChanged, this, [this, applySetting] {
         settings.setValue("quality", quality);
         applySetting();

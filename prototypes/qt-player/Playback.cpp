@@ -116,7 +116,8 @@ void Playback::command(const QStringList &arguments) {
     if (result < 0) fail(QString::fromUtf8(mpv_error_string(result)));
 }
 void Playback::fail(QString message) { error = std::move(message); emit changed(); }
-void Playback::rendererReady() {
+void Playback::rendererReady(bool software) {
+    emit rendererConfigured(software);
     if (ready) return;
     ready = true;
     if (!file.isEmpty()) load();

@@ -85,7 +85,7 @@ private:
         const QByteArray renderer(reinterpret_cast<const char *>(name));
         // With virgl, mpv's GL path can retain a sync_file descriptor per
         // presented frame until the render thread stalls. Keep Qt on GL.
-        softwareSurface = renderer.startsWith("virgl") || renderer.startsWith("llvmpipe") || renderer == "softpipe"
+        softwareSurface = renderer.startsWith("virgl") || renderer.toLower().contains("llvmpipe") || renderer == "softpipe"
             || qEnvironmentVariableIntValue("PLAYER_QT_SOFTWARE_VIDEO") == 1;
         if (softwareSurface) {
             // These virtual and software renderers do not supply a video decoder.
@@ -105,7 +105,9 @@ private:
             auto *p = static_cast<Playback *>(ctx);
             QMetaObject::invokeMethod(p, &Playback::frameRequested, Qt::QueuedConnection);
         }, player);
-        QMetaObject::invokeMethod(player, &Playback::rendererReady, Qt::QueuedConnection);
+        QMetaObject::invokeMethod(player, [p = player, software = softwareSurface] {
+            p->rendererReady(software);
+        }, Qt::QueuedConnection);
     }
     Playback *player;
     VideoSurface::Counters *counters;

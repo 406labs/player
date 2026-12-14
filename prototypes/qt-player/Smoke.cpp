@@ -307,6 +307,8 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         if (!output.isEmpty()) capture().save(output + ".playing.png");
         auto *qualityPrefs = qobject_cast<Preferences *>(qmlContext(&root)->contextProperty("prefs").value<QObject *>());
         if (!qualityPrefs) return false;
+        const bool softwareVideo = qualityPrefs->property("softwareVideo").toBool();
+        const auto highScale = softwareVideo ? "bilinear" : "lanczos";
         const auto scale = [&] {
             char *value = mpv_get_property_string(player.handle(), "scale");
             const QByteArray name(value);
@@ -316,8 +318,8 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         // Drive the same callback as the power monitor without changing host power.
         qualityPrefs->powerSourceChanged(false);
         qualityPrefs->powerSourceChanged(true);
-        if (!until("automatic unplug shows Efficient with a leaf during playback", [&] {
-            return !player.paused && scale() == "bilinear" && card("leaf", "Efficient");
+        if (!until(softwareVideo ? "software video stays Efficient on battery" : "automatic unplug shows Efficient with a leaf during playback", [&] {
+            return !player.paused && scale() == "bilinear" && (softwareVideo ? !card("leaf", "Efficient") : card("leaf", "Efficient"));
         })) return false;
         if (!output.isEmpty()) capture().save(output + ".efficient.png");
         if (!space() || !space() || !space() || !until("rapid toggles end paused", [&] {
@@ -341,8 +343,8 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             return false;
         }
         qualityPrefs->powerSourceChanged(false);
-        if (!until("automatic plug-in shows High Quality with a plug while paused", [&] {
-            return player.paused && scale() == "lanczos" && card("powerplug", "High Quality")
+        if (!until(softwareVideo ? "software video stays Efficient on AC without a quality card" : "automatic plug-in shows High Quality with a plug while paused", [&] {
+            return player.paused && scale() == highScale && (softwareVideo ? !feedback->isVisible() : card("powerplug", "High Quality"))
                 && qualityPrefs->property("quality").toInt() == 0;
         })) return false;
         if (!output.isEmpty()) capture().save(output + ".high-quality.png");
@@ -354,7 +356,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         if (feedback->isVisible() || scale() != "bilinear") return false;
         qualityPrefs->setProperty("quality", 2);
         qualityPrefs->powerSourceChanged(true);
-        if (feedback->isVisible() || scale() != "lanczos") return false;
+        if (feedback->isVisible() || scale() != highScale) return false;
         qualityPrefs->setProperty("quality", 0);
         if (feedback->isVisible()) return false;
         qInfo("PASS unchanged power, manual overrides and choosing Automatic stay silent");
@@ -1316,7 +1318,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         if (!finish() || !until("history policy returns home on completion", [&] { return item("historyHome")->isVisible(); })) return false;
         qualityPrefs->powerSourceChanged(true);
         qualityPrefs->powerSourceChanged(false);
-        if (feedback->isVisible() || scale() != "lanczos") return false;
+        if (feedback->isVisible() || scale() != highScale) return false;
         qInfo("PASS automatic power changes apply silently in History");
         player.setPolicy("always");
         player.open(originalFile);

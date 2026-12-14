@@ -12,6 +12,7 @@ class Preferences final : public QObject {
     Q_PROPERTY(QVariantMap appearance MEMBER appearance NOTIFY appearanceChanged)
     Q_PROPERTY(QVariantMap controller MEMBER controller NOTIFY controllerChanged)
     Q_PROPERTY(int quality MEMBER quality NOTIFY qualityChanged)
+    Q_PROPERTY(bool softwareVideo MEMBER softwareVideo NOTIFY softwareVideoChanged)
     Q_PROPERTY(bool rememberVolume MEMBER rememberVolume NOTIFY playbackChanged)
     Q_PROPERTY(bool previews MEMBER previews NOTIFY playbackChanged)
     Q_PROPERTY(bool rememberTrackChoices MEMBER rememberTrackChoices NOTIFY playbackChanged)
@@ -35,6 +36,7 @@ signals:
     void appearanceChanged();
     void controllerChanged();
     void qualityChanged();
+    void softwareVideoChanged();
     void playbackChanged();
     void styleChanged();
     void floatingControlsChanged();
@@ -43,6 +45,7 @@ private:
     bool applyProfile(bool efficient);
     QVariantMap appearance, controller;
     int quality = 0, activeProfile = -1;
+    bool softwareVideo = false;
     void applyStyle();
     void applyPosition();
 

@@ -21,7 +21,13 @@ Column {
                    qsTr("Uses less processing power. Enlarged video may look slightly softer."),
                    qsTr("Keeps more detail when resizing video, with higher CPU and GPU usage.")][prefs.quality]
         }
-        SettingsText { secondary: true; font.pixelSize: 10; text: qsTr("Applies immediately, including during playback.") }
+        SettingsText {
+            objectName: "renderingStatus"
+            secondary: true; font.pixelSize: 10
+            text: prefs.softwareVideo
+                ? qsTr("Software rendering uses Efficient. Your selection will apply when GPU rendering is available.")
+                : qsTr("Applies immediately, including during playback.")
+        }
     }
     SettingsCard {
         SettingsText { heading: true; text: qsTr("Playback behavior") }
