@@ -2,7 +2,7 @@
 
 [Issue #33](https://github.com/406labs/player/issues/33) · 13 December 2026 · ARM64 desktop preview
 
-**Keep the Swift apps as the release builds.** The prototype includes main through `da2dcf0`. All 300 Swift tests passed after the merge. The original [parity audit](PARITY.md) used `94b2a5c`. Test Qt side by side with its own data directory. The checks here cover the preview on an Apple M4 Pro, Windows 11 Pro ARM64 in UTM and Ubuntu 26.04 ARM64 in UTM. Qt checks its own release tags. Automatic migration, system file associations and default player changes remain disabled.
+**Keep the Swift apps as the release builds.** The prototype includes main through `da2dcf0`. All 300 Swift tests passed after the merge. The original [parity audit](PARITY.md) used `94b2a5c`. Test Qt side by side with its own data directory. The checks here cover the preview on an Apple M4 Pro, Windows 11 Pro ARM64 in UTM and Ubuntu 26.04 ARM64 in UTM. Qt uses a separate preview channel. A fresh Mac or Linux profile offers to copy existing data on first launch. The beta leaves the original app and default file associations in place.
 
 The follow-up against `da2dcf0` covers the effective software rendering profile, keeping recent waveform ranges during pan and zoom, pausing on a trim press and cancelling a running export. The Qt clip editor already refreshes its subtitle choices in `ClipExport::prepare` each time a new edit starts. Run the normal packaged checks and repeat the headless smoke test with `PLAYER_QT_SOFTWARE_VIDEO=1` on a GPU host to exercise both rendering paths.
 
@@ -79,15 +79,15 @@ On 13 December, a 3840 × 2160 fixture and an episode ran for 15 seconds each us
 
 ## 4. Data migration
 
-On macOS, supply a private directory containing copies named `Preferences.plist`, `History.json` and `Playback/`. Never put those copies in source control. The check uses a temporary Qt profile, bypasses the player and reports counts without media names.
+On macOS or Linux, supply a private directory containing copies named `Preferences.plist`, `History.json` and `Playback/`. Never put those copies in source control. The check uses a temporary Qt profile, bypasses the player and reports counts without media names.
 
 ```sh
 'build/Player Qt.app/Contents/MacOS/Player Qt' --headless --check-migration "$copies"
 ```
 
-The latest rehearsal decoded and re-encoded 1,319 playback records without semantic differences. All eight recent files passed the Qt save and reload check. Two custom themes were read. Import and rollback in a temporary profile restored the preexisting settings. Source checksums were unchanged.
+The beta.3 Mac rehearsal decoded and re-encoded 1,324 playback records without semantic differences. All eight recent files passed the Qt save and reload check. Two custom themes were read. Import and rollback in a temporary profile restored the preexisting settings. Source checksums were unchanged.
 
-The opt-in [profile importer](README.md#trying-a-copy-of-swift-data) accepts version 3 paired palettes, remembers global track choices, fills missing Qt keys and omits external services and credentials. [Migration tests](MigrationTests.cpp) exercise invalid input, duplicate imports, an offline file, partial writes, later playback saves and rollback with edited history. Earlier themes, opaque references, physical volume changes and interruptions during live upgrades still need coverage. Keep backups before trying an import.
+The [first-launch importer](README.md#first-launch-and-rollback) detects the Mac or GTK profile and requests permission before making a private snapshot. A pending journal triggers recovery before the next interactive launch. The opt-in [profile importer](README.md#trying-a-copy-of-swift-data) accepts version 3 paired palettes, remembers global track choices, fills missing Qt keys and omits external services and credentials. [Migration tests](MigrationTests.cpp) exercise invalid input, duplicate imports, an offline file, partial writes, later playback saves and rollback with edited history. Earlier themes, opaque references, physical volume changes and interruptions during live upgrades still need coverage. Keep backups before trying an import.
 
 ## 5. Distribution
 
@@ -113,7 +113,7 @@ The subsequent [unsigned beta.2 prerelease](https://github.com/406labs/player/re
 
 The [preview workflow](../../.github/workflows/qt-preview.yml) runs on relevant pull requests, manual dispatch and `qt-v*` tags. Each runner builds, tests and stages a package, runs headless playback and a 90-second stress test, and uploads the package and SHA-256 file for seven days. A separate job [checks the exact five filenames and digests](update/verify-release.sh) for macOS ARM64, Linux ARM64 and x64, and Windows ARM64 and x64. Pull request jobs have read-only access.
 
-For the next preview, bump [VERSION.txt](VERSION.txt) to a new version such as `0.1.0-beta.3`. A matching tag push (for example `qt-v0.1.0-beta.3`) or a manual run with **draft** enabled prepares an unpublished release after verification. A mismatched tag fails the build. Review the unsigned assets, installation and rollback before publishing. Keep **Set as latest release** off so the existing Player feed stays separate. Only beta tags are marked as prereleases.
+For each preview, set [VERSION.txt](VERSION.txt) to its new version. A matching tag push (for example `qt-v0.1.0-beta.3`) or a manual run with **draft** enabled prepares an unpublished release after verification. A mismatched tag fails the build. Review the unsigned assets, installation and rollback before publishing. Keep **Set as latest release** off so the existing Player feed stays separate. Only beta tags are marked as prereleases.
 
 For local signing, configure the platform before invoking `qualify.sh`. Leave these variables unset for ordinary preview checks.
 
@@ -124,5 +124,19 @@ For local signing, configure the platform before invoking `qualify.sh`. Leave th
 Before public distribution, verify clean machines and physical graphics hardware, review dependency licenses and notices, exercise production signing and test installation, updates and rollback on each platform.
 
 ## 6. Transition
+
+Beta.3 keeps the shipping Swift updater and default downloads unchanged. Its two-column shortcuts sheet collapses on narrow windows. The headless tests exercise both widths, platform modifiers, and closing with Done. Local qualification passed 11 Mac suites and 10 Ubuntu ARM64 suites. Separate 90-second playback runs completed on both. These short runs do not explain the earlier intermittent pauses.
+
+### Mac upgrade rehearsal
+
+For a future stable build, qualify a three-part final version above the installed Swift version. Run the following on an Apple silicon Mac with a fresh output directory.
+
+```sh
+bash update/prepare-successor-mac.sh "preview/Player Qt.app" successor
+```
+
+This separate step creates a second ZIP with the name, executable, identifier and media types expected by the Swift updater. Both bundles record the minimum OS required by their bundled libraries. Keep the Qt asset beside the successor ZIP on a shared final release so the two installations can update independently. The current `v*` workflow still builds Swift. Change that workflow before a stable cutover. Never include the successor in a side-by-side beta.
+
+A disposable build using version 0.5.0 passed staging through the original Swift updater and Qt installer with compatible dependencies. No stable release or in-place installation was made. Still exercise a real restart, file associations and rollback with production signatures. The Linux GTK AppImage requires an explicit move to the DEB. Windows has no legacy Swift app.
 
 Keep the current app available through a side-by-side beta. Revisit promotion when freeze reports are resolved, interactive parity and performance have been evaluated, the full upgrade and recovery path is verified, and the packages meet release requirements. Only then switch the default download and file associations. Keep the original profile available for rollback.
