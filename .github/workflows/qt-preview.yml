@@ -46,6 +46,10 @@ jobs:
         run: test "$GITHUB_REF_NAME" = "qt-v$(cat prototypes/qt-player/VERSION.txt)"
       - name: Qualify macOS bundle
         if: runner.os == 'macOS'
+        # Hosted Macs use Apple's software OpenGL renderer. Avoid emulating
+        # mpv's GPU filters on the CPU while exercising the real Qt scene.
+        env:
+          PLAYER_QT_SOFTWARE_VIDEO: "1"
         working-directory: prototypes/qt-player
         run: |
           brew install qtdeclarative qtsvg mpv ffmpeg chromaprint
