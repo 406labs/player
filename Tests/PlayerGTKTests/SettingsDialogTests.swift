@@ -102,8 +102,16 @@ struct SettingsDialogTests {
     }
 
     @Test func renderingQualityRowExplainsTheChosenMode() {
-        #expect(SettingsText.qualityDetail(.automatic) == VideoRenderingQuality.automatic.detail)
+        #expect(SettingsText.qualityDetail(.automatic, softwareRendering: false) == VideoRenderingQuality.automatic.detail)
         #expect(SettingsText.qualityCaption == "Applies immediately, including during playback.")
+    }
+
+    @Test func onSoftwareRenderingTheQualityRowSaysEfficientIsUsed() {
+        let note = "This computer renders video in software, so Player uses Efficient to avoid picture faults."
+        for quality in VideoRenderingQuality.allCases {
+            #expect(SettingsText.qualityDetail(quality, softwareRendering: false) == quality.detail)
+            #expect(SettingsText.qualityDetail(quality, softwareRendering: true) == quality.detail + " " + note)
+        }
     }
 
     @Test func trackSummaryReadsFileDefaultAndOff() {

@@ -16,15 +16,24 @@ final class MainWindow {
     private var themeStyle: ThemeStyle?
     /// The intro and outro fingerprint store, measured and trimmed for Settings.
     private let fingerprints: FingerprintStorage
+    /// Whether video is drawn by llvmpipe, which Settings explains next to the quality choice.
+    private let softwareRendering: Bool
     private let engine: MPVEngine?
     private let navigation: Widget
     private let toasts: Widget
     private var history: HistoryPage?
     private var playerPage: UnsafeMutablePointer<AdwNavigationPage>?
     private var playerToolbar: Widget?
+    /// Holds the player and the error shown when video can't be shown, so the error never
+    /// destroys the player widgets that bindings and callbacks still refer to.
+    private var playerStack: Widget?
+    private var videoErrorPage: Widget?
     private var videoBox: Widget?
     private var overlay: Widget?
     private var episodes: EpisodeSidebar?
+    private var subtitleTiming: SubtitleTimingPanel?
+    private var visualSync: VisualSubtitleDrawer?
+    private var clipPanel: ClipTrimPanel?
     private var controls: ControlsBar?
     private var controlsRevealer: Widget?
     private var indicator: IndicatorOverlay?
@@ -58,6 +67,7 @@ final class MainWindow {
         adw_toast_overlay_set_child(cast(toasts), navigation)
         adw_application_window_set_content(cast(window), toasts)
         fingerprints = FingerprintStorage(directory: environment.storage.introCache, scheduler: GLibScheduler.shared)
+        softwareRendering = environment.softwareRendering
         // GTK adopts the user's locale at startup; mpv refuses to start unless numbers use "C".
         setlocale(LC_NUMERIC, "C")
         engine = try? MPVEngine(scheduler: GLibScheduler.shared)
@@ -156,7 +166,13 @@ final class MainWindow {
         gtk_overlay_add_overlay(cast(videoOverlay), skipButton.widget)
         self.skipButton = skipButton
 
-        let box = UI.box(GTK_ORIENTATION_VERTICAL, [nextBar, videoOverlay, controls.widget])
+        // Visual subtitle sync opens below the video, above the controls, apart from both side panels.
+        let visualSync = VisualSubtitleDrawer(model: model)
+        self.visualSync = visualSync
+        let clipPanel = ClipTrimPanel(model: model)
+        self.clipPanel = clipPanel
+        let box = UI.box(GTK_ORIENTATION_VERTICAL, [nextBar, videoOverlay, visualSync.widget, clipPanel.widget, clipPanel.bar,
+                                                    controls.widget])
         videoBox = box
         let overlay = gtk_overlay_new()!
         gtk_overlay_set_child(cast(overlay), box)
@@ -167,7 +183,8 @@ final class MainWindow {
         let revealer = gtk_revealer_new()!
         gtk_revealer_set_transition_type(cast(revealer), GTK_REVEALER_TRANSITION_TYPE_CROSSFADE)
         gtk_widget_set_valign(revealer, GTK_ALIGN_END)
-        gtk_overlay_add_overlay(cast(overlay), revealer)
+        // Fullscreen controls float over the video only, so panels below it stay uncovered.
+        gtk_overlay_add_overlay(cast(videoOverlay), revealer)
         controlsRevealer = revealer
         let motion = gtk_event_controller_motion_new()
         onMotion(raw(motion)) { [weak self] in self?.revealControls() }
@@ -181,7 +198,23 @@ final class MainWindow {
         // The sidebar wraps the overlay, so fullscreen's moving of the controls leaves it alone.
         let episodes = EpisodeSidebar(model: model, content: overlay)
         self.episodes = episodes
-        adw_toolbar_view_set_content(cast(toolbar), episodes.widget)
+        // Subtitle timing sits on the other side, wrapping the episodes, so either can open beside the video.
+        let timing = SubtitleTimingPanel(model: model, content: episodes.widget)
+        subtitleTiming = timing
+        let status = adw_status_page_new()!
+        adw_status_page_set_icon_name(cast(status), "dialog-error-symbolic")
+        adw_status_page_set_title(cast(status), "Video Can't Be Shown")
+        let back = UI.textButton("Back to History", classes: ["pill"]) { [weak self] in
+            self?.model?.showHistory()
+        }
+        gtk_widget_set_halign(back, GTK_ALIGN_CENTER)
+        adw_status_page_set_child(cast(status), back)
+        let stack = gtk_stack_new()!
+        gtk_stack_add_child(cast(stack), timing.widget)
+        gtk_stack_add_child(cast(stack), status)
+        gtk_stack_set_visible_child(cast(stack), timing.widget)
+        playerStack = stack; videoErrorPage = status
+        adw_toolbar_view_set_content(cast(toolbar), stack)
         playerToolbar = toolbar
         let page = adw_navigation_page_new(toolbar, "Player")!
         // Keep the page (and its GL area) alive while it is off screen.
@@ -191,24 +224,21 @@ final class MainWindow {
     }
 
     private func showVideoError(_ message: String) {
-        guard let playerToolbar else { return }
-        let status = adw_status_page_new()!
-        adw_status_page_set_icon_name(cast(status), "dialog-error-symbolic")
-        adw_status_page_set_title(cast(status), "Video Can't Be Shown")
-        adw_status_page_set_description(cast(status), message)
-        let back = UI.textButton("Back to History", classes: ["pill"]) { [weak self] in
-            self?.model?.showHistory()
-        }
-        gtk_widget_set_halign(back, GTK_ALIGN_CENTER)
-        adw_status_page_set_child(cast(status), back)
-        adw_toolbar_view_set_content(cast(playerToolbar), status)
+        guard let playerStack, let videoErrorPage else { return }
+        adw_status_page_set_description(cast(videoErrorPage), message)
+        gtk_stack_set_visible_child(cast(playerStack), videoErrorPage)
+        RenderProbe.log("video error")
     }
 
     private func showPlayer(_ show: Bool) {
         guard let playerPage, show != showingPlayer else { return }
         showingPlayer = show
-        if show { adw_navigation_view_push(cast(navigation), playerPage) }
-        else { adw_navigation_view_pop(cast(navigation)) }
+        if show {
+            // A file opened after an error realizes the video area again and gets its own
+            // chance to render; popping the page unrealized it.
+            if let playerStack, let content = subtitleTiming?.widget { gtk_stack_set_visible_child(cast(playerStack), content) }
+            adw_navigation_view_push(cast(navigation), playerPage)
+        } else { adw_navigation_view_pop(cast(navigation)) }
     }
 
     // MARK: - Menus
@@ -295,7 +325,11 @@ final class MainWindow {
         guard isFullscreen, let controls, let controlsRevealer else { return }
         // Hovering, scrubbing or an open menu keeps the controls up.
         let contextMenuOpen = contextMenu.map { gtk_widget_get_visible($0) != 0 } ?? false
-        if controls.hovered || controls.menuOpen || contextMenuOpen || model?.isSeeking == true { revealControls(); return }
+        // So does an open subtitle timing panel, as on macOS.
+        if controls.hovered || controls.menuOpen || contextMenuOpen || model?.isSeeking == true || model?.showSubtitles == true
+            || model?.showVisualSubtitleSync == true || model?.showClipExport == true {
+            revealControls(); return
+        }
         gtk_revealer_set_reveal_child(cast(controlsRevealer), 0)
         skipButton?.avoidControls(height: 0)
         gtk_widget_set_cursor_from_name(overlay, "none")
@@ -317,6 +351,15 @@ final class MainWindow {
     private func installShortcuts(model: PlayerModel) {
         let controller = gtk_shortcut_controller_new()
         gtk_event_controller_set_propagation_phase(controller, GTK_PHASE_CAPTURE)
+        // Escape closes the clip panel before it can leave fullscreen, as on macOS.
+        addShortcut(controller, "Escape") { [weak self, weak model] in
+            guard let self, let model, adw_application_window_get_visible_dialog(cast(self.window)) == nil,
+                  ClipPanelKeys.escapeClosesPanel(open: model.showClipExport, editing: self.editing,
+                                                  visualDragging: self.visualSync?.isDragging == true,
+                                                  fromWindow: self.fromWindow(controller)) else { return false }
+            model.showClipExport = false
+            return true
+        }
         for command in PlayerCommands.all {
             for trigger in command.triggers {
                 addShortcut(controller, trigger) { [weak self, weak model] in
@@ -333,10 +376,25 @@ final class MainWindow {
     /// Shortcuts must not fire while the user types, while a dialog is up, or for keys meant for a popover.
     private func acceptsKeys(_ trigger: String, from controller: OpaquePointer?) -> Bool {
         if adw_application_window_get_visible_dialog(cast(window)) != nil { return false }
-        if let event = gtk_event_controller_get_current_event(controller),
-           gdk_event_get_surface(event) != gtk_native_get_surface(OpaquePointer(window)) { return false }
-        guard let focus = gtk_window_get_focus(cast(window)), !PlayerCommands.firesWhileTyping(trigger) else { return true }
-        return g_type_check_instance_is_a(UnsafeMutablePointer<GTypeInstance>(OpaquePointer(focus)), gtk_editable_get_type()) == 0
+        if let visualSync, VisualSyncText.timelineClaims(trigger, focused: visualSync.ownsKeys, dragging: visualSync.isDragging) {
+            return false
+        }
+        if let clipPanel, ClipPanelKeys.timelineClaims(trigger, focused: clipPanel.ownsKeys) { return false }
+        if !fromWindow(controller) { return false }
+        guard !PlayerCommands.firesWhileTyping(trigger) else { return true }
+        return !editing
+    }
+
+    /// Whether the key event came from the window itself rather than a popover or menu on top of it.
+    private func fromWindow(_ controller: OpaquePointer?) -> Bool {
+        guard let event = gtk_event_controller_get_current_event(controller) else { return true }
+        return gdk_event_get_surface(event) == gtk_native_get_surface(OpaquePointer(window))
+    }
+
+    /// Whether a text field has keyboard focus.
+    private var editing: Bool {
+        guard let focus = gtk_window_get_focus(cast(window)) else { return false }
+        return g_type_check_instance_is_a(UnsafeMutablePointer<GTypeInstance>(OpaquePointer(focus)), gtk_editable_get_type()) != 0
     }
 
     private func installDrop(model: PlayerModel) {
@@ -389,11 +447,13 @@ final class MainWindow {
                 if let action = self.actions[command.id] { g_simple_action_set_enabled(action, enabled ? 1 : 0) }
             }
         }
-        // The playhead is not observed, so the skip command's availability follows playback progress.
-        let skip = PlayerCommands.command("skip-segment")
+        // The playhead is not observed, so commands that depend on it follow playback progress.
+        let followers = ["skip-segment", "clip-between-bookmarks"].compactMap(PlayerCommands.command)
         skipProgress = model.playbackProgress.changed.subscribe { [weak self, weak model] in
-            guard let model, let skip, let action = self?.actions[skip.id] else { return }
-            g_simple_action_set_enabled(action, skip.isAvailable(model) ? 1 : 0)
+            guard let self, let model else { return }
+            for command in followers {
+                if let action = self.actions[command.id] { g_simple_action_set_enabled(action, command.isAvailable(model) ? 1 : 0) }
+            }
         }
         bridge.bind({ [weak model] in
             _ = (model?.bookmarkList.items, model?.chapters, model?.introDismissed, model?.outroDismissed,
@@ -427,7 +487,8 @@ extension MainWindow: CommandWindow {
     /// Opens Settings, or closes it when it is already up.
     func showSettings() {
         if let settingsDialog { settingsDialog.close(); return }
-        let dialog = SettingsDialog(preferences: preferences, themes: themes, storage: fingerprints) { [weak self] in self?.settingsDialog = nil }
+        let dialog = SettingsDialog(preferences: preferences, themes: themes, storage: fingerprints,
+                                    softwareRendering: softwareRendering) { [weak self] in self?.settingsDialog = nil }
         settingsDialog = dialog
         dialog.present(in: window)
     }

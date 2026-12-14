@@ -109,6 +109,9 @@ public final class PlatformEnvironment {
     public var windowTitle: WindowTitleSink
     public var fileManagerProgress: FileManagerProgressService
     public var powerSource: PowerSourceService
+    /// The video is drawn by a software rasterizer that corrupts the High Quality options
+    /// (Mesa's llvmpipe), so Efficient is used whatever the preference says.
+    public let softwareRendering: Bool
 
     public init(scheduler: MainScheduler, storage: StorageLocations, capabilities: PlatformCapabilities,
                 displaySleep: DisplaySleepInhibitor = NoDisplaySleepInhibitor(),
@@ -116,7 +119,7 @@ public final class PlatformEnvironment {
                 filePicker: FilePicker = NoFilePicker(),
                 windowTitle: WindowTitleSink = NoWindowTitle(),
                 fileManagerProgress: FileManagerProgressService = NoFileManagerProgress(),
-                powerSource: PowerSourceService = AlwaysOnACPower()) {
+                powerSource: PowerSourceService = AlwaysOnACPower(), softwareRendering: Bool = false) {
         self.scheduler = scheduler
         self.storage = storage
         self.capabilities = capabilities
@@ -126,6 +129,7 @@ public final class PlatformEnvironment {
         self.windowTitle = windowTitle
         self.fileManagerProgress = fileManagerProgress
         self.powerSource = powerSource
+        self.softwareRendering = softwareRendering
     }
 }
 

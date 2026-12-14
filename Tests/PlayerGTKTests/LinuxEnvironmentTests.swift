@@ -26,13 +26,22 @@ struct LinuxEnvironmentTests {
         #expect(storage.historyFile.path == "/home/viewer/.local/share/Player/History.json")
     }
 
-    @Test func onlyIntroDetectionIsOnAmongTheHelperToolFeatures() {
+    @Test func introDetectionAndTranscriptsAreOnAmongTheHelperToolFeatures() {
         let capabilities = LinuxEnvironment.capabilities
         #expect(capabilities.introDetection)
-        #expect(!capabilities.transcriptExtraction)
+        #expect(capabilities.transcriptExtraction)
         #expect(!capabilities.episodeOrdering)
         #expect(!capabilities.fileManagerProgress)
         #expect(!capabilities.subtitleStyling)
+    }
+
+    @Test func onlyLlvmpipeCountsAsSoftwareRendering() {
+        #expect(SoftwareRenderer.isLlvmpipe("llvmpipe (LLVM 22.1.2, 128 bits)"))
+        #expect(SoftwareRenderer.isLlvmpipe("LLVMPIPE"))
+        #expect(!SoftwareRenderer.isLlvmpipe("softpipe"))
+        #expect(!SoftwareRenderer.isLlvmpipe("Mesa Intel(R) UHD Graphics 620 (KBL GT2)"))
+        #expect(!SoftwareRenderer.isLlvmpipe("AMD Radeon RX 6600 (radeonsi, navi23, LLVM 17.0.6)"))
+        #expect(!SoftwareRenderer.isLlvmpipe(""))
     }
 
     @Test func filesAreShownInTheDesktopFileManager() {

@@ -128,6 +128,10 @@ final class ControlsBar {
         bridge.bind({ [weak model] in (model?.tracks ?? [], model?.selectedAudioID ?? 0, model?.selectedSubtitleID ?? 0) }) { [weak self] _ in
             self?.rebuildMenus()
         }
+        // A scrub from elsewhere (a timeline) can end while paused, with no progress update after it.
+        bridge.bind({ [weak model] in model?.isSeeking ?? false }) { [weak self] seeking in
+            if !seeking { self?.showPosition() }
+        }
     }
 
     private func showPosition() {
@@ -144,9 +148,19 @@ final class ControlsBar {
         })
         gtk_widget_set_sensitive(audioMenu, audio.count > 1 ? 1 : 0)
         let subtitles = [(id: 0, title: "Off")] + model.subtitleTracks.map { (id: $0.id, title: $0.title) }
-        gtk_menu_button_set_popover(cast(subtitleMenu), menu(subtitles, selected: model.selectedSubtitleID, empty: "") { [weak model] in
+        let subtitlePopover = menu(subtitles, selected: model.selectedSubtitleID, empty: "") { [weak model] in
             model?.chooseSubtitle($0)
-        })
+        }
+        // Subtitle timing opens from the captions menu as on macOS, below the track choices.
+        if let list = gtk_popover_get_child(cast(subtitlePopover)) {
+            UI.append(list, gtk_separator_new(GTK_ORIENTATION_HORIZONTAL))
+            let timing = UI.textButton(SubtitleTimingText.menuItem, classes: ["flat"]) { [weak model] in
+                gtk_popover_popdown(cast(subtitlePopover))
+                model?.showSubtitles = true
+            }
+            UI.append(list, timing)
+        }
+        gtk_menu_button_set_popover(cast(subtitleMenu), subtitlePopover)
         gtk_widget_set_sensitive(subtitleMenu, subtitles.count > 1 ? 1 : 0)
     }
 
