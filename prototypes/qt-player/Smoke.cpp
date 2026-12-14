@@ -1295,7 +1295,17 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             return player.paused && player.position == player.duration && timeline->property("position").toDouble() == 1 &&
                 player.nextFile == "Episode 10.mkv" && prompt && prompt->property("visible").toBool();
         })) return false;
+        auto *remember = prompt->findChild<QQuickItem *>("rememberNextFile");
+        if (!until("next-file checkbox starts clear and fits its label", [&] {
+            auto *box = remember ? remember->property("indicator").value<QQuickItem *>() : nullptr;
+            return prompt->property("opened").toBool() && box && box->isVisible() &&
+                box->size() == QSizeF(14,14) && !remember->property("checked").toBool();
+        })) return false;
         if (!output.isEmpty()) capture().save(output + ".prompt.png");
+        click(remember, .25);
+        if (!until("clicking the remember label toggles the checkbox", [&] {
+            return remember->property("checked").toBool();
+        })) return false;
         player.seek(10);
         player.respondToNext(true, true);
         if (!until("seeking invalidates prompt and stale remembered decision", [&] {
@@ -1303,7 +1313,10 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
                 player.policy() == "ask" && std::abs(player.position - 10) < .2;
         })) return false;
         player.togglePause();
-        if (!until("reaching EOF again prompts again", [&] { return !player.nextFile.isEmpty(); })) return false;
+        if (!until("reaching EOF again prompts with a fresh decision", [&] {
+            return !player.nextFile.isEmpty() && prompt->property("opened").toBool() &&
+                !remember->property("checked").toBool();
+        })) return false;
         player.stepEpisode(-1);
         if (!until("previous at folder start preserves prompt", [&] {
             return !player.nextFile.isEmpty() && card("previous", "First file in this folder");

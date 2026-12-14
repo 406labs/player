@@ -315,41 +315,35 @@ FocusScope {
         id: next
         objectName: "nextPrompt"
         anchors.centerIn: parent
-        width: Math.min(root.width - 16, 396)
-        padding: 16
+        readonly property bool tight: root.height < 270 || root.width < 400
+        width: Math.min(root.width - 16, 400)
+        padding: tight ? 12 : 24
         modal: true; focus: true
         closePolicy: Popup.NoAutoClose
-        component Decision: Button {
-            property bool primary: false
-            horizontalPadding: 10; implicitHeight: 34
-            background: Rectangle {
-                radius: 7
-                color: parent.primary ? root.accent : parent.hovered ? ui.track : ui.field
-                border.color: parent.visualFocus ? "white" : "transparent"
-            }
-            contentItem: Text {
-                text: parent.text; font.pixelSize: 12; font.weight: Font.DemiBold
-                color: parent.primary ? ui.accentInk : ui.text
-                verticalAlignment: Text.AlignVCenter; horizontalAlignment: Text.AlignHCenter
-            }
-        }
-        background: Rectangle { radius: 12; color: ui.panel; border.color: ui.border }
+        background: Rectangle { radius: 15; color: ui.surface(.055); border.color: ui.border }
         contentItem: Column {
-            spacing: 8
-            Text { text: qsTr("Load the next file?"); font.pixelSize: 17; font.bold: true; color: ui.text }
+            spacing: next.tight ? 8 : 16
+            Text { text: qsTr("Load the next file?"); font.pixelSize: 13; font.bold: true; color: ui.text }
             Text {
-                width: parent.width; text: playback.nextFile; elide: Text.ElideMiddle
-                color: root.accent; textFormat: Text.PlainText
+                width: parent.width
+                text: qsTr("Playback has finished. Load and play %1?").arg(playback.nextFile)
+                color: ui.text; textFormat: Text.PlainText; font.pixelSize: 13
+                wrapMode: Text.Wrap; maximumLineCount: next.tight ? 2 : 4; elide: Text.ElideRight
             }
-            CheckBox {
-                id: remember; text: qsTr("Remember this decision")
-                palette.windowText: ui.text; palette.text: ui.text
+            SettingsCheck {
+                id: remember; objectName: "rememberNextFile"
+                text: qsTr("Remember this decision")
+            }
+            Text {
+                width: parent.width; visible: root.height >= 210
+                text: qsTr("You can change this in Settings → Playback → When a file finishes.")
+                color: ui.muted; font.pixelSize: 13; wrapMode: Text.Wrap
             }
             Row {
                 spacing: 8
                 anchors.right: parent.right
-                Decision { text: qsTr("Back to history"); onClicked: playback.respondToNext(false, remember.checked) }
-                Decision { text: qsTr("Load next"); primary: true; onClicked: playback.respondToNext(true, remember.checked) }
+                SettingsButton { text: qsTr("Back to history"); onClicked: playback.respondToNext(false, remember.checked) }
+                SettingsButton { text: qsTr("Load next"); primary: true; onClicked: playback.respondToNext(true, remember.checked) }
             }
         }
         Connections {
