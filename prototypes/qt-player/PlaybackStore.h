@@ -17,6 +17,7 @@ struct SubtitleTiming {
     double videoTime(double subtitleTime, double cueStart) const;
     void shiftFollowing(double start, double delta);
     bool match(double firstCue, double firstVideo, double secondCue, double secondVideo);
+    static bool isSrtSidecar(const QVariantMap &track);
     static QList<SubtitleCue> parseSrt(const QByteArray &source);
     QByteArray retimeSrt(const QByteArray &source, double start, double end) const;
 };

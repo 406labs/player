@@ -256,11 +256,34 @@ bool SubtitleTiming::match(double firstCue, double firstVideo, double secondCue,
     return true;
 }
 
+bool SubtitleTiming::isSrtSidecar(const QVariantMap &track) {
+    const auto path = track.value("external").toString();
+    if (path.isEmpty()) return false;
+    auto codec = track.value("codec").toString().toLower();
+    if (codec.isEmpty()) codec = QFileInfo(path).suffix().toLower();
+    return codec == "subrip" || codec == "srt";
+}
+
+static QString decodeSrt(const QByteArray &source) {
+    if (source.isValidUtf8()) return QString::fromUtf8(source);
+    // Match the Mac player's Windows-1252 fallback even on Qt builds without ICU.
+    // Only bytes 0x80–0x9F differ from Latin-1. Preserve unassigned bytes.
+    static constexpr char16_t western[] =
+        u"€\u0081‚ƒ„…†‡ˆ‰Š‹Œ\u008DŽ\u008F"
+        u"\u0090‘’“”•–—˜™š›œ\u009DžŸ";
+    auto text = QString::fromLatin1(source);
+    for (auto &ch : text) {
+        const auto code = ch.unicode();
+        if (code >= 0x80 && code <= 0x9f) ch = QChar(western[code - 0x80]);
+    }
+    return text;
+}
+
 QList<SubtitleCue> SubtitleTiming::parseSrt(const QByteArray &source) {
     static const QRegularExpression separator(R"(\n[ \t]*\n+)");
     static const QRegularExpression pattern(
         R"((?:^|\n)[ \t]*(?:(\d{1,5}):)?([0-5]?\d):([0-5]?\d)(?:[.,](\d+))?[ \t]*-->[ \t]*(?:(\d{1,5}):)?([0-5]?\d):([0-5]?\d)(?:[.,](\d+))?[^\n]*\n)");
-    const auto blocks = QString::fromUtf8(source).replace("\r\n", "\n").replace('\r', '\n').split(separator, Qt::SkipEmptyParts);
+    const auto blocks = decodeSrt(source).replace("\r\n", "\n").replace('\r', '\n').split(separator, Qt::SkipEmptyParts);
     QList<SubtitleCue> cues;
     for (const auto &block : blocks) {
         const auto m = pattern.match(block);
