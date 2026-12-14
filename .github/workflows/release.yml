@@ -49,6 +49,7 @@ jobs:
         # mpv's GPU filters on the CPU while exercising the real Qt scene.
         env:
           PLAYER_QT_SOFTWARE_VIDEO: "1"
+          MACOSX_DEPLOYMENT_TARGET: "15.0"
         working-directory: src/desktop
         run: |
           brew install qtdeclarative qtsvg mpv ffmpeg chromaprint

@@ -151,6 +151,8 @@ On macOS the build dependencies are available with `brew install cmake qtdeclara
 
 For a Finder-launchable local build, use a separate build directory. The app has its own bundle identifier and uses the Mac's installed Qt, libmpv and FFmpeg. CMake generates the Mono icon by default. The optional `PLAYER_QT_ICON` variable accepts an absolute path to an alternate ICNS file.
 
+Release builds target macOS 15.0. Packaging checks the minimum OS of every bundled executable and library against `MACOSX_DEPLOYMENT_TARGET` when set. Local Homebrew dependencies can require a newer OS even if the Player executable targets 15.0.
+
 Finder custom icons add metadata that `codesign --verify --strict` rejects. Verify release builds before opening them. The staging script copies only the bundle's Contents directory so local theme metadata stays out of the signed package.
 
 ```sh
