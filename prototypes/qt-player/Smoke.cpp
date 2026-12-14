@@ -9,6 +9,7 @@
 #include "Navigation.h"
 #include "Preferences.h"
 #include <QFileInfo>
+#include <QAnimationDriver>
 #include <QCoreApplication>
 #include <QDir>
 #include <QElapsedTimer>
@@ -168,10 +169,31 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         control.polishItems(); control.beginFrame(); control.sync(); control.render(); control.endFrame();
     };
     const auto capture = [&] { frame(); return target->toImage(); };
-    auto until = [&](const char *name, auto passed) {
+    // A software-rendered frame can take longer than the middle of a 200 ms
+    // slide. Limit animation steps only while sampling intermediate geometry.
+    // The idle deadline and settled caption checks still run on the normal clock.
+    struct SlideClock : QAnimationDriver {
+        qint64 time = 0;
+        QElapsedTimer wall;
+        SlideClock() { install(); }
+        ~SlideClock() override { uninstall(); }
+        void start() override {
+            time = 0;
+            wall.start();
+            QAnimationDriver::start();
+        }
+        qint64 elapsed() const override { return time; }
+        void tick() {
+            if (!isRunning()) return;
+            time += qMin<qint64>(wall.restart(), 32);
+            advance();
+        }
+    };
+    auto until = [&](const char *name, auto passed, SlideClock *clock = nullptr) {
         QElapsedTimer timeout; timeout.start();
         do {
             processSmokeEvents();
+            if (clock) clock->tick();
             frame();
             if (!player.error.isEmpty()) break;
             if (passed()) { qInfo("PASS %s", name); return true; }
@@ -1033,6 +1055,10 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
                 && std::abs(qualityPrefs->property("clearance").toDouble() - lift) < .001
                 && timing("sub-pos", 100 - lift);
         };
+        const auto waitForSlide = [&](const char *name, auto check) {
+            SlideClock clock;
+            return until(name, check, &clock);
+        };
         // Track the actual paused SRT glyphs above the moving rail, excluding its icons.
         const auto captionBottom = [&] {
             const auto im = capture();
@@ -1073,24 +1099,24 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         QElapsedTimer idleTime;
         idleTime.start();
         leaveWindow();
-        if (!until("leaving PiP immediately slides controls and subtitles down", [&] {
+        if (!waitForSlide("leaving PiP immediately slides controls and subtitles down", [&] {
             return idleTime.elapsed() < 1000 && !rail->isEnabled() && sliding();
         })) return false;
         if (!until("PiP exit lowers paused subtitles", [&] {
             return hiddenControls() && captionBottom() > raised + rail->height() / 2;
         })) return false;
         enterWindow();
-        if (!until("entering PiP without a click or move slides controls up", sliding)) return false;
+        if (!waitForSlide("entering PiP without a click or move slides controls up", sliding)) return false;
         if (!until("PiP entry restores raised captions", [&] {
             return shownControls() && std::abs(captionBottom() - raised) <= 1;
         })) return false;
         pointer(item("play"), .5, QEvent::MouseMove);
-        if (!until("PiP slides down with subtitles under a stationary cursor", sliding)) return false;
+        if (!waitForSlide("PiP slides down with subtitles under a stationary cursor", sliding)) return false;
         if (!until("paused captions settle below the former PiP controls", [&] {
             return hiddenControls() && captionBottom() > raised + rail->height() / 2;
         })) return false;
         pointer(video, .4, QEvent::MouseMove);
-        if (!until("PiP movement slides controls and subtitles up together", sliding)) return false;
+        if (!waitForSlide("PiP movement slides controls and subtitles up together", sliding)) return false;
         if (!until("PiP restores the original raised caption position", [&] {
             return shownControls() && std::abs(captionBottom() - raised) <= 1;
         })) return false;
@@ -1194,7 +1220,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         if (root.property("controlsIdle").toBool()) return false;
         enterWindow();
         pointer(timeline, .65, QEvent::MouseMove);
-        if (!until("fullscreen slides controls and subtitles down during playback", sliding)) return false;
+        if (!waitForSlide("fullscreen slides controls and subtitles down during playback", sliding)) return false;
         if (!until("fullscreen playback hides controls and the stationary preview", [&] {
             return hiddenControls() && !picture->isVisible() && !player.paused;
         })) return false;
@@ -1202,13 +1228,13 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             return player.paused && card("pause", "Paused") && hiddenControls();
         })) return false;
         pointer(video, .5, QEvent::MouseMove);
-        if (!until("fullscreen slides controls and subtitles up while paused", sliding)) return false;
+        if (!waitForSlide("fullscreen slides controls and subtitles up while paused", sliding)) return false;
         if (!until("fullscreen movement restores controls", shownControls)) return false;
         root.setProperty("controlsIdle", true);
-        if (!until("fullscreen begins another slide", sliding)) return false;
+        if (!waitForSlide("fullscreen begins another slide", sliding)) return false;
         const auto interruptedY = rail->y();
         pointer(video, .6, QEvent::MouseMove);
-        if (!until("pointer reverses the slide from its current position", [&] {
+        if (!waitForSlide("pointer reverses the slide from its current position", [&] {
             return rail->isEnabled() && rail->y() < interruptedY && rail->y() > root.height() - rail->height();
         })) return false;
         if (!until("reversed slide reaches the top", shownControls)) return false;
