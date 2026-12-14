@@ -9,6 +9,8 @@
 #include <IOKit/ps/IOPSKeys.h>
 #elif defined(Q_OS_WIN)
 #include <qt_windows.h>
+#else
+#include "PowerSupply.h"
 #endif
 
 static bool onBattery() {
@@ -23,12 +25,7 @@ static bool onBattery() {
     SYSTEM_POWER_STATUS status{};
     return GetSystemPowerStatus(&status) && status.ACLineStatus == 0;
 #else
-    const QDir sources("/sys/class/power_supply");
-    for (const auto &entry : sources.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
-        QFile file(sources.filePath(entry + "/status"));
-        if (file.open(QIODevice::ReadOnly) && file.readLine().trimmed() == "Discharging") return true;
-    }
-    return false;
+    return linuxOnBattery("/sys/class/power_supply");
 #endif
 }
 
