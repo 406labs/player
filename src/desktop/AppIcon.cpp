@@ -1,17 +1,20 @@
 #include "AppIcon.h"
 #include <QColorSpace>
+#include <cmath>
 #include <QPainter>
 #include <QPainterPath>
 
-QImage AppIcon::render(const QColor &background, const QColor &accent, int size) {
+QImage AppIcon::render(const QColor &background, const QColor &accent, int size, double inset) {
     QImage icon(size, size, QImage::Format_ARGB32_Premultiplied);
     icon.setColorSpace(QColorSpace::SRgb);
     icon.fill(Qt::transparent);
     QPainter paint(&icon);
     paint.setRenderHint(QPainter::Antialiasing);
-    // Center the artwork on a 1024-point canvas with 100 points of padding.
+    // Center the 940-point artwork, leaving inset points of a 1024-point canvas on each side.
+    // Round the margin to whole pixels so small icons keep sharp edges.
+    const double margin = std::round(size * inset / 1024.);
     paint.translate(size / 2., size / 2.);
-    const double scale = size / 1024. * 824. / 940.;
+    const double scale = (size - 2 * margin) / 940.;
     paint.scale(scale, -scale);
     paint.translate(-512, -512);
     paint.setPen(QPen(QColor(255, 255, 255, 31), 3));

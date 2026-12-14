@@ -1,4 +1,5 @@
 #include "History.h"
+#include "MediaTypes.h"
 #include "SwiftHistory.h"
 #include "PlaybackStore.h"
 #include "TVmaze.h"
@@ -153,8 +154,7 @@ History::History() {
 }
 
 bool History::supportsMedia(const QFileInfo &info) {
-    static const auto types = QStringLiteral("mkv mp4 m4v mov avi webm mpg mpeg ts m2ts wmv flv ogv mp3 m4a aac flac wav aiff ogg opus").split(' ');
-    return types.contains(info.suffix().toLower());
+    return mediaSuffixes().contains(info.suffix().toLower());
 }
 
 QStringList History::folderFiles(const QDir &directory) {
