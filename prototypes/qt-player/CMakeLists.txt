@@ -47,7 +47,7 @@ qt_add_resources(player-qt ui PREFIX "/" FILES Player.qml IconButton.qml Glyph.q
     ClipDrawer.qml SubtitleSyncPanel.qml
     Timeline.qml Tools.qml Episodes.qml PipHandles.qml History.qml Navigation.qml Preferences.qml Shortcuts.qml
     InterfaceStyle.qml ControllerRail.qml AppearancePage.qml ControllerPage.qml PlaybackPage.qml
-    SubtitlesPage.qml FinderPage.qml TVmazePage.qml OpenSubtitlesPage.qml OpenSubtitlesPanel.qml
+    SubtitlesPage.qml FinderPage.qml TVmazePage.qml OpenSubtitlesPage.qml OpenSubtitlesPanel.qml OpenSubtitlesAlert.qml
     HistoryGlyph.qml HistoryDetails.qml HistoryFiles.qml SettingsCard.qml SettingsText.qml SettingsButton.qml
     SettingsCheck.qml SettingsChoice.qml SettingsSegments.qml SettingsSlider.qml SettingsField.qml)
 target_include_directories(player-qt PRIVATE "${MPV_INCLUDE_DIR}")

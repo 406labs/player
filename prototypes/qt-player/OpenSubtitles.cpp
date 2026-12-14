@@ -8,8 +8,13 @@
 #include <QNetworkReply>
 #include <QRegularExpression>
 #include <QStandardPaths>
+#include <QTimer>
 #include <QtConcurrentRun>
 #include <utility>
+#ifdef Q_OS_MACOS
+#include <CoreFoundation/CoreFoundation.h>
+#endif
+#include <optional>
 
 namespace {
 const QStringList codes{"en","es","fr","de","it","pt-br","pt-pt","ar","ja","ko","zh-cn","zh-tw","nl","pl","ru","tr"};
@@ -33,10 +38,29 @@ bool headerValue(const QString &text) {
 
 OpenSubtitles::OpenSubtitles(Playback &player, bool headless) : player(player), headless(headless) {
     if (!headless) {
+        readCredential = SubtitleStore::load;
+        writeCredential = SubtitleStore::save;
         network = new QNetworkAccessManager(this);
         cacheDirectory = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/Subtitles";
     }
     settings.beginGroup("openSubtitles");
+#ifdef Q_OS_MACOS
+    if (!headless) {
+        const auto domain = CFSTR("com.406labs.player");
+        if (!settings.contains("language")) {
+            if (auto value = CFPreferencesCopyAppValue(CFSTR("openSubtitlesLanguage"), domain)) {
+                if (CFGetTypeID(value) == CFStringGetTypeID())
+                    settings.setValue("language", QString::fromCFString(static_cast<CFStringRef>(value)));
+                CFRelease(value);
+            }
+        }
+        if (!settings.contains("saveBesideMedia")) {
+            Boolean valid = false;
+            const bool beside = CFPreferencesGetAppBooleanValue(CFSTR("openSubtitlesSaveBesideMedia"), domain, &valid);
+            if (valid) settings.setValue("saveBesideMedia", beside);
+        }
+    }
+#endif
     language = qMax(0, int(codes.indexOf(settings.value("language", "en").toString())));
     saveBesideMedia = settings.value("saveBesideMedia", false).toBool();
     connect(this, &OpenSubtitles::languageChanged, this, [this] {
@@ -54,6 +78,16 @@ OpenSubtitles::OpenSubtitles(Playback &player, bool headless) : player(player), 
 
 QString OpenSubtitles::mediaPath() const { return player.loaded ? player.mediaPath() : QString(); }
 
+QString OpenSubtitles::rememberLabel() const {
+#if defined(Q_OS_MACOS)
+    return tr("Remember password in Keychain");
+#elif defined(Q_OS_WIN)
+    return tr("Remember password in Windows Credential Manager");
+#else
+    return tr("Remember password in the system keyring");
+#endif
+}
+
 QString OpenSubtitles::suggestion() const {
     return QFileInfo(mediaPath()).completeBaseName().replace('.', ' ').replace('_', ' ');
 }
@@ -65,68 +99,113 @@ QStringList OpenSubtitles::languages() const {
             tr("Polish"), tr("Russian"), tr("Turkish")};
 }
 
-void OpenSubtitles::begin(Operation op, const QString &message) {
-    if (operation == Search || operation == Download || op == Search || op == Download)
+void OpenSubtitles::begin(Operation op, const QString &message, bool error) {
+    if (operation == Search || operation == Download || op == Search || op == Download) {
         searchMessage = message;
-    else
+        searchErrorTitle = error ? (operation == Download ? tr("Download failed") : tr("Search failed")) : QString();
+    } else {
         settingsMessage = message;
+        settingsError = error;
+    }
     operation = op;
     emit changed();
 }
 
 void OpenSubtitles::finish(const QString &message) { begin(Idle, message); }
+void OpenSubtitles::fail(const QString &message) { begin(Idle, message, true); }
 
 void OpenSubtitles::initialize() {
     if (initialized) return;
     initialized = true;
-    persisted = !headless && settings.value("credentialStored").toBool();
+    if (headless) return;
+    persisted = settings.value("credentialStored").toBool();
+    // An explicit removal in Qt suppresses the fallback on subsequent launches.
+#ifdef Q_OS_MACOS
+    if (!persisted && settings.contains("credentialStored")) return;
+#else
     if (!persisted) return;
+#endif
     begin(Credentials, tr("Reading saved credentials…"));
-    inBackground(this, [] {
+    inBackground(this, [local = persisted, read = readCredential]() -> std::optional<QJsonObject> {
         QByteArray data;
-        return SubtitleStore::load(data) ? QJsonDocument::fromJson(data).object() : QJsonObject();
-    }, [this](const QJsonObject &value) {
-        if (!headerValue(value["key"].toString())) {
+#ifdef Q_OS_MACOS
+        if (!local) {
+            if (!SubtitleStore::loadPlayer(data)) return std::nullopt;
+            if (data.isEmpty()) return QJsonObject{};
+            return SubtitleData::playerCredentials(QJsonDocument::fromJson(data).object());
+        }
+#endif
+        if (!local || !read(data)) return std::nullopt;
+        return QJsonDocument::fromJson(data).object();
+    }, [this](const std::optional<QJsonObject> &value) {
+        if (value && value->isEmpty() && !persisted) { finish({}); return; }
+        if (!value || !headerValue(value->value("key").toString())) {
             initialized = false;
-            finish(tr("Could not read saved credentials. Unlock the system credential store and reopen this page."));
+            fail(tr("Could not read saved credentials. Unlock the system credential store and reopen this page."));
             return;
         }
-        credentials = value;
+        credentials = *value;
+        remembered = !credentials.take("password").toString().isEmpty();
+        persisted = true;
         finish({});
     });
 }
 
-void OpenSubtitles::persist(const QJsonObject &value, const QString &message, bool rejected) {
-    const auto apply = [this, value, message, rejected](bool saved) {
+void OpenSubtitles::persist(const QJsonObject &value, const QString &message, bool rejected, Retry retry) {
+    auto session = value;
+    const bool remember = !session.take("password").toString().isEmpty();
+    const auto apply = [this, session, remember, message, rejected, retry, op = operation, id = generation](bool saved) {
         if (!saved && persisted && !rejected) {
-            finish(tr("Could not update the system credential store. Unlock it and try again."));
+            if (retry && id == generation) {
+                searchErrorTitle = tr("Couldn’t save the new session");
+                searchMessage = tr("Unlock the credential store and try again.");
+            }
+            fail(tr("Could not update the system credential store. Unlock it and try again."));
             return;
         }
-        credentials = value;
+        credentials = session;
+        remembered = saved && remember;
+        if (!needsSignIn()) { searchMessage.clear(); searchErrorTitle.clear(); }
         initialized = true;
         if (saved) {
             persisted = configured();
             settings.setValue("credentialStored", persisted);
         }
+        if (retry && id == generation) {
+            begin(op, op == Search ? tr("Searching OpenSubtitles…") : tr("Downloading subtitles…"));
+            retry();
+            return;
+        }
         if (rejected && persisted && !saved)
-            finish(tr("The login was rejected. Unlock the credential store and sign in again."));
+            fail(tr("The login was rejected. Unlock the credential store and sign in again."));
+        else if (!saved && remember) {
+            searchErrorTitle = tr("Password not saved");
+            searchMessage = tr("Signed in for this session only. Unlock the credential store to save your password.");
+            fail(searchMessage);
+        } else if (rejected)
+            fail(message);
         else
             finish(message);
         emit credentialsSaved();
     };
     begin(Credentials, {});
-    if (headless || (!persisted && value.isEmpty())) {
+    if (!writeCredential || (!persisted && value.isEmpty())) {
         apply(false);
         return;
     }
     const auto bytes = value.isEmpty() ? QByteArray() : QJsonDocument(value).toJson(QJsonDocument::Compact);
-    inBackground(this, [bytes] { return SubtitleStore::save(bytes); }, apply);
+    inBackground(this, [bytes, write = writeCredential] { return write(bytes); }, apply);
 }
 
 void OpenSubtitles::saveKey(const QString &input) {
     if (busy()) return;
     const QString key = input.trimmed();
-    if (!headerValue(key)) { finish(tr("Enter a valid API key without spaces.")); return; }
+    if (!headerValue(key)) { fail(tr("Enter a valid API key without spaces.")); return; }
+    if (key == credentials["key"].toString() && persisted) {
+        finish({});
+        emit credentialsSaved();
+        return;
+    }
     persist(key == credentials["key"].toString() ? credentials : QJsonObject{{"key", key}}, {});
 }
 
@@ -138,19 +217,60 @@ void OpenSubtitles::signOut() {
     if (!busy() && configured()) persist({{"key", credentials["key"]}}, tr("Downloads now use the anonymous allowance."));
 }
 
-void OpenSubtitles::signIn(const QString &username, const QString &password) {
+void OpenSubtitles::forgetPassword() {
+    if (!busy() && remembered) persist(credentials, tr("Saved password removed."));
+}
+
+void OpenSubtitles::signIn(const QString &username, const QString &password, bool remember) {
     const auto name = username.trimmed();
     if (busy() || !configured() || name.isEmpty() || password.isEmpty()) return;
     begin(Login, tr("Signing in…"));
-    request("login", {{"username", name}, {"password", password}}, [this, name](const QByteArray &data) {
+    login(name, password, remember);
+}
+
+void OpenSubtitles::login(const QString &name, const QString &password, bool remember, Retry retry) {
+    lastLogin.start();
+    request("login", {{"username", name}, {"password", password}},
+            [this, name, secret = remember ? password : QString(), retry](const QByteArray &data) {
         const auto json = QJsonDocument::fromJson(data).object();
         const auto token = json["token"].toString();
         const auto host = json["base_url"].toString("api.opensubtitles.com");
         if (!headerValue(token) || !SubtitleData::apiHost(host)) {
-            finish(tr("OpenSubtitles returned an invalid login response."));
+            fail(tr("OpenSubtitles returned an invalid login response."));
             return;
         }
-        persist({{"key", credentials["key"]}, {"username", name}, {"token", token}, {"host", host}}, {});
+        QJsonObject session{{"key", credentials["key"]}, {"username", name}, {"token", token}, {"host", host}};
+        if (!secret.isEmpty()) session.insert("password", secret);
+        persist(session, {}, false, retry);
+    });
+}
+
+void OpenSubtitles::rejectSession() {
+    persist({{"key", credentials["key"]}, {"username", credentials["username"]}},
+            tr("OpenSubtitles rejected your session. Sign in again."), true);
+}
+
+void OpenSubtitles::renew(Retry retry) {
+    // Keep the original operation cancellable through the store read, login and replay.
+    begin(operation, tr("Signing in again…"));
+    const auto id = generation;
+    const auto delay = lastLogin.isValid() ? qMax<qint64>(0, 1000 - lastLogin.elapsed()) : 0;
+    QTimer::singleShot(int(delay), Qt::PreciseTimer, this, [this, id, retry] {
+        if (id != generation) return;
+        inBackground(this, [read = readCredential, session = credentials] {
+            QByteArray bytes;
+            if (!read || !read(bytes)) return QString();
+            auto stored = QJsonDocument::fromJson(bytes).object();
+            const auto password = stored.take("password").toString();
+            return stored == session ? password : QString();
+        }, [this, id, retry](const QString &password) {
+            if (id != generation) return;
+            if (password.isEmpty()) {
+                fail(tr("Could not read the saved password. Unlock the credential store or sign in again in Settings."));
+                return;
+            }
+            login(username(), password, true, retry);
+        });
     });
 }
 
@@ -168,18 +288,21 @@ void OpenSubtitles::cancelLogin() {
 
 void OpenSubtitles::cancel() {
     if (operation == Search || operation == Download) abortRequest();
+    else ++generation; // Suppress replay if the refreshed token is still being saved.
     rows.clear();
     page = pages = 0;
     lastSearch = {};
     searchMessage.clear();
+    searchErrorTitle.clear();
     emit changed();
 }
 
 void OpenSubtitles::request(const QString &endpoint, const QJsonObject &body, Response done,
-                            const QByteArray &query, const QUrl &file) {
-    if (!network) { finish(tr("Network disabled in headless mode.")); return; }
+                            const QByteArray &query, const QUrl &file, bool retried, bool redirected) {
+    if (!network) { fail(tr("Network disabled in headless mode.")); return; }
     const bool api = file.isEmpty();
-    const bool account = api && operation != Login && signedIn();
+    const bool loggingIn = endpoint == "login";
+    const bool account = api && !loggingIn && signedIn();
     QNetworkRequest req;
     req.setRawHeader("User-Agent", "Player v1.0");
     req.setTransferTimeout(30000);
@@ -189,7 +312,7 @@ void OpenSubtitles::request(const QString &endpoint, const QJsonObject &body, Re
     if (api) {
         const QString host = account ? credentials["host"].toString() : "api.opensubtitles.com";
         if (!SubtitleData::apiHost(host) || (account && !headerValue(credentials["token"].toString()))) {
-            finish(tr("Invalid OpenSubtitles session. Sign in again."));
+            fail(tr("Invalid OpenSubtitles session. Sign in again."));
             return;
         }
         QUrl url("https://" + host + "/api/v1/" + endpoint);
@@ -200,7 +323,7 @@ void OpenSubtitles::request(const QString &endpoint, const QJsonObject &body, Re
         if (account) req.setRawHeader("Authorization", "Bearer " + credentials["token"].toString().toLatin1());
         if (!body.isEmpty()) req.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
     } else {
-        if (!SubtitleData::downloadUrl(file)) { finish(tr("Invalid subtitle download address.")); return; }
+        if (!SubtitleData::downloadUrl(file)) { fail(tr("Invalid subtitle download address.")); return; }
         req.setUrl(file);
     }
     auto *reply = body.isEmpty() ? network->get(req) : network->post(req, QJsonDocument(body).toJson(QJsonDocument::Compact));
@@ -209,38 +332,59 @@ void OpenSubtitles::request(const QString &endpoint, const QJsonObject &body, Re
     connect(reply, &QNetworkReply::readyRead, reply, [reply] {
         if (reply->bytesAvailable() > SubtitleData::MaxBytes) reply->abort();
     });
-    connect(reply, &QNetworkReply::finished, this, [this, reply, account, api, done] {
+    Retry retry;
+    if (account && remembered && !retried) {
+        retry = [this, endpoint, body, done, query, redirected] { request(endpoint, body, done, query, {}, true, redirected); };
+    }
+    connect(reply, &QNetworkReply::finished, this, [this, reply, account, api, loggingIn, retry, done,
+                                                  search = endpoint == "subtitles", retried, redirected, url = req.url()] {
         reply->deleteLater();
         if (reply != active) return;
         active = nullptr;
         if (reply->bytesAvailable() > SubtitleData::MaxBytes || reply->error() == QNetworkReply::OperationCanceledError) {
-            finish(tr("OpenSubtitles response exceeded the size limit."));
+            fail(tr("OpenSubtitles response exceeded the size limit."));
             return;
         }
         const auto data = reply->readAll();
         const int code = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         if (code >= 200 && code < 300 && reply->error() == QNetworkReply::NoError) {
             done(data);
+        } else if (code >= 300 && code < 400) {
+            // Only accept a rewritten query on the same HTTPS search endpoint.
+            // Never replay a login or download POST, or forward secrets to a new host.
+            const auto target = url.resolved(reply->attribute(QNetworkRequest::RedirectionTargetAttribute).toUrl());
+            const auto canonical = target.query(QUrl::FullyEncoded).toLatin1();
+            const bool moved = code == 301 || code == 302 || code == 303 || code == 307 || code == 308;
+            if (search && moved && !redirected && !canonical.isEmpty() && !target.hasFragment() &&
+                target.adjusted(QUrl::RemoveQuery) == url.adjusted(QUrl::RemoveQuery) && target != url) {
+                request("subtitles", {}, done, canonical, {}, retried, true);
+            } else if (redirected || target == url) {
+                fail(tr("Player stopped a repeated OpenSubtitles redirect (HTTP %1).").arg(code));
+            } else {
+                fail(tr("Player blocked a redirect to an unexpected address (HTTP %1).").arg(code));
+            }
         } else if (code == 0) {
-            finish(tr("Could not connect to OpenSubtitles. Check your connection and try again."));
+            fail(tr("Could not connect to OpenSubtitles. Check your connection and try again."));
         } else if (!api) {
-            finish(tr("Could not download the subtitle file. Try again."));
-        } else if (code == 401 && operation == Login) {
-            finish(tr("Sign-in failed. Check your username, password and API key."));
+            fail(tr("Could not download the subtitle file. Try again."));
+        } else if (loggingIn && operation != Login && (code == 401 || code == 403)) {
+            rejectSession();
+        } else if (code == 401 && loggingIn) {
+            fail(tr("Sign-in failed. Check your username, password and API key."));
         } else if (code == 401 && account) {
-            // Only the active authenticated API request can invalidate the account.
-            searchMessage = tr("OpenSubtitles rejected your session. Sign in again in Settings.");
-            persist({{"key", credentials["key"]}, {"username", credentials["username"]}}, searchMessage, true);
+            if (retry) renew(retry);
+            else rejectSession();
         } else if (code == 401 || code == 403) {
-            finish(tr("Access denied. Check your API key in OpenSubtitles settings."));
+            fail(tr("Access denied. Check your API key in OpenSubtitles settings."));
         } else if (code == 406) {
             const auto reset = QJsonDocument::fromJson(data).object()["reset_time"].toString();
-            finish(reset.isEmpty() ? tr("Download allowance exhausted. Try again after the daily reset.")
+            fail(reset.isEmpty() ? tr("Download allowance exhausted. Try again after the daily reset.")
                                    : tr("Download allowance exhausted. Resets in %1.").arg(reset));
         } else if (code == 429) {
-            finish(tr("Too many requests. Wait a moment before trying again."));
+            fail(tr("Too many requests. Wait a moment before trying again."));
         } else {
-            finish(tr("OpenSubtitles request failed (HTTP %1). Try again later.").arg(code));
+            fail((code >= 500 ? tr("OpenSubtitles is unavailable (HTTP %1). Try again later.")
+                              : tr("OpenSubtitles declined the request (HTTP %1).")).arg(code));
         }
     });
 }
@@ -267,10 +411,10 @@ void OpenSubtitles::more() {
 
 void OpenSubtitles::queryPage(int number) {
     const auto query = lastSearch.query(number);
-    if (query.isEmpty()) { finish(tr("Enter a movie or episode title to search.")); return; }
+    if (query.isEmpty()) { fail(tr("Enter a movie or episode title to search.")); return; }
     request("subtitles", {}, [this, number](const QByteArray &data) {
         const auto response = QJsonDocument::fromJson(data).object();
-        if (!response["data"].isArray()) { finish(tr("Invalid search response.")); return; }
+        if (!response["data"].isArray()) { fail(tr("Invalid search response.")); return; }
         rows = lastSearch.results(response, rows);
         page = number;
         pages = response["total_pages"].toInt(1);
@@ -299,7 +443,7 @@ void OpenSubtitles::download(int index) {
     request("download", {{"file_id", id}, {"sub_format", "srt"}}, [this, row, path](const QByteArray &info) {
         const auto response = QJsonDocument::fromJson(info).object();
         const QUrl url(response["link"].toString(), QUrl::StrictMode);
-        if (!SubtitleData::downloadUrl(url)) { finish(tr("Invalid subtitle download address.")); return; }
+        if (!SubtitleData::downloadUrl(url)) { fail(tr("Invalid subtitle download address.")); return; }
         QString notice = tr("Subtitles downloaded");
         if (response["remaining"].isDouble()) {
             notice = tr("%1 subtitle downloads remaining").arg(response["remaining"].toInt());
@@ -307,8 +451,8 @@ void OpenSubtitles::download(int index) {
             if (!reset.isEmpty()) notice += tr(" · Resets in %1").arg(reset);
         }
         request({}, {}, [this, row, path, notice](const QByteArray &bytes) {
-            if (!SubtitleData::validSubtitle(bytes)) { finish(tr("The download contained no readable subtitles.")); return; }
-            if (!SubtitleData::saveCache(path, bytes)) { finish(tr("Could not save the local subtitle copy.")); return; }
+            if (!SubtitleData::validSubtitle(bytes)) { fail(tr("The download contained no readable subtitles.")); return; }
+            if (!SubtitleData::saveCache(path, bytes)) { fail(tr("Could not save the local subtitle copy.")); return; }
             attach(row, path, bytes, notice);
         }, {}, url);
     });
@@ -318,10 +462,10 @@ void OpenSubtitles::attach(const QVariantMap &row, const QString &path, const QB
     const auto load = [this, notice, id = generation](const QString &file) {
         if (id != generation || !player.loaded) return;
         if (file.isEmpty()) {
-            finish(tr("Could not save beside the media file. Disable that option and retry to use the cached copy."));
+            fail(tr("Could not save beside the media file. Disable that option and retry to use the cached copy."));
             return;
         }
-        if (!player.addSubtitles(file)) { finish(tr("The player could not load these subtitles.")); return; }
+        if (!player.addSubtitles(file)) { fail(tr("The player could not load these subtitles.")); return; }
         finish({});
         emit player.indicatorRequested("cc", notice, -1);
         emit attached();

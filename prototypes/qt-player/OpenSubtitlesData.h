@@ -3,6 +3,7 @@
 #include <QJsonObject>
 #include <QUrl>
 #include <QVariant>
+#include <optional>
 
 namespace SubtitleData {
 constexpr int MaxBytes = 5'000'000;
@@ -18,6 +19,7 @@ struct Search {
 Search searchFor(const QString &title, const QString &language, const QVariantMap &hints);
 QString fingerprint(const QString &path);
 bool apiHost(const QString &host);
+std::optional<QJsonObject> playerCredentials(const QJsonObject &document);
 bool downloadUrl(const QUrl &url);
 bool validSubtitle(const QByteArray &data);
 QString cacheFile(const QString &folder, int id);

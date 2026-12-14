@@ -34,6 +34,24 @@ int main() {
 
     CHECK(apiHost("vip-api.opensubtitles.com") && apiHost("api.opensubtitles.com"));
     CHECK(!apiHost("not-api.opensubtitles.com"));
+    const QJsonObject legacy{{"apiKey","example"},{"username","viewer"}};
+    auto restored = playerCredentials(legacy);
+    CHECK(restored && restored->value("key") == "example" && restored->value("username") == "viewer" && !restored->contains("token"));
+    auto account = legacy;
+    account["login"] = QJsonObject{{"token","session"},{"baseUrl","vip-api.opensubtitles.com"}};
+    QJsonObject wrapper{{"version",1},{"openSubtitles",account},{"otherService","ignored"}};
+    restored = playerCredentials(wrapper);
+    CHECK(restored && restored->value("host") == "vip-api.opensubtitles.com" && restored->value("token") == "session" && restored->size() == 4);
+    wrapper["version"] = 2;
+    CHECK(!playerCredentials(wrapper));
+    CHECK(!playerCredentials({}));
+    const auto empty = playerCredentials({{"apiKey",""}});
+    CHECK(empty && empty->isEmpty());
+    account["login"] = QJsonObject{{"token","session"}};
+    restored = playerCredentials(account);
+    CHECK(restored && restored->value("host") == "api.opensubtitles.com");
+    account["login"] = QJsonObject{{"token","session"},{"baseUrl","invalid.example"}};
+    CHECK(playerCredentials(account) == playerCredentials(legacy));
     CHECK(downloadUrl(QUrl("https://files.opensubtitles.com/file")));
     CHECK(!downloadUrl(QUrl("https://opensubtitles.com.evil.example/file")));
     CHECK(!downloadUrl(QUrl("https://bad@files.opensubtitles.com/file")));
@@ -41,13 +59,15 @@ int main() {
     CHECK(!downloadUrl(QUrl("http://files.opensubtitles.org/file")));
 
     auto search = searchFor("Suits.S03E06.1080p", "es", {});
+    CHECK(search.query(1) == "episode_number=6&languages=es&query=suits&season_number=3&type=episode");
     CHECK(search.query(2) == "episode_number=6&languages=es&page=2&query=suits&season_number=3&type=episode");
     CHECK(searchFor("Suits_3x06", "es", {}).query(2) == search.query(2));
     CHECK(searchFor("Suits s3 e6", "es", {}).query(2) == search.query(2));
-    CHECK(searchFor("1917 + 2", "en", {}).query(1) == "languages=en&page=1&query=1917+%2B+2");
+    CHECK(searchFor("1917 + 2", "en", {}).query(1) == "languages=en&query=1917+%2B+2");
     CHECK(searchFor("S03E06", "en", {}).episode == -1);
     CHECK(searchFor({}, "en", {}).query(1).isEmpty());
     search.hash = "example";
+    CHECK(search.query(1) == "episode_number=6&languages=es&moviehash=example&query=suits&season_number=3&type=episode");
     CHECK(search.query(2).contains("moviehash=example"));
     const auto response = QJsonDocument::fromJson(R"({"data":[
       {"attributes":{"release":"Suits.S03E06","files":[{"file_id":1}]}},

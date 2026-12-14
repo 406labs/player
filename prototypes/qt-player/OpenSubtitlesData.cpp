@@ -30,6 +30,25 @@ bool apiHost(const QString &host) {
     return host == "api.opensubtitles.com" || host == "vip-api.opensubtitles.com";
 }
 
+std::optional<QJsonObject> playerCredentials(const QJsonObject &document) {
+    // Player originally stored a single account, then moved it into a versioned document.
+    const bool wrapped = document.contains("version") || document.contains("openSubtitles");
+    if (wrapped && document["version"].toInt() != 1) return {};
+    const auto account = wrapped ? document["openSubtitles"].toObject() : document;
+    if (!account["apiKey"].isString()) return std::nullopt;
+    const auto key = account["apiKey"].toString();
+    if (key.isEmpty()) return QJsonObject{};
+    QJsonObject result{{"key", key}, {"username", account["username"].toString()}};
+    const auto login = account["login"].toObject();
+    const auto host = login["baseUrl"].toString("api.opensubtitles.com");
+    const auto token = login["token"].toString();
+    if (!token.isEmpty() && apiHost(host)) {
+        result["token"] = token;
+        result["host"] = host;
+    }
+    return result;
+}
+
 // The file request is unauthenticated. Refuse non-service destinations even
 // if an otherwise valid API response contains a link to them.
 bool downloadUrl(const QUrl &url) {
@@ -78,7 +97,9 @@ Search searchFor(const QString &title, const QString &language, const QVariantMa
 
 QByteArray Search::query(int page) const {
     if (title.isEmpty() && hash.isEmpty()) return {};
-    QMap<QString, QString> fields{{"languages", language}, {"page", QString::number(page)}};
+    // OpenSubtitles redirects explicit page=1 to the URL without it.
+    QMap<QString, QString> fields{{"languages", language}};
+    if (page > 1) fields["page"] = QString::number(page);
     if (!title.isEmpty()) fields["query"] = title;
     if (!hash.isEmpty()) fields["moviehash"] = hash;
     if (episode >= 0) {
