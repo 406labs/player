@@ -1,6 +1,15 @@
 name: Qt desktop preview
 
 on:
+  pull_request:
+    paths:
+      - "prototypes/qt-player/**"
+      - ".github/workflows/qt-preview.yml"
+      - "Sources/Player/Resources/FinderProgress.applescript"
+      - "Sources/Player/AppIcon.swift"
+      - "Support/CreateIcon.swift"
+  push:
+    tags: ["qt-v*"]
   workflow_dispatch:
     inputs:
       draft:
@@ -11,13 +20,17 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: qt-preview-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   preview:
     name: Preview on ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, ubuntu-24.04, windows-2025]
+        os: [macos-15, ubuntu-24.04, ubuntu-24.04-arm, windows-2025, windows-11-arm]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     env:
@@ -25,12 +38,21 @@ jobs:
       HOMEBREW_NO_AUTO_UPDATE: "1"
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Match the Qt tag to the packaged version
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: test "$GITHUB_REF_NAME" = "qt-v$(cat prototypes/qt-player/VERSION.txt)"
       - name: Qualify macOS bundle
         if: runner.os == 'macOS'
         working-directory: prototypes/qt-player
         run: |
           brew install qtdeclarative qtsvg mpv ffmpeg chromaprint
-          bash qualify.sh build preview
+          cat ../../Sources/Player/AppIcon.swift ../../Support/CreateIcon.swift > "$RUNNER_TEMP/CreateIcon.swift"
+          swift "$RUNNER_TEMP/CreateIcon.swift" "$RUNNER_TEMP/Player.iconset"
+          iconutil -c icns "$RUNNER_TEMP/Player.iconset" -o "$RUNNER_TEMP/Player.icns"
+          bash qualify.sh build preview -DPLAYER_QT_ICON="$RUNNER_TEMP/Player.icns"
       - name: Qualify Ubuntu DEB
         if: runner.os == 'Linux'
         working-directory: prototypes/qt-player
@@ -44,21 +66,18 @@ jobs:
                 libmpv-dev libchromaprint-dev ffmpeg qt6-qpa-plugins \
                 qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts \
                 qml6-module-qtquick-templates qml6-module-qtquick-window qml6-module-qtqml-workerscript \
-                libgl1-mesa-dri xvfb xauth
+                libgl1-mesa-dri libxcb-cursor0 xvfb xauth fonts-dejavu-core dpkg-dev
               bash qualify.sh build preview
               apt-get -s install "$PWD"/preview/*.deb
             '
       - uses: msys2/setup-msys2@v2
         if: runner.os == 'Windows'
         with:
-          msystem: CLANG64
+          msystem: ${{ runner.arch == 'ARM64' && 'CLANGARM64' || 'CLANG64' }}
           update: true
-          install: >-
-            mingw-w64-clang-x86_64-clang mingw-w64-clang-x86_64-llvm
-            mingw-w64-clang-x86_64-cmake mingw-w64-clang-x86_64-ninja
-            mingw-w64-clang-x86_64-qt6-declarative mingw-w64-clang-x86_64-mpv
-            mingw-w64-clang-x86_64-ffmpeg mingw-w64-clang-x86_64-chromaprint
-            mingw-w64-clang-x86_64-mesa
+          pacboy: >-
+            clang:p llvm:p cmake:p ninja:p qt6-declarative:p qt6-svg:p
+            mpv:p ffmpeg:p chromaprint:p mesa:p
       - name: Qualify Windows ZIP
         if: runner.os == 'Windows'
         shell: msys2 {0}
@@ -76,9 +95,24 @@ jobs:
           compression-level: 0
           path: prototypes/qt-player/dist/*
 
-  draft:
-    if: inputs.draft
+  verify:
     needs: preview
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: player-qt-preview-*
+          merge-multiple: true
+          path: dist
+      - name: Check the complete updater asset set
+        run: bash prototypes/qt-player/update/verify-release.sh dist
+
+  draft:
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.draft)
+    needs: verify
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -98,10 +132,10 @@ jobs:
         shell: bash
         run: |
           version=$(cat ../prototypes/qt-player/VERSION.txt)
-          packages=(Player-Qt-"$version"-*.zip Player-Qt-"$version"-*.deb)
-          test "${#packages[@]}" -eq 3
-          for file in "${packages[@]}"; do sha256sum -c "$file.sha256"; done
+          bash ../prototypes/qt-player/update/verify-release.sh .
           flags=(--draft --latest=false)
+          if [[ $GITHUB_REF_TYPE == tag ]]; then flags+=(--verify-tag); fi
           if [[ $version == *-beta.* ]]; then flags+=(--prerelease); fi
-          gh release create "qt-v$version" --title "Player Qt $version" --target "$GITHUB_SHA" \
-            "${flags[@]}" "${packages[@]}" *.sha256
+          gh release create "qt-v$version" --title "Player Qt $version (unsigned preview)" --target "$GITHUB_SHA" \
+            --notes "Unsigned Qt preview for side-by-side testing. macOS builds are ad hoc signed and not notarized." \
+            "${flags[@]}" ./*.zip ./*.deb ./*.sha256
