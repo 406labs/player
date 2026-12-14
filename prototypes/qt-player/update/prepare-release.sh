@@ -23,10 +23,12 @@ case "$platform" in
     *) echo "Unknown platform" >&2; exit 1 ;;
 esac
 read -r digest source < "$preview/$manifest"
+# MSYS2 sha256sum prefixes binary filenames with an asterisk.
+source=${source#\*}
 [[ "$source" == "$name" && "$digest" =~ ^[a-f0-9]{64}$ ]] || exit 1
 asset="Player-Qt-$version-$platform-$arch.${name##*.}"
 mkdir "$out"
 cp "$preview/$name" "$out/$asset"
 cd "$out"
-printf '%s  %s\n' "$digest" "$asset" > "$asset.sha256"
+printf '%s *%s\n' "$digest" "$asset" > "$asset.sha256"
 "${checksum[@]}" -c "$asset.sha256"
