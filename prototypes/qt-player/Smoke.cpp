@@ -1445,18 +1445,6 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         QMetaObject::invokeMethod(shell, "togglePip");
         player.requestPreview(2);
         if (!until("audio rejects PiP and preview", [&] { return !root.property("compact").toBool() && player.preview.isEmpty(); })) return false;
-        auto *audioView = item("audioPresentation");
-        if (!until("audio shows the playing state", [&] {
-            return audioView && audioView->isVisible() && audioView->property("stateLabel") == "Now playing";
-        })) return false;
-        click(item("play"), .5);
-        if (!until("audio controls pause the presentation", [&] {
-            return player.paused && audioView->property("stateLabel") == "Paused";
-        })) return false;
-        click(item("play"), .5);
-        if (!until("audio controls resume playback", [&] {
-            return !player.paused && audioView->property("stateLabel") == "Now playing";
-        })) return false;
         player.setPolicy("history");
         if (!finish() || !until("history policy returns home on completion", [&] { return item("historyHome")->isVisible(); })) return false;
         qualityPrefs->powerSourceChanged(true);
@@ -1465,7 +1453,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         qInfo("PASS automatic power changes apply silently in History");
         player.setPolicy("always");
         player.open(originalFile);
-        if (!until("play before automatic handoff", [&] { return player.loaded && player.episode == 0 && !audioView->isVisible(); })) return false;
+        if (!until("play before automatic handoff", [&] { return player.loaded && player.episode == 0; })) return false;
         if (!finish() || !until("always policy advances without a prompt", [&] {
             return player.episode == 1 && !player.paused && player.position > .1 && player.nextFile.isEmpty();
         })) return false;

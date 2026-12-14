@@ -36,8 +36,6 @@ Desktop playback publishes Now Playing information and receives transport comman
 
 Open a local file, drop it into the window, or pass its path on the command line. Right-click the video for navigation, settings, shortcut help and history. The Episodes sidebar lists readable media in the current folder in numeric order, skips subfolders and shows saved progress. Drop a subtitle file onto an open video or use the captions menu.
 
-Audio-only files show the title, track details and an animated playback indicator that rests on pause. The controls stay visible in fullscreen.
-
 | Action | Shortcut |
 | --- | --- |
 | Open file / toggle the Episodes and Chapters sidebar | Ctrl+O / Ctrl+E (Command on macOS) |
