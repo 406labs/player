@@ -36,6 +36,12 @@ QString value(const QString &key, const QString &name = {}) {
     return QString::fromWCharArray(data);
 }
 
+bool write(const QString &key, const QString &name, const QString &data) {
+    const auto path = wide(key), label = wide(name), text = wide(data);
+    return RegSetKeyValueW(HKEY_CURRENT_USER, path.c_str(), name.isEmpty() ? nullptr : label.c_str(), REG_SZ,
+                           text.c_str(), DWORD((text.size() + 1) * sizeof(wchar_t))) == ERROR_SUCCESS;
+}
+
 bool touch(const QString &path) {
     QFile file(path);
     return QDir().mkpath(QFileInfo(path).absolutePath()) && file.open(QIODevice::WriteOnly);
@@ -61,6 +67,10 @@ int main() {
     const auto first = dir.filePath("Portable Player/player-qt.exe");
     const auto moved = dir.filePath("Moved Player/player-qt.exe");
     CHECK(touch(first));
+    // Windows lists its own apps for .mp4. Those entries and the default must survive.
+    CHECK(write(classes + "\\.mp4", {}, "Other.mp4") && write(classes + "\\.mp4\\OpenWithProgids", "Other.mp4", {}));
+    const QString progId = WindowsIntegration::progId;
+    const auto type = classes + "\\" + progId;
 
     WindowsIntegration integration({classes, menu, first});
     CHECK(!integration.registered());
@@ -76,8 +86,15 @@ int main() {
     for (const auto &suffix : {"mkv", "mp4", "mov", "webm", "mp3", "flac", "m2ts"})
         CHECK(hasValue(app + "\\SupportedTypes", QStringLiteral(".") + suffix));
     CHECK(!hasValue(app + "\\SupportedTypes", ".ts"));
-    // Open with only: leave the suffixes' own keys and default apps untouched.
-    CHECK(!exists(classes + "\\.mkv") && !exists(classes + "\\.mp4"));
+    // Windows 11 builds its Open with menu from OpenWithProgids.
+    CHECK(value(type + "\\shell\\open\\command") == value(app + "\\shell\\open\\command"));
+    CHECK(value(type + "\\shell\\open", "FriendlyAppName") == "Player");
+    for (const auto &suffix : {"mkv", "mp4", "mp3", "m2ts"})
+        CHECK(hasValue(classes + "\\." + suffix + "\\OpenWithProgids", progId));
+    CHECK(!exists(classes + "\\.ts"));
+    // Never become the default: leave each suffix's default value alone.
+    CHECK(value(classes + "\\.mkv").isEmpty() && value(classes + "\\.mp4") == "Other.mp4");
+    CHECK(hasValue(classes + "\\.mp4\\OpenWithProgids", "Other.mp4"));
 
     // Installing again is idempotent.
     integration.install();
@@ -98,7 +115,11 @@ int main() {
 
     other.remove();
     CHECK(other.error().isEmpty() && !other.registered());
-    CHECK(!exists(app) && !QFile::exists(menu + "/Player.lnk"));
+    CHECK(!exists(app) && !exists(type) && !QFile::exists(menu + "/Player.lnk"));
+    // Keys Player created are gone. Other apps' entries stay.
+    CHECK(!exists(classes + "\\.mkv") && !exists(classes + "\\.mp3"));
+    CHECK(value(classes + "\\.mp4") == "Other.mp4" && hasValue(classes + "\\.mp4\\OpenWithProgids", "Other.mp4"));
+    CHECK(!hasValue(classes + "\\.mp4\\OpenWithProgids", progId));
     other.remove();
     CHECK(other.error().isEmpty());
     other.refresh();

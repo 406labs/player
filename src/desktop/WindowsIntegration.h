@@ -20,6 +20,8 @@ public:
     static Locations userLocations();
     // Shell suffixes, without ones that mostly name other kinds of files.
     static QStringList shellSuffixes();
+    // Listed under each suffix's OpenWithProgids. It never becomes a default.
+    static constexpr const char *progId = "406labs.Player.Media";
 
     explicit WindowsIntegration(Locations locations, QObject *parent = nullptr);
     static bool supported();
@@ -34,6 +36,9 @@ signals:
     void changed();
 private:
     QString applicationKey() const;
+    QString progIdKey() const;
+    QString openWithKey(const QString &suffix) const;
+    bool unregister();
     QString shortcut() const;
     void finish(const QString &problem);
     Locations where;
