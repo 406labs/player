@@ -12,6 +12,12 @@ Run commands from `src/desktop`. [Setup and dependencies](README.md#try-it) incl
 
 ## 1. Stability
 
+### Software subtitle rendering
+
+One macOS RC1 run hit mpv’s `mark_rect` assertion during the software playback stress test. The retry passed. The direct ASS drawing path assumes the subtitle bitmap fits the current frame. On software video, Player now requests mpv’s RGBA path, which clips bitmaps to the destination. Hardware rendering keeps its existing behavior.
+
+The regression test checks the active mpv option and counts visible subtitle pixels on the first frame after shrinking and enlarging a paused two-line cue. On Apple silicon, 348 software and 347 hardware playback checks passed. A five-minute software run completed 54 cycles and 324 Settings switches. The original assertion has not been reproduced locally.
+
 ### Ubuntu virtual GPU regression
 
 For [#27](https://github.com/406labs/player/issues/27), build GTK Player from the current source, install Weston, FFmpeg, mpv and the D-Bus command-line tools, then run as the guest desktop user with access to the render node.
@@ -132,7 +138,7 @@ The subsequent [unsigned beta.2 prerelease](https://github.com/406labs/player/re
 
 The [desktop workflow](../../.github/workflows/release.yml) runs on relevant pull requests, manual dispatch and release tags. Each runner builds, tests and stages a package, runs headless playback and a 90-second stress test, and uploads the package and SHA-256 file for seven days. A separate job [checks filenames and digests](update/verify-release.sh) for macOS ARM64, Linux ARM64 and x64, and Windows ARM64 and x64. Pull request jobs have read-only access.
 
-For 1.0, each runner [rehearses an upgrade and rollback](update/rehearse.py) from a disposable copy of beta.4. The script checks the published package against a pinned SHA-256 before running it. It checks the executable version before, during and after the upgrade using a temporary dpkg root, a Mac bundle swap or Windows portable directory moves. Windows uses the installer for staging and simulates the restart moves. The rehearsal skips interactive prompts and desktop relaunch.
+For 1.0, each runner [rehearses upgrades and rollback](update/rehearse.py) from disposable copies of beta.4 and RC1. The script verifies each published package against a pinned SHA-256 before running it. Linux runs the installer's validation checks and directs dpkg to a temporary root in place of the privileged install. Mac and Windows run their recovery scripts with a simulated GUI launch failure, verify the restored version, then retry successfully and check cleanup. Interactive authorization and desktop relaunch still need manual testing.
 
 For each preview, set [VERSION.txt](VERSION.txt) to its new version. A matching tag push (for example `qt-v0.1.0-beta.4`) or a manual run with **draft** enabled prepares an unpublished release after verification. A mismatched tag fails the build. Review the unsigned assets, installation and rollback before publishing. Keep **Set as latest release** off so the existing Player feed stays separate. Beta and RC tags are marked as prereleases. The first RC uses `v1.0.0-rc.1`. Beta.4 users must install the RC manually because their updater only understands beta and final versions.
 
@@ -159,7 +165,7 @@ python3 update/rehearse.py successor macOS ARM64 --successor
 
 The workflow runs this step for release candidates and final versions. It creates a second Qt ZIP with the name, executable, identifier and media types expected by the Swift updater. Both bundles record the minimum OS required by their bundled libraries. The release check requires both ZIPs for RC and stable and rejects the successor ZIP on beta. A matching `vX.Y.Z` tag prepares an unpublished stable draft after all five builds pass. Check the version against the last published Player, verify signatures and review the extracted apps before publishing manually. No Swift or GTK app is built by this workflow.
 
-The rehearsal verifies the published 0.4.0 archive against a pinned digest. It stages the replacement, checks document associations, swaps the two bundles, checks the new version headlessly and restores the original executable. The original updater skips prereleases.
+The additional Player.app rehearsal starts from the original 0.4.0 and the RC1 replacement bundle. It checks document associations, swaps the two bundles, verifies the new version headlessly and compares the restored executable with its original digest. The original updater skips prereleases.
 
 Local RC1 testing also exercised the Swift installer’s staging checks. Eight Homebrew libraries required macOS 27.2 on a 27.0 host. The local rehearsal used matching libraries from the verified beta.4 package and recomputed the bundle minimum before signing. CI builds packages independently.
 
