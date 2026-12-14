@@ -51,13 +51,14 @@ bool writeString(const QString &key, const QString &name, const QString &value) 
         data.c_str(), DWORD((data.size() + 1) * sizeof(wchar_t))) == ERROR_SUCCESS;
 }
 
-QString readString(const QString &key) {
-    const auto path = wide(key);
+QString readString(const QString &key, const QString &name = {}) {
+    const auto path = wide(key), label = name.toStdWString();
+    const wchar_t *value = name.isEmpty() ? nullptr : label.c_str();
     DWORD bytes = 0;
-    if (RegGetValueW(HKEY_CURRENT_USER, path.c_str(), nullptr, RRF_RT_REG_SZ, nullptr, nullptr, &bytes) != ERROR_SUCCESS)
+    if (RegGetValueW(HKEY_CURRENT_USER, path.c_str(), value, RRF_RT_REG_SZ, nullptr, nullptr, &bytes) != ERROR_SUCCESS)
         return {};
     std::wstring data(bytes / sizeof(wchar_t) + 1, L'\0');
-    if (RegGetValueW(HKEY_CURRENT_USER, path.c_str(), nullptr, RRF_RT_REG_SZ, nullptr, data.data(), &bytes) != ERROR_SUCCESS)
+    if (RegGetValueW(HKEY_CURRENT_USER, path.c_str(), value, RRF_RT_REG_SZ, nullptr, data.data(), &bytes) != ERROR_SUCCESS)
         return {};
     return QString::fromWCharArray(data.c_str());
 }
@@ -97,8 +98,7 @@ QStringList WindowsIntegration::shellSuffixes() {
     return suffixes;
 }
 
-WindowsIntegration::WindowsIntegration(Locations locations, QObject *parent)
-    : QObject(parent), where(std::move(locations)) {}
+WindowsIntegration::WindowsIntegration(Locations locations) : where(std::move(locations)) {}
 
 bool WindowsIntegration::supported() {
 #ifdef Q_OS_WIN
@@ -136,12 +136,7 @@ bool WindowsIntegration::registered() const {
 #endif
 }
 
-void WindowsIntegration::finish(const QString &problem) {
-    failure = problem;
-    emit changed();
-}
-
-bool WindowsIntegration::unregister() {
+bool WindowsIntegration::remove() {
 #ifdef Q_OS_WIN
     bool ok = deleteKey(applicationKey()) && deleteKey(progIdKey());
     // Cover every suffix any version registered. Keep other apps' entries and defaults.
@@ -149,23 +144,25 @@ bool WindowsIntegration::unregister() {
         const auto key = openWithKey(suffix);
         ok = deleteValue(key, progId) && deleteIfEmpty(key) && deleteIfEmpty(where.classes + "\\." + suffix) && ok;
     }
-    return (!QFile::exists(shortcut()) || QFile::remove(shortcut())) && ok;
+    ok = (!QFile::exists(shortcut()) || QFile::remove(shortcut())) && ok;
+    announce();
+    return ok;
 #else
     return true;
 #endif
 }
 
-void WindowsIntegration::install() {
+bool WindowsIntegration::install() {
 #ifdef Q_OS_WIN
     const auto key = applicationKey(), type = progIdKey();
     const auto icon = "\"" + QDir::toNativeSeparators(where.executable) + "\",0";
     // Start clean so suffixes dropped in later versions do not linger.
-    bool ok = unregister()
+    bool ok = remove()
         && writeString(key, "FriendlyAppName", "Player")
         && writeString(key + "\\DefaultIcon", {}, icon)
         && writeString(key + "\\shell\\open\\command", {}, command())
         // Windows 11 lists only OpenWithProgids entries in the Open with menu.
-        && writeString(type, {}, tr("Player media file"))
+        && writeString(type, {}, "Player media file")
         && writeString(type + "\\DefaultIcon", {}, icon)
         && writeString(type + "\\shell\\open", "FriendlyAppName", "Player")
         && writeString(type + "\\shell\\open\\command", {}, command());
@@ -173,28 +170,31 @@ void WindowsIntegration::install() {
         ok = ok && writeString(key + "\\SupportedTypes", "." + suffix, {})
             && writeString(openWithKey(suffix), progId, {});
     }
-    ok = ok && QDir().mkpath(where.startMenu) && writeShortcut(shortcut(), where.executable);
-    if (!ok) unregister();
+    ok = ok && QDir().mkpath(where.startMenu) && writeShortcut(shortcut(), where.executable)
+        // Written last, so a partial registration is retried on the next launch.
+        && writeString(key, "PlayerRevision", revision);
+    if (!ok) {
+        remove();
+        qWarning("Could not add Player to the Start menu and Open with");
+    }
     announce();
-    finish(ok ? QString() : tr("Couldn’t add Player to the Start menu and Open with."));
+    return ok;
+#else
+    return false;
 #endif
 }
 
-void WindowsIntegration::remove() {
-#ifdef Q_OS_WIN
-    const bool ok = unregister();
-    announce();
-    finish(ok ? QString() : tr("Couldn’t remove Player from the Start menu and Open with."));
-#endif
-}
-
-void WindowsIntegration::refresh() {
+void WindowsIntegration::ensure() {
 #ifdef Q_OS_WIN
     const auto key = applicationKey();
-    if (!keyExists(key)) return;
-    const auto current = readString(key + "\\shell\\open\\command").section('"', 1, 1);
-    // Leave another working copy registered. Updates keep the folder path, so they never trigger this.
-    if (!current.isEmpty() && QFileInfo(current).isFile()) return;
+    const auto registeredCommand = readString(key + "\\shell\\open\\command");
+    const auto current = registeredCommand.section('"', 1, 1);
+    const bool thisCopy = current.compare(QDir::toNativeSeparators(where.executable), Qt::CaseInsensitive) == 0;
+    // Leave another working copy registered. Updates keep the folder path, so they stay this copy.
+    if (!current.isEmpty() && !thisCopy && QFileInfo(current).isFile()) return;
+    if (thisCopy && registeredCommand == command() && readString(key, "PlayerRevision") == revision
+            && keyExists(progIdKey()) && QFile::exists(shortcut()))
+        return;
     install();
 #endif
 }

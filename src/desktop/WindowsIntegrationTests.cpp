@@ -72,22 +72,22 @@ int main() {
     const QString progId = WindowsIntegration::progId;
     const auto type = classes + "\\" + progId;
 
+    const auto registeredTo = [&] { return value(app + "\\shell\\open\\command"); };
+    const auto commandFor = [](const QString &exe) { return "\"" + QDir::toNativeSeparators(exe) + "\" \"%1\""; };
+
+    // The first normal launch registers this copy.
     WindowsIntegration integration({classes, menu, first});
     CHECK(!integration.registered());
-    integration.refresh();
-    CHECK(!integration.registered() && !exists(app));
-
-    integration.install();
-    CHECK(integration.error().isEmpty() && integration.registered());
-    CHECK(QFile::exists(menu + "/Player.lnk"));
-    CHECK(value(app, "FriendlyAppName") == "Player");
-    CHECK(value(app + "\\shell\\open\\command") == "\"" + QDir::toNativeSeparators(first) + "\" \"%1\"");
+    integration.ensure();
+    CHECK(integration.registered() && QFile::exists(menu + "/Player.lnk"));
+    CHECK(value(app, "FriendlyAppName") == "Player" && value(app, "PlayerRevision") == WindowsIntegration::revision);
+    CHECK(registeredTo() == commandFor(first));
     CHECK(value(app + "\\DefaultIcon") == "\"" + QDir::toNativeSeparators(first) + "\",0");
     for (const auto &suffix : {"mkv", "mp4", "mov", "webm", "mp3", "flac", "m2ts"})
         CHECK(hasValue(app + "\\SupportedTypes", QStringLiteral(".") + suffix));
     CHECK(!hasValue(app + "\\SupportedTypes", ".ts"));
     // Windows 11 builds its Open with menu from OpenWithProgids.
-    CHECK(value(type + "\\shell\\open\\command") == value(app + "\\shell\\open\\command"));
+    CHECK(value(type + "\\shell\\open\\command") == commandFor(first));
     CHECK(value(type + "\\shell\\open", "FriendlyAppName") == "Player");
     for (const auto &suffix : {"mkv", "mp4", "mp3", "m2ts"})
         CHECK(hasValue(classes + "\\." + suffix + "\\OpenWithProgids", progId));
@@ -96,32 +96,35 @@ int main() {
     CHECK(value(classes + "\\.mkv").isEmpty() && value(classes + "\\.mp4") == "Other.mp4");
     CHECK(hasValue(classes + "\\.mp4\\OpenWithProgids", "Other.mp4"));
 
-    // Installing again is idempotent.
-    integration.install();
-    CHECK(integration.error().isEmpty() && value(app, "FriendlyAppName") == "Player");
+    // Later launches leave an up-to-date registration alone. install() would drop the marker.
+    CHECK(write(app, "Marker", "kept"));
+    integration.ensure();
+    CHECK(value(app, "Marker") == "kept");
+    // An older revision or a missing piece is rewritten.
+    CHECK(write(app, "PlayerRevision", "0"));
+    integration.ensure();
+    CHECK(value(app, "Marker").isEmpty() && value(app, "PlayerRevision") == WindowsIntegration::revision);
+    CHECK(QFile::remove(menu + "/Player.lnk"));
+    integration.ensure();
+    CHECK(QFile::exists(menu + "/Player.lnk"));
 
     // A second copy leaves a working registration alone.
     CHECK(touch(moved));
     WindowsIntegration other({classes, menu, moved});
-    other.refresh();
-    CHECK(value(app + "\\shell\\open\\command").contains(QDir::toNativeSeparators(first)));
+    other.ensure();
+    CHECK(registeredTo() == commandFor(first));
 
     // When the registered copy is gone, the next launch takes over.
     CHECK(QFile::remove(first));
-    other.refresh();
-    CHECK(other.error().isEmpty());
-    CHECK(value(app + "\\shell\\open\\command") == "\"" + QDir::toNativeSeparators(moved) + "\" \"%1\"");
+    other.ensure();
+    CHECK(registeredTo() == commandFor(moved) && value(type + "\\shell\\open\\command") == commandFor(moved));
     CHECK(QFile::exists(menu + "/Player.lnk"));
 
-    other.remove();
-    CHECK(other.error().isEmpty() && !other.registered());
+    CHECK(other.remove() && !other.registered());
     CHECK(!exists(app) && !exists(type) && !QFile::exists(menu + "/Player.lnk"));
     // Keys Player created are gone. Other apps' entries stay.
     CHECK(!exists(classes + "\\.mkv") && !exists(classes + "\\.mp3"));
     CHECK(value(classes + "\\.mp4") == "Other.mp4" && hasValue(classes + "\\.mp4\\OpenWithProgids", "Other.mp4"));
     CHECK(!hasValue(classes + "\\.mp4\\OpenWithProgids", progId));
-    other.remove();
-    CHECK(other.error().isEmpty());
-    other.refresh();
-    CHECK(!other.registered());
+    CHECK(other.remove());
 }

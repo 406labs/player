@@ -1,19 +1,14 @@
 #pragma once
 
-#include <QObject>
 #include <QString>
 #include <QStringList>
 
-// Opt-in, per-user Start menu entry and "Open with" registration for the portable
-// Windows build. It never changes default apps. Other platforms report unsupported.
-class WindowsIntegration final : public QObject {
-    Q_OBJECT
-    Q_PROPERTY(bool supported READ supported CONSTANT)
-    Q_PROPERTY(bool registered READ registered NOTIFY changed)
-    Q_PROPERTY(QString error READ error NOTIFY changed)
+// Per-user Start menu entry and "Open with" registration for the portable Windows build.
+// It never changes default apps. Other platforms do nothing.
+class WindowsIntegration final {
 public:
     struct Locations {
-        QString classes;    // HKCU subkey that holds Applications\<exe>
+        QString classes;    // HKCU subkey that holds Applications\<exe> and the ProgID
         QString startMenu;  // Folder that receives Player.lnk
         QString executable; // This copy of player-qt.exe
     };
@@ -22,25 +17,23 @@ public:
     static QStringList shellSuffixes();
     // Listed under each suffix's OpenWithProgids. It never becomes a default.
     static constexpr const char *progId = "406labs.Player.Media";
+    // Raise when install() writes something new, so existing registrations are rewritten.
+    static constexpr const char *revision = "1";
 
-    explicit WindowsIntegration(Locations locations, QObject *parent = nullptr);
+    explicit WindowsIntegration(Locations locations);
     static bool supported();
     bool registered() const;
-    QString error() const { return failure; }
     QString command() const;
-    Q_INVOKABLE void install();
-    Q_INVOKABLE void remove();
-    // Points the registration at this copy when the registered one was moved or deleted.
-    void refresh();
-signals:
-    void changed();
+    // Run on each normal launch. Registers this copy unless another working copy is
+    // registered, and rewrites the entries only when they are missing or out of date.
+    void ensure();
+    bool install();
+    bool remove();
+
 private:
     QString applicationKey() const;
     QString progIdKey() const;
     QString openWithKey(const QString &suffix) const;
-    bool unregister();
     QString shortcut() const;
-    void finish(const QString &problem);
     Locations where;
-    QString failure;
 };
