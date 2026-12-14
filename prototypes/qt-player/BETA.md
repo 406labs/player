@@ -2,7 +2,7 @@
 
 [Issue #33](https://github.com/406labs/player/issues/33) · 13 December 2026 · ARM64 desktop preview
 
-**Keep the Swift apps as the release builds.** The Swift reference is the prototype worktree baseline at `94b2a5c`. Recheck newer changes on main, including software rendering quality, waveform decoding and clip export. Test Qt side by side with its own data directory. The checks here cover the preview on an Apple M4 Pro, Windows 11 Pro ARM64 in UTM and Ubuntu 26.04 ARM64 in UTM. Qt checks its own release tags. Automatic migration, system file associations and default player changes remain disabled.
+**Keep the Swift apps as the release builds.** The prototype now includes main through `da2dcf0`. All 300 Swift tests passed after the merge. The original [parity audit](PARITY.md) used `94b2a5c`. Recheck software rendering quality, waveform decoding and clip export against the newer Swift apps. Test Qt side by side with its own data directory. The checks here cover the preview on an Apple M4 Pro, Windows 11 Pro ARM64 in UTM and Ubuntu 26.04 ARM64 in UTM. Qt checks its own release tags. Automatic migration, system file associations and default player changes remain disabled.
 
 Run commands from `prototypes/qt-player`. [Setup and dependencies](README.md#try-it) include separate instructions for each host.
 
@@ -10,11 +10,13 @@ Run commands from `prototypes/qt-player`. [Setup and dependencies](README.md#try
 
 | Host | CTest | Packaged playback checks | Separate Settings test |
 | --- | --- | --- | --- |
-| macOS | 10 passed | 271 passed, repeated after ZIP extraction | Offscreen only |
-| Ubuntu | 7 passed | 270 on Xvfb, 268 on Wayland | Private Wayland compositor, 103 hovers, 122 video swaps and three additional file descriptors |
-| Windows | 7 passed | 270 plus the Settings test | Private desktop, 228 page switches and nine reopens, longest gap 129 ms |
+| macOS | 11 passed | 328 passed | Offscreen only |
+| Ubuntu | 8 passed | 327 on Xvfb, 315 on Wayland | Private Wayland compositor, 106 hovers, 126 video swaps and two additional file descriptors |
+| Windows | 8 passed | 327 passed | Private desktop, 228 page switches and nine reopens, longest gap 135 ms |
 
-Wayland omits two absolute placement assertions. Both VMs used CPU video rendering. The Mac exercised hardware video acceleration. Each packaged executable passed a 90-second stress run. The longest test ticks were 658 ms on macOS, 245 ms on Ubuntu and 676 ms on Windows. These runs did not reproduce the reported freezes. The longer results below are from earlier builds.
+The packaged checks used beta.1 on Mac and Ubuntu and a local beta.2 build on Windows. Both Windows versions passed CTest. Wayland omits 12 absolute window placement checks. Both VMs used CPU video rendering. The Mac exercised hardware video acceleration.
+
+Earlier packages passed a 90-second stress run. The longest test ticks were 658 ms on macOS, 245 ms on Ubuntu and 676 ms on Windows. These runs did not reproduce the reported freezes. The longer results below are from earlier builds.
 
 Run a one-hour test with generated media and temporary settings. The script supplies `--headless`. For Linux, prefix the command with `xvfb-run -a` or use an isolated display. On Windows use the MSYS2 shell and a Windows path for the log.
 
@@ -96,6 +98,14 @@ bash qualify.sh build preview
 - Windows uses MSYS2 CLANGARM64 with LLVM tools and Mesa. [Staging](stage-windows.sh) bundles Qt modules and runtime DLLs, tests with a restricted PATH and produces an unsigned ZIP. Extract the whole folder. Use `Player-VM.cmd` for llvmpipe in UTM. The ordinary executable uses the platform default. The package keeps Mesa under the software-specific filename to avoid shadowing the system OpenGL library.
 
 ### Packaging updates
+
+The local ARM64 rehearsal used disposable copies of `0.1.0-beta.1` and a temporary `0.1.0-beta.2`. Each package passed SHA-256 verification. A live Mac feed check found no newer release. The upgrade tests supplied the packages locally and used headless version checks for relaunch.
+
+- macOS exchanged the signed bundles and restored beta.1 after a simulated launch failure. The test used ad hoc signatures.
+- Ubuntu installed the DEBs under a temporary dpkg root, upgraded to beta.2 and rejected a downgrade through the installer. Explicitly reinstalling the beta.1 DEB restored the original version. The test omitted the interactive PolicyKit prompt.
+- Windows upgraded the portable folder under the default Restricted PowerShell policy and kept the previous copy. A simulated launch failure restored beta.1 and the restored executable reported the expected version.
+
+Before publishing, test a real feed download, production signatures, interactive authorization and normal desktop relaunch.
 
 Set [VERSION.txt](VERSION.txt) to a newer version such as `0.1.0-beta.2` or `0.1.0` before building. The manual [preview workflow](../../.github/workflows/qt-preview.yml) runs qualification on macOS, Linux and Windows, verifies each checksum, and retains packages and checksums for seven days. The Windows and Linux hosted jobs use x64. For additional architectures, run `bash update/prepare-release.sh preview Linux ARM64 dist` or its Windows equivalent on a matching qualified preview. Include the resulting packages and checksum files in the same release.
 

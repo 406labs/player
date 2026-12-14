@@ -14,7 +14,7 @@ The [Qt feed](Updates.cpp) accepts published `qt-vX.Y.Z` releases and `qt-vX.Y.Z
 
 Use a writable macOS application folder, an extracted Windows portable package with its version marker, or an installed Ubuntu DEB. macOS checks the bundle identity, architecture, version and signature before exchanging bundles. Windows checks the portable package version and preserves the previous folder in a sibling staging directory. Signed builds also check the Mac team or Windows publisher. Ubuntu requires system approval through PolicyKit and currently supports upgrades with dependencies already installed.
 
-See [beta qualification](BETA.md#packaging-updates) for packaging. The default tests use local responses. Run `update-tests --live` from the build directory for a read-only public feed check with temporary preferences.
+See [beta qualification](BETA.md#packaging-updates) for packaging. The default tests use local responses. For a read-only public feed check with temporary preferences, run `./update-tests --live` from the build directory on macOS or Linux, or `.\release-tests.exe --live` on Windows.
 
 ## Try it
 
