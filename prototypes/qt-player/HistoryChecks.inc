@@ -18,12 +18,20 @@
                     groups.first().toMap()["history"].toList().size() == 2 &&
                     groups.first().toMap()["available"].toBool();
             })) return false;
+            auto *historyList = item("historyList");
             auto *searchHistory = item("historySearch");
+            auto *entries = item("historyCards");
+            if (!searchHistory || !entries) return false;
+            const auto firstCard = [&] {
+                QQuickItem *card = nullptr;
+                QMetaObject::invokeMethod(entries, "itemAt", Q_RETURN_ARG(QQuickItem *, card), Q_ARG(int, 0));
+                return card;
+            };
             searchHistory->setProperty("text", "not-present");
-            if (!until("empty history search", [&] { return item("historyList")->property("count") == 0; })) return false;
+            if (!until("empty history search", [&] { return entries->property("count") == 0; })) return false;
             searchHistory->setProperty("text", "2 épiso");
             if (!until("history search keeps latest episode as continue target", [&] {
-                return item("historyList")->property("count") == 1 && history.groups().first().toMap()["name"] == "Episode 10.mkv";
+                return entries->property("count") == 1 && history.groups().first().toMap()["name"] == "Episode 10.mkv";
             })) return false;
             searchHistory->setProperty("text", "");
             const auto latest = history.groups().first().toMap();
@@ -38,7 +46,7 @@
                     !files.last().toMap()["recent"].toBool() && files.first().toMap()["percent"].toInt() > 0;
             })) return false;
             if (!until("local history still renders upright", [&] {
-                auto *entry = item("historyList")->property("currentItem").value<QQuickItem *>();
+                auto *entry = firstCard();
                 auto *image = entry ? entry->findChild<QQuickItem *>("historyStill") : nullptr;
                 if (!image || !image->isVisible()) return false;
                 const QImage pixels = capture();
@@ -46,7 +54,48 @@
                 const auto bottom = pixels.pixelColor(image->mapToScene({image->width()/2, image->height()*.75}).toPoint());
                 return top.red() > top.blue() + 80 && bottom.blue() > bottom.red() + 80;
             })) return false;
+            window.resize(1120, 740);
+            if (!until("history opens with title and search above centered cards", [&] {
+                auto *card = firstCard();
+                return card && card->width() == 960 && card->x() == 80 &&
+                    historyList->property("contentY").toReal() == 0 &&
+                    searchHistory->mapToScene({}).y() > historyList->y() + 50;
+            })) return false;
             if (!output.isEmpty()) capture().save(output + ".history.png");
+            auto entry = history.groups().first().toMap()["files"].toList().first().toMap();
+            if (!QMetaObject::invokeMethod(item("historyHome"), "showOptions", Q_ARG(QVariant, QVariant(entry)))) return false;
+            auto *remove = item("historyRemoveFile"), *cancel = item("historyCancel"), *reveal = item("historyReveal");
+            if (!until("file actions stay aligned with removal separated from Cancel", [&] {
+                return remove && cancel && reveal && remove->isVisible() && reveal->isVisible() &&
+                    remove->y()==cancel->y() && cancel->y()==reveal->y() &&
+                    cancel->x() >= remove->x()+remove->width()+16 && reveal->x() >= cancel->x()+cancel->width()+8 &&
+                    root.findChild<QObject *>("historyOptions")->property("opened").toBool();
+            })) return false;
+            if (!output.isEmpty()) capture().save(output + ".options.png");
+            click(cancel,.5);
+            if (!until("Cancel closes file actions without removing history", [&] {
+                return !item("historyHome")->property("modalOpen").toBool() && history.groups().size()==1;
+            })) return false;
+            window.resize(800, 400);
+            frame();
+            const auto sceneY = [](QQuickItem *i) { return i->mapToScene({}).y(); };
+            auto *card = firstCard();
+            auto *open = item("historyOpen");
+            const auto toolbarY = sceneY(open), searchY = sceneY(searchHistory), cardY = sceneY(card);
+            historyList->setProperty("contentY", historyList->property("contentY").toReal() + 80);
+            if (!until("history search and cards scroll together under the fixed toolbar", [&] {
+                return sceneY(open) == toolbarY && sceneY(searchHistory) == searchY - 80 && sceneY(card) == cardY - 80;
+            })) return false;
+            if (!output.isEmpty()) capture().save(output + ".scrolled.png");
+            const QPointF point(400, 365);
+            QWheelEvent scroll(point, window.mapToGlobal(point), {}, QPoint(0, -120), Qt::NoButton,
+                               Qt::NoModifier, Qt::NoScrollPhase, false);
+            QCoreApplication::sendEvent(&window, &scroll);
+            if (!until("wheel over expanded files scrolls the whole page", [&] {
+                return sceneY(open) == toolbarY && sceneY(searchHistory) < searchY - 90
+                    && sceneY(searchHistory) - searchY == sceneY(card) - cardY;
+            })) return false;
+            window.resize(800, 546);
             const auto first = history.groups().first().toMap()["path"].toString();
             history.removeFolder(dir);
             if (!until("history removal keeps files and progress", [&] {
