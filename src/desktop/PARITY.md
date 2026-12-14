@@ -6,7 +6,7 @@
 
 Settings follows the [appearance requirements](../../docs/brainstorms/2026-11-14-theming-requirements.md). Show the seven shared destinations everywhere and Finder only on macOS. Match the 880 × 780 content area, 168-point sidebar, compact rows and scrollable sections. Use the same rail for preview and playback. Keep prototype preferences isolated and never imply an integration is connected when its service is unavailable.
 
-The audit below records the original baseline at `7319e21`. Keep those observations as regression cases. The current prototype covers all seven in [Smoke.cpp](Smoke.cpp) and [SeekChecks.inc](SeekChecks.inc). See [beta qualification](BETA.md) for the current matrix and unresolved platform checks.
+The audit below records the original baseline at `7319e21`. Keep those observations as regression cases. The desktop build covers all seven in [Smoke.cpp](Smoke.cpp) and [SeekChecks.inc](SeekChecks.inc). See [release qualification](BETA.md) for the current matrix and unresolved platform checks.
 
 | Area | Now in the prototype | Still to verify or port |
 | --- | --- | --- |
