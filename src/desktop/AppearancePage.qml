@@ -115,7 +115,7 @@ Column {
         SettingsText { secondary: true; text: qsTr("Selecting a theme applies it immediately. Customize both palettes before saving.") }
     }
     SettingsCard {
-        visible: !page.draft
+        visible: ui.supportsThemedIcon && !page.draft
         SettingsCheck {
             objectName: "themeAppIcon"
             text: qsTr("Match the app icon to the theme")
@@ -124,9 +124,7 @@ Column {
         }
         SettingsText {
             secondary: true
-            text: Qt.platform.os === "osx"
-                ? qsTr("Finder and the Dock keep the theme colors after you quit. Turn this off to restore Mono.")
-                : qsTr("Changes the window icon while Player is running. Launchers and pinned shortcuts may keep their own icons.")
+            text: qsTr("Finder and the Dock keep the theme colors after you quit. Turn this off to restore Mono.")
         }
     }
     Loader {

@@ -20,7 +20,8 @@ QtObject {
     readonly property string variant: mode === 2 || (mode === 0 && luminance(systemColors.window) < .18) ? "dark" : "light"
     readonly property color background: themes[selected][variant]
     readonly property color accent: themes[selected][variant + "Accent"]
-    readonly property bool themeAppIcon: prefs.appearance.themeAppIcon ?? false
+    readonly property bool supportsThemedIcon: Qt.platform.os === "osx"
+    readonly property bool themeAppIcon: supportsThemedIcon && (prefs.appearance.themeAppIcon ?? false)
     readonly property color iconBackground: themeAppIcon ? background : builtins[0].dark
     readonly property color iconAccent: themeAppIcon ? accent : builtins[0].darkAccent
     function updateIcon() { shell.themeIcon(iconBackground, iconAccent) }
