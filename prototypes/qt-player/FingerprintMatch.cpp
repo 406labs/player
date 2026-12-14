@@ -68,6 +68,12 @@ QList<Match> matches(const Words &a, const Words &b, bool ending, double aEnd, d
             if (first < 0 || (ending && first <= lo + 8) || (terminal && last < hi - 9)) return;
             int n = last - first + 1;
             if (n * step < 20 || n * step > (ending ? 300 : 180)) return;
+            if (terminal) {
+                // Allow a shorter fade on long credits, measuring both tails
+                // from the last stable match rather than the overlap boundary.
+                const auto longer = qMax(a.size(), b.size() + offset);
+                if (longer - hi > 8 && (n * step < 40 || (longer - last - 1) * step > 3)) return;
+            }
             int sum = 0, close = 0;
             for (int j = first; j <= last; ++j) {
                 const int d = distance(j);
@@ -104,7 +110,7 @@ QList<Match> matches(const Words &a, const Words &b, bool ending, double aEnd, d
                 }
             }
         }
-        if (ending && hi >= a.size()-8 && hi-offset >= b.size()-8 &&
+        if (ending &&
             qAbs(aEnd - (a.size()*step + 2*midpoint)) <= 3 &&
             qAbs(bEnd - (b.size()*step + 2*midpoint)) <= 3 && qAbs(aEnd-bEnd-offset*step) <= 3) finish(true);
     }

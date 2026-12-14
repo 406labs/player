@@ -74,11 +74,25 @@ int main(int argc,char **argv) {
     CHECK(!confirmed(noisy,b,shifted(m[0].span,96*step)).second);
     for (int i=80; i<330; ++i) a[i+460]=a[i];
     CHECK(matches(a,b).size()==2 && !confirmed(a,b,shifted(m[0].span,96*step)).second);
+    // Remove the repeated phrase before constructing a unique credit sequence.
+    for (int i=80; i<330; ++i) a[i+460]=random.generate();
     for (int i=0; i<1100; ++i) b[i] = i<780 ? random.generate() : a[i];
     const double end = a.size()*step+2*midpoint;
     CHECK(matches(a,b).isEmpty() && matches(a,b,true,end,end+10).isEmpty());
     auto tail = matches(a,b,true,end,end);
     CHECK(tail.size()==1 && tail[0].span.second==end);
+    // A short match cannot justify extending a fade to the end of the file.
+    CHECK(matches(a.mid(0,1080),b,true,end-20*step,end).isEmpty());
+    for (int i=400; i<780; ++i) b[i] = a[i];
+    const auto early = a.mid(0,1080);
+    const double earlyEnd = end-20*step;
+    auto credits = matches(early,b,true,earlyEnd,end);
+    CHECK(credits.size()==1 && credits.first().strong && credits.first().span.second==earlyEnd);
+    auto reverse = matches(b,early,true,end,earlyEnd);
+    CHECK(reverse.size()==1 && reverse.first().strong && reverse.first().span.second==end);
+    CHECK(matches(a.mid(0,1075),b,true,end-25*step,end).isEmpty());
+    CHECK(matches(early,b,true,earlyEnd+10,end+10).isEmpty());
+    CHECK(matches(early,b,false,earlyEnd,end).isEmpty());
     QByteArray frames, other;
     for (int i=0; i<48; ++i) {
         QByteArray frame(384,char(40+i*17%200));
