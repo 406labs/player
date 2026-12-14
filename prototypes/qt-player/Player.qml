@@ -24,7 +24,7 @@ FocusScope {
     readonly property bool canStep: canControl || next.visible
     readonly property color accent: ui.accent
     readonly property bool fullscreen: !compact && shell.fullscreen
-    readonly property bool autoHide: loaded && (fullscreen || compact) && !rail.dragging &&
+    readonly property bool autoHide: loaded && playback.hasVideo && (fullscreen || compact) && !rail.dragging &&
                                      !editingMedia && !showEpisodes && !toolPopup.visible && !modalOpen && !next.visible
     property bool controlsIdle: false
     property bool pipPointerOutside: false
@@ -125,6 +125,7 @@ FocusScope {
             readonly property real aspect: playback.videoAspect > 0 ? playback.videoAspect : width / height
             scale: Math.min(viewport.width / aspect, viewport.height) / Math.min(width / aspect, height)
         }
+        AudioPresentation { objectName: "audioPresentation"; anchors.fill: parent }
         TapHandler {
             enabled: root.loaded && !root.compact
             onDoubleTapped: shell.toggleFullscreen()
