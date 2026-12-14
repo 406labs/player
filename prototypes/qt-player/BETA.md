@@ -10,6 +10,21 @@ Run commands from `prototypes/qt-player`. [Setup and dependencies](README.md#try
 
 ## 1. Stability
 
+### Ubuntu virtual GPU regression
+
+For [#27](https://github.com/406labs/player/issues/27), build GTK Player from the current source, install Weston, FFmpeg, mpv and the D-Bus command-line tools, then run as the guest desktop user with access to the render node.
+
+```sh
+bash probe-wayland.sh --headless /path/to/Player /path/to/mpv
+PLAYER_QT_SOAK_SECONDS=100 bash smoke-wayland.sh /path/to/player-qt
+```
+
+The first command uses a private Weston display, session bus and generated MP4s. It checks the standalone mpv playlist and GTK playback with the default driver and again with Mesa software rendering. A failed run leaves the logs for diagnosis. The second runs the packaged Qt Settings and playback tests on a separate compositor.
+
+On Ubuntu ARM64 in UTM with virgl, both mpv 0.41 and the GTK build from `7904550` completed the two modes. GTK rendered the first video, paused, resumed, switched files six times and shut down. Qt beta.3 selected software video on virgl and passed 19 cycles with a longest tick of 247 ms. The original fence stall remains unexplained. A private compositor does not cover every desktop compositor or kernel interaction.
+
+If GTK stalls, try `LIBGL_ALWAYS_SOFTWARE=true GSK_RENDERER=cairo Player` for that process only. CPU load may increase. Qt already renders video in software on virgl while using OpenGL for the UI. To test Qt with Mesa software rendering throughout, launch it with `LIBGL_ALWAYS_SOFTWARE=true`.
+
 After beta.2, the Mac package built with Homebrew mpv passed all 11 CTest suites and 333 headless playback checks. The build using the Swift app’s patched mpv passed the same checks and a 94-second stress run with 14 cycles, 84 Settings switches and a longest tick of 634 ms. A separate forced software video run passed 333 checks. The table below records the earlier beta baseline.
 
 | Host | CTest | Packaged playback checks | Separate Settings test |
