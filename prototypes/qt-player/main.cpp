@@ -12,6 +12,7 @@
 #include "Smoke.h"
 #include "VideoSurface.h"
 #include "UiWatchdog.h"
+#include "Updates.h"
 #ifdef Q_OS_MACOS
 #include "SwiftPreferences.h"
 #endif
@@ -267,7 +268,9 @@ int main(int argc, char **argv) {
     std::setlocale(LC_NUMERIC, "C");
     app.setOrganizationName("PlayerPrototype");
     app.setApplicationName("PlayerQt");
+    app.setApplicationVersion(Updates::version());
     QCommandLineParser args;
+    args.addVersionOption();
     args.addHelpOption();
     args.addOption({"headless", "Run the graphics smoke test with an offscreen scene."});
 #ifdef Q_OS_MACOS
@@ -364,6 +367,8 @@ int main(int argc, char **argv) {
     Segments segments(player, smoke);
     SubtitleSync subtitleSync(player);
     ClipExport exporter(player);
+    QNetworkAccessManager updateNetwork;
+    Updates updater(updateNetwork, smoke);
     QQmlEngine engine;
     QObject::connect(&engine, &QQmlEngine::quit, &app, &QCoreApplication::quit);
     engine.addImageProvider("frames", images);
@@ -379,6 +384,7 @@ int main(int argc, char **argv) {
     window->resize(800, 546);
     window->setMinimumSize({320, 200});
     Shell shell(*window, player, smoke);
+    engine.rootContext()->setContextProperty("updater", &updater);
     engine.rootContext()->setContextProperty("onlineSubs", &onlineSubs);
     engine.rootContext()->setContextProperty("tvmaze", &tvmaze);
     engine.rootContext()->setContextProperty("historyModel", &history);

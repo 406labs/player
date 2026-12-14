@@ -1,0 +1,40 @@
+param([string]$Live, [string]$Archive, [string]$Digest, [string]$Current,
+      [string]$Next, [int]$PlayerPid, [switch]$Restart)
+$ErrorActionPreference = 'Stop'
+$stage = Join-Path $PSScriptRoot 'PlayerQt'
+$previous = Join-Path $PSScriptRoot 'previous'
+function Confirm-Player([string]$Folder, [string]$Version) {
+    if ((Get-Item -LiteralPath $Folder).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected link' }
+    if ((Get-Content -LiteralPath (Join-Path $Folder 'PlayerQt.version') -Raw).Trim() -ne $Version) { throw 'Wrong Player version' }
+    if (!(Test-Path -LiteralPath (Join-Path $Folder 'player-qt.exe') -PathType Leaf)) { throw 'Missing Player executable' }
+}
+Confirm-Player $Live $Current
+if (!$Restart) {
+    if ((Get-FileHash -LiteralPath $Archive -Algorithm SHA256).Hash -ne $Digest) { throw 'Checksum mismatch' }
+    Expand-Archive -LiteralPath $Archive -DestinationPath $PSScriptRoot
+    Confirm-Player $stage $Next
+    $old = Get-AuthenticodeSignature -LiteralPath (Join-Path $Live 'player-qt.exe')
+    if ($old.Status -ne 'NotSigned') {
+        $new = Get-AuthenticodeSignature -LiteralPath (Join-Path $stage 'player-qt.exe')
+        if ($old.Status -ne 'Valid' -or $new.Status -ne 'Valid' -or
+            $old.SignerCertificate.Subject -ne $new.SignerCertificate.Subject) { throw 'Publisher mismatch' }
+    }
+    exit 0
+}
+Wait-Process -Id $PlayerPid -ErrorAction SilentlyContinue
+Confirm-Player $Live $Current
+Confirm-Player $stage $Next
+try {
+    Move-Item -LiteralPath $Live -Destination $previous
+    Move-Item -LiteralPath $stage -Destination $Live
+    Start-Process -FilePath (Join-Path $Live 'player-qt.exe') -WorkingDirectory $Live
+} catch {
+    if (Test-Path -LiteralPath $previous) {
+        if (Test-Path -LiteralPath $Live) { Move-Item -LiteralPath $Live -Destination $stage }
+        Move-Item -LiteralPath $previous -Destination $Live
+    }
+    Start-Process -FilePath (Join-Path $Live 'player-qt.exe') -WorkingDirectory $Live
+    throw
+}
+# Keep the previous portable folder, which may also contain user files.
+Remove-Item -LiteralPath $Archive

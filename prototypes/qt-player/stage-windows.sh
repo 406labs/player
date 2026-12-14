@@ -9,6 +9,10 @@ mkdir "$out"
 dir="$out/PlayerQt"
 mkdir "$dir"
 cp "$exe" "$dir/player-qt.exe"
+cp "$here/VERSION.txt" "$dir/PlayerQt.version"
+if [[ -f "$(dirname "$exe")/libchromaprint.dll" ]]; then
+    cp "$(dirname "$exe")/libchromaprint.dll" "$dir/"
+fi
 cp "$bin/ffmpeg.exe" "$bin/ffprobe.exe" "$dir/"
 "$bin/windeployqt6.exe" --release --no-translations --no-compiler-runtime --qmldir "$here" "$dir/player-qt.exe"
 # MSYS2's default Qt prefix looks outside the package for QML imports.
@@ -48,6 +52,13 @@ while (( ${#files[@]} )); do
         files+=("$dir/$lib")
     done < "$out/imports.txt"
 done
+if [[ -n ${PLAYER_QT_WINDOWS_CERT_SHA1:-} ]]; then
+    [[ $PLAYER_QT_WINDOWS_CERT_SHA1 =~ ^[[:xdigit:]]{40}$ ]] || { echo "Invalid signing certificate thumbprint" >&2; exit 2; }
+    timestamp=${PLAYER_QT_WINDOWS_TIMESTAMP_URL:?provide the timestamp service for Authenticode}
+    signed_exe=$(cygpath -aw "$dir/player-qt.exe")
+    MSYS2_ARG_CONV_EXCL='*' signtool.exe sign /sha1 "$PLAYER_QT_WINDOWS_CERT_SHA1" /fd SHA256 /tr "$timestamp" /td SHA256 "$signed_exe"
+    MSYS2_ARG_CONV_EXCL='*' signtool.exe verify /pa "$signed_exe"
+fi
 cat > "$out/test-player" <<'RUN'
 #!/usr/bin/bash
 cd "$(dirname "$0")"
