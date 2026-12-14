@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 
-Popup {
+PanelPopup {
     id: panel
     objectName: "navigation"
     required property color accent

@@ -35,6 +35,7 @@ class Playback : public QObject {
     Q_PROPERTY(QString title MEMBER title NOTIFY changed)
     Q_PROPERTY(bool loaded MEMBER loaded NOTIFY changed)
     Q_PROPERTY(bool hasVideo MEMBER hasVideo NOTIFY tracksChanged)
+    Q_PROPERTY(double videoAspect MEMBER videoAspect NOTIFY changed)
     Q_PROPERTY(QString nextFile MEMBER nextFile NOTIFY completionChanged)
     Q_PROPERTY(QString policy READ policy WRITE setPolicy NOTIFY policyChanged)
     Q_PROPERTY(QString error MEMBER error NOTIFY changed)
@@ -66,6 +67,7 @@ public:
     QString policy() const { return completionPolicy; }
     void setPolicy(const QString &value);
     bool hasVideo = false, loaded = false;
+    double videoAspect = 0;
     QString nextFile;
     ~Playback() override;
     mpv_handle *handle() const { return client.get(); }
@@ -117,7 +119,7 @@ signals:
     void folderChanged();
     void tracksChanged();
     void volumeChanged();
-    // Only explicit actions request feedback. Engine observations and initial loading stay silent.
+    // Explicit actions and automatic power profile changes share the playback card.
     void indicatorRequested(QString symbol, QString text, double progress);
     void seekRequested(double target, bool forward);
     void mediaChanging();

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QByteArray>
 #include <QObject>
 #include <QSettings>
 #include <QVariantMap>
@@ -21,6 +22,7 @@ class Preferences final : public QObject {
     Q_PROPERTY(double subtitlePosition MEMBER subtitlePosition NOTIFY styleChanged)
     Q_PROPERTY(bool overrideASS MEMBER overrideASS NOTIFY styleChanged)
     Q_PROPERTY(bool supportsBackground MEMBER supportsBackground CONSTANT)
+    Q_PROPERTY(bool floatingControls MEMBER floatingControls NOTIFY floatingControlsChanged)
     Q_PROPERTY(double clearance MEMBER clearance NOTIFY clearanceChanged)
 public:
     explicit Preferences(Playback &player);
@@ -35,6 +37,7 @@ signals:
     void qualityChanged();
     void playbackChanged();
     void styleChanged();
+    void floatingControlsChanged();
     void clearanceChanged();
 private:
     bool applyProfile(bool efficient);
@@ -49,5 +52,8 @@ private:
     QString subtitleFont;
     double subtitleSize, subtitleOutline, subtitleBackground, subtitlePosition;
     bool overrideASS, supportsBackground;
+    bool floatingControls = false;
     double clearance = 0;
+    double appliedPosition = -1;
+    QByteArray appliedASSMode;
 };

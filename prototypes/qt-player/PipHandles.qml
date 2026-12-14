@@ -10,7 +10,6 @@ Item {
         required property int edges
         property bool manual: false
         preventStealing: true
-        onReleased: shell.finishDrag()
         onPressed: mouse => {
             manual = !shell.startDrag(edges, mapToGlobal(mouse.x, mouse.y))
         }

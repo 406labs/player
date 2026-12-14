@@ -10,36 +10,45 @@ FocusScope {
     property bool compact: false
     property bool showEpisodes: false
     onShowEpisodesChanged: {
-        if (showEpisodes) feedback.dismiss()
+        if (showEpisodes) {
+            feedback.dismiss()
+            if (width < 602) side.opened = false
+        }
         else if (loaded) video.forceActiveFocus()
     }
     readonly property bool loaded: playback.loaded
     // An invisible search field can still accept Space and horizontal arrows.
     onLoadedChanged: if (loaded) video.forceActiveFocus()
     readonly property bool modalOpen: home.modalOpen || downloads.visible || navigation.visible || (headless && settings.visible) || actions.visible || help.visible
-    readonly property bool canControl: loaded && !episodes.editing && !syncPane.editing && !clipDrawer.editingText && !modalOpen && !next.visible
+    readonly property bool canControl: loaded && !episodes.editing && !syncPane.editing && !wave.editing && !clipDrawer.editingText && !modalOpen && !next.visible
     readonly property bool canStep: canControl || next.visible
     readonly property color accent: ui.accent
     readonly property bool fullscreen: !compact && shell.fullscreen
     readonly property bool autoHide: loaded && (fullscreen || compact) && !rail.dragging &&
                                      !editingMedia && !showEpisodes && !toolPopup.visible && !modalOpen && !next.visible
     property bool controlsIdle: false
-    function showControls() {
-        controlsIdle = false
-        if (autoHide) idle.restart()
+    property bool pipPointerOutside: false
+    function updateControls() {
+        controlsIdle = autoHide && compact && pipPointerOutside
+        if (autoHide && !controlsIdle) idle.restart()
         else idle.stop()
     }
-    onAutoHideChanged: showControls()
+    onAutoHideChanged: updateControls()
     Connections {
         target: shell
-        enabled: root.autoHide
-        function onPointerActivity() { root.showControls() }
+        enabled: root.compact || root.autoHide
+        function onPointerActivity(inside) {
+            if (!inside && !root.compact) return
+            root.pipPointerOutside = !inside
+            root.updateControls()
+        }
     }
     onCompactChanged: {
+        pipPointerOutside = false
         showEpisodes = false
         toolPopup.close()
         if (compact) {
-            syncPane.close()
+            root.closeSync()
             if (clips.editing) clips.toggle()
         }
     }
@@ -60,10 +69,62 @@ FocusScope {
         visible: dropTarget.containsDrag; color: "#222b6573"; border.color: root.accent; border.width: 2
     }
 
-    VideoSurface {
-        id: video; objectName: "video"; player: playback
-        anchors { left: parent.left; right: syncPane.left; top: parent.top }
-        height: Math.max(1, (root.fullscreen || root.compact) && !root.editingMedia ? root.height : clipDrawer.y)
+    component PanelMotion: QtObject {
+        property bool opened: false
+        property real progress: opened ? 1 : 0
+        readonly property bool moving: progress > 0 && progress < 1
+        Behavior on progress { NumberAnimation { duration: 200; easing.type: Easing.InOutCubic } }
+    }
+    // Keep the transcript available for a future revision. Visual sync is the only editor for now.
+    readonly property bool transcriptEnabled: false
+    PanelMotion { id: side }
+    PanelMotion { id: bottom }
+    PanelMotion { id: clipMotion; opened: clips.editing }
+    PanelMotion { id: episodeMotion; opened: root.showEpisodes && !root.compact }
+    // The floating rail slides over the video, never resizing its framebuffer.
+    PanelMotion { id: controlMotion; opened: !root.controlsIdle }
+    readonly property bool movingPanels: side.moving || episodeMotion.moving || bottom.moving || clipMotion.moving || railHeight.running
+    readonly property bool syncOpen: side.opened || bottom.opened
+    readonly property bool editingMedia: syncOpen || clips.editing
+    readonly property real drawerInset: Math.max(wave.height * bottom.progress, clipDrawer.height * clipMotion.progress)
+    readonly property real editProgress: Math.max(side.progress, bottom.progress, clipMotion.progress)
+    onSyncOpenChanged: subtitleSync.setActive(syncOpen)
+    function closeSync() {
+        side.opened = false
+        bottom.opened = false
+    }
+    function openSync(visual) {
+        if (!visual && !transcriptEnabled) return
+        if (root.compact) shell.restore()
+        if (clips.editing) clips.toggle()
+        if (!visual && !side.opened && width < 602) root.showEpisodes = false
+        feedback.dismiss()
+        if (visual) bottom.opened = !bottom.opened
+        else side.opened = !side.opened
+        if (loaded) video.forceActiveFocus()
+    }
+    Rectangle {
+        id: viewport
+        objectName: "videoViewport"
+        clip: true; color: "black"
+        x: rail.x; width: rail.width
+        height: Math.max(1, root.height - root.drawerInset -
+                         rail.height * (root.fullscreen || root.compact ? root.editProgress : 1))
+        VideoSurface {
+            id: video; objectName: "video"; player: playback
+            anchors.centerIn: parent
+            // Resize the mpv framebuffer once at rest. During motion, fit its
+            // letterboxed picture to the animated viewport without stretching.
+            property size backing: Qt.size(1, 1)
+            Binding on backing {
+                when: !root.movingPanels
+                value: Qt.size(viewport.width, viewport.height)
+                restoreMode: Binding.RestoreNone
+            }
+            width: Math.max(1, backing.width); height: Math.max(1, backing.height)
+            readonly property real aspect: playback.videoAspect > 0 ? playback.videoAspect : width / height
+            scale: Math.min(viewport.width / aspect, viewport.height) / Math.min(width / aspect, height)
+        }
         TapHandler {
             enabled: root.loaded && !root.compact
             onDoubleTapped: shell.toggleFullscreen()
@@ -74,34 +135,46 @@ FocusScope {
             onTapped: actions.popup()
         }
     }
-    readonly property bool editingMedia: syncPane.visible || clips.editing
-    onEditingMediaChanged: if (!editingMedia && loaded) video.forceActiveFocus()
-    function openSync(visual) {
-        if (root.compact) shell.restore()
-        if (clips.editing) clips.toggle()
-        root.showEpisodes = false
-        syncPane.open(visual)
-    }
-    SubtitleSyncPanel {
+    Loader {
         id: syncPane
-        objectName: "syncPane"
-        visible: false
-        anchors { right: parent.right; top: parent.top; bottom: rail.top }
-        width: visible ? implicitWidth : 0
+        active: root.transcriptEnabled
+        objectName: active ? "syncPane" : ""
+        readonly property bool editing: item !== null && item.editing
+        enabled: side.opened; visible: opacity > 0; opacity: side.progress
+        width: Math.min(321, parent.width); height: parent.height - root.drawerInset
+        x: parent.width - width * side.progress
+        z: 3
+        sourceComponent: SubtitleSyncPanel {
+            visual: bottom.opened
+            onToggleVisual: root.openSync(true)
+            onCloseRequested: root.openSync(false)
+            onLineRequested: time => wave.showLine(time)
+        }
+    }
+    VisualSubtitleDrawer {
+        id: wave; objectName: "visualSync"
+        enabled: bottom.opened; visible: opacity > 0; opacity: bottom.progress
+        width: parent.width
+        height: Math.min(291, Math.max(165, parent.height * .48), Math.max(96, parent.height - rail.height - 24))
+        y: parent.height - height * bottom.progress
+        z: 4
+        onCloseRequested: root.openSync(true)
     }
     ClipDrawer {
-        id: clipDrawer
-        objectName: "clipDrawer"
-        anchors { left: parent.left; right: parent.right; bottom: rail.top }
+        id: clipDrawer; objectName: "clipDrawer"
+        enabled: clips.editing; visible: opacity > 0; opacity: clipMotion.progress
+        width: parent.width
+        y: parent.height - height * clipMotion.progress
         z: 6
         availableHeight: parent.height - rail.height
     }
     Connections {
         target: clips
         function onChanged() {
-            if (clips.editing && syncPane.visible) syncPane.close()
+            if (clips.editing) root.closeSync()
         }
     }
+    onEditingMediaChanged: if (!editingMedia && loaded) video.forceActiveFocus()
     History {
         id: home
         anchors.fill: parent
@@ -130,10 +203,12 @@ FocusScope {
         }
     }
     Episodes {
-        id: episodes
-        visible: root.showEpisodes && !root.compact
+        id: episodes; objectName: "leftPanel"
+        enabled: episodeMotion.opened; visible: opacity > 0; opacity: episodeMotion.progress
+        width: Math.min(281, parent.width); height: parent.height - root.drawerInset
+        x: width * (episodeMotion.progress - 1)
+        z: 4
         onCloseRequested: root.showEpisodes = false
-        anchors { left: parent.left; top: parent.top; bottom: rail.top; margins: 10 }
         accent: root.accent
     }
     TapHandler {
@@ -150,26 +225,37 @@ FocusScope {
         objectName: "rail"
         host: root
         tools: toolPopup
-        readonly property bool expanded: !root.controlsIdle
-        opacity: expanded ? 1 : 0
-        visible: root.loaded && opacity > 0
+        readonly property bool floating: root.fullscreen || root.compact
+        readonly property bool expanded: !floating || controlMotion.opened
+        readonly property real reveal: floating ? controlMotion.progress : 1
+        opacity: reveal
+        visible: root.loaded && reveal > 0
         enabled: root.loaded && expanded
-        Behavior on opacity { NumberAnimation { duration: rail.expanded ? 0 : 160 } }
-        anchors { bottom: parent.bottom; left: parent.left; right: parent.right }
+        // Dock each sidebar when the controller still has room. On narrow
+        // windows the left panel slides over the video like the right one.
+        readonly property real rightInset: parent.width >= 620 ? syncPane.width * side.progress : 0
+        x: Math.min(episodes.width * episodeMotion.progress, Math.max(0, parent.width - rightInset - 320))
+        width: parent.width - x - rightInset
+        y: parent.height - root.drawerInset - height * reveal
+        Behavior on height {
+            enabled: side.moving || episodeMotion.moving
+            NumberAnimation { id: railHeight; duration: 100; easing.type: Easing.InOutCubic }
+        }
     }
     Tools {
         id: toolPopup
+        transcriptEnabled: root.transcriptEnabled
         onDownloadRequested: downloads.open()
         onSyncRequested: visual => root.openSync(visual)
         objectName: "tools"
         accent: root.accent
-        x: root.width - width - 10
+        x: Math.max(0, rail.x + rail.width - width - 10)
         y: Math.max(10, rail.y - height - 4)
     }
     PipHandles {
         anchors.fill: parent
         visible: root.compact
-        videoHeight: video.height - (rail.visible ? rail.height : 0)
+        videoHeight: rail.y
     }
     Menu {
         id: actions
@@ -179,7 +265,10 @@ FocusScope {
         MenuItem { text: qsTr("Jump to time, chapters and bookmarks…"); onTriggered: navigation.show() }
         MenuItem { text: (segments.dismissed & 1) ? qsTr("Restore intro") : qsTr("Dismiss intro"); onTriggered: segments.toggle(1) }
         MenuItem { text: (segments.dismissed & 2) ? qsTr("Restore outro") : qsTr("Dismiss outro"); onTriggered: segments.toggle(2) }
-        MenuItem { text: qsTr("Subtitle timing…"); onTriggered: root.openSync(false) }
+        MenuItem {
+            visible: root.transcriptEnabled; enabled: visible; height: visible ? implicitHeight : 0
+            text: qsTr("Subtitle timing…"); onTriggered: root.openSync(false)
+        }
         MenuItem { text: qsTr("Visual sync…"); onTriggered: root.openSync(true) }
         MenuSeparator {}
         MenuItem { text: clips.editing ? qsTr("Close clip editor") : qsTr("Export clip…"); enabled: clips.canExport || clips.editing; onTriggered: clips.toggle() }
@@ -198,11 +287,11 @@ FocusScope {
         objectName: "onlinePanel"
         onSettingsRequested: { close(); settings.page = 5; settings.open() }
     }
-    Shortcuts { id: help; accent: root.accent }
+    Shortcuts { id: help; accent: root.accent; transcriptEnabled: root.transcriptEnabled }
     Navigation { id: navigation; shortcutsEnabled: root.canControl; accent: root.accent }
     function openSettings() { settings.open() }
     Preferences { id: settings }
-    Popup {
+    PanelPopup {
         id: next
         objectName: "nextPrompt"
         anchors.centerIn: parent
@@ -253,12 +342,29 @@ FocusScope {
             }
         }
     }
-    SettingsButton {
+    Button {
+        id: skipSegment
         objectName: "skipSegment"
-        anchors { right: parent.right; bottom: rail.top; margins: 14 }
+        anchors { right: parent.right; bottom: rail.top; margins: root.compact ? 12 : 24 }
         visible: root.loaded && !root.editingMedia && segments.active !== 0 && !root.modalOpen && !toolPopup.visible && !next.visible
-        height: 32; primary: true
-        text: segments.active === 1 ? qsTr("Skip intro") : qsTr("Skip outro")
+        height: 32; horizontalPadding: 12; verticalPadding: 0
+        text: segments.active === 1 ? qsTr("Skip Intro") : qsTr("Skip Outro")
+        ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: text + " (I)"
+        background: Rectangle {
+            radius: 8; color: skipSegment.down ? "#eb000000" : "#cc000000"
+            border.color: skipSegment.visualFocus ? "white" : skipSegment.hovered ? "#80ffffff" : "#40ffffff"
+        }
+        contentItem: Row {
+            spacing: 7
+            Glyph {
+                anchors.verticalCenter: parent.verticalCenter
+                width: 18; height: 18; symbol: "next"; ink: "white"
+            }
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: skipSegment.text; color: "white"; font.pixelSize: 12; font.weight: Font.DemiBold
+            }
+        }
         onClicked: segments.skip()
     }
     FeedbackCard {
@@ -272,10 +378,10 @@ FocusScope {
             function onMediaChanging() {
                 feedback.dismiss()
                 toolPopup.close()
-                root.showEpisodes = false
+                if (!episodes.openingEpisode) root.showEpisodes = false
                 navigation.close()
                 downloads.close()
-                syncPane.close()
+                root.closeSync()
             }
             function onIndicatorRequested(symbol, text, progress) {
                 feedback.show(symbol, text, progress)
@@ -288,22 +394,39 @@ FocusScope {
         }
     }
     Binding {
+        target: prefs; property: "floatingControls"
+        value: root.loaded && rail.floating
+    }
+    Binding {
         target: prefs; property: "clearance"
-        value: (root.fullscreen || root.compact) && !root.editingMedia && rail.visible && root.height > 0 ? (rail.height + 8) * 100 / root.height : 0
+        // As a drawer docks, the viewport itself takes over the rail's space.
+        value: rail.floating && root.loaded && root.height > 0
+               ? (rail.height + 8) * rail.reveal * (1 - root.editProgress) * 100 / root.height : 0
     }
     Shortcut {
-        sequence: "Escape"; enabled: !toolPopup.visible && !root.modalOpen && !home.editing && !syncPane.visible && !clipDrawer.editingText
+        sequence: "Escape"; enabled: !toolPopup.visible && !root.modalOpen && !home.editing && !wave.editing && !clipDrawer.editingText
         onActivated: {
             if (next.visible) playback.respondToNext(false, remember.checked)
             else if (root.showEpisodes) root.showEpisodes = false
+            else if (wave.gesture) wave.cancelDrag()
+            else if (bottom.opened) root.openSync(true)
+            else if (side.opened) root.openSync(false)
             else if (clips.editing) clips.toggle()
             else shell.restore()
         }
     }
     Shortcut { sequences: ["Return", "Enter"]; enabled: next.visible; onActivated: playback.respondToNext(true, remember.checked) }
     Shortcut { sequences: [StandardKey.Open]; enabled: !root.modalOpen && !next.visible; onActivated: playback.chooseFile() }
-    Shortcut { sequence: "Ctrl+S"; enabled: root.canControl && !compact; onActivated: root.openSync(true) }
-    Shortcut { sequence: "Ctrl+Alt+S"; enabled: root.canControl && !compact; onActivated: root.openSync(false) }
+    readonly property bool canToggleSync: loaded && !compact && !modalOpen && !next.visible
+    Shortcut {
+        objectName: "toggleVisualSync"; sequence: "Ctrl+S"; enabled: root.canToggleSync; autoRepeat: false
+        onActivated: root.openSync(true)
+    }
+    Shortcut {
+        objectName: "toggleSubtitleTiming"; sequence: "Ctrl+Alt+S"; autoRepeat: false
+        enabled: root.transcriptEnabled && root.canToggleSync
+        onActivated: root.openSync(false)
+    }
     Shortcut { sequence: "Ctrl+Alt+E"; enabled: root.canControl && !compact; onActivated: clips.toggle() }
     Shortcut { sequence: "Alt+["; enabled: root.canControl && !compact; onActivated: clips.markStart() }
     Shortcut { sequence: "Alt+]"; enabled: root.canControl && !compact; onActivated: clips.markEnd() }
@@ -344,5 +467,13 @@ FocusScope {
     Shortcut { sequence: "Shift+["; enabled: root.canControl; onActivated: playback.setDelay(true, playback.audioDelay - 0.1) }
     Shortcut { sequence: "Shift+]"; enabled: root.canControl; onActivated: playback.setDelay(true, playback.audioDelay + 0.1) }
     Shortcut { sequence: "Ctrl+Alt+P"; enabled: root.canControl && playback.hasVideo; onActivated: shell.togglePip() }
-    Shortcut { sequences: ["F", "Ctrl+F", "Meta+Ctrl+F"]; enabled: root.canControl; onActivated: shell.toggleFullscreen() }
+    Shortcut { sequences: ["F", "Meta+Ctrl+F"]; enabled: root.canControl; onActivated: shell.toggleFullscreen() }
+    Shortcut {
+        sequence: "Ctrl+F"; enabled: root.canControl || (wave.editing && !root.modalOpen && !next.visible)
+        onActivated: if (bottom.opened) wave.focusSearch(); else shell.toggleFullscreen()
+    }
+    Shortcut {
+        sequence: "Ctrl+Z"; enabled: root.canControl && bottom.opened && !wave.gesture && subtitleSync.canUndo
+        onActivated: subtitleSync.undo()
+    }
 }

@@ -63,6 +63,7 @@ Playback::Playback(PreviewImages *provider, History &recent, bool headless) : hi
     connect(&scrubTimer, &QTimer::timeout, this, &Playback::previewScrub);
     mpv_observe_property(handle(), 0, "time-pos", MPV_FORMAT_DOUBLE);
     mpv_observe_property(handle(), 0, "duration", MPV_FORMAT_DOUBLE);
+    mpv_observe_property(handle(), 0, "video-out-params/aspect", MPV_FORMAT_DOUBLE);
     mpv_observe_property(handle(), 0, "pause", MPV_FORMAT_FLAG);
     mpv_observe_property(handle(), 0, "eof-reached", MPV_FORMAT_FLAG);
     mpv_observe_property(handle(), 0, "sub-visibility", MPV_FORMAT_FLAG);
@@ -548,6 +549,7 @@ void Playback::resetMedia() {
     thumbnails.clear();
     ++scanId;
     loaded = hasVideo = paused = false;
+    videoAspect = 0;
     subtitles = true;
     position = duration = audioDelay = subtitleDelay = 0;
     file.clear();
@@ -603,6 +605,7 @@ void Playback::fileLoaded() {
     if (!current || loaded) return;
     loaded = true;
     mpv_get_property(handle(), "duration", MPV_FORMAT_DOUBLE, &duration);
+    mpv_get_property(handle(), "video-out-params/aspect", MPV_FORMAT_DOUBLE, &videoAspect);
     demuxerStart = 0;
     mpv_get_property(handle(), "demuxer-start-time", MPV_FORMAT_DOUBLE, &demuxerStart);
     restoreTracks();
@@ -696,6 +699,7 @@ void Playback::drain() {
                 if (settling && !seekInProgress() && paused) save();
             }
             if (name == "duration") duration = *static_cast<double *>(p->data);
+            if (name == "video-out-params/aspect") videoAspect = *static_cast<double *>(p->data);
             if (name == "pause") paused = completed || scrubbing || *static_cast<int *>(p->data);
             if (name == "sub-visibility") subtitles = *static_cast<int *>(p->data);
             dirty = true;

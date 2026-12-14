@@ -1,10 +1,11 @@
 import QtQuick
 import QtQuick.Controls.Basic
 
-Popup {
+PanelPopup {
     id: panel
     objectName: "shortcutsPopup"
     required property color accent
+    required property bool transcriptEnabled
     readonly property bool mac: Qt.platform.os === "osx"
     readonly property string primary: mac ? qsTr("Command") : qsTr("Ctrl")
     readonly property string alt: mac ? qsTr("Option") : qsTr("Alt")
@@ -114,6 +115,7 @@ Popup {
                 id: entries
                 width: list.width - scrollbar.width - 5
                 Section { text: qsTr("Playback") }
+                Entry { visible: !panel.mac; action: qsTr("Application menu"); keys: "F10" }
                 Entry { action: qsTr("Play or pause"); keys: qsTr("Space or F8") }
                 Entry { action: qsTr("Back or forward 10 seconds"); keys: "← / →" }
                 Entry { action: qsTr("Back or forward 5 seconds"); keys: "Shift + ← / →" }
@@ -121,7 +123,7 @@ Popup {
                 Entry { action: qsTr("Previous or next chapter"); keys: panel.alt + " + ← / →" }
                 Entry { action: qsTr("Jump to time"); keys: panel.primary + " + J" }
                 Section { text: qsTr("Episodes") }
-                Entry { action: qsTr("Show or hide episodes"); keys: panel.primary + " + E" }
+                Entry { action: qsTr("Episodes and chapters sidebar"); keys: panel.primary + " + E" }
                 Entry { action: qsTr("Skip intro or outro"); keys: "I" }
                 Entry { action: qsTr("Previous episode"); keys: qsTr("P or F7") }
                 Entry { action: qsTr("Next episode"); keys: qsTr("N or F9") }
@@ -141,8 +143,10 @@ Popup {
                 Entry { action: qsTr("Audio earlier or later by 0.1 s"); keys: "Shift + [ / ]" }
                 Entry { action: qsTr("Find subtitles online"); keys: panel.primary + " + Shift + D" }
                 Entry { action: qsTr("Open subtitle file"); keys: panel.primary + " + Shift + O" }
-                Entry { action: qsTr("Subtitle timing"); keys: panel.primary + " + " + panel.alt + " + S" }
+                Entry { visible: panel.transcriptEnabled; action: qsTr("Subtitle timing"); keys: panel.primary + " + " + panel.alt + " + S" }
                 Entry { action: qsTr("Visual sync"); keys: panel.primary + " + S" }
+                Entry { action: qsTr("Find a line in visual sync"); keys: panel.primary + " + F" }
+                Entry { action: qsTr("Undo subtitle shift"); keys: panel.primary + " + Z" }
                 Entry { action: qsTr("Focused waveform, shift by 0.1 s or 0.01 s"); keys: "← / → · Shift + ← / →" }
                 Entry { action: qsTr("Shift from selected subtitle onward"); keys: panel.primary + " + ← / →" }
                 Section { text: qsTr("Clips") }

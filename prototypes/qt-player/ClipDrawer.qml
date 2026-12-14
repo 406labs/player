@@ -11,8 +11,8 @@ Rectangle {
     readonly property bool narrow: width < 680
     readonly property string digits: Qt.platform.os === "windows" ? "Consolas" : Qt.platform.os === "osx" ? "Menlo" : "monospace"
     color: ui.panel
-    height: clips.editing ? Math.max(0, Math.min(form.implicitHeight + 24, availableHeight * .76)) : 0
-    Rectangle { width: parent.width; height: clips.editing ? 1 : 0; color: ui.border }
+    height: Math.max(0, Math.min(form.implicitHeight + 24, availableHeight * .76))
+    Rectangle { width: parent.width; height: 1; color: ui.border }
     MouseArea { anchors.fill: parent; onPressed: drawer.forceActiveFocus() }
     Connections {
         target: clips
@@ -87,7 +87,6 @@ Rectangle {
     Flickable {
         id: scroll
         anchors.fill: parent
-        visible: clips.editing
         clip: true; contentHeight: form.implicitHeight + 24
         boundsBehavior: Flickable.StopAtBounds
         flickableDirection: Flickable.VerticalFlick
