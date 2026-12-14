@@ -123,7 +123,8 @@ jobs:
           if [[ $tag == v* ]]; then
             bash update/prepare-successor-mac.sh "preview/Player Qt.app" successor
             python3 update/rehearse.py successor macOS "$RUNNER_ARCH" --successor
-            cp successor/*.zip successor/*.sha256 dist/
+            bash update/prepare-dmg.sh successor
+            cp successor/*.zip successor/*.dmg successor/*.sha256 dist/
           fi
       - uses: actions/upload-artifact@v4
         with:
@@ -186,7 +187,8 @@ jobs:
           else
             [[ $GITHUB_REF_TYPE == tag && $GITHUB_REF_NAME == "$tag" ]] || { echo "Stable drafts require a matching tag"; exit 1; }
             title="Player ${tag#v}"
-            notes="Unsigned Qt build. On macOS use Player-${tag#v}-macOS-arm64.zip to upgrade Player, or the Player-Qt ZIP to update a separate preview. Windows uses the portable ZIP. Ubuntu uses the DEB. The previous AppImage requires a manual transition."
+            notes="Unsigned Qt build. On macOS open the DMG and drag Player to Applications. The in-app updater uses the ZIP. Windows uses the portable ZIP. Ubuntu uses the DEB. The previous AppImage requires a manual transition."
           fi
+          shopt -s nullglob
           gh release create "$tag" --title "$title" --target "$GITHUB_SHA" --notes "$notes" \
-            "${flags[@]}" ./*.zip ./*.deb ./*.sha256
+            "${flags[@]}" ./*.zip ./*.dmg ./*.deb ./*.sha256

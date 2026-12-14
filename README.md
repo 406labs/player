@@ -10,11 +10,11 @@ Choose a 1.0 build from [Releases](https://github.com/406labs/player/releases) a
 
 | Platform | Intel or AMD (x64) | Arm (ARM64) |
 | --- | --- | --- |
-| macOS 15+ | — | `Player-…-macOS-arm64.zip` |
+| macOS 15+ | — | [Player 1.0.0 DMG](https://github.com/406labs/player/releases/download/v1.0.0/Player-1.0.0-macOS-arm64.dmg) |
 | Windows | `Player-Qt-…-Windows-x86_64.zip` | `Player-Qt-…-Windows-arm64.zip` |
 | Ubuntu 26.04 | `Player-Qt-…-Linux-x86_64.deb` | `Player-Qt-…-Linux-arm64.deb` |
 
-- **Mac** — Unzip and drag **Player.app** to Applications. The separate `Player-Qt` ZIP installs **Player Qt.app** alongside the original.
+- **Mac** — Open the DMG, drag **Player** to **Applications**, then eject the disk image. The in-app updater uses the regular Player ZIP. The separate `Player-Qt` ZIP installs **Player Qt.app** alongside the original.
 - **Windows** — Extract the entire ZIP to a folder you can write to, then run `player-qt.exe`.
 - **Ubuntu** — Run `sudo apt install ./Player-Qt-*.deb` in a folder containing only the matching DEB. For OpenSubtitles credential storage, install `libsecret-tools` and use a desktop with Secret Service.
 

@@ -11,7 +11,9 @@ expected=()
 for suffix in macOS-arm64.zip Linux-arm64.deb Linux-x86_64.deb Windows-arm64.zip Windows-x86_64.zip; do
     expected+=("Player-Qt-$version-$suffix")
 done
-if [[ $tag == v* ]]; then expected+=("Player-$version-macOS-arm64.zip"); fi
+if [[ $tag == v* ]]; then
+    expected+=("Player-$version-macOS-arm64.zip" "Player-$version-macOS-arm64.dmg")
+fi
 if (( ${#files[@]} != 2 * ${#expected[@]} )); then
     echo "Expected ${#expected[@]} packages and matching checksums for $tag" >&2
     exit 1
