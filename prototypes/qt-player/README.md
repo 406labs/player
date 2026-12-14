@@ -12,6 +12,8 @@ Stable follows final releases. Beta also includes previews. The first launch use
 
 The [Qt feed](Updates.cpp) accepts published `qt-vX.Y.Z` releases and `qt-vX.Y.Z-beta.N` prereleases with a matching OS and processor. It verifies size and SHA-256 against the GitHub release asset metadata. This trusts GitHub and the release account. A checksum alone cannot establish publisher identity.
 
+A future shared stable `vX.Y.Z` release must also carry a matching `Player-Qt-X.Y.Z-<platform>-<arch>` package. Qt skips Swift-only releases. The side-by-side installation continues to download the Qt package. A Mac installation upgraded in place from Swift uses the separate `Player-X.Y.Z-macOS-arm64.zip` asset and keeps its Player identity. See the [transition rehearsal](BETA.md#6-transition).
+
 Use a writable macOS application folder, an extracted Windows portable package with its version marker, or an installed Ubuntu DEB. macOS checks the bundle identity, architecture, version and signature before exchanging bundles. Windows checks the portable package version and preserves the previous folder in a sibling staging directory. Signed builds also check the Mac team or Windows publisher. Ubuntu requires system approval through PolicyKit and currently supports upgrades with dependencies already installed.
 
 See [beta qualification](BETA.md#packaging-updates) for packaging. The default tests use local responses. For a read-only public feed check with temporary preferences, run `./update-tests --live` from the build directory on macOS or Linux, or `.\release-tests.exe --live` on Windows.
@@ -123,7 +125,7 @@ On macOS, the source is `~/Library/Application Support/Player` and `~/Library/Pr
 
 ### Trying a copy of Swift data
 
-On macOS, quit Player Qt and prepare a private directory containing copies of `Preferences.plist`, `History.json` and `Playback/`. Run the [temporary migration check](BETA.md#4-data-migration) before importing. Keep the originals and the copies outside the repository.
+On macOS or Linux, quit Player Qt and prepare a private directory containing copies of `Preferences.plist`, `History.json` and `Playback/`. Run the [temporary migration check](BETA.md#4-data-migration) before importing. Keep the originals and the copies outside the repository.
 
 ```sh
 player='build/Player Qt.app/Contents/MacOS/Player Qt'

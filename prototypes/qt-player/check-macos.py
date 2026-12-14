@@ -1,6 +1,8 @@
 """Resolve leftover framework references in the staged, unsigned Qt test bundle."""
 from pathlib import Path
 import os
+import plistlib
+import re
 import subprocess
 import sys
 
@@ -36,6 +38,20 @@ def check(app):
         if dep.startswith("@rpath/") and target != binary:
             local = "@loader_path/" + os.path.relpath(target, binary.parent)
             run("install_name_tool", "-change", dep, local, binary)
+
+    # A bundled codec can raise the minimum OS above the main executable's.
+    # Record the same requirement for Finder and the Swift upgrade path.
+    commands = run("otool", "-l", *binaries)
+    versions = re.findall(r"^\s*minos\s+([0-9.]+)", commands, re.MULTILINE)
+    versions += re.findall(r"cmd LC_VERSION_MIN_MACOSX\s+cmdsize \d+\s+version ([0-9.]+)", commands)
+    if not versions:
+        raise SystemExit("Cannot determine the minimum macOS version")
+    path = contents / "Info.plist"
+    info = plistlib.loads(path.read_bytes())
+    versions.append(info.get("LSMinimumSystemVersion", "0"))
+    info["LSMinimumSystemVersion"] = max(versions, key=lambda v: tuple(map(int, v.split("."))))
+    path.write_bytes(plistlib.dumps(info))
+    print("Minimum macOS", info["LSMinimumSystemVersion"])
 
 
 if __name__ == "__main__":

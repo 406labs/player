@@ -31,9 +31,9 @@ QString script(const QString &name) {
 
 #ifdef Q_OS_MACOS
 // The relauncher only opens a bundle if this process exchanged it successfully.
-bool exchange(const QString &live, const QString &dir) {
+bool exchange(const QString &live, const QString &dir, const QString &bundle) {
     const auto old = QFile::encodeName(live);
-    const auto next = QFile::encodeName(dir + "/Player Qt.app");
+    const auto next = QFile::encodeName(dir + "/" + bundle);
     const int fd = ::open(old.constData(), O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
     if (fd < 0) return false;
     struct stat info{};
@@ -41,7 +41,7 @@ bool exchange(const QString &live, const QString &dir) {
     const auto helper = script("relaunch-mac.sh");
     const bool ok = locked && !helper.isEmpty() &&
         QProcess::startDetached("/bin/sh", {"-c", helper, "player-relaunch",
-            QString::number(QCoreApplication::applicationPid()), live, dir, QString::number(info.st_ino)}) &&
+            QString::number(QCoreApplication::applicationPid()), live, dir, QString::number(info.st_ino), bundle}) &&
         renamex_np(old.constData(), next.constData(), RENAME_SWAP) == 0;
     close(fd);
     return ok;
@@ -97,13 +97,17 @@ void UpdateInstall::start(QObject *owner, QTemporaryDir &stage, const QString &a
 #else
     const QString program = "/bin/sh";
 #ifdef Q_OS_MACOS
+    const auto bundle = release.playerBundle ? QStringLiteral("Player.app") : QStringLiteral("Player Qt.app");
     const auto prepare = script("stage-mac.sh");
 #else
     const auto prepare = script("install-deb.sh");
 #endif
     if (prepare.isEmpty()) { done(QObject::tr("The installer is missing. Reinstall Player Qt.")); return; }
-    const QStringList arguments{"-c", prepare, "player-update", live, archive, digest,
+    QStringList arguments{"-c", prepare, "player-update", live, archive, digest,
                                 Updates::version(), release.version, QSysInfo::buildCpuArchitecture()};
+#ifdef Q_OS_MACOS
+    arguments << bundle;
+#endif
 #endif
     QObject::connect(job, &QProcess::errorOccurred, owner, [=](QProcess::ProcessError error) {
         if (error == QProcess::FailedToStart) {
@@ -118,7 +122,7 @@ void UpdateInstall::start(QObject *owner, QTemporaryDir &stage, const QString &a
             return;
         }
 #ifdef Q_OS_MACOS
-        const bool launched = exchange(live, dir);
+        const bool launched = exchange(live, dir, bundle);
 #elif defined(Q_OS_WIN)
         auto restartEnv = job->processEnvironment();
         restartEnv.insert("PLAYER_RESTART", "1");
