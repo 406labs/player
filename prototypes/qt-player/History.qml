@@ -8,6 +8,7 @@ Rectangle {
     required property color accent
     signal playFile(string path)
     signal settingsRequested()
+    signal updatesRequested()
     color: ui.background
     readonly property bool editing: visible && search.activeFocus
     readonly property bool modalOpen: details.visible || options.visible || confirm.visible || unavailable.visible
@@ -119,6 +120,13 @@ Rectangle {
                 HistoryGlyph { width: 11; height: 11; anchors.centerIn: parent; symbol: "play"; ink: ui.background }
             }
             Text { Layout.fillWidth: true; text: qsTr("Player"); font.pixelSize: 13; font.bold: true; color: ui.text }
+            Action {
+                visible: updater.phase === "available" || updater.phase === "ready"
+                text: home.narrow ? "" : qsTr("Update available")
+                hint: qsTr("Player Qt %1 is available").arg(updater.available)
+                glyph: "up"
+                onClicked: home.updatesRequested()
+            }
             Action {
                 objectName: "historySettings"
                 plain: true; hint: qsTr("Settings")

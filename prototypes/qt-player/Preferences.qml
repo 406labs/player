@@ -44,7 +44,12 @@ Item {
         visible: settings.visible
         color: ui.background
         Shortcut { sequence: "Escape"; enabled: view.visible; onActivated: settings.close() }
-        Shortcut { sequence: "Ctrl+W"; enabled: view.visible; onActivated: settings.close() }
+        // Also handle Close when the focused control receives the key directly.
+        Keys.onPressed: event => {
+            if (!event.matches(StandardKey.Close)) return
+            event.accepted = true
+            if (!event.isAutoRepeat) settings.close()
+        }
         Rectangle {
             width: 169; height: parent.height; color: ui.panel
             Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: ui.border }
@@ -52,14 +57,16 @@ Item {
                 id: sidebar
                 x: 10; y: 14; width: 148; spacing: 2
                 // Keep page numbers stable for links into Settings.
-                readonly property var pages: [appearance, controller, play, subtitles, finder, online, tvmazeTab]
+                readonly property var pages: [appearance, controller, play, subtitles, finder, online, tvmazeTab, updatesTab]
                 function select(index) {
                     if (!pages[index] || !pages[index].visible) return
                     settings.page = index
                     pages[index].forceActiveFocus()
                 }
                 function move(index, step) {
-                    do { index += step } while (pages[index] && !pages[index].visible)
+                    const order = [0, 1, 2, 3, 7, 4, 5, 6]
+                    let position = order.indexOf(index)
+                    do { index = order[position += step] } while (pages[index] && !pages[index].visible)
                     select(index)
                 }
                 component Destination: Button {
@@ -92,6 +99,7 @@ Item {
                 Destination { id: controller; objectName: "controllerSettings"; number: 1; text: qsTr("Controller"); symbol: "sliders" }
                 Destination { id: play; objectName: "playbackSettings"; number: 2; text: qsTr("Playback"); symbol: "playCircle" }
                 Destination { id: subtitles; objectName: "subtitleSettings"; number: 3; text: qsTr("Subtitles"); symbol: "cc" }
+                Destination { id: updatesTab; objectName: "updatesSettings"; number: 7; text: qsTr("Updates"); symbol: "refresh" }
                 Text {
                     topPadding: 16; bottomPadding: 4; leftPadding: 8
                     font.pixelSize: 11; font.bold: true; color: ui.muted; text: qsTr("Integrations")
@@ -118,7 +126,7 @@ Item {
                 x: 20; y: 20; width: scroll.width - 40
                 active: view.visible
                 height: settings.page === 1 ? scroll.height - 20 : implicitHeight
-                sourceComponent: [gallery, layoutPage, playbackPage, subtitlePage, finderPage, onlinePage, seriesPage][settings.page]
+                sourceComponent: [gallery, layoutPage, playbackPage, subtitlePage, finderPage, onlinePage, seriesPage, updatePage][settings.page]
                 onLoaded: scroll.contentItem.contentY = 0
                 Connections {
                     target: settings
@@ -133,5 +141,6 @@ Item {
         Component { id: finderPage; FinderPage {} }
         Component { id: onlinePage; OpenSubtitlesPage { onStyling: sidebar.select(3) } }
         Component { id: seriesPage; TVmazePage {} }
+        Component { id: updatePage; UpdatesPage {} }
     }
 }
