@@ -1,4 +1,5 @@
 #include "Playback.h"
+#include "DesktopMedia.h"
 #include "History.h"
 #include "Navigation.h"
 #include "Preferences.h"
@@ -402,6 +403,7 @@ int main(int argc, char **argv) {
     shell.ui->setSize(window->size());
     QObject::connect(window.get(), &QWindow::widthChanged, shell.ui, &QQuickItem::setWidth);
     QObject::connect(window.get(), &QWindow::heightChanged, shell.ui, &QQuickItem::setHeight);
+    DesktopMedia desktopMedia(player, *window, !smoke);
     if (!media.isEmpty()) player.open(media);
     std::unique_ptr<UiWatchdog> watchdog;
     const auto stallLog = qEnvironmentVariable("PLAYER_QT_STALL_LOG");
