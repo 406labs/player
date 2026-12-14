@@ -31,7 +31,7 @@ Rectangle {
         height: rail.side + 6
         ControlButton {
             id: episodesButton; objectName: "episodesButton"
-            symbol: "episodes"; label: qsTr("Episodes"); visible: !rail.compact && rail.options.episodes
+            symbol: "episodes"; label: qsTr("Episodes and chapters"); visible: !rail.compact && rail.options.episodes
             selected: !rail.preview && host.showEpisodes; onClicked: host.showEpisodes = !host.showEpisodes
         }
         ControlButton {

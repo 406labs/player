@@ -54,38 +54,69 @@ Item {
             else playback.endScrub()
         }
         onMoved: playback.scrub(valueAt(position))
-        background: Rectangle {
+        background: Item {
+            id: track
+            objectName: "progressTrack"
+            x: slider.handle.width / 2
             y: (slider.height - height) / 2
             height: strip.remaining ? 8 : ui.layout.thickness
-            width: slider.availableWidth
-            radius: 4
-            color: ui.track
-            border.color: slider.visualFocus ? strip.accent : "transparent"
-            Rectangle {
-                height: parent.height
-                width: parent.width * slider.visualPosition
-                radius: 4
-                color: strip.accent
+            width: Math.max(0, slider.availableWidth - slider.handle.width)
+
+            // Match PlayerSliderCell's cutouts. Only the track is clipped, so the
+            // thumb, bookmarks and pointer target remain continuous across gaps.
+            readonly property var runs: piecesFor(strip.preview ? [] : segments.ranges, strip.duration, width)
+            function piecesFor(segmentsToDraw, duration, length) {
+                const ranges = []
+                if (length <= 0 || duration <= 0) return []
+                for (const r of segmentsToDraw) {
+                    if (!(r.start >= 0 && r.end > r.start && r.end <= duration)) continue
+                    // Use the same thumb travel as hover and seek, without padding the time range.
+                    const start = length * r.start / duration
+                    const end = length * r.end / duration
+                    const last = ranges[ranges.length - 1]
+                    if (last && start <= last.end) last.end = Math.max(last.end, end)
+                    else ranges.push({start, end})
+                }
+                const pieces = []
+                let left = 0
+                for (const r of ranges) {
+                    // Fit two cuts and a dash inside even a short opening. Longer
+                    // intervals keep the four-point rhythm and a leading dash.
+                    const span = r.end - r.start
+                    const gap = Math.min(4, span / 3)
+                    const inset = Math.min(4, Math.max(0, (span - 12) / 2))
+                    const cuts = Math.max(2, Math.floor(span / 8))
+                    for (let i = 0; i < cuts; ++i) {
+                        const cut = r.start + inset + i * 2 * gap
+                        if (cut > left) pieces.push({x: left, width: cut - left})
+                        left = Math.min(r.end, cut + gap)
+                    }
+                }
+                if (left < length) pieces.push({x: left, width: length - left})
+                return pieces
+            }
+            Repeater {
+                model: track.runs
+                Item {
+                    required property var modelData
+                    x: modelData.x; width: modelData.width; height: track.height
+                    clip: width < track.width
+                    Rectangle {
+                        x: -parent.x; width: track.width; height: track.height
+                        radius: height / 2; color: ui.track
+                        border.color: slider.visualFocus ? strip.accent : "transparent"
+                        Rectangle {
+                            width: track.width * slider.visualPosition; height: track.height
+                            radius: height / 2; color: strip.accent
+                        }
+                    }
+                }
             }
         }
         handle: Rectangle {
             x: slider.visualPosition * (slider.availableWidth - width)
             y: (slider.height - height) / 2
             width: Math.max(10, slider.background.height + 4); height: width; radius: width / 2; color: strip.accent
-        }
-        Repeater {
-            model: strip.preview ? [] : segments.ranges
-            Item {
-                required property var modelData
-                x: slider.width * modelData.start / slider.to
-                width: slider.width * (modelData.end - modelData.start) / slider.to
-                y: slider.height / 2 + slider.background.height / 2 + 2; height: 2
-                clip: true
-                Repeater {
-                    model: Math.ceil(parent.width / 6)
-                    Rectangle { required property int index; x: index * 6; width: 4; height: 2; color: ui.ink }
-                }
-            }
         }
         Repeater {
             model: strip.preview ? [] : nav.bookmarks
@@ -96,7 +127,7 @@ Item {
                 width: 12; height: 12
                 visible: modelData.time <= slider.to
                 y: (slider.height - height) / 2 - 9
-                x: (slider.availableWidth - width) * modelData.time / slider.to
+                x: track.x + track.width * modelData.time / slider.to - width / 2
             }
         }
         HoverHandler {
@@ -116,7 +147,7 @@ Item {
             y: -height - 4
             width: Math.min(strip.width, 192)
             height: (picture.visible ? Math.round(width * 9 / 16) + 26 : 24) + (chapter.visible ? 16 : 0)
-            radius: 6; color: "#191f23"; border.color: "#53656c"
+            radius: 6; color: ui.panel; border.color: ui.border
             Image {
                 id: picture; objectName: "previewImage"
                 visible: hover.wantsImage && status === Image.Ready
@@ -124,8 +155,9 @@ Item {
                 source: playback.preview; cache: false; fillMode: Image.PreserveAspectFit
             }
             Text {
+                objectName: "previewTime"
                 anchors { bottom: parent.bottom; horizontalCenter: parent.horizontalCenter; bottomMargin: chapter.visible ? 21 : 5 }
-                color: "#fff"; font.pixelSize: 11
+                color: ui.text; font.pixelSize: 11
                 readonly property var segment: segments.ranges.find(r => hover.second >= r.start && hover.second < r.end)
                 readonly property bool approximate: playback.previewApproximate ||
                                                     playback.previewUsec !== Math.round(hover.second * 1000000)
@@ -136,7 +168,7 @@ Item {
                 objectName: "previewChapter"
                 anchors { bottom: parent.bottom; horizontalCenter: parent.horizontalCenter; bottomMargin: 5 }
                 width: parent.width - 12; visible: width > 60 && text.length > 0
-                color: "#bccacf"; font.pixelSize: 11
+                color: ui.muted; font.pixelSize: 11
                 textFormat: Text.PlainText
                 horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
                 text: hover.hovered && nav.chapters.length ? nav.chapterTitle(hover.second) : ""

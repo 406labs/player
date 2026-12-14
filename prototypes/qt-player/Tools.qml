@@ -1,9 +1,10 @@
 import QtQuick
 import QtQuick.Controls.Basic
 
-Popup {
+PanelPopup {
     id: tools
     required property color accent
+    required property bool transcriptEnabled
     signal downloadRequested()
     signal syncRequested(bool visual)
     property string page: ""
@@ -132,7 +133,7 @@ Popup {
                     onClicked: { tools.close(); tools.downloadRequested() }
                 }
                 ActionRow {
-                    visible: !tools.audio
+                    visible: !tools.audio && tools.transcriptEnabled
                     text: qsTr("Subtitle timing…")
                     onClicked: { tools.close(); tools.syncRequested(false) }
                 }

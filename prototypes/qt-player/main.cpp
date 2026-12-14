@@ -17,6 +17,7 @@
 #include "SwiftPreferences.h"
 #endif
 #include <QApplication>
+#include <QSinglePointEvent>
 #include <QColorDialog>
 #include <QPainter>
 #include <QPainterPath>
@@ -45,7 +46,7 @@ class Shell : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool fullscreen READ fullscreen NOTIFY fullscreenChanged)
 signals:
-    void pointerActivity();
+    void pointerActivity(bool inside);
     void fullscreenChanged();
 public:
     Shell(QQuickWindow &window, Playback &player, bool hidden) : window(window), player(player), hidden(hidden) {
@@ -106,7 +107,14 @@ public:
         // Fallback for platforms without a native move or resize operation.
         const QPoint delta = global - dragStart;
         QRect rect = dragRect;
-        if (!dragEdges) rect.translate(delta);
+        if (!dragEdges) {
+            // Always use the unsnapped drag origin. The pointer can pull the
+            // window through the magnetic zone in either direction.
+            rect.translate(delta);
+            const QPoint target = snappedPipPosition(rect);
+            if (target != window.position()) window.setPosition(target);
+            return;
+        }
         if (dragEdges & Qt::LeftEdge)
             rect.setLeft(qMin(rect.left() + delta.x(), rect.right() - window.minimumWidth() + 1));
         if (dragEdges & Qt::RightEdge)
@@ -115,23 +123,13 @@ public:
             rect.setTop(qMin(rect.top() + delta.y(), rect.bottom() - window.minimumHeight() + 1));
         if (dragEdges & Qt::BottomEdge)
             rect.setHeight(qMax(window.minimumHeight(), rect.height() + delta.y()));
-        if (dragEdges) {
-            const bool vertical = dragEdges & (Qt::TopEdge | Qt::BottomEdge);
-            const bool horizontal = dragEdges & (Qt::LeftEdge | Qt::RightEdge);
-            const bool byHeight = vertical && (!horizontal || qAbs(delta.y()) * ratio > qAbs(delta.x()));
-            rect.setSize(pipSize(byHeight ? qRound(rect.height() * ratio) : rect.width()));
-            if (dragEdges & Qt::LeftEdge) rect.moveRight(dragRect.right());
-            if (dragEdges & Qt::TopEdge) rect.moveBottom(dragRect.bottom());
-        }
+        const bool vertical = dragEdges & (Qt::TopEdge | Qt::BottomEdge);
+        const bool horizontal = dragEdges & (Qt::LeftEdge | Qt::RightEdge);
+        const bool byHeight = vertical && (!horizontal || qAbs(delta.y()) * ratio > qAbs(delta.x()));
+        rect.setSize(pipSize(byHeight ? qRound(rect.height() * ratio) : rect.width()));
+        if (dragEdges & Qt::LeftEdge) rect.moveRight(dragRect.right());
+        if (dragEdges & Qt::TopEdge) rect.moveBottom(dragRect.bottom());
         window.setGeometry(rect);
-    }
-    Q_INVOKABLE void finishDrag() {
-        if (wayland || dragEdges || !window.screen()) return;
-        const QRect area = window.screen()->availableGeometry().adjusted(20, 20, -20, -20);
-        const QPoint target(window.x() < area.center().x() ? area.left() : area.right() + 1 - window.width(),
-                            window.y() < area.center().y() ? area.top() : area.bottom() + 1 - window.height());
-        const QPoint distance = target - window.position();
-        if (qAbs(distance.x()) <= 40 && qAbs(distance.y()) <= 40) window.setPosition(target);
     }
     Q_INVOKABLE void togglePip() {
         if (!ui) return;
@@ -153,9 +151,8 @@ public:
                 const auto area = screen->availableGeometry();
                 const int dx = area.width() - window.width(), dy = area.height() - window.height();
                 const auto x = settings.value("pip/x", 1.).toDouble(), y = settings.value("pip/y", 0.).toDouble();
-                window.setPosition(area.topLeft() + (settings.contains("pip/x")
-                    ? QPoint(qRound(dx * qBound(0., x, 1.)), qRound(dy * qBound(0., y, 1.)))
-                    : QPoint(qMax(0, dx - 20), 20)));
+                window.setPosition(area.topLeft() + QPoint(qRound(dx * qBound(0., x, 1.)),
+                                                           qRound(dy * qBound(0., y, 1.))));
             }
         } else {
             savePip();
@@ -182,15 +179,38 @@ private:
     bool eventFilter(QObject *object, QEvent *event) override {
         switch (event->type()) {
         case QEvent::Enter:
+            emit pointerActivity(true);
+            break;
+        case QEvent::Leave:
+            emit pointerActivity(false);
+            break;
         case QEvent::MouseMove:
         case QEvent::MouseButtonPress:
         case QEvent::MouseButtonRelease:
-        case QEvent::Wheel:
-            emit pointerActivity();
+        case QEvent::Wheel: {
+            // A grabbed slider still receives moves and releases outside the window.
+            const auto pos = static_cast<QSinglePointEvent *>(event)->position();
+            emit pointerActivity(pos.x() >= 0 && pos.x() < window.width() &&
+                                 pos.y() >= 0 && pos.y() < window.height());
             break;
+        }
         default: break;
         }
         return QObject::eventFilter(object, event);
+    }
+    QPoint snappedPipPosition(const QRect &frame) const {
+        if (wayland) return frame.topLeft();
+        auto *screen = QGuiApplication::screenAt(frame.center());
+        if (!screen) screen = window.screen();
+        if (!screen) return frame.topLeft();
+        const auto area = screen->availableGeometry();
+        const auto snap = [](int position, int first, int last) {
+            constexpr int threshold = 20;
+            const int nearest = qAbs(position - first) < qAbs(position - last) ? first : last;
+            return qAbs(position - nearest) <= threshold ? nearest : position;
+        };
+        return {snap(frame.x(), area.x(), area.x() + area.width() - frame.width()),
+                snap(frame.y(), area.y(), area.y() + area.height() - frame.height())};
     }
     QSize pipSize(int width) const {
         const int w = qBound(window.minimumWidth(), width, window.maximumWidth());
@@ -381,8 +401,19 @@ int main(int argc, char **argv) {
         const QString title = player.title.isEmpty() ? "Player" : player.title;
         if (window->title() != title) window->setTitle(title);
     });
-    window->resize(800, 546);
     window->setMinimumSize({320, 200});
+    if (smoke) {
+        window->resize(800, 546);
+    } else {
+        // PlayerApp starts with a 1120 × 740 content rect. Leave space for window decorations.
+        const QRect area = window->screen()->availableGeometry();
+        window->resize(QSize(1120, 740).boundedTo(area.size() - QSize(32, 56)));
+#ifdef Q_OS_MACOS
+        window->create();
+        const auto space = area.size() - window->frameGeometry().size();
+        window->setFramePosition(area.topLeft() + QPoint(space.width() / 2, space.height() / 4));
+#endif
+    }
     Shell shell(*window, player, smoke);
     engine.rootContext()->setContextProperty("updater", &updater);
     engine.rootContext()->setContextProperty("onlineSubs", &onlineSubs);

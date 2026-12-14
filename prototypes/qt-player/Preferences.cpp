@@ -135,6 +135,7 @@ Preferences::Preferences(Playback &player) : player(player) {
         settings.setValue("overrideASS", overrideASS);
         applyStyle();
     });
+    connect(this, &Preferences::floatingControlsChanged, this, &Preferences::applyPosition);
     connect(this, &Preferences::clearanceChanged, this, &Preferences::applyPosition);
     applyStyle();
 }
@@ -157,10 +158,17 @@ void Preferences::applyStyle() {
 
 void Preferences::applyPosition() {
     // Like PlayerModel, only raise captions that would be hidden by floating controls.
-    // ASS "yes" permits placement without forcing our style onto the script.
     double pos = qMin(subtitlePosition, 100 - qBound(0., clearance, 100.));
-    mpv_set_property(player.handle(), "sub-pos", MPV_FORMAT_DOUBLE, &pos);
-    mpv_set_property_string(player.handle(), "sub-ass-override", overrideASS ? "force" : clearance > 0 ? "yes" : "no");
+    // Changing ASS mode rebuilds the renderer and can leave paused captions
+    // stuck behind the controls. Keep placement enabled throughout fullscreen
+    // and PiP, and animate only sub-pos without blocking the UI thread.
+    const char *mode = overrideASS ? "force" : floatingControls ? "yes" : "no";
+    if (appliedASSMode != mode &&
+        mpv_set_property_async(player.handle(), 0, "sub-ass-override", MPV_FORMAT_STRING, &mode) >= 0)
+        appliedASSMode = mode;
+    if (appliedPosition != pos &&
+        mpv_set_property_async(player.handle(), 0, "sub-pos", MPV_FORMAT_DOUBLE, &pos) >= 0)
+        appliedPosition = pos;
 }
 
 void Preferences::resetSubtitles() {

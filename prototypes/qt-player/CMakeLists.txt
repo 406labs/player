@@ -67,7 +67,7 @@ add_executable(player-qt main.cpp Playback.cpp Playback.h History.cpp History.h 
 target_link_libraries(player-qt PRIVATE player-updates)
 qt_add_resources(player-qt ui PREFIX "/" FILES Player.qml IconButton.qml Glyph.qml FeedbackCard.qml
     update/stage-mac.sh update/relaunch-mac.sh update/windows.ps1 update/install-deb.sh
-    ClipDrawer.qml SubtitleSyncPanel.qml
+    ClipDrawer.qml SubtitleSyncPanel.qml VisualSubtitleDrawer.qml SyncButton.qml CueRow.qml PanelPopup.qml
     Timeline.qml Tools.qml Episodes.qml PipHandles.qml History.qml Navigation.qml Preferences.qml Shortcuts.qml
     InterfaceStyle.qml ControllerRail.qml AppearancePage.qml ControllerPage.qml PlaybackPage.qml
     SubtitlesPage.qml FinderPage.qml TVmazePage.qml OpenSubtitlesPage.qml OpenSubtitlesPanel.qml OpenSubtitlesAlert.qml
