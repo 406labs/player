@@ -1,29 +1,29 @@
-# Qt desktop playback prototype
+# Player desktop
 
-This standalone C++ and QML executable exercises the shared desktop UI proposed in [Player issue #33](https://github.com/406labs/player/issues/33). It uses the same Qt Quick interface on all three desktops and keeps libmpv in-process. The shipping Swift applications and their history stores are independent. The prototype saves resume positions in its own Qt settings.
+Player 1.0 uses the same Qt Quick interface and in-process libmpv engine on macOS, Windows and Linux. The [release checks](BETA.md) track the transition from Swift and GTK in [issue #33](https://github.com/406labs/player/issues/33).
 
-See [beta qualification](BETA.md) for current test results, packaging, extended playback tests, a Swift comparison and migration checks. The Swift apps remain the release builds.
+The 1.0 build reuses the Qt beta profile, credential identifiers and Linux package name (`player-qt-preview`) so upgrades keep existing data. A new profile can [import the original app’s data](#first-launch-and-rollback). Keep the original profile for rollback.
 
 ## Updates
 
-**About Player Qt** opens **Settings → Updates**. **Check for Updates** opens the same page and checks immediately. Both commands are in the application menu on macOS and under **F10 → Help** on Linux and Windows.
+**About Player** opens **Settings → Updates**. **Check for Updates** opens the same page and checks immediately. Both commands are in the application menu on macOS and under **F10 → Help** on Linux and Windows.
 
-Stable follows final releases. Beta also includes previews. The first launch uses the channel of the installed build. Changing channels never downgrades the app. Automatic checks use GitHub’s public releases API once a day by default. Disable them in Settings to check manually. An available release appears on History. Downloads and installation each require a click.
+Stable follows final releases. Beta includes betas and release candidates. The first launch uses the channel of the installed build. Changing channels never downgrades the app. Automatic checks use GitHub’s public releases API once a day by default. Disable them in Settings to check manually. An available release appears on History. Downloads and installation each require a click.
 
-The [Qt feed](Updates.cpp) accepts published `qt-vX.Y.Z` releases and `qt-vX.Y.Z-beta.N` prereleases with a matching OS and processor. It verifies size and SHA-256 against the GitHub release asset metadata. This trusts GitHub and the release account. A checksum alone cannot establish publisher identity.
+The [Qt feed](Updates.cpp) accepts published `qt-vX.Y.Z` releases and `vX.Y.Z` releases as well as `qt-vX.Y.Z-beta.N` and `vX.Y.Z-rc.N` prereleases with a matching OS and processor. It verifies size and SHA-256 against the GitHub release asset metadata. This trusts GitHub and the release account. A checksum alone cannot establish publisher identity.
 
-A future shared stable `vX.Y.Z` release must also carry a matching `Player-Qt-X.Y.Z-<platform>-<arch>` package. Qt skips Swift-only releases. The side-by-side installation continues to download the Qt package. A Mac installation upgraded in place from Swift uses the separate `Player-X.Y.Z-macOS-arm64.zip` asset and keeps its Player identity. See the [transition rehearsal](BETA.md#6-transition).
+Beta.4 does not recognize RC tags. Install RC1 manually or wait for the final release. A shared release must carry a matching `Player-Qt-X.Y.Z-<platform>-<arch>` package. Qt skips Swift-only releases. The side-by-side installation continues to download the Qt package. A Mac installation upgraded in place from Swift uses the separate `Player-X.Y.Z-macOS-arm64.zip` asset and keeps its Player identity. See the [transition rehearsal](BETA.md#6-transition).
 
 Use a writable macOS application folder, an extracted Windows portable package with its version marker, or an installed Ubuntu DEB. macOS checks the bundle identity, architecture, version and signature before exchanging bundles. Windows checks the portable package version and preserves the previous folder in a sibling staging directory. Signed builds also check the Mac team or Windows publisher. Ubuntu requires system approval through PolicyKit and currently supports upgrades with dependencies already installed.
 
-See [beta qualification](BETA.md#packaging-updates) for packaging. The default tests use local responses. For a read-only public feed check with temporary preferences, run `./update-tests --live` from the build directory on macOS or Linux, or `.\release-tests.exe --live` on Windows.
+See [release qualification](BETA.md#packaging-updates) for packaging. The default tests use local responses. For a read-only public feed check with temporary preferences, run `./update-tests --live` from the build directory on macOS or Linux, or `.\release-tests.exe --live` on Windows.
 
 ## Try it
 
 From the repository root, with CMake, a C++17 compiler, Qt 6.4+ Quick, Network, Concurrent, OpenGL and Widgets development files, libchromaprint, libmpv (mpv 0.38 or later), and both ffmpeg and ffprobe on PATH, run
 
 ```sh
-cmake -S prototypes/qt-player -B .build/qt-player -DCMAKE_BUILD_TYPE=Release
+cmake -S src/desktop -B .build/qt-player -DCMAKE_BUILD_TYPE=Release
 cmake --build .build/qt-player --parallel
 .build/qt-player/player-qt
 ```
@@ -106,7 +106,7 @@ The local cache holds fingerprints, file paths and track metadata. It contains n
 
 ### Optional fingerprint import
 
-Qt never reads the original Player library automatically. To reuse a private copy of the Mac library, quit Player Qt and run this from `prototypes/qt-player`. Replace the first path with the copied `Library-v1` directory and use the cache limit from Playback settings.
+Qt never reads the original Player library automatically. To reuse a private copy of the Mac library, quit Player and run this from `src/desktop`. Replace the first path with the copied `Library-v1` directory and use the cache limit from Playback settings.
 
 ```sh
 python3 import-fingerprints.py "/path/to/copy/Library-v1" \
@@ -119,13 +119,13 @@ The importer adds learned themes first, then individual recordings that fit. Exi
 
 On macOS and Linux, a new Qt profile offers **Import from Player** when it finds the original app’s data. **Start fresh** keeps the new defaults. Windows has no earlier Swift profile. Headless checks and explicit imports bypass the prompt.
 
-Quit the original Player first. Qt copies the available data into a private temporary directory, validates it and journals the import. The source stays intact. If writing the Qt profile is interrupted, the next launch rolls back the incomplete import before loading playback settings. With an existing Qt profile, quit Player Qt and run the executable with `--import-installed-profile` to fill missing settings and history. Use `--rollback-profile` to undo that import.
+Quit the original Player first. Qt copies the available data into a private temporary directory, validates it and journals the import. The source stays intact. If writing the Qt profile is interrupted, the next launch rolls back the incomplete import before loading playback settings. With an existing Qt profile, quit Player and run the executable with `--import-installed-profile` to fill missing settings and history. Use `--rollback-profile` to undo that import.
 
 On macOS, the source is `~/Library/Application Support/Player` and `~/Library/Preferences/com.406labs.player.plist`. Linux uses `$XDG_DATA_HOME/Player` and `$XDG_CONFIG_HOME/Player.plist`, defaulting to `~/.local/share` and `~/.config`. The Linux reader supports the GTK app’s XML property list. The Mac reader accepts paired version 3 themes and earlier single-palette skins. It fills in the missing light or dark palette and keeps pending color edits in a separate custom theme.
 
 ### Trying a copy of Swift data
 
-On macOS or Linux, quit Player Qt and prepare a private directory containing copies of `Preferences.plist`, `History.json` and `Playback/`. Run the [temporary migration check](BETA.md#4-data-migration) before importing. Keep the originals and the copies outside the repository.
+On macOS or Linux, quit Player and prepare a private directory containing copies of `Preferences.plist`, `History.json` and `Playback/`. Run the [temporary migration check](BETA.md#4-data-migration) before importing. Keep the originals and the copies outside the repository.
 
 ```sh
 player='build/Player Qt.app/Contents/MacOS/Player Qt'
@@ -135,11 +135,11 @@ copies='/path/to/private/profile-copy'
 
 The import fills missing Qt preferences, including remembered track choices. It leaves credentials, online integrations and Finder preferences alone. Current Qt history takes priority. New recent files fill the remaining slots up to 50. All compatible Swift playback records are retained separately and looked up when files open, including after an offline drive returns. Saved Qt records take priority. Fingerprint caches have a [separate optional import](#optional-fingerprint-import).
 
-To undo a completed or interrupted import, quit Player Qt and run `"$player" --rollback-profile`. A journal protects the original history and preserves subsequent edits, new history entries and playback saves. A second import is blocked until rollback. The separate cache importer and older environment-variable imports have no journal.
+To undo a completed or interrupted import, quit Player and run `"$player" --rollback-profile`. A journal protects the original history and preserves subsequent edits, new history entries and playback saves. A second import is blocked until rollback. The separate cache importer and older environment-variable imports have no journal.
 
 For preferences alone, set `PLAYER_QT_IMPORT_PREFERENCES` to a copy of the Swift preferences plist. This fills absent Qt keys for appearance, custom themes, controller layout, playback and subtitle options. Unset the variable after import.
 
-The prototype uses its own Qt settings under `PlayerPrototype/PlayerQt`. It remembers progress, bookmarks, track choices, per-track delays and external subtitle paths. On first use, set `PLAYER_QT_IMPORT_HISTORY` to a copy of Swift's History.json to seed the recent list. Set `PLAYER_QT_IMPORT_PLAYBACK` to a copy of the Playback directory for read-only lookup when opening media. Qt records take precedence. The reader tries Mac file identity where available and then path hashes. It reads attributes only on media inside the supplied copy directory. Unset both variables to stop looking up copies. Existing Qt records remain in place.
+Player uses its own Qt settings under `PlayerPrototype/PlayerQt`. It remembers progress, bookmarks, track choices, per-track delays and external subtitle paths. On first use, set `PLAYER_QT_IMPORT_HISTORY` to a copy of Swift's History.json to seed the recent list. Set `PLAYER_QT_IMPORT_PLAYBACK` to a copy of the Playback directory for read-only lookup when opening media. Qt records take precedence. The reader tries Mac file identity where available and then path hashes. It reads attributes only on media inside the supplied copy directory. Unset both variables to stop looking up copies. Existing Qt records remain in place.
 
 History import uses local URLs. On macOS, Qt asks Finder to resolve saved file bookmarks without prompting or mounting volumes. Unresolved bookmarks keep their last known paths. A move across volumes or machines can change file identity. The importer does not guess matches by filename. Test with copies and a separate Qt profile before considering any upgrade.
 
@@ -150,7 +150,7 @@ On macOS the build dependencies are available with `brew install cmake qtdeclara
 For a Finder-launchable local build, use a separate build directory. The app has its own bundle identifier and uses the Mac's installed Qt, libmpv and FFmpeg. The optional `PLAYER_QT_ICON` CMake variable accepts an absolute path to a Player icon in ICNS format.
 
 ```sh
-cmake -S prototypes/qt-player -B .build/qt-macos -DCMAKE_BUILD_TYPE=Release -DPLAYER_QT_MAC_BUNDLE=ON
+cmake -S src/desktop -B .build/qt-macos -DCMAKE_BUILD_TYPE=Release -DPLAYER_QT_MAC_BUNDLE=ON
 cmake --build .build/qt-macos --parallel
 codesign --force --sign - ".build/qt-macos/Player Qt.app"
 open ".build/qt-macos/Player Qt.app"
@@ -163,13 +163,13 @@ Use an up-to-date MSYS2 CLANGARM64 shell from the repository root. The following
 ```bash
 pacman -S --needed mingw-w64-clang-aarch64-{clang,cmake,ninja,qt6-declarative,mpv,ffmpeg,chromaprint,mesa}
 build=.build/qt-player
-cmake -S prototypes/qt-player -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+cmake -S src/desktop -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_PREFIX_PATH="$(cygpath -m /clangarm64)"
 cmake --build "$build" --parallel 3
 cp /clangarm64/bin/opengl32.dll "$build/opengl32sw.dll"
 cp /clangarm64/bin/libgallium_wgl.dll "$build/"
 export QT_OPENGL=software GALLIUM_DRIVER=llvmpipe QT_FORCE_STDERR_LOGGING=1
-bash prototypes/qt-player/smoke.sh "$build/player-qt.exe" "$build/windows.png"
+bash src/desktop/smoke.sh "$build/player-qt.exe" "$build/windows.png"
 ```
 
 Run `"$build/player-qt.exe"` from the same shell to open a file. Keep `/clangarm64/bin` on PATH for Qt, libmpv and FFmpeg. This is a development build. It requires the MSYS2 runtime libraries and Qt modules installed above.
@@ -186,13 +186,13 @@ For intermittent freezes, set `PLAYER_QT_STALL_LOG` to a writable local file bef
 
 ```sh
 ctest --test-dir .build/qt-player --output-on-failure
-prototypes/qt-player/smoke.sh .build/qt-player/player-qt /tmp/player-mac.png
+src/desktop/smoke.sh .build/qt-player/player-qt /tmp/player-mac.png
 # Exercise the VM software video path even on machines with a GPU.
-PLAYER_QT_SOFTWARE_VIDEO=1 prototypes/qt-player/smoke.sh .build/qt-player/player-qt /tmp/player-software.png
+PLAYER_QT_SOFTWARE_VIDEO=1 src/desktop/smoke.sh .build/qt-player/player-qt /tmp/player-software.png
 # Linux with Xvfb
-xvfb-run -a prototypes/qt-player/smoke.sh .build/qt-player/player-qt /tmp/player-x11.png
+xvfb-run -a src/desktop/smoke.sh .build/qt-player/player-qt /tmp/player-x11.png
 # Linux with Weston and access to the GPU render node
-prototypes/qt-player/smoke-wayland.sh .build/qt-player/player-qt /tmp/player-wayland.png
+src/desktop/smoke-wayland.sh .build/qt-player/player-qt /tmp/player-wayland.png
 ```
 
 The smoke scripts create two numbered H.264 files with chapters, two silent audio tracks, an SRT sidecar, a nested file and an audio-only clip. They pass `--headless` with temporary settings, null audio output and Qt's offscreen renderer. The suite checks decoded pixels, track menus and timing, transport, scrubbing, previews, PiP, fullscreen, navigation, settings, history and completion. CTest covers record import, persistence, track matching, clip formats, decoded audio fingerprints, OpenSubtitles data, TVmaze fixtures and, on macOS, tags on temporary files. Smoke tests use mock subtitle responses, temporary credentials and no Finder automation. The capture path is optional. The Wayland script runs a private compositor.
@@ -218,7 +218,7 @@ Trace each action from the rail, keyboard, PiP and system controls into the mode
 
 The headless Qt run sends Space and arrow key events to the offscreen window and checks focus during playback and search. It clicks the transport and PiP buttons, exports a clip and exercises automatic intro skipping. System media key dispatch and physical power-source changes remain outside this coverage.
 
-## What the prototype establishes
+## Earlier platform tests
 
 The same QML scene runs on Apple silicon, Ubuntu ARM64 and Windows ARM64. On the Mac, libmpv renders into a Qt Quick OpenGL framebuffer. On Mesa virgl, llvmpipe and softpipe, libmpv renders in software and the same QML item uploads the frame to its texture. Qt and libmpv get frame updates via callbacks. FFmpeg decodes one thumbnail at a time, then picks up the latest hover position. The player caches up to 48 frames for the current file. A switch to Metal, Vulkan or Direct3D rendering would require another integration path. See [Qt's framebuffer documentation](https://doc.qt.io/qt-6/qquickframebufferobject.html).
 
@@ -240,9 +240,9 @@ The extended suite verifies clip export and cancellation, subtitle timing, mocke
 
 All six portable CTest suites passed on all three systems. The seventh, a macOS-only Finder tag suite, passed on the Mac. A separate Mac run also exercised an ASS subtitle track with sine-wave audio. Live online requests, native credential prompts, saving real Finder comments and interactive waveform gestures remain unverified. Rendering tests verify the mpv option values. Visible differences between GPU scaling filters and actual power-source transitions were not measured. The private Wayland compositor reported missing drag-and-drop cursors. The macOS linker reported a newer deployment target for Homebrew libmpv than for the executable. Verify both with release dependencies.
 
-On Ubuntu ARM64 in UTM with Mesa 26.2.4, virgl retained about one synchronization descriptor per frame during OpenGL video playback, even with Settings closed. At the open file limit, the render thread stalled waiting for the virtual GPU. On virgl the prototype keeps Qt Quick on OpenGL and uses libmpv’s CPU renderer for video. GPU scaling options do not apply to this path.
+On Ubuntu ARM64 in UTM with Mesa 26.2.4, virgl retained about one synchronization descriptor per frame during OpenGL video playback, even with Settings closed. At the open file limit, the render thread stalled waiting for the virtual GPU. On virgl Player keeps Qt Quick on OpenGL and uses libmpv’s CPU renderer for video. GPU scaling options do not apply to this path.
 
-The Ubuntu VM exposed no hardware video decoder. Automatically probing hardware interop could crash the libmpv core thread on exit. The prototype skips that probe on the Linux renderers above. Warm Xvfb runs also exposed incomplete frames with the OpenGL video path on llvmpipe, which motivated the Linux software fallback.
+The Ubuntu VM exposed no hardware video decoder. Automatically probing hardware interop could crash the libmpv core thread on exit. Player skips that probe on the Linux renderers above. Warm Xvfb runs also exposed incomplete frames with the OpenGL video path on llvmpipe, which motivated the Linux software fallback.
 
 In the Windows VM, Mesa initially selected D3D12 on the Microsoft Basic Render Driver. The process exited before the first playback assertion. Selecting llvmpipe explicitly passed all 13 initial checks with the same executable. This validates functional behavior under software rendering. Playback efficiency and hardware decoding need separate tests on physical Windows machines.
 

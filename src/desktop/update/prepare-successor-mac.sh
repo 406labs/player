@@ -5,7 +5,7 @@ here=$(cd "$(dirname "$0")/.." && pwd)
 source_app=${1:?provide the qualified Player Qt.app}
 out=${2:?provide a fresh output directory}
 version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$source_app/Contents/Info.plist")
-[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "A stable version is required." >&2; exit 1; }
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[1-9][0-9]*)?$ ]] || { echo "A final or release candidate version is required." >&2; exit 1; }
 [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$source_app/Contents/Info.plist")" == com.406labs.player.qt-prototype ]]
 codesign --verify --deep --strict "$source_app"
 mkdir "$out"

@@ -18,7 +18,7 @@ case "$platform" in
     macOS) name=Player-Qt-local.zip; checksum=(shasum -a 256) ;;
     Windows) name=PlayerQt-local.zip ;;
     Linux)
-        name="player-qt-preview_${version/-beta./~beta.}_$debarch.deb"
+        name="player-qt-preview_${version/-/\~}_$debarch.deb"
         manifest="$name.sha256" ;;
     *) echo "Unknown platform" >&2; exit 1 ;;
 esac

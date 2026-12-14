@@ -20,7 +20,7 @@ Column {
             }
             Column {
                 spacing: 3
-                SettingsText { heading: true; width: implicitWidth; text: "Player Qt" }
+                SettingsText { heading: true; width: implicitWidth; text: "Player" }
                 SettingsText { objectName: "aboutVersion"; secondary: true; width: implicitWidth; text: qsTr("Version %1").arg(updater.version) }
             }
         }
@@ -87,7 +87,7 @@ Column {
         }
     }
     SettingsCard {
-        SettingsText { heading: true; text: qsTr("About Player Qt") }
+        SettingsText { heading: true; text: qsTr("About Player") }
         SettingsText { text: qsTr("Developed by 406 Labs and contributors.") }
         SettingsText {
             secondary: true

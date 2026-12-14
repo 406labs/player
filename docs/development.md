@@ -1,6 +1,16 @@
 # Development
 
-## Building
+## Player 1.0
+
+Use the [root CMake build](../README.md#build-from-source) for Qt on macOS, Linux and Windows. The [desktop guide](../src/desktop/README.md) lists the dependencies and platform-specific tests.
+
+The [desktop release workflow](../.github/workflows/release.yml) tests all five OS and CPU combinations. A matching `qt-vX.Y.Z-beta.N` or `vX.Y.Z-rc.N` tag prepares a prerelease draft. Release candidates and final `vX.Y.Z` builds include the additional Player.app ZIP for Mac upgrades. An ordinary push to main runs verification only. Publication is manual. See [release qualification](../src/desktop/BETA.md#packaging-updates).
+
+## Reproducing the original Swift apps
+
+On Apple silicon with macOS 14 or later and Swift 6+, run `brew install mpv pkgconf python` and `./scripts/build-app.sh` to build `dist/Player.app`.
+
+On Ubuntu 24.04 with Swift 6.2+, install `pkg-config libgtk-4-dev libadwaita-1-dev libmpv-dev libepoxy-dev ffmpeg libchromaprint-tools` and run `./scripts/build-linux.sh`. The executable is `.build/release/Player`.
 
 The build downloads and verifies pinned mpv 0.42.0 source, applies Player's GPU-timing patch, and bundles the resulting libmpv inside the app. The first build also installs pinned Meson/Ninja tools into an isolated virtual environment; later builds reuse the cache in `.build/vendor/mpv`. Homebrew still supplies codec dependencies and FFmpeg for subtitle text extraction, so this is not yet a standalone, notarized distribution. See [the libmpv build notes](../Support/mpv/README.md) for the patch, dependency manifest and diagnostic opt-in. Homebrew's libmpv is not modified.
 
@@ -8,9 +18,7 @@ The build script reuses the **Player Local Development** signing identity from t
 
 `./scripts/package-appimage.sh <version>` builds the AppImage. It links the Swift runtime statically and bundles GTK, libadwaita, libmpv, ffmpeg, ffprobe and Chromaprint's `fpcalc` with linuxdeploy (so install `ffmpeg` and `libchromaprint-tools` first), whose GTK plugin also needs `dpkg-dev` and `librsvg2-dev`. Build it on the oldest distribution it should run on.
 
-The [desktop release workflow](../.github/workflows/release.yml) builds Qt for all three platforms. A matching `qt-vX.Y.Z-beta.N` tag prepares a prerelease draft. A matching `vX.Y.Z` tag prepares a stable draft with an additional Qt-based Player.app for existing Mac installations. Both require manual publication. See [release qualification](../prototypes/qt-player/BETA.md#packaging-updates). The Swift and GTK scripts remain available to reproduce older builds locally.
-
-## Tests
+## Swift tests
 
 On Linux, run `./scripts/test-linux.sh`. On macOS:
 

@@ -1,12 +1,14 @@
-# Qt desktop beta qualification
+# Player 1.0 release qualification
 
-[Issue #33](https://github.com/406labs/player/issues/33) · 13 December 2026 · ARM64 desktop preview
+[Issue #33](https://github.com/406labs/player/issues/33) · 14 December 2026
 
-**Keep the Swift apps as the release builds.** The prototype includes main through `da2dcf0`. All 300 Swift tests passed after the merge. The original [parity audit](PARITY.md) used `94b2a5c`. Test Qt side by side with its own data directory. The checks here cover the preview on an Apple M4 Pro, Windows 11 Pro ARM64 in UTM and Ubuntu 26.04 ARM64 in UTM. Qt uses a separate preview channel. A fresh Mac or Linux profile offers to copy existing data on first launch. The beta leaves the original app and default file associations in place.
+Qt is the primary source build. The existing stable downloads remain available during RC testing. Use the side-by-side Mac package to keep the original app installed. A fresh Mac or Linux profile offers to copy existing data on first launch. Keep the original profile for rollback.
+
+The earlier beta checks below used an Apple M4 Pro, Windows 11 Pro ARM64 in UTM and Ubuntu 26.04 ARM64 in UTM. The [parity audit](PARITY.md) records the original differences.
 
 The follow-up against `da2dcf0` covers the effective software rendering profile, keeping recent waveform ranges during pan and zoom, pausing on a trim press and cancelling a running export. The Qt clip editor already refreshes its subtitle choices in `ClipExport::prepare` each time a new edit starts. Run the normal packaged checks and repeat the headless smoke test with `PLAYER_QT_SOFTWARE_VIDEO=1` on a GPU host to exercise both rendering paths.
 
-Run commands from `prototypes/qt-player`. [Setup and dependencies](README.md#try-it) include separate instructions for each host.
+Run commands from `src/desktop`. [Setup and dependencies](README.md#try-it) include separate instructions for each host.
 
 ## 1. Stability
 
@@ -115,7 +117,7 @@ bash qualify.sh build preview
 ```
 
 - macOS needs Homebrew Qt including QtSvg, macdeployqt, FFmpeg and Python 3.9+. The [staging script](stage-macos.sh) bundles FFmpeg and FFprobe, checks linked libraries inside the bundle, signs ad hoc and creates a ZIP. The preview is for local testing. Developer ID signing and notarization remain open.
-- Ubuntu needs `dpkg-dev`, `file`, Xvfb and xauth. CPack uses `file` to identify binaries before scanning their shared library dependencies for the DEB. The test extracts the package and runs it under Xvfb. A simulated install resolved dependencies in the Ubuntu test VM. Set `PLAYER_QT_TEST_WAYLAND=1` with Weston and an accessible render node for the separate Wayland run. Verify installation and removal on a fresh system.
+- Ubuntu needs `dpkg-dev`, `file`, Xvfb and xauth. CPack uses `file` to identify binaries before scanning their shared library dependencies for the DEB. The test extracts the package and runs it under Xvfb. A simulated install resolved dependencies in the Ubuntu test VM. Set `PLAYER_QT_TEST_WAYLAND=1` with Weston and an accessible render node for the separate Wayland run. The workflow also installs the DEB with its declared dependencies in a clean Ubuntu container, validates the desktop entry, runs headless playback under Xvfb and removes the package.
 - Windows uses MSYS2 CLANGARM64 with LLVM tools and Mesa. [Staging](stage-windows.sh) bundles Qt modules and runtime DLLs, tests with a restricted PATH and produces an unsigned ZIP. Extract the whole folder. Use `Player-VM.cmd` for llvmpipe in UTM. The ordinary executable uses the platform default. The package keeps Mesa under the software-specific filename to avoid shadowing the system OpenGL library.
 
 ### Packaging updates
@@ -130,9 +132,9 @@ The subsequent [unsigned beta.2 prerelease](https://github.com/406labs/player/re
 
 The [desktop workflow](../../.github/workflows/release.yml) runs on relevant pull requests, manual dispatch and release tags. Each runner builds, tests and stages a package, runs headless playback and a 90-second stress test, and uploads the package and SHA-256 file for seven days. A separate job [checks filenames and digests](update/verify-release.sh) for macOS ARM64, Linux ARM64 and x64, and Windows ARM64 and x64. Pull request jobs have read-only access.
 
-Starting with beta.4, each runner [rehearses an upgrade and rollback](update/rehearse.py) from a disposable copy of beta.3, the first preview with all five packages. The script checks the published package against a pinned SHA-256 before running it. It checks the executable version before, during and after the upgrade using a temporary dpkg root, a Mac bundle swap or Windows portable directory moves. Windows uses the installer for staging and simulates the restart moves. The rehearsal skips interactive prompts and desktop relaunch.
+For 1.0, each runner [rehearses an upgrade and rollback](update/rehearse.py) from a disposable copy of beta.4. The script checks the published package against a pinned SHA-256 before running it. It checks the executable version before, during and after the upgrade using a temporary dpkg root, a Mac bundle swap or Windows portable directory moves. Windows uses the installer for staging and simulates the restart moves. The rehearsal skips interactive prompts and desktop relaunch.
 
-For each preview, set [VERSION.txt](VERSION.txt) to its new version. A matching tag push (for example `qt-v0.1.0-beta.4`) or a manual run with **draft** enabled prepares an unpublished release after verification. A mismatched tag fails the build. Review the unsigned assets, installation and rollback before publishing. Keep **Set as latest release** off so the existing Player feed stays separate. Only beta tags are marked as prereleases.
+For each preview, set [VERSION.txt](VERSION.txt) to its new version. A matching tag push (for example `qt-v0.1.0-beta.4`) or a manual run with **draft** enabled prepares an unpublished release after verification. A mismatched tag fails the build. Review the unsigned assets, installation and rollback before publishing. Keep **Set as latest release** off so the existing Player feed stays separate. Beta and RC tags are marked as prereleases. The first RC uses `v1.0.0-rc.1`. Beta.4 users must install the RC manually because their updater only understands beta and final versions.
 
 For local signing, configure the platform before invoking `qualify.sh`. Leave these variables unset for ordinary preview checks.
 
@@ -148,14 +150,17 @@ Beta.3 keeps the shipping Swift updater and default downloads unchanged. Its two
 
 ### Mac upgrade rehearsal
 
-For a future stable build, qualify a three-part final version above the installed Swift version. Run the following on an Apple silicon Mac with a fresh output directory.
+Use an Apple silicon Mac and a fresh output directory.
 
 ```sh
 bash update/prepare-successor-mac.sh "preview/Player Qt.app" successor
+python3 update/rehearse.py successor macOS ARM64 --successor
 ```
 
-The workflow runs this step only for a final version. It creates a second Qt ZIP with the name, executable, identifier and media types expected by the Swift updater. Both bundles record the minimum OS required by their bundled libraries. The release check requires both ZIPs on stable and rejects the successor ZIP on beta. A matching `vX.Y.Z` tag prepares an unpublished stable draft after all five builds pass. Check the version against the last published Player, verify signatures and review the extracted apps before publishing manually. No Swift or GTK app is built by this workflow.
+The workflow runs this step for release candidates and final versions. It creates a second Qt ZIP with the name, executable, identifier and media types expected by the Swift updater. Both bundles record the minimum OS required by their bundled libraries. The release check requires both ZIPs for RC and stable and rejects the successor ZIP on beta. A matching `vX.Y.Z` tag prepares an unpublished stable draft after all five builds pass. Check the version against the last published Player, verify signatures and review the extracted apps before publishing manually. No Swift or GTK app is built by this workflow.
 
-A disposable build using version 0.5.0 passed staging through the original Swift updater and Qt installer with compatible dependencies. No stable release or in-place installation was made. Still exercise a real restart, file associations and rollback with production signatures. The Linux GTK AppImage requires an explicit move to the DEB. Windows has no legacy Swift app.
+The rehearsal verifies the published 0.4.0 archive against a pinned digest. It stages the replacement, checks document associations, swaps the two bundles, checks the new version headlessly and restores the original executable. The original updater skips prereleases.
 
-Keep the current app available through a side-by-side beta. Revisit promotion when freeze reports are resolved, interactive parity and performance have been evaluated, the full upgrade and recovery path is verified, and the packages meet release requirements. Only then switch the default download and file associations. Keep the original profile available for rollback.
+Local RC1 testing also exercised the Swift installer’s staging checks. Eight Homebrew libraries required macOS 27.2 on a 27.0 host. The local rehearsal used matching libraries from the verified beta.4 package and recomputed the bundle minimum before signing. CI builds packages independently.
+
+Before stable publication, check interactive authorization, real restart and rollback, opening files from the desktop, production signing and playback on physical hardware. Linux users moving from the GTK AppImage need to install the DEB manually. Windows has no legacy Swift app. Keep the original builds available for recovery until the transition is verified.

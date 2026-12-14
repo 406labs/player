@@ -82,7 +82,7 @@ void FinderTracking::progress(const QString &path, int percent) {
         if (ok) { lastPath = path; lastPercent = percent; }
         QMetaObject::invokeMethod(this, [this, generation, ok, blocked] {
             if (commentGeneration != generation) return;
-            report(false, ok ? QString() : blocked ? tr("Allow Player Qt to control Finder in Automation settings.")
+            report(false, ok ? QString() : blocked ? tr("Allow Player to control Finder in Automation settings.")
                                                     : tr("Could not save the Finder comment. Playback progress is saved locally."));
         });
     });

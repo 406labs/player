@@ -18,7 +18,7 @@ static QJsonObject row(QString version, QByteArray content = package) {
     QJsonObject asset{{"name", release.filename()}, {"size", content.size()}, {"state", "uploaded"},
                       {"digest", "sha256:" + QString::fromLatin1(digest)},
                       {"browser_download_url", "https://example.org/ignored"}};
-    return {{"tag_name", "qt-v" + version}, {"draft", false}, {"prerelease", version.contains("-beta.")},
+    return {{"tag_name", "qt-v" + version}, {"draft", false}, {"prerelease", version.contains('-')},
             {"assets", QJsonArray{asset}}};
 }
 
@@ -88,6 +88,27 @@ int main(int argc, char **argv) {
     CHECK(!QtRelease::newer("1.2.0-beta.12", "1.2.0"));
     CHECK(!QtRelease::newer("1.2.0", "1.2.0"));
     CHECK(!QtRelease::newer("1.2.0/other", "0.1.0"));
+    CHECK(QtRelease::newer("1.0.0-rc.1", "1.0.0-beta.999"));
+    CHECK(QtRelease::newer("1.0.0-rc.10", "1.0.0-rc.9"));
+    CHECK(QtRelease::newer("1.0.0", "1.0.0-rc.10"));
+    CHECK(!QtRelease::newer("1.0.0-rc.2", "1.0.0"));
+    for (const auto *bad : {"1.0.0-rc.0", "1.0.0-rc.01", "1.0.0-rc", "1.0.0-rc.1/other"})
+        CHECK(!QtRelease::newer(bad, "0.4.0"));
+    auto rc = row("1.0.0-rc.2");
+    rc["tag_name"] = "v1.0.0-rc.2";
+    const auto qtAsset = rc["assets"].toArray().first().toObject();
+    auto playerAsset = qtAsset;
+    playerAsset["name"] = qtAsset["name"].toString().replace("Player-Qt-", "Player-");
+    rc["assets"] = QJsonArray{qtAsset, playerAsset};
+    auto mislabeled = rc;
+    mislabeled["prerelease"] = false;
+    const auto rcPage = QJsonDocument(QJsonArray{rc, mislabeled, row("1.0.0-rc.3")}).toJson();
+    QtRelease finalOnly, candidate, installed;
+    CHECK(finalOnly.consider(rcPage, false, "0.4.0") && finalOnly.version.isEmpty());
+    CHECK(candidate.consider(rcPage, true, "1.0.0-rc.1") && candidate.version == "1.0.0-rc.2");
+    CHECK(candidate.url().path().contains("/v1.0.0-rc.2/Player-Qt-"));
+    CHECK(installed.consider(rcPage, true, "1.0.0-rc.1", true));
+    CHECK(installed.filename() == playerAsset["name"].toString());
     auto draft = row("40.0.0"); draft["draft"] = true;
     auto swift = row("50.0.0"); swift["tag_name"] = "v50.0.0";
     auto swiftAsset = swift["assets"].toArray().at(0).toObject();

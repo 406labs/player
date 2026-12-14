@@ -11,6 +11,6 @@
     <key>CFBundleIconFile</key><string>${MACOSX_BUNDLE_ICON_FILE}</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSAppleEventsUsageDescription</key>
-    <string>Player Qt uses Finder to save watch progress in file comments when you enable this in Settings.</string>
+    <string>Player uses Finder to save watch progress in file comments when you enable this in Settings.</string>
 </dict>
 </plist>

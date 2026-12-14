@@ -158,7 +158,7 @@ DesktopMenus::DesktopMenus(QQuickWindow &window, QQuickItem &root, Playback &pla
         full->setEnabled(active && !compact);
     });
     auto *help = menu(tr("&Help"));
-    auto *about = help->addAction(tr("About Player Qt"), [&root] {
+    auto *about = help->addAction(tr("About Player"), [&root] {
         if (root.property("canOpenMenu").toBool()) QMetaObject::invokeMethod(&root, "openAbout");
     });
     auto *updates = help->addAction(tr("Check for Updates…"), [&root] {

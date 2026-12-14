@@ -315,8 +315,10 @@ int main(int argc, char **argv) {
         qputenv("PATH", qgetenv("PATH") + ":/opt/homebrew/bin:/usr/local/bin");
 #endif
     std::setlocale(LC_NUMERIC, "C");
+    // Keep the existing Qt profile across the change in display name.
     app.setOrganizationName("PlayerPrototype");
     app.setApplicationName("PlayerQt");
+    app.setApplicationDisplayName("Player");
     app.setApplicationVersion(Updates::version());
     QCommandLineParser args;
     args.addVersionOption();
@@ -324,7 +326,7 @@ int main(int argc, char **argv) {
     args.addOption({"headless", "Run the graphics smoke test with an offscreen scene."});
 #if defined(Q_OS_MACOS) || defined(Q_OS_LINUX)
     args.addOption({"check-migration", "Rehearse migration from a copied Swift profile into temporary storage.", "directory"});
-    args.addOption({"import-profile", "Import a copied Swift profile into Player Qt and exit.", "directory"});
+    args.addOption({"import-profile", "Import a copied Swift profile into Player and exit.", "directory"});
     args.addOption({"import-installed-profile", "Import the installed Player profile and exit."});
     args.addOption({"rollback-profile", "Undo the last profile import and exit."});
 #endif
@@ -361,7 +363,7 @@ int main(int argc, char **argv) {
     if (importing || rollback || installed) {
         if (int(importing) + int(rollback) + int(installed) != 1 || (importing && args.value("import-profile").trimmed().isEmpty())
             || smoke || args.isSet("settings") || args.isSet("check-migration") || !args.positionalArguments().isEmpty()) {
-            qCritical("Run one profile operation on its own with Player Qt closed.");
+            qCritical("Run one profile operation on its own with Player closed.");
             return 2;
         }
         if (installed) return importInstalledProfile(LegacyProfile::installed());
@@ -388,15 +390,15 @@ int main(int argc, char **argv) {
 #if defined(Q_OS_MACOS) || defined(Q_OS_LINUX)
     if (args.isSet("check-migration")) { qCritical("Migration rehearsal requires --headless"); return 2; }
     if (!smoke && !recoverInterruptedImport()) {
-        QMessageBox::critical(nullptr, QObject::tr("Player Qt"),
-            QObject::tr("Couldn’t recover the interrupted import. Close other copies of Player Qt and try again."));
+        QMessageBox::critical(nullptr, QObject::tr("Player"),
+            QObject::tr("Couldn’t recover the interrupted import. Close other copies of Player and try again."));
         return 1;
     }
     const auto legacy = LegacyProfile::installed();
     if (!smoke && !qEnvironmentVariableIsSet("PLAYER_QT_IMPORT_PREFERENCES")
         && !qEnvironmentVariableIsSet("PLAYER_QT_IMPORT_HISTORY") && !qEnvironmentVariableIsSet("PLAYER_QT_IMPORT_PLAYBACK")
         && shouldOfferImport(legacy)) {
-        QMessageBox prompt(QMessageBox::Question, QObject::tr("Welcome to Player Qt"),
+        QMessageBox prompt(QMessageBox::Question, QObject::tr("Welcome to Player"),
             QObject::tr("Bring your history and settings over from Player?"));
         prompt.setInformativeText(QObject::tr("Copy playback progress, bookmarks, themes and preferences. Your original Player data stays in place."));
         auto *copy = prompt.addButton(QObject::tr("Import from Player"), QMessageBox::AcceptRole);
@@ -405,7 +407,7 @@ int main(int argc, char **argv) {
         prompt.exec();
         if (prompt.clickedButton() == copy && importInstalledProfile(legacy) != 0) {
             QMessageBox::warning(nullptr, QObject::tr("Import failed"),
-                QObject::tr("Player Qt couldn’t import your profile. Your original files are unchanged. Reopen Player Qt to try again or start fresh."));
+                QObject::tr("Player couldn’t import your profile. Your original files are unchanged. Reopen Player to try again or start fresh."));
             return 1;
         }
     }

@@ -1,6 +1,6 @@
 # Player
 
-A small player for local video and audio on macOS and Linux, built on mpv. Native SwiftUI on macOS, GTK 4 + libadwaita on Linux. It does one job: open a file and watch it. No library scanning, streaming or plugins.
+Player plays local video and audio on macOS, Windows and Linux. The 1.0 release candidate uses Qt Quick and mpv across all three platforms. Open a file and watch it without scanning a library or setting up a server.
 
 ![Player paused during an episode's opening, with the Skip Intro button and a timeline preview labeled Intro](docs/screenshots/skip-intro.webp)
 
@@ -13,11 +13,19 @@ A small player for local video and audio on macOS and Linux, built on mpv. Nativ
 
 ![Subtitle timing sidebar and the Visual Subtitle Sync waveform drawer open together](docs/screenshots/subtitle-sync.webp)
 
-The Linux app covers playback, track choice, fullscreen, resume, the episode sidebar, the card-based history with video frames, intro and outro skipping, subtitle timing with visual subtitle sync, clip export, a Settings window, plus bookmarks, the macOS keyboard shortcuts (with Ctrl for ⌘), a main menu and a right-click menu, and the media keys and GNOME media controls (MPRIS). The other features are macOS-only for now.
+The [desktop guide](src/desktop/README.md) covers the 1.0 shortcuts, settings and platform integrations. The [original guide](docs/guide.md) and screenshots describe the earlier Mac and Linux apps.
 
-The [guide](docs/guide.md) covers every feature and shortcut.
+## Trying Player 1.0
 
-## Download
+The current source builds **1.0.0-rc.1**. You can [build it locally](#build-from-source). Published previews appear under [Releases](https://github.com/406labs/player/releases). Stable installs skip release candidates. Beta.4 users need to install the first RC manually.
+
+- **macOS, Apple silicon** — For side-by-side testing, use the `Player-Qt` ZIP and keep the original Player.app. The separate `Player` ZIP replaces Player.app.
+- **Windows, x64 and ARM64** — Extract the entire portable ZIP into a fresh folder.
+- **Ubuntu 26.04, x64 and ARM64** — Install the DEB with `sudo apt install ./Player-Qt-*.deb` from a folder containing just the matching package. Keep the old AppImage for rollback.
+
+Back up your profile before testing. On first launch, a fresh Mac or Linux profile can copy existing Player data. See [migration and rollback](src/desktop/README.md#first-launch-and-rollback).
+
+## Current stable downloads
 
 Get the latest release from [Releases](https://github.com/406labs/player/releases/latest).
 
@@ -29,25 +37,15 @@ On macOS, choose **Player → Check for Updates…** to download a newer release
 
 ## Build from source
 
-**macOS** 14 or later, with Xcode Command Line Tools (Swift 6+) and Homebrew:
+Install the [desktop dependencies](src/desktop/README.md#try-it), then run these commands from the repository root.
 
 ```sh
-brew install mpv pkgconf python
-./scripts/build-app.sh
-open dist/Player.app
+cmake -S . -B .build/desktop -DCMAKE_BUILD_TYPE=Release
+cmake --build .build/desktop --parallel 3
+ctest --test-dir .build/desktop --output-on-failure
 ```
 
-**Linux**, with [Swift 6.2+](https://www.swift.org/install/linux/). On Ubuntu 24.04 or later:
-
-```sh
-sudo apt install pkg-config libgtk-4-dev libadwaita-1-dev libmpv-dev libepoxy-dev
-./scripts/build-linux.sh
-.build/release/Player /path/to/video.mkv
-```
-
-Install `ffmpeg` and `libchromaprint-tools` as well to see video frames on the history cards and skip intros and outros.
-
-See [Development](docs/development.md) for signing, packaging and tests.
+With a single-configuration generator the executable is `.build/desktop/src/desktop/player-qt` (`player-qt.exe` on Windows). See [Development](docs/development.md) for packaging, tests and the original Swift builds.
 
 ## Credits
 

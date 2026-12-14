@@ -116,7 +116,7 @@ int migrateProfile(const QString &directory, bool rollback, bool noPreferences) 
     if (!QDir().mkpath(QFileInfo(destination.fileName()).absolutePath())) return 1;
     QLockFile lock(destination.fileName() + ".migration-lock");
     if (!lock.tryLock(0) || !flush(destination)) {
-        qCritical("Cannot lock or read the Player Qt profile");
+        qCritical("Cannot lock or read the Player profile");
         return 1;
     }
     if (rollback) return undo(destination);

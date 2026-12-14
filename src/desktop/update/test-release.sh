@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Test both feeds without touching the source version or creating a tag.
+# Test beta, candidate and stable feeds without touching the source version or creating a tag.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/update"
-cp "$here"/{release-tag,verify-release}.sh "$tmp/update/"
+cp "$here"/{release-tag,prepare-release,verify-release}.sh "$tmp/update/"
 cd "$tmp"
 
 asset() {
@@ -19,15 +19,18 @@ reject() {
     fi
 }
 
-for version in 0.1.0-beta.4 0.5.0; do
+for version in 0.1.0-beta.4 1.0.0-rc.1 1.0.0; do
     echo "$version" > VERSION.txt
-    mkdir "$version"
+    mkdir "preview-$version"
+    deb="player-qt-preview_$(echo "$version" | tr '-' '~')_arm64.deb"
+    (cd "preview-$version" && asset "$deb")
+    bash update/prepare-release.sh "preview-$version" Linux ARM64 "$version"
     cd "$version"
-    for suffix in macOS-arm64.zip Linux-arm64.deb Linux-x86_64.deb Windows-arm64.zip Windows-x86_64.zip; do
+    for suffix in macOS-arm64.zip Linux-x86_64.deb Windows-arm64.zip Windows-x86_64.zip; do
         asset "Player-Qt-$version-$suffix"
     done
-    if [[ $version == 0.5.0 ]]; then
-        [[ $(bash ../update/release-tag.sh) == v0.5.0 ]]
+    if [[ $version != *-beta.* ]]; then
+        [[ $(bash ../update/release-tag.sh) == "v$version" ]]
         reject bash ../update/verify-release.sh .
         asset "Player-$version-macOS-arm64.zip"
         bash ../update/verify-release.sh .
@@ -40,5 +43,7 @@ for version in 0.1.0-beta.4 0.5.0; do
     reject bash ../update/verify-release.sh .
     cd ..
 done
-echo 0.5.0-beta.0 > VERSION.txt
-reject bash update/release-tag.sh
+for invalid in 1.0.0-beta.0 1.0.0-rc.0 1.0.0-rc.01 1.0.0-rc 1.0.0-rc.1.2 1.0.0-dev.1; do
+    echo "$invalid" > VERSION.txt
+    reject bash update/release-tag.sh
+done

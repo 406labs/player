@@ -1,26 +1,29 @@
-"""Rehearse a side-by-side preview upgrade in a disposable directory."""
+"""Rehearse an upgrade and rollback in a disposable directory."""
 
 import argparse
 import ctypes
 import hashlib
 import os
 from pathlib import Path
+import plistlib
 import subprocess
 import tempfile
 import zipfile
 
 
 HERE = Path(__file__).resolve().parent
-BASE = "0.1.0-beta.3"
+BASE = "0.1.0-beta.4"
+MAC_STABLE = "0.4.0"
+MAC_STABLE_SHA256 = "41398755831a85db5de3800e1fff2f4a3285eda1726a77792b10da14cd6bd63c"
 NEXT = (HERE.parent / "VERSION.txt").read_text().strip()
-# Pin the first release available for every architecture. Never run a
+# Pin the last published beta before the 1.0 transition. Never run a
 # downloaded binary based solely on a manifest from that same download.
 PACKAGES = {
-    "Linux-arm64.deb": "196bbbbef85ff191519dce5365eef22cdcbc3d04aaccfe9a654eda6172f38f0e",
-    "Linux-x86_64.deb": "3b70d75f5859b5f0f58ea2a1021705b1d8111f33026eb331b7ecffb885c5c248",
-    "macOS-arm64.zip": "35581a9802caa8681bace74a70c0ce6a1dd1d363969680b16830644afd49127b",
-    "Windows-arm64.zip": "e7b5c28993df6efd460615a2a49d3c0b22d3f10335059d35e10588ee0c3535bb",
-    "Windows-x86_64.zip": "a82a7d8f22a35d73ee90fb2899f041f6bf6c370d9ed11b4d3ea53fefa03acff9",
+    "Linux-arm64.deb": "96d8dd76d47cbf50f0191e2f85bb7089ff8fa8d06e4bcdfcd590eac9a1780289",
+    "Linux-x86_64.deb": "87ed4a700c5012e1d898bcbaee989c5eb45bd69b2a731e7e7b197e0c7780b6ee",
+    "macOS-arm64.zip": "58e63c3e16db873e71bb21d68d398722f2621dfdb3e314d2c2d5c67f79ceae9a",
+    "Windows-arm64.zip": "46bf2e3980b6709085d7ded94b5c338cae5cedde058435a4ae4f391591d7bc65",
+    "Windows-x86_64.zip": "5c495db7c9fa0a8955371c0c7d9423cf9f0891fbf86f6db7f62b5e2146661253"
 }
 
 
@@ -32,8 +35,8 @@ def digest(path):
     return sha.hexdigest()
 
 
-def run(*args, **kwargs):
-    return subprocess.run(args, check=True, timeout=180, **kwargs)
+def run(*args, timeout=180, **kwargs):
+    return subprocess.run(args, check=True, timeout=timeout, **kwargs)
 
 
 def check(executable, version):
@@ -55,20 +58,37 @@ def linux(root, old, new):
         check(root / "usr/bin/player-qt", version)
 
 
-def mac(root, old, new):
+def mac(root, old, new, successor):
     stage = root / "stage"
     stage.mkdir()
-    live = root / "Player Qt.app"
-    executable = live / "Contents/MacOS/Player Qt"
+    name = "Player" if successor else "Player Qt"
+    base = MAC_STABLE if successor else BASE
+    live = root / (name + ".app")
+    executable = live / "Contents/MacOS" / name
     run("ditto", "-x", "-k", old, root)
-    check(executable, BASE)
-    run("/bin/sh", HERE / "stage-mac.sh", live, new, digest(new), BASE, NEXT, "arm64", cwd=stage)
+    original = digest(executable)
+    if not successor:
+        check(executable, base)
+    run("/bin/sh", HERE / "stage-mac.sh", live, new, digest(new), base, NEXT, "arm64", live.name, cwd=stage)
+    if successor:
+        def document_types(bundle):
+            info = plistlib.loads((bundle / "Contents/Info.plist").read_bytes())
+            types = info["CFBundleDocumentTypes"]
+            for entry in types:
+                entry.pop("CFBundleTypeIconFile", None)
+            return types
+        if document_types(live) != document_types(stage / live.name):
+            raise RuntimeError("Player.app document associations changed")
     # Exercise the same atomic swap without calling open or touching /Applications.
     libc = ctypes.CDLL(None, use_errno=True)
-    for version in (NEXT, BASE):
+    for version in (NEXT, base):
         if libc.renamex_np(os.fsencode(live), os.fsencode(stage / live.name), 2) != 0:
             raise OSError(ctypes.get_errno(), "RENAME_SWAP failed")
-        check(executable, version)
+        # The original Mac app would open a window if invoked with --version.
+        if version == NEXT or not successor:
+            check(executable, version)
+    if digest(executable) != original:
+        raise RuntimeError("Rollback did not restore the original executable")
 
 
 def windows(root, old, new):
@@ -103,18 +123,25 @@ def main():
     parser.add_argument("preview", type=Path)
     parser.add_argument("platform", choices=["macOS", "Linux", "Windows"])
     parser.add_argument("arch", choices=["ARM64", "X64"])
-    parser.add_argument("--baseline", type=Path, help="Local copy of the public beta.3 package")
+    parser.add_argument("--baseline", type=Path, help="Local copy of the published package")
+    parser.add_argument("--successor", action="store_true", help="Upgrade the original macOS Player.app")
     args = parser.parse_args()
+    if args.successor and (args.platform, args.arch) != ("macOS", "ARM64"):
+        parser.error("--successor requires macOS ARM64")
     arch = "arm64" if args.arch == "ARM64" else "x86_64"
     suffix = f"{args.platform}-{arch}." + ("deb" if args.platform == "Linux" else "zip")
-    expected = PACKAGES[suffix]
+    if args.successor:
+        expected = MAC_STABLE_SHA256
+        tag, name = f"v{MAC_STABLE}", f"Player-{MAC_STABLE}-{suffix}"
+    else:
+        expected = PACKAGES[suffix]
+        tag, name = f"qt-v{BASE}", f"Player-Qt-{BASE}-{suffix}"
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
-        name = f"Player-Qt-{BASE}-{suffix}"
         old = args.baseline or root / name
         if not args.baseline:
             run("curl", "--fail", "--silent", "--show-error", "--location", "--proto", "=https",
-                "--retry", "2", "-o", old, f"https://github.com/406labs/player/releases/download/qt-v{BASE}/{name}")
+                "--retry", "2", "-o", old, f"https://github.com/406labs/player/releases/download/{tag}/{name}", timeout=900)
         if digest(old) != expected:
             raise ValueError(f"Incorrect SHA-256 for {name}")
         preview = args.preview.resolve()
@@ -122,7 +149,8 @@ def main():
             new, = preview.glob("*.deb")
             linux(root, old, new)
         elif args.platform == "macOS":
-            mac(root, old, preview / "Player-Qt-local.zip")
+            archive = f"Player-{NEXT}-{suffix}" if args.successor else "Player-Qt-local.zip"
+            mac(root, old, preview / archive, args.successor)
         else:
             windows(root, old, preview / "PlayerQt-local.zip")
 
