@@ -393,6 +393,22 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             if (!until("visual sync decodes the selected audio waveform", [&] {
                 return sync->peaks(0, 12, 120).size() == 120;
             })) return false;
+            // Scroll past our 12-second fixture. An empty decode must not discard
+            // the audio we can still use when the user scrolls back.
+            const auto originalPeaks = sync->peaks(0, 12, 120);
+            sync->waveform(400, 10);
+            if (!until("an empty audio range keeps the previous waveform", [&] {
+                return sync->waveformStatus().startsWith("No audio waveform") &&
+                       sync->peaks(0, 12, 120) == originalPeaks;
+            })) return false;
+            sync->waveform(800, 10);
+            sync->waveform(0, 12);
+            QElapsedTimer returned;
+            returned.start();
+            if (!until("returning to buffered audio cancels a pending decode", [&] {
+                return returned.elapsed() > 250 && sync->waveformStatus().isEmpty() &&
+                       sync->peaks(0, 12, 120) == originalPeaks;
+            })) return false;
             sync->select(0);
             auto *plot = item("subtitleTimeline");
             if (!plot) return false;
