@@ -39,6 +39,9 @@ if(BUILD_TESTING)
     target_include_directories(playback-errors-tests PRIVATE "${MPV_INCLUDE_DIR}")
     target_link_libraries(playback-errors-tests PRIVATE Qt6::Core "${MPV_LIBRARY}")
     add_test(NAME playback-errors COMMAND playback-errors-tests)
+    add_executable(single-instance-tests SingleInstanceTests.cpp SingleInstance.cpp SingleInstance.h)
+    target_link_libraries(single-instance-tests PRIVATE Qt6::Network)
+    add_test(NAME single-instance COMMAND single-instance-tests)
     add_executable(desktop-media-tests DesktopMediaTests.cpp)
     target_link_libraries(desktop-media-tests PRIVATE Qt6::Core)
     add_test(NAME desktop-media COMMAND desktop-media-tests)
@@ -62,12 +65,13 @@ if(BUILD_TESTING)
     add_test(NAME track-preferences COMMAND track-preferences-tests)
 endif()
 add_executable(player-qt main.cpp AppIcon.cpp Playback.cpp Playback.h PlaybackErrors.cpp PlaybackErrors.h History.cpp History.h Navigation.cpp Navigation.h
-    DesktopMedia.cpp DesktopMedia.h DesktopMenus.cpp DesktopMenus.h
+    DesktopMedia.cpp DesktopMedia.h DesktopMenus.cpp DesktopMenus.h SingleInstance.cpp SingleInstance.h
     SubtitleSync.cpp SubtitleSync.h ClipExport.cpp ClipExport.h ClipFormat.cpp ClipFormat.h
     Segments.cpp Segments.h
     TVmaze.cpp TVmaze.h OpenSubtitles.cpp OpenSubtitles.h OpenSubtitlesStore.cpp OpenSubtitlesStore.h
     OpenSubtitlesData.cpp OpenSubtitlesData.h
-    FinderTracking.cpp FinderTracking.h Preferences.cpp Preferences.h VideoSurface.cpp VideoSurface.h Smoke.cpp Smoke.h)
+    FinderTracking.cpp FinderTracking.h Preferences.cpp Preferences.h VideoSurface.cpp VideoSurface.h Smoke.cpp Smoke.h
+    MediaTypes.h WindowsIntegration.cpp WindowsIntegration.h)
 target_link_libraries(player-qt PRIVATE player-updates)
 qt_add_resources(player-qt ui PREFIX "/" FILES Player.qml IconButton.qml Glyph.qml FeedbackCard.qml
     update/stage-mac.sh update/relaunch-mac.sh update/windows.ps1 update/install-deb.sh
@@ -91,7 +95,12 @@ if(WIN32)
     set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/player-qt.rc"
         PROPERTIES OBJECT_DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/player-qt.ico")
     target_sources(player-qt PRIVATE DesktopMediaWindows.cpp "${CMAKE_CURRENT_BINARY_DIR}/player-qt.rc" player-qt.ico)
-    target_link_libraries(player-qt PRIVATE advapi32 psapi runtimeobject)
+    target_link_libraries(player-qt PRIVATE advapi32 psapi runtimeobject ole32 shell32 uuid)
+    if(BUILD_TESTING)
+        add_executable(windows-integration-tests WindowsIntegrationTests.cpp WindowsIntegration.cpp WindowsIntegration.h)
+        target_link_libraries(windows-integration-tests PRIVATE Qt6::Core advapi32 ole32 shell32 uuid)
+        add_test(NAME windows-integration COMMAND windows-integration-tests)
+    endif()
 endif()
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     find_package(Qt6 REQUIRED COMPONENTS DBus)

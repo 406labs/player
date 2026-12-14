@@ -8,8 +8,11 @@
 #include <QShortcut>
 
 void PlayerApplication::open(const QUrl &url) {
-    if (!player || !target) { pending = url; return; }
-    player->openDroppedFile(url);
+    if (!player || !target) {
+        if (url.isValid()) pending = url;
+        return;
+    }
+    if (url.isValid()) player->openDroppedFile(url);
     if (target->visibility() == QWindow::Minimized) target->showNormal();
     target->raise();
     target->requestActivate();

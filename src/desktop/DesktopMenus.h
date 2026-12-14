@@ -15,11 +15,12 @@ class PlayerApplication final : public QApplication {
 public:
     using QApplication::QApplication;
     void attach(Playback &playback, QQuickWindow &window);
+    // Opens a file in the existing window and brings it forward. An empty URL only raises it.
+    void open(const QUrl &url);
 protected:
     bool event(QEvent *event) override;
 private:
     QUrl pending;
-    void open(const QUrl &url);
     QPointer<Playback> player;
     QPointer<QQuickWindow> target;
 };
