@@ -165,6 +165,18 @@ struct IntroFingerprintTemplateTests {
         let next = try snapshot(root, 3, kind: .outro, terminal: true)
         let (_, interval) = try #require(store.compactMatch(next, liveFiles: [:]))
         #expect(interval.end == next.duration)
+        // The same credits can end a couple of seconds earlier on another release.
+        func shortened(_ count: Int) -> IntroFingerprintSnapshot {
+            .init(episode: nil, kind: .outro, identity: next.identity, stream: 0,
+                  audioOrdinal: 0, audioTrackCount: 1, language: "eng",
+                  duration: next.duration - 2 * Double(count) * IntroDetection.step,
+                  words: Array(next.words.dropLast(count)))
+        }
+        let early = shortened(20)
+        let pair = try confirm(early, [a])
+        #expect(pair.interval.end == early.duration)
+        #expect(store.compactMatch(early, liveFiles: [:])?.1 == pair.interval)
+        #expect(store.compactMatch(shortened(25), liveFiles: [:]) == nil)
         let truncated = IntroFingerprintSnapshot(episode: nil, kind: .outro, identity: next.identity, stream: 0,
             audioOrdinal: 0, audioTrackCount: 1, language: "eng", duration: next.duration + 40, words: next.words)
         #expect(store.compactMatch(truncated, liveFiles: [:]) == nil)
