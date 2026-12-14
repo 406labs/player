@@ -1,6 +1,6 @@
 # Player guide
 
-The full reference for using Player. The [README](../README.md) covers downloading and building it.
+This guide covers the original SwiftUI and GTK apps. For Player 1.0, see the [desktop guide](../src/desktop/README.md).
 
 ## macOS
 
