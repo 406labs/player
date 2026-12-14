@@ -8,7 +8,7 @@ The build script reuses the **Player Local Development** signing identity from t
 
 `./scripts/package-appimage.sh <version>` builds the AppImage. It links the Swift runtime statically and bundles GTK, libadwaita, libmpv, ffmpeg, ffprobe and Chromaprint's `fpcalc` with linuxdeploy (so install `ffmpeg` and `libchromaprint-tools` first), whose GTK plugin also needs `dpkg-dev` and `librsvg2-dev`. Build it on the oldest distribution it should run on.
 
-Releases are built by GitHub Actions when a `v*` tag is pushed (`git tag v0.2.0 && git push origin v0.2.0`). To build the same package locally, run `./scripts/package-release.sh 0.2.0`.
+The [desktop release workflow](../.github/workflows/release.yml) builds Qt for all three platforms. A matching `qt-vX.Y.Z-beta.N` tag prepares a prerelease draft. A matching `vX.Y.Z` tag prepares a stable draft with an additional Qt-based Player.app for existing Mac installations. Both require manual publication. See [release qualification](../prototypes/qt-player/BETA.md#packaging-updates). The Swift and GTK scripts remain available to reproduce older builds locally.
 
 ## Tests
 

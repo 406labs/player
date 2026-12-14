@@ -2,17 +2,21 @@
 # Check the downloaded matrix against the updater's exact asset names.
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
-version=$(cat "$here/VERSION.txt")
+tag=$(bash "$here/update/release-tag.sh")
+version=${tag#*v}
 cd "${1:?provide a directory containing the release assets}"
 shopt -s nullglob dotglob
 files=(*)
-expected=(macOS-arm64.zip Linux-arm64.deb Linux-x86_64.deb Windows-arm64.zip Windows-x86_64.zip)
+expected=()
+for suffix in macOS-arm64.zip Linux-arm64.deb Linux-x86_64.deb Windows-arm64.zip Windows-x86_64.zip; do
+    expected+=("Player-Qt-$version-$suffix")
+done
+if [[ $tag == v* ]]; then expected+=("Player-$version-macOS-arm64.zip"); fi
 if (( ${#files[@]} != 2 * ${#expected[@]} )); then
-    echo "Expected five Qt packages and their five checksums" >&2
+    echo "Expected ${#expected[@]} packages and matching checksums for $tag" >&2
     exit 1
 fi
-for suffix in "${expected[@]}"; do
-    file="Player-Qt-$version-$suffix"
+for file in "${expected[@]}"; do
     # Bind each digest to this file. A manifest naming a different package
     # could otherwise pass a plain sha256sum -c check.
     [[ -s "$file" && -f "$file.sha256" && $(cat "$file.sha256") == "$(sha256sum -b "$file")" ]] || {

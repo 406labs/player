@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Build the additional ZIP expected by the installed Swift updater. Never
-# invoked by the preview workflow. Only use a qualified final-version bundle.
+# Build the additional ZIP expected by the installed Swift updater.
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
 source_app=${1:?provide the qualified Player Qt.app}
@@ -34,4 +33,9 @@ python3 "$here/check-macos.py" "$app"
 bash "$here/sign-macos.sh" "$app"
 asset="Player-$version-macOS-arm64.zip"
 ditto -c -k --keepParent "$app" "$out/$asset"
-(cd "$out" && shasum -a 256 "$asset" > "$asset.sha256" && shasum -a 256 -c "$asset.sha256")
+(cd "$out" && shasum -a 256 -b "$asset" > "$asset.sha256" && shasum -a 256 -c "$asset.sha256")
+# Check the actual archive after renaming the executable and signing again.
+ditto -x -k "$out/$asset" "$out/extracted"
+installed="$out/extracted/Player.app"
+codesign --verify --deep --strict "$installed"
+[[ "$("$installed/Contents/MacOS/Player" --headless --version)" == "PlayerQt $version" ]]
