@@ -98,7 +98,19 @@ private:
     QProcess *extractor = nullptr, *audio = nullptr;
     QTimer debounce;
     QString audioKey, waveMessage;
-    double waveStart = 0, waveEnd = 0, delay = 0;
+    struct WaveRange {
+        double sourceStart, length;
+        bool covers(double start, double end) const {
+            return (sourceStart == 0 || start >= sourceStart) && end <= sourceStart + length;
+        }
+    };
+    struct WaveBuffer {
+        WaveRange range;
+        QList<double> bins, onsets;
+    };
+    QList<WaveBuffer> waveCache;
+    std::optional<WaveRange> pendingWave;
+    double delay = 0;
     double desiredStart = 0, desiredSpan = 0;
-    QList<double> bins, onsets;
+    void cancelWaveRequest();
 };
