@@ -67,6 +67,39 @@ struct IntroFingerprintTemplateTests {
         }
     }
 
+    @Test func titleSequenceStopsBeforeAudioSharedByOnlyTwoEpisodes() throws {
+        let root = try root(); defer { try? FileManager.default.removeItem(at: root) }
+        for extra in [34, 80] {
+            let theme = noise(800, 99)
+            func recording(_ number: Int, _ bits: UInt32) throws -> IntroFingerprintSnapshot {
+                let base = try snapshot(root, number)
+                let shared = theme.prefix(720 + (number == 2 ? 0 : extra)).map { $0 ^ bits }
+                let words = noise(310 + number * 40, UInt64(number)) + shared + noise(300, UInt64(number + 100))
+                return .init(episode: nil, kind: .intro, identity: base.identity, stream: 0,
+                             audioOrdinal: 0, audioTrackCount: 1, language: "jpn", duration: 300, words: words)
+            }
+            let primary = try recording(1, 0), b = try recording(2, 7), c = try recording(3, 11)
+            for refs in [[b, c], [c, b]] {
+                var consensus = IntroFingerprintConsensus(primary)
+                let first = consensus.consider(refs[0])
+                #expect(first == nil)
+                let result = consensus.consider(refs[1])
+                if extra == 80 {
+                    #expect(result == nil)
+                } else {
+                    let confirmation = try #require(result)
+                    #expect(!confirmation.strongPair && confirmation.referenceIntervals.count == 2)
+                    let timing = IntroSkipTiming(interval: confirmation.interval,
+                                                 fingerprintStart: confirmation.interval.start, kind: .intro)
+                    #expect(abs(timing.offerStart - 350 * IntroDetection.step) < 0.01)
+                    for span in [confirmation.interval] + Array(confirmation.referenceIntervals.values) {
+                        #expect(abs(span.length - 720 * IntroDetection.step) < 0.01)
+                    }
+                }
+            }
+        }
+    }
+
     @Test func weakConsensusRetainsThreeFoundersAndDismissalWithdrawsProof() throws {
         let root = try root(); defer { try? FileManager.default.removeItem(at: root) }
         let store = IntroStore(directory: root.appendingPathComponent("cache"))
