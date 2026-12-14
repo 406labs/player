@@ -301,7 +301,7 @@ Rectangle {
                     id: remote
                     anchors.fill: parent; objectName: "historyArtwork"
                     asynchronous: true
-                    fillMode: card.tv.poster ? Image.PreserveAspectFit : Image.PreserveAspectCrop
+                    fillMode: Image.PreserveAspectCrop
                     source: card.nearby && !home.narrow ? card.tv.poster || card.tv.still || "" : ""
                 }
                 // Round just the two outside corners without clipping the poster's right edge.
