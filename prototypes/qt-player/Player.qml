@@ -182,6 +182,7 @@ FocusScope {
         accent: root.accent
         onPlayFile: path => playback.open(path)
         onSettingsRequested: settings.open()
+        onUpdatesRequested: root.openAbout()
     }
     Rectangle {
         visible: playback.error.length > 0
@@ -290,6 +291,25 @@ FocusScope {
     Shortcuts { id: help; accent: root.accent; transcriptEnabled: root.transcriptEnabled }
     Navigation { id: navigation; shortcutsEnabled: root.canControl; accent: root.accent }
     function openSettings() { settings.open() }
+    function openAbout() {
+        settings.page = 7
+        settings.open()
+    }
+    function checkUpdates() {
+        openAbout()
+        updater.check()
+    }
+    function openDownloads() { downloads.open() }
+    function openShortcuts() { help.open() }
+    function jumpToTime() { navigation.show() }
+    function toggleVisualSync() { openSync(true) }
+    function toggleClipEditor() { clips.toggle() }
+    function togglePip() { shell.togglePip() }
+    function toggleFullscreen() { shell.toggleFullscreen() }
+    readonly property bool canOpenMenu: !modalOpen && !next.visible && !toolPopup.visible
+    readonly property bool canEditClip: canControl && !compact && (clips.canExport || clips.editing)
+    readonly property bool clipEditing: clips.editing
+    readonly property bool visualSyncOpen: bottom.opened
     Preferences { id: settings }
     PanelPopup {
         id: next
@@ -436,11 +456,20 @@ FocusScope {
     Shortcut { sequence: "Ctrl+R"; enabled: root.canControl; onActivated: playback.reveal() }
     Shortcut { sequence: "Ctrl+,"; enabled: !root.modalOpen && !next.visible; onActivated: settings.open() }
     Shortcut { sequence: "Ctrl+/"; enabled: !root.modalOpen && !next.visible; onActivated: help.open() }
-    Shortcut { sequence: "Ctrl+W"; enabled: !root.modalOpen; onActivated: root.Window.window.close() }
+    Shortcut {
+        sequence: "Ctrl+W"; autoRepeat: false
+        enabled: Qt.platform.os !== "osx" && !root.modalOpen
+        onActivated: root.Window.window.close()
+    }
     Shortcut { sequence: "Ctrl+Q"; onActivated: Qt.quit() }
     Shortcut { sequence: "Ctrl+E"; enabled: root.loaded && !root.compact && !root.modalOpen && !next.visible; onActivated: root.showEpisodes = !root.showEpisodes }
     Shortcut { objectName: "togglePlayback"; sequence: "F8"; autoRepeat: false; enabled: root.canControl; onActivated: playback.togglePause() }
     Keys.onPressed: event => {
+        if (!root.modalOpen && event.matches(StandardKey.Close)) {
+            event.accepted = true
+            if (!event.isAutoRepeat) root.Window.window.close()
+            return
+        }
         if (!root.canControl || toolPopup.visible) return
         const modifiers = event.modifiers & ~Qt.KeypadModifier
         if (modifiers !== Qt.NoModifier && modifiers !== Qt.ShiftModifier) return

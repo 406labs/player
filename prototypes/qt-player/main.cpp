@@ -1,5 +1,6 @@
 #include "Playback.h"
 #include "DesktopMedia.h"
+#include "DesktopMenus.h"
 #include "History.h"
 #include "Navigation.h"
 #include "Preferences.h"
@@ -276,7 +277,7 @@ int main(int argc, char **argv) {
     format.setStencilBufferSize(8);
     QSurfaceFormat::setDefaultFormat(format);
     QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
-    QApplication app(argc, argv);
+    PlayerApplication app(argc, argv);
 #ifdef Q_OS_MACOS
     // A staged bundle must also work on a Mac without Homebrew.
     const auto helpers = QCoreApplication::applicationDirPath() + "/../Helpers";
@@ -441,6 +442,11 @@ int main(int argc, char **argv) {
     QObject::connect(window.get(), &QWindow::widthChanged, shell.ui, &QQuickItem::setWidth);
     QObject::connect(window.get(), &QWindow::heightChanged, shell.ui, &QQuickItem::setHeight);
     DesktopMedia desktopMedia(player, *window, !smoke);
+    std::unique_ptr<DesktopMenus> menus;
+    if (!smoke) {
+        menus = std::make_unique<DesktopMenus>(*window, *shell.ui, player);
+        app.attach(player, *window);
+    }
     if (!media.isEmpty()) player.open(media);
     std::unique_ptr<UiWatchdog> watchdog;
     const auto stallLog = qEnvironmentVariable("PLAYER_QT_STALL_LOG");
