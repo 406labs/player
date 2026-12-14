@@ -1,4 +1,5 @@
 #include "SwiftPreferences.h"
+#include "LinuxPreferences.h"
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -8,17 +9,25 @@
 
 // Read only the playback and UI sections. Do not turn on file tagging,
 // external requests or credential access as part of a settings migration.
-bool importSwiftPreferences(const QString &copy, QSettings &destination) {
+bool importSwiftPreferences(const QString &copy, QSettings &destination, bool linuxProfile) {
     if (!QFileInfo(copy).isFile()) return false;
-    QSettings source(QFileInfo(copy).absoluteFilePath(), QSettings::NativeFormat);
-    source.setFallbacksEnabled(false);
+    QVariantMap source;
+    if (linuxProfile) {
+        if (!LinuxPreferences::read(copy, source)) return false;
+    } else {
+        QSettings plist(QFileInfo(copy).absoluteFilePath(), QSettings::NativeFormat);
+        plist.setFallbacksEnabled(false);
+        for (auto key : {"appearancePreferences", "playbackPreferences", "themes", "trackPreferences", "controllerLayout"})
+            if (plist.contains(key)) source.insert(key, plist.value(key));
+        if (plist.status() != QSettings::NoError) return false;
+    }
     const auto appearance = source.value("appearancePreferences").toMap();
     const auto playback = source.value("playbackPreferences").toMap();
     const auto layout = QJsonDocument::fromJson(source.value("controllerLayout").toByteArray());
     const auto themes = QJsonDocument::fromJson(source.value("themes").toByteArray());
     const auto tracks = QJsonDocument::fromJson(source.value("trackPreferences").toByteArray());
     // Older single-palette skins need Swift's legacy conversion first.
-    if (source.status() != QSettings::NoError || appearance.value("themeVersion").toInt() != 3
+    if ((!linuxProfile && appearance.value("themeVersion").toInt() != 3)
         || (source.contains("controllerLayout") && !layout.isObject())
         || (source.contains("themes") && !themes.isArray())
         || (source.contains("trackPreferences") && !tracks.isObject())) return false;

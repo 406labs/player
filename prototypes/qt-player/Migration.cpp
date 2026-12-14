@@ -9,6 +9,7 @@
 #include <QRegularExpression>
 #include <QSettings>
 #include <QTemporaryDir>
+#include <QStandardPaths>
 
 namespace {
 constexpr auto journalKey = "migration/profileV1";
@@ -65,13 +66,13 @@ int undo(QSettings &settings) {
     return 0;
 }
 
-bool stage(const QDir &source, QSettings &stage, QSettings &destination) {
+bool stage(const QDir &source, QSettings &stage, QSettings &destination, bool noPreferences) {
     const auto prefs = source.filePath("Preferences.plist");
     QFile history(source.filePath("History.json"));
     const QDir playback(source.filePath("Playback"));
     if (QFileInfo(prefs).isSymLink() || QFileInfo(history).isSymLink() || QFileInfo(playback.path()).isSymLink()
         || !playback.exists() || !playback.isReadable() || !history.open(QIODevice::ReadOnly)
-        || !importSwiftPreferences(prefs, stage)) return false;
+        || (!noPreferences && !importSwiftPreferences(prefs, stage))) return false;
 
     const auto doc = QJsonDocument::fromJson(history.readAll());
     const auto existing = QJsonDocument::fromJson(destination.value(historyKey, QByteArray("[]")).toByteArray());
@@ -106,7 +107,7 @@ bool stage(const QDir &source, QSettings &stage, QSettings &destination) {
 }
 }
 
-int migrateProfile(const QString &directory, bool rollback) {
+int migrateProfile(const QString &directory, bool rollback, bool noPreferences) {
     QSettings destination;
     destination.setFallbacksEnabled(false);
     if (!QDir().mkpath(QFileInfo(destination.fileName()).absolutePath())) return 1;
@@ -123,7 +124,7 @@ int migrateProfile(const QString &directory, bool rollback) {
     QTemporaryDir temp;
     if (!temp.isValid() || directory.isEmpty()) return 2;
     QSettings staged(temp.filePath("staged.ini"), QSettings::IniFormat);
-    if (!stage(QDir(directory), staged, destination)) {
+    if (!stage(QDir(directory), staged, destination, noPreferences)) {
         qCritical("Invalid Swift profile copy. Check Preferences.plist, History.json and Playback/.");
         return 2;
     }
@@ -133,7 +134,7 @@ int migrateProfile(const QString &directory, bool rollback) {
         hashes[key] = QString::fromLatin1(hashValue(staged.value(key)));
     }
     if (hashes.isEmpty()) return 0;
-    QJsonObject journal{{"hashes", hashes}};
+    QJsonObject journal{{"hashes", hashes}, {"pending", true}};
     if (hashes.contains(historyKey)) {
         const auto original = destination.value(historyKey).toByteArray();
         if (destination.contains(historyKey))
@@ -153,6 +154,65 @@ int migrateProfile(const QString &directory, bool rollback) {
         qCritical("Incomplete import. Retry with --rollback-profile.");
         return 1;
     }
+    journal.remove("pending");
+    destination.setValue(journalKey, QJsonDocument(journal).toJson(QJsonDocument::Compact));
+    if (!flush(destination)) return 1;
     qInfo() << "Profile values imported:" << hashes.size();
     return 0;
+}
+
+LegacyProfile LegacyProfile::installed() {
+#ifdef Q_OS_MACOS
+    return {QDir::home().filePath("Library/Application Support/Player"),
+            QDir::home().filePath("Library/Preferences/com.406labs.player.plist")};
+#else
+    return {QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/Player",
+            QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + "/Player.plist"};
+#endif
+}
+
+bool LegacyProfile::available() const {
+    return QFileInfo::exists(preferences) || QFileInfo::exists(data + "/History.json")
+        || QFileInfo::exists(data + "/Playback");
+}
+
+bool shouldOfferImport(const LegacyProfile &profile) {
+    QSettings destination;
+    destination.setFallbacksEnabled(false);
+    return destination.allKeys().isEmpty() && destination.status() == QSettings::NoError && profile.available();
+}
+
+bool recoverInterruptedImport() {
+    QSettings settings;
+    settings.setFallbacksEnabled(false);
+    const auto journal = QJsonDocument::fromJson(settings.value(journalKey).toByteArray()).object();
+    return !journal["pending"].toBool() || migrateProfile({}, true) == 0;
+}
+
+// Keep live preferences out of QSettings' writable import path. Work on
+// private copies, leaving the previous app and its profile ready for rollback.
+int importInstalledProfile(const LegacyProfile &profile) {
+    QTemporaryDir snapshot;
+    if (!snapshot.isValid() || !profile.available() || QFileInfo(profile.data).isSymLink()) return 1;
+    const auto prefs = snapshot.filePath("Preferences.plist");
+    const auto history = snapshot.filePath("History.json");
+    const QDir records(profile.data + "/Playback");
+    if (QFileInfo(profile.preferences).isSymLink() || QFileInfo(records.path()).isSymLink()
+        || QFileInfo(profile.data + "/History.json").isSymLink()) return 1;
+    if (QFileInfo::exists(profile.preferences) && !QFile::copy(profile.preferences, prefs)) return 1;
+    if (QFileInfo::exists(profile.data + "/History.json")) {
+        if (!QFile::copy(profile.data + "/History.json", history)) return 1;
+    } else {
+        QFile empty(history);
+        if (!empty.open(QIODevice::WriteOnly) || empty.write("[]") != 2) return 1;
+    }
+    if (!QDir(snapshot.path()).mkdir("Playback")) return 1;
+    if (records.exists()) {
+        if (!records.isReadable()) return 1;
+        for (const auto &file : records.entryInfoList({"*.json"}, QDir::Files | QDir::System)) {
+            if (!file.isFile() || file.isSymLink()
+                || !QFile::copy(file.filePath(), snapshot.filePath("Playback/" + file.fileName()))) return 1;
+        }
+    }
+    return migrateProfile(snapshot.path(), false, !QFileInfo::exists(prefs));
 }

@@ -113,6 +113,14 @@ python3 import-fingerprints.py "/path/to/copy/Library-v1" \
 
 The importer adds learned themes first, then individual recordings that fit. Existing entries are skipped. Keep this cache private and separate from distributed builds.
 
+### First launch and rollback
+
+On macOS and Linux, a new Qt profile offers **Import from Player** when it finds the original app’s data. **Start fresh** keeps the new defaults. Windows has no earlier Swift profile. Headless checks and explicit imports bypass the prompt.
+
+Quit the original Player first. Qt copies the available data into a private temporary directory, validates it and journals the import. The source stays intact. If writing the Qt profile is interrupted, the next launch rolls back the incomplete import before loading playback settings. With an existing Qt profile, quit Player Qt and run the executable with `--import-installed-profile` to fill missing settings and history. Use `--rollback-profile` to undo that import.
+
+On macOS, the source is `~/Library/Application Support/Player` and `~/Library/Preferences/com.406labs.player.plist`. Linux uses `$XDG_DATA_HOME/Player` and `$XDG_CONFIG_HOME/Player.plist`, defaulting to `~/.local/share` and `~/.config`. The Linux reader supports the GTK app’s XML property list. The Mac reader requires paired version 3 themes.
+
 ### Trying a copy of Swift data
 
 On macOS, quit Player Qt and prepare a private directory containing copies of `Preferences.plist`, `History.json` and `Playback/`. Run the [temporary migration check](BETA.md#4-data-migration) before importing. Keep the originals and the copies outside the repository.

@@ -29,10 +29,16 @@ int main(int argc, char **argv) {
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, copy.path());
     qunsetenv("PLAYER_QT_IMPORT_PLAYBACK");
+#ifdef Q_OS_LINUX
+    CHECK(write(copy.filePath("Preferences.plist"), R"(<plist><dict>
+        <key>appearancePreferences</key><dict><key>skin</key><string>Paper</string></dict>
+        <key>playbackPreferences</key><dict><key>volume</key><real>88</real></dict></dict></plist>)"));
+#else
     QSettings source(copy.filePath("Preferences.plist"), QSettings::NativeFormat);
     source.setValue("appearancePreferences", QVariantMap{{"themeVersion", 3}, {"skin", "Paper"}});
     source.setValue("playbackPreferences", QVariantMap{{"volume", 88}});
     source.sync();
+#endif
     const auto media = copy.filePath("Offline.mkv");
     const auto older = copy.filePath("NotInHistory.mkv");
     const auto previous = QByteArray(R"([{"path":"/Existing.mkv","position":17}])");
@@ -47,7 +53,20 @@ int main(int argc, char **argv) {
     CHECK(write(record(media), valid));
     CHECK(write(record(older), "{"));
     QSettings settings;
+    const LegacyProfile installed{copy.path(), copy.filePath("Preferences.plist")};
+    CHECK(shouldOfferImport(installed));
+    CHECK(importInstalledProfile(installed) != 0 && shouldOfferImport(installed));
+    CHECK(write(record(older), valid));
+    CHECK(importInstalledProfile(installed) == 0 && !shouldOfferImport(installed));
+    CHECK(recoverInterruptedImport() && settings.value("volume").toInt() == 88);
+    auto journal = QJsonDocument::fromJson(settings.value("migration/profileV1").toByteArray()).object();
+    journal["pending"] = true;
+    settings.setValue("migration/profileV1", QJsonDocument(journal).toJson());
+    settings.remove("volume");
+    CHECK(recoverInterruptedImport() && shouldOfferImport(installed));
+    CHECK(write(record(older), "{"));
     settings.setValue("volume", 25);
+    CHECK(!shouldOfferImport(installed));
     settings.setValue("history/recent", previous);
     const auto initialKeys = settings.allKeys();
     CHECK(migrateProfile(copy.path(), false) == 2 && settings.allKeys() == initialKeys);
