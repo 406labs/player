@@ -341,6 +341,13 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         auto *qualityPrefs = qobject_cast<Preferences *>(qmlContext(&root)->contextProperty("prefs").value<QObject *>());
         if (!qualityPrefs) return false;
         const bool softwareVideo = qualityPrefs->property("softwareVideo").toBool();
+        int rgba = 0;
+        if (mpv_get_property(player.handle(), "force-rgba-osd-rendering", MPV_FORMAT_FLAG, &rgba) < 0 ||
+            bool(rgba) != softwareVideo) {
+            qCritical() << "FAIL clipped subtitle rendering" << rgba << "software video" << softwareVideo;
+            return false;
+        }
+        qInfo("PASS clipped subtitle rendering only on software video");
         const auto highScale = softwareVideo ? "bilinear" : "lanczos";
         const auto scale = [&] {
             char *value = mpv_get_property_string(player.handle(), "scale");
@@ -398,6 +405,20 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             return std::abs(player.position - 4.) < .2 && card("skipForward", "0:04 / 0:12", true);
         })) return false;
         if (!until("visible subtitle glyphs", [&] { return whitePixels() > 70; })) return false;
+        if (softwareVideo) {
+            // Keep the two-line cue paused while both dimensions change.
+            // Check the first frame so a later redraw can't mask missing text.
+            const auto original = window.size();
+            for (const auto size : {QSize(901, 601), QSize(539, 383), original}) {
+                window.resize(size);
+                processSmokeEvents();
+                if (whitePixels() <= 70) {
+                    qCritical() << "FAIL subtitle glyphs on first resize frame" << size;
+                    return false;
+                }
+            }
+            qInfo("PASS subtitle glyphs survive software video resizes");
+        }
         if (!output.isEmpty() && !capture().save(output)) { qCritical("Could not save capture"); return false; }
         {
             auto *sync = qobject_cast<SubtitleSync *>(qmlContext(&root)->contextProperty("subtitleSync").value<QObject *>());
