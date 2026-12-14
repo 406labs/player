@@ -45,6 +45,7 @@ public:
     Q_INVOKABLE QString timestamp(double time) const { return ClipRange::timestamp(time); }
     Q_INVOKABLE QString thumbnail(double time) const;
     Q_INVOKABLE void toggle();
+    Q_INVOKABLE void beginTracking();
     Q_INVOKABLE void markStart();
     Q_INVOKABLE void markEnd();
     Q_INVOKABLE void betweenBookmarks();

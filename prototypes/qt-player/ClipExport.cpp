@@ -39,7 +39,11 @@ ClipExport::ClipExport(Playback &player) : player(player) {
     });
     connect(&process, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
         if (error != QProcess::FailedToStart) return;
+#ifdef Q_OS_LINUX
+        log = tr("FFmpeg could not start. Install FFmpeg with your package manager and try again.").toUtf8();
+#else
         log = tr("FFmpeg could not start. Check that it is installed.").toUtf8();
+#endif
         finish(false);
     });
     connect(&process, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
@@ -175,6 +179,14 @@ void ClipExport::pause(bool paused) {
     if (mpv_set_property_string(player.handle(), "pause", paused ? "yes" : "no") < 0) return;
     player.paused = paused;
     emit player.changed();
+}
+
+void ClipExport::beginTracking() {
+    if (!editable()) return;
+    // A press can precede the pause notification from mpv. Set it explicitly
+    // so a held handle stops the preview even before the first drag event.
+    if (previewing()) stopPreview();
+    else pause(true);
 }
 
 void ClipExport::adjust(bool trailing, double time) {

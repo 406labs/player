@@ -225,6 +225,7 @@ Rectangle {
                             return gesture === 3 ? Qt.SizeAllCursor : gesture ? Qt.SizeHorCursor : Qt.CrossCursor
                         }
                         onPressed: mouse => {
+                            clips.beginTracking()
                             strip.forceActiveFocus()
                             down = mouse.x - 12; action = hit(down, mouse.y - 12)
                             strip.editEnd = action === 2
