@@ -31,6 +31,12 @@ case "$platform" in
         mkdir "$out"
         cpack --config "$build/CPackConfig.cmake" -G DEB -B "$out"
         (cd "$out" && sha256sum --check ./*.deb.sha256)
+        if [[ -n ${PLAYER_QT_DEB_SIGN_KEY:-} ]]; then
+            for package in "$out"/*.deb; do
+                gpg --batch --local-user "$PLAYER_QT_DEB_SIGN_KEY" --armor --detach-sign "$package"
+                gpg --batch --verify "$package.asc" "$package"
+            done
+        fi
         dpkg-deb -x "$out"/*.deb "$out/extracted"
         test_command=(xvfb-run -a bash "$here/smoke.sh" "$out/extracted/usr/bin/player-qt")
         "${test_command[@]}"

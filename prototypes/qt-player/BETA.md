@@ -1,8 +1,8 @@
 # Qt desktop beta qualification
 
-[Issue #33](https://github.com/406labs/player/issues/33) · 12 December 2026 · ARM64 desktop preview
+[Issue #33](https://github.com/406labs/player/issues/33) · 13 December 2026 · ARM64 desktop preview
 
-**Keep the Swift apps as the release builds.** The Swift reference is the prototype worktree baseline at `94b2a5c`. Recheck newer changes on main, including software rendering quality, waveform decoding and clip export. Test Qt side by side with its own data directory. The checks here cover the preview on an Apple M4 Pro, Windows 11 Pro ARM64 in UTM and Ubuntu 26.04 ARM64 in UTM. No automatic migration, release feed, system file associations or default player changes are enabled.
+**Keep the Swift apps as the release builds.** The Swift reference is the prototype worktree baseline at `94b2a5c`. Recheck newer changes on main, including software rendering quality, waveform decoding and clip export. Test Qt side by side with its own data directory. The checks here cover the preview on an Apple M4 Pro, Windows 11 Pro ARM64 in UTM and Ubuntu 26.04 ARM64 in UTM. Qt checks its own release tags. Automatic migration, system file associations and default player changes remain disabled.
 
 Run commands from `prototypes/qt-player`. [Setup and dependencies](README.md#try-it) include separate instructions for each host.
 
@@ -10,11 +10,11 @@ Run commands from `prototypes/qt-player`. [Setup and dependencies](README.md#try
 
 | Host | CTest | Packaged playback checks | Separate Settings test |
 | --- | --- | --- | --- |
-| macOS | 8 passed | 200 passed | Offscreen only |
-| Ubuntu | 6 passed | 199 on Xvfb | Private Wayland compositor, 104 hovers, 122 video swaps and two additional file descriptors |
-| Windows | 6 passed | 199 passed | Private desktop, 468 page switches and 19 reopens from the extracted ZIP |
+| macOS | 10 passed | 271 passed, repeated after ZIP extraction | Offscreen only |
+| Ubuntu | 7 passed | 270 on Xvfb, 268 on Wayland | Private Wayland compositor, 103 hovers, 122 video swaps and three additional file descriptors |
+| Windows | 7 passed | 270 plus the Settings test | Private desktop, 228 page switches and nine reopens, longest gap 129 ms |
 
-The Ubuntu private Wayland run also passed 197 playback checks. Two absolute placement assertions are specific to platforms where the app controls window placement. Both VMs use CPU video rendering. Hardware video acceleration was exercised on the Mac.
+Wayland omits two absolute placement assertions. Both VMs used CPU video rendering. The Mac exercised hardware video acceleration. Each packaged executable passed a 90-second stress run. The longest test ticks were 658 ms on macOS, 245 ms on Ubuntu and 676 ms on Windows. These runs did not reproduce the reported freezes. The longer results below are from earlier builds.
 
 Run a one-hour test with generated media and temporary settings. The script supplies `--headless`. For Linux, prefix the command with `xvfb-run -a` or use an isolated display. On Windows use the MSYS2 shell and a Windows path for the log.
 
@@ -41,6 +41,12 @@ Earlier attempts exposed a 2.169 s gap during a Windows episode change and a 2.9
 
 Use the [current audit](PARITY.md#implementation-update) and the [Swift comparison procedure](README.md#checking-each-port-against-macos). The original gap list in that audit describes an earlier build.
 
+The bottom sync drawer supports a second alignment point, reset and SRT or ASS export. The right sidebar stays disabled. The automated checks cover compact layouts and styled ASS timing. Additional probes verified the macOS menu guards offscreen and the Linux MPRIS interface on a private bus.
+
+A public TVmaze query returned ten results. The anonymous OpenSubtitles formats request returned HTTP 200. The Mac credential store created, updated and deleted a disposable entry under a separate service name. Finder tag tests used temporary files. Account downloads, Finder comment automation and real desktop key delivery are still unverified.
+
+The local audio check found nine openings and three endings in ten episodes of one season, matching the Swift count. A seventh episode still had no match. Three standalone episodes from other series produced openings with the copied fingerprint library. The reported 0:44–2:14 opening offered skipping at 43.83 seconds and ended at 134.02 seconds. A separate Mac regression test switched between two language tracks to check cache isolation.
+
 - A VideoToolbox decoder change could silently swallow the first previous-frame command. The Mac waits for playback to restart before stepping. Seeking or resuming cancels the pending command.
 - A periodic save inherited from the last file could replace the completed position just after restart. The timer now starts with each file and resets after saving. The test checks the timer during a file change.
 - Focused waveform and clip controls consume arrow keys for precise adjustments. Escape cancels subtitle dragging. The shortcut sheet describes fine and scoped changes. Held transport and episode keys no longer repeat F8, P, N, F7 or F9.
@@ -63,6 +69,8 @@ With the VMs stopped, both implementations sustained about 24 fps and reported z
 
 This is a synthetic video-only playback test. Compare idle wakeups, hover response, audio, high-resolution media, actual onscreen frame pacing, GPU time and energy use on physical hardware before making a performance or battery claim.
 
+On 13 December, a 3840 × 2160 fixture and an episode ran for 15 seconds each using VideoToolbox at a 2240 × 1440 offscreen surface. Qt reported 24.00 and 23.98 fps respectively with zero render or decoder drops.
+
 ## 4. Data migration
 
 On macOS, supply a private directory containing copies named `Preferences.plist`, `History.json` and `Playback/`. Never put those copies in source control. The check uses a temporary Qt profile, bypasses the player and reports counts without media names.
@@ -71,9 +79,9 @@ On macOS, supply a private directory containing copies named `Preferences.plist`
 'build/Player Qt.app/Contents/MacOS/Player Qt' --headless --check-migration "$copies"
 ```
 
-The check decoded and re-encoded 1,315 playback records without semantic differences, including per-track timing and unknown fields. An absent bookmarks list is equivalent to an empty one. All seven recent files were available and passed the independent Qt save and reload check. Two custom themes were read. Repeating the import preserved the recent list and key set. Source checksums were unchanged.
+The latest rehearsal decoded and re-encoded 1,319 playback records without semantic differences. All eight recent files passed the Qt save and reload check. Two custom themes were read. Import and rollback in a temporary profile restored the preexisting settings. Source checksums were unchanged.
 
-The optional [preferences importer](SwiftPreferences.cpp) accepts version 3 paired palettes, fills only missing Qt keys and omits external services and credentials. Earlier themes, global track choices, moved files, disconnected volumes, opaque file references and interrupted upgrades still need coverage. Keep backups and demonstrate rollback before enabling an upgrade.
+The opt-in [profile importer](README.md#trying-a-copy-of-swift-data) accepts version 3 paired palettes, remembers global track choices, fills missing Qt keys and omits external services and credentials. [Migration tests](MigrationTests.cpp) exercise invalid input, duplicate imports, an offline file, partial writes, later playback saves and rollback with edited history. Earlier themes, opaque references, physical volume changes and interruptions during live upgrades still need coverage. Keep backups before trying an import.
 
 ## 5. Distribution
 
@@ -87,7 +95,19 @@ bash qualify.sh build preview
 - Ubuntu needs dpkg-dev, Xvfb and xauth. CPack produces an architecture-specific DEB with system dependencies. The test extracts the package and runs it under Xvfb. A simulated install resolved dependencies in the Ubuntu test VM. Set `PLAYER_QT_TEST_WAYLAND=1` with Weston and an accessible render node for the separate Wayland run. Verify installation and removal on a fresh system.
 - Windows uses MSYS2 CLANGARM64 with LLVM tools and Mesa. [Staging](stage-windows.sh) bundles Qt modules and runtime DLLs, tests with a restricted PATH and produces an unsigned ZIP. Extract the whole folder. Use `Player-VM.cmd` for llvmpipe in UTM. The ordinary executable uses the platform default. The package keeps Mesa under the software-specific filename to avoid shadowing the system OpenGL library.
 
-Before public distribution, verify clean machines and physical graphics hardware, review dependency licenses and notices, automate signed builds and test installation, updates and rollback on each platform.
+### Packaging updates
+
+Set [VERSION.txt](VERSION.txt) to a newer version such as `0.1.0-beta.2` or `0.1.0` before building. The manual [preview workflow](../../.github/workflows/qt-preview.yml) runs qualification on macOS, Linux and Windows, verifies each checksum, and retains packages and checksums for seven days. The Windows and Linux hosted jobs use x64. For additional architectures, run `bash update/prepare-release.sh preview Linux ARM64 dist` or its Windows equivalent on a matching qualified preview. Include the resulting packages and checksum files in the same release.
+
+The optional draft input prepares an unpublished GitHub release after all jobs pass. Review its contents, signing and checksums before publishing. Keep **Set as latest release** off so the existing Player feed stays separate. Mark only beta tags as prereleases. Until a matching package is published, Player Qt will report no newer release for that platform. Rehearse installation and rollback on disposable copies first.
+
+For local signing, configure the platform before invoking `qualify.sh`. Leave these variables unset for ordinary preview checks.
+
+- macOS uses `PLAYER_QT_MAC_SIGN_IDENTITY` for a Developer ID Application identity. [Signing](sign-macos.sh) handles nested code before the app and verifies the result. Only ad hoc signing has been exercised. Notarization is separate.
+- Windows uses `PLAYER_QT_WINDOWS_CERT_SHA1` and `PLAYER_QT_WINDOWS_TIMESTAMP_URL` with the Windows SDK's signtool on PATH. This signs and verifies the Player executable. Authenticode is untested.
+- Ubuntu uses `PLAYER_QT_DEB_SIGN_KEY` to create and verify a detached GPG signature. A disposable key was used only for a local signing test.
+
+Before public distribution, verify clean machines and physical graphics hardware, review dependency licenses and notices, exercise production signing and test installation, updates and rollback on each platform.
 
 ## 6. Transition
 

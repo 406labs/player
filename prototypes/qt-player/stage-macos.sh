@@ -1,5 +1,5 @@
 #!/bin/bash
-# Local qualification only. Do not sign with a distribution identity or publish.
+# Local qualification. Ad hoc unless a Developer ID is explicitly configured.
 set -euo pipefail
 source_app=${1:?usage: stage-macos.sh path/to/Player\ Qt.app empty-output-directory}
 out=${2:?provide a fresh output directory}
@@ -17,10 +17,8 @@ install_name_tool -add_rpath "$(brew --prefix qtsvg)/lib" "$app/Contents/MacOS/P
 macdeployqt "$app" -qmldir="$here" -no-strip -no-codesign -libpath="$(brew --prefix)/lib" \
     -executable="$helpers/ffmpeg" -executable="$helpers/ffprobe"
 python3 "$here/check-macos.py" "$app"
-# macdeployqt rewrites the helpers' load paths. Sign the entire private test
-# copy after deployment, including the modified helper executables.
-codesign --force --deep --sign - "$app"
-codesign --verify --deep --strict "$app"
+# macdeployqt rewrites load paths. Sign after the last binary modification.
+bash "$here/sign-macos.sh" "$app"
 PATH=/usr/bin:/bin "$helpers/ffmpeg" -version >/dev/null
 PATH=/usr/bin:/bin "$helpers/ffprobe" -version >/dev/null
 # The fixture generator uses the build tools. Restrict PATH for the app itself.
