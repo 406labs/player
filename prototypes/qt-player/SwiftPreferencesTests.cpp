@@ -25,7 +25,7 @@ int main(int argc, char **argv) {
     source.setValue("themes", QByteArray("invalid"));
     source.sync();
     QSettings destination(output, QSettings::IniFormat);
-    CHECK(!importSwiftPreferences(copy, destination) && destination.allKeys().isEmpty());
+    CHECK(!importSwiftPreferences(copy, destination, false) && destination.allKeys().isEmpty());
     source.setValue("themes", QByteArray(R"([{"name":"A","id":"custom:a",
         "light":{"accent":"ABC123","background":"FFFFFF"},"dark":{"accent":"123ABC","background":"000000"}}])"));
     source.sync();
@@ -33,10 +33,10 @@ int main(int argc, char **argv) {
     CHECK(input.open(QIODevice::ReadOnly));
     const auto original = input.readAll();
     destination.setValue("volume", 30);
-    CHECK(importSwiftPreferences(copy, destination));
+    CHECK(importSwiftPreferences(copy, destination, false));
     destination.setValue("completion", "always");
     const auto keys = destination.allKeys();
-    CHECK(importSwiftPreferences(copy, destination) && destination.allKeys() == keys);
+    CHECK(importSwiftPreferences(copy, destination, false) && destination.allKeys() == keys);
     CHECK(destination.value("volume").toInt() == 30 && destination.value("completion") == "always");
     CHECK(!destination.contains("finderPreferences"));
     const auto audio = destination.value("trackChoices/audio").toMap();
@@ -53,5 +53,24 @@ int main(int argc, char **argv) {
     const auto theme = style["custom"].toList().first().toMap();
     CHECK(theme["lightAccent"] == "#ABC123" && theme["darkAccent"] == "#123ABC");
     CHECK(input.seek(0) && input.readAll() == original);
+    const auto xml = temp.filePath("Player.plist");
+    QFile prefs(xml);
+    CHECK(prefs.open(QIODevice::WriteOnly));
+    prefs.write(R"(<plist version="1.0"><dict>
+        <key>appearancePreferences</key><dict><key>skin</key><string>Graphite</string></dict>
+        <key>themes</key><data>W10=</data>
+        <key>playbackPreferences</key><dict><key>volume</key><real>57.0</real>
+        <key>autoSkipIntros</key><true/><key>rememberVolume</key><false/></dict>
+        <key>other</key><array><string>ignore</string></array></dict></plist>)");
+    prefs.close();
+    QSettings gtk(temp.filePath("gtk.ini"), QSettings::IniFormat);
+    CHECK(importSwiftPreferences(xml, gtk, true));
+    CHECK(gtk.value("volume").toInt() == 57 && gtk.value("segments/intro").toBool());
+    CHECK(!gtk.value("playbackSettings/rememberVolume", true).toBool());
+    CHECK(gtk.value("playbackSettings/appearance").toMap()["selected"] == 1);
+    CHECK(prefs.open(QIODevice::WriteOnly));
+    prefs.write("<plist><dict><key>playbackPreferences</key><dict>");
+    prefs.close();
+    CHECK(!importSwiftPreferences(xml, gtk, true));
     return 0;
 }

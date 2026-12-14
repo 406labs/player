@@ -27,6 +27,10 @@ Item {
                 if (fill) { c.closePath(); c.fill() } else c.stroke()
             }
             switch (glyph.symbol) {
+            case "keyboard":
+                c.roundedRect(1,6,22,12,2,2); c.stroke()
+                for (let y of [8,11]) for (let i=0; i<6; ++i) c.fillRect(4+i*3,y,1.4,1.4)
+                c.fillRect(7,14,10,1.5); break
             case "close": line([5,5,19,19]); line([5,19,19,5]); break
             case "search":
                 c.beginPath(); c.arc(10,10,7,0,Math.PI*2); c.stroke(); line([15,15,21,21]); break
@@ -41,6 +45,9 @@ Item {
             case "target":
                 c.beginPath(); c.arc(12,12,8,0,Math.PI*2); c.stroke()
                 line([12,1,12,7]); line([12,17,12,23]); line([1,12,7,12]); line([17,12,23,12]); break
+            case "markStart": case "markEnd":
+                if (glyph.symbol === "markEnd") { c.translate(24,0); c.scale(-1,1) }
+                line([10,4,5,4,5,20,10,20]); line([5,12,21,12]); break
             case "scissors":
                 for (const y of [6,18]) {
                     c.beginPath(); c.arc(5,y,3,0,Math.PI*2); c.stroke()
@@ -117,12 +124,18 @@ Item {
                 break
             case "play": line([7,4,20,12,7,20], true); break
             case "pause": c.fillRect(6,5,4,14); c.fillRect(14,5,4,14); break
-            case "back": case "forward":
+            case "back10": case "forward10": case "back5": case "forward5":
                 c.save()
-                if (glyph.symbol === "forward") { c.translate(24,0); c.scale(-1,1) }
+                if (glyph.symbol.startsWith("forward")) { c.translate(24,0); c.scale(-1,1) }
                 c.beginPath(); c.arc(12,13,9,4.4,10); c.stroke()
                 line([13,1,9,4.5,13,8], false); c.restore()
                 c.lineWidth = 1.45
+                if (glyph.symbol.endsWith("5")) {
+                    line([14,10,10.3,10,10,13])
+                    c.beginPath(); c.moveTo(10,13)
+                    c.bezierCurveTo(15.6,11.4,15.5,18.8,9.8,16.2); c.stroke()
+                    break
+                }
                 line([7.5,11.5,9.5,10.5,9.5,16.5],false)
                 c.beginPath(); c.ellipse(12,10.5,4.5,6); c.stroke(); break
             case "cc":

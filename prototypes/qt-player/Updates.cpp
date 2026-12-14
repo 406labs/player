@@ -44,11 +44,12 @@ QString QtRelease::filename() const {
     const QString platform = "Linux";
 #endif
     const auto arch = QSysInfo::buildCpuArchitecture();
-    return "Player-Qt-" + version + "-" + platform + "-" + arch + (platform == "Linux" ? ".deb" : ".zip");
+    return (playerBundle ? "Player-" : "Player-Qt-") + version + "-" + platform + "-" + arch + (platform == "Linux" ? ".deb" : ".zip");
 }
 
 QUrl QtRelease::url() const {
-    return QUrl("https://github.com/406labs/player/releases/download/qt-v" + version + "/" + filename());
+    const auto prefix = unified ? QStringLiteral("v") : QStringLiteral("qt-v");
+    return QUrl("https://github.com/406labs/player/releases/download/" + prefix + version + "/" + filename());
 }
 
 bool QtRelease::newer(const QString &next, const QString &current) {
@@ -56,20 +57,34 @@ bool QtRelease::newer(const QString &next, const QString &current) {
     return a && b && *a > *b;
 }
 
-bool QtRelease::consider(const QByteArray &page, bool beta, const QString &current) {
+bool QtRelease::consider(const QByteArray &page, bool beta, const QString &current, bool installedAsPlayer) {
     const auto document = QJsonDocument::fromJson(page);
     if (!document.isArray()) return false;
     for (const auto entry : document.array()) {
         const auto row = entry.toObject();
         if (row["draft"].toBool(true)) continue;
         const auto tag = row["tag_name"].toString();
-        if (!tag.startsWith("qt-v")) continue;
         QtRelease candidate;
-        candidate.version = tag.mid(4);
+        candidate.unified = tag.startsWith("v");
+        if (!candidate.unified && (!tag.startsWith("qt-v") || installedAsPlayer)) continue;
+        candidate.version = tag.mid(candidate.unified ? 1 : 4);
         const bool preview = candidate.version.contains("-beta.");
         if ((preview && !beta) || !row["prerelease"].isBool() || row["prerelease"].toBool() != preview ||
             !newer(candidate.version, version.isEmpty() ? current : version)) continue;
-        for (const auto asset : row["assets"].toArray()) {
+        // A shared stable release carries the side-by-side Qt packages too.
+        // Old Swift-only releases must never be offered to either Qt identity.
+        const auto assets = row["assets"].toArray();
+        if (candidate.unified) {
+            if (preview) continue;
+            const auto qtName = candidate.filename();
+            bool includesQt = false;
+            for (const QJsonValue asset : assets)
+                if (asset["name"].toString() == qtName && asset["state"].toString() == "uploaded")
+                    includesQt = true;
+            if (!includesQt) continue;
+            candidate.playerBundle = installedAsPlayer;
+        }
+        for (const QJsonValue asset : assets) {
             const auto data = asset.toObject();
             if (data["name"].toString() != candidate.filename() || data["state"] != "uploaded") continue;
             candidate.size = data["size"].toInteger();
@@ -185,7 +200,11 @@ void Updates::getPage(int number) {
             return;
         }
         page += result->readAll();
-        if (!release.consider(page, includeBeta, version())) {
+        bool installedAsPlayer = false;
+#ifdef Q_OS_MACOS
+        installedAsPlayer = QCoreApplication::applicationFilePath().endsWith("/Contents/MacOS/Player");
+#endif
+        if (!release.consider(page, includeBeta, version(), installedAsPlayer)) {
             fail(tr("GitHub returned an unreadable release list."));
             return;
         }

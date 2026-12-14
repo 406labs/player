@@ -7,25 +7,30 @@ PanelPopup {
     required property color accent
     required property bool transcriptEnabled
     readonly property bool mac: Qt.platform.os === "osx"
-    readonly property string primary: mac ? qsTr("Command") : qsTr("Ctrl")
-    readonly property string alt: mac ? qsTr("Option") : qsTr("Alt")
+    readonly property bool windows: Qt.platform.os === "windows"
+    readonly property string primary: mac ? "⌘ " : "Ctrl+"
+    readonly property string alt: mac ? "⌥ " : "Alt+"
+    readonly property string shift: mac ? "⇧ " : "Shift+"
+    readonly property string primaryShift: mac ? shift + primary : primary + shift
+    readonly property string primaryAlt: mac ? alt + primary : primary + alt
+    readonly property bool wide: width >= 726
     modal: true
     focus: true
     anchors.centerIn: parent
-    padding: 14
-    width: Math.min(parent.width - 16, 510)
-    height: Math.min(parent.height - 16, 580)
-    background: Rectangle { color: ui.panel; border.color: ui.border; radius: 12 }
+    padding: wide ? 28 : 16
+    width: Math.min(parent.width - 16, 760)
+    height: Math.min(parent.height - 16, entries.height + 2 * padding + header.height + footer.height + 40)
+    background: Rectangle { color: ui.background; border.color: ui.border; radius: 15 }
     onOpened: {
         list.contentY = 0
         list.forceActiveFocus()
     }
 
     component Section: Text {
-        width: entries.width
-        topPadding: 14; bottomPadding: 5
+        width: parent.width
+        topPadding: 15; bottomPadding: 3
         color: panel.accent
-        font.pixelSize: 13; font.bold: true
+        font.pixelSize: 13; font.weight: Font.DemiBold
         wrapMode: Text.Wrap
         Accessible.role: Accessible.Heading
     }
@@ -33,62 +38,56 @@ PanelPopup {
         id: row
         required property string action
         required property string keys
-        readonly property bool stacked: width < 360 || name.implicitWidth + binding.implicitWidth + 18 > width
-        width: entries.width
-        height: (stacked ? name.height + binding.height + 3 : Math.max(name.height, binding.height)) + 10
+        readonly property bool stacked: width - cap.width < 116
+        width: parent.width
+        height: stacked ? name.height + cap.height + 4 : Math.max(name.height, cap.height)
         Accessible.role: Accessible.StaticText
         Accessible.name: action + ", " + keys
         Text {
             id: name
-            y: 5
-            width: row.stacked ? row.width : row.width - binding.width - 12
+            y: row.stacked ? 0 : (row.height - height) / 2
+            width: row.stacked ? row.width : row.width - cap.width - 10
             text: row.action; font.pixelSize: 13; color: ui.text
             wrapMode: Text.Wrap
             Accessible.ignored: true
         }
-        Text {
-            id: binding
-            x: row.stacked ? 0 : row.width - width
-            y: row.stacked ? name.y + name.height + 3 : 5
-            width: Math.min(implicitWidth, row.width)
-            text: row.keys; font.pixelSize: 13; font.weight: Font.Medium
-            color: ui.muted; wrapMode: Text.Wrap
-            Accessible.ignored: true
+        Rectangle {
+            id: cap
+            anchors.right: parent.right
+            y: row.stacked ? name.height + 4 : (row.height - height) / 2
+            width: Math.min(binding.implicitWidth + 14, row.width)
+            height: binding.height + 8
+            radius: 5; color: ui.surface(.06)
+            Text {
+                id: binding
+                anchors.centerIn: parent
+                width: parent.width - 14
+                text: row.keys; font.pixelSize: 12; font.weight: Font.Medium
+                font.family: panel.mac ? "Menlo" : panel.windows ? "Consolas" : "monospace"
+                color: ui.text; wrapMode: Text.Wrap
+                Accessible.ignored: true
+            }
         }
     }
     contentItem: Item {
-        Item {
+        Row {
             id: header
-            anchors { left: parent.left; right: parent.right; top: parent.top }
-            height: 32
+            width: parent.width
+            spacing: 12
+            Glyph { symbol: "keyboard"; ink: panel.accent; width: 36; height: 30 }
             Text {
-                anchors { left: parent.left; right: closeButton.left; verticalCenter: parent.verticalCenter }
+                anchors.verticalCenter: parent.verticalCenter
+                width: header.width - 48
                 text: qsTr("Keyboard shortcuts")
-                font.pixelSize: 16; font.bold: true; color: ui.text
-                elide: Text.ElideRight
+                font.pixelSize: panel.wide ? 20 : 17; font.weight: Font.DemiBold
+                color: ui.text; wrapMode: Text.Wrap
                 Accessible.role: Accessible.Heading
-            }
-            Button {
-                id: closeButton
-                objectName: "closeShortcuts"
-                anchors.right: parent.right
-                width: 32; height: 32
-                text: "×"; Accessible.name: qsTr("Close shortcuts")
-                background: Rectangle {
-                    color: closeButton.hovered ? ui.track : ui.field
-                    radius: 6; border.color: closeButton.visualFocus ? panel.accent : "transparent"
-                }
-                contentItem: Text {
-                    text: closeButton.text; color: ui.text; font.pixelSize: 18
-                    horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
-                }
-                onClicked: panel.close()
             }
         }
         Flickable {
             id: list
             objectName: "shortcutList"
-            anchors { top: header.bottom; bottom: parent.bottom; left: parent.left; right: parent.right }
+            anchors { top: header.bottom; bottom: footer.top; left: parent.left; right: parent.right; margins: 0; topMargin: 20; bottomMargin: 20 }
             contentWidth: width; contentHeight: entries.height
             clip: true
             boundsBehavior: Flickable.StopAtBounds
@@ -111,62 +110,96 @@ PanelPopup {
                 }
                 event.accepted = true
             }
-            Column {
+            Grid {
                 id: entries
-                width: list.width - scrollbar.width - 5
-                Section { text: qsTr("Playback") }
-                Entry { visible: !panel.mac; action: qsTr("Application menu"); keys: "F10" }
-                Entry { action: qsTr("Play or pause"); keys: qsTr("Space or F8") }
-                Entry { action: qsTr("Back or forward 10 seconds"); keys: "← / →" }
-                Entry { action: qsTr("Back or forward 5 seconds"); keys: "Shift + ← / →" }
-                Entry { action: qsTr("Previous or next frame"); keys: ", / ." }
-                Entry { action: qsTr("Previous or next chapter"); keys: panel.alt + " + ← / →" }
-                Entry { action: qsTr("Jump to time"); keys: panel.primary + " + J" }
-                Section { text: qsTr("Episodes") }
-                Entry { action: qsTr("Episodes and chapters sidebar"); keys: panel.primary + " + E" }
-                Entry { action: qsTr("Skip intro or outro"); keys: "I" }
-                Entry { action: qsTr("Previous episode"); keys: qsTr("P or F7") }
-                Entry { action: qsTr("Next episode"); keys: qsTr("N or F9") }
-                Entry { action: qsTr("Load next at the end prompt"); keys: panel.mac ? qsTr("Return") : qsTr("Enter") }
-                Entry { action: qsTr("Back to history at the end prompt"); keys: "Esc" }
-                Section { text: qsTr("Bookmarks") }
-                Entry { action: qsTr("Bookmark current time"); keys: "B" }
-                Entry { action: qsTr("Bookmark a time"); keys: panel.primary + " + B" }
-                Entry { action: qsTr("Remove nearby bookmark"); keys: "Shift + B" }
-                Entry { action: qsTr("Previous or next bookmark"); keys: "Shift + P / N" }
-                Section { text: qsTr("Audio and subtitles") }
-                Entry { action: qsTr("Volume up or down"); keys: "↑ / ↓" }
-                Entry { action: qsTr("Mute or restore volume"); keys: "M" }
-                Entry { action: qsTr("Cycle audio tracks"); keys: "A" }
-                Entry { action: qsTr("Cycle subtitles or turn off"); keys: "S" }
-                Entry { action: qsTr("Subtitles earlier or later by 0.1 s"); keys: "[ / ]" }
-                Entry { action: qsTr("Audio earlier or later by 0.1 s"); keys: "Shift + [ / ]" }
-                Entry { action: qsTr("Find subtitles online"); keys: panel.primary + " + Shift + D" }
-                Entry { action: qsTr("Open subtitle file"); keys: panel.primary + " + Shift + O" }
-                Entry { visible: panel.transcriptEnabled; action: qsTr("Subtitle timing"); keys: panel.primary + " + " + panel.alt + " + S" }
-                Entry { action: qsTr("Visual sync"); keys: panel.primary + " + S" }
-                Entry { action: qsTr("Find a line in visual sync"); keys: panel.primary + " + F" }
-                Entry { action: qsTr("Undo subtitle shift"); keys: panel.primary + " + Z" }
-                Entry { action: qsTr("Focused waveform, shift by 0.1 s or 0.01 s"); keys: "← / → · Shift + ← / →" }
-                Entry { action: qsTr("Shift from selected subtitle onward"); keys: panel.primary + " + ← / →" }
-                Section { text: qsTr("Clips") }
-                Entry { action: qsTr("Mark clip start or end"); keys: panel.alt + " + [ / ]" }
-                Entry { action: qsTr("Export clip"); keys: panel.primary + " + " + panel.alt + " + E" }
-                Entry { action: qsTr("Focused trim handle, one frame or one second"); keys: "← / → · Shift + ← / →" }
-                Section { text: qsTr("Files and windows") }
-                Entry { action: qsTr("Open file"); keys: panel.primary + " + O" }
-                Entry { action: qsTr("Playback history"); keys: panel.primary + " + Shift + H" }
-                Entry { action: qsTr("Show file in folder"); keys: panel.primary + " + R" }
-                Entry { action: qsTr("Picture in picture"); keys: panel.primary + " + " + panel.alt + " + P" }
-                Entry {
-                    action: qsTr("Full screen")
-                    keys: panel.mac ? qsTr("F, Command + F or Control + Command + F") : qsTr("F, Ctrl + F or Meta + Ctrl + F")
+                width: list.width - (list.contentHeight > list.height ? scrollbar.width + 4 : 0)
+                columns: panel.wide ? 2 : 1
+                columnSpacing: 32; rowSpacing: 24
+                Column {
+                    width: panel.wide ? (entries.width - entries.columnSpacing) / 2 : entries.width
+                    spacing: 8
+                    Section { text: qsTr("Playback"); topPadding: 0 }
+                    Entry { action: qsTr("Play / pause"); keys: qsTr("Space / F8") }
+                    Entry { action: qsTr("Seek backward / forward 10s"); keys: "← / →" }
+                    Entry { action: qsTr("Seek backward / forward 5s"); keys: panel.shift + "← / " + panel.shift + "→" }
+                    Entry { action: qsTr("Volume up / down"); keys: "↑ / ↓" }
+                    Entry { action: qsTr("Mute / unmute"); keys: "M" }
+                    Entry { action: qsTr("Jump to time"); keys: panel.primary + "J" }
+                    Entry { action: qsTr("Skip intro or outro"); keys: "I" }
+                    Entry { action: qsTr("Previous / next frame"); keys: ", / ." }
+                    Entry { action: qsTr("Previous / next chapter"); keys: panel.alt + "← / →" }
+
+                    Section { text: qsTr("Files") }
+                    Entry { action: qsTr("Open media"); keys: panel.primary + "O" }
+                    Entry { action: qsTr("Playback history"); keys: panel.primaryShift + "H" }
+                    Entry { action: qsTr("Episode sidebar"); keys: panel.primary + "E" }
+                    Entry { action: qsTr("Previous / next file"); keys: "P / N · F7 / F9" }
+                    Entry { action: qsTr("At end, load next / history"); keys: panel.mac ? "Return / Esc" : "Enter / Esc" }
+                    Entry { action: panel.mac ? qsTr("Show in Finder") : panel.windows ? qsTr("Show in Explorer") : qsTr("Show in folder"); keys: panel.primary + "R" }
+                    Entry { action: qsTr("Close window"); keys: panel.primary + "W" }
+
+                    Section { text: qsTr("Bookmarks") }
+                    Entry { action: qsTr("Bookmark current time"); keys: "B" }
+                    Entry { action: qsTr("Bookmark a time"); keys: panel.primary + "B" }
+                    Entry { action: qsTr("Remove nearest bookmark"); keys: panel.shift + "B" }
+                    Entry { action: qsTr("Previous / next bookmark"); keys: panel.shift + "P / " + panel.shift + "N" }
                 }
-                Entry { action: qsTr("Dismiss or restore window"); keys: "Esc" }
-                Entry { action: qsTr("Settings"); keys: panel.primary + " + ," }
-                Entry { action: qsTr("Keyboard shortcuts"); keys: panel.primary + " + /" }
-                Entry { action: qsTr("Close window"); keys: panel.primary + " + W" }
-                Entry { action: qsTr("Quit"); keys: panel.primary + " + Q" }
+                Column {
+                    width: panel.wide ? (entries.width - entries.columnSpacing) / 2 : entries.width
+                    spacing: 8
+                    Section { text: qsTr("Audio & subtitles"); topPadding: 0 }
+                    Entry { action: qsTr("Next audio track"); keys: "A" }
+                    Entry { action: qsTr("Next subtitle track / Off"); keys: "S" }
+                    Entry { action: qsTr("Open subtitle file"); keys: panel.primaryShift + "O" }
+                    Entry { action: qsTr("Find subtitles online"); keys: panel.primaryShift + "D" }
+                    Entry { visible: panel.transcriptEnabled; action: qsTr("Subtitle timing panel"); keys: panel.primaryAlt + "S" }
+                    Entry { action: qsTr("Visual subtitle sync"); keys: panel.primary + "S" }
+                    Entry { action: qsTr("Subtitles earlier / later"); keys: "[ / ]" }
+                    Entry { action: qsTr("Audio earlier / later"); keys: panel.shift + "[ / ]" }
+                    Entry { action: qsTr("Find a line in visual sync"); keys: panel.primary + "F" }
+                    Entry { action: qsTr("Undo subtitle shift"); keys: panel.primary + "Z" }
+                    Entry { action: qsTr("Shift 0.1s / 0.01s in sync"); keys: "← / → · " + panel.shift + "← / →" }
+                    Entry { action: qsTr("Shift from selected line"); keys: panel.primary + "← / →" }
+
+                    Section { text: qsTr("Clip export") }
+                    Entry { action: qsTr("Mark clip start / end"); keys: panel.alt + "[ / " + panel.alt + "]" }
+                    Entry { action: qsTr("Export clip"); keys: panel.primaryAlt + "E" }
+                    Entry { action: qsTr("Trim by frame / second"); keys: "← / → · " + panel.shift + "← / →" }
+
+                    Section { text: qsTr("Window & app") }
+                    Entry { action: qsTr("Picture in picture"); keys: panel.primaryAlt + "P" }
+                    Entry { action: qsTr("Toggle fullscreen"); keys: panel.primary + "F / F" }
+                    Entry { action: qsTr("Exit fullscreen / PiP"); keys: "Esc" }
+                    Entry { action: qsTr("Settings"); keys: panel.primary + "," }
+                    Entry { visible: !panel.mac; action: qsTr("Application menu"); keys: "F10" }
+                    Entry { action: qsTr("Keyboard shortcuts"); keys: panel.primary + "/" }
+                    Entry { action: qsTr("Quit Player"); keys: panel.primary + "Q" }
+                }
+            }
+        }
+        Item {
+            id: footer
+            anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+            height: Math.max(hint.height, done.height) + 20
+            Rectangle { width: parent.width; height: 1; color: ui.border }
+            Text {
+                id: hint
+                anchors { left: parent.left; right: done.left; rightMargin: 12; verticalCenter: done.verticalCenter }
+                text: qsTr("Timing adjustments are 0.1 seconds.")
+                font.pixelSize: 13; color: ui.muted; wrapMode: Text.Wrap
+            }
+            Button {
+                id: done
+                objectName: "closeShortcuts"
+                anchors { right: parent.right; bottom: parent.bottom }
+                text: qsTr("Done")
+                horizontalPadding: 10; verticalPadding: 4
+                background: Rectangle {
+                    color: done.hovered ? ui.track : ui.field
+                    radius: 5; border.color: done.visualFocus ? panel.accent : ui.border
+                }
+                contentItem: Text { text: done.text; color: ui.text; font.pixelSize: 13 }
+                onClicked: panel.close()
             }
         }
     }

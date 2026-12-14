@@ -19,7 +19,16 @@ int checkMigration(const QString &directory) {
     }
     const auto original = QJsonDocument::fromJson(history.readAll());
     QSettings destination;
-    if (!original.isArray() || !importSwiftPreferences(preferences, destination)) {
+    const LegacyProfile profile{directory, preferences};
+    if (!original.isArray() || !shouldOfferImport(profile) || importInstalledProfile(profile) != 0
+        || shouldOfferImport(profile) || !recoverInterruptedImport()
+        || QJsonDocument::fromJson(destination.value("history/recent").toByteArray()).array().size() != original.array().size()
+        || migrateProfile({}, true) != 0 || !destination.allKeys().isEmpty()) {
+        qCritical("First-launch import and rollback rehearsal failed");
+        return 2;
+    }
+    qInfo("First-launch import and rollback passed");
+    if (!importSwiftPreferences(preferences, destination)) {
         qCritical("Invalid history or unsupported preferences");
         return 2;
     }

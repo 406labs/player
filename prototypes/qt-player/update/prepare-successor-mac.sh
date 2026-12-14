@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Build the additional ZIP expected by the installed Swift updater. Never
+# invoked by the preview workflow. Only use a qualified final-version bundle.
+set -euo pipefail
+here=$(cd "$(dirname "$0")/.." && pwd)
+source_app=${1:?provide the qualified Player Qt.app}
+out=${2:?provide a fresh output directory}
+version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$source_app/Contents/Info.plist")
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "A stable version is required." >&2; exit 1; }
+[[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$source_app/Contents/Info.plist")" == com.406labs.player.qt-prototype ]]
+codesign --verify --deep --strict "$source_app"
+mkdir "$out"
+app="$out/Player.app"
+ditto "$source_app" "$app"
+mv "$app/Contents/MacOS/Player Qt" "$app/Contents/MacOS/Player"
+/usr/bin/lipo "$app/Contents/MacOS/Player" -verify_arch arm64
+python3 - "$app/Contents" "$here/../../Support/Info.plist" <<'PY'
+from pathlib import Path
+import plistlib
+import sys
+
+contents = Path(sys.argv[1])
+path = contents / "Info.plist"
+info = plistlib.loads(path.read_bytes())
+original = plistlib.loads(Path(sys.argv[2]).read_bytes())
+for key in ("CFBundleName", "CFBundleIdentifier", "CFBundleExecutable", "CFBundleDocumentTypes"):
+    info[key] = original[key]
+for document in info["CFBundleDocumentTypes"]:
+    document.pop("CFBundleTypeIconFile", None)
+
+path.write_bytes(plistlib.dumps(info))
+PY
+python3 "$here/check-macos.py" "$app"
+bash "$here/sign-macos.sh" "$app"
+asset="Player-$version-macOS-arm64.zip"
+ditto -c -k --keepParent "$app" "$out/$asset"
+(cd "$out" && shasum -a 256 "$asset" > "$asset.sha256" && shasum -a 256 -c "$asset.sha256")

@@ -132,7 +132,7 @@ FocusScope {
         TapHandler {
             enabled: root.loaded && !root.compact
             acceptedButtons: Qt.RightButton
-            onTapped: actions.popup()
+            onTapped: point => actions.popup(root, viewport.mapToItem(root, point.position))
         }
     }
     Loader {
@@ -260,28 +260,92 @@ FocusScope {
     }
     Menu {
         id: actions
-        MenuItem { text: qsTr("Open file…"); onTriggered: playback.chooseFile() }
-        MenuItem { text: qsTr("Playback history"); onTriggered: playback.showHistory() }
-        MenuItem { text: qsTr("Episodes"); onTriggered: root.showEpisodes = !root.showEpisodes }
-        MenuItem { text: qsTr("Jump to time, chapters and bookmarks…"); onTriggered: navigation.show() }
-        MenuItem { text: (segments.dismissed & 1) ? qsTr("Restore intro") : qsTr("Dismiss intro"); onTriggered: segments.toggle(1) }
-        MenuItem { text: (segments.dismissed & 2) ? qsTr("Restore outro") : qsTr("Dismiss outro"); onTriggered: segments.toggle(2) }
-        MenuItem {
-            visible: root.transcriptEnabled; enabled: visible; height: visible ? implicitHeight : 0
-            text: qsTr("Subtitle timing…"); onTriggered: root.openSync(false)
+        objectName: "playbackMenu"
+        margins: 6; padding: 6
+        width: Math.min(root.width - 2 * margins, help.mac ? 312 : 344)
+        height: Math.min(implicitHeight, root.height - 2 * margins)
+        dim: false
+        background: Rectangle {
+            radius: 12; color: ui.dark ? ui.surface(.085) : ui.button
+            border.color: ui.track
         }
-        MenuItem { text: qsTr("Visual sync…"); onTriggered: root.openSync(true) }
-        MenuSeparator {}
-        MenuItem { text: clips.editing ? qsTr("Close clip editor") : qsTr("Export clip…"); enabled: clips.canExport || clips.editing; onTriggered: clips.toggle() }
-        MenuItem { text: qsTr("Clip between bookmarks…"); enabled: clips.canUseBookmarks; onTriggered: clips.betweenBookmarks() }
-        MenuItem { text: qsTr("Mark clip start"); enabled: clips.canExport; onTriggered: clips.markStart() }
-        MenuItem { text: qsTr("Mark clip end"); enabled: clips.canExport; onTriggered: clips.markEnd() }
-        MenuSeparator {}
-        MenuItem { text: qsTr("Find subtitles online…"); onTriggered: downloads.open() }
-        MenuItem { text: qsTr("Open subtitle file…"); onTriggered: playback.chooseSubtitles() }
-        MenuSeparator {}
-        MenuItem { text: qsTr("Settings…"); onTriggered: settings.open() }
-        MenuItem { text: qsTr("Keyboard shortcuts"); onTriggered: help.open() }
+        component Divider: MenuSeparator {
+            horizontalPadding: 8; verticalPadding: 4
+            contentItem: Rectangle { implicitHeight: 1; color: ui.dark ? ui.track : ui.border }
+        }
+        component Command: MenuItem {
+            id: command
+            required property string glyph
+            property string keys: ""
+            readonly property bool active: enabled && (highlighted || down)
+            horizontalPadding: 9; verticalPadding: 5
+            hoverEnabled: true
+            opacity: enabled ? 1 : .45
+            background: Rectangle {
+                radius: 6
+                color: command.active ? ui.accent : "transparent"
+            }
+            contentItem: Item {
+                implicitHeight: Math.max(18, caption.implicitHeight)
+                Glyph {
+                    width: 17; height: 17; anchors.verticalCenter: parent.verticalCenter
+                    symbol: command.glyph; ink: command.active ? ui.accentInk : ui.text
+                }
+                Text {
+                    id: caption
+                    x: 26; width: hint.x - x - (hint.text ? 10 : 0)
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: command.text; textFormat: Text.PlainText; wrapMode: Text.Wrap
+                    font.pixelSize: 13; font.weight: Font.Medium
+                    color: command.active ? ui.accentInk : ui.text
+                }
+                Text {
+                    id: hint
+                    anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                    text: command.keys; font.pixelSize: 12
+                    color: command.active ? ui.accentInk : ui.muted
+                }
+            }
+        }
+
+        Command { glyph: "folder"; text: qsTr("Open file…"); keys: help.primary + "O"; onTriggered: playback.chooseFile() }
+        Command { glyph: "history"; text: qsTr("Playback history"); keys: help.primaryShift + "H"; onTriggered: playback.showHistory() }
+        Command { glyph: "episodes"; text: qsTr("Episodes"); keys: help.primary + "E"; onTriggered: root.showEpisodes = !root.showEpisodes }
+        Command {
+            objectName: "menuJump"; glyph: "target"; text: qsTr("Time, chapters and bookmarks…")
+            keys: help.primary + "J"; onTriggered: navigation.show()
+        }
+        Divider {}
+        Command {
+            glyph: "previous"; text: (segments.dismissed & 1) ? qsTr("Restore intro") : qsTr("Dismiss intro")
+            onTriggered: segments.toggle(1)
+        }
+        Command {
+            glyph: "next"; text: (segments.dismissed & 2) ? qsTr("Restore outro") : qsTr("Dismiss outro")
+            onTriggered: segments.toggle(2)
+        }
+        Divider {}
+        Command {
+            visible: root.transcriptEnabled; enabled: visible; height: visible ? implicitHeight : 0
+            glyph: "history"; text: qsTr("Subtitle timing…"); keys: help.primaryAlt + "S"; onTriggered: root.openSync(false)
+        }
+        Command { glyph: "audio"; text: qsTr("Visual subtitle sync…"); keys: help.primary + "S"; onTriggered: root.openSync(true) }
+        Command { glyph: "search"; text: qsTr("Find subtitles online…"); keys: help.primaryShift + "D"; onTriggered: downloads.open() }
+        Command { glyph: "cc"; text: qsTr("Open subtitle file…"); keys: help.primaryShift + "O"; onTriggered: playback.chooseSubtitles() }
+        Divider {}
+        Command {
+            glyph: "scissors"; text: clips.editing ? qsTr("Close clip editor") : qsTr("Export clip…")
+            keys: help.primaryAlt + "E"; enabled: clips.canExport || clips.editing; onTriggered: clips.toggle()
+        }
+        Command {
+            glyph: "bookmark"; text: qsTr("Clip between bookmarks…")
+            enabled: clips.canUseBookmarks; onTriggered: clips.betweenBookmarks()
+        }
+        Command { glyph: "markStart"; text: qsTr("Mark clip start"); keys: help.alt + "["; enabled: clips.canExport; onTriggered: clips.markStart() }
+        Command { glyph: "markEnd"; text: qsTr("Mark clip end"); keys: help.alt + "]"; enabled: clips.canExport; onTriggered: clips.markEnd() }
+        Divider {}
+        Command { glyph: "sliders"; text: qsTr("Settings…"); keys: help.primary + ","; onTriggered: settings.open() }
+        Command { objectName: "menuHelp"; glyph: "keyboard"; text: qsTr("Keyboard shortcuts"); keys: help.primary + "/"; onTriggered: help.open() }
     }
     OpenSubtitlesPanel {
         id: downloads

@@ -171,7 +171,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
     const auto capture = [&] { frame(); return target->toImage(); };
     // A software-rendered frame can take longer than the middle of a 200 ms
     // slide. Limit animation steps only while sampling intermediate geometry.
-    // The idle deadline and settled caption checks still run on the normal clock.
+    // Idle deadlines and settled states still run on the normal clock.
     struct SlideClock : QAnimationDriver {
         qint64 time = 0;
         QElapsedTimer wall;
@@ -202,6 +202,10 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         if (!output.isEmpty()) capture().save(output + ".failed.png");
         qCritical().noquote() << "FAIL" << name << player.error << "time" << player.position << "/" << player.duration;
         return false;
+    };
+    const auto waitForSlide = [&](const char *name, auto check) {
+        SlideClock clock;
+        return until(name, check, &clock);
     };
     const auto orientedVideo = [&] {
         const QImage im = capture();
@@ -412,7 +416,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             };
             const auto originalSize = video->size();
             pointer(video, .12, QEvent::MouseMove);
-            if (!toggleSync(true) || !until("drawer animates over stable video backing", [&] {
+            if (!toggleSync(true) || !waitForSlide("drawer animates over stable video backing", [&] {
                 return bottom->opacity() > 0 && bottom->opacity() < 1 && viewport->height() < originalSize.height()
                     && video->size() == originalSize;
             })) return false;
@@ -719,7 +723,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
                 if (!toggleSync(true) || !until("closing visual sync restores playback geometry and focus", [&] {
                     return !bottom->isVisible() && video->size() == originalSize && window.activeFocusItem() == video;
                 })) return false;
-                if (!toggleSync(true) || !until("visual sync begins reopening", [&] {
+                if (!toggleSync(true) || !waitForSlide("visual sync begins reopening", [&] {
                     return bottom->opacity() > .1 && bottom->opacity() < .95;
                 })) return false;
                 if (!toggleSync(true) || !until("reversing the drawer restores full video", [&] {
@@ -760,7 +764,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
                 if (!toggleSync(false) || !until("closing timing restores playback geometry and focus", [&] {
                     return !side->isVisible() && video->size() == originalSize && window.activeFocusItem() == video;
                 })) return false;
-                if (!toggleSync(false) || !until("timing slides beside a stable video surface", [&] {
+                if (!toggleSync(false) || !waitForSlide("timing slides beside a stable video surface", [&] {
                     return side->opacity() > .1 && side->opacity() < .95 && video->size() == originalSize
                         && viewport->width() == side->x() && viewport->width() < originalSize.width();
                 })) return false;
@@ -895,6 +899,41 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
                 && feedback->property("symbol") == "skipForward" && feedback->property("message") == "0:10 / 0:12";
         })) return false;
         if (!output.isEmpty()) capture().save(output + ".seek.png");
+        const auto shiftKey = [&](bool held) {
+            QKeyEvent key(held ? QEvent::KeyPress : QEvent::KeyRelease, Qt::Key_Shift,
+                          held ? Qt::NoModifier : Qt::ShiftModifier);
+            QCoreApplication::sendEvent(&window, &key);
+        };
+        const auto skipButtons = [&](int seconds) {
+            for (const auto *name : {"back", "forward"}) {
+                auto *button = item(name);
+                if (!button || !button->isVisible() ||
+                    button->property("symbol").toString() != QString::fromLatin1(name) + QString::number(seconds) ||
+                    !button->property("label").toString().contains(QString::number(seconds))) return false;
+            }
+            return true;
+        };
+        const auto shiftClick = [&](const char *name) {
+            auto *button = item(name);
+            const auto point = button->mapToScene(button->boundingRect().center());
+            mouse(point, QEvent::MouseButtonPress, Qt::LeftButton, Qt::ShiftModifier);
+            mouse(point, QEvent::MouseButtonRelease, Qt::NoButton, Qt::ShiftModifier);
+        };
+        shiftKey(true);
+        if (!until("holding Shift changes both skip icons and labels before a click", [&] {
+            return skipButtons(5) && std::abs(player.position - 10) < .2;
+        })) return false;
+        if (!output.isEmpty()) capture().save(output + ".shift.png");
+        shiftClick("back");
+        if (!until("Shift-click skips back five seconds", [&] {
+            return skipButtons(5) && std::abs(player.position - 5) < .2;
+        })) return false;
+        shiftClick("forward");
+        if (!until("Shift-click skips forward five seconds", [&] {
+            return skipButtons(5) && std::abs(player.position - 10) < .2;
+        })) return false;
+        shiftKey(false);
+        if (!until("releasing Shift restores ten-second skips", [&] { return skipButtons(10); })) return false;
         if (!until("numeric episode order, no subfolders", [&] {
             return player.episodes == QStringList{"Episode 2.mkv", "Episode 10.mkv"} && player.episode == 0;
         })) return false;
@@ -902,7 +941,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         auto *left = item("leftPanel");
         auto *pictureArea = item("videoViewport");
         click(item("episodesButton"), .5);
-        if (!until("left sidebar moves video and controls together with a stable backing", [&] {
+        if (!waitForSlide("left sidebar moves video and controls together with a stable backing", [&] {
             return left && left->opacity() > 0 && left->opacity() < 1 && pictureArea->x() > 0
                 && pictureArea->x() == rail->x() && video->size() == beforeSidebar;
         })) return false;
@@ -1042,6 +1081,9 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         })) return false;
         if (!output.isEmpty()) capture().save(output + ".pip-audio.png");
         window.resize(400, 225);
+        shiftKey(true);
+        if (!until("PiP shows five-second skips while Shift is held", [&] { return skipButtons(5); })) return false;
+        shiftKey(false);
         const auto hiddenControls = [&] {
             return !rail->isVisible() && !rail->isEnabled() && rail->y() == root.height() && timing("sub-pos", 100);
         };
@@ -1054,10 +1096,6 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             return rail->isVisible() && fraction > .1 && fraction < .9 && video->height() == root.height()
                 && std::abs(qualityPrefs->property("clearance").toDouble() - lift) < .001
                 && timing("sub-pos", 100 - lift);
-        };
-        const auto waitForSlide = [&](const char *name, auto check) {
-            SlideClock clock;
-            return until(name, check, &clock);
         };
         // Track the actual paused SRT glyphs above the moving rail, excluding its icons.
         const auto captionBottom = [&] {
@@ -1213,6 +1251,9 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         if (!full) return false;
         click(full, .5);
         if (!until("fullscreen state", [&] { return root.property("fullscreen").toBool() && shownControls(); })) return false;
+        shiftKey(true);
+        if (!until("fullscreen shows five-second skips while Shift is held", [&] { return skipButtons(5); })) return false;
+        shiftKey(false);
         if (!space() || !until("indicatorAvailableInFullscreen", [&] {
             return !player.paused && card("play", "Playing") && feedback->position() == QPointF(28,28);
         })) return false;
@@ -1337,12 +1378,56 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         })) return false;
 #include "PreferencesChecks.inc"
 #include "OnlineChecks.inc"
+        auto *menu = root.findChild<QObject *>("playbackMenu");
+        {
+            const QPointF point = video->mapToScene({video->width() * .85, video->height() * .8});
+            for (auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+                QMouseEvent event(type, point, point, window.mapToGlobal(point), Qt::RightButton,
+                                  type == QEvent::MouseButtonPress ? Qt::RightButton : Qt::NoButton, Qt::NoModifier);
+                QCoreApplication::sendEvent(&window, &event);
+            }
+        }
+        if (!menu || !until("right click opens an undimmed playback menu inside the window", [&] {
+            auto *bg = menu->property("background").value<QQuickItem *>();
+            return menu->property("opened").toBool() && !menu->property("dim").toBool()
+                && bg && root.boundingRect().contains(bg->mapRectToScene(bg->boundingRect()))
+                && item("menuJump") && item("menuHelp")
+                && !toggle->property("enabled").toBool();
+        })) return false;
+        pointer(item("menuJump"), .5, QEvent::MouseMove);
+        if (!until("playback menu highlights navigation on hover", [&] {
+            return item("menuJump")->property("highlighted").toBool();
+        })) return false;
+        if (!output.isEmpty()) capture().save(output + ".menu.png");
         auto *help = root.findChild<QObject *>("shortcutsPopup");
-        if (!help || !QMetaObject::invokeMethod(help, "open") ||
-            !until("shortcut help opens and blocks playback keys", [&] {
-                return help->property("visible").toBool() && !toggle->property("enabled").toBool();
-            })) return false;
-        QMetaObject::invokeMethod(help, "close");
+        click(item("menuHelp"), .5);
+        if (!help || !until("menu opens shortcut help and blocks playback keys", [&] {
+            return !menu->property("visible").toBool() && help->property("visible").toBool()
+                && !toggle->property("enabled").toBool();
+        })) return false;
+        auto *list = item("shortcutList");
+        auto *done = item("closeShortcuts");
+        const auto beforeHelp = window.size();
+        window.resize(980, 960);
+        if (!until("wide shortcut sheet uses platform keys and two columns", [&] {
+            return list && done && help->property("opened").toBool() && help->property("wide").toBool()
+#ifdef Q_OS_MACOS
+                && help->property("primary").toString() == QStringLiteral("⌘ ")
+#else
+                && help->property("primary").toString() == "Ctrl+"
+#endif
+                && list->width() > 660 && done->isVisible();
+        })) return false;
+        if (!output.isEmpty()) capture().save(output + ".shortcuts.png");
+        window.resize(420, 470);
+        if (!until("compact shortcut sheet scrolls with Done outside the list", [&] {
+            return !help->property("wide").toBool() && list->width() < 400 &&
+                list->property("contentHeight").toReal() > list->height() &&
+                done->mapToScene({0, 0}).y() >= list->mapToScene({0, list->height()}).y();
+        })) return false;
+        if (!output.isEmpty()) capture().save(output + ".shortcuts-compact.png");
+        click(done, .5);
+        window.resize(beforeHelp);
         if (!until("shortcut help releases the modal overlay before the next click", [&] {
             return !help->property("visible").toBool() && toggle->property("enabled").toBool();
         })) return false;

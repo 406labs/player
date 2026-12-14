@@ -14,10 +14,13 @@
 #include "VideoSurface.h"
 #include "UiWatchdog.h"
 #include "Updates.h"
-#ifdef Q_OS_MACOS
+#if defined(Q_OS_MACOS) || defined(Q_OS_LINUX)
 #include "SwiftPreferences.h"
+#include <QMessageBox>
+#include <QPushButton>
 #endif
 #include <QApplication>
+#include <QKeyEvent>
 #include <QSinglePointEvent>
 #include <QColorDialog>
 #include <QPainter>
@@ -46,9 +49,11 @@
 class Shell : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool fullscreen READ fullscreen NOTIFY fullscreenChanged)
+    Q_PROPERTY(bool shiftHeld READ shiftHeld NOTIFY shiftHeldChanged)
 signals:
     void pointerActivity(bool inside);
     void fullscreenChanged();
+    void shiftHeldChanged();
 public:
     Shell(QQuickWindow &window, Playback &player, bool hidden) : window(window), player(player), hidden(hidden) {
         window.installEventFilter(this);
@@ -65,6 +70,7 @@ public:
     }
     QQuickItem *ui = nullptr;
     bool fullscreen() const { return window.windowState() == Qt::WindowFullScreen; }
+    bool shiftHeld() const { return shiftDown; }
     Q_INVOKABLE QString pickColor(QColor initial) {
         if (hidden) return {};
         const auto color = QColorDialog::getColor(initial, nullptr, tr("Theme color"));
@@ -175,22 +181,44 @@ public:
         else if (window.windowState() == Qt::WindowFullScreen) toggleFullscreen();
     }
 private:
+    bool shiftDown = false;
+    void setShiftHeld(bool held) {
+        if (shiftDown == held) return;
+        shiftDown = held;
+        emit shiftHeldChanged();
+    }
     // Watch the window before controls or PiP drag handles consume the event.
     // Quick can resend hover events on a repaint under a stationary cursor.
     bool eventFilter(QObject *object, QEvent *event) override {
         switch (event->type()) {
+        case QEvent::KeyPress:
+        case QEvent::KeyRelease: {
+            const auto *key = static_cast<QKeyEvent *>(event);
+            if (key->key() == Qt::Key_Shift && !key->isAutoRepeat())
+                setShiftHeld(event->type() == QEvent::KeyPress);
+            break;
+        }
+        case QEvent::FocusOut:
+            setShiftHeld(false);
+            break;
+        case QEvent::FocusIn:
         case QEvent::Enter:
-            emit pointerActivity(true);
+            if (!hidden) setShiftHeld(QGuiApplication::queryKeyboardModifiers().testFlag(Qt::ShiftModifier));
+            if (event->type() == QEvent::Enter) emit pointerActivity(true);
             break;
         case QEvent::Leave:
             emit pointerActivity(false);
             break;
         case QEvent::MouseMove:
         case QEvent::MouseButtonPress:
+        case QEvent::MouseButtonDblClick:
         case QEvent::MouseButtonRelease:
         case QEvent::Wheel: {
+            // PiP can receive a click while another window has keyboard focus.
+            const auto *pointer = static_cast<QSinglePointEvent *>(event);
+            setShiftHeld(pointer->modifiers().testFlag(Qt::ShiftModifier));
             // A grabbed slider still receives moves and releases outside the window.
-            const auto pos = static_cast<QSinglePointEvent *>(event)->position();
+            const auto pos = pointer->position();
             emit pointerActivity(pos.x() >= 0 && pos.x() < window.width() &&
                                  pos.y() >= 0 && pos.y() < window.height());
             break;
@@ -294,9 +322,10 @@ int main(int argc, char **argv) {
     args.addVersionOption();
     args.addHelpOption();
     args.addOption({"headless", "Run the graphics smoke test with an offscreen scene."});
-#ifdef Q_OS_MACOS
+#if defined(Q_OS_MACOS) || defined(Q_OS_LINUX)
     args.addOption({"check-migration", "Rehearse migration from a copied Swift profile into temporary storage.", "directory"});
     args.addOption({"import-profile", "Import a copied Swift profile into Player Qt and exit.", "directory"});
+    args.addOption({"import-installed-profile", "Import the installed Player profile and exit."});
     args.addOption({"rollback-profile", "Undo the last profile import and exit."});
 #endif
     args.addOption({"soak", "Repeat the headless playback stress test for at least this many seconds.", "seconds"});
@@ -325,15 +354,17 @@ int main(int argc, char **argv) {
 #endif
     const bool offscreen = smoke && !presentationTest;
     const QString media = args.positionalArguments().value(0);
-#ifdef Q_OS_MACOS
+#if defined(Q_OS_MACOS) || defined(Q_OS_LINUX)
     const bool importing = args.isSet("import-profile");
     const bool rollback = args.isSet("rollback-profile");
-    if (importing || rollback) {
-        if (importing == rollback || (importing && args.value("import-profile").trimmed().isEmpty())
+    const bool installed = args.isSet("import-installed-profile");
+    if (importing || rollback || installed) {
+        if (int(importing) + int(rollback) + int(installed) != 1 || (importing && args.value("import-profile").trimmed().isEmpty())
             || smoke || args.isSet("settings") || args.isSet("check-migration") || !args.positionalArguments().isEmpty()) {
             qCritical("Run one profile operation on its own with Player Qt closed.");
             return 2;
         }
+        if (installed) return importInstalledProfile(LegacyProfile::installed());
         return migrateProfile(args.value("import-profile"), rollback);
     }
 #endif
@@ -345,7 +376,7 @@ int main(int argc, char **argv) {
         if (!settings.isValid()) { qCritical("Cannot create temporary profile"); return 2; }
         QSettings::setDefaultFormat(QSettings::IniFormat);
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settings.path());
-#ifdef Q_OS_MACOS
+#if defined(Q_OS_MACOS) || defined(Q_OS_LINUX)
         if (args.isSet("check-migration")) {
             if (args.value("check-migration").isEmpty() || soakSeconds || benchmark || !media.isEmpty() || args.isSet("settings")) return 2;
             return checkMigration(args.value("check-migration"));
@@ -354,8 +385,30 @@ int main(int argc, char **argv) {
         if (!QFileInfo(media).isFile()) { qCritical("Smoke test requires a fixture file"); return 2; }
         if (benchmark) QSettings().setValue("playbackSettings/quality", 1);
     }
-#ifdef Q_OS_MACOS
+#if defined(Q_OS_MACOS) || defined(Q_OS_LINUX)
     if (args.isSet("check-migration")) { qCritical("Migration rehearsal requires --headless"); return 2; }
+    if (!smoke && !recoverInterruptedImport()) {
+        QMessageBox::critical(nullptr, QObject::tr("Player Qt"),
+            QObject::tr("Couldn’t recover the interrupted import. Close other copies of Player Qt and try again."));
+        return 1;
+    }
+    const auto legacy = LegacyProfile::installed();
+    if (!smoke && !qEnvironmentVariableIsSet("PLAYER_QT_IMPORT_PREFERENCES")
+        && !qEnvironmentVariableIsSet("PLAYER_QT_IMPORT_HISTORY") && !qEnvironmentVariableIsSet("PLAYER_QT_IMPORT_PLAYBACK")
+        && shouldOfferImport(legacy)) {
+        QMessageBox prompt(QMessageBox::Question, QObject::tr("Welcome to Player Qt"),
+            QObject::tr("Bring your history and settings over from Player?"));
+        prompt.setInformativeText(QObject::tr("Copy playback progress, bookmarks, themes and preferences. Your original Player data stays in place."));
+        auto *copy = prompt.addButton(QObject::tr("Import from Player"), QMessageBox::AcceptRole);
+        prompt.setDefaultButton(copy);
+        prompt.addButton(QObject::tr("Start fresh"), QMessageBox::RejectRole);
+        prompt.exec();
+        if (prompt.clickedButton() == copy && importInstalledProfile(legacy) != 0) {
+            QMessageBox::warning(nullptr, QObject::tr("Import failed"),
+                QObject::tr("Player Qt couldn’t import your profile. Your original files are unchanged. Reopen Player Qt to try again or start fresh."));
+            return 1;
+        }
+    }
     if (!smoke && qEnvironmentVariableIsSet("PLAYER_QT_IMPORT_PREFERENCES")) {
         QSettings destination;
         if (!importSwiftPreferences(qEnvironmentVariable("PLAYER_QT_IMPORT_PREFERENCES"), destination)) {

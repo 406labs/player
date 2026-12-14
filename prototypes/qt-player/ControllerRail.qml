@@ -6,6 +6,7 @@ Rectangle {
     property var host
     property var tools
     readonly property bool compact: !preview && host.compact
+    readonly property int skipSeconds: !preview && shell.shiftHeld ? 5 : 10
     readonly property var options: ui.layout
     readonly property int side: compact ? 32 : ui.buttonSize
     readonly property int gap: compact ? 0 : options.gap
@@ -41,8 +42,9 @@ Rectangle {
         }
         ControlButton {
             objectName: "back"
-            symbol: "back"; label: qsTr("Back 10 seconds"); visible: rail.compact ? rail.width >= 320 : rail.options.skip
-            onClicked: playback.skip(-10)
+            symbol: "back" + rail.skipSeconds; label: qsTr("Back %1 seconds").arg(rail.skipSeconds)
+            visible: rail.compact ? rail.width >= 320 : rail.options.skip
+            onClicked: playback.skip(-rail.skipSeconds)
         }
         ControlButton {
             objectName: "play"
@@ -52,8 +54,9 @@ Rectangle {
         }
         ControlButton {
             objectName: "forward"
-            symbol: "forward"; label: qsTr("Forward 10 seconds"); visible: rail.compact ? rail.width >= 320 : rail.options.skip
-            onClicked: playback.skip(10)
+            symbol: "forward" + rail.skipSeconds; label: qsTr("Forward %1 seconds").arg(rail.skipSeconds)
+            visible: rail.compact ? rail.width >= 320 : rail.options.skip
+            onClicked: playback.skip(rail.skipSeconds)
         }
         ControlButton {
             objectName: "next"
