@@ -1,5 +1,6 @@
 #include "SwiftPreferences.h"
 #include "PlaybackStore.h"
+#include "SwiftHistory.h"
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QFile>
@@ -100,5 +101,33 @@ int main(int argc, char **argv) {
     CHECK(QJsonDocument::fromJson(settings.value("history/recent").toByteArray()).array() == updated);
     QFile original(record(older));
     CHECK(original.open(QIODevice::ReadOnly) && original.readAll() == valid);
+#ifdef Q_OS_MACOS
+    // A real Finder bookmark follows a local rename.
+    const auto before = QUrl::fromLocalFile(older);
+    auto fileUrl = before.toCFURL();
+    auto bookmark = CFURLCreateBookmarkData(nullptr, fileUrl, 0, nullptr, nullptr, nullptr);
+    CFRelease(fileUrl);
+    CHECK(bookmark);
+    const auto encoded = QByteArray::fromCFData(bookmark).toBase64();
+    CFRelease(bookmark);
+    const auto moved = copy.filePath("Moved.mkv");
+    CHECK(QFile::rename(older, moved));
+    const auto converted = swiftHistory(QJsonArray{
+        QJsonObject{{"url", before.toString()}, {"bookmark", QString::fromLatin1(encoded)}, {"lastPlayed", 2}},
+        QJsonObject{{"url", QUrl::fromLocalFile(media).toString()}, {"bookmark","invalid!"}}
+    }, 50);
+    CHECK(converted.size() == 2 && QFileInfo(converted.first().toMap()["path"].toString()) == QFileInfo(moved));
+    CHECK(converted.last().toMap()["path"] == media);
+    settings.clear();
+    const auto relocated = QJsonDocument(QJsonArray{
+        QJsonObject{{"url", before.toString()}, {"bookmark", QString::fromLatin1(encoded)}, {"lastPlayed", 2}, {"position", 42}},
+        QJsonObject{{"url", QUrl::fromLocalFile(QFileInfo(moved).canonicalFilePath()).toString()}, {"lastPlayed", 1}}
+    }).toJson();
+    CHECK(write(copy.filePath("History.json"), relocated));
+    CHECK(importInstalledProfile(installed) == 0);
+    const auto merged = QJsonDocument::fromJson(settings.value("history/recent").toByteArray()).array();
+    CHECK(merged.size() == 1 && merged.first()["position"] == 42);
+    CHECK(migrateProfile({}, true) == 0 && settings.allKeys().isEmpty());
+#endif
     return 0;
 }
