@@ -1,0 +1,107 @@
+name: Qt desktop preview
+
+on:
+  workflow_dispatch:
+    inputs:
+      draft:
+        description: Prepare an unpublished Qt release after all platforms pass
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    name: Preview on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      PLAYER_QT_SOAK_SECONDS: "90"
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Qualify macOS bundle
+        if: runner.os == 'macOS'
+        working-directory: prototypes/qt-player
+        run: |
+          brew install qtdeclarative qtsvg mpv ffmpeg chromaprint
+          bash qualify.sh build preview
+      - name: Qualify Ubuntu DEB
+        if: runner.os == 'Linux'
+        working-directory: prototypes/qt-player
+        # Match the VM's Qt and mpv packages. Xvfb uses software OpenGL.
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src -e PLAYER_QT_SOAK_SECONDS \
+            -e DEBIAN_FRONTEND=noninteractive ubuntu:26.04 bash -ec '
+              apt-get update
+              apt-get install -y --no-install-recommends \
+                cmake build-essential qt6-declarative-dev libqt6opengl6-dev \
+                libmpv-dev libchromaprint-dev ffmpeg qt6-qpa-plugins \
+                qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts \
+                qml6-module-qtquick-templates qml6-module-qtquick-window qml6-module-qtqml-workerscript \
+                libgl1-mesa-dri xvfb xauth
+              bash qualify.sh build preview
+              apt-get -s install "$PWD"/preview/*.deb
+            '
+      - uses: msys2/setup-msys2@v2
+        if: runner.os == 'Windows'
+        with:
+          msystem: CLANG64
+          update: true
+          install: >-
+            mingw-w64-clang-x86_64-clang mingw-w64-clang-x86_64-llvm
+            mingw-w64-clang-x86_64-cmake mingw-w64-clang-x86_64-ninja
+            mingw-w64-clang-x86_64-qt6-declarative mingw-w64-clang-x86_64-mpv
+            mingw-w64-clang-x86_64-ffmpeg mingw-w64-clang-x86_64-chromaprint
+            mingw-w64-clang-x86_64-mesa
+      - name: Qualify Windows ZIP
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        working-directory: prototypes/qt-player
+        run: bash qualify.sh build preview
+      - name: Verify and name update package
+        shell: bash
+        working-directory: prototypes/qt-player
+        run: bash update/prepare-release.sh preview "$RUNNER_OS" "$RUNNER_ARCH" dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: player-qt-preview-${{ runner.os }}-${{ runner.arch }}
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+          path: prototypes/qt-player/dist/*
+
+  draft:
+    if: inputs.draft
+    needs: preview
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: player-qt-preview-*
+          merge-multiple: true
+          path: dist
+      - name: Prepare a draft for manual review
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          version=$(cat ../prototypes/qt-player/VERSION.txt)
+          packages=(Player-Qt-"$version"-*.zip Player-Qt-"$version"-*.deb)
+          test "${#packages[@]}" -eq 3
+          for file in "${packages[@]}"; do sha256sum -c "$file.sha256"; done
+          flags=(--draft --latest=false)
+          if [[ $version == *-beta.* ]]; then flags+=(--prerelease); fi
+          gh release create "qt-v$version" --title "Player Qt $version" --target "$GITHUB_SHA" \
+            "${flags[@]}" "${packages[@]}" *.sha256

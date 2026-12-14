@@ -4,9 +4,21 @@ This standalone C++ and QML executable exercises the shared desktop UI proposed 
 
 See [beta qualification](BETA.md) for current test results, packaging, extended playback tests, a Swift comparison and migration checks. The Swift apps remain the release builds.
 
+## Updates
+
+**About Player Qt** opens **Settings → Updates**. **Check for Updates** opens the same page and checks immediately. Both commands are in the application menu on macOS and under **F10 → Help** on Linux and Windows.
+
+Stable follows final releases. Beta also includes previews. The first launch uses the channel of the installed build. Changing channels never downgrades the app. Automatic checks use GitHub’s public releases API once a day by default. Disable them in Settings to check manually. An available release appears on History. Downloads and installation each require a click.
+
+The [Qt feed](Updates.cpp) accepts published `qt-vX.Y.Z` releases and `qt-vX.Y.Z-beta.N` prereleases with a matching OS and processor. It verifies size and SHA-256 against the GitHub release asset metadata. This trusts GitHub and the release account. A checksum alone cannot establish publisher identity.
+
+Use a writable macOS application folder, an extracted Windows portable package with its version marker, or an installed Ubuntu DEB. macOS checks the bundle identity, architecture, version and signature before exchanging bundles. Windows checks the portable package version and preserves the previous folder in a sibling staging directory. Signed builds also check the Mac team or Windows publisher. Ubuntu requires system approval through PolicyKit and currently supports upgrades with dependencies already installed.
+
+See [beta qualification](BETA.md#packaging-updates) for packaging. The default tests use local responses. Run `update-tests --live` from the build directory for a read-only public feed check with temporary preferences.
+
 ## Try it
 
-From the repository root, with CMake, a C++17 compiler, Qt 6.4+ Quick, Network, Concurrent, OpenGL and Widgets development files, libmpv (mpv 0.38 or later), and both ffmpeg and ffprobe on PATH, run
+From the repository root, with CMake, a C++17 compiler, Qt 6.4+ Quick, Network, Concurrent, OpenGL and Widgets development files, libchromaprint, libmpv (mpv 0.38 or later), and both ffmpeg and ffprobe on PATH, run
 
 ```sh
 cmake -S prototypes/qt-player -B .build/qt-player -DCMAKE_BUILD_TYPE=Release
@@ -14,11 +26,17 @@ cmake --build .build/qt-player --parallel
 .build/qt-player/player-qt
 ```
 
-Start on **History**. Open a local file, drop it into the window, or pass its path on the command line. Right-click the video for navigation, settings, shortcut help and history. The Episodes sidebar lists readable media in the current folder in numeric order, skips subfolders and shows saved progress. Drop a subtitle file onto an open video or use the captions menu.
+The window opens at 1120 × 740 when space allows. On **History**, the heading, search field, cards and expanded files scroll together beneath the fixed toolbar. Use Command+F on macOS or Ctrl+F elsewhere to return to search.
+
+The macOS menu bar exposes File, Edit, Playback, View and Help. On Linux and Windows, press F10 for the same commands. On macOS, the app accepts local file-open events from Finder. Installing the preview does not change the default player.
+
+Desktop playback publishes Now Playing information and receives transport commands through MediaPlayer on macOS, MPRIS on Linux and System Media Transport Controls on Windows. The player requests that the display stay awake while video is playing and releases the request on pause or close. Linux requires Qt DBus at build time and a session bus at runtime. Headless tests skip registration with the desktop.
+
+Open a local file, drop it into the window, or pass its path on the command line. Right-click the video for navigation, settings, shortcut help and history. The Episodes sidebar lists readable media in the current folder in numeric order, skips subfolders and shows saved progress. Drop a subtitle file onto an open video or use the captions menu.
 
 | Action | Shortcut |
 | --- | --- |
-| Open file / show episodes | Ctrl+O / Ctrl+E (Command on macOS) |
+| Open file / toggle the Episodes and Chapters sidebar | Ctrl+O / Ctrl+E (Command on macOS) |
 | Previous / next file | P / N or F7 / F9 |
 | Play or pause | Space or F8 |
 | History / open containing folder | Ctrl+Shift+H / Ctrl+R |
@@ -27,7 +45,7 @@ Start on **History**. Open a local file, drop it into the window, or pass its pa
 | Bookmark now / bookmark a typed time / remove nearest | B / Ctrl+B / Shift+B |
 | Previous / next bookmark | Shift+P / Shift+N |
 | Open subtitle file / find subtitles online | Ctrl+Shift+O / Ctrl+Shift+D |
-| Subtitle timing / visual sync | Ctrl+Alt+S / Ctrl+S |
+| Visual subtitle sync | Ctrl+S |
 | Mark clip start / end | Alt+[ / Alt+] |
 | Open or close clip editor | Ctrl+Alt+E |
 | Adjust a focused trim handle by one frame or one second | Left or Right / Shift with Left or Right |
@@ -42,7 +60,9 @@ Start on **History**. Open a local file, drop it into the window, or pass its pa
 | Fullscreen / restore | F / Escape |
 | Picture in picture | Ctrl+Alt+P (Command+Option+P on macOS) |
 
-The default rail follows the Swift controller dimensions. Below 538 logical pixels the timeline moves above the buttons. Below 398 pixels the utility controls move into **More**. In fullscreen and PiP, controls hide after three seconds without pointer activity, even when paused or hovering over the rail. Moving the pointer anywhere inside the window reveals the controls and restarts the timer. Scrubbing and open panels keep the controls visible.
+The left sidebar slides in beside the video and playback controls. For files with chapters, select **Chapters** to search by title or jump to a chapter. **Current chapter** clears the filter and returns to the playing chapter. On narrow windows the panel can cover part of the video to leave room for the controls.
+
+The default rail follows the Swift controller dimensions. Below 538 logical pixels the timeline moves above the buttons. Below 398 pixels the utility controls move into **More**. In fullscreen and PiP, controls hide after three seconds without pointer activity, even when paused or hovering over the rail. Moving the pointer anywhere inside the window reveals the controls and restarts the timer. In PiP, the controls also slide away as soon as the pointer leaves the window and slide back in on entry. Scrubbing and open panels keep the controls visible.
 
 Comma and period pause playback and show a Previous frame or Next frame card. When using VideoToolbox, the first backward step switches to software decoding for frame inspection. Resuming playback restores the original decoder setting.
 
@@ -52,33 +72,68 @@ Hold and drag the timeline to pause temporarily. Releasing it restores the prior
 
 ### Settings
 
-Open **Settings** from History, press Command+, on macOS or Ctrl+, elsewhere, or launch with `--settings`. Appearance supports System, Light and Dark, three built-in themes and two editable examples based on the reference screenshots. Edit and duplicate work on a draft. Reset retains saved custom themes. The Qt preferences are independent of the Swift installation.
+Open **Settings** from History, press Command+, on macOS or Ctrl+, elsewhere, or launch with `--settings`. Appearance offers four built-in themes and two editable examples. New installs start with **Mono** in System mode, with black accents on white in Light and white accents on black in Dark. Existing profiles keep their theme. **Create new…** starts a draft with both palettes from the selected theme. Reset retains saved custom themes. The Qt preferences are independent of the Swift installation.
 
-Controller previews the actual rail with a sample time. Playback includes the Swift rendering profiles. Automatic checks power every ten seconds and uses High Quality on AC or when power status is unknown. The subtitle appearance controls update libmpv while playing. Theme changes recolor the running app icon using the accent and background.
+Controller previews the actual rail with a sample time. Playback includes the Swift rendering profiles. Automatic uses High Quality on AC or when power status is unknown, and Efficient on battery. When the power source switches profiles, a brief card appears over playing or paused media. macOS uses power notifications, with a ten-second polling fallback also used on Windows and Linux. Manual choices apply silently. The subtitle appearance controls update libmpv while playing. Theme changes recolor the running app icon using the accent and background.
 
 ### Integrations
 
 - **Finder** appears only on macOS. It can move the last-seen tag within a folder and save watch progress in comments. Both options default to off. Comments require Automation permission. Turning either feature off leaves existing metadata in place.
-- **OpenSubtitles** uses a separate API key and optional sign-in. Keys and tokens use Keychain on macOS, Credential Manager on Windows and secret-tool with a Secret Service provider on Linux. Install libsecret-tools on Ubuntu. Passwords are used only for sign-in. Searches can send search terms and a media fingerprint. Downloaded subtitles are cached locally with an optional copy beside the file.
+- **OpenSubtitles** uses an API key and optional sign-in. On macOS, Qt uses the original Player’s language and save-beside settings if you haven’t chosen your own. When you open OpenSubtitles, Qt can read Player’s saved key, username and session from Keychain. Changes and removal in Qt leave Player’s account intact. Windows uses Credential Manager. Linux uses secret-tool with a Secret Service provider (install libsecret-tools on Ubuntu). Searches can send search terms and a media fingerprint. Downloaded subtitles are cached locally with an optional copy beside the file.
+
+**Remember password** is off by default. Select it when signing in, or open **Settings → OpenSubtitles → Remember password…** if you’re already signed in. Player saves the password in the same system credential store after a successful login. If OpenSubtitles rejects your session, Player signs in once and retries the interrupted search or download. A rejected login or a second rejection returns you to the password prompt. You can also choose **Continue without account** to sign out and use the anonymous allowance.
+
+**Forget password** removes the saved password and keeps the current session active. Signing out, changing the API key or removing it also removes the saved password. If secure storage is unavailable, Player leaves the password unsaved and displays a warning.
 - **TVmaze** features start off. Choose posters, episode details, missing episode warnings, season progress, series details, cast or episode order individually. When enabled, lookups can send a series name and episode identifiers to TVmaze. History uses a local frame when no remote image is available. **See Files** includes files in the folder that have never been opened.
 
 ### Timing, clips and episode skipping
 
-Open **Visual sync** from the subtitle menu. Choose a line in the transcript, match it to playback, correct drift with a second match, or shift just the following cues. The waveform uses the selected audio track. Scoped corrections are stored per track and reapplied via a temporary subtitle file. Use Export for a corrected copy. Picture-based subtitles have no editable transcript.
+With Visual Subtitle Sync open, press **⌘F** on Mac or **Ctrl+F** elsewhere to find a line. Type words in any order. Search ignores accents and tolerates small typos. Press Return or Shift+Return to center the next or previous match without seeking. Escape clears the search. Drag a line to shift the track, or hold ⌘ or Ctrl to shift from that line onward. **Undo shift** steps back through changes until you switch files or subtitle tracks. **Export…** saves synced SRT or preserves ASS styling for styled subtitles. Use an `.srt` filename to save a plain copy of a styled track.
+
+**Command+S** on macOS or **Ctrl+S** on Windows and Linux toggles the full-width **Visual Subtitle Sync** drawer below the playback controls.
+
+Scroll horizontally or vertically in the drawer to pan. Command-scroll to zoom around the pointer. If the whole file fits in the timeline, zoom in first. Select **Center on cursor** to resume following playback. Drag any cue to preview the whole track moving together. Hold Command when starting a drag to move only that cue and later cues. Hold Option to bypass snapping. Release to apply the shift as one edit or press Escape to cancel. Use Ctrl and Alt for these modifiers outside macOS. Corrections are stored per track. Picture-based subtitles have no editable cues.
 
 Right-click video for **Export clip** or set a range with two bookmarks. Drag to trim, preview the selection and choose an output folder. FFmpeg writes supported video and audio together or separately and can include a cropped text subtitle sidecar. The clip appears in the destination after successful export. Cancelling discards staged files.
 
-The player checks chapter names and can compare audio with nearby episodes. Local fingerprints are versioned separately from Swift and do not contain playable audio. Set the cache budget to zero to avoid retaining fingerprints. Automatic skipping defaults to off. Restore a dismissed segment from the video menu or seek back to watch an automatically skipped section.
+The player checks chapter names and can compare audio with nearby episodes. Dashed sections on the timeline mark intros and outros. The cuts shrink to fit short segments within their detected times. Click **Skip Intro** or **Skip Outro** or press **I** during the segment to skip it. Automatic skipping defaults to off. Restore a dismissed segment from the video menu or seek back to watch an automatically skipped section.
+
+Qt uses Chromaprint to compare the selected audio track with nearby episodes and previously saved recordings. Once enough distinct recordings agree, Qt remembers the shared theme and can recognize it in a single episode. When a matching episode is still in the folder, Qt can also compare frames near the boundaries of short openings. Uncertain matches stay unmarked.
+
+The local cache holds fingerprints, file paths and track metadata. It contains no playable audio. Set the cache budget to zero to avoid retaining fingerprints. Older Qt `.sig` files still count toward the budget and can be cleared in Settings. The new matcher uses `.window` and `.theme` files.
+
+### Optional fingerprint import
+
+Qt never reads the original Player library automatically. To reuse a private copy of the Mac library, quit Player Qt and run this from `prototypes/qt-player`. Replace the first path with the copied `Library-v1` directory and use the cache limit from Playback settings.
+
+```sh
+python3 import-fingerprints.py "/path/to/copy/Library-v1" \
+  "$HOME/Library/Caches/PlayerPrototype/PlayerQt/signatures-v1" --limit-mb 100
+```
+
+The importer adds learned themes first, then individual recordings that fit. Existing entries are skipped. Keep this cache private and separate from distributed builds.
 
 ### Trying a copy of Swift data
 
-Start with the [temporary migration check](BETA.md#4-data-migration) on macOS. To seed the independent Qt profile later, set `PLAYER_QT_IMPORT_PREFERENCES` to a copy of the Swift preferences plist. This fills absent Qt keys for version 3 appearance, custom themes, controller layout, playback and subtitle options. Importing ignores credentials, network integrations and Finder settings. Unset the variable after import.
+On macOS, quit Player Qt and prepare a private directory containing copies of `Preferences.plist`, `History.json` and `Playback/`. Run the [temporary migration check](BETA.md#4-data-migration) before importing. Keep the originals and the copies outside the repository.
+
+```sh
+player='build/Player Qt.app/Contents/MacOS/Player Qt'
+copies='/path/to/private/profile-copy'
+"$player" --headless --check-migration "$copies" && "$player" --import-profile "$copies"
+```
+
+The import fills missing Qt preferences, including remembered track choices. It leaves credentials, online integrations and Finder preferences alone. Current Qt history takes priority. New recent files fill the remaining slots up to 50. All compatible Swift playback records are retained separately and looked up when files open, including after an offline drive returns. Saved Qt records take priority. Fingerprint caches have a [separate optional import](#optional-fingerprint-import).
+
+To undo a completed or interrupted import, quit Player Qt and run `"$player" --rollback-profile`. A journal protects the original history and preserves subsequent edits, new history entries and playback saves. A second import is blocked until rollback. The separate cache importer and older environment-variable imports have no journal.
+
+For preferences alone, set `PLAYER_QT_IMPORT_PREFERENCES` to a copy of the Swift preferences plist. This fills absent Qt keys for version 3 appearance, custom themes, controller layout, playback and subtitle options. Unset the variable after import.
 
 The prototype uses its own Qt settings under `PlayerPrototype/PlayerQt`. It remembers progress, bookmarks, track choices, per-track delays and external subtitle paths. On first use, set `PLAYER_QT_IMPORT_HISTORY` to a copy of Swift's History.json to seed the recent list. Set `PLAYER_QT_IMPORT_PLAYBACK` to a copy of the Playback directory for read-only lookup when opening media. Qt records take precedence. The reader tries Mac file identity where available and then path hashes. It reads attributes only on media inside the supplied copy directory. Unset both variables to stop looking up copies. Existing Qt records remain in place.
 
 History import uses local URLs. It cannot resolve moved files through Apple's opaque bookmarks or translate paths across machines. The importer leaves the input files and the shipping app's stores alone. Test with copies and a separate Qt profile before considering any upgrade.
 
-On macOS the build dependencies are available with `brew install cmake qtdeclarative mpv ffmpeg`. Ubuntu needs `cmake g++ qt6-declarative-dev libqt6opengl6-dev libmpv-dev ffmpeg qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts qml6-module-qtquick-templates qml6-module-qtqml-workerscript qml6-module-qtquick-window`. Install `qt6-wayland` for Wayland.
+On macOS the build dependencies are available with `brew install cmake qtdeclarative mpv ffmpeg chromaprint`. Ubuntu needs `cmake g++ qt6-declarative-dev libqt6opengl6-dev libmpv-dev libchromaprint-dev ffmpeg qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts qml6-module-qtquick-templates qml6-module-qtqml-workerscript qml6-module-qtquick-window`. Install `qt6-wayland` for Wayland.
 
 ### macOS development app
 
@@ -96,7 +151,7 @@ open ".build/qt-macos/Player Qt.app"
 Use an up-to-date MSYS2 CLANGARM64 shell from the repository root. The following commands build a native ARM64 executable and select the software renderer for this shell only.
 
 ```bash
-pacman -S --needed mingw-w64-clang-aarch64-{clang,cmake,ninja,qt6-declarative,mpv,ffmpeg,mesa}
+pacman -S --needed mingw-w64-clang-aarch64-{clang,cmake,ninja,qt6-declarative,mpv,ffmpeg,chromaprint,mesa}
 build=.build/qt-player
 cmake -S prototypes/qt-player -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_PREFIX_PATH="$(cygpath -m /clangarm64)"
@@ -157,7 +212,7 @@ The headless Qt run sends Space and arrow key events to the offscreen window and
 
 The same QML scene runs on Apple silicon, Ubuntu ARM64 and Windows ARM64. On the Mac, libmpv renders into a Qt Quick OpenGL framebuffer. On Mesa virgl, llvmpipe and softpipe, libmpv renders in software and the same QML item uploads the frame to its texture. Qt and libmpv get frame updates via callbacks. FFmpeg decodes one thumbnail at a time, then picks up the latest hover position. The player caches up to 48 frames for the current file. A switch to Metal, Vulkan or Direct3D rendering would require another integration path. See [Qt's framebuffer documentation](https://doc.qt.io/qt-6/qquickframebufferobject.html).
 
-The offscreen test checks thumbnail pixels during playback and compares a frame counter in each settled preview with the paused video after clicking, including a repeat visit within the same second. It also simulates PiP drags. Wayland skips absolute window movement and corner snapping. Native window-manager dragging, resizing, always-on-top behavior, pointer focus and transitions still need interactive verification. Startup time, power consumption and hardware acceleration on physical PCs remain open.
+The offscreen test checks thumbnail pixels during playback and compares a frame counter in each settled preview with the paused video after clicking, including a repeat visit within the same second. It also simulates PiP drags. While dragging, PiP snaps flush within 20 points of a usable screen edge or corner. Keep dragging past that range to move freely again. On Wayland, the compositor controls window placement and snapping. Native window-manager dragging, resizing, always-on-top behavior, pointer focus and transitions still need interactive verification. Startup time, power consumption and hardware acceleration on physical PCs remain open.
 
 ### Tested on December 12, 2026
 
