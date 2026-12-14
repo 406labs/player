@@ -10,7 +10,7 @@ Choose a 1.0 build from [Releases](https://github.com/406labs/player/releases) a
 
 | Platform | Intel or AMD (x64) | Arm (ARM64) |
 | --- | --- | --- |
-| macOS 15+ | — | [Player 1.0.0 DMG](https://github.com/406labs/player/releases/download/v1.0.0/Player-1.0.0-macOS-arm64.dmg) |
+| macOS 15+ | — | [Player 1.0.1 DMG](https://github.com/406labs/player/releases/download/v1.0.1/Player-1.0.1-macOS-arm64.dmg) |
 | Windows | `Player-Qt-…-Windows-x86_64.zip` | `Player-Qt-…-Windows-arm64.zip` |
 | Ubuntu 26.04 | `Player-Qt-…-Linux-x86_64.deb` | `Player-Qt-…-Linux-arm64.deb` |
 
