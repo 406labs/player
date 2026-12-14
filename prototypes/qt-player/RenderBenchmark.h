@@ -59,5 +59,5 @@ inline bool runRenderBenchmark(QQuickWindow &window, QQuickRenderControl &contro
     QTimer::singleShot(15000, &loop, [&] { if (!elapsed.isValid()) loop.exit(1); });
     check.start(100);
     request();
-    return loop.exec() == 0;
+    return loop.exec(QEventLoop::ExcludeUserInputEvents) == 0;
 }
