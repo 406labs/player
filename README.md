@@ -1,39 +1,53 @@
 # Player
 
-Player plays local video and audio on macOS, Windows and Linux. Player 1.0 uses Qt Quick and mpv across all three platforms. Open a file and watch it without scanning a library or setting up a server.
+Player plays local video and audio on **macOS, Windows and Linux**. The same Qt Quick interface and mpv engine power all three versions. Open a file and start watching without scanning a library or setting up a server.
 
-![Player paused during an episode's opening, with the Skip Intro button and a timeline preview labeled Intro](docs/screenshots/skip-intro.webp)
+[Downloads](https://github.com/406labs/player/releases) · [Desktop guide and shortcuts](src/desktop/README.md) · [Report a bug](https://github.com/406labs/player/issues/new)
 
-## Highlights
+## Install Player 1.0
 
-- **Skip intros and outros without setup.** Player compares audio fingerprints across nearby episodes to find the opening and ending theme, then shows **Skip Intro** / **Skip Outro** while they play.
-- **Fix out-of-sync subtitles in place.** Match a spoken line to the current time, fix drift with a second point, or drag subtitle blocks over the audio waveform. Export the result as SRT or ASS.
-- **Pick up where you left off.** Recent files are grouped by folder with progress and **Continue Watching**, and the episode sidebar shows each episode's progress.
-- **And more:** bookmarks, Picture in Picture, clip export, OpenSubtitles search, TVmaze posters and episode info, themes, and Finder tags and progress comments.
+Choose a 1.0 build from [Releases](https://github.com/406labs/player/releases) and expand **Assets**. The [stable channel](https://github.com/406labs/player/releases/latest) excludes betas and release candidates. Each 1.0 package has a matching `.sha256` file.
 
-![Subtitle timing sidebar and the Visual Subtitle Sync waveform drawer open together](docs/screenshots/subtitle-sync.webp)
+| Platform | Intel or AMD (x64) | Arm (ARM64) |
+| --- | --- | --- |
+| macOS 15+ | — | `Player-…-macOS-arm64.zip` |
+| Windows | `Player-Qt-…-Windows-x86_64.zip` | `Player-Qt-…-Windows-arm64.zip` |
+| Ubuntu 26.04 | `Player-Qt-…-Linux-x86_64.deb` | `Player-Qt-…-Linux-arm64.deb` |
 
-The [desktop guide](src/desktop/README.md) covers the 1.0 shortcuts, settings and platform integrations. The [original guide](docs/guide.md) and screenshots describe the earlier Mac and Linux apps.
+- **Mac** — Unzip and drag **Player.app** to Applications. The separate `Player-Qt` ZIP installs **Player Qt.app** alongside the original.
+- **Windows** — Extract the entire ZIP to a folder you can write to, then run `player-qt.exe`.
+- **Ubuntu** — Run `sudo apt install ./Player-Qt-*.deb` in a folder containing only the matching DEB. For OpenSubtitles credential storage, install `libsecret-tools` and use a desktop with Secret Service.
 
-## Trying Player 1.0
+**Signing** — The 1.0 packages have no publisher signature. Both Mac apps are ad hoc signed and unnotarized. macOS and Windows may show a warning on first launch.
 
-The [1.0.0 release candidate](https://github.com/406labs/player/releases/tag/v1.0.0-rc.1) is available for testing. Stable installs skip release candidates. Beta.4 users need to install the first RC manually. The [source build](#build-from-source) targets **1.0.0** for final testing.
+## Upgrading to 1.0
 
-- **macOS, Apple silicon** — For side-by-side testing, use the `Player-Qt` ZIP and keep the original Player.app. The separate `Player` ZIP replaces Player.app.
-- **Windows, x64 and ARM64** — Extract the entire portable ZIP into a fresh folder.
-- **Ubuntu 26.04, x64 and ARM64** — Install the DEB with `sudo apt install ./Player-Qt-*.deb` from a folder containing just the matching package. Keep the old AppImage for rollback.
+Back up your profile and keep the previous app until you’ve checked your history, playback positions and preferences.
 
-Back up your profile before testing. On first launch, a fresh Mac or Linux profile can copy existing Player data. See [migration and rollback](src/desktop/README.md#first-launch-and-rollback).
+- **Original Mac app** — Choose **Player → Check for Updates** for stable releases. To try a release candidate, install its ZIP manually.
+- **Linux AppImage** — Install the DEB manually. Keep the AppImage if you want to switch back.
+- **Qt beta or release candidate** — Open **Settings → Updates**. Your Qt profile carries over. Select **Stable** if you only want final releases. Beta.4 users need to install RC1 manually or update directly to the final release.
 
-## Current stable downloads
+On a fresh Mac or Linux profile, quit the original app and choose **Import from Player** on first launch. Player copies your data and leaves the original profile intact. See [import and rollback](src/desktop/README.md#first-launch-and-rollback) for existing profiles and recovery.
 
-Get the latest release from [Releases](https://github.com/406labs/player/releases/latest).
+## Watching a series
 
-**macOS:** download the `.dmg` and drag Player to Applications. Builds are for Apple silicon and bundle everything they need. Player isn't notarized, so allow the first launch in **System Settings → Privacy & Security → Open Anyway**, or run `xattr -dr com.apple.quarantine /Applications/Player.app`.
+- **Resume by folder.** History groups episodes together. Continue where you stopped or open **See Files** to choose another episode, including one you haven’t played yet.
+- **Skip intros and outros.** Player checks chapters and compares audio fingerprints across nearby episodes. Press **I** during a marked section to skip it. Automatic skipping is optional.
+- **Fix subtitle timing.** Press **⌘S** on macOS or **Ctrl+S** elsewhere. Search for a line, drag it against the audio waveform and export a synced SRT or styled ASS file.
+- **Keep a scene.** Bookmark a moment with **B** or mark a range and export a clip with FFmpeg.
 
-**Linux** (v0.2.0 and later): download `Player-<version>-Linux-x86_64.AppImage`, or `Player-<version>-Linux-aarch64.AppImage` on ARM64 (releases after v0.3.1), run `chmod +x Player-*.AppImage`, and open it. Needs a distribution from 2024 or later, such as Ubuntu 24.04 or Fedora 40.
+The [desktop guide](src/desktop/README.md) also covers Picture in Picture, themes, audio tracks, OpenSubtitles, TVmaze and Finder integration. Local playback needs no account.
 
-On macOS, choose **Player → Check for Updates…** to download a newer release. Choose **Install and Restart** when you’re ready to close playback. **About Player** shows the installed version, build, credits and licenses. Older versions without the update menu need one manual upgrade.
+<details>
+<summary>Earlier versions and screenshots</summary>
+
+The [0.4.0 release](https://github.com/406labs/player/releases/tag/v0.4.0) includes the original Mac DMG and Linux AppImages. The [original guide](docs/guide.md) and these screenshots show the pre-1.0 Mac interface.
+
+![Skip Intro and a timeline preview during playback](docs/screenshots/skip-intro.webp)
+![The original subtitle timing sidebar and waveform](docs/screenshots/subtitle-sync.webp)
+
+</details>
 
 ## Build from source
 
@@ -45,12 +59,10 @@ cmake --build .build/desktop --parallel 3
 ctest --test-dir .build/desktop --output-on-failure
 ```
 
-With a single-configuration generator the executable is `.build/desktop/src/desktop/player-qt` (`player-qt.exe` on Windows). See [Development](docs/development.md) for packaging, tests and the original Swift builds.
+With a single-configuration generator, run `.build/desktop/src/desktop/player-qt` (`player-qt.exe` on Windows). See [release testing and packaging](src/desktop/BETA.md#5-distribution) for platform-specific checks.
 
-## Credits
+## Credits and license
 
-The Linux port is by [Piseis](https://github.com/Piseis). Screenshots use Blender Foundation open movies: [Tears of Steel](https://studio.blender.org/films/tears-of-steel/), [Big Buck Bunny](https://studio.blender.org/films/big-buck-bunny/), [Sintel](https://studio.blender.org/films/sintel/) (CC BY 3.0) and [Elephants Dream](https://studio.blender.org/films/elephants-dream/) (CC BY 2.5), © Blender Foundation.
-
-## License
+The original Linux port is by [Piseis](https://github.com/Piseis). Screenshots use the Blender Foundation open movies [Tears of Steel](https://studio.blender.org/films/tears-of-steel/), [Big Buck Bunny](https://studio.blender.org/films/big-buck-bunny/), [Sintel](https://studio.blender.org/films/sintel/) and [Elephants Dream](https://studio.blender.org/films/elephants-dream/) (CC BY 3.0), © Blender Foundation.
 
 [GPL-3.0-or-later](LICENSE). Release builds include mpv, FFmpeg and other libraries under their own licenses.
