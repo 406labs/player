@@ -62,13 +62,18 @@ QList<Match> matches(const Words &a, const Words &b, bool ending, double aEnd, d
         if (hi - lo <= 180) continue;
         auto distance = [&](int i) { return int(qPopulationCount(a[i] ^ b[i-offset])); };
         int first = -1, last = -1, streak = 0, lastClose = -1;
-        // Anchor both edges with eight consecutive matching words. Only
-        // physical, aligned file ends can close an unterminated outro.
+        // Anchor both edges with eight consecutive matching words.
         auto finish = [&](bool terminal) {
             if (first < 0 || (ending && first <= lo + 8) || (terminal && last < hi - 9)) return;
             int n = last - first + 1;
             if (n * step < 20 || n * step > (ending ? 300 : 180)) return;
-            if (terminal) {
+            const double tail = aEnd - bEnd - offset*step;
+            const bool extraFootage = terminal && qAbs(tail) > 3;
+            if (extraFootage) {
+                // One cut can append a logo or scene after the shared credits.
+                // Require the match to reach the shorter file's final word.
+                if (qAbs(tail) > 10 || n*step < 60 || last != hi-1) return;
+            } else if (terminal) {
                 // Allow a shorter fade on long credits, measuring both tails
                 // from the last stable match rather than the overlap boundary.
                 const auto longer = qMax(a.size(), b.size() + offset);
@@ -83,17 +88,20 @@ QList<Match> matches(const Words &a, const Words &b, bool ending, double aEnd, d
             if (sum >= 6 * n) return;
             const auto distinct = QSet<quint32>(a.begin()+first, a.begin()+last+1).size();
             if (distinct <= 50) return;
+            if (extraFootage && (distinct < 150 || sum > 3*n || close < .90*n)) return;
             const bool strong = n * step >= 28 && distinct >= 150 && sum <= 2*n && close >= .98*n &&
                                 qMin(a.size(), b.size()) - n >= int(15 / step);
-            Span span{first * step + midpoint, terminal ? aEnd : (last + 1) * step + midpoint};
+            const double end = extraFootage ? qMin(aEnd, bEnd + offset*step) : aEnd;
+            Span span{first * step + midpoint, terminal ? end : (last + 1) * step + midpoint};
             // The 15-minute scan of a short episode can include its outro.
             if (!ending && aEnd > 0 && span.first >= aEnd / 2) return;
+            const Match candidate{span, strong, extraFootage && tail > 0};
             for (auto &m : found) {
                 if (!agrees(m.span, span)) continue;
-                if (strong && !m.strong) m = {span, true};
+                if (strong && !m.strong) m = candidate;
                 return;
             }
-            found.append(Match{span, strong});
+            found.append(candidate);
         };
         for (int i = lo; i < hi; ++i) {
             if (distance(i) <= 8) {
@@ -112,7 +120,7 @@ QList<Match> matches(const Words &a, const Words &b, bool ending, double aEnd, d
         }
         if (ending &&
             qAbs(aEnd - (a.size()*step + 2*midpoint)) <= 3 &&
-            qAbs(bEnd - (b.size()*step + 2*midpoint)) <= 3 && qAbs(aEnd-bEnd-offset*step) <= 3) finish(true);
+            qAbs(bEnd - (b.size()*step + 2*midpoint)) <= 3) finish(true);
     }
     QList<Match> result;
     for (const auto &m : std::as_const(found)) {

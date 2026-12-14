@@ -18,7 +18,11 @@ inline bool agrees(Span a, Span b) {
 inline bool encloses(Span a, Span b) {
     return length(a) > length(b) + 3 && a.first <= b.first && a.second >= b.second;
 }
-struct Match { Span span; bool strong; };
+struct Match {
+    Span span;
+    bool strong;
+    bool hasTrailingFootage = false;
+};
 Words fingerprint(const QByteArray &pcm);
 bool sameRecording(const Words &a, const Words &b);
 QList<Match> matches(const Words &a, const Words &b, bool ending = false, double aEnd = 0, double bEnd = 0);
