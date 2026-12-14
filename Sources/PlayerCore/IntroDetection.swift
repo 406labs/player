@@ -119,6 +119,12 @@ public enum IntroDetection {
                 guard kind == .intro || first > lower + 8 else { return }
                 let length = Double(last - first + 1) * step
                 guard (20...(kind == .intro ? 180.0 : 300.0)).contains(length) else { return }
+                if terminalEnd != nil {
+                    // Long credits can have a slightly shorter final fade in one encode.
+                    // Bound the unmatched tail from the last stable word in both files.
+                    let longer = max(a.count, b.count + offset)
+                    guard longer - upper <= 8 || (length >= 40 && Double(longer - last - 1) * step <= 3) else { return }
+                }
                 let words = a[first...last]
                 guard Set(words).count > 50 else { return }
                 let distance = (first...last).reduce(0) { $0 + (a[$1] ^ b[$1 - offset]).nonzeroBitCount }
@@ -147,7 +153,6 @@ public enum IntroDetection {
             // Only matching physical file ends establish a terminal outro.
             // Intro scan limits and a shorter reference are not end boundaries.
             if kind == .outro, let ends = endTimes, last >= upper - 9,
-               upper >= a.count - 8, upper - offset >= b.count - 8,
                abs(ends.0 - (Double(a.count) * step + delay)) <= 3,
                abs(ends.1 - (Double(b.count) * step + delay)) <= 3,
                abs(ends.0 - ends.1 - Double(offset) * step) <= 3 {
