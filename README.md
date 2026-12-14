@@ -1,6 +1,6 @@
 # Player
 
-Player plays local video and audio on macOS, Windows and Linux. The 1.0 release candidate uses Qt Quick and mpv across all three platforms. Open a file and watch it without scanning a library or setting up a server.
+Player plays local video and audio on macOS, Windows and Linux. Player 1.0 uses Qt Quick and mpv across all three platforms. Open a file and watch it without scanning a library or setting up a server.
 
 ![Player paused during an episode's opening, with the Skip Intro button and a timeline preview labeled Intro](docs/screenshots/skip-intro.webp)
 
@@ -17,7 +17,7 @@ The [desktop guide](src/desktop/README.md) covers the 1.0 shortcuts, settings an
 
 ## Trying Player 1.0
 
-The current source builds **1.0.0-rc.1**. You can [build it locally](#build-from-source). Published previews appear under [Releases](https://github.com/406labs/player/releases). Stable installs skip release candidates. Beta.4 users need to install the first RC manually.
+The [1.0.0 release candidate](https://github.com/406labs/player/releases/tag/v1.0.0-rc.1) is available for testing. Stable installs skip release candidates. Beta.4 users need to install the first RC manually. The [source build](#build-from-source) targets **1.0.0** for final testing.
 
 - **macOS, Apple silicon** — For side-by-side testing, use the `Player-Qt` ZIP and keep the original Player.app. The separate `Player` ZIP replaces Player.app.
 - **Windows, x64 and ARM64** — Extract the entire portable ZIP into a fresh folder.

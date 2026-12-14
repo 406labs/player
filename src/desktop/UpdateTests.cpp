@@ -109,6 +109,23 @@ int main(int argc, char **argv) {
     CHECK(candidate.url().path().contains("/v1.0.0-rc.2/Player-Qt-"));
     CHECK(installed.consider(rcPage, true, "1.0.0-rc.1", true));
     CHECK(installed.filename() == playerAsset["name"].toString());
+    auto stableRelease = row("1.0.0");
+    stableRelease["tag_name"] = "v1.0.0";
+    const auto desktop = stableRelease["assets"].toArray().first().toObject();
+    auto replacement = desktop;
+    replacement["name"] = desktop["name"].toString().replace("Player-Qt-", "Player-");
+    stableRelease["assets"] = QJsonArray{desktop, replacement};
+    const auto transition = QJsonDocument(QJsonArray{rc, stableRelease}).toJson();
+    for (const auto &prior : {"0.1.0-beta.4", "1.0.0-rc.1"}) {
+        for (bool beta : {false, true}) {
+            QtRelease upgrade;
+            CHECK(upgrade.consider(transition, beta, prior));
+            CHECK(upgrade.version == "1.0.0" && upgrade.filename() == desktop["name"].toString());
+        }
+    }
+    QtRelease inPlace;
+    CHECK(inPlace.consider(transition, true, "1.0.0-rc.1", true));
+    CHECK(inPlace.version == "1.0.0" && inPlace.filename() == replacement["name"].toString());
     auto draft = row("40.0.0"); draft["draft"] = true;
     auto swift = row("50.0.0"); swift["tag_name"] = "v50.0.0";
     auto swiftAsset = swift["assets"].toArray().at(0).toObject();

@@ -87,6 +87,12 @@ private:
         // presented frame until the render thread stalls. Keep Qt on GL.
         softwareSurface = renderer.startsWith("virgl") || renderer.toLower().contains("llvmpipe") || renderer == "softpipe"
             || qEnvironmentVariableIntValue("PLAYER_QT_SOFTWARE_VIDEO") == 1;
+        // mpv's software ASS blitter assumes every glyph fits the current
+        // frame. The RGBA blitter clips to the destination on resize. Reset
+        // the option when a new GL context reuses the same mpv handle.
+        const int osd = mpv_set_option_string(player->handle(), "force-rgba-osd-rendering",
+                                              softwareSurface ? "yes" : "no");
+        if (osd < 0) qWarning("Cannot configure subtitle rendering: %s", mpv_error_string(osd));
         if (softwareSurface) {
             // These virtual and software renderers do not supply a video decoder.
             // Configure before context creation, which otherwise probes interop drivers.
