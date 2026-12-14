@@ -1,92 +1,87 @@
 #include "DesktopMedia.h"
-#include <QCoreApplication>
-#include <QPointer>
+#include "windows/SystemMediaControls.h"
 #include <QWindow>
-#include <qt_windows.h>
 #include <roapi.h>
 #include <systemmediatransportcontrolsinterop.h>
-#include <windows.media.h>
 #include <winstring.h>
-#include <wrl/client.h>
-#include <atomic>
 
 namespace {
 using namespace ABI::Windows::Media;
 using Microsoft::WRL::ComPtr;
-using ButtonHandler = ABI::Windows::Foundation::ITypedEventHandler<SystemMediaTransportControls *,
-                                                                   SystemMediaTransportControlsButtonPressedEventArgs *>;
+using SystemMedia::ButtonHandler;
+using SystemMedia::PositionHandler;
 
 // MinGW provides the WinRT ABI but not the C++/WinRT projection.
-class Buttons final : public ButtonHandler {
-    std::atomic<ULONG> references{1};
-    QPointer<DesktopMedia> receiver;
-public:
-    explicit Buttons(DesktopMedia &controller) : receiver(&controller) {}
-    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id, void **result) override {
-        if (!result) return E_POINTER;
-        *result = nullptr;
-        if (id != __uuidof(IUnknown) && id != __uuidof(ButtonHandler) && id != __uuidof(IAgileObject))
-            return E_NOINTERFACE;
-        *result = static_cast<ButtonHandler *>(this);
-        AddRef();
-        return S_OK;
-    }
-    ULONG STDMETHODCALLTYPE AddRef() override { return ++references; }
-    ULONG STDMETHODCALLTYPE Release() override {
-        const ULONG remaining = --references;
-        if (!remaining) delete this;
-        return remaining;
-    }
-    HRESULT STDMETHODCALLTYPE Invoke(ISystemMediaTransportControls *,
-                                     ISystemMediaTransportControlsButtonPressedEventArgs *event) override {
-        SystemMediaTransportControlsButton button;
-        if (FAILED(event->get_Button(&button))) return E_FAIL;
-        MediaCommand action;
-        switch (button) {
-        case SystemMediaTransportControlsButton_Play: action = MediaCommand::Play; break;
-        case SystemMediaTransportControlsButton_Pause:
-        case SystemMediaTransportControlsButton_Stop: action = MediaCommand::Pause; break;
-        case SystemMediaTransportControlsButton_Next: action = MediaCommand::Next; break;
-        case SystemMediaTransportControlsButton_Previous: action = MediaCommand::Previous; break;
-        default: return S_OK;
-        }
-        QMetaObject::invokeMethod(QCoreApplication::instance(), [target = receiver, action] {
-            if (target) target->command(action);
-        }, Qt::QueuedConnection);
-        return S_OK;
-    }
-};
+HRESULT activationFactory(const wchar_t *className, REFIID id, void **result) {
+    HSTRING_HEADER header;
+    HSTRING name;
+    const HRESULT hr = WindowsCreateStringReference(className, UINT32(wcslen(className)), &header, &name);
+    return FAILED(hr) ? hr : RoGetActivationFactory(name, id, result);
+}
 
 class WindowsMedia final : public DesktopMediaBackend {
     const HRESULT apartment = RoInitialize(RO_INIT_SINGLETHREADED);
     ComPtr<ISystemMediaTransportControls> controls;
-    EventRegistrationToken token{};
+    ComPtr<ISystemMediaTransportControls2> seekable;
+    ComPtr<ISystemMediaTransportControlsTimelineProperties> timeline;
+    EventRegistrationToken buttons{}, seeks{};
     bool inhibited = false;
+
     HRESULT initialize(DesktopMedia &controller, QWindow &window) {
         if (FAILED(apartment) && apartment != RPC_E_CHANGED_MODE) return apartment;
-        HSTRING_HEADER header;
-        HSTRING name;
-        const auto className = RuntimeClass_Windows_Media_SystemMediaTransportControls;
-        HRESULT hr = WindowsCreateStringReference(className, UINT32(wcslen(className)), &header, &name);
-        if (FAILED(hr)) return hr;
         ComPtr<ISystemMediaTransportControlsInterop> factory;
-        hr = RoGetActivationFactory(name, IID_PPV_ARGS(factory.GetAddressOf()));
+        HRESULT hr = activationFactory(RuntimeClass_Windows_Media_SystemMediaTransportControls,
+                                       IID_PPV_ARGS(factory.GetAddressOf()));
         if (FAILED(hr)) return hr;
         hr = factory->GetForWindow(reinterpret_cast<HWND>(window.winId()), IID_PPV_ARGS(controls.GetAddressOf()));
         if (FAILED(hr)) return hr;
-        ComPtr<ButtonHandler> handler;
-        handler.Attach(new Buttons(controller));
-        hr = controls->add_ButtonPressed(handler.Get(), &token);
+        hr = controls->add_ButtonPressed(SystemMedia::handler<ButtonHandler>(controller).Get(), &buttons);
         if (FAILED(hr)) controls.Reset();
         return hr;
+    }
+
+    // The timeline is optional: without it the buttons and title keep working.
+    HRESULT initializeTimeline(DesktopMedia &controller) {
+        HRESULT hr = controls.As(&seekable);
+        if (FAILED(hr)) return hr;
+        // Clients advance the position from the playback rate between updates.
+        seekable->put_PlaybackRate(1.0);
+        ComPtr<IActivationFactory> factory;
+        hr = activationFactory(RuntimeClass_Windows_Media_SystemMediaTransportControlsTimelineProperties,
+                               IID_PPV_ARGS(factory.GetAddressOf()));
+        ComPtr<IInspectable> instance;
+        if (SUCCEEDED(hr)) hr = factory->ActivateInstance(instance.GetAddressOf());
+        if (SUCCEEDED(hr)) hr = instance.As(&timeline);
+        if (SUCCEEDED(hr))
+            hr = seekable->add_PlaybackPositionChangeRequested(
+                SystemMedia::handler<PositionHandler>(controller).Get(), &seeks);
+        if (FAILED(hr)) {
+            seekable.Reset();
+            timeline.Reset();
+        }
+        return hr;
+    }
+
+    void publishTimeline(const DesktopMediaState &s) {
+        if (!seekable) return;
+        const SystemMedia::Timeline values = SystemMedia::timeline(s);
+        timeline->put_StartTime({0});
+        timeline->put_MinSeekTime({0});
+        timeline->put_EndTime({values.end});
+        timeline->put_MaxSeekTime({values.maxSeek});
+        timeline->put_Position({values.position});
+        seekable->UpdateTimelineProperties(timeline.Get());
     }
 
 public:
     WindowsMedia(DesktopMedia &controller, QWindow &window) {
         HRESULT result = initialize(controller, window);
         if (FAILED(result)) qWarning("System media controls unavailable (0x%lx)", result);
+        else if (FAILED(result = initializeTimeline(controller)))
+            qWarning("System media timeline unavailable (0x%lx)", result);
     }
 
+    // Republished on changes and seeks; the system advances the position while playing.
     void publish(const DesktopMediaState &s, bool) override {
         if (inhibited != s.inhibitSleep()) {
             if (SetThreadExecutionState(ES_CONTINUOUS | (s.inhibitSleep() ? ES_DISPLAY_REQUIRED : 0)))
@@ -100,6 +95,7 @@ public:
         controls->put_IsPreviousEnabled(s.accepts(MediaCommand::Previous));
         controls->put_PlaybackStatus(!s.loaded ? MediaPlaybackStatus_Closed :
             s.paused ? MediaPlaybackStatus_Paused : MediaPlaybackStatus_Playing);
+        publishTimeline(s);
         ComPtr<ISystemMediaTransportControlsDisplayUpdater> updater;
         if (FAILED(controls->get_DisplayUpdater(updater.GetAddressOf()))) return;
         updater->ClearAll();
@@ -121,7 +117,10 @@ public:
     }
     ~WindowsMedia() override {
         publish({}, false);
-        if (controls) controls->remove_ButtonPressed(token);
+        if (seekable) seekable->remove_PlaybackPositionChangeRequested(seeks);
+        if (controls) controls->remove_ButtonPressed(buttons);
+        seekable.Reset();
+        timeline.Reset();
         controls.Reset();
         if (SUCCEEDED(apartment)) RoUninitialize();
     }
