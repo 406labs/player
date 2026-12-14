@@ -53,6 +53,37 @@ int main(int argc, char **argv) {
     const auto theme = style["custom"].toList().first().toMap();
     CHECK(theme["lightAccent"] == "#ABC123" && theme["darkAccent"] == "#123ABC");
     CHECK(input.seek(0) && input.readAll() == original);
+    input.close();
+    source.remove("themes");
+    const QByteArray skins = R"([{"id":"custom:old","name":"YouTube Dark","background":"101010","accent":"FF0033"}])";
+    source.setValue("customSkins", skins);
+    source.setValue("appearancePreferences", QVariantMap{{"skin","custom:old"}, {"appearance","Light"},
+                    {"height",96}, {"previousNext",false}});
+    source.sync();
+    QSettings legacy(temp.filePath("legacy.ini"), QSettings::IniFormat);
+    CHECK(importSwiftPreferences(copy, legacy, false));
+    auto converted = legacy.value("playbackSettings/appearance").toMap();
+    CHECK(converted["mode"] == 2 && converted["selected"] == 3 && converted["custom"].toList().size() == 1);
+    const auto old = converted["custom"].toList().first().toMap();
+    CHECK(old["dark"] == "#101010" && old["light"] == "#F5F5F5" && old["lightAccent"] == "#FF0033");
+    CHECK(legacy.value("playbackSettings/controller").toMap()["height"] == 96);
+    CHECK(source.value("customSkins").toByteArray() == skins && !source.contains("themes"));
+
+    source.setValue("appearancePreferences", QVariantMap{{"skin","Graphite"}, {"appearance","Light"},
+                    {"accent","337799"}, {"paletteVersion",2},
+                    {"backgrounds", QVariantMap{{"Light","F1F2F3"}, {"Dark","102030"}}}});
+    source.sync();
+    QSettings edited(temp.filePath("edited.ini"), QSettings::IniFormat);
+    CHECK(importSwiftPreferences(copy, edited, false));
+    converted = edited.value("playbackSettings/appearance").toMap();
+    CHECK(converted["mode"] == 1 && converted["selected"] == 4 && converted["custom"].toList().size() == 2);
+    const auto preserved = converted["custom"].toList().last().toMap();
+    CHECK(preserved["name"] == "Graphite Custom" && preserved["light"] == "#F1F2F3" && preserved["dark"] == "#102030");
+    CHECK(preserved["darkAccent"] == "#337799" && preserved["lightAccent"] == "#337799");
+    source.setValue("customSkins", QByteArray("[{}]"));
+    source.sync();
+    QSettings invalid(temp.filePath("invalid.ini"), QSettings::IniFormat);
+    CHECK(!importSwiftPreferences(copy, invalid, false) && invalid.allKeys().isEmpty());
     const auto xml = temp.filePath("Player.plist");
     QFile prefs(xml);
     CHECK(prefs.open(QIODevice::WriteOnly));
