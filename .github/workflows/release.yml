@@ -49,13 +49,11 @@ jobs:
         # mpv's GPU filters on the CPU while exercising the real Qt scene.
         env:
           PLAYER_QT_SOFTWARE_VIDEO: "1"
+          MACOSX_DEPLOYMENT_TARGET: "15.0"
         working-directory: src/desktop
         run: |
           brew install qtdeclarative qtsvg mpv ffmpeg chromaprint
-          cat macos/AppIcon.swift macos/CreateIcon.swift > "$RUNNER_TEMP/CreateIcon.swift"
-          swift "$RUNNER_TEMP/CreateIcon.swift" "$RUNNER_TEMP/Player.iconset"
-          iconutil -c icns "$RUNNER_TEMP/Player.iconset" -o "$RUNNER_TEMP/Player.icns"
-          bash qualify.sh build preview -DPLAYER_QT_ICON="$RUNNER_TEMP/Player.icns"
+          bash qualify.sh build preview
           python3 update/rehearse.py preview macOS "$RUNNER_ARCH"
       - name: Qualify Ubuntu DEB
         if: runner.os == 'Linux'
@@ -84,6 +82,7 @@ jobs:
               apt-get install -y --no-install-recommends /src/preview/*.deb \
                 xvfb xauth fonts-dejavu-core desktop-file-utils
               desktop-file-validate /usr/share/applications/player-qt.desktop
+              test -s /usr/share/icons/hicolor/512x512/apps/player-qt.png
               xvfb-run -a bash smoke.sh /usr/bin/player-qt
               apt-get remove -y player-qt-preview
               test ! -e /usr/bin/player-qt

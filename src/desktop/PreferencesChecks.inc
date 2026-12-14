@@ -39,10 +39,54 @@
                 return style->property("accent").value<QColor>() == QColor(Qt::red) &&
                     style->property("accentInk").value<QColor>() == QColor(Qt::white);
             })) return false;
-            prefs->setProperty("appearance", QVariantMap{{"mode", 1}, {"selected", 3}});
+            auto *iconToggle = item("themeAppIcon");
+            auto iconMatches = [&](QColor tile, QColor play) {
+                return style->property("iconBackground").value<QColor>() == tile &&
+                    style->property("iconAccent").value<QColor>() == play;
+            };
+            if (!until("existing themes leave the app icon Mono by default", [&] {
+                return iconMatches(Qt::black, Qt::white);
+            })) return false;
+#ifdef Q_OS_MACOS
+            if (!until("Appearance offers icon matching on macOS, initially off", [&] {
+                return iconToggle && iconToggle->isVisible() && !iconToggle->property("checked").toBool();
+            })) return false;
+            click(iconToggle, .5);
+            if (!until("app icon opt-in is saved and uses both theme colors", [&] {
+                return QSettings().value("playbackSettings/appearance").toMap().value("themeAppIcon").toBool()
+                    && iconMatches(QColor("#0f0f11"), Qt::red);
+            })) return false;
+#else
+            prefs->setProperty("appearance", QVariantMap{{"mode", 2}, {"selected", 3}, {"themeAppIcon", true}});
+            if (!until("Appearance hides icon matching and ignores a saved opt-in", [&] {
+                return (!iconToggle || !iconToggle->isVisible()) && !style->property("themeAppIcon").toBool()
+                    && iconMatches(Qt::black, Qt::white);
+            })) return false;
+#endif
+            if (!QMetaObject::invokeMethod(style, "appearance", Q_ARG(QVariant, lightMode))) return false;
             if (!until("light palette keeps the selected theme", [&] {
                 return style->property("background").value<QColor>() == QColor("#f0f1f3");
             }) || !shot("light")) return false;
+#ifdef Q_OS_MACOS
+            if (!until("the Mac app icon follows the light palette", [&] {
+                return iconMatches(QColor("#f0f1f3"), QColor("#e00000"));
+            })) return false;
+            click(iconToggle, .5);
+            if (!until("turning off themed icons restores Mono without changing the theme", [&] {
+                return iconMatches(Qt::black, Qt::white) && style->property("selected").toInt() == 4
+                    && !QSettings().value("playbackSettings/appearance").toMap().value("themeAppIcon", true).toBool();
+            })) return false;
+            click(iconToggle, .5);
+#else
+            if (!until("the app icon stays Mono in light mode", [&] {
+                return iconMatches(Qt::black, Qt::white);
+            })) return false;
+#endif
+            click(item("resetAppearance"), .5);
+            if (!until("reset appearance also clears app icon opt-in", [&] {
+                return !prefs->property("appearance").toMap().value("themeAppIcon").toBool() && style->property("selected").toInt() == 0
+                    && style->property("mode").toInt() == 0 && iconMatches(Qt::black, Qt::white);
+            })) return false;
             prefs->setProperty("appearance", QVariantMap{{"mode", 2}, {"selected", 3}});
             click(item("duplicateTheme"), .5);
             if (!until("Create new opens a draft of the current theme", [&] {

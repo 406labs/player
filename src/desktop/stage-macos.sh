@@ -6,7 +6,10 @@ out=${2:?provide a fresh output directory}
 here=$(cd "$(dirname "$0")" && pwd)
 mkdir "$out"
 app="$out/Player Qt.app"
-ditto "$source_app" "$app"
+# A locally opened build can have a Finder icon on the bundle directory.
+# Only package the clean contents, never the developer's theme metadata.
+mkdir "$app"
+ditto "$source_app/Contents" "$app/Contents"
 helpers="$app/Contents/Helpers"
 mkdir -p "$helpers"
 for tool in ffmpeg ffprobe; do

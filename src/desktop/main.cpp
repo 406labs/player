@@ -1,3 +1,4 @@
+#include "AppIcon.h"
 #include "Playback.h"
 #include "DesktopMedia.h"
 #include "DesktopMenus.h"
@@ -23,8 +24,7 @@
 #include <QKeyEvent>
 #include <QSinglePointEvent>
 #include <QColorDialog>
-#include <QPainter>
-#include <QPainterPath>
+#include <QIcon>
 #include <QCommandLineParser>
 #include <QFileInfo>
 #include <QDir>
@@ -78,28 +78,17 @@ public:
     }
     Q_INVOKABLE void themeIcon(QColor background, QColor accent) {
         if (hidden || !background.isValid() || !accent.isValid()) return;
-        // Mirror macos/AppIcon.swift in its 1024-point, bottom-up coordinate space.
-        QPixmap icon(512,512);
-        icon.fill(Qt::transparent);
-        QPainter paint(&icon);
-        paint.setRenderHint(QPainter::Antialiasing);
-        paint.translate(256,256);
-        paint.scale(412./940, -412./940);
-        paint.translate(-512,-512);
-        paint.setPen(QPen(QColor(255,255,255,31),3));
-        paint.setBrush(background);
-        paint.drawRoundedRect(QRectF(42,42,940,940),215,215);
-        QPainterPath play;
-        play.moveTo(410,300);
-        play.lineTo(735,500);
-        play.cubicTo(750,510,750,520,735,530);
-        play.lineTo(410,730);
-        play.cubicTo(395,740,380,730,380,712);
-        play.lineTo(380,318);
-        play.cubicTo(380,300,395,290,410,300);
-        paint.fillPath(play,accent);
-        paint.end();
-        QApplication::setWindowIcon(QIcon(icon));
+        if (background == iconBackground && accent == iconAccent) return;
+        const auto icon = AppIcon::render(background, accent);
+        QApplication::setWindowIcon(QIcon(QPixmap::fromImage(icon)));
+#ifdef Q_OS_MACOS
+        const bool monoDark = background == QColor(Qt::black) && accent == QColor(Qt::white);
+        // Leave a user's own Finder override alone on an ordinary Mono launch.
+        if (!monoDark || iconBackground.isValid())
+            AppIcon::persist(monoDark ? QImage() : icon);
+#endif
+        iconBackground = background;
+        iconAccent = accent;
     }
     Q_INVOKABLE bool startDrag(int edges, QPoint global) {
         dragEdges = Qt::Edges::fromInt(edges);
@@ -181,6 +170,7 @@ public:
         else if (window.windowState() == Qt::WindowFullScreen) toggleFullscreen();
     }
 private:
+    QColor iconBackground, iconAccent;
     bool shiftDown = false;
     void setShiftHeld(bool held) {
         if (shiftDown == held) return;
@@ -319,6 +309,9 @@ int main(int argc, char **argv) {
     app.setOrganizationName("PlayerPrototype");
     app.setApplicationName("PlayerQt");
     app.setApplicationDisplayName("Player");
+#ifdef Q_OS_LINUX
+    app.setDesktopFileName("player-qt");
+#endif
     app.setApplicationVersion(Updates::version());
     QCommandLineParser args;
     args.addVersionOption();
