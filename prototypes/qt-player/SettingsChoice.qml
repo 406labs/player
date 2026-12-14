@@ -11,22 +11,74 @@ Item {
     SettingsText { id: caption; width: implicitWidth; anchors.verticalCenter: parent.verticalCenter; text: row.label }
     ComboBox {
         id: combo
-        x: caption.width + 8; width: row.width - x; height: 20
+        objectName: row.objectName + "Input"
+        x: caption.width + 8; width: Math.max(0, row.width - x); height: row.height
         Accessible.name: row.label
-        font.pixelSize: 13
+        font.pixelSize: 13; font.weight: Font.Medium
+        opacity: enabled ? 1 : .45
+        hoverEnabled: true
         leftPadding: 8; rightPadding: 24; verticalPadding: 0
         onActivated: index => row.chosen(index)
-        palette.window: ui.panel; palette.base: ui.panel; palette.text: ui.text
-        palette.buttonText: ui.text; palette.windowText: ui.text
-        palette.highlight: ui.accent; palette.highlightedText: ui.accentInk
-        background: Rectangle { radius: 5; color: ui.button; border.color: combo.visualFocus ? ui.accent : ui.border }
+        background: Rectangle {
+            radius: 5
+            color: combo.down ? ui.track : combo.hovered ? ui.surface(ui.dark ? .32 : .04) : ui.button
+            border.color: combo.visualFocus || combo.down ? ui.accent : ui.border
+        }
         contentItem: Text {
             text: combo.displayText; color: ui.text; font: combo.font
-            verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
+            textFormat: Text.PlainText; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
         }
         indicator: Rectangle {
-            x: combo.width - 18; y: 2; width: 16; height: 16; radius: 4; color: ui.accent
+            x: combo.width - 18; anchors.verticalCenter: parent.verticalCenter
+            width: 16; height: 16; radius: 4; color: ui.accent
             Glyph { anchors.fill: parent; symbol: "arrows"; ink: ui.accentInk }
+        }
+        delegate: ItemDelegate {
+            id: option
+            required property int index
+            required property string modelData
+            readonly property bool selected: index === combo.currentIndex
+            width: ListView.view.width; height: menu.rowHeight
+            leftPadding: 25; rightPadding: 10; verticalPadding: 0
+            text: modelData
+            Accessible.checked: selected
+            highlighted: index === combo.highlightedIndex
+            hoverEnabled: true
+            background: Rectangle {
+                radius: 5
+                color: option.highlighted ? ui.accent : "transparent"
+            }
+            Glyph {
+                visible: option.selected
+                x: 5; anchors.verticalCenter: parent.verticalCenter
+                width: 15; height: 15; symbol: "tick"
+                ink: option.highlighted ? ui.accentInk : ui.text
+            }
+            contentItem: Text {
+                text: option.text; font: combo.font; textFormat: Text.PlainText
+                color: option.highlighted ? ui.accentInk : ui.text
+                verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
+            }
+        }
+        popup: Popup {
+            id: menu
+            readonly property int rowHeight: 24
+            y: combo.height + 4; width: combo.width
+            padding: 4; margins: 6
+            height: Math.min(Math.min(8, combo.count) * rowHeight + 2 * padding,
+                             Math.max(0, combo.Window.height - 2 * margins))
+            background: Rectangle {
+                radius: 8; color: ui.dark ? ui.surface(.085) : ui.button
+                border.color: ui.track
+            }
+            contentItem: ListView {
+                clip: true
+                model: menu.visible ? combo.delegateModel : null
+                currentIndex: combo.highlightedIndex
+                highlightMoveDuration: 0
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: ScrollBar { width: 6 }
+            }
         }
     }
 }

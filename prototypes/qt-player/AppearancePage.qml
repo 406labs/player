@@ -67,8 +67,8 @@ Column {
                         Rectangle { x: 34; y: 16; width: 36; height: 4; radius: 2; color: tile.foreground; opacity: .2 }
                         Row {
                             anchors.right: parent.right; y: 8; spacing: 3
-                            Rectangle { width: 10; height: 10; radius: 5; color: tile.modelData.light; border.color: "#40ffffff" }
-                            Rectangle { width: 10; height: 10; radius: 5; color: tile.modelData.dark; border.color: "#40ffffff" }
+                            Rectangle { width: 10; height: 10; radius: 5; color: tile.modelData.light; border.color: Qt.alpha(tile.foreground, .25) }
+                            Rectangle { width: 10; height: 10; radius: 5; color: tile.modelData.dark; border.color: Qt.alpha(tile.foreground, .25) }
                         }
                         Text {
                             text: tile.modelData.name; textFormat: Text.PlainText
@@ -90,7 +90,7 @@ Column {
             Row {
                 spacing: 8; visible: !page.removing
                 SettingsButton { objectName: "editTheme"; text: qsTr("Edit theme…"); onClicked: page.edit(false) }
-                SettingsButton { objectName: "duplicateTheme"; text: qsTr("Duplicate…"); onClicked: page.edit(true) }
+                SettingsButton { objectName: "duplicateTheme"; text: qsTr("Create new…"); onClicked: page.edit(true) }
             }
             SettingsButton {
                 anchors.right: parent.right; text: qsTr("Delete…")
