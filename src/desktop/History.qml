@@ -51,6 +51,10 @@ Rectangle {
         }
     }
     Connections {
+        target: historyModel
+        function onRevealFailed() { unavailable.open() }
+    }
+    Connections {
         target: tvmaze
         function onSettingsChanged() { historyModel.setNeedsProgress(tvmaze.needsProgress) }
     }
@@ -534,6 +538,7 @@ Rectangle {
     }
     Dialog {
         id: unavailable
+        objectName: "folderUnavailable"
         anchors.centerIn: parent; modal: true
         title: qsTr("Cannot open this folder.")
         standardButtons: Dialog.Ok

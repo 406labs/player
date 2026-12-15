@@ -46,12 +46,14 @@ public:
     Q_INVOKABLE void removeFolder(const QString &folder);
     Q_INVOKABLE void clear();
     Q_INVOKABLE bool reveal(const QString &folder) const;
-    Q_INVOKABLE bool revealFile(const QString &path) const;
+    // May return true before the file manager answers. revealFailed() follows if nothing opened.
+    Q_INVOKABLE bool revealFile(const QString &path);
     Q_INVOKABLE bool matches(const QString &text, const QString &query) const;
     Q_INVOKABLE QVariantMap progress(double position, double duration) const;
 signals:
     void changed();
     void folderChanged();
+    void revealFailed();
 private:
     void persist();
     void scan(const QString &folder);

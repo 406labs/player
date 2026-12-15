@@ -241,7 +241,7 @@ bool History::reveal(const QString &folder) const {
     return QDesktopServices::openUrl(QUrl::fromLocalFile(folder));
 }
 
-bool History::revealFile(const QString &path) const {
+bool History::revealFile(const QString &path) {
     const QFileInfo file(path);
     if (!file.isAbsolute() || !file.isFile()) return false;
 #ifdef Q_OS_MACOS
@@ -256,10 +256,10 @@ bool History::revealFile(const QString &path) const {
     if (!bus.isConnected()) return reveal(folder);
     auto call = QDBusMessage::createMethodCall("org.freedesktop.FileManager1", "/org/freedesktop/FileManager1",
                                                "org.freedesktop.FileManager1", "ShowItems");
-    call << QStringList{QUrl::fromLocalFile(file.absoluteFilePath()).toString()} << QString();
-    auto *watcher = new QDBusPendingCallWatcher(bus.asyncCall(call, 3000));
-    QObject::connect(watcher, &QDBusPendingCallWatcher::finished, [folder](QDBusPendingCallWatcher *done) {
-        if (done->isError()) QDesktopServices::openUrl(QUrl::fromLocalFile(folder));
+    call << QStringList{QUrl::fromLocalFile(file.absoluteFilePath()).toString(QUrl::FullyEncoded)} << QString();
+    auto *watcher = new QDBusPendingCallWatcher(bus.asyncCall(call, 3000), this);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, folder](QDBusPendingCallWatcher *done) {
+        if (done->isError() && !reveal(folder)) emit revealFailed();
         done->deleteLater();
     });
     return true;
