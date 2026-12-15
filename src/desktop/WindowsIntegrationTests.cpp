@@ -99,9 +99,13 @@ int main() {
     for (const auto &ext : {".mp3", ".m4a", ".flac", ".ogg", ".wav"})
         CHECK(value(capabilities + "\\FileAssociations", ext) == progId);
     CHECK(!hasValue(capabilities + "\\FileAssociations", ".ts"));
-    CHECK(!integration.chosenFor(".mp4") && !integration.chosenFor(".mkv"));
+    // The shell's answer must be independent of stale Explorer values. Change
+    // only the scratch key, leaving the actual desktop's defaults untouched.
+    const auto current = integration.chosenFor(".mp4");
+    CHECK(current.has_value());
     CHECK(value(choice, "ProgId") == "Other.mp4");
-    CHECK(write(choice, "ProgId", progId) && integration.chosenFor(".mp4"));
+    CHECK(write(choice, "ProgId", progId) && integration.chosenFor(".mp4") == current);
+    CHECK(WindowsIntegration::chosenFor(".player-" + QUuid::createUuid().toString(QUuid::WithoutBraces)) == false);
     CHECK(value(app + "\\DefaultIcon") == "\"" + QDir::toNativeSeparators(first) + "\",0");
     for (const auto &suffix : {"mkv", "mp4", "mov", "webm", "mp3", "flac", "m2ts"})
         CHECK(hasValue(app + "\\SupportedTypes", QStringLiteral(".") + suffix));

@@ -3,6 +3,7 @@
 #include <QList>
 #include <QString>
 #include <QStringList>
+#include <optional>
 
 // Start menu, "Open with" and Default apps registration.
 // It never changes default apps. Other platforms do nothing.
@@ -34,7 +35,7 @@ public:
     static QString shortcutAppUserModelId(const QString &path);
     bool registered() const;
     QString settingsUrl() const;
-    bool chosenFor(const QString &extension) const;
+    static std::optional<bool> chosenFor(const QString &extension);
     QString command() const;
     struct RegistryValue { QString key, name, data; };
     // Everything install() writes besides the shortcut, in order. The Windows Installer

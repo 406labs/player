@@ -12,6 +12,7 @@
 #include <propvarutil.h>
 #include <shlobj.h>
 #include <shobjidl.h>
+#include <shlwapi.h>
 #include <string>
 #endif
 
@@ -183,14 +184,21 @@ bool WindowsIntegration::registered() const {
 #endif
 }
 
-bool WindowsIntegration::chosenFor(const QString &extension) const {
+std::optional<bool> WindowsIntegration::chosenFor(const QString &extension) {
 #ifdef Q_OS_WIN
-    const auto key = where.software + "\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts\\"
-        + extension + "\\UserChoice";
-    return readString(key, "ProgId").compare(progId, Qt::CaseInsensitive) == 0;
+    // Windows 11 can retain an old UserChoice even after Settings changes the default.
+    // Ask the shell to resolve the effective association for the signed-in user.
+    wchar_t id[MAX_PATH];
+    DWORD size = MAX_PATH;
+    const auto result = AssocQueryStringW(ASSOCF_NOTRUNCATE, ASSOCSTR_PROGID,
+        wide(extension).c_str(), nullptr, id, &size);
+    if (result == HRESULT_FROM_WIN32(ERROR_NO_ASSOCIATION)
+            || result == HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND)) return false;
+    if (result != S_OK) return std::nullopt;
+    return QString::fromWCharArray(id).compare(progId, Qt::CaseInsensitive) == 0;
 #else
     Q_UNUSED(extension);
-    return false;
+    return std::nullopt;
 #endif
 }
 
