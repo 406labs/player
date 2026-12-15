@@ -7,7 +7,7 @@ import tempfile
 import gi
 
 gi.require_version("Nautilus", "4.1")
-from gi.repository import GioUnix, GLib, GObject, Nautilus
+from gi.repository import GLib, GObject, Nautilus
 
 
 class File(GObject.GObject):
@@ -41,17 +41,21 @@ with tempfile.TemporaryDirectory() as temp:
     sys.path.insert(0, sys.argv[2])
     from player_emblem import PlayerEmblem
 
+    # Simulate another app changing defaults. GIO can invalidate its own cache
+    # without notifying the calling process's AppInfoMonitor.
+    def set_defaults(audio, mkv):
+        (Path(temp) / "mimeapps.list").write_text(
+            "[Default Applications]\nvideo/mp4=player.desktop\n"
+            f"audio/mpeg={audio}.desktop\nvideo/x-matroska={mkv}.desktop\n"
+        )
+
     video, audio, other = File("video/mp4"), File("audio/mpeg"), File("video/x-matroska")
-    player = GioUnix.DesktopAppInfo.new("player.desktop")
-    alternate = GioUnix.DesktopAppInfo.new("other.desktop")
-    for file, app in [(video, player), (audio, player), (other, alternate)]:
-        assert app.set_as_default_for_type(file.mime)
+    set_defaults("player", "other")
     provider = PlayerEmblem()
     for file in video, audio, other:
         assert provider.update_file_info(file) == Nautilus.OperationResult.COMPLETE
     assert video.emblems == audio.emblems == ["player"] and not other.emblems
-    assert alternate.set_as_default_for_type(audio.mime)
-    assert player.set_as_default_for_type(other.mime)
+    set_defaults("other", "player")
     loop = GLib.MainLoop()
     GLib.timeout_add(1500, loop.quit)
     loop.run()
