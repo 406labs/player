@@ -42,13 +42,20 @@ with tempfile.TemporaryDirectory() as temp:
     from player_emblem import PlayerEmblem, _badge_transform
 
     # Bounds are relative to the emblem column, including letterboxing.
-    for x, y, width, height in [(-98, 21, 96, 54), (-170, 37, 168, 94), (-78, 0, 54, 96)]:
+    for x, y, width, height, side in [
+        (-50, 10, 48, 27, 18),  # Medium grid in Ubuntu Files
+        (-40, 0, 27, 48, 18),
+        (-98, 21, 96, 54, 23),
+        (-170, 37, 168, 94, 32),
+        (-78, 0, 54, 96, 23),
+    ]:
         dx, dy, scale = _badge_transform(x, y, width, height, 16)
-        assert 20 <= 16 * scale <= 32
+        assert 16 * scale == side
         assert dx + 8 + 8 * scale == x + width + 2
         assert dy + 8 + 8 * scale == y + height + 2
     assert _badge_transform(-34, 0, 32, 32, 16) is None
-    assert _badge_transform(-98, 36, 96, 24, 16) is None
+    assert _badge_transform(-34, 7, 32, 18, 16) is None
+    assert _badge_transform(-98, 38, 96, 20, 16) is None
     assert _badge_transform(-98, 21, 96, 54, 0) is None
 
     # Simulate another app changing defaults. GIO can invalidate its own cache

@@ -5,10 +5,13 @@ from gi.repository import Gio, GLib, GObject, Nautilus
 
 
 def _badge_transform(x, y, width, height, size):
-    if not size or height < 32 or width < 48:
+    # GTK reports logical pixels. Files' medium grid can be just 48 × 27
+    # even when the display renders a 96 × 54 video frame.
+    short, long = sorted((width, height))
+    if not size or short < 24 or long < 48:
         return None
     # GTK transforms around the centre. Let two pixels overhang each edge.
-    side = min(32, max(20, round(width * 0.24)))
+    side = min(32, round(short * 2 / 3), max(18, round(long * 0.24)))
     offset = 2 - (side + size) / 2
     return x + width + offset, y + height + offset, side / size
 
