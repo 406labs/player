@@ -134,7 +134,7 @@ ARM64 test results and remaining visual checks
 
 - **Ubuntu 26.04** produced video frames and embedded covers, and skipped files without artwork. Files 50 showed Player badges on two MP4 previews. In the grid, 48 × 27, 96 × 54 and 168 × 94 previews had 18, 23 and 32 pixel badges respectively. All dimensions are in GTK logical pixels. The live Ubuntu session showed both badges in the lower-right corner at medium zoom. List view keeps the native layout. The packaged extension passed default-app changes with temporary GIO settings.
 - **Windows 11** returned frames for both sets of clips, FLAC artwork and an MP3 tagged as a front cover. The same MP3 with a different picture tag returned no image. Explorer showed a single Player icon over the bottom-right corner of MKV and AVI thumbnails. Check switching the default app in Explorer separately.
-- **macOS 27.0.1** displayed a WebM frame through the extension and MP4 and MP3 previews through native providers. The decoder passed MKV, AVI and FLAC tests directly. On this machine Quick Look selected the built-in provider for those types and returned no MKV or AVI frame and a generic FLAC icon. Recheck provider selection on a clean Mac.
+- **macOS 27.0.1** showed full-size MKV, AVI, WebM and MP4 frames in Finder icon view after Launch Services registered the app and its Quick Look extension. Check that the frame fills the thumbnail on Retina displays. Earlier standalone Quick Look requests used the built-in provider for MKV, AVI and FLAC. The decoder passed the FLAC artwork test, but Finder provider selection for FLAC still needs verification.
 
 ### Packaging updates
 

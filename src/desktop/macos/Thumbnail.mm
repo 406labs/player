@@ -106,3 +106,15 @@ CGImageRef copyThumbnail(NSURL *file, int side) {
     if (side < 1 || side > 1024) return nullptr;
     return Thumbnail().decode(file, side);
 }
+
+void drawThumbnail(CGContextRef context, CGImageRef image) {
+    // Quick Look requests points but can supply a pixel-sized drawing context.
+    // Use its actual user-space bounds so a pre-scaled context works too.
+    CGRect bounds = CGContextGetClipBoundingBox(context);
+    CGFloat width = CGImageGetWidth(image), height = CGImageGetHeight(image);
+    CGFloat fit = MIN(bounds.size.width / width, bounds.size.height / height);
+    CGRect rect = CGRectMake(CGRectGetMidX(bounds) - width * fit / 2,
+                             CGRectGetMidY(bounds) - height * fit / 2,
+                             width * fit, height * fit);
+    CGContextDrawImage(context, rect, image);
+}

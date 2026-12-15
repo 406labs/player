@@ -28,6 +28,22 @@ int main(int argc, char **argv) {
         CHECK(encode({"-f", "lavfi", "-i", "color=red:size=400x300:duration=2", "-vf", "setsar=4/3",
                       "-c:v", "mpeg4", "wide.mkv"}));
         CHECK(checkImage(@"wide.mkv", 240, 135, 0));
+        CGImageRef frame = copyThumbnail([NSURL fileURLWithPath:@"wide.mkv"], 240);
+        CHECK(frame);
+        CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
+        for (CGFloat scale : {1.0, 2.0}) {
+            CGContextRef context = CGBitmapContextCreate(nullptr, 128, 72, 8, 128 * 4, rgb,
+                                                         kCGImageAlphaPremultipliedLast);
+            CHECK(context);
+            CGContextScaleCTM(context, scale, scale);
+            drawThumbnail(context, frame);
+            auto *pixels = static_cast<unsigned char *>(CGBitmapContextGetData(context));
+            for (int corner : {0, 127, 71 * 128, 72 * 128 - 1})
+                CHECK(pixels[corner * 4] > 220 && pixels[corner * 4 + 3] == 255);
+            CGContextRelease(context);
+        }
+        CGColorSpaceRelease(rgb);
+        CGImageRelease(frame);
         CHECK(encode({"-f", "lavfi", "-i", "color=blue:size=320x480:duration=0.2", "-c:v", "mpeg4", "short clip.avi"}));
         CHECK(checkImage(@"short clip.avi", 160, 240, 2));
         CHECK(encode({"-f", "lavfi", "-i", "sine=duration=1", "plain.flac"}));

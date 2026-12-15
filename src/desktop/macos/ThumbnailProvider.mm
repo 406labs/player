@@ -18,12 +18,10 @@
     CGFloat fit = MIN(size.width / width, size.height / height);
     CGSize canvas = CGSizeMake(MAX(request.minimumSize.width, width * fit),
                                MAX(request.minimumSize.height, height * fit));
-    CGRect rect = CGRectMake((canvas.width - width * fit) / 2, (canvas.height - height * fit) / 2,
-                             width * fit, height * fit);
     // Quick Look can cache and reuse this image after a default-app change.
     id retainedImage = CFBridgingRelease(image);
     handler([QLThumbnailReply replyWithContextSize:canvas drawingBlock:^BOOL(CGContextRef context) {
-        CGContextDrawImage(context, rect, (__bridge CGImageRef)retainedImage);
+        drawThumbnail(context, (__bridge CGImageRef)retainedImage);
         return YES;
     }], nil);
 }
