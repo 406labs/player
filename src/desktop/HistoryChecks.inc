@@ -22,6 +22,14 @@
                     groups.first().toMap()["history"].toList().size() == 2 &&
                     groups.first().toMap()["available"].toBool();
             })) return false;
+            auto *unavailable = root.findChild<QObject *>("folderUnavailable");
+            if (!unavailable) return false;
+            emit history.revealFailed();
+            if (!until("a late reveal failure explains that the folder can't open", [&] {
+                return unavailable->property("opened").toBool();
+            })) return false;
+            QMetaObject::invokeMethod(unavailable, "close");
+            if (!until("reveal error closes", [&] { return !unavailable->property("visible").toBool(); })) return false;
             auto *historyList = item("historyList");
             auto *searchHistory = item("historySearch");
             auto *entries = item("historyCards");

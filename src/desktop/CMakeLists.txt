@@ -133,6 +133,12 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_custom_target(linux-icon DEPENDS player.png)
     add_dependencies(player-qt linux-icon)
     install(FILES "${CMAKE_CURRENT_BINARY_DIR}/player.png" DESTINATION share/icons/hicolor/512x512/apps)
+    if(BUILD_TESTING)
+        # The sysfs reader only runs on Linux, and its fixtures use Linux names.
+        add_executable(power-supply-tests PowerSupplyTests.cpp)
+        target_link_libraries(power-supply-tests PRIVATE Qt6::Core)
+        add_test(NAME power-supply COMMAND power-supply-tests)
+    endif()
     set(CPACK_GENERATOR DEB)
     set(CPACK_PACKAGE_NAME player)
     # The preview package, whose files moved to their Qt-free names here.

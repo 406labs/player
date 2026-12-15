@@ -17,6 +17,11 @@
 #include <QUrl>
 #include <QtConcurrentRun>
 #include <algorithm>
+#ifdef Q_OS_LINUX
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusPendingCallWatcher>
+#endif
 #include <atomic>
 
 namespace {
@@ -236,13 +241,28 @@ bool History::reveal(const QString &folder) const {
     return QDesktopServices::openUrl(QUrl::fromLocalFile(folder));
 }
 
-bool History::revealFile(const QString &path) const {
+bool History::revealFile(const QString &path) {
     const QFileInfo file(path);
     if (!file.isAbsolute() || !file.isFile()) return false;
 #ifdef Q_OS_MACOS
     return QProcess::startDetached("/usr/bin/open", {"-R", path});
 #elif defined(Q_OS_WIN)
     return QProcess::startDetached("explorer.exe", {"/select,", QDir::toNativeSeparators(path)});
+#elif defined(Q_OS_LINUX)
+    // Ask the file manager to select the file. Without a FileManager1 service,
+    // open its folder as before.
+    const auto folder = file.absolutePath();
+    auto bus = QDBusConnection::sessionBus();
+    if (!bus.isConnected()) return reveal(folder);
+    auto call = QDBusMessage::createMethodCall("org.freedesktop.FileManager1", "/org/freedesktop/FileManager1",
+                                               "org.freedesktop.FileManager1", "ShowItems");
+    call << QStringList{QUrl::fromLocalFile(file.absoluteFilePath()).toString(QUrl::FullyEncoded)} << QString();
+    auto *watcher = new QDBusPendingCallWatcher(bus.asyncCall(call, 3000), this);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, folder](QDBusPendingCallWatcher *done) {
+        if (done->isError() && !reveal(folder)) emit revealFailed();
+        done->deleteLater();
+    });
+    return true;
 #else
     return reveal(file.absolutePath());
 #endif
