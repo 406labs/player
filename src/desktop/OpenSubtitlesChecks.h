@@ -12,11 +12,14 @@ class OpenSubtitlesFixture final : public QNetworkAccessManager {
     class Reply final : public QNetworkReply {
         QByteArray bytes;
     public:
-        Reply(QObject *parent, int code, QByteArray data, const QUrl &target = {}) : QNetworkReply(parent), bytes(std::move(data)) {
+        Reply(QObject *parent, int code, QByteArray data, const QUrl &target = {}, bool pending = false)
+            : QNetworkReply(parent), bytes(std::move(data)) {
             if (!target.isEmpty()) setAttribute(QNetworkRequest::RedirectionTargetAttribute, target);
             open(QIODevice::ReadOnly);
+            if (pending) return;
             QTimer::singleShot(0, this, [this, code] {
                 if (isFinished()) return;
+                if (!code) setError(QNetworkReply::TimeoutError, "Timeout");
                 setAttribute(QNetworkRequest::HttpStatusCodeAttribute, code);
                 setFinished(true);
                 emit finished();
@@ -44,10 +47,12 @@ public:
     QList<int> responses;
     QList<QUrl> redirects;
     bool validLoginBody = true;
+    bool holdKeyCheck = false;
+    QByteArray featureResponse = R"({"data":[]})";
     QByteArray token = "session-fixture";
     bool storeAvailable = true;
-    bool storedKey() const {
-        return !service.busy() && QJsonDocument::fromJson(*store).object().value("key") == "key-fixture";
+    bool storedKey(const QString &key = "key-fixture") const {
+        return !service.busy() && QJsonDocument::fromJson(*store).object().value("key") == key;
     }
     bool storedPassword() const {
         return !service.busy() && QJsonDocument::fromJson(*store).object().value("password") == "password-fixture";
@@ -61,6 +66,7 @@ public:
         service.cacheDirectory = directory.path();
     }
     ~OpenSubtitlesFixture() override {
+        service.cancelKeyCheck();
         service.cancel();
         service.cancelLogin();
         service.secretToolAvailable = {};
@@ -69,12 +75,14 @@ public:
         service.cacheDirectory.clear();
         service.network = nullptr;
     }
-    QNetworkReply *createRequest(Operation, const QNetworkRequest &request, QIODevice *body) override {
+    QNetworkReply *createRequest(Operation op, const QNetworkRequest &request, QIODevice *body) override {
         requests.append(request);
         const auto path = request.url().path();
         const int code = responses.isEmpty() ? status : responses.takeFirst();
         if (code >= 300 && code < 400 && !redirects.isEmpty())
             return new Reply(this, code, {}, redirects.takeFirst());
+        if (path == "/api/v1/features" && op == GetOperation && !body)
+            return new Reply(this, code, featureResponse, {}, holdKeyCheck);
         if (path == "/api/v1/login") {
             const auto login = QJsonDocument::fromJson(body ? body->readAll() : QByteArray()).object();
             if (code == 200) validLoginBody &= login.value("username") == "Viewer" &&

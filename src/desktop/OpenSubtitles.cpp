@@ -119,6 +119,7 @@ void OpenSubtitles::begin(Operation op, const QString &message, bool error) {
     } else {
         settingsMessage = message;
         settingsError = error;
+        keyError = error && operation == CheckingKey;
     }
     operation = op;
     emit changed();
@@ -238,13 +239,40 @@ void OpenSubtitles::persist(const QJsonObject &value, const QString &message, bo
 void OpenSubtitles::saveKey(const QString &input) {
     if (busy()) return;
     const QString key = input.trimmed();
+    begin(CheckingKey, {});
     if (!headerValue(key)) { fail(tr("Enter a valid API key without spaces.")); return; }
-    if (key == credentials["key"].toString() && persisted) {
-        finish({});
-        emit credentialsSaved();
-        return;
-    }
-    persist(key == credentials["key"].toString() ? credentials : QJsonObject{{"key", key}}, {});
+    // The formats list is public. A fixed feature lookup requires the candidate key
+    // without using the current session, sending media details or requesting a download.
+    QNetworkRequest req(QUrl("https://api.opensubtitles.com/api/v1/features?query=player"));
+    req.setRawHeader("Api-Key", key.toLatin1());
+    req.setRawHeader("Accept", "application/json");
+    req.setTransferTimeout(15000);
+    send(req, {}, [this, key](QNetworkReply *reply) {
+        const int code = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        if (code == 401 || code == 403) {
+            fail(tr("OpenSubtitles rejected this API key. Check the key and try again."));
+            return;
+        }
+        if (code != 200 || reply->error() != QNetworkReply::NoError ||
+            !QJsonDocument::fromJson(reply->readAll()).object()["data"].isArray()) {
+            fail(code == 429 ? tr("Too many requests to verify the API key. Wait a moment and try again.")
+                             : tr("Couldn’t verify the API key with OpenSubtitles. Try again later."));
+            return;
+        }
+        const bool unchanged = key == credentials["key"].toString();
+        if (unchanged && persisted) {
+            finish({});
+            emit credentialsSaved();
+            return;
+        }
+        persist(unchanged ? credentials : QJsonObject{{"key", key}}, {});
+    });
+}
+
+void OpenSubtitles::cancelKeyCheck() {
+    if (checkingKey()) abortRequest();
+    else if (!keyError) return;
+    finish({});
 }
 
 void OpenSubtitles::removeKey() {
@@ -336,18 +364,37 @@ void OpenSubtitles::cancel() {
     emit changed();
 }
 
+void OpenSubtitles::send(QNetworkRequest req, const QJsonObject &body, std::function<void(QNetworkReply *)> done) {
+    if (!network) { fail(tr("Network disabled in headless mode.")); return; }
+    req.setRawHeader("User-Agent", "Player v1.0");
+    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
+    req.setAttribute(QNetworkRequest::CookieLoadControlAttribute, QNetworkRequest::Manual);
+    req.setAttribute(QNetworkRequest::CookieSaveControlAttribute, QNetworkRequest::Manual);
+    auto *reply = body.isEmpty() ? network->get(req) : network->post(req, QJsonDocument(body).toJson(QJsonDocument::Compact));
+    active = reply;
+    reply->setReadBufferSize(SubtitleData::MaxBytes + 1);
+    connect(reply, &QNetworkReply::readyRead, reply, [reply] {
+        if (reply->bytesAvailable() > SubtitleData::MaxBytes) reply->abort();
+    });
+    connect(reply, &QNetworkReply::finished, this, [this, reply, done] {
+        reply->deleteLater();
+        if (reply != active) return;
+        active = nullptr;
+        if (reply->bytesAvailable() > SubtitleData::MaxBytes) {
+            fail(tr("OpenSubtitles response exceeded the size limit."));
+            return;
+        }
+        done(reply);
+    });
+}
+
 void OpenSubtitles::request(const QString &endpoint, const QJsonObject &body, Response done,
                             const QByteArray &query, const QUrl &file, bool retried, bool redirected) {
-    if (!network) { fail(tr("Network disabled in headless mode.")); return; }
     const bool api = file.isEmpty();
     const bool loggingIn = endpoint == "login";
     const bool account = api && !loggingIn && signedIn();
     QNetworkRequest req;
-    req.setRawHeader("User-Agent", "Player v1.0");
     req.setTransferTimeout(30000);
-    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
-    req.setAttribute(QNetworkRequest::CookieLoadControlAttribute, QNetworkRequest::Manual);
-    req.setAttribute(QNetworkRequest::CookieSaveControlAttribute, QNetworkRequest::Manual);
     if (api) {
         const QString host = account ? credentials["host"].toString() : "api.opensubtitles.com";
         if (!SubtitleData::apiHost(host) || (account && !headerValue(credentials["token"].toString()))) {
@@ -365,25 +412,12 @@ void OpenSubtitles::request(const QString &endpoint, const QJsonObject &body, Re
         if (!SubtitleData::downloadUrl(file)) { fail(tr("Invalid subtitle download address.")); return; }
         req.setUrl(file);
     }
-    auto *reply = body.isEmpty() ? network->get(req) : network->post(req, QJsonDocument(body).toJson(QJsonDocument::Compact));
-    active = reply;
-    reply->setReadBufferSize(SubtitleData::MaxBytes + 1);
-    connect(reply, &QNetworkReply::readyRead, reply, [reply] {
-        if (reply->bytesAvailable() > SubtitleData::MaxBytes) reply->abort();
-    });
     Retry retry;
     if (account && remembered && !retried) {
         retry = [this, endpoint, body, done, query, redirected] { request(endpoint, body, done, query, {}, true, redirected); };
     }
-    connect(reply, &QNetworkReply::finished, this, [this, reply, account, api, loggingIn, retry, done,
-                                                  search = endpoint == "subtitles", retried, redirected, url = req.url()] {
-        reply->deleteLater();
-        if (reply != active) return;
-        active = nullptr;
-        if (reply->bytesAvailable() > SubtitleData::MaxBytes || reply->error() == QNetworkReply::OperationCanceledError) {
-            fail(tr("OpenSubtitles response exceeded the size limit."));
-            return;
-        }
+    send(req, body, [this, account, api, loggingIn, retry, done, search = endpoint == "subtitles",
+                     retried, redirected, url = req.url()](QNetworkReply *reply) {
         const auto data = reply->readAll();
         const int code = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         if (code >= 200 && code < 300 && reply->error() == QNetworkReply::NoError) {
