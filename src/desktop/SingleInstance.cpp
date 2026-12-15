@@ -55,10 +55,19 @@ bool SingleInstance::claim() {
 #endif
 }
 
-bool SingleInstance::forward(const QString &media, int waitMs) {
+bool SingleInstance::forward(const QString &media, const QString &activation, int waitMs) {
     primary = claim();
     if (primary) return false;
-    const auto message = (media.isEmpty() ? QString() : QFileInfo(media).absoluteFilePath()).toUtf8() + '\n';
+    // One line per launch: the absolute path, then a NUL and the activation token if there is one.
+    // Paths never contain NUL.
+    auto message = (media.isEmpty() ? QString() : QFileInfo(media).absoluteFilePath()).toUtf8();
+    if (!activation.isEmpty()) message.append('\0').append(activation.toUtf8());
+    message += '\n';
+#ifdef Q_OS_WIN
+    // Windows only lets a background process take focus when the foreground one allows it.
+    // The shell starts this launch in the foreground, so pass that on to the running Player.
+    AllowSetForegroundWindow(ASFW_ANY);
+#endif
     // The running Player may still be starting. Its window shows once it reads the message.
     const QDeadlineTimer deadline(waitMs);
     do {
@@ -78,7 +87,7 @@ bool SingleInstance::forward(const QString &media, int waitMs) {
     return false;
 }
 
-bool SingleInstance::listen(std::function<void(const QString &)> open) {
+bool SingleInstance::listen(std::function<void(const QString &, const QString &)> open) {
     if (!primary) return false;
     server = new QLocalServer;
     server->setSocketOptions(QLocalServer::UserAccessOption);
@@ -93,8 +102,12 @@ bool SingleInstance::listen(std::function<void(const QString &)> open) {
             auto buffer = std::make_shared<QByteArray>();
             auto deliver = [socket, buffer, open] {
                 if (socket->isReadable()) *buffer += socket->readAll();
-                for (qsizetype end; (end = buffer->indexOf('\n')) >= 0; buffer->remove(0, end + 1))
-                    open(QString::fromUtf8(buffer->left(end)));
+                for (qsizetype end; (end = buffer->indexOf('\n')) >= 0; buffer->remove(0, end + 1)) {
+                    const auto line = buffer->left(end);
+                    const auto split = line.indexOf('\0');
+                    open(QString::fromUtf8(line.left(split < 0 ? end : split)),
+                         split < 0 ? QString() : QString::fromUtf8(line.mid(split + 1)));
+                }
             };
             QObject::connect(socket, &QLocalSocket::readyRead, socket, deliver);
             QObject::connect(socket, &QLocalSocket::disconnected, socket, [socket, deliver] {

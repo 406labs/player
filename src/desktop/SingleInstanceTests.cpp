@@ -19,8 +19,10 @@ bool waitFor(const std::function<bool()> &done) {
 
 // A later launch is a separate process, so the running Player keeps its event loop.
 // Run the launch on another thread while this one keeps serving.
-bool launch(const QString &name, const QString &media) {
-    auto result = std::async(std::launch::async, [name, media] { return SingleInstance(name).forward(media); });
+bool launch(const QString &name, const QString &media, const QString &activation = {}) {
+    auto result = std::async(std::launch::async, [name, media, activation] {
+        return SingleInstance(name).forward(media, activation);
+    });
     waitFor([&] { return result.wait_for(std::chrono::seconds(0)) == std::future_status::ready; });
     return result.get();
 }
@@ -31,10 +33,14 @@ int main(int argc, char **argv) {
     // Never collide with a Player the developer has open.
     const auto name = "player-instance-test-" + QUuid::createUuid().toString(QUuid::Id128).left(12);
     QStringList received;
+    QStringList tokens;
 
     auto first = std::make_unique<SingleInstance>(name);
-    CHECK(!first->forward("First.mkv", 200));
-    CHECK(first->listen([&](const QString &media) { received << media; }));
+    CHECK(!first->forward("First.mkv", {}, 200));
+    CHECK(first->listen([&](const QString &media, const QString &activation) {
+        received << media;
+        tokens << activation;
+    }));
 
     // A later launch hands its file over, made absolute because its working folder differs.
     CHECK(launch(name, "Second episode.mkv"));
@@ -46,16 +52,24 @@ int main(int argc, char **argv) {
     for (const auto &media : {QString("a.mkv"), accented, QString()}) CHECK(launch(name, media));
     CHECK(waitFor([&] { return received.size() == 4; }));
     CHECK(received[1] == QFileInfo("a.mkv").absoluteFilePath() && received[2] == accented && received[3].isEmpty());
+    CHECK(tokens.join("").isEmpty());
+
+    // A Wayland launch passes its activation token so the running window can take focus.
+    CHECK(launch(name, "Token.mkv", "token-1"));
+    CHECK(launch(name, {}, "token-2"));
+    CHECK(waitFor([&] { return received.size() == 6; }));
+    CHECK(received[4] == QFileInfo("Token.mkv").absoluteFilePath() && tokens[4] == "token-1");
+    CHECK(received[5].isEmpty() && tokens[5] == "token-2");
 
     // A launch that arrives while Player is still starting waits for it.
     auto early = std::async(std::launch::async, [name] { return SingleInstance(name).forward("Early.mkv"); });
     QThread::sleep(1);
     CHECK(waitFor([&] { return early.wait_for(std::chrono::seconds(0)) == std::future_status::ready; }) && early.get());
-    CHECK(waitFor([&] { return received.size() == 5; }) && received[4].endsWith("Early.mkv"));
+    CHECK(waitFor([&] { return received.size() == 7; }) && received[6].endsWith("Early.mkv") && tokens[6].isEmpty());
 
     // Quitting releases the session, including the lock, for the next launch.
     first.reset();
     SingleInstance next(name);
-    CHECK(!next.forward("Next.mkv", 200));
-    CHECK(next.listen([](const QString &) {}));
+    CHECK(!next.forward("Next.mkv", {}, 200));
+    CHECK(next.listen([](const QString &, const QString &) {}));
 }
