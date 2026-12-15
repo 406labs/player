@@ -165,6 +165,50 @@ Rectangle {
                     id: heading
                     x: home.inset; width: parent.width - 2 * x
                     spacing: home.compact ? 8 : home.narrow ? 16 : 28
+                    Rectangle {
+                        objectName: "defaultPlayerOffer"
+                        visible: defaultPlayer.offered
+                        // A launch into a file can pass through History before playback starts.
+                        Timer {
+                            interval: 500; running: parent.visible
+                            onTriggered: defaultPlayer.shown()
+                        }
+                        onVisibleChanged: if (!visible) defaultPlayer.hidden()
+                        Layout.fillWidth: true
+                        implicitHeight: prompt.implicitHeight + 24
+                        radius: home.compact ? 8 : 14
+                        color: ui.panel; border.color: ui.border
+                        GridLayout {
+                            id: prompt
+                            x: 14; y: 12; width: parent.width - 28
+                            columns: width < 650 ? 1 : 2
+                            columnSpacing: 12; rowSpacing: 8
+                            Column {
+                                Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 4
+                                Text {
+                                    width: parent.width; wrapMode: Text.Wrap
+                                    text: qsTr("Make Player your default for videos?")
+                                    font.pixelSize: 14; font.weight: Font.DemiBold; color: ui.text
+                                }
+                                Text {
+                                    width: parent.width; wrapMode: Text.Wrap
+                                    text: qsTr("MP4, MKV, MOV, WebM and AVI")
+                                    font.pixelSize: 12; color: ui.muted
+                                }
+                            }
+                            Flow {
+                                Layout.preferredWidth: Math.min(prompt.width, accept.width + later.width + never.width + 2 * spacing)
+                                spacing: 6
+                                Action {
+                                    id: accept; primary: true; text: qsTr("Make default")
+                                    enabled: defaultPlayer.canChange
+                                    onClicked: defaultPlayer.makeDefault()
+                                }
+                                Action { id: later; text: qsTr("Not now"); onClicked: defaultPlayer.dismiss(false) }
+                                Action { id: never; plain: true; text: qsTr("Don’t ask again"); onClicked: defaultPlayer.dismiss(true) }
+                            }
+                        }
+                    }
                     RowLayout {
                         visible: home.count > 0 && !home.compact
                         Layout.fillWidth: true; spacing: 10

@@ -137,8 +137,18 @@
             if (!until("settings opens playback controls", [&] {
                 return item("timelinePreviews") && item("timelinePreviews")->isVisible();
             }) || !shot("playback")) return false;
+            if (!until("Playback shows separate video and audio default player settings disabled in smoke runs", [&] {
+                auto *video = item("makeDefault"), *audio = item("makeAudioDefault");
+                auto *videoStatus = item("defaultPlayerStatus"), *audioStatus = item("defaultAudioPlayerStatus");
+                return video && audio && videoStatus && audioStatus && videoStatus->isVisible() && audioStatus->isVisible()
+                    && videoStatus->width() > 0 && audioStatus->width() > 0
+                    && video->isVisible() && !video->isEnabled() && audio->isVisible() && !audio->isEnabled()
+                    && audio->mapToScene({}).y() > video->mapToScene({0, video->height()}).y();
+            })) return false;
             auto *quality = item("renderingChoiceInput");
             if (!quality) return false;
+            // Move to the field before clicking so the last playback hover cannot select a popup row.
+            pointer(quality, .5, QEvent::MouseMove);
             click(quality, .5);
             auto *menu = quality->property("popup").value<QObject *>();
             if (!until("compact quality menu aligns with its field", [&] {

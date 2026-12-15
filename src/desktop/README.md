@@ -14,6 +14,14 @@ Each Windows release has an MSI (`Player-X.Y.Z-Windows-<arch>.msi`) and a portab
 
 The MSI registers exactly what the portable copy does: [`msi-registration`](windows/MsiRegistration.cpp) generates the package's registry entries and shortcut from `WindowsIntegration`. An installed copy leaves registration to its package, and clears a per-user registration whose portable folder is gone.
 
+## Default video and audio player
+
+Installing Player leaves your defaults alone. In **Settings → Playback**, choose **Make default** separately for video (MP4, MKV, MOV, WebM and AVI) and audio (MP3, M4A, FLAC, OGG and WAV). The offer on History applies only to video.
+
+On macOS, put the release app in Applications and confirm any changes macOS requests. On Windows, choose Player for the video types you want in Default apps. Only the registered copy offers this option. On Ubuntu, the installed package uses `xdg-mime` from `xdg-utils`.
+
+**Not now** hides the offer for 14 days. **Don’t ask again** hides it permanently. You can still change the default in Settings.
+
 ## Updates
 
 **About Player** opens **Settings → Updates**. **Check for Updates** opens the same page and checks immediately. Both commands are in the application menu on macOS and under **F10 → Help** on Linux and Windows.
@@ -40,7 +48,7 @@ cmake --build .build/qt-player --parallel
 
 The window opens at 1120 × 740 when space allows. On **History**, the heading, search field, cards and expanded files scroll together beneath the fixed toolbar. Use Command+F on macOS or Ctrl+F elsewhere to return to search.
 
-The macOS menu bar exposes File, Edit, Playback, View and Help. On Linux and Windows, press F10 for the same commands. On macOS, the app accepts local file-open events from Finder. Installing Player does not change the default player.
+The macOS menu bar exposes File, Edit, Playback, View and Help. On Linux and Windows, press F10 for the same commands. On macOS, the app accepts local file-open events from Finder. See [Default video and audio player](#default-video-and-audio-player) to change which app opens your files.
 
 Desktop playback publishes Now Playing information and receives transport commands through MediaPlayer on macOS, MPRIS on Linux and System Media Transport Controls on Windows. The player requests that the display stay awake while video is playing and releases the request on pause or close. Linux requires Qt DBus at build time and a session bus at runtime. Headless tests skip registration with the desktop.
 

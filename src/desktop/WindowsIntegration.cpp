@@ -54,14 +54,14 @@ bool writeString(const QString &key, const QString &name, const QString &value) 
         data.c_str(), DWORD((data.size() + 1) * sizeof(wchar_t))) == ERROR_SUCCESS;
 }
 
-QString readString(const QString &key, const QString &name = {}) {
+QString readString(const QString &key, const QString &name = {}, HKEY root = HKEY_CURRENT_USER) {
     const auto path = wide(key), label = name.toStdWString();
     const wchar_t *value = name.isEmpty() ? nullptr : label.c_str();
     DWORD bytes = 0;
-    if (RegGetValueW(HKEY_CURRENT_USER, path.c_str(), value, RRF_RT_REG_SZ, nullptr, nullptr, &bytes) != ERROR_SUCCESS)
+    if (RegGetValueW(root, path.c_str(), value, RRF_RT_REG_SZ, nullptr, nullptr, &bytes) != ERROR_SUCCESS)
         return {};
     std::wstring data(bytes / sizeof(wchar_t) + 1, L'\0');
-    if (RegGetValueW(HKEY_CURRENT_USER, path.c_str(), value, RRF_RT_REG_SZ, nullptr, data.data(), &bytes) != ERROR_SUCCESS)
+    if (RegGetValueW(root, path.c_str(), value, RRF_RT_REG_SZ, nullptr, data.data(), &bytes) != ERROR_SUCCESS)
         return {};
     return QString::fromWCharArray(data.c_str());
 }
@@ -97,7 +97,7 @@ void announce() { SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, null
 }
 
 WindowsIntegration::Locations WindowsIntegration::userLocations() {
-    return {QStringLiteral("Software\\Classes"),
+    return {QStringLiteral("Software"),
             QStandardPaths::writableLocation(QStandardPaths::ApplicationsLocation),
             QCoreApplication::applicationFilePath()};
 }
@@ -152,19 +152,19 @@ bool WindowsIntegration::supported() {
 }
 
 QString WindowsIntegration::applicationKey() const {
-    return where.classes + "\\Applications\\" + QFileInfo(where.executable).fileName();
+    return classes() + "\\Applications\\" + QFileInfo(where.executable).fileName();
 }
 
 QString WindowsIntegration::legacyApplicationKey() const {
-    return where.classes + "\\Applications\\player-qt.exe";
+    return classes() + "\\Applications\\player-qt.exe";
 }
 
 QString WindowsIntegration::progIdKey() const {
-    return where.classes + "\\" + progId;
+    return classes() + "\\" + progId;
 }
 
 QString WindowsIntegration::openWithKey(const QString &suffix) const {
-    return where.classes + "\\." + suffix + "\\OpenWithProgids";
+    return classes() + "\\." + suffix + "\\OpenWithProgids";
 }
 
 QString WindowsIntegration::shortcut() const {
@@ -183,13 +183,43 @@ bool WindowsIntegration::registered() const {
 #endif
 }
 
+bool WindowsIntegration::chosenFor(const QString &extension) const {
+#ifdef Q_OS_WIN
+    const auto key = where.software + "\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts\\"
+        + extension + "\\UserChoice";
+    return readString(key, "ProgId").compare(progId, Qt::CaseInsensitive) == 0;
+#else
+    Q_UNUSED(extension);
+    return false;
+#endif
+}
+
+QString WindowsIntegration::settingsUrl() const {
+#ifdef Q_OS_WIN
+    // A per-user ProgID shadows the machine install, including for a portable copy.
+    const auto key = progIdKey() + "\\shell\\open\\command";
+    const auto root = readString(key).isEmpty() ? HKEY_LOCAL_MACHINE : HKEY_CURRENT_USER;
+    if (readString(key, {}, root).compare(command(), Qt::CaseInsensitive) != 0
+            || readString(registeredApps(), "Player", root) != capabilities()) return {};
+    for (const auto &extension : videoDefaults() + audioDefaults())
+        if (readString(capabilities() + "\\FileAssociations", extension, root) != progId) return {};
+    return root == HKEY_LOCAL_MACHINE ? "ms-settings:defaultapps?registeredAppMachine=Player"
+                                      : "ms-settings:defaultapps?registeredAppUser=Player";
+#else
+    return {};
+#endif
+}
+
 bool WindowsIntegration::remove() {
 #ifdef Q_OS_WIN
     bool ok = deleteKey(applicationKey()) && deleteKey(legacyApplicationKey()) && deleteKey(progIdKey());
+    if (readString(registeredApps(), "Player") == capabilities())
+        ok = deleteValue(registeredApps(), "Player") && ok;
+    ok = deleteKey(capabilities()) && ok;
     // Cover every suffix any version registered. Keep other apps' entries and defaults.
     for (const auto &suffix : mediaSuffixes()) {
         const auto key = openWithKey(suffix);
-        ok = deleteValue(key, progId) && deleteIfEmpty(key) && deleteIfEmpty(where.classes + "\\." + suffix) && ok;
+        ok = deleteValue(key, progId) && deleteIfEmpty(key) && deleteIfEmpty(classes() + "\\." + suffix) && ok;
     }
     ok = (!QFile::exists(shortcut()) || QFile::remove(shortcut())) && ok;
     announce();
@@ -210,7 +240,13 @@ QList<WindowsIntegration::RegistryValue> WindowsIntegration::registryValues() co
         {type, {}, "Player media file"},
         {type + "\\DefaultIcon", {}, icon},
         {type + "\\shell\\open", "FriendlyAppName", "Player"},
-        {type + "\\shell\\open\\command", {}, command()}};
+        {type + "\\shell\\open\\command", {}, command()},
+        {capabilities(), "ApplicationName", "Player"},
+        {capabilities(), "ApplicationDescription", "Play local video and audio files"},
+        {capabilities(), "ApplicationIcon", icon}};
+    for (const auto &extension : videoDefaults() + audioDefaults())
+        values.append({capabilities() + "\\FileAssociations", extension, progId});
+    values.append({registeredApps(), "Player", capabilities()});
     for (const auto &suffix : shellSuffixes()) {
         values.append({key + "\\SupportedTypes", "." + suffix, {}});
         values.append({openWithKey(suffix), progId, {}});
@@ -250,13 +286,16 @@ void WindowsIntegration::ensure() {
         if (!current.isEmpty() && !thisCopy && !QFileInfo(current).isFile()) remove();
         return;
     }
-    // Leave another working copy registered unless an older version wrote its registration.
-    // Updates keep the folder path, so they stay this copy.
+    // A portable launch must not mask a machine install or take over another current copy.
+    if (current.isEmpty() && QFileInfo(readString(key + "\\shell\\open\\command", {}, HKEY_LOCAL_MACHINE)
+            .section('"', 1, 1)).isFile()) return;
+    // Revision 3 already has the current executable name and shortcut. Let that copy
+    // add its own capabilities when it updates, even if a new ZIP runs first.
     if (!current.isEmpty() && !thisCopy && QFileInfo(current).isFile()
-            && readString(key, "PlayerRevision").toInt() >= QByteArray(revision).toInt())
+            && readString(key, "PlayerRevision").toInt() >= 3)
         return;
     if (thisCopy && registeredCommand == command() && readString(key, "PlayerRevision") == revision
-            && keyExists(progIdKey()) && QFile::exists(shortcut()))
+            && !settingsUrl().isEmpty() && QFile::exists(shortcut()))
         return;
     install();
 #endif

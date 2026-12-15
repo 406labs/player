@@ -17,7 +17,7 @@ int main(int argc, char **argv) {
     }
     // [INSTALLFOLDER] already ends with a backslash.
     const QString marker = "INSTALLFOLDER_PLACEHOLDER";
-    const WindowsIntegration integration({"Software\\Classes", {}, marker + "/player.exe"});
+    const WindowsIntegration integration({"Software", {}, marker + "/player.exe"});
     QFile file(QString::fromLocal8Bit(argv[1]));
     if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) return 1;
     QTextStream out(&file);
