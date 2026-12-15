@@ -6,10 +6,10 @@ The 1.0 build reuses the Qt beta profile, credential identifiers and Linux packa
 
 ## Installing on Windows
 
-Each Windows release has an MSI (`Player-Qt-X.Y.Z-Windows-<arch>.msi`) and a portable ZIP.
+Each Windows release has an MSI (`Player-X.Y.Z-Windows-<arch>.msi`) and a portable ZIP.
 
 - **MSI for your account:** double-click it. It installs to `%LOCALAPPDATA%\Programs\Player` with no administrator prompt. Player then appears in the Start menu, in Open with and in **Settings → Apps**, where you can uninstall it. It never changes your default apps.
-- **MSI for every user:** administrators run `msiexec /i Player-Qt-X.Y.Z-Windows-<arch>.msi ALLUSERS=1 /qn`. Player installs to `Program Files\Player`, and the administrator installs its updates.
+- **MSI for every user:** administrators run `msiexec /i Player-X.Y.Z-Windows-<arch>.msi ALLUSERS=1 /qn`. Player installs to `Program Files\Player`, and the administrator installs its updates.
 - **Portable ZIP:** extract it anywhere and run `player-qt.exe`. On first launch it adds itself to the Start menu and Open with for your account.
 
 The MSI registers exactly what the portable copy does: [`msi-registration`](windows/MsiRegistration.cpp) generates the package's registry entries and shortcut from `WindowsIntegration`. An installed copy leaves registration to its package, and clears a per-user registration whose portable folder is gone.

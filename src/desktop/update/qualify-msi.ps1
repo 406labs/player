@@ -3,14 +3,14 @@
 # uninstall, then a per-machine install and uninstall. Needs an elevated session.
 param(
     [Parameter(Mandatory)][string]$Build,    # CMake build directory with Registration.wxs
-    [Parameter(Mandatory)][string]$Preview,  # Qualified folder with PlayerQt\ and PlayerQt-local.msi
+    [Parameter(Mandatory)][string]$Preview,  # Qualified folder with PlayerQt\ and Player-local.msi
     [Parameter(Mandatory)][ValidateSet('ARM64', 'X64')][string]$Arch
 )
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $PSScriptRoot
 $next = (Get-Content -LiteralPath (Join-Path $here 'VERSION.txt') -Raw).Trim()
 $product = $next -replace '-.*$', ''
-$package = (Resolve-Path -LiteralPath (Join-Path $Preview 'PlayerQt-local.msi')).Path
+$package = (Resolve-Path -LiteralPath (Join-Path $Preview 'Player-local.msi')).Path
 $msiexec = Join-Path ([Environment]::SystemDirectory) 'msiexec.exe'
 [xml]$fragment = Get-Content -LiteralPath (Join-Path $Build 'Registration.wxs') -Raw
 $values = @($fragment.Wix.Fragment.ComponentGroup.Component | ForEach-Object { $_.RegistryValue } | Where-Object { $_ })
@@ -146,7 +146,7 @@ try {
     # The in-app updater's own script: reject a bad download, then install and relaunch.
     $stage = Join-Path $work 'stage'
     New-Item -ItemType Directory -Path $stage | Out-Null
-    $download = Join-Path $stage "Player-Qt-$next-Windows.msi"
+    $download = Join-Path $stage "Player-$next-Windows.msi"
     Copy-Item -LiteralPath $package -Destination $download
     $digest = (Get-Content -LiteralPath "$package.sha256" -Raw).Split(' ')[0]
     $script = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'windows-msi.ps1') -Raw

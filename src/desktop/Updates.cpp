@@ -45,8 +45,10 @@ QString QtRelease::filename() const {
     const QString platform = "Linux";
 #endif
     const auto arch = QSysInfo::buildCpuArchitecture();
-    const auto suffix = platform == "Linux" ? ".deb" : installer && platform == "Windows" ? ".msi" : ".zip";
-    return (playerBundle ? "Player-" : "Player-Qt-") + version + "-" + platform + "-" + arch + suffix;
+    const bool package = installer && platform == "Windows";
+    const auto suffix = platform == "Linux" ? ".deb" : package ? ".msi" : ".zip";
+    // The Windows Installer package and the Player.app successor never carried the Qt name.
+    return (playerBundle || package ? "Player-" : "Player-Qt-") + version + "-" + platform + "-" + arch + suffix;
 }
 
 QUrl QtRelease::url() const {

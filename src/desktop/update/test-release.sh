@@ -26,14 +26,15 @@ for version in 0.1.0-beta.4 1.0.0-rc.1 1.0.0; do
     (cd "preview-$version" && asset "$deb")
     bash update/prepare-release.sh "preview-$version" Linux ARM64 "$version"
     cd "$version"
-    for suffix in macOS-arm64.zip Linux-x86_64.deb Windows-x86_64.zip Windows-x86_64.msi; do
+    for suffix in macOS-arm64.zip Linux-x86_64.deb Windows-x86_64.zip; do
         asset "Player-Qt-$version-$suffix"
     done
+    asset "Player-$version-Windows-x86_64.msi"
     # Windows releases carry the portable ZIP and the Windows Installer package.
     mkdir "../windows-$version"
     (cd "../windows-$version" && asset PlayerQt-local.zip && mv PlayerQt-local.zip.sha256 SHA256SUMS)
     reject bash ../update/prepare-release.sh "../windows-$version" Windows ARM64 "../missing-$version"
-    (cd "../windows-$version" && asset PlayerQt-local.msi)
+    (cd "../windows-$version" && asset Player-local.msi)
     bash ../update/prepare-release.sh "../windows-$version" Windows ARM64 "../packaged-$version"
     mv "../packaged-$version"/* .
     if [[ $version != *-beta.* ]]; then

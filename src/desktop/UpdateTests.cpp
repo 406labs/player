@@ -6,6 +6,7 @@
 #include <QJsonObject>
 #include <QNetworkReply>
 #include <QSettings>
+#include <QSysInfo>
 #include <QTemporaryDir>
 #include <cstring>
 
@@ -216,8 +217,8 @@ int main(int argc, char **argv) {
     packaged.installer = true;
     portable.version = packaged.version = "5.0.0";
 #ifdef Q_OS_WIN
-    CHECK(packaged.filename().endsWith(".msi") && portable.filename().endsWith(".zip"));
-    CHECK(packaged.filename().chopped(4) == portable.filename().chopped(4));
+    CHECK(packaged.filename() == "Player-5.0.0-Windows-" + QSysInfo::buildCpuArchitecture() + ".msi");
+    CHECK(portable.filename() == "Player-Qt-5.0.0-Windows-" + QSysInfo::buildCpuArchitecture() + ".zip");
     auto both = row("5.0.0");
     auto assets = both["assets"].toArray();
     auto msi = assets.first().toObject();

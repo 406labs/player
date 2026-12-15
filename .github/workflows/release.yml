@@ -122,7 +122,7 @@ jobs:
         shell: pwsh
         working-directory: src/desktop
         run: |
-          ./update/prepare-msi.ps1 -Build build -Payload preview/PlayerQt -Output preview/PlayerQt-local.msi -Arch $env:RUNNER_ARCH
+          ./update/prepare-msi.ps1 -Build build -Payload preview/PlayerQt -Output preview/Player-local.msi -Arch $env:RUNNER_ARCH
           ./update/qualify-msi.ps1 -Build build -Preview preview -Arch $env:RUNNER_ARCH
       - name: Verify and name update package
         shell: bash
