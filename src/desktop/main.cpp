@@ -275,6 +275,11 @@ int main(int argc, char **argv) {
     const auto arguments = QList<QByteArray>(argv + 1, argv + argc);
     if (arguments.contains("--headless")) qputenv("QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM", "1");
 #ifdef Q_OS_WIN
+    // player.exe is a GUI program, so Qt would send log messages to the debugger.
+    // Headless runs report their checks through the log, so keep it on stderr.
+    if (arguments.contains("--headless")) qputenv("QT_FORCE_STDERR_LOGGING", "1");
+#endif
+#ifdef Q_OS_WIN
     // Isolate the GUI thread before Qt creates any HWNDs. The private desktop
     // stays inactive and Windows releases it when the smoke process exits.
     const bool privateDesktop = arguments.contains("--headless") && arguments.contains("--settings");

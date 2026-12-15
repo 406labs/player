@@ -97,6 +97,8 @@ if(WIN32)
     file(CONFIGURE OUTPUT player-qt.rc CONTENT "1 ICON \"${CMAKE_CURRENT_BINARY_DIR}/player-qt.ico\"\n")
     set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/player-qt.rc"
         PROPERTIES OBJECT_DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/player-qt.ico")
+    # A GUI program, so opening Player never brings up a console window.
+    set_target_properties(player-qt PROPERTIES WIN32_EXECUTABLE ON)
     target_sources(player-qt PRIVATE DesktopMediaWindows.cpp "${CMAKE_CURRENT_BINARY_DIR}/player-qt.rc" player-qt.ico)
     target_link_libraries(player-qt PRIVATE advapi32 psapi runtimeobject ole32 propsys shell32 shcore shlwapi uuid)
     # The Windows Installer package registers Player from WindowsIntegration's own list.
