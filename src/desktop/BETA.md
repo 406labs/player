@@ -147,7 +147,11 @@ On Windows, [prepare-msi.ps1](update/prepare-msi.ps1) builds the MSI from the qu
 
 Each step checks the files, every registry value against the generated `Registration.wxs`, the Start menu shortcut and its AppUserModelID, and the Settings → Apps entry. After each uninstall it checks for leftovers.
 
-For release candidates and stable builds, [prepare-dmg.sh](update/prepare-dmg.sh) creates a drag-to-Applications disk image from the verified Player.app updater ZIP. It mounts the image read-only, verifies the app signature, executable, version and Applications shortcut, then writes the DMG checksum. Both Mac ZIPs remain available to their respective updaters.
+For release candidates and stable builds, [prepare-dmg.sh](update/prepare-dmg.sh) creates a drag-to-Applications disk image from the verified Player.app updater ZIP. To package locally, activate a Python 3.11+ virtual environment and run `python3 -m pip install --require-hashes -r update/dmg-requirements.txt` from this directory. Then run `bash update/prepare-dmg.sh successor`.
+
+The script sets up the Finder window on a writable image without launching Finder. It remounts the compressed image read-only and checks the layout, background, Mono volume icon, Applications shortcut, bundle contents, signature and version before writing the checksum. To check a CI artifact, open the DMG on a Mac that hasn't mounted it before. In light and dark mode, check that the arrow points from Player to Applications and both labels are legible. Finder's “Show all filename extensions” setting controls whether you see `.app`.
+
+Check both a separate Finder window and a tab in a larger window. The separate window should be compact with its toolbar, sidebar and status bar hidden. A tab inherits the host window's size and controls. The white edges of the artwork should blend into the extra space.
 
 The local ARM64 rehearsal used disposable copies of `0.1.0-beta.1` and a temporary `0.1.0-beta.2`. Each package passed SHA-256 verification. The upgrade tests used headless version checks for relaunch.
 

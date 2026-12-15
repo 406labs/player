@@ -134,12 +134,17 @@ jobs:
         shell: bash
         working-directory: src/desktop
         run: bash update/prepare-release.sh preview "$RUNNER_OS" "$RUNNER_ARCH" dist
+      - uses: actions/setup-python@v5
+        if: runner.os == 'macOS'
+        with:
+          python-version: "3.13"
       - name: Package Player.app, the macOS release
         if: runner.os == 'macOS'
         working-directory: src/desktop
         run: |
           bash update/prepare-successor-mac.sh "preview/Player Qt.app" successor
           python3 update/rehearse.py successor macOS "$RUNNER_ARCH" --successor
+          python3 -m pip install --require-hashes -r update/dmg-requirements.txt
           bash update/prepare-dmg.sh successor
           cp successor/*.zip successor/*.dmg successor/*.sha256 dist/
       - uses: actions/upload-artifact@v4
