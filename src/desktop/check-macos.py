@@ -11,6 +11,11 @@ def run(*args):
     return subprocess.check_output(args, text=True)
 
 
+def version(value):
+    parts = tuple(map(int, value.split(".")))
+    return parts + (0,) * (3 - len(parts))
+
+
 def check(app):
     contents = (app / "Contents").resolve()
     frameworks = contents / "Frameworks"
@@ -49,7 +54,11 @@ def check(app):
     path = contents / "Info.plist"
     info = plistlib.loads(path.read_bytes())
     versions.append(info.get("LSMinimumSystemVersion", "0"))
-    info["LSMinimumSystemVersion"] = max(versions, key=lambda v: tuple(map(int, v.split("."))))
+    minimum = max(versions, key=version)
+    target = os.environ.get("MACOSX_DEPLOYMENT_TARGET")
+    if target and version(minimum) > version(target):
+        raise SystemExit(f"Bundle requires macOS {minimum}, above the deployment target of {target}")
+    info["LSMinimumSystemVersion"] = minimum
     path.write_bytes(plistlib.dumps(info))
     print("Minimum macOS", info["LSMinimumSystemVersion"])
 

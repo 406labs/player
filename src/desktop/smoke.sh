@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-binary=${1:?usage: smoke.sh path/to/player-qt [capture.png]}
+binary=${1:?usage: smoke.sh path/to/player [capture.png]}
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 cat > "$tmp/chapters.txt" <<'CHAPTERS'

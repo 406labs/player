@@ -1,5 +1,5 @@
 #include "DesktopMedia.h"
-#include <QPointer>
+#include "macos/RemoteCommands.h"
 #include <vector>
 #import <Foundation/Foundation.h>
 #import <IOKit/pwr_mgt/IOPMLib.h>
@@ -29,16 +29,12 @@ class MacMedia final : public DesktopMediaBackend {
 public:
     explicit MacMedia(DesktopMedia &controller) {
         auto center = MPRemoteCommandCenter.sharedCommandCenter;
-        const QPointer<DesktopMedia> receiver(&controller);
         auto bind = [&](MPRemoteCommand *command, MediaCommand action) {
             command.enabled = NO;
+            const RemoteCommandHandler handler = remoteCommandHandler(controller, action);
             id token = [command addTargetWithHandler:^MPRemoteCommandHandlerStatus(MPRemoteCommandEvent *event) {
-                const double value = action == MediaCommand::Seek
-                    ? ((MPChangePlaybackPositionCommandEvent *)event).positionTime : 0.;
-                // Remote commands may arrive off the main thread, including during shutdown.
-                dispatch_async(dispatch_get_main_queue(), ^{
-                    if (receiver) receiver->command(action, value);
-                });
+                handler(action == MediaCommand::Seek
+                    ? ((MPChangePlaybackPositionCommandEvent *)event).positionTime : 0.);
                 return MPRemoteCommandHandlerStatusSuccess;
             }];
             targets.push_back({command, token});

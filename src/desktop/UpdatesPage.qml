@@ -8,6 +8,7 @@ Column {
     readonly property bool installing: updater.phase === "installing"
     readonly property bool ready: updater.phase === "ready"
     readonly property bool offered: updater.phase === "available"
+    readonly property bool manual: updater.phase === "manual"
 
     SettingsText { title: true; text: qsTr("Updates") }
     SettingsCard {
@@ -39,6 +40,7 @@ Column {
         }
         Flow {
             width: parent.width; spacing: 8
+            visible: !page.manual
             SettingsButton {
                 objectName: "checkUpdates"
                 primary: true; height: 28
@@ -61,6 +63,7 @@ Column {
         }
     }
     SettingsCard {
+        visible: !page.manual
         SettingsText { heading: true; text: qsTr("Update channel") }
         SettingsSegments {
             label: qsTr("Update channel")

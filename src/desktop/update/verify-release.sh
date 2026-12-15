@@ -8,12 +8,10 @@ cd "${1:?provide a directory containing the release assets}"
 shopt -s nullglob dotglob
 files=(*)
 expected=()
-for suffix in macOS-arm64.zip Linux-arm64.deb Linux-x86_64.deb Windows-arm64.zip Windows-x86_64.zip; do
-    expected+=("Player-Qt-$version-$suffix")
+for suffix in macOS-arm64.zip macOS-arm64.dmg Linux-arm64.deb Linux-x86_64.deb \
+              Windows-arm64.zip Windows-x86_64.zip Windows-arm64.msi Windows-x86_64.msi; do
+    expected+=("Player-$version-$suffix")
 done
-if [[ $tag == v* ]]; then
-    expected+=("Player-$version-macOS-arm64.zip" "Player-$version-macOS-arm64.dmg")
-fi
 if (( ${#files[@]} != 2 * ${#expected[@]} )); then
     echo "Expected ${#expected[@]} packages and matching checksums for $tag" >&2
     exit 1

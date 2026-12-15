@@ -1,0 +1,263 @@
+#include "WindowsIntegration.h"
+#include "Installation.h"
+#include "MediaTypes.h"
+#include <QCoreApplication>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QStandardPaths>
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#include <propkey.h>
+#include <propvarutil.h>
+#include <shlobj.h>
+#include <shobjidl.h>
+#include <string>
+#endif
+
+namespace {
+#ifdef Q_OS_WIN
+std::wstring wide(const QString &text) { return QDir::toNativeSeparators(text).toStdWString(); }
+
+bool keyExists(const QString &key) {
+    HKEY handle = nullptr;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, wide(key).c_str(), 0, KEY_READ, &handle) != ERROR_SUCCESS) return false;
+    RegCloseKey(handle);
+    return true;
+}
+
+bool deleteKey(const QString &key) {
+    const auto status = RegDeleteTreeW(HKEY_CURRENT_USER, wide(key).c_str());
+    return status == ERROR_SUCCESS || status == ERROR_FILE_NOT_FOUND;
+}
+
+// Deletes a key only when nothing else is left in it, such as another app's Open with entry.
+bool deleteIfEmpty(const QString &key) {
+    HKEY handle = nullptr;
+    const auto path = wide(key);
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, path.c_str(), 0, KEY_READ, &handle) != ERROR_SUCCESS) return true;
+    DWORD subkeys = 0, values = 0;
+    const bool empty = RegQueryInfoKeyW(handle, nullptr, nullptr, nullptr, &subkeys, nullptr, nullptr, &values,
+                                        nullptr, nullptr, nullptr, nullptr) == ERROR_SUCCESS && !subkeys && !values;
+    RegCloseKey(handle);
+    return !empty || RegDeleteKeyW(HKEY_CURRENT_USER, path.c_str()) == ERROR_SUCCESS;
+}
+
+bool deleteValue(const QString &key, const QString &name) {
+    const auto status = RegDeleteKeyValueW(HKEY_CURRENT_USER, wide(key).c_str(), name.toStdWString().c_str());
+    return status == ERROR_SUCCESS || status == ERROR_FILE_NOT_FOUND;
+}
+
+bool writeString(const QString &key, const QString &name, const QString &value) {
+    const auto path = wide(key), label = name.toStdWString(), data = value.toStdWString();
+    return RegSetKeyValueW(HKEY_CURRENT_USER, path.c_str(), name.isEmpty() ? nullptr : label.c_str(), REG_SZ,
+        data.c_str(), DWORD((data.size() + 1) * sizeof(wchar_t))) == ERROR_SUCCESS;
+}
+
+QString readString(const QString &key, const QString &name = {}) {
+    const auto path = wide(key), label = name.toStdWString();
+    const wchar_t *value = name.isEmpty() ? nullptr : label.c_str();
+    DWORD bytes = 0;
+    if (RegGetValueW(HKEY_CURRENT_USER, path.c_str(), value, RRF_RT_REG_SZ, nullptr, nullptr, &bytes) != ERROR_SUCCESS)
+        return {};
+    std::wstring data(bytes / sizeof(wchar_t) + 1, L'\0');
+    if (RegGetValueW(HKEY_CURRENT_USER, path.c_str(), value, RRF_RT_REG_SZ, nullptr, data.data(), &bytes) != ERROR_SUCCESS)
+        return {};
+    return QString::fromWCharArray(data.c_str());
+}
+
+bool writeShortcut(const QString &path, const QString &target) {
+    const HRESULT apartment = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    bool saved = false;
+    IShellLinkW *link = nullptr;
+    if (SUCCEEDED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&link)))) {
+        const auto program = wide(target), folder = wide(QFileInfo(target).absolutePath());
+        IPersistFile *file = nullptr;
+        IPropertyStore *properties = nullptr;
+        PROPVARIANT id;
+        PropVariantInit(&id);
+        saved = SUCCEEDED(link->SetPath(program.c_str())) && SUCCEEDED(link->SetWorkingDirectory(folder.c_str()))
+            && SUCCEEDED(link->SetDescription(L"Player")) && SUCCEEDED(link->SetIconLocation(program.c_str(), 0))
+            && SUCCEEDED(link->QueryInterface(IID_PPV_ARGS(&properties)))
+            && SUCCEEDED(InitPropVariantFromString(wide(WindowsIntegration::appUserModelId).c_str(), &id))
+            && SUCCEEDED(properties->SetValue(PKEY_AppUserModel_ID, id)) && SUCCEEDED(properties->Commit())
+            && SUCCEEDED(link->QueryInterface(IID_PPV_ARGS(&file)))
+            && SUCCEEDED(file->Save(wide(path).c_str(), TRUE));
+        PropVariantClear(&id);
+        if (properties) properties->Release();
+        if (file) file->Release();
+        link->Release();
+    }
+    if (SUCCEEDED(apartment)) CoUninitialize();
+    return saved;
+}
+
+void announce() { SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr); }
+#endif
+}
+
+WindowsIntegration::Locations WindowsIntegration::userLocations() {
+    return {QStringLiteral("Software\\Classes"),
+            QStandardPaths::writableLocation(QStandardPaths::ApplicationsLocation),
+            QCoreApplication::applicationFilePath()};
+}
+
+QStringList WindowsIntegration::shellSuffixes() {
+    auto suffixes = mediaSuffixes();
+    // .ts is far more often TypeScript than an MPEG transport stream.
+    suffixes.removeAll(QStringLiteral("ts"));
+    return suffixes;
+}
+
+WindowsIntegration::WindowsIntegration(Locations locations) : where(std::move(locations)) {}
+
+void WindowsIntegration::identifyProcess() {
+#ifdef Q_OS_WIN
+    if (FAILED(SetCurrentProcessExplicitAppUserModelID(wide(appUserModelId).c_str())))
+        qWarning("Could not set Player's AppUserModelID");
+#endif
+}
+
+QString WindowsIntegration::shortcutAppUserModelId(const QString &path) {
+    QString result;
+#ifdef Q_OS_WIN
+    const HRESULT apartment = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    IShellLinkW *link = nullptr;
+    IPersistFile *file = nullptr;
+    IPropertyStore *properties = nullptr;
+    PROPVARIANT id;
+    PropVariantInit(&id);
+    if (SUCCEEDED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&link)))
+            && SUCCEEDED(link->QueryInterface(IID_PPV_ARGS(&file))) && SUCCEEDED(file->Load(wide(path).c_str(), STGM_READ))
+            && SUCCEEDED(link->QueryInterface(IID_PPV_ARGS(&properties)))
+            && SUCCEEDED(properties->GetValue(PKEY_AppUserModel_ID, &id)) && id.vt == VT_LPWSTR)
+        result = QString::fromWCharArray(id.pwszVal);
+    PropVariantClear(&id);
+    if (properties) properties->Release();
+    if (file) file->Release();
+    if (link) link->Release();
+    if (SUCCEEDED(apartment)) CoUninitialize();
+#else
+    Q_UNUSED(path);
+#endif
+    return result;
+}
+
+bool WindowsIntegration::supported() {
+#ifdef Q_OS_WIN
+    return true;
+#else
+    return false;
+#endif
+}
+
+QString WindowsIntegration::applicationKey() const {
+    return where.classes + "\\Applications\\" + QFileInfo(where.executable).fileName();
+}
+
+QString WindowsIntegration::legacyApplicationKey() const {
+    return where.classes + "\\Applications\\player-qt.exe";
+}
+
+QString WindowsIntegration::progIdKey() const {
+    return where.classes + "\\" + progId;
+}
+
+QString WindowsIntegration::openWithKey(const QString &suffix) const {
+    return where.classes + "\\." + suffix + "\\OpenWithProgids";
+}
+
+QString WindowsIntegration::shortcut() const {
+    return where.startMenu + "/Player.lnk";
+}
+
+QString WindowsIntegration::command() const {
+    return QStringLiteral("\"%1\" \"%2\"").arg(QDir::toNativeSeparators(where.executable), QStringLiteral("%1"));
+}
+
+bool WindowsIntegration::registered() const {
+#ifdef Q_OS_WIN
+    return keyExists(applicationKey()) || keyExists(progIdKey()) || QFile::exists(shortcut());
+#else
+    return false;
+#endif
+}
+
+bool WindowsIntegration::remove() {
+#ifdef Q_OS_WIN
+    bool ok = deleteKey(applicationKey()) && deleteKey(legacyApplicationKey()) && deleteKey(progIdKey());
+    // Cover every suffix any version registered. Keep other apps' entries and defaults.
+    for (const auto &suffix : mediaSuffixes()) {
+        const auto key = openWithKey(suffix);
+        ok = deleteValue(key, progId) && deleteIfEmpty(key) && deleteIfEmpty(where.classes + "\\." + suffix) && ok;
+    }
+    ok = (!QFile::exists(shortcut()) || QFile::remove(shortcut())) && ok;
+    announce();
+    return ok;
+#else
+    return true;
+#endif
+}
+
+QList<WindowsIntegration::RegistryValue> WindowsIntegration::registryValues() const {
+    const auto key = applicationKey(), type = progIdKey();
+    const auto icon = "\"" + QDir::toNativeSeparators(where.executable) + "\",0";
+    QList<RegistryValue> values{
+        {key, "FriendlyAppName", "Player"},
+        {key + "\\DefaultIcon", {}, icon},
+        {key + "\\shell\\open\\command", {}, command()},
+        // Windows 11 lists only OpenWithProgids entries in the Open with menu.
+        {type, {}, "Player media file"},
+        {type + "\\DefaultIcon", {}, icon},
+        {type + "\\shell\\open", "FriendlyAppName", "Player"},
+        {type + "\\shell\\open\\command", {}, command()}};
+    for (const auto &suffix : shellSuffixes()) {
+        values.append({key + "\\SupportedTypes", "." + suffix, {}});
+        values.append({openWithKey(suffix), progId, {}});
+    }
+    // Last, so a partial registration is retried on the next launch.
+    values.append({key, "PlayerRevision", revision});
+    return values;
+}
+
+bool WindowsIntegration::install() {
+#ifdef Q_OS_WIN
+    // Start clean so suffixes dropped in later versions do not linger.
+    bool ok = remove();
+    const auto values = registryValues();
+    for (qsizetype i = 0; ok && i + 1 < values.size(); ++i)
+        ok = writeString(values[i].key, values[i].name, values[i].data);
+    ok = ok && QDir().mkpath(where.startMenu) && writeShortcut(shortcut(), where.executable)
+        && writeString(values.last().key, values.last().name, values.last().data);
+    if (!ok) {
+        remove();
+        qWarning("Could not add Player to the Start menu and Open with");
+    }
+    announce();
+    return ok;
+#else
+    return false;
+#endif
+}
+
+void WindowsIntegration::ensure() {
+#ifdef Q_OS_WIN
+    const auto key = applicationKey();
+    const auto registeredCommand = readString(key + "\\shell\\open\\command");
+    const auto current = registeredCommand.section('"', 1, 1);
+    const bool thisCopy = current.compare(QDir::toNativeSeparators(where.executable), Qt::CaseInsensitive) == 0;
+    if (installation(QFileInfo(where.executable).absolutePath(), userProgramsFolder()) != Installation::Portable) {
+        if (!current.isEmpty() && !thisCopy && !QFileInfo(current).isFile()) remove();
+        return;
+    }
+    // Leave another working copy registered unless an older version wrote its registration.
+    // Updates keep the folder path, so they stay this copy.
+    if (!current.isEmpty() && !thisCopy && QFileInfo(current).isFile()
+            && readString(key, "PlayerRevision").toInt() >= QByteArray(revision).toInt())
+        return;
+    if (thisCopy && registeredCommand == command() && readString(key, "PlayerRevision") == revision
+            && keyExists(progIdKey()) && QFile::exists(shortcut()))
+        return;
+    install();
+#endif
+}

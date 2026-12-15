@@ -1,4 +1,5 @@
 #include "History.h"
+#include "MediaTypes.h"
 #include "SwiftHistory.h"
 #include "PlaybackStore.h"
 #include "TVmaze.h"
@@ -51,10 +52,7 @@ public:
         decoder.setStandardErrorFile(QProcess::nullDevice());
         QElapsedTimer elapsed;
         elapsed.start();
-        decoder.start("ffmpeg", {"-nostdin", "-v", "error", "-threads", "1", "-filter_threads", "1",
-            "-ss", id.section('/', 0, 0), "-i", path, "-map", "0:v:0", "-frames:v", "1",
-            "-vf", "scale=448:300:force_original_aspect_ratio=decrease", "-f", "image2pipe",
-            "-c:v", "mjpeg", "-threads", "1", "pipe:1"});
+        decoder.start("ffmpeg", HistoryStills::arguments(path, id.section('/', 0, 0).toDouble()));
         while (decoder.state() != QProcess::NotRunning && !decoder.waitForFinished(60)) {
             if (cancelled || elapsed.elapsed() >= 4000) {
                 decoder.kill();
@@ -132,6 +130,13 @@ QString normalize(const QString &text) {
 }
 }
 
+QStringList HistoryStills::arguments(const QString &path, double seconds) {
+    return {"-nostdin", "-v", "error", "-threads", "1", "-filter_threads", "1",
+            "-ss", QString::number(qint64(seconds)), "-i", path, "-map", "0:v:0", "-frames:v", "1",
+            "-vf", "scale=448:300:force_original_aspect_ratio=decrease", "-f", "image2pipe",
+            "-c:v", "mjpeg", "-threads", "1", "pipe:1"};
+}
+
 QQuickImageResponse *HistoryStills::requestImageResponse(const QString &id, const QSize &) {
     auto *response = new StillResponse;
     pool.start([this, id, response] {
@@ -158,8 +163,7 @@ History::History() {
 }
 
 bool History::supportsMedia(const QFileInfo &info) {
-    static const auto types = QStringLiteral("mkv mp4 m4v mov avi webm mpg mpeg ts m2ts wmv flv ogv mp3 m4a aac flac wav aiff ogg opus").split(' ');
-    return types.contains(info.suffix().toLower());
+    return mediaSuffixes().contains(info.suffix().toLower());
 }
 
 QStringList History::folderFiles(const QDir &directory) {

@@ -38,13 +38,13 @@ case "$platform" in
             done
         fi
         dpkg-deb -x "$out"/*.deb "$out/extracted"
-        test_command=(xvfb-run -a bash "$here/smoke.sh" "$out/extracted/usr/bin/player-qt")
+        test_command=(xvfb-run -a bash "$here/smoke.sh" "$out/extracted/usr/bin/player")
         "${test_command[@]}"
         if [[ ${PLAYER_QT_TEST_WAYLAND:-0} == 1 ]]; then
-            bash "$here/smoke-wayland.sh" "$out/extracted/usr/bin/player-qt"
+            bash "$here/smoke-wayland.sh" "$out/extracted/usr/bin/player"
         fi ;;
     *)
-        bash "$here/stage-windows.sh" "$build/player-qt.exe" "$out"
+        bash "$here/stage-windows.sh" "$build/player.exe" "$out"
         (cd "$out" && sha256sum --check SHA256SUMS) ;;
 esac
 if [[ -n "$duration" ]]; then

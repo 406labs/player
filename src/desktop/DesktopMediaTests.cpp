@@ -17,6 +17,12 @@ int main() {
     updated.position = 10;
     CHECK(state.sameMetadata(updated) && !state.jumped(updated.position, 2.01));
     CHECK(state.jumped(22, 2) && state.jumped(0, 2));
+    QImage still(4, 3, QImage::Format_RGB32);
+    still.fill(Qt::red);
+    updated.artwork = still;
+    CHECK(!state.sameMetadata(updated));
+    updated.artwork = {};
+    CHECK(state.sameMetadata(updated));
     updated.next = true;
     CHECK(!state.sameMetadata(updated) && updated.accepts(MediaCommand::Next));
     updated.paused = true;

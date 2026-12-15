@@ -185,21 +185,38 @@ FocusScope {
         onUpdatesRequested: root.openAbout()
     }
     Rectangle {
+        id: errorBanner
+        objectName: "errorBanner"
         visible: playback.error.length > 0
         z: 5
         anchors { top: parent.top; topMargin: 12; horizontalCenter: parent.horizontalCenter }
         width: Math.min(480, parent.width - 24)
-        height: Math.max(44, message.implicitHeight + 20)
-        color: "#45262a"; radius: 8
+        height: Math.max(48, message.implicitHeight + 24)
+        radius: 10
+        // Tint the theme's own surface so the banner reads as an error in light and dark themes.
+        readonly property color tone: ui.dark ? "#ff827a" : "#b42321"
+        color: Qt.tint(ui.background, Qt.alpha(tone, ui.dark ? .16 : .09))
+        border.color: Qt.alpha(tone, ui.dark ? .42 : .34)
+        Accessible.role: Accessible.AlertMessage
+        Accessible.name: playback.error
+        Glyph {
+            id: alertGlyph
+            symbol: "alert"; ink: errorBanner.tone
+            width: 18; height: 18
+            anchors { left: parent.left; leftMargin: 14; verticalCenter: parent.verticalCenter }
+        }
         Text {
             id: message
-            anchors { left: parent.left; leftMargin: 12; verticalCenter: parent.verticalCenter }
-            width: parent.width - 58; textFormat: Text.PlainText
-            text: playback.error; color: "#fff"; wrapMode: Text.Wrap
+            anchors { left: alertGlyph.right; leftMargin: 10; right: dismiss.left; rightMargin: 8; verticalCenter: parent.verticalCenter }
+            textFormat: Text.PlainText; wrapMode: Text.Wrap
+            text: playback.error; color: ui.text; font.pixelSize: 13; lineHeight: 1.15
         }
-        Button {
-            anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter }
-            width: 32; height: 32; text: "×"; Accessible.name: qsTr("Dismiss error")
+        IconButton {
+            id: dismiss
+            objectName: "dismissError"
+            symbol: "close"; label: qsTr("Dismiss error")
+            width: 28; height: 28
+            anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
             onClicked: playback.dismissError()
         }
     }

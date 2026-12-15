@@ -1,4 +1,5 @@
 #include "Playback.h"
+#include "PlaybackErrors.h"
 #include "History.h"
 #include "TVmaze.h"
 #include "Navigation.h"
@@ -678,8 +679,9 @@ void Playback::drain() {
         } else if (event->event_id == MPV_EVENT_END_FILE) {
             auto *end = static_cast<mpv_event_end_file *>(event->data);
             if (end->reason == MPV_END_FILE_REASON_ERROR) {
+                const auto name = QFileInfo(file).fileName();
                 showHistory();
-                fail(mpv_error_string(end->error));
+                fail(playbackFailure(end->error, name));
             }
         } else if (event->event_id == MPV_EVENT_COMMAND_REPLY && event->error < 0) {
             fail(mpv_error_string(event->error));

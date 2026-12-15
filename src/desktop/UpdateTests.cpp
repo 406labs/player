@@ -6,6 +6,8 @@
 #include <QJsonObject>
 #include <QNetworkReply>
 #include <QSettings>
+#include <QSysInfo>
+#include <QTemporaryDir>
 #include <cstring>
 
 #define CHECK(condition) do { if (!(condition)) { qCritical("Failed at %d: %s", __LINE__, #condition); return 1; } } while (0)
@@ -18,7 +20,7 @@ static QJsonObject row(QString version, QByteArray content = package) {
     QJsonObject asset{{"name", release.filename()}, {"size", content.size()}, {"state", "uploaded"},
                       {"digest", "sha256:" + QString::fromLatin1(digest)},
                       {"browser_download_url", "https://example.org/ignored"}};
-    return {{"tag_name", "qt-v" + version}, {"draft", false}, {"prerelease", version.contains('-')},
+    return {{"tag_name", "v" + version}, {"draft", false}, {"prerelease", version.contains('-')},
             {"assets", QJsonArray{asset}}};
 }
 
@@ -94,62 +96,34 @@ int main(int argc, char **argv) {
     CHECK(!QtRelease::newer("1.0.0-rc.2", "1.0.0"));
     for (const auto *bad : {"1.0.0-rc.0", "1.0.0-rc.01", "1.0.0-rc", "1.0.0-rc.1/other"})
         CHECK(!QtRelease::newer(bad, "0.4.0"));
-    auto rc = row("1.0.0-rc.2");
-    rc["tag_name"] = "v1.0.0-rc.2";
-    const auto qtAsset = rc["assets"].toArray().first().toObject();
-    auto playerAsset = qtAsset;
-    playerAsset["name"] = qtAsset["name"].toString().replace("Player-Qt-", "Player-");
-    rc["assets"] = QJsonArray{qtAsset, playerAsset};
-    auto mislabeled = rc;
+    // Previews and finals share the v tag; the prerelease flag must match the version.
+    auto mislabeled = row("1.0.0-rc.4");
     mislabeled["prerelease"] = false;
-    const auto rcPage = QJsonDocument(QJsonArray{rc, mislabeled, row("1.0.0-rc.3")}).toJson();
-    QtRelease finalOnly, candidate, installed;
+    const auto rcPage = QJsonDocument(QJsonArray{row("1.0.0-rc.2"), mislabeled, row("1.0.0-rc.3")}).toJson();
+    QtRelease finalOnly, candidate;
     CHECK(finalOnly.consider(rcPage, false, "0.4.0") && finalOnly.version.isEmpty());
-    CHECK(candidate.consider(rcPage, true, "1.0.0-rc.1") && candidate.version == "1.0.0-rc.2");
-    CHECK(candidate.url().path().contains("/v1.0.0-rc.2/Player-Qt-"));
-    CHECK(installed.consider(rcPage, true, "1.0.0-rc.1", true));
-    CHECK(installed.filename() == playerAsset["name"].toString());
-    auto stableRelease = row("1.0.0");
-    stableRelease["tag_name"] = "v1.0.0";
-    const auto desktop = stableRelease["assets"].toArray().first().toObject();
-    auto replacement = desktop;
-    replacement["name"] = desktop["name"].toString().replace("Player-Qt-", "Player-");
-    stableRelease["assets"] = QJsonArray{desktop, replacement};
-    const auto transition = QJsonDocument(QJsonArray{rc, stableRelease}).toJson();
-    for (const auto &prior : {"0.1.0-beta.4", "1.0.0-rc.1"}) {
-        for (bool beta : {false, true}) {
-            QtRelease upgrade;
-            CHECK(upgrade.consider(transition, beta, prior));
-            CHECK(upgrade.version == "1.0.0" && upgrade.filename() == desktop["name"].toString());
-        }
-    }
-    QtRelease inPlace;
-    CHECK(inPlace.consider(transition, true, "1.0.0-rc.1", true));
-    CHECK(inPlace.version == "1.0.0" && inPlace.filename() == replacement["name"].toString());
+    CHECK(candidate.consider(rcPage, true, "1.0.0-rc.1") && candidate.version == "1.0.0-rc.3");
+    CHECK(candidate.url().path().contains("/v1.0.0-rc.3/Player-1.0.0-rc.3-"));
+    // Releases from before the rename never match: qt-v tags and Player-Qt assets.
+    auto oldTag = row("2.0.0"); oldTag["tag_name"] = "qt-v2.0.0";
+    auto oldAsset = row("2.0.0");
+    auto oldAssets = oldAsset["assets"].toArray();
+    auto qtNamed = oldAssets.first().toObject();
+    qtNamed["name"] = qtNamed["name"].toString().replace("Player-", "Player-Qt-");
+    oldAsset["assets"] = QJsonArray{qtNamed};
+    QtRelease renamed;
+    CHECK(renamed.consider(QJsonDocument(QJsonArray{oldTag, oldAsset}).toJson(), true, "1.0.0") && renamed.version.isEmpty());
     auto draft = row("40.0.0"); draft["draft"] = true;
-    auto swift = row("50.0.0"); swift["tag_name"] = "v50.0.0";
-    auto swiftAsset = swift["assets"].toArray().at(0).toObject();
-    swiftAsset["name"] = swiftAsset["name"].toString().replace("Player-Qt-", "Player-");
-    swift["assets"] = QJsonArray{swiftAsset};
-    auto shared = swift;
-    shared["assets"] = QJsonArray{swiftAsset, row("50.0.0")["assets"].toArray().at(0)};
-    const auto combined = QJsonDocument(QJsonArray{shared}).toJson();
-    QtRelease separate, successor;
-    CHECK(separate.consider(combined, false, "0.4.0") && separate.filename().startsWith("Player-Qt-"));
-    CHECK(separate.url().path().contains("/v50.0.0/"));
-    CHECK(successor.consider(QJsonDocument(QJsonArray{swift, row("51.0.0")}).toJson(), true, "0.4.0", true));
-    CHECK(successor.version.isEmpty());
-    CHECK(successor.consider(combined, false, "0.4.0", true) && successor.filename() == swiftAsset["name"].toString());
-    CHECK(successor.unified && successor.playerBundle && !successor.digest.isEmpty());
     auto mismatched = row("60.0.0"); mismatched["prerelease"] = true;
     auto foreign = row("70.0.0"); foreign["assets"] = row("80.0.0")["assets"];
-    const auto first = QJsonDocument(QJsonArray{draft, swift, mismatched, foreign, row("3.0.0-beta.2")}).toJson();
+    const auto first = QJsonDocument(QJsonArray{draft, mismatched, foreign, row("3.0.0-beta.2")}).toJson();
     const auto second = QJsonDocument(QJsonArray{row("2.0.0"), row("1.0.0")}).toJson();
     QtRelease stable;
     CHECK(stable.consider(first, false, "0.1.0") && stable.version.isEmpty());
     CHECK(stable.consider(second, false, "0.1.0") && stable.version == "2.0.0");
     CHECK(!stable.consider("{}", false, "0.1.0"));
-    CHECK(stable.url().toString() == "https://github.com/406labs/player/releases/download/qt-v2.0.0/" + stable.filename());
+    CHECK(stable.url().toString() == "https://github.com/406labs/player/releases/download/v2.0.0/" + stable.filename());
+    CHECK(stable.filename().startsWith("Player-2.0.0-"));
     Network network;
     Updates updates(network, false);
     auto await = [&](QString phase) {
@@ -193,5 +167,50 @@ int main(int argc, char **argv) {
     CHECK(await("current") && QSettings().contains("updates/lastCheck"));
     Updates restored(network, false);
     CHECK(!restored.beta() && !restored.automatic());
+
+    // Only the Windows Installer package leaves its marker beside player.exe.
+    QTemporaryDir disk;
+    const auto programs = disk.filePath("Local/Programs");
+    const auto perUser = programs + "/Player", perMachine = disk.filePath("Program Files/Player");
+    CHECK(QDir().mkpath(perUser) && QDir().mkpath(perMachine) && QDir().mkpath(disk.filePath("Local/Programs2/Player")));
+    CHECK(installation(perUser, programs) == Installation::Portable);
+    for (const auto &folder : {perUser, perMachine, disk.filePath("Local/Programs2/Player")}) {
+        QFile marker(folder + "/" + installedMarker);
+        CHECK(marker.open(QIODevice::WriteOnly));
+    }
+    CHECK(installation(perUser, programs) == Installation::User);
+    CHECK(installation(perUser, programs.toUpper()) == Installation::User);
+    CHECK(installation(perMachine, programs) == Installation::Machine);
+    CHECK(installation(disk.filePath("Local/Programs2/Player"), programs) == Installation::Machine);
+    CHECK(installation(perUser, {}) == Installation::Machine);
+
+    // An installed copy updates from the package; a portable one keeps its archive.
+    QtRelease portable, packaged;
+    packaged.installer = true;
+    portable.version = packaged.version = "5.0.0";
+#ifdef Q_OS_WIN
+    CHECK(packaged.filename() == "Player-5.0.0-Windows-" + QSysInfo::buildCpuArchitecture() + ".msi");
+    CHECK(portable.filename() == "Player-5.0.0-Windows-" + QSysInfo::buildCpuArchitecture() + ".zip");
+    auto both = row("5.0.0");
+    auto assets = both["assets"].toArray();
+    auto msi = assets.first().toObject();
+    msi["name"] = packaged.filename();
+    msi["digest"] = "sha256:" + QString(64, 'a');
+    assets.append(msi);
+    both["assets"] = assets;
+    const auto page = QJsonDocument(QJsonArray{both}).toJson();
+    QtRelease fromZip, fromPackage;
+    fromPackage.installer = true;
+    CHECK(fromZip.consider(page, false, "4.0.0") && fromZip.filename().endsWith(".zip"));
+    CHECK(fromPackage.consider(page, false, "4.0.0") && fromPackage.version == "5.0.0" && fromPackage.installer);
+    CHECK(fromPackage.filename().endsWith(".msi") && fromPackage.digest == QByteArray(32, char(0xaa)));
+    CHECK(fromZip.digest != fromPackage.digest);
+    // A release without a package is not offered to an installed copy.
+    QtRelease missing;
+    missing.installer = true;
+    CHECK(missing.consider(QJsonDocument(QJsonArray{row("5.0.0")}).toJson(), false, "4.0.0") && missing.version.isEmpty());
+#else
+    CHECK(packaged.filename() == portable.filename() && portable.filename().startsWith("Player-5.0.0-"));
+#endif
     return 0;
 }

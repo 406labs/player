@@ -1,20 +1,20 @@
 #!/usr/bin/env bash
-# Run from the MSYS2 toolchain used to build player-qt.exe.
+# Run from the MSYS2 toolchain used to build player.exe.
 set -euo pipefail
-exe=${1:?usage: stage-windows.sh path/to/player-qt.exe fresh-output-directory}
+exe=${1:?usage: stage-windows.sh path/to/player.exe fresh-output-directory}
 out=${2:?provide a fresh output directory}
 here=$(cd "$(dirname "$0")" && pwd)
 bin="${MINGW_PREFIX:?run from the active MSYS2 toolchain}/bin"
 mkdir "$out"
-dir="$out/PlayerQt"
+dir="$out/Player"
 mkdir "$dir"
-cp "$exe" "$dir/player-qt.exe"
-cp "$here/VERSION.txt" "$dir/PlayerQt.version"
+cp "$exe" "$dir/player.exe"
+cp "$here/VERSION.txt" "$dir/Player.version"
 if [[ -f "$(dirname "$exe")/libchromaprint.dll" ]]; then
     cp "$(dirname "$exe")/libchromaprint.dll" "$dir/"
 fi
 cp "$bin/ffmpeg.exe" "$bin/ffprobe.exe" "$dir/"
-"$bin/windeployqt6.exe" --release --no-translations --no-compiler-runtime --qmldir "$here" "$dir/player-qt.exe"
+"$bin/windeployqt6.exe" --release --no-translations --no-compiler-runtime --qmldir "$here" "$dir/player.exe"
 # MSYS2's default Qt prefix looks outside the package for QML imports.
 cat > "$dir/qt.conf" <<'CONF'
 [Paths]
@@ -36,7 +36,7 @@ if [[ -f "$bin/libgallium_wgl.dll" ]]; then
 setlocal
 set "QT_OPENGL=software"
 set "GALLIUM_DRIVER=llvmpipe"
-start "" "%~dp0player-qt.exe" %*
+start "" "%~dp0player.exe" %*
 CMD
 fi
 # windeployqt only collects Qt imports. Resolve transitive MSYS2 imports
@@ -55,7 +55,7 @@ done
 if [[ -n ${PLAYER_QT_WINDOWS_CERT_SHA1:-} ]]; then
     [[ $PLAYER_QT_WINDOWS_CERT_SHA1 =~ ^[[:xdigit:]]{40}$ ]] || { echo "Invalid signing certificate thumbprint" >&2; exit 2; }
     timestamp=${PLAYER_QT_WINDOWS_TIMESTAMP_URL:?provide the timestamp service for Authenticode}
-    signed_exe=$(cygpath -aw "$dir/player-qt.exe")
+    signed_exe=$(cygpath -aw "$dir/player.exe")
     MSYS2_ARG_CONV_EXCL='*' signtool.exe sign /sha1 "$PLAYER_QT_WINDOWS_CERT_SHA1" /fd SHA256 /tr "$timestamp" /td SHA256 "$signed_exe"
     MSYS2_ARG_CONV_EXCL='*' signtool.exe verify /pa "$signed_exe"
 fi
@@ -64,7 +64,7 @@ cat > "$out/test-player" <<'RUN'
 cd "$(dirname "$0")"
 export PATH="/c/Windows/System32:/c/Windows"
 unset QML_IMPORT_PATH QML2_IMPORT_PATH QT_PLUGIN_PATH
-exec ./PlayerQt/player-qt.exe "$@"
+exec ./Player/player.exe "$@"
 RUN
 chmod +x "$out/test-player"
 ffmpeg -nostdin -loglevel error -f lavfi -i 'testsrc2=size=640x360:rate=24:duration=15' \
@@ -72,5 +72,5 @@ ffmpeg -nostdin -loglevel error -f lavfi -i 'testsrc2=size=640x360:rate=24:durat
 "$out/test-player" --headless --settings "$(cygpath -am "$out/window-test.mp4")"
 bash "$here/smoke.sh" "$out/test-player"
 cd "$out"
-powershell.exe -NoProfile -NonInteractive -Command 'Compress-Archive -Path PlayerQt -DestinationPath PlayerQt-local.zip -ErrorAction Stop'
-sha256sum PlayerQt-local.zip > SHA256SUMS
+powershell.exe -NoProfile -NonInteractive -Command 'Compress-Archive -Path Player -DestinationPath Player-local.zip -ErrorAction Stop'
+sha256sum Player-local.zip > SHA256SUMS

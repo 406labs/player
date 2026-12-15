@@ -1,3 +1,4 @@
+#include "AppIcon.h"
 #include "Playback.h"
 #include "DesktopMedia.h"
 #include "DesktopMenus.h"
@@ -14,6 +15,8 @@
 #include "VideoSurface.h"
 #include "UiWatchdog.h"
 #include "Updates.h"
+#include "WindowsIntegration.h"
+#include "SingleInstance.h"
 #if defined(Q_OS_MACOS) || defined(Q_OS_LINUX)
 #include "SwiftPreferences.h"
 #include <QMessageBox>
@@ -23,8 +26,7 @@
 #include <QKeyEvent>
 #include <QSinglePointEvent>
 #include <QColorDialog>
-#include <QPainter>
-#include <QPainterPath>
+#include <QIcon>
 #include <QCommandLineParser>
 #include <QFileInfo>
 #include <QDir>
@@ -78,28 +80,17 @@ public:
     }
     Q_INVOKABLE void themeIcon(QColor background, QColor accent) {
         if (hidden || !background.isValid() || !accent.isValid()) return;
-        // Mirror macos/AppIcon.swift in its 1024-point, bottom-up coordinate space.
-        QPixmap icon(512,512);
-        icon.fill(Qt::transparent);
-        QPainter paint(&icon);
-        paint.setRenderHint(QPainter::Antialiasing);
-        paint.translate(256,256);
-        paint.scale(412./940, -412./940);
-        paint.translate(-512,-512);
-        paint.setPen(QPen(QColor(255,255,255,31),3));
-        paint.setBrush(background);
-        paint.drawRoundedRect(QRectF(42,42,940,940),215,215);
-        QPainterPath play;
-        play.moveTo(410,300);
-        play.lineTo(735,500);
-        play.cubicTo(750,510,750,520,735,530);
-        play.lineTo(410,730);
-        play.cubicTo(395,740,380,730,380,712);
-        play.lineTo(380,318);
-        play.cubicTo(380,300,395,290,410,300);
-        paint.fillPath(play,accent);
-        paint.end();
-        QApplication::setWindowIcon(QIcon(icon));
+        if (background == iconBackground && accent == iconAccent) return;
+        const auto icon = AppIcon::render(background, accent);
+        QApplication::setWindowIcon(QIcon(QPixmap::fromImage(icon)));
+#ifdef Q_OS_MACOS
+        const bool monoDark = background == QColor(Qt::black) && accent == QColor(Qt::white);
+        // Leave a user's own Finder override alone on an ordinary Mono launch.
+        if (!monoDark || iconBackground.isValid())
+            AppIcon::persist(monoDark ? QImage() : icon);
+#endif
+        iconBackground = background;
+        iconAccent = accent;
     }
     Q_INVOKABLE bool startDrag(int edges, QPoint global) {
         dragEdges = Qt::Edges::fromInt(edges);
@@ -181,6 +172,7 @@ public:
         else if (window.windowState() == Qt::WindowFullScreen) toggleFullscreen();
     }
 private:
+    QColor iconBackground, iconAccent;
     bool shiftDown = false;
     void setShiftHeld(bool held) {
         if (shiftDown == held) return;
@@ -283,6 +275,11 @@ int main(int argc, char **argv) {
     const auto arguments = QList<QByteArray>(argv + 1, argv + argc);
     if (arguments.contains("--headless")) qputenv("QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM", "1");
 #ifdef Q_OS_WIN
+    // player.exe is a GUI program, so Qt would send log messages to the debugger.
+    // Headless runs report their checks through the log, so keep it on stderr.
+    if (arguments.contains("--headless")) qputenv("QT_FORCE_STDERR_LOGGING", "1");
+#endif
+#ifdef Q_OS_WIN
     // Isolate the GUI thread before Qt creates any HWNDs. The private desktop
     // stays inactive and Windows releases it when the smoke process exits.
     const bool privateDesktop = arguments.contains("--headless") && arguments.contains("--settings");
@@ -319,6 +316,9 @@ int main(int argc, char **argv) {
     app.setOrganizationName("PlayerPrototype");
     app.setApplicationName("PlayerQt");
     app.setApplicationDisplayName("Player");
+#ifdef Q_OS_LINUX
+    app.setDesktopFileName("player");
+#endif
     app.setApplicationVersion(Updates::version());
     QCommandLineParser args;
     args.addVersionOption();
@@ -370,6 +370,15 @@ int main(int argc, char **argv) {
         return migrateProfile(args.value("import-profile"), rollback);
     }
 #endif
+    // Desktop launches share one window. Headless runs stay independent.
+    std::unique_ptr<SingleInstance> instance;
+    if (!smoke) {
+        instance = std::make_unique<SingleInstance>();
+        if (instance->forward(media, qEnvironmentVariable("XDG_ACTIVATION_TOKEN"))) return 0;
+        instance->listen([&app](const QString &path, const QString &activation) {
+            app.open(path.isEmpty() ? QUrl() : QUrl::fromLocalFile(path), activation);
+        });
+    }
     QTemporaryDir settings;
     if (smoke) {
         QStandardPaths::setTestModeEnabled(true);
@@ -445,6 +454,11 @@ int main(int argc, char **argv) {
     ClipExport exporter(player);
     QNetworkAccessManager updateNetwork;
     Updates updater(updateNetwork, smoke);
+    // List Player in the Start menu and Open with. Headless runs never touch the desktop shell.
+    if (!smoke) {
+        WindowsIntegration::identifyProcess();
+        WindowsIntegration(WindowsIntegration::userLocations()).ensure();
+    }
     QQmlEngine engine;
     QObject::connect(&engine, &QQmlEngine::quit, &app, &QCoreApplication::quit);
     engine.addImageProvider("frames", images);

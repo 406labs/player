@@ -1,0 +1,168 @@
+#include "WindowsIntegration.h"
+#include "Installation.h"
+#include <QDebug>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QTemporaryDir>
+#include <QUuid>
+#include <qt_windows.h>
+#include <string>
+#define CHECK(test) do { if (!(test)) { qCritical() << __LINE__ << #test; return 1; } } while (false)
+
+namespace {
+// Use a scratch key, never the real Software\Classes.
+const QString root = "Software\\406labs\\PlayerIntegrationTests\\" + QUuid::createUuid().toString(QUuid::WithoutBraces);
+
+std::wstring wide(const QString &text) { return text.toStdWString(); }
+
+bool exists(const QString &key) {
+    HKEY handle = nullptr;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, wide(key).c_str(), 0, KEY_READ, &handle) != ERROR_SUCCESS) return false;
+    RegCloseKey(handle);
+    return true;
+}
+
+bool hasValue(const QString &key, const QString &name) {
+    return RegGetValueW(HKEY_CURRENT_USER, wide(key).c_str(), wide(name).c_str(), RRF_RT_REG_SZ,
+                        nullptr, nullptr, nullptr) == ERROR_SUCCESS;
+}
+
+QString value(const QString &key, const QString &name = {}) {
+    const auto path = wide(key), label = wide(name);
+    wchar_t data[2048] = {};
+    DWORD bytes = sizeof data;
+    if (RegGetValueW(HKEY_CURRENT_USER, path.c_str(), name.isEmpty() ? nullptr : label.c_str(), RRF_RT_REG_SZ,
+                     nullptr, data, &bytes) != ERROR_SUCCESS) return {};
+    return QString::fromWCharArray(data);
+}
+
+bool write(const QString &key, const QString &name, const QString &data) {
+    const auto path = wide(key), label = wide(name), text = wide(data);
+    return RegSetKeyValueW(HKEY_CURRENT_USER, path.c_str(), name.isEmpty() ? nullptr : label.c_str(), REG_SZ,
+                           text.c_str(), DWORD((text.size() + 1) * sizeof(wchar_t))) == ERROR_SUCCESS;
+}
+
+bool touch(const QString &path) {
+    QFile file(path);
+    return QDir().mkpath(QFileInfo(path).absolutePath()) && file.open(QIODevice::WriteOnly);
+}
+
+struct Cleanup {
+    ~Cleanup() {
+        RegDeleteTreeW(HKEY_CURRENT_USER, wide(root).c_str());
+        // Fails harmlessly while another run still has a key there.
+        RegDeleteKeyW(HKEY_CURRENT_USER, L"Software\\406labs\\PlayerIntegrationTests");
+        RegDeleteKeyW(HKEY_CURRENT_USER, L"Software\\406labs");
+    }
+};
+}
+
+int main() {
+    Cleanup cleanup;
+    QTemporaryDir dir;
+    CHECK(dir.isValid() && WindowsIntegration::supported());
+    const auto classes = root + "\\Classes";
+    const auto app = classes + "\\Applications\\player.exe";
+    const auto legacy = classes + "\\Applications\\player-qt.exe";
+    const auto menu = dir.filePath("Start Menu/Programs");
+    const auto first = dir.filePath("Portable Player/player.exe");
+    const auto moved = dir.filePath("Moved Player/player.exe");
+    CHECK(touch(first));
+    // Windows lists its own apps for .mp4. Those entries and the default must survive.
+    CHECK(write(classes + "\\.mp4", {}, "Other.mp4") && write(classes + "\\.mp4\\OpenWithProgids", "Other.mp4", {}));
+    const QString progId = WindowsIntegration::progId;
+    const auto type = classes + "\\" + progId;
+
+    const auto registeredTo = [&] { return value(app + "\\shell\\open\\command"); };
+    const auto commandFor = [](const QString &exe) { return "\"" + QDir::toNativeSeparators(exe) + "\" \"%1\""; };
+
+    // The first normal launch registers this copy.
+    WindowsIntegration integration({classes, menu, first});
+    CHECK(!integration.registered());
+    // A preview copy registered itself as player-qt.exe. Registering clears that entry.
+    CHECK(write(legacy, "FriendlyAppName", "Player") && write(legacy + "\\shell\\open\\command", {}, commandFor(first)));
+    integration.ensure();
+    CHECK(integration.registered() && QFile::exists(menu + "/Player.lnk") && !exists(legacy));
+    // The shell maps Player's windows and media session to this shortcut by its ID.
+    CHECK(WindowsIntegration::shortcutAppUserModelId(menu + "/Player.lnk") == WindowsIntegration::appUserModelId);
+    CHECK(value(app, "FriendlyAppName") == "Player" && value(app, "PlayerRevision") == WindowsIntegration::revision);
+    CHECK(registeredTo() == commandFor(first));
+    CHECK(value(app + "\\DefaultIcon") == "\"" + QDir::toNativeSeparators(first) + "\",0");
+    for (const auto &suffix : {"mkv", "mp4", "mov", "webm", "mp3", "flac", "m2ts"})
+        CHECK(hasValue(app + "\\SupportedTypes", QStringLiteral(".") + suffix));
+    CHECK(!hasValue(app + "\\SupportedTypes", ".ts"));
+    // Windows 11 builds its Open with menu from OpenWithProgids.
+    CHECK(value(type + "\\shell\\open\\command") == commandFor(first));
+    CHECK(value(type + "\\shell\\open", "FriendlyAppName") == "Player");
+    for (const auto &suffix : {"mkv", "mp4", "mp3", "m2ts"})
+        CHECK(hasValue(classes + "\\." + suffix + "\\OpenWithProgids", progId));
+    CHECK(!exists(classes + "\\.ts"));
+    // Never become the default: leave each suffix's default value alone.
+    CHECK(value(classes + "\\.mkv").isEmpty() && value(classes + "\\.mp4") == "Other.mp4");
+    CHECK(hasValue(classes + "\\.mp4\\OpenWithProgids", "Other.mp4"));
+
+    // Later launches leave an up-to-date registration alone. install() would drop the marker.
+    CHECK(write(app, "Marker", "kept"));
+    integration.ensure();
+    CHECK(value(app, "Marker") == "kept");
+    // An older revision or a missing piece is rewritten.
+    CHECK(write(app, "PlayerRevision", "0"));
+    integration.ensure();
+    CHECK(value(app, "Marker").isEmpty() && value(app, "PlayerRevision") == WindowsIntegration::revision);
+    CHECK(QFile::remove(menu + "/Player.lnk"));
+    integration.ensure();
+    CHECK(QFile::exists(menu + "/Player.lnk"));
+
+    // A second copy leaves a working registration alone.
+    CHECK(touch(moved));
+    WindowsIntegration other({classes, menu, moved});
+    other.ensure();
+    CHECK(registeredTo() == commandFor(first));
+    // A newer version takes over a registration an older version wrote, such as one
+    // without the shortcut's AppUserModelID, and the older copy leaves it alone.
+    CHECK(write(app, "PlayerRevision", "1"));
+    other.ensure();
+    CHECK(registeredTo() == commandFor(moved) && value(app, "PlayerRevision") == WindowsIntegration::revision);
+    CHECK(WindowsIntegration::shortcutAppUserModelId(menu + "/Player.lnk") == WindowsIntegration::appUserModelId);
+    integration.install();
+    CHECK(registeredTo() == commandFor(first));
+    other.ensure();
+    CHECK(registeredTo() == commandFor(first));
+
+    // When the registered copy is gone, the next launch takes over.
+    CHECK(QFile::remove(first));
+    other.ensure();
+    CHECK(registeredTo() == commandFor(moved) && value(type + "\\shell\\open\\command") == commandFor(moved));
+    CHECK(QFile::exists(menu + "/Player.lnk"));
+
+    // The Windows Installer package is generated from this list, so it must match install().
+    const auto values = other.registryValues();
+    CHECK(values.size() > 20 && values.last().name == "PlayerRevision");
+    for (const auto &entry : values)
+        CHECK(hasValue(entry.key, entry.name) && value(entry.key, entry.name) == entry.data);
+
+    // An installed copy leaves registration to its package. It keeps a working portable
+    // copy's registration, clears one whose copy is gone, and never registers itself.
+    const auto installedExe = dir.filePath("Installed Player/player.exe");
+    CHECK(touch(installedExe) && touch(dir.filePath("Installed Player/") + installedMarker));
+    WindowsIntegration installed({classes, menu, installedExe});
+    installed.ensure();
+    CHECK(registeredTo() == commandFor(moved) && QFile::exists(menu + "/Player.lnk"));
+    CHECK(QFile::remove(moved));
+    installed.ensure();
+    CHECK(!installed.registered() && !exists(app) && !QFile::exists(menu + "/Player.lnk"));
+    installed.ensure();
+    CHECK(!installed.registered());
+    CHECK(touch(moved));
+    other.ensure();
+    CHECK(registeredTo() == commandFor(moved));
+
+    CHECK(other.remove() && !other.registered());
+    CHECK(!exists(app) && !exists(type) && !QFile::exists(menu + "/Player.lnk"));
+    // Keys Player created are gone. Other apps' entries stay.
+    CHECK(!exists(classes + "\\.mkv") && !exists(classes + "\\.mp3"));
+    CHECK(value(classes + "\\.mp4") == "Other.mp4" && hasValue(classes + "\\.mp4\\OpenWithProgids", "Other.mp4"));
+    CHECK(!hasValue(classes + "\\.mp4\\OpenWithProgids", progId));
+    CHECK(other.remove());
+}
