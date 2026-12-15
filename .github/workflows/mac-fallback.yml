@@ -1,0 +1,58 @@
+name: Mac runner fallback
+
+# Rerun the Mac job on Blacksmith when GitHub never assigned it a runner.
+# A Mac job that started and then failed is left alone.
+on:
+  workflow_run:
+    workflows: ["Player desktop"]
+    types: [completed]
+
+permissions:
+  actions: write
+  contents: read
+  pull-requests: read
+
+jobs:
+  rerun:
+    # Superseded and manually cancelled runs conclude as "cancelled", not "failure".
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Rerun the Mac job if it never got a runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          EVENT: ${{ github.event.workflow_run.event }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+        run: |
+          job=$(gh api "repos/$REPO/actions/runs/$RUN_ID/attempts/1/jobs?per_page=100" --jq '
+            .jobs[] | select(.name == "Player on macos-15" and .conclusion == "cancelled"
+              and (.runner_name // "") == "" and (.steps // [] | length) == 0) | .id')
+          if [[ -z $job ]]; then
+            echo "The Mac job got a runner. Nothing to rerun."
+            exit 0
+          fi
+          # Skip outdated commits. Tags and manual runs are always worth finishing.
+          current=$HEAD_SHA
+          if [[ $EVENT == pull_request ]]; then
+            current=$(gh api --paginate "repos/$REPO/pulls?state=open&per_page=100" --jq '
+              .[] | select(.head.repo.full_name == env.HEAD_REPO and .head.ref == env.HEAD_BRANCH) | .head.sha')
+          elif [[ $EVENT == push && $HEAD_BRANCH == main ]]; then
+            current=$(gh api "repos/$REPO/commits/main" --jq .sha)
+          fi
+          if ! grep -qxF "$HEAD_SHA" <<< "$current"; then
+            echo "This commit is outdated or its pull request is closed. Nothing to rerun."
+            exit 0
+          fi
+          # Someone may have rerun it already.
+          state=$(gh api "repos/$REPO/actions/runs/$RUN_ID" --jq '"\(.run_attempt) \(.status) \(.conclusion)"')
+          if [[ $state != "1 completed failure" ]]; then
+            echo "The run has moved on ($state). Nothing to rerun."
+            exit 0
+          fi
+          gh api --method POST "repos/$REPO/actions/jobs/$job/rerun"
+          echo "Reran the Mac job on Blacksmith." >> "$GITHUB_STEP_SUMMARY"

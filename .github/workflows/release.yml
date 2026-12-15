@@ -30,7 +30,9 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-15, ubuntu-24.04, ubuntu-24.04-arm, windows-2025, windows-11-arm]
-    runs-on: ${{ matrix.os }}
+    # GitHub gives up on a Mac job after about 15 minutes without a free runner.
+    # mac-fallback.yml then reruns it, and reruns use a paid Blacksmith Mac.
+    runs-on: ${{ matrix.os == 'macos-15' && github.run_attempt > 1 && 'blacksmith-6vcpu-macos-15' || matrix.os }}
     timeout-minutes: 60
     env:
       PLAYER_QT_SOAK_SECONDS: "90"
