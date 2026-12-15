@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QList>
 #include <QString>
 #include <QStringList>
 
@@ -31,8 +32,14 @@ public:
     static QString shortcutAppUserModelId(const QString &path);
     bool registered() const;
     QString command() const;
+    struct RegistryValue { QString key, name, data; };
+    // Everything install() writes besides the shortcut, in order. The Windows Installer
+    // package is generated from the same list, so both register Player identically.
+    QList<RegistryValue> registryValues() const;
     // Run on each normal launch. Registers this copy unless another working copy is registered
     // by the same or a newer version, and rewrites the entries only when missing or out of date.
+    // An installed copy leaves registration to its package and only clears a per-user
+    // registration whose copy is gone, which would otherwise hide the package's own.
     void ensure();
     bool install();
     bool remove();

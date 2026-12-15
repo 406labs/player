@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Installation.h"
 #include <QCryptographicHash>
 #include <QFile>
 #include <QNetworkAccessManager>
@@ -14,6 +15,8 @@ struct QtRelease {
     qint64 size = 0;
     bool unified = false;
     bool playerBundle = false;
+    // A Windows copy installed from the package updates with the next package.
+    bool installer = false;
     QString filename() const;
     QUrl url() const;
     static bool newer(const QString &next, const QString &current);
@@ -57,6 +60,7 @@ private:
     void stopRequest();
     QNetworkAccessManager &network;
     const bool offline;
+    const Installation installed;
     QTimer timer;
     bool autoCheck, includeBeta;
     QString state = "idle", message;

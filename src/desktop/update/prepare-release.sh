@@ -32,3 +32,13 @@ cp "$preview/$name" "$out/$asset"
 cd "$out"
 printf '%s *%s\n' "$digest" "$asset" > "$asset.sha256"
 "${checksum[@]}" -c "$asset.sha256"
+if [[ $platform == Windows ]]; then
+    # Installed copies update from the Windows Installer package of the same release.
+    read -r digest source < "$preview/PlayerQt-local.msi.sha256"
+    source=${source#\*}
+    [[ "$source" == PlayerQt-local.msi && "$digest" =~ ^[a-f0-9]{64}$ ]] || exit 1
+    package="Player-Qt-$version-$platform-$arch.msi"
+    cp "$preview/$source" "$package"
+    printf '%s *%s\n' "$digest" "$package" > "$package.sha256"
+    "${checksum[@]}" -c "$package.sha256"
+fi

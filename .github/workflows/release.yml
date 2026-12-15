@@ -106,6 +106,24 @@ jobs:
         shell: pwsh
         working-directory: src/desktop
         run: python update/rehearse.py preview Windows "$env:RUNNER_ARCH"
+      - uses: actions/setup-dotnet@v4
+        if: runner.os == 'Windows'
+        with:
+          dotnet-version: 8.0.x
+      - name: Install WiX Toolset v5
+        if: runner.os == 'Windows'
+        shell: pwsh
+        # v5 predates the Open Source Maintenance Fee that WiX v6 introduced.
+        run: |
+          dotnet tool install --global wix --version 5.0.2
+          "$env:USERPROFILE\.dotnet\tools" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+      - name: Build and qualify the Windows Installer package
+        if: runner.os == 'Windows'
+        shell: pwsh
+        working-directory: src/desktop
+        run: |
+          ./update/prepare-msi.ps1 -Build build -Payload preview/PlayerQt -Output preview/PlayerQt-local.msi -Arch $env:RUNNER_ARCH
+          ./update/qualify-msi.ps1 -Build build -Preview preview -Arch $env:RUNNER_ARCH
       - name: Verify and name update package
         shell: bash
         working-directory: src/desktop
@@ -182,8 +200,8 @@ jobs:
           else
             [[ $GITHUB_REF_TYPE == tag && $GITHUB_REF_NAME == "$tag" ]] || { echo "Stable drafts require a matching tag"; exit 1; }
             title="Player ${tag#v}"
-            notes="Unsigned Qt build. On macOS open the DMG and drag Player to Applications. The in-app updater uses the ZIP. Windows uses the portable ZIP. Ubuntu uses the DEB. The previous AppImage requires a manual transition."
+            notes="Unsigned Qt build. On macOS open the DMG and drag Player to Applications. The in-app updater uses the ZIP. On Windows run the MSI, which installs for your account without an administrator, or use the portable ZIP. Ubuntu uses the DEB. The previous AppImage requires a manual transition."
           fi
           shopt -s nullglob
           gh release create "$tag" --title "$title" --target "$GITHUB_SHA" --notes "$notes" \
-            "${flags[@]}" ./*.zip ./*.dmg ./*.deb ./*.sha256
+            "${flags[@]}" ./*.zip ./*.msi ./*.dmg ./*.deb ./*.sha256

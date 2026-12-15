@@ -128,6 +128,15 @@ bash qualify.sh build preview
 
 ### Packaging updates
 
+On Windows, [prepare-msi.ps1](update/prepare-msi.ps1) builds the MSI from the qualified portable folder with WiX Toolset v5. [qualify-msi.ps1](update/qualify-msi.ps1) then runs these steps on each Windows runner:
+
+1. Installs an older per-user package.
+2. Upgrades it with the in-app updater's [windows-msi.ps1](update/windows-msi.ps1), after that script rejects a bad checksum.
+3. Uninstalls it.
+4. Installs and uninstalls the package for all users.
+
+Each step checks the files, every registry value against the generated `Registration.wxs`, the Start menu shortcut and its AppUserModelID, and the Settings → Apps entry. After each uninstall it checks for leftovers.
+
 For release candidates and stable builds, [prepare-dmg.sh](update/prepare-dmg.sh) creates a drag-to-Applications disk image from the verified Player.app updater ZIP. It mounts the image read-only, verifies the app signature, executable, version and Applications shortcut, then writes the DMG checksum. Both Mac ZIPs remain available to their respective updaters.
 
 The local ARM64 rehearsal used disposable copies of `0.1.0-beta.1` and a temporary `0.1.0-beta.2`. Each package passed SHA-256 verification. The upgrade tests used headless version checks for relaunch.

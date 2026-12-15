@@ -4,6 +4,16 @@ Player 1.0 uses the same Qt Quick interface and in-process libmpv engine on macO
 
 The 1.0 build reuses the Qt beta profile, credential identifiers and Linux package name (`player-qt-preview`) so upgrades keep existing data. A new profile can [import the original app’s data](#first-launch-and-rollback). Keep the original profile for rollback.
 
+## Installing on Windows
+
+Each Windows release has an MSI (`Player-Qt-X.Y.Z-Windows-<arch>.msi`) and a portable ZIP.
+
+- **MSI for your account:** double-click it. It installs to `%LOCALAPPDATA%\Programs\Player` with no administrator prompt. Player then appears in the Start menu, in Open with and in **Settings → Apps**, where you can uninstall it. It never changes your default apps.
+- **MSI for every user:** administrators run `msiexec /i Player-Qt-X.Y.Z-Windows-<arch>.msi ALLUSERS=1 /qn`. Player installs to `Program Files\Player`, and the administrator installs its updates.
+- **Portable ZIP:** extract it anywhere and run `player-qt.exe`. On first launch it adds itself to the Start menu and Open with for your account.
+
+The MSI registers exactly what the portable copy does: [`msi-registration`](windows/MsiRegistration.cpp) generates the package's registry entries and shortcut from `WindowsIntegration`. An installed copy leaves registration to its package, and clears a per-user registration whose portable folder is gone.
+
 ## Updates
 
 **About Player** opens **Settings → Updates**. **Check for Updates** opens the same page and checks immediately. Both commands are in the application menu on macOS and under **F10 → Help** on Linux and Windows.
@@ -14,7 +24,7 @@ The [Qt feed](Updates.cpp) accepts published `qt-vX.Y.Z` releases and `vX.Y.Z` r
 
 Beta.4 can upgrade directly to 1.0.0. It skips RC tags. A shared release must carry a matching `Player-Qt-X.Y.Z-<platform>-<arch>` package. Qt skips Swift-only releases. The side-by-side installation continues to download the Qt package. A Mac installation upgraded in place from Swift uses the separate `Player-X.Y.Z-macOS-arm64.zip` asset and keeps its Player identity. See the [transition rehearsal](BETA.md#6-transition).
 
-Use a writable macOS application folder, an extracted Windows portable package with its version marker, or an installed Ubuntu DEB. macOS checks the bundle identity, architecture, version and signature before exchanging bundles. Windows checks the portable package version and preserves the previous folder in a sibling staging directory. Signed builds also check the Mac team or Windows publisher. Ubuntu requires system approval through PolicyKit and currently supports upgrades with dependencies already installed.
+Use a writable macOS application folder, an extracted Windows portable package with its version marker, a Windows MSI installed for your account, or an installed Ubuntu DEB. macOS checks the bundle identity, architecture, version and signature before exchanging bundles. Windows checks the portable package version and preserves the previous folder in a sibling staging directory. An MSI installed for your account downloads the release's MSI, checks its SHA-256, and installs it silently after Player quits. Windows Installer rolls back a failed upgrade, and Player reopens either way. An MSI installed for all users doesn't update itself. Settings → Updates says the administrator manages it. Signed builds also check the Mac team or Windows publisher. Ubuntu requires system approval through PolicyKit and currently supports upgrades with dependencies already installed.
 
 See [release qualification](BETA.md#packaging-updates) for packaging. The default tests use local responses. For a read-only public feed check with temporary preferences, run `./update-tests --live` from the build directory on macOS or Linux, or `.\release-tests.exe --live` on Windows.
 
@@ -30,7 +40,7 @@ cmake --build .build/qt-player --parallel
 
 The window opens at 1120 × 740 when space allows. On **History**, the heading, search field, cards and expanded files scroll together beneath the fixed toolbar. Use Command+F on macOS or Ctrl+F elsewhere to return to search.
 
-The macOS menu bar exposes File, Edit, Playback, View and Help. On Linux and Windows, press F10 for the same commands. On macOS, the app accepts local file-open events from Finder. Installing the preview does not change the default player.
+The macOS menu bar exposes File, Edit, Playback, View and Help. On Linux and Windows, press F10 for the same commands. On macOS, the app accepts local file-open events from Finder. Installing Player does not change the default player.
 
 Desktop playback publishes Now Playing information and receives transport commands through MediaPlayer on macOS, MPRIS on Linux and System Media Transport Controls on Windows. The player requests that the display stay awake while video is playing and releases the request on pause or close. Linux requires Qt DBus at build time and a session bus at runtime. Headless tests skip registration with the desktop.
 

@@ -13,6 +13,9 @@ set(CMAKE_AUTOMOC ON)
 find_package(Qt6 6.4 REQUIRED COMPONENTS Quick OpenGL Widgets Concurrent Network)
 add_library(player-updates STATIC Updates.cpp UpdateInstall.cpp)
 target_link_libraries(player-updates PUBLIC Qt6::Network)
+if(WIN32)
+    target_link_libraries(player-updates PUBLIC ole32 shell32)
+endif()
 target_compile_definitions(player-updates PRIVATE PLAYER_QT_VERSION="${PLAYER_QT_VERSION}")
 find_path(MPV_INCLUDE_DIR mpv/client.h REQUIRED)
 find_library(MPV_LIBRARY NAMES mpv REQUIRED)
@@ -74,7 +77,7 @@ add_executable(player-qt main.cpp AppIcon.cpp Playback.cpp Playback.h PlaybackEr
     MediaTypes.h WindowsIntegration.cpp WindowsIntegration.h)
 target_link_libraries(player-qt PRIVATE player-updates)
 qt_add_resources(player-qt ui PREFIX "/" FILES Player.qml IconButton.qml Glyph.qml FeedbackCard.qml
-    update/stage-mac.sh update/relaunch-mac.sh update/windows.ps1 update/install-deb.sh
+    update/stage-mac.sh update/relaunch-mac.sh update/windows.ps1 update/windows-msi.ps1 update/install-deb.sh
     ClipDrawer.qml SubtitleSyncPanel.qml VisualSubtitleDrawer.qml SyncButton.qml CueRow.qml PanelPopup.qml
     Timeline.qml Tools.qml Episodes.qml PipHandles.qml History.qml Navigation.qml Preferences.qml Shortcuts.qml UpdatesPage.qml
     InterfaceStyle.qml ControllerRail.qml AppearancePage.qml ControllerPage.qml PlaybackPage.qml
@@ -96,6 +99,11 @@ if(WIN32)
         PROPERTIES OBJECT_DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/player-qt.ico")
     target_sources(player-qt PRIVATE DesktopMediaWindows.cpp "${CMAKE_CURRENT_BINARY_DIR}/player-qt.rc" player-qt.ico)
     target_link_libraries(player-qt PRIVATE advapi32 psapi runtimeobject ole32 propsys shell32 shcore shlwapi uuid)
+    # The Windows Installer package registers Player from WindowsIntegration's own list.
+    add_executable(msi-registration windows/MsiRegistration.cpp WindowsIntegration.cpp WindowsIntegration.h Installation.h)
+    target_link_libraries(msi-registration PRIVATE Qt6::Core advapi32 ole32 propsys shell32 shlwapi uuid)
+    add_custom_command(OUTPUT Registration.wxs COMMAND msi-registration Registration.wxs DEPENDS msi-registration VERBATIM)
+    add_custom_target(msi-registration-source ALL DEPENDS Registration.wxs)
     if(BUILD_TESTING)
         add_executable(windows-integration-tests WindowsIntegrationTests.cpp WindowsIntegration.cpp WindowsIntegration.h)
         target_link_libraries(windows-integration-tests PRIVATE Qt6::Core advapi32 ole32 propsys shell32 shlwapi uuid)

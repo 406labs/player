@@ -6,6 +6,7 @@
 #include <QJsonObject>
 #include <QNetworkReply>
 #include <QSettings>
+#include <QTemporaryDir>
 #include <cstring>
 
 #define CHECK(condition) do { if (!(condition)) { qCritical("Failed at %d: %s", __LINE__, #condition); return 1; } } while (0)
@@ -193,5 +194,50 @@ int main(int argc, char **argv) {
     CHECK(await("current") && QSettings().contains("updates/lastCheck"));
     Updates restored(network, false);
     CHECK(!restored.beta() && !restored.automatic());
+
+    // Only the Windows Installer package leaves its marker beside player-qt.exe.
+    QTemporaryDir disk;
+    const auto programs = disk.filePath("Local/Programs");
+    const auto perUser = programs + "/Player", perMachine = disk.filePath("Program Files/Player");
+    CHECK(QDir().mkpath(perUser) && QDir().mkpath(perMachine) && QDir().mkpath(disk.filePath("Local/Programs2/Player")));
+    CHECK(installation(perUser, programs) == Installation::Portable);
+    for (const auto &folder : {perUser, perMachine, disk.filePath("Local/Programs2/Player")}) {
+        QFile marker(folder + "/" + installedMarker);
+        CHECK(marker.open(QIODevice::WriteOnly));
+    }
+    CHECK(installation(perUser, programs) == Installation::User);
+    CHECK(installation(perUser, programs.toUpper()) == Installation::User);
+    CHECK(installation(perMachine, programs) == Installation::Machine);
+    CHECK(installation(disk.filePath("Local/Programs2/Player"), programs) == Installation::Machine);
+    CHECK(installation(perUser, {}) == Installation::Machine);
+
+    // An installed copy updates from the package; a portable one keeps its archive.
+    QtRelease portable, packaged;
+    packaged.installer = true;
+    portable.version = packaged.version = "5.0.0";
+#ifdef Q_OS_WIN
+    CHECK(packaged.filename().endsWith(".msi") && portable.filename().endsWith(".zip"));
+    CHECK(packaged.filename().chopped(4) == portable.filename().chopped(4));
+    auto both = row("5.0.0");
+    auto assets = both["assets"].toArray();
+    auto msi = assets.first().toObject();
+    msi["name"] = packaged.filename();
+    msi["digest"] = "sha256:" + QString(64, 'a');
+    assets.append(msi);
+    both["assets"] = assets;
+    const auto page = QJsonDocument(QJsonArray{both}).toJson();
+    QtRelease fromZip, fromPackage;
+    fromPackage.installer = true;
+    CHECK(fromZip.consider(page, false, "4.0.0") && fromZip.filename().endsWith(".zip"));
+    CHECK(fromPackage.consider(page, false, "4.0.0") && fromPackage.version == "5.0.0" && fromPackage.installer);
+    CHECK(fromPackage.filename().endsWith(".msi") && fromPackage.digest == QByteArray(32, char(0xaa)));
+    CHECK(fromZip.digest != fromPackage.digest);
+    // A release without a package is not offered to an installed copy.
+    QtRelease missing;
+    missing.installer = true;
+    CHECK(missing.consider(QJsonDocument(QJsonArray{row("5.0.0")}).toJson(), false, "4.0.0") && missing.version.isEmpty());
+#else
+    CHECK(packaged.filename() == portable.filename());
+#endif
     return 0;
 }
