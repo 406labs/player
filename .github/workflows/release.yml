@@ -54,6 +54,9 @@ jobs:
           MACOSX_DEPLOYMENT_TARGET: "15.0"
         working-directory: src/desktop
         run: |
+          # Blacksmith's image is months old, and so is its Homebrew package list.
+          # Refresh it so both runners package the same Qt and codecs.
+          if [[ $RUNNER_NAME == blacksmith-* ]]; then brew update; fi
           brew install qtdeclarative qtsvg mpv ffmpeg chromaprint
           bash qualify.sh build preview
       - name: Qualify Ubuntu DEB
