@@ -1,0 +1,63 @@
+"""Run against the installed Nautilus extension with throwaway GIO defaults."""
+import os
+from pathlib import Path
+import sys
+import tempfile
+
+import gi
+
+gi.require_version("Nautilus", "4.1")
+from gi.repository import GioUnix, GLib, GObject, Nautilus
+
+
+class File(GObject.GObject):
+    def __init__(self, mime):
+        super().__init__()
+        self.mime = mime
+        self.emblems = []
+        self.invalidated = False
+
+    def get_mime_type(self):
+        return self.mime
+
+    def get_uri_scheme(self):
+        return "file"
+
+    def add_emblem(self, name):
+        self.emblems.append(name)
+
+    def invalidate_extension_info(self):
+        self.invalidated = True
+        self.emblems.clear()
+
+
+with tempfile.TemporaryDirectory() as temp:
+    os.environ.update(XDG_DATA_HOME=temp, XDG_CONFIG_HOME=temp)
+    apps = Path(temp) / "applications"
+    apps.mkdir()
+    desktop = Path(sys.argv[1]).read_text().replace("Exec=player ", "Exec=/bin/true ")
+    for name in ("player", "other"):
+        (apps / (name + ".desktop")).write_text(desktop)
+    sys.path.insert(0, sys.argv[2])
+    from player_emblem import PlayerEmblem
+
+    video, audio, other = File("video/mp4"), File("audio/mpeg"), File("video/x-matroska")
+    player = GioUnix.DesktopAppInfo.new("player.desktop")
+    alternate = GioUnix.DesktopAppInfo.new("other.desktop")
+    for file, app in [(video, player), (audio, player), (other, alternate)]:
+        assert app.set_as_default_for_type(file.mime)
+    provider = PlayerEmblem()
+    for file in video, audio, other:
+        assert provider.update_file_info(file) == Nautilus.OperationResult.COMPLETE
+    assert video.emblems == audio.emblems == ["player"] and not other.emblems
+    assert alternate.set_as_default_for_type(audio.mime)
+    assert player.set_as_default_for_type(other.mime)
+    loop = GLib.MainLoop()
+    GLib.timeout_add(1500, loop.quit)
+    loop.run()
+    assert audio.invalidated and other.invalidated and not video.invalidated
+    provider.update_file_info(audio)
+    provider.update_file_info(other)
+    assert not audio.emblems and other.emblems == ["player"]
+    del audio
+    assert len(provider.files) == 2

@@ -247,6 +247,8 @@ QList<WindowsIntegration::RegistryValue> WindowsIntegration::registryValues() co
         // Windows 11 lists only OpenWithProgids entries in the Open with menu.
         {type, {}, "Player media file"},
         {type + "\\DefaultIcon", {}, icon},
+        // Explorer composites this once, only for the active ProgID. Resource 1 is player.ico.
+        {type, "TypeOverlay", "\"" + QDir::toNativeSeparators(where.executable) + "\",-1"},
         {type + "\\shell\\open", "FriendlyAppName", "Player"},
         {type + "\\shell\\open\\command", {}, command()},
         {capabilities(), "ApplicationName", "Player"},

@@ -22,6 +22,14 @@ On macOS, put the release app in Applications and confirm any changes macOS requ
 
 **Not now** hides the offer for 14 days. **Don’t ask again** hides it permanently. You can still change the default in Settings.
 
+### File previews and badges
+
+Enable thumbnails in your file manager to see video frames and embedded covers. The file manager controls which views and icon sizes show previews. Player leaves your files and cached images unmarked so a change of default app can take effect without rewriting either.
+
+- **Ubuntu Files** uses the desktop thumbnailers. The DEB recommends them and installs a Nautilus extension that displays the Player emblem on local media whose type opens in Player. Files chooses the position and can show the emblem on an ordinary icon too, including audio without artwork. After an in-app update or a minimal install, run `sudo apt install gst-video-thumbnailer gst-audio-thumbnailer gstreamer1.0-plugins-good gstreamer1.0-libav python3-nautilus` if those packages are missing. Restart Files to load the extension.
+- **Windows File Explorer** uses installed codecs and thumbnail handlers. In Folder Options → View, clear **Always show icons, never thumbnails** and enable **Display file icon on thumbnails**. Explorer adds the default app’s icon once. If it can’t read an image, including some MP3 cover tags, it uses the file icon without a separate overlay.
+- **macOS Finder** uses **View → Show View Options → Show icon preview**. Player includes a Quick Look extension for MKV, AVI, WebM, FLAC and several other formats. MP4, MOV, MP3 and M4A stay with macOS. Finder chooses the provider and can still display a generic icon. Quick Look has no separate app-logo overlay for Player to update when the default changes.
+
 ## Updates
 
 **About Player** opens **Settings → Updates**. **Check for Updates** opens the same page and checks immediately. Both commands are in the application menu on macOS and under **F10 → Help** on Linux and Windows.
