@@ -79,6 +79,7 @@ private:
     void finish(const QString &message);
     void fail(const QString &message);
     void checkStore();
+    QString storeProblemOr(const QString &message) const;
     void persist(const QJsonObject &value, const QString &message, bool rejected = false, Retry retry = {});
     void login(const QString &name, const QString &password, bool remember, Retry retry = {});
     void renew(Retry retry);

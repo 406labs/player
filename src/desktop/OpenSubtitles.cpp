@@ -94,6 +94,8 @@ QString OpenSubtitles::storeProblem() const {
                              "Run “sudo apt install libsecret-tools”, then reopen OpenSubtitles settings.") : QString();
 }
 
+QString OpenSubtitles::storeProblemOr(const QString &message) const { return storeMissing ? storeProblem() : message; }
+
 QString OpenSubtitles::suggestion() const {
     return QFileInfo(mediaPath()).completeBaseName().replace('.', ' ').replace('_', ' ');
 }
@@ -158,8 +160,7 @@ void OpenSubtitles::initialize() {
         if (value && value->isEmpty() && !persisted) { finish({}); return; }
         if (!value || !headerValue(value->value("key").toString())) {
             initialized = false;
-            fail(storeMissing ? storeProblem()
-                              : tr("Could not read saved credentials. Unlock the system credential store and reopen this page."));
+            fail(storeProblemOr(tr("Could not read saved credentials. Unlock the system credential store and reopen this page.")));
             return;
         }
         credentials = *value;
@@ -177,9 +178,9 @@ void OpenSubtitles::persist(const QJsonObject &value, const QString &message, bo
         if (!saved && persisted && !rejected) {
             if (retry && id == generation) {
                 searchErrorTitle = tr("Couldn’t save the new session");
-                searchMessage = storeMissing ? storeProblem() : tr("Unlock the credential store and try again.");
+                searchMessage = storeProblemOr(tr("Unlock the credential store and try again."));
             }
-            fail(storeMissing ? storeProblem() : tr("Could not update the system credential store. Unlock it and try again."));
+            fail(storeProblemOr(tr("Could not update the system credential store. Unlock it and try again.")));
             return;
         }
         credentials = session;
@@ -288,8 +289,7 @@ void OpenSubtitles::renew(Retry retry) {
             if (id != generation) return;
             if (password.isEmpty()) {
                 checkStore();
-                fail(storeMissing ? storeProblem()
-                                  : tr("Could not read the saved password. Unlock the credential store or sign in again in Settings."));
+                fail(storeProblemOr(tr("Could not read the saved password. Unlock the credential store or sign in again in Settings.")));
                 return;
             }
             login(username(), password, true, retry);
