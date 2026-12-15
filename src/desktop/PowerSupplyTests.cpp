@@ -42,6 +42,15 @@ int main() {
         CHECK(!linuxOnBattery(root.path()));
     }
     {
+        // A USB supply that powers a device says nothing about the computer's own power.
+        QTemporaryDir root;
+        CHECK(supply(root, "BAT0", {{"type", "Battery"}, {"scope", "System"}, {"status", "Discharging"}}));
+        CHECK(supply(root, "usb", {{"type", "USB"}, {"scope", "Device"}, {"online", "1"}}));
+        CHECK(linuxOnBattery(root.path()));
+        CHECK(supply(root, "usb", {{"scope", "System"}}));
+        CHECK(!linuxOnBattery(root.path()));
+    }
+    {
         QTemporaryDir root;
         CHECK(supply(root, "BAT0", {{"type", "Battery"}, {"status", "Full"}}));
         CHECK(!linuxOnBattery(root.path()));
