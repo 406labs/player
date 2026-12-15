@@ -45,9 +45,9 @@ public:
     QList<QUrl> redirects;
     bool validLoginBody = true;
     QByteArray token = "session-fixture";
-    void setSecretToolMissing(bool missing) {
-        service.missingSecretTool = missing;
-        emit service.changed();
+    bool storeAvailable = true;
+    bool storedKey() const {
+        return !service.busy() && QJsonDocument::fromJson(*store).object().value("key") == "key-fixture";
     }
     bool storedPassword() const {
         return !service.busy() && QJsonDocument::fromJson(*store).object().value("password") == "password-fixture";
@@ -55,6 +55,7 @@ public:
     explicit OpenSubtitlesFixture(OpenSubtitles &service) : service(service) {
         if (!service.headless || service.network) qFatal("Fixture requires an offline subtitle service");
         service.network = this;
+        service.secretToolAvailable = [this] { return storeAvailable; };
         service.writeCredential = [store = store](const QByteArray &data) { *store = data; return true; };
         service.readCredential = [store = store](QByteArray &data) { data = *store; return true; };
         service.cacheDirectory = directory.path();
@@ -62,6 +63,7 @@ public:
     ~OpenSubtitlesFixture() override {
         service.cancel();
         service.cancelLogin();
+        service.secretToolAvailable = {};
         service.writeCredential = {};
         service.readCredential = {};
         service.cacheDirectory.clear();

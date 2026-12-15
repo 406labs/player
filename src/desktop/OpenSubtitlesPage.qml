@@ -59,7 +59,7 @@ Column {
         }
         OpenSubtitlesAlert {
             objectName: "onlineStorageWarning"
-            visible: !!text
+            visible: !!text && !(onlineSubs.settingsError && onlineSubs.message.includes(text))
             text: onlineSubs.storageWarning
         }
         Column {
@@ -201,10 +201,7 @@ Column {
                 }
             }
         }
-        OpenSubtitlesAlert {
-            visible: onlineSubs.settingsError && text !== onlineSubs.storageWarning
-            text: onlineSubs.message
-        }
+        OpenSubtitlesAlert { visible: onlineSubs.settingsError; text: onlineSubs.message }
         SettingsText { visible: !onlineSubs.settingsError && !!text; text: onlineSubs.message }
     }
     SettingsText {

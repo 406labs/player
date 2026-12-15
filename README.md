@@ -16,7 +16,7 @@ Download Player 1.1.0 below, or choose another build from [Releases](https://git
 
 - **Mac** — Open the DMG, drag **Player** to **Applications**, then eject the disk image. The in-app updater uses the ZIP.
 - **Windows** — Run the MSI. It installs for your account without an administrator prompt. For a portable copy, extract the entire ZIP to a folder you can write to, then run `player.exe`.
-- **Ubuntu** — Run `sudo apt install ./Player-*.deb` in a folder containing only the matching DEB. For OpenSubtitles credential storage, install `libsecret-tools` and use a desktop with Secret Service.
+- **Ubuntu** — Run `sudo apt install ./Player-*.deb` in a folder containing only the matching DEB. Saving OpenSubtitles credentials requires a desktop with Secret Service and `libsecret-tools`. If the package is missing, run `sudo apt install libsecret-tools` once. The in-app updater skips recommended packages.
 
 **Signing** — The packages have no publisher signature. The Mac app is ad hoc signed and unnotarized. macOS and Windows may show a warning on first launch.
 
