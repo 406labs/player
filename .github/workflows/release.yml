@@ -84,13 +84,15 @@ jobs:
             ubuntu:26.04 bash -ec '
               apt-get update
               apt-get install -y --no-install-recommends /src/preview/*.deb \
-                xvfb xauth fonts-dejavu-core desktop-file-utils
+                xvfb xauth fonts-dejavu-core desktop-file-utils python3-nautilus
               desktop-file-validate /usr/share/applications/player.desktop
               test -s /usr/share/icons/hicolor/512x512/apps/player.png
+              python3 -B linux/test_emblem.py /usr/share/applications/player.desktop /usr/share/nautilus-python/extensions
               xvfb-run -a bash smoke.sh /usr/bin/player
               apt-get remove -y player
               test ! -e /usr/bin/player
               test ! -e /usr/share/applications/player.desktop
+              test ! -e /usr/share/nautilus-python/extensions/player_emblem.py
             '
       - uses: msys2/setup-msys2@v2
         if: runner.os == 'Windows'

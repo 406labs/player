@@ -107,6 +107,8 @@ int main() {
     CHECK(write(choice, "ProgId", progId) && integration.chosenFor(".mp4") == current);
     CHECK(WindowsIntegration::chosenFor(".player-" + QUuid::createUuid().toString(QUuid::WithoutBraces)) == false);
     CHECK(value(app + "\\DefaultIcon") == "\"" + QDir::toNativeSeparators(first) + "\",0");
+    CHECK(value(type, "TypeOverlay") == "\"" + QDir::toNativeSeparators(first) + "\",-1");
+    CHECK(!hasValue(classes + "\\.mp4", "TypeOverlay") && !hasValue(classes + "\\Other.mp4", "TypeOverlay"));
     for (const auto &suffix : {"mkv", "mp4", "mov", "webm", "mp3", "flac", "m2ts"})
         CHECK(hasValue(app + "\\SupportedTypes", QStringLiteral(".") + suffix));
     CHECK(!hasValue(app + "\\SupportedTypes", ".ts"));
@@ -125,8 +127,9 @@ int main() {
     integration.ensure();
     CHECK(value(app, "Marker") == "kept");
     // An older revision or a missing piece is rewritten.
-    CHECK(write(app, "PlayerRevision", "0"));
+    CHECK(write(app, "PlayerRevision", "4") && write(type, "TypeOverlay", ""));
     integration.ensure();
+    CHECK(value(type, "TypeOverlay") == "\"" + QDir::toNativeSeparators(first) + "\",-1");
     CHECK(value(app, "Marker").isEmpty() && value(app, "PlayerRevision") == WindowsIntegration::revision);
     CHECK(QFile::remove(menu + "/Player.lnk"));
     integration.ensure();
@@ -155,6 +158,7 @@ int main() {
     CHECK(QFile::remove(first));
     other.ensure();
     CHECK(registeredTo() == commandFor(moved) && value(type + "\\shell\\open\\command") == commandFor(moved));
+    CHECK(value(type, "TypeOverlay") == "\"" + QDir::toNativeSeparators(moved) + "\",-1");
     CHECK(QFile::exists(menu + "/Player.lnk"));
 
     // The Windows Installer package is generated from this list, so it must match install().

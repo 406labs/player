@@ -31,7 +31,9 @@ case "$platform" in
         mkdir "$out"
         cpack --config "$build/CPackConfig.cmake" -G DEB -B "$out"
         (cd "$out" && sha256sum --check ./*.deb.sha256)
-        dpkg-deb -f "$out"/*.deb Recommends | grep -Eq '(^|, *)libsecret-tools(,|$)'
+        for package in libsecret-tools gst-video-thumbnailer gst-audio-thumbnailer python3-nautilus; do
+            dpkg-deb -f "$out"/*.deb Recommends | grep -Eq "(^|, *)$package([ ,]|$)"
+        done
         if dpkg-deb -f "$out"/*.deb Depends | grep -Eq '(^|, *)libsecret-tools([ ,]|$)'; then
             echo "libsecret-tools must remain optional for in-app updates" >&2
             exit 1

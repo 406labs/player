@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "https://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+    <key>CFBundleExecutable</key><string>PlayerThumbnails</string>
+    <key>CFBundleIdentifier</key><string>com.406labs.player.qt-prototype.thumbnails</string>
+    <key>CFBundleName</key><string>Player Thumbnails</string>
+    <key>CFBundlePackageType</key><string>XPC!</string>
+    <key>CFBundleVersion</key><string>1</string>
+    <key>CFBundleShortVersionString</key><string>${PLAYER_QT_VERSION}</string>
+    <key>NSExtension</key><dict>
+        <key>NSExtensionPointIdentifier</key><string>com.apple.quicklook.thumbnail</string>
+        <key>NSExtensionPrincipalClass</key><string>PlayerThumbnailProvider</string>
+        <key>NSExtensionAttributes</key><dict>
+            <key>QLThumbnailMinimumDimension</key><integer>0</integer>
+            <!-- Leave MP4, MOV, MP3 and M4A to the system providers. -->
+            <key>QLSupportedContentTypes</key><array>
+                <string>org.matroska.mkv</string><string>public.avi</string>
+                <string>org.webmproject.webm</string><string>org.videolan.webm</string>
+                <string>com.microsoft.windows-media-wmv</string><string>com.adobe.flash.video</string>
+                <string>org.xiph.ogg-video</string><string>org.xiph.ogv</string>
+                <string>org.xiph.flac</string><string>org.xiph.ogg-audio</string>
+                <string>org.videolan.ogg-audio</string><string>org.xiph.opus</string>
+            </array>
+        </dict>
+    </dict>
+</dict></plist>

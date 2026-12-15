@@ -12,6 +12,8 @@ fi
 while IFS= read -r -d '' library; do
     codesign "${flags[@]}" "$library"
 done < <(find "$app/Contents" -depth -type f -name '*.dylib' -print0)
+codesign "${flags[@]}" --entitlements "$(dirname "$0")/macos/Thumbnails.entitlements" \
+    "$app/Contents/PlugIns/PlayerThumbnails.appex"
 for item in "$app"/Contents/Frameworks/*.framework "$app"/Contents/Helpers/{ffmpeg,ffprobe} "$app"; do
     codesign "${flags[@]}" "$item"
 done

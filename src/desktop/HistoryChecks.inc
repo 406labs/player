@@ -18,18 +18,46 @@
             })) return false;
             if (!until("history groups both plays by folder", [&] {
                 const auto groups = history.groups();
-                return item("historyHome")->isVisible() && groups.size() == 1 &&
+                return item("historyHome")->isVisible() && !item("leftPanel")->isVisible() && groups.size() == 1 &&
                     groups.first().toMap()["history"].toList().size() == 2 &&
                     groups.first().toMap()["available"].toBool();
             })) return false;
             auto *unavailable = root.findChild<QObject *>("folderUnavailable");
-            if (!unavailable) return false;
+            auto *style = qmlContext(&root)->contextProperty("ui").value<QObject *>();
+            if (!unavailable || !style) return false;
+            const auto savedAppearance = qualityPrefs->property("appearance");
+            const auto savedSize = window.size();
             emit history.revealFailed();
-            if (!until("a late reveal failure explains that the folder can't open", [&] {
-                return unavailable->property("opened").toBool();
-            })) return false;
-            QMetaObject::invokeMethod(unavailable, "close");
+            for (int mode : {2, 1}) {
+                qualityPrefs->setProperty("appearance", QVariantMap{{"mode", mode}, {"selected", 3}});
+                if (mode == 1) window.resize(320, 200);
+                if (!until(mode == 2 ? "folder alert uses the dark panel and accent" : "folder alert fits the smallest light window", [&] {
+                    auto *ok = item("folderUnavailableAccept");
+                    if (!unavailable->property("opened").toBool() || !ok || !ok->hasActiveFocus()) return false;
+                    auto *panel = unavailable->property("background").value<QQuickItem *>();
+                    if (!panel || !root.boundingRect().contains(panel->mapRectToScene(panel->boundingRect()))) return false;
+                    const auto button = ok->mapToScene({10, ok->height() / 2}).toPoint();
+                    const auto pixels = capture();
+                    return pixels.pixelColor(panel->mapToScene({12, 12}).toPoint()).rgb() == style->property("panel").value<QColor>().rgb()
+                        && pixels.pixelColor(button).rgb() == style->property("accent").value<QColor>().rgb();
+                })) return false;
+                if (!output.isEmpty()) capture().save(output + (mode == 2 ? ".folder-dark.png" : ".folder-light.png"));
+            }
+            click(item("folderUnavailableAccept"), .5);
             if (!until("reveal error closes", [&] { return !unavailable->property("visible").toBool(); })) return false;
+            window.resize(savedSize);
+            frame();
+            click(item("clearHistory"), .5);
+            if (!until("clear history defaults to Cancel", [&] {
+                auto *cancel = item("clearHistoryDialogCancel");
+                return cancel && cancel->hasActiveFocus();
+            })) return false;
+            if (!output.isEmpty()) capture().save(output + ".clear-history.png");
+            keyPress(Qt::Key_Return);
+            if (!until("Return cancels without clearing history", [&] {
+                return !item("historyHome")->property("modalOpen").toBool() && history.groups().size() == 1;
+            })) return false;
+            qualityPrefs->setProperty("appearance", savedAppearance);
             auto *historyList = item("historyList");
             auto *searchHistory = item("historySearch");
             auto *entries = item("historyCards");

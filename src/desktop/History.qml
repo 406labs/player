@@ -580,25 +580,69 @@ Rectangle {
             }
         }
     }
-    Dialog {
+    component HistoryDialog: Dialog {
+        id: dialog
+        required property string message
+        property string destructiveAction: ""
+        anchors.centerIn: parent
+        width: Math.min(360, home.width - 24)
+        modal: true; focus: true
+        padding: 18
+        header: null
+        footer: null
+        background: Rectangle { color: ui.panel; radius: 12; border.color: ui.track }
+        Overlay.modal: Rectangle { color: "#66000000" }
+        onOpened: (cancelButton.visible ? cancelButton : acceptButton).forceActiveFocus()
+        contentItem: ColumnLayout {
+            spacing: 8
+            Text {
+                Layout.fillWidth: true; Layout.minimumWidth: 0
+                text: dialog.title; textFormat: Text.PlainText; wrapMode: Text.Wrap
+                font.pixelSize: 16; font.weight: Font.DemiBold; color: ui.text
+            }
+            Text {
+                Layout.fillWidth: true; Layout.minimumWidth: 0
+                text: dialog.message; textFormat: Text.PlainText; wrapMode: Text.Wrap
+                font.pixelSize: 13; color: ui.muted
+            }
+            RowLayout {
+                Layout.alignment: Qt.AlignRight; Layout.topMargin: 10
+                spacing: 8
+                Action {
+                    id: cancelButton
+                    objectName: dialog.objectName + "Cancel"
+                    visible: !!dialog.destructiveAction
+                    text: qsTr("Cancel")
+                    onClicked: dialog.reject()
+                    Keys.onReturnPressed: dialog.reject()
+                    Keys.onEnterPressed: dialog.reject()
+                }
+                Action {
+                    id: acceptButton
+                    objectName: dialog.objectName + "Accept"
+                    text: dialog.destructiveAction || qsTr("OK")
+                    destructive: !!dialog.destructiveAction
+                    primary: !destructive
+                    horizontalPadding: destructive ? 12 : 24
+                    onClicked: dialog.accept()
+                    Keys.onReturnPressed: dialog.accept()
+                    Keys.onEnterPressed: dialog.accept()
+                }
+            }
+        }
+    }
+    HistoryDialog {
         id: unavailable
         objectName: "folderUnavailable"
-        anchors.centerIn: parent; modal: true
-        title: qsTr("Cannot open this folder.")
-        standardButtons: Dialog.Ok
+        title: qsTr("Cannot open this folder")
+        message: qsTr("Check that the folder still exists and you have permission to open it.")
     }
-    Dialog {
+    HistoryDialog {
         id: confirm
-        anchors.centerIn: parent
-        width: Math.min(350, home.width - 24)
-        implicitHeight: 165
-        modal: true
+        objectName: "clearHistoryDialog"
         title: qsTr("Clear history?")
-        standardButtons: Dialog.Cancel | Dialog.Ok
-        contentItem: Label {
-            wrapMode: Text.Wrap
-            text: qsTr("Your files, bookmarks and playback positions will be kept.")
-        }
+        message: qsTr("Your files, bookmarks and playback positions will be kept.")
+        destructiveAction: qsTr("Clear history")
         onAccepted: historyModel.clear()
     }
 }

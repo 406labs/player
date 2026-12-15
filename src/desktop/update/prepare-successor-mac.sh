@@ -26,6 +26,10 @@ for key in ("CFBundleName", "CFBundleIdentifier", "CFBundleExecutable", "CFBundl
     info[key] = original[key]
 
 path.write_bytes(plistlib.dumps(info))
+extension = contents / "PlugIns/PlayerThumbnails.appex/Contents/Info.plist"
+provider = plistlib.loads(extension.read_bytes())
+provider["CFBundleIdentifier"] = info["CFBundleIdentifier"] + ".thumbnails"
+extension.write_bytes(plistlib.dumps(provider))
 PY
 python3 "$here/check-macos.py" "$app"
 bash "$here/sign-macos.sh" "$app"

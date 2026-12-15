@@ -122,9 +122,19 @@ On macOS, beta.4 resolves Finder bookmarks without prompting or mounting volumes
 bash qualify.sh build preview
 ```
 
-- macOS needs Homebrew Qt including QtSvg, macdeployqt, FFmpeg and Python 3.9+. The [staging script](stage-macos.sh) bundles FFmpeg and FFprobe, checks linked libraries inside the bundle, signs ad hoc and creates a ZIP. The preview is for local testing. Developer ID signing and notarization remain open.
+- macOS needs Homebrew Qt including QtSvg, macdeployqt, FFmpeg with development headers and Python 3.9+. The [staging script](stage-macos.sh) bundles FFmpeg and FFprobe, checks linked libraries inside the bundle, signs the sandboxed Quick Look extension and the app, and creates a ZIP. The preview is for local testing. Developer ID signing and notarization remain open.
 - Ubuntu needs `dpkg-dev`, `file`, Xvfb and xauth. CPack uses `file` to identify binaries before scanning their shared library dependencies for the DEB. The test extracts the package and runs it under Xvfb. A simulated install resolved dependencies in the Ubuntu test VM. Set `PLAYER_QT_TEST_WAYLAND=1` with Weston and an accessible render node for the separate Wayland run. The workflow also installs the DEB with its declared dependencies in a clean Ubuntu container, validates the desktop entry, runs headless playback under Xvfb and removes the package.
 - Windows uses MSYS2 CLANGARM64 with LLVM tools and Mesa. [Staging](stage-windows.sh) bundles Qt modules and runtime DLLs, tests with a restricted PATH and produces an unsigned ZIP. Extract the whole folder. Use `Player-VM.cmd` for llvmpipe in UTM. The ordinary executable uses the platform default. The package keeps Mesa under the software-specific filename to avoid shadowing the system OpenGL library.
+
+### File manager checks
+
+For [#80](https://github.com/406labs/player/issues/80), use two visually distinct clips each in MP4, MKV and AVI, a short portrait clip, a corrupt video, and MP3 and FLAC files with and without covers. In both icon and list views, turn previews on and off. Assign one video type and one audio type to another app, then switch them back. Check the same files without editing them. A visible badge should follow the default, appear only once and leave the image easy to see.
+
+ARM64 test results and remaining visual checks
+
+- **Ubuntu 26.04** produced video frames and embedded covers, and skipped files without artwork. Files 50 showed Player badges on two MP4 previews. In the grid, 48 × 27, 96 × 54 and 168 × 94 previews had 18, 23 and 32 pixel badges respectively. All dimensions are in GTK logical pixels. The live Ubuntu session showed both badges in the lower-right corner at medium zoom. List view keeps the native layout. The packaged extension passed default-app changes with temporary GIO settings.
+- **Windows 11** returned frames for both sets of clips, FLAC artwork and an MP3 tagged as a front cover. The same MP3 with a different picture tag returned no image. Explorer showed a single Player icon over the bottom-right corner of MKV and AVI thumbnails. Check switching the default app in Explorer separately.
+- **macOS 27.0.1** showed full-size MKV, AVI, WebM and MP4 frames in Finder icon view after Launch Services registered the app and its Quick Look extension. Check that the frame fills the thumbnail on Retina displays. Earlier standalone Quick Look requests used the built-in provider for MKV, AVI and FLAC. The decoder passed the FLAC artwork test, but Finder provider selection for FLAC still needs verification.
 
 ### Packaging updates
 

@@ -25,7 +25,7 @@ public:
     // which is how the shell finds Player's name and icon.
     static constexpr const char *appUserModelId = "406labs.Player";
     // Raise when install() writes something new, so existing registrations are rewritten.
-    static constexpr const char *revision = "4";
+    static constexpr const char *revision = "5";
 
     explicit WindowsIntegration(Locations locations);
     static bool supported();
