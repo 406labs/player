@@ -19,7 +19,7 @@
     </StandardDirectory>
     <ComponentGroup Id="Payload" Directory="INSTALLFOLDER">
       <Files Include="$(var.Payload)\**" />
-      <File Source="$(var.Marker)" Name="PlayerQt.installed" />
+      <File Source="$(var.Marker)" Name="Player.installed" />
     </ComponentGroup>
     <Feature Id="Player">
       <ComponentGroupRef Id="Payload" />

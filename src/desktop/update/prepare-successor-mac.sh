@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Build the additional ZIP expected by the installed Swift updater.
+# Build the macOS release: Player.app from the qualified bundle, as the in-app updater expects.
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
 source_app=${1:?provide the qualified Player Qt.app}
 out=${2:?provide a fresh output directory}
 version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$source_app/Contents/Info.plist")
-[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[1-9][0-9]*)?$ ]] || { echo "A final or release candidate version is required." >&2; exit 1; }
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-(beta|rc)\.[1-9][0-9]*)?$ ]] || { echo "Unsupported version." >&2; exit 1; }
 [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$source_app/Contents/Info.plist")" == com.406labs.player.qt-prototype ]]
 codesign --verify --deep --strict "$source_app"
 mkdir "$out"

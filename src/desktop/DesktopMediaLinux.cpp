@@ -29,7 +29,7 @@ public:
     bool yes() const { return true; }
     bool no() const { return false; }
     QString identity() const { return "Player"; }
-    QString desktopEntry() const { return "player-qt"; }
+    QString desktopEntry() const { return "player"; }
     QStringList empty() const { return {}; }
 public slots:
     void Quit() { QMetaObject::invokeMethod(qApp, "quit", Qt::QueuedConnection); }
@@ -110,7 +110,7 @@ public slots:
 
 class LinuxMedia final : public QObject, public DesktopMediaBackend {
     QDBusConnection bus = QDBusConnection::sessionBus();
-    const QString service = QString("org.mpris.MediaPlayer2.PlayerQt.instance%1").arg(QCoreApplication::applicationPid());
+    const QString service = QString("org.mpris.MediaPlayer2.Player.instance%1").arg(QCoreApplication::applicationPid());
     PlayerAdaptor *adaptor;
     bool registered = false;
     bool playingVideo = false;

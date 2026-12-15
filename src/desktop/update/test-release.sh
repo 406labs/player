@@ -21,40 +21,32 @@ reject() {
 
 for version in 0.1.0-beta.4 1.0.0-rc.1 1.0.0; do
     echo "$version" > VERSION.txt
-    mkdir "preview-$version"
-    deb="player-qt-preview_$(echo "$version" | tr '-' '~')_arm64.deb"
+    [[ $(bash update/release-tag.sh) == "v$version" ]]
+    mkdir "preview-$version" "windows-$version" "mac-$version"
+    deb="player_$(echo "$version" | tr '-' '~')_arm64.deb"
     (cd "preview-$version" && asset "$deb")
     bash update/prepare-release.sh "preview-$version" Linux ARM64 "$version"
-    cd "$version"
-    for suffix in macOS-arm64.zip Linux-x86_64.deb Windows-x86_64.zip; do
-        asset "Player-Qt-$version-$suffix"
-    done
-    asset "Player-$version-Windows-x86_64.msi"
     # Windows releases carry the portable ZIP and the Windows Installer package.
-    # Run from the parent with relative paths, as the release workflow does.
-    mkdir "../windows-$version"
-    (cd "../windows-$version" && asset PlayerQt-local.zip && mv PlayerQt-local.zip.sha256 SHA256SUMS)
-    (cd .. && reject bash update/prepare-release.sh "windows-$version" Windows ARM64 "missing-$version")
-    (cd "../windows-$version" && asset Player-local.msi)
-    (cd .. && bash update/prepare-release.sh "windows-$version" Windows ARM64 "packaged-$version")
-    mv "../packaged-$version"/* .
-    if [[ $version != *-beta.* ]]; then
-        [[ $(bash ../update/release-tag.sh) == "v$version" ]]
-        reject bash ../update/verify-release.sh .
-        asset "Player-$version-macOS-arm64.zip"
-        reject bash ../update/verify-release.sh .
-        asset "Player-$version-macOS-arm64.dmg"
-        bash ../update/verify-release.sh .
-        echo damaged >> "Player-$version-macOS-arm64.dmg"
-        reject bash ../update/verify-release.sh .
-        asset "Player-$version-macOS-arm64.dmg"
-        bash ../update/verify-release.sh .
-        echo damaged >> "Player-$version-macOS-arm64.zip"
-    else
-        [[ $(bash ../update/release-tag.sh) == qt-v0.1.0-beta.4 ]]
-        bash ../update/verify-release.sh .
-        asset "Player-$version-macOS-arm64.zip"
-    fi
+    (cd "windows-$version" && asset Player-local.zip && mv Player-local.zip.sha256 SHA256SUMS)
+    reject bash update/prepare-release.sh "windows-$version" Windows ARM64 "missing-$version"
+    (cd "windows-$version" && asset Player-local.msi)
+    bash update/prepare-release.sh "windows-$version" Windows ARM64 "packaged-$version"
+    mv "packaged-$version"/* "$version/"
+    # macOS publishes only Player.app, from prepare-successor-mac.sh.
+    bash update/prepare-release.sh "mac-$version" macOS ARM64 "mac-out-$version"
+    [[ -z $(ls -A "mac-out-$version") ]]
+    cd "$version"
+    for suffix in Linux-x86_64.deb Windows-x86_64.zip Windows-x86_64.msi macOS-arm64.zip; do
+        asset "Player-$version-$suffix"
+    done
+    reject bash ../update/verify-release.sh .
+    asset "Player-$version-macOS-arm64.dmg"
+    bash ../update/verify-release.sh .
+    echo damaged >> "Player-$version-macOS-arm64.dmg"
+    reject bash ../update/verify-release.sh .
+    asset "Player-$version-macOS-arm64.dmg"
+    bash ../update/verify-release.sh .
+    asset "Player-Qt-$version-Windows-arm64.zip"
     reject bash ../update/verify-release.sh .
     cd ..
 done

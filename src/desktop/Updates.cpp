@@ -45,15 +45,12 @@ QString QtRelease::filename() const {
     const QString platform = "Linux";
 #endif
     const auto arch = QSysInfo::buildCpuArchitecture();
-    const bool package = installer && platform == "Windows";
-    const auto suffix = platform == "Linux" ? ".deb" : package ? ".msi" : ".zip";
-    // The Windows Installer package and the Player.app successor never carried the Qt name.
-    return (playerBundle || package ? "Player-" : "Player-Qt-") + version + "-" + platform + "-" + arch + suffix;
+    const auto suffix = platform == "Linux" ? ".deb" : installer && platform == "Windows" ? ".msi" : ".zip";
+    return "Player-" + version + "-" + platform + "-" + arch + suffix;
 }
 
 QUrl QtRelease::url() const {
-    const auto prefix = unified ? QStringLiteral("v") : QStringLiteral("qt-v");
-    return QUrl("https://github.com/406labs/player/releases/download/" + prefix + version + "/" + filename());
+    return QUrl("https://github.com/406labs/player/releases/download/v" + version + "/" + filename());
 }
 
 bool QtRelease::newer(const QString &next, const QString &current) {
@@ -61,36 +58,24 @@ bool QtRelease::newer(const QString &next, const QString &current) {
     return a && b && *a > *b;
 }
 
-bool QtRelease::consider(const QByteArray &page, bool beta, const QString &current, bool installedAsPlayer) {
+bool QtRelease::consider(const QByteArray &page, bool beta, const QString &current) {
     const auto document = QJsonDocument::fromJson(page);
     if (!document.isArray()) return false;
     const bool package = installer;
     for (const auto entry : document.array()) {
         const auto row = entry.toObject();
         if (row["draft"].toBool(true)) continue;
+        // Every release is tagged vX.Y.Z or vX.Y.Z-(beta|rc).N and ships Player-… assets.
+        // Preview-era qt-v tags and Player-Qt assets never match.
         const auto tag = row["tag_name"].toString();
+        if (!tag.startsWith("v")) continue;
         QtRelease candidate;
         candidate.installer = package;
-        candidate.unified = tag.startsWith("v");
-        if (!candidate.unified && (!tag.startsWith("qt-v") || installedAsPlayer)) continue;
-        candidate.version = tag.mid(candidate.unified ? 1 : 4);
+        candidate.version = tag.mid(1);
         const bool preview = candidate.version.contains('-');
-        if (preview && candidate.unified != candidate.version.contains("-rc.")) continue;
         if ((preview && !beta) || !row["prerelease"].isBool() || row["prerelease"].toBool() != preview ||
             !newer(candidate.version, version.isEmpty() ? current : version)) continue;
-        // A shared release carries the side-by-side Qt packages too.
-        // Old Swift-only releases must never be offered to either Qt identity.
-        const auto assets = row["assets"].toArray();
-        if (candidate.unified) {
-            const auto qtName = candidate.filename();
-            bool includesQt = false;
-            for (const QJsonValue asset : assets)
-                if (asset["name"].toString() == qtName && asset["state"].toString() == "uploaded")
-                    includesQt = true;
-            if (!includesQt) continue;
-            candidate.playerBundle = installedAsPlayer;
-        }
-        for (const QJsonValue asset : assets) {
+        for (const QJsonValue asset : row["assets"].toArray()) {
             const auto data = asset.toObject();
             if (data["name"].toString() != candidate.filename() || data["state"] != "uploaded") continue;
             candidate.size = data["size"].toInteger();
@@ -116,7 +101,13 @@ Updates::Updates(QNetworkAccessManager &network, bool headless)
     connect(&timer, &QTimer::timeout, this, &Updates::check);
     // The administrator who installed Player for every user also installs its updates.
     if (installed == Installation::Machine)
-        show("managed", tr("Player was installed for all users. Your administrator installs its updates."));
+        show("manual", tr("Player was installed for all users. Your administrator installs its updates."));
+#ifdef Q_OS_MACOS
+    // Releases update Player.app only. A locally built bundle never replaces itself.
+    const auto executable = QCoreApplication::applicationFilePath();
+    if (!offline && executable.contains(".app/Contents/MacOS/") && !executable.endsWith("/Contents/MacOS/Player"))
+        show("manual", tr("This build of Player doesn’t update itself. Install Player from the release page."));
+#endif
     schedule();
 }
 
@@ -124,7 +115,7 @@ Updates::~Updates() { stopRequest(); }
 
 void Updates::schedule() {
     timer.stop();
-    if (offline || installed == Installation::Machine || !autoCheck
+    if (offline || state == "manual" || !autoCheck
             || (state != "idle" && state != "current" && state != "error")) return;
     const auto elapsed = QDateTime::currentSecsSinceEpoch() - QSettings().value(lastCheck).toLongLong();
     timer.start(elapsed < 0 || elapsed >= day ? 10000 : int(day - elapsed) * 1000);
@@ -139,7 +130,7 @@ void Updates::setAutomatic(bool value) {
 }
 
 void Updates::setBeta(bool value) {
-    if (includeBeta == value || state == "installing" || state == "managed") return;
+    if (includeBeta == value || state == "installing" || state == "manual") return;
     cancel();
     includeBeta = value;
     QSettings().setValue("updates/beta", value);
@@ -163,7 +154,7 @@ void Updates::stopRequest() {
 }
 
 void Updates::cancel() {
-    if (state == "installing" || state == "managed") return;
+    if (state == "installing" || state == "manual") return;
     stopRequest();
     download.close();
     staging.reset();
@@ -184,7 +175,7 @@ void Updates::fail(const QString &reason) {
 
 void Updates::check() {
     if (state == "checking" || state == "installing" || state == "downloading" || state == "ready"
-            || state == "managed") return;
+            || state == "manual") return;
     stopRequest();
     timer.stop();
     release = {};
@@ -213,11 +204,7 @@ void Updates::getPage(int number) {
             return;
         }
         page += result->readAll();
-        bool installedAsPlayer = false;
-#ifdef Q_OS_MACOS
-        installedAsPlayer = QCoreApplication::applicationFilePath().endsWith("/Contents/MacOS/Player");
-#endif
-        if (!release.consider(page, includeBeta, version(), installedAsPlayer)) {
+        if (!release.consider(page, includeBeta, version())) {
             fail(tr("GitHub returned an unreadable release list."));
             return;
         }

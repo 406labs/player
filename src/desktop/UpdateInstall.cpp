@@ -108,7 +108,7 @@ void UpdateInstall::start(QObject *owner, QTemporaryDir &stage, const QString &a
 #else
     const QString program = "/bin/sh";
 #ifdef Q_OS_MACOS
-    const auto bundle = release.playerBundle ? QStringLiteral("Player.app") : QStringLiteral("Player Qt.app");
+    const auto bundle = QStringLiteral("Player.app");
     const auto prepare = script("stage-mac.sh");
 #else
     const auto prepare = script("install-deb.sh");
@@ -141,7 +141,7 @@ void UpdateInstall::start(QObject *owner, QTemporaryDir &stage, const QString &a
         const bool launched = job->startDetached();
 #else
         const bool launched = QProcess::startDetached("/bin/sh", {"-c",
-            "while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; exec /usr/bin/player-qt",
+            "while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; exec /usr/bin/player",
             "player-relaunch", pid}, QDir::homePath());
         QFile::remove(archive);
         QDir().rmdir(dir);

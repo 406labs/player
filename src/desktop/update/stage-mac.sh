@@ -2,8 +2,7 @@
 set -eu
 live=$1
 archive=$2
-case "${7:-Player Qt.app}" in
-    "Player Qt.app") executable='Player Qt'; identifier=com.406labs.player.qt-prototype ;;
+case "${7:-Player.app}" in
     Player.app) executable=Player; identifier=com.406labs.player ;;
     *) exit 1 ;;
 esac

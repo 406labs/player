@@ -12,8 +12,8 @@
 // every other platform reports Portable and keeps its own updater.
 enum class Installation { Portable, User, Machine };
 
-// The Windows Installer package puts this file beside player-qt.exe. The portable ZIP never has it.
-inline constexpr const char *installedMarker = "PlayerQt.installed";
+// The Windows Installer package puts this file beside player.exe. The portable ZIP never has it.
+inline constexpr const char *installedMarker = "Player.installed";
 
 // A per-user package installs under the user's Programs folder; anywhere else it is per-machine.
 inline Installation installation(const QString &applicationDir, const QString &userPrograms) {
