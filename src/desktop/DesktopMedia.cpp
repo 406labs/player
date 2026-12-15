@@ -1,4 +1,5 @@
 #include "DesktopMedia.h"
+#include "History.h"
 #include "Playback.h"
 #include <QFileInfo>
 
@@ -6,10 +7,35 @@ DesktopMedia::DesktopMedia(Playback &player, QWindow &window, bool enabled) : pl
     // Headless runs must never claim system playback or keep the display awake.
     if (!enabled) return;
     backend = DesktopMediaBackend::create(*this, window);
+    still.setStandardErrorFile(QProcess::nullDevice());
+    connect(&still, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
+        const QImage image = status == QProcess::NormalExit && code == 0
+            ? QImage::fromData(still.readAllStandardOutput(), "JPEG") : QImage();
+        if (image.isNull()) return;
+        artwork = image;
+        refresh();
+    });
     for (auto signal : {&Playback::changed, &Playback::tracksChanged,
                         &Playback::folderChanged, &Playback::volumeChanged})
         connect(&player, signal, this, &DesktopMedia::refresh);
     refresh();
+}
+
+DesktopMedia::~DesktopMedia() {
+    still.disconnect(this);
+    still.kill();
+    still.waitForFinished(1000);
+}
+
+// One still per file, from the same spot History shows for an unwatched file.
+void DesktopMedia::requestArtwork(const QString &file, double seconds) {
+    if (file == artworkFile) return;
+    // A killed extraction finishes as a crash, so its partial output is never used.
+    still.kill();
+    still.waitForFinished(1000);
+    artworkFile = file;
+    artwork = {};
+    if (!file.isEmpty()) still.start("ffmpeg", HistoryStills::arguments(file, seconds));
 }
 
 double DesktopMedia::position() const {
@@ -20,7 +46,14 @@ void DesktopMedia::refresh() {
     DesktopMediaState state;
     state.loaded = player.loaded;
     state.volume = player.volume();
+    if (backend->showsArtwork()) {
+        if (!state.loaded) requestArtwork({}, 0);
+        // Wait for the duration, so a video's still never comes from before its tracks load.
+        else if (player.duration > 0)
+            requestArtwork(player.path(), player.hasVideo ? player.duration * .3 : 0);
+    }
     if (state.loaded) {
+        state.artwork = artwork;
         state.title = published.loaded ? published.title : QFileInfo(player.title).completeBaseName();
         state.position = position();
         state.duration = player.duration;

@@ -47,10 +47,7 @@ public:
         decoder.setStandardErrorFile(QProcess::nullDevice());
         QElapsedTimer elapsed;
         elapsed.start();
-        decoder.start("ffmpeg", {"-nostdin", "-v", "error", "-threads", "1", "-filter_threads", "1",
-            "-ss", id.section('/', 0, 0), "-i", path, "-map", "0:v:0", "-frames:v", "1",
-            "-vf", "scale=448:300:force_original_aspect_ratio=decrease", "-f", "image2pipe",
-            "-c:v", "mjpeg", "-threads", "1", "pipe:1"});
+        decoder.start("ffmpeg", HistoryStills::arguments(path, id.section('/', 0, 0).toDouble()));
         while (decoder.state() != QProcess::NotRunning && !decoder.waitForFinished(60)) {
             if (cancelled || elapsed.elapsed() >= 4000) {
                 decoder.kill();
@@ -126,6 +123,13 @@ QString normalize(const QString &text) {
     static const QRegularExpression punctuation(R"([^\p{L}\p{N}\s])");
     return text.normalized(QString::NormalizationForm_D).toCaseFolded().remove(punctuation).simplified();
 }
+}
+
+QStringList HistoryStills::arguments(const QString &path, double seconds) {
+    return {"-nostdin", "-v", "error", "-threads", "1", "-filter_threads", "1",
+            "-ss", QString::number(qint64(seconds)), "-i", path, "-map", "0:v:0", "-frames:v", "1",
+            "-vf", "scale=448:300:force_original_aspect_ratio=decrease", "-f", "image2pipe",
+            "-c:v", "mjpeg", "-threads", "1", "pipe:1"};
 }
 
 QQuickImageResponse *HistoryStills::requestImageResponse(const QString &id, const QSize &) {

@@ -1,7 +1,9 @@
 #pragma once
 
 #include <QElapsedTimer>
+#include <QImage>
 #include <QObject>
+#include <QProcess>
 #include <QString>
 #include <cmath>
 #include <memory>
@@ -14,6 +16,7 @@ enum class MediaCommand { Play, Pause, Toggle, Previous, Next, Seek, Skip, Volum
 
 struct DesktopMediaState {
     QString title;
+    QImage artwork;
     double position = 0, duration = 0;
     int volume = 0;
     bool loaded = false, paused = false, video = false, previous = false, next = false;
@@ -35,7 +38,7 @@ struct DesktopMediaState {
     bool sameMetadata(const DesktopMediaState &other) const {
         return loaded == other.loaded && title == other.title && video == other.video &&
             duration == other.duration && paused == other.paused && previous == other.previous &&
-            next == other.next && volume == other.volume;
+            next == other.next && volume == other.volume && artwork.cacheKey() == other.artwork.cacheKey();
     }
     // The system extrapolates from the last published timestamp during playback.
     bool jumped(double currentPosition, double elapsed) const {
@@ -47,18 +50,25 @@ struct DesktopMediaState {
 struct DesktopMediaBackend {
     virtual ~DesktopMediaBackend() = default;
     virtual void publish(const DesktopMediaState &state, bool seeked) = 0;
+    // Backends that show artwork get a still of each file once it is ready.
+    virtual bool showsArtwork() const { return false; }
     static std::unique_ptr<DesktopMediaBackend> create(DesktopMedia &controller, QWindow &window);
 };
 
 class DesktopMedia final : public QObject {
 public:
     DesktopMedia(Playback &player, QWindow &window, bool enabled);
+    ~DesktopMedia() override;
     void command(MediaCommand action, double value = 0);
     double position() const;
 
 private:
     void refresh();
+    void requestArtwork(const QString &file, double seconds);
     Playback &player;
+    QProcess still;
+    QString artworkFile;
+    QImage artwork;
     DesktopMediaState published;
     QElapsedTimer clock;
     std::unique_ptr<DesktopMediaBackend> backend;

@@ -80,6 +80,8 @@ int main() {
     CHECK(!integration.registered());
     integration.ensure();
     CHECK(integration.registered() && QFile::exists(menu + "/Player.lnk"));
+    // The shell maps Player's windows and media session to this shortcut by its ID.
+    CHECK(WindowsIntegration::shortcutAppUserModelId(menu + "/Player.lnk") == WindowsIntegration::appUserModelId);
     CHECK(value(app, "FriendlyAppName") == "Player" && value(app, "PlayerRevision") == WindowsIntegration::revision);
     CHECK(registeredTo() == commandFor(first));
     CHECK(value(app + "\\DefaultIcon") == "\"" + QDir::toNativeSeparators(first) + "\",0");
@@ -111,6 +113,16 @@ int main() {
     // A second copy leaves a working registration alone.
     CHECK(touch(moved));
     WindowsIntegration other({classes, menu, moved});
+    other.ensure();
+    CHECK(registeredTo() == commandFor(first));
+    // A newer version takes over a registration an older version wrote, such as one
+    // without the shortcut's AppUserModelID, and the older copy leaves it alone.
+    CHECK(write(app, "PlayerRevision", "1"));
+    other.ensure();
+    CHECK(registeredTo() == commandFor(moved) && value(app, "PlayerRevision") == WindowsIntegration::revision);
+    CHECK(WindowsIntegration::shortcutAppUserModelId(menu + "/Player.lnk") == WindowsIntegration::appUserModelId);
+    integration.install();
+    CHECK(registeredTo() == commandFor(first));
     other.ensure();
     CHECK(registeredTo() == commandFor(first));
 
