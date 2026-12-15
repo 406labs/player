@@ -1,6 +1,7 @@
 #include "AppIcon.h"
 #include "Playback.h"
 #include "DesktopMedia.h"
+#include "DefaultPlayer.h"
 #include "DesktopMenus.h"
 #include "History.h"
 #include "Navigation.h"
@@ -454,11 +455,18 @@ int main(int argc, char **argv) {
     ClipExport exporter(player);
     QNetworkAccessManager updateNetwork;
     Updates updater(updateNetwork, smoke);
-    // List Player in the Start menu and Open with. Headless runs never touch the desktop shell.
-    if (!smoke) {
+    // Headless runs never register with the desktop or query file associations.
+    const bool desktop = !smoke && app.platformName() != "offscreen" && app.platformName() != "minimal";
+    if (desktop && WindowsIntegration::supported()) {
         WindowsIntegration::identifyProcess();
-        WindowsIntegration(WindowsIntegration::userLocations()).ensure();
+        if (QFileInfo(app.applicationDirPath() + "/Player.version").isFile())
+            WindowsIntegration(WindowsIntegration::userLocations()).ensure();
     }
+    const auto defaultsFor = [desktop](DefaultPlayer::Kind kind) {
+        return desktop ? DefaultPlayer::platform(kind) : DefaultPlayer::System{};
+    };
+    DefaultPlayer defaultPlayer(defaultsFor(DefaultPlayer::Kind::Video));
+    DefaultPlayer defaultAudioPlayer(defaultsFor(DefaultPlayer::Kind::Audio));
     QQmlEngine engine;
     QObject::connect(&engine, &QQmlEngine::quit, &app, &QCoreApplication::quit);
     engine.addImageProvider("frames", images);
@@ -486,6 +494,8 @@ int main(int argc, char **argv) {
     }
     Shell shell(*window, player, smoke);
     engine.rootContext()->setContextProperty("updater", &updater);
+    engine.rootContext()->setContextProperty("defaultPlayer", &defaultPlayer);
+    engine.rootContext()->setContextProperty("defaultAudioPlayer", &defaultAudioPlayer);
     engine.rootContext()->setContextProperty("onlineSubs", &onlineSubs);
     engine.rootContext()->setContextProperty("tvmaze", &tvmaze);
     engine.rootContext()->setContextProperty("historyModel", &history);
