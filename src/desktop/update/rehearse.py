@@ -63,10 +63,13 @@ def linux(root, old, new, base):
     for folder in ("info", "updates", "triggers"):
         (db / folder).mkdir(parents=True)
     (db / "status").touch()
-    executable = root / "usr/bin/player-qt"
+    # The published baselines are the preview package, player-qt-preview, with
+    # /usr/bin/player-qt. The player package replaces it with /usr/bin/player.
+    previous = root / "usr/bin/player-qt"
+    executable = root / "usr/bin/player"
     install = ["dpkg", f"--root={root}", "--force-depends", "--install"]
     run(*install, old)
-    check(executable, base)
+    check(previous, base)
     # Exercise the installer's version, package and architecture guards.
     # Replace the privileged step with an explicit disposable dpkg root.
     script = (HERE / "install-deb.sh").read_text()
@@ -80,8 +83,12 @@ def linux(root, old, new, base):
         raise RuntimeError("Installer accepted a mismatched version")
     run(*command, base, NEXT, env=env)
     check(executable, NEXT)
+    if previous.exists():
+        raise RuntimeError("The player package left the preview package installed")
+    # Rolling back means removing player first, since it conflicts with the preview package.
+    run("dpkg", f"--root={root}", "--remove", "player")
     run(*install, old)
-    check(executable, base)
+    check(previous, base)
 
 
 def mac(root, old, new, base, successor):
@@ -144,11 +151,14 @@ def mac(root, old, new, base, successor):
 def windows(root, old, new, base):
     stage = root / "stage"
     stage.mkdir()
+    # The published baselines use the preview layout, PlayerQt\\player-qt.exe. The update
+    # replaces the folder's contents with Player\\player.exe and keeps the folder's path.
     live = root / "PlayerQt"
-    executable = live / "player-qt.exe"
+    original = live / "player-qt.exe"
+    executable = live / "player.exe"
     with zipfile.ZipFile(old) as package:
         package.extractall(root)
-    check(executable, base)
+    check(original, base)
     # Successful restart removes the downloaded ZIP. Keep the release input intact.
     archive = root / "download.zip"
     shutil.copyfile(new, archive)
@@ -165,8 +175,12 @@ def windows(root, old, new, base):
     # moves, recovery and cleanup. Record which version it tried to open.
     launch = """
 function Start-Process($FilePath, $WorkingDirectory) {
-    if ($FilePath -ne (Join-Path $WorkingDirectory 'player-qt.exe')) { throw 'Wrong launch path' }
-    $version = [IO.File]::ReadAllText((Join-Path $WorkingDirectory 'PlayerQt.version')).Trim()
+    # The new player.exe, or the preview's player-qt.exe after a rollback.
+    if ($FilePath -ne (Join-Path $WorkingDirectory 'player.exe') -and
+        $FilePath -ne (Join-Path $WorkingDirectory 'player-qt.exe')) { throw 'Wrong launch path' }
+    $marker = Join-Path $WorkingDirectory 'Player.version'
+    if (!(Test-Path -LiteralPath $marker)) { $marker = Join-Path $WorkingDirectory 'PlayerQt.version' }
+    $version = [IO.File]::ReadAllText($marker).Trim()
     [Console]::WriteLine($version)
     if ($version -eq $env:FAIL_VERSION) { throw 'Simulated launch failure' }
 }
@@ -178,12 +192,12 @@ function Start-Process($FilePath, $WorkingDirectory) {
                             capture_output=True, text=True, timeout=60)
     if not failed.returncode or failed.stdout.splitlines() != [NEXT, base] or not archive.exists():
         raise RuntimeError(f"Failed to recover from Windows launch failure: {failed}")
-    check(executable, base)
+    check(original, base)
     result = run(*restart, cwd=stage, env=env, capture_output=True, text=True)
     if result.stdout.splitlines() != [NEXT] or archive.exists():
         raise RuntimeError("Unexpected Windows restart or cleanup")
     check(executable, NEXT)
-    check(previous / executable.name, base)
+    check(previous / original.name, base)
 
 
 def main():
@@ -196,6 +210,8 @@ def main():
     args = parser.parse_args()
     if args.successor and (args.platform, args.arch) != ("macOS", "ARM64"):
         parser.error("--successor requires macOS ARM64")
+    if args.platform == "macOS" and not args.successor:
+        parser.error("macOS releases ship Player.app only; use --successor")
     arch = "arm64" if args.arch == "ARM64" else "x86_64"
     suffix = f"{args.platform}-{arch}." + ("deb" if args.platform == "Linux" else "zip")
     baselines = ({MAC_STABLE: MAC_STABLE_SHA256, RC: MAC_RC_SHA256} if args.successor
@@ -229,7 +245,7 @@ def rehearse(args, suffix, base, expected):
             archive = f"Player-{NEXT}-{suffix}" if args.successor else "Player-Qt-local.zip"
             mac(root, old, preview / archive, base, args.successor)
         else:
-            windows(root, old, preview / "PlayerQt-local.zip", base)
+            windows(root, old, preview / "Player-local.zip", base)
 
 
 if __name__ == "__main__":

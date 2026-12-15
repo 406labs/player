@@ -3,7 +3,7 @@
 # uninstall, then a per-machine install and uninstall. Needs an elevated session.
 param(
     [Parameter(Mandatory)][string]$Build,    # CMake build directory with Registration.wxs
-    [Parameter(Mandatory)][string]$Preview,  # Qualified folder with PlayerQt\ and Player-local.msi
+    [Parameter(Mandatory)][string]$Preview,  # Qualified folder with Player\ and Player-local.msi
     [Parameter(Mandatory)][ValidateSet('ARM64', 'X64')][string]$Arch
 )
 $ErrorActionPreference = 'Stop'
@@ -30,9 +30,9 @@ function Invoke-Installer([string[]]$Arguments, [string]$Name) {
 
 function Get-PlayerVersion([string]$Folder) {
     $out = Join-Path $work 'version.txt'
-    $process = Start-Process -FilePath (Join-Path $Folder 'player-qt.exe') -ArgumentList '--headless', '--version' `
+    $process = Start-Process -FilePath (Join-Path $Folder 'player.exe') -ArgumentList '--headless', '--version' `
         -RedirectStandardOutput $out -Wait -PassThru -WindowStyle Hidden
-    Assert ($process.ExitCode -eq 0) 'player-qt.exe --version failed'
+    Assert ($process.ExitCode -eq 0) 'player.exe --version failed'
     (Get-Content -LiteralPath $out -Raw).Trim()
 }
 
@@ -85,10 +85,10 @@ function Get-Entries([bool]$Machine) {
 
 function Assert-Installed($Scope, [string]$Version) {
     $folder = $Scope.Folder
-    foreach ($name in 'player-qt.exe', 'PlayerQt.installed', 'qt.conf', 'ffmpeg.exe') {
+    foreach ($name in 'player.exe', 'Player.installed', 'qt.conf', 'ffmpeg.exe') {
         Assert (Test-Path -LiteralPath (Join-Path $folder $name) -PathType Leaf) "Missing $name in $folder"
     }
-    Assert ((Get-Content -LiteralPath (Join-Path $folder 'PlayerQt.version') -Raw).Trim() -eq $Version) 'Wrong installed version'
+    Assert ((Get-Content -LiteralPath (Join-Path $folder 'Player.version') -Raw).Trim() -eq $Version) 'Wrong installed version'
     # The package registers exactly what WindowsIntegration::registryValues() lists.
     foreach ($value in $values) {
         $key = $value.GetAttribute('Key'); $name = $value.GetAttribute('Name')
@@ -123,7 +123,7 @@ function Assert-Removed($Scope) {
 
 $user = Get-Scope $false
 $machine = Get-Scope $true
-$playerKeys = 'Software\Classes\Applications\player-qt.exe', 'Software\Classes\406labs.Player.Media', 'Software\Classes\.mkv'
+$playerKeys = 'Software\Classes\Applications\player.exe', 'Software\Classes\406labs.Player.Media', 'Software\Classes\.mkv'
 $preexisting = @(foreach ($root in 'HKCU:', 'HKLM:') {
     foreach ($key in $playerKeys) { if (Test-Path -LiteralPath "$root\$key") { "$root\$key" } }
 })
@@ -134,9 +134,9 @@ try {
 
     # An older per-user package, as a user would have installed it.
     $old = '0.0.1'
-    $oldPayload = Join-Path $work 'old\PlayerQt'
-    Copy-Item -LiteralPath (Join-Path $Preview 'PlayerQt') -Destination $oldPayload -Recurse
-    [IO.File]::WriteAllText((Join-Path $oldPayload 'PlayerQt.version'), "$old`n")
+    $oldPayload = Join-Path $work 'old\Player'
+    Copy-Item -LiteralPath (Join-Path $Preview 'Player') -Destination $oldPayload -Recurse
+    [IO.File]::WriteAllText((Join-Path $oldPayload 'Player.version'), "$old`n")
     $oldPackage = Join-Path $work 'old.msi'
     & (Join-Path $PSScriptRoot 'prepare-msi.ps1') -Build $Build -Payload $oldPayload -Output $oldPackage -Arch $Arch -Version $old
     Invoke-Installer @('/i', "`"$oldPackage`"") 'user-old'
@@ -169,7 +169,7 @@ try {
     $env:PLAYER_RESTART = '1'
     $launched = & powershell.exe -NoProfile -NonInteractive -Command ($launch + $script)
     Assert ($LASTEXITCODE -eq 0) "The updater failed to install the package: $launched"
-    Assert ("$launched".Trim() -eq (Join-Path $user.Folder 'player-qt.exe')) "Unexpected relaunch: $launched"
+    Assert ("$launched".Trim() -eq (Join-Path $user.Folder 'player.exe')) "Unexpected relaunch: $launched"
     Assert (!(Test-Path -LiteralPath $download)) 'The updater kept the installed package'
     Assert-Installed $user $next
     Assert ((Get-PlayerVersion $user.Folder) -eq "PlayerQt $next") 'The upgraded Player reports the wrong version'

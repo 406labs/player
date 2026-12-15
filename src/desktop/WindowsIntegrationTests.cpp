@@ -63,10 +63,11 @@ int main() {
     QTemporaryDir dir;
     CHECK(dir.isValid() && WindowsIntegration::supported());
     const auto classes = root + "\\Classes";
-    const auto app = classes + "\\Applications\\player-qt.exe";
+    const auto app = classes + "\\Applications\\player.exe";
+    const auto legacy = classes + "\\Applications\\player-qt.exe";
     const auto menu = dir.filePath("Start Menu/Programs");
-    const auto first = dir.filePath("Portable Player/player-qt.exe");
-    const auto moved = dir.filePath("Moved Player/player-qt.exe");
+    const auto first = dir.filePath("Portable Player/player.exe");
+    const auto moved = dir.filePath("Moved Player/player.exe");
     CHECK(touch(first));
     // Windows lists its own apps for .mp4. Those entries and the default must survive.
     CHECK(write(classes + "\\.mp4", {}, "Other.mp4") && write(classes + "\\.mp4\\OpenWithProgids", "Other.mp4", {}));
@@ -79,8 +80,10 @@ int main() {
     // The first normal launch registers this copy.
     WindowsIntegration integration({classes, menu, first});
     CHECK(!integration.registered());
+    // A preview copy registered itself as player-qt.exe. Registering clears that entry.
+    CHECK(write(legacy, "FriendlyAppName", "Player") && write(legacy + "\\shell\\open\\command", {}, commandFor(first)));
     integration.ensure();
-    CHECK(integration.registered() && QFile::exists(menu + "/Player.lnk"));
+    CHECK(integration.registered() && QFile::exists(menu + "/Player.lnk") && !exists(legacy));
     // The shell maps Player's windows and media session to this shortcut by its ID.
     CHECK(WindowsIntegration::shortcutAppUserModelId(menu + "/Player.lnk") == WindowsIntegration::appUserModelId);
     CHECK(value(app, "FriendlyAppName") == "Player" && value(app, "PlayerRevision") == WindowsIntegration::revision);
@@ -141,7 +144,7 @@ int main() {
 
     // An installed copy leaves registration to its package. It keeps a working portable
     // copy's registration, clears one whose copy is gone, and never registers itself.
-    const auto installedExe = dir.filePath("Installed Player/player-qt.exe");
+    const auto installedExe = dir.filePath("Installed Player/player.exe");
     CHECK(touch(installedExe) && touch(dir.filePath("Installed Player/") + installedMarker));
     WindowsIntegration installed({classes, menu, installedExe});
     installed.ensure();

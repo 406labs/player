@@ -1,8 +1,8 @@
 # Builds Player's Windows Installer package from a staged portable folder.
 # Requires WiX Toolset v5 (dotnet tool install --global wix --version 5.0.2).
 param(
-    [Parameter(Mandatory)][string]$Build,    # CMake build directory with Registration.wxs and player-qt.ico
-    [Parameter(Mandatory)][string]$Payload,  # Staged PlayerQt folder
+    [Parameter(Mandatory)][string]$Build,    # CMake build directory with Registration.wxs and player.ico
+    [Parameter(Mandatory)][string]$Payload,  # Staged Player folder
     [Parameter(Mandatory)][string]$Output,   # Package to create
     [Parameter(Mandatory)][ValidateSet('ARM64', 'X64')][string]$Arch,
     [string]$Version                         # Defaults to VERSION.txt; rehearsals build older packages
@@ -19,13 +19,13 @@ if ($Version -notmatch '^(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,4})(-(
 $product = '{0}.{1}.{2}' -f $Matches[1], $Matches[2], $Matches[3]
 if (Test-Path -LiteralPath $Output) { throw 'Output already exists' }
 $registration = Join-Path $Build 'Registration.wxs'
-$icon = Join-Path $Build 'player-qt.ico'
-foreach ($required in @($registration, $icon, (Join-Path $Payload 'player-qt.exe'))) {
+$icon = Join-Path $Build 'player.ico'
+foreach ($required in @($registration, $icon, (Join-Path $Payload 'player.exe'))) {
     if (!(Test-Path -LiteralPath $required -PathType Leaf)) { throw "Missing $required" }
 }
 & wix build (Join-Path $here 'windows\Player.wxs') $registration -arch $Arch.ToLowerInvariant() `
     -d "Version=$product" -d "Payload=$((Resolve-Path -LiteralPath $Payload).Path)" `
-    -d "Marker=$(Join-Path $here 'windows\PlayerQt.installed')" -d "Icon=$icon" -o $Output
+    -d "Marker=$(Join-Path $here 'windows\Player.installed')" -d "Icon=$icon" -o $Output
 if ($LASTEXITCODE) { throw "wix build failed with exit code $LASTEXITCODE" }
 Remove-Item -LiteralPath ([IO.Path]::ChangeExtension($Output, '.wixpdb')) -ErrorAction SilentlyContinue
 if ($env:PLAYER_QT_WINDOWS_CERT_SHA1) {

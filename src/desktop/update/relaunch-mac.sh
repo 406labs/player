@@ -2,8 +2,8 @@ set -eu
 pid=$1
 live=$2
 stage=$3
-bundle=${5:-Player Qt.app}
-case "$bundle" in Player.app|"Player Qt.app") ;; *) exit 1 ;; esac
+bundle=${5:-Player.app}
+case "$bundle" in Player.app) ;; *) exit 1 ;; esac
 while kill -0 "$pid" 2>/dev/null; do
     test -d "$stage" || exit 1
     /bin/sleep 0.2

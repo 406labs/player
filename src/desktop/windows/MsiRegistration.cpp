@@ -17,7 +17,7 @@ int main(int argc, char **argv) {
     }
     // [INSTALLFOLDER] already ends with a backslash.
     const QString marker = "INSTALLFOLDER_PLACEHOLDER";
-    const WindowsIntegration integration({"Software\\Classes", {}, marker + "/player-qt.exe"});
+    const WindowsIntegration integration({"Software\\Classes", {}, marker + "/player.exe"});
     QFile file(QString::fromLocal8Bit(argv[1]));
     if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) return 1;
     QTextStream out(&file);
@@ -42,7 +42,7 @@ int main(int argc, char **argv) {
         // The shortcut carries Player's AppUserModelID, which names its windows and media session.
         << "      <Component Id=\"StartMenu\" Directory=\"ProgramMenuFolder\">\n"
         << "        <Shortcut Id=\"Player\" Name=\"Player\" Description=\"Player\" "
-           "Target=\"[INSTALLFOLDER]player-qt.exe\" WorkingDirectory=\"INSTALLFOLDER\">\n"
+           "Target=\"[INSTALLFOLDER]player.exe\" WorkingDirectory=\"INSTALLFOLDER\">\n"
         << "          <ShortcutProperty Key=\"System.AppUserModel.ID\" Value=\""
         << attribute(WindowsIntegration::appUserModelId) << "\" />\n"
         << "        </Shortcut>\n"

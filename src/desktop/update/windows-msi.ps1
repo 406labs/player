@@ -10,8 +10,8 @@ $Digest = $env:PLAYER_DIGEST
 $Next = $env:PLAYER_NEXT
 $PlayerPid = [int]$env:PLAYER_PID
 $Restart = $env:PLAYER_RESTART -eq '1'
-$executable = Join-Path $Live 'player-qt.exe'
-if (!(Test-Path -LiteralPath (Join-Path $Live 'PlayerQt.installed') -PathType Leaf)) { throw 'Not an installed Player' }
+$executable = Join-Path $Live 'player.exe'
+if (!(Test-Path -LiteralPath (Join-Path $Live 'Player.installed') -PathType Leaf)) { throw 'Not an installed Player' }
 if (!(Test-Path -LiteralPath $executable -PathType Leaf)) { throw 'Missing Player executable' }
 if (!$Restart) {
     # Get-FileHash is a script function on Windows PowerShell and may be
@@ -45,7 +45,7 @@ $start.UseShellExecute = $false
 $installer = [Diagnostics.Process]::Start($start)
 $installer.WaitForExit()
 $code = $installer.ExitCode
-$installed = (Get-Content -LiteralPath (Join-Path $Live 'PlayerQt.version') -Raw).Trim()
+$installed = (Get-Content -LiteralPath (Join-Path $Live 'Player.version') -Raw).Trim()
 Start-Process -FilePath $executable -WorkingDirectory $Live
 if ($code -ne 0 -and $code -ne 3010) { throw ('Windows Installer failed with exit code ' + $code) }
 if ($installed -ne $Next) { throw 'Wrong Player version' }

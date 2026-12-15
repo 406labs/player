@@ -11,7 +11,7 @@ public:
     struct Locations {
         QString classes;    // HKCU subkey that holds Applications\<exe> and the ProgID
         QString startMenu;  // Folder that receives Player.lnk
-        QString executable; // This copy of player-qt.exe
+        QString executable; // This copy of player.exe
     };
     static Locations userLocations();
     // Shell suffixes, without ones that mostly name other kinds of files.
@@ -22,7 +22,7 @@ public:
     // which is how the shell finds Player's name and icon.
     static constexpr const char *appUserModelId = "406labs.Player";
     // Raise when install() writes something new, so existing registrations are rewritten.
-    static constexpr const char *revision = "2";
+    static constexpr const char *revision = "3";
 
     explicit WindowsIntegration(Locations locations);
     static bool supported();
@@ -46,6 +46,8 @@ public:
 
 private:
     QString applicationKey() const;
+    // Where copies named player-qt.exe registered before the rename.
+    QString legacyApplicationKey() const;
     QString progIdKey() const;
     QString openWithKey(const QString &suffix) const;
     QString shortcut() const;

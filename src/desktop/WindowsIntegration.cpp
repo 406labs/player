@@ -155,6 +155,10 @@ QString WindowsIntegration::applicationKey() const {
     return where.classes + "\\Applications\\" + QFileInfo(where.executable).fileName();
 }
 
+QString WindowsIntegration::legacyApplicationKey() const {
+    return where.classes + "\\Applications\\player-qt.exe";
+}
+
 QString WindowsIntegration::progIdKey() const {
     return where.classes + "\\" + progId;
 }
@@ -181,7 +185,7 @@ bool WindowsIntegration::registered() const {
 
 bool WindowsIntegration::remove() {
 #ifdef Q_OS_WIN
-    bool ok = deleteKey(applicationKey()) && deleteKey(progIdKey());
+    bool ok = deleteKey(applicationKey()) && deleteKey(legacyApplicationKey()) && deleteKey(progIdKey());
     // Cover every suffix any version registered. Keep other apps' entries and defaults.
     for (const auto &suffix : mediaSuffixes()) {
         const auto key = openWithKey(suffix);

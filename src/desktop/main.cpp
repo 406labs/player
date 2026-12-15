@@ -317,7 +317,7 @@ int main(int argc, char **argv) {
     app.setApplicationName("PlayerQt");
     app.setApplicationDisplayName("Player");
 #ifdef Q_OS_LINUX
-    app.setDesktopFileName("player-qt");
+    app.setDesktopFileName("player");
 #endif
     app.setApplicationVersion(Updates::version());
     QCommandLineParser args;

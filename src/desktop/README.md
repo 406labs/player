@@ -2,7 +2,7 @@
 
 Player 1.0 uses the same Qt Quick interface and in-process libmpv engine on macOS, Windows and Linux. The [release checks](BETA.md) track the transition from Swift and GTK in [issue #33](https://github.com/406labs/player/issues/33).
 
-The 1.0 build reuses the Qt beta profile, credential identifiers and Linux package name (`player-qt-preview`) so upgrades keep existing data. A new profile can [import the original app’s data](#first-launch-and-rollback). Keep the original profile for rollback.
+Player keeps the profile and credential identifiers from its Qt beta, so upgrades keep existing data. On Linux the `player` package replaces the beta's `player-qt-preview` package. A new profile can [import the original app’s data](#first-launch-and-rollback). Keep the original profile for rollback.
 
 ## Installing on Windows
 
@@ -10,7 +10,7 @@ Each Windows release has an MSI (`Player-X.Y.Z-Windows-<arch>.msi`) and a portab
 
 - **MSI for your account:** double-click it. It installs to `%LOCALAPPDATA%\Programs\Player` with no administrator prompt. Player then appears in the Start menu, in Open with and in **Settings → Apps**, where you can uninstall it. It never changes your default apps.
 - **MSI for every user:** administrators run `msiexec /i Player-X.Y.Z-Windows-<arch>.msi ALLUSERS=1 /qn`. Player installs to `Program Files\Player`, and the administrator installs its updates.
-- **Portable ZIP:** extract it anywhere and run `player-qt.exe`. On first launch it adds itself to the Start menu and Open with for your account.
+- **Portable ZIP:** extract it anywhere and run `player.exe` in the `Player` folder. On first launch it adds itself to the Start menu and Open with for your account.
 
 The MSI registers exactly what the portable copy does: [`msi-registration`](windows/MsiRegistration.cpp) generates the package's registry entries and shortcut from `WindowsIntegration`. An installed copy leaves registration to its package, and clears a per-user registration whose portable folder is gone.
 
@@ -20,9 +20,9 @@ The MSI registers exactly what the portable copy does: [`msi-registration`](wind
 
 Stable follows final releases. Beta includes betas and release candidates. The first launch uses the channel of the installed build. Changing channels never downgrades the app. Automatic checks use GitHub’s public releases API once a day by default. Disable them in Settings to check manually. An available release appears on History. Downloads and installation each require a click.
 
-The [Qt feed](Updates.cpp) accepts published `qt-vX.Y.Z` releases and `vX.Y.Z` releases as well as `qt-vX.Y.Z-beta.N` and `vX.Y.Z-rc.N` prereleases with a matching OS and processor. It verifies size and SHA-256 against the GitHub release asset metadata. This trusts GitHub and the release account. A checksum alone cannot establish publisher identity.
+The [update feed](Updates.cpp) accepts published `vX.Y.Z` releases and `vX.Y.Z-beta.N` or `vX.Y.Z-rc.N` prereleases with a matching OS and processor. It verifies size and SHA-256 against the GitHub release asset metadata. This trusts GitHub and the release account. A checksum alone cannot establish publisher identity.
 
-Beta.4 can upgrade directly to 1.0.0. It skips RC tags. A shared release must carry a matching `Player-Qt-X.Y.Z-<platform>-<arch>` package. Qt skips Swift-only releases. The side-by-side installation continues to download the Qt package. A Mac installation upgraded in place from Swift uses the separate `Player-X.Y.Z-macOS-arm64.zip` asset and keeps its Player identity. See the [transition rehearsal](BETA.md#6-transition).
+Each release carries `Player-X.Y.Z-<platform>-<arch>` packages: a ZIP and an MSI for Windows, a DEB for Ubuntu, and Player.app as a ZIP and a DMG for macOS. Releases from before the rename, with `qt-v` tags and `Player-Qt-…` packages, are never offered. Copies installed from them don't see newer releases, so reinstall those from the release page. On macOS only Player.app updates itself. A locally built bundle says so in Settings → Updates. See the [transition rehearsal](BETA.md#6-transition) for the move from Swift.
 
 Use a writable macOS application folder, an extracted Windows portable package with its version marker, a Windows MSI installed for your account, or an installed Ubuntu DEB. macOS checks the bundle identity, architecture, version and signature before exchanging bundles. Windows checks the portable package version and preserves the previous folder in a sibling staging directory. An MSI installed for your account downloads the release's MSI, checks its SHA-256, and installs it silently after Player quits. Windows Installer rolls back a failed upgrade, and Player reopens either way. An MSI installed for all users doesn't update itself. Settings → Updates says the administrator manages it. Signed builds also check the Mac team or Windows publisher. Ubuntu requires system approval through PolicyKit and currently supports upgrades with dependencies already installed.
 
@@ -35,7 +35,7 @@ From the repository root, with CMake, a C++17 compiler, Qt 6.4+ Quick, Network, 
 ```sh
 cmake -S src/desktop -B .build/qt-player -DCMAKE_BUILD_TYPE=Release
 cmake --build .build/qt-player --parallel
-.build/qt-player/player-qt
+.build/qt-player/player
 ```
 
 The window opens at 1120 × 740 when space allows. On **History**, the heading, search field, cards and expanded files scroll together beneath the fixed toolbar. Use Command+F on macOS or Ctrl+F elsewhere to return to search.
@@ -185,15 +185,15 @@ cmake --build "$build" --parallel 3
 cp /clangarm64/bin/opengl32.dll "$build/opengl32sw.dll"
 cp /clangarm64/bin/libgallium_wgl.dll "$build/"
 export QT_OPENGL=software GALLIUM_DRIVER=llvmpipe QT_FORCE_STDERR_LOGGING=1
-bash src/desktop/smoke.sh "$build/player-qt.exe" "$build/windows.png"
+bash src/desktop/smoke.sh "$build/player.exe" "$build/windows.png"
 ```
 
-Run `"$build/player-qt.exe"` from the same shell to open a file. Keep `/clangarm64/bin` on PATH for Qt, libmpv and FFmpeg. This is a development build. It requires the MSYS2 runtime libraries and Qt modules installed above.
+Run `"$build/player.exe"` from the same shell to open a file. Keep `/clangarm64/bin` on PATH for Qt, libmpv and FFmpeg. This is a development build. It requires the MSYS2 runtime libraries and Qt modules installed above.
 
 For a separate two-window stress test on Windows, use a short video (10–30 seconds) in a folder with no other videos. The test creates an inactive desktop, maximizes the player, clicks through all six Settings pages, closes and reopens Settings, and checks both windows through the end of playback. Run directly in MSYS2. Its external `timeout` ended a run prematurely in the ARM64 VM.
 
 ```bash
-"$build/player-qt.exe" --headless --settings C:/PlayerQt/Sample.mp4
+"$build/player.exe" --headless --settings C:/PlayerQt/Sample.mp4
 ```
 
 For intermittent freezes, set `PLAYER_QT_STALL_LOG` to a writable local file before launch. A separate thread records startup, missed GUI heartbeats lasting at least two seconds, recovery and shutdown. The last sampled Settings page is -1 when closed, 0 for Appearance, 1 for Controller, 2 for Playback, 3 for Subtitles, 4 for Finder, 5 for OpenSubtitles and 6 for TVmaze. Samples contain no filenames, typed text or credentials. A gap can also occur when the VM is suspended. The log is off by default.
@@ -202,13 +202,13 @@ For intermittent freezes, set `PLAYER_QT_STALL_LOG` to a writable local file bef
 
 ```sh
 ctest --test-dir .build/qt-player --output-on-failure
-src/desktop/smoke.sh .build/qt-player/player-qt /tmp/player-mac.png
+src/desktop/smoke.sh .build/qt-player/player /tmp/player-mac.png
 # Exercise the VM software video path even on machines with a GPU.
-PLAYER_QT_SOFTWARE_VIDEO=1 src/desktop/smoke.sh .build/qt-player/player-qt /tmp/player-software.png
+PLAYER_QT_SOFTWARE_VIDEO=1 src/desktop/smoke.sh .build/qt-player/player /tmp/player-software.png
 # Linux with Xvfb
-xvfb-run -a src/desktop/smoke.sh .build/qt-player/player-qt /tmp/player-x11.png
+xvfb-run -a src/desktop/smoke.sh .build/qt-player/player /tmp/player-x11.png
 # Linux with Weston and access to the GPU render node
-src/desktop/smoke-wayland.sh .build/qt-player/player-qt /tmp/player-wayland.png
+src/desktop/smoke-wayland.sh .build/qt-player/player /tmp/player-wayland.png
 ```
 
 The smoke scripts create two numbered H.264 files with chapters, two silent audio tracks, an SRT sidecar, a nested file and an audio-only clip. They pass `--headless` with temporary settings, null audio output and Qt's offscreen renderer. The suite checks decoded pixels, track menus and timing, transport, scrubbing, previews, PiP, fullscreen, navigation, settings, history and completion. CTest covers record import, persistence, track matching, clip formats, decoded audio fingerprints, OpenSubtitles data, TVmaze fixtures and, on macOS, tags on temporary files. Smoke tests use mock subtitle responses, temporary credentials and no Finder automation. The capture path is optional. The Wayland script runs a private compositor.
