@@ -1,10 +1,14 @@
 #pragma once
 
 #include "../DesktopMedia.h"
+#include <QBuffer>
 #include <QCoreApplication>
 #include <QPointer>
 #include <qt_windows.h>
+#include <shcore.h>
+#include <shlwapi.h>
 #include <windows.media.h>
+#include <windows.storage.streams.h>
 #include <wrl/client.h>
 #include <algorithm>
 #include <atomic>
@@ -29,6 +33,24 @@ inline Timeline timeline(const DesktopMediaState &state) {
     const INT64 position = std::isfinite(state.position)
         ? std::clamp<INT64>(std::llround(state.position * ticksPerSecond), 0, end) : 0;
     return {end, position, state.accepts(MediaCommand::Seek) ? end : 0};
+}
+
+// Encoded once per still; the system gets a fresh stream over these bytes on each update.
+inline QByteArray encodeThumbnail(const QImage &image) {
+    QByteArray bytes;
+    QBuffer buffer(&bytes);
+    if (image.isNull() || !buffer.open(QIODevice::WriteOnly) || !image.save(&buffer, "PNG")) return {};
+    return bytes;
+}
+
+inline Microsoft::WRL::ComPtr<ABI::Windows::Storage::Streams::IRandomAccessStream> thumbnailStream(const QByteArray &bytes) {
+    Microsoft::WRL::ComPtr<ABI::Windows::Storage::Streams::IRandomAccessStream> result;
+    if (bytes.isEmpty()) return result;
+    Microsoft::WRL::ComPtr<IStream> memory;
+    memory.Attach(SHCreateMemStream(reinterpret_cast<const BYTE *>(bytes.constData()), UINT(bytes.size())));
+    if (!memory || FAILED(CreateRandomAccessStreamOverStream(memory.Get(), BSOS_DEFAULT, IID_PPV_ARGS(result.GetAddressOf()))))
+        result.Reset();
+    return result;
 }
 
 // S_FALSE means the event carries nothing Player handles.

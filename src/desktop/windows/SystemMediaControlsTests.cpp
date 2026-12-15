@@ -1,6 +1,9 @@
 #include "SystemMediaControls.h"
 #include <QDebug>
+#include <QImage>
 #include <QThread>
+#include <roapi.h>
+#include <winstring.h>
 #include <cstring>
 #include <memory>
 #include <thread>
@@ -93,6 +96,7 @@ DesktopMediaState loaded(double position, double duration) {
 
 int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
+    const HRESULT apartment = RoInitialize(RO_INIT_MULTITHREADED);
 
     // Buttons and position requests reach the receiver on the main thread with their values.
     {
@@ -191,6 +195,36 @@ int main(int argc, char **argv) {
         CHECK(seeks.As(&wrong) == E_NOINTERFACE);
         agile.Reset();
         CHECK(seeks.Get()->AddRef() == 2 && seeks.Get()->Release() == 1);
+    }
+
+    // Artwork reaches the system as a WinRT stream over the encoded still.
+    {
+        CHECK(encodeThumbnail({}).isEmpty() && !thumbnailStream({}));
+        QImage still(64, 36, QImage::Format_RGB32);
+        still.fill(QColor(200, 40, 20));
+        const QByteArray bytes = encodeThumbnail(still);
+        CHECK(!bytes.isEmpty());
+        for (int round = 0; round < 2; ++round) {
+            const auto stream = thumbnailStream(bytes);
+            UINT64 size = 0;
+            CHECK(stream && SUCCEEDED(stream->get_Size(&size)) && size == UINT64(bytes.size()));
+            ComPtr<IStream> reader;
+            CHECK(SUCCEEDED(CreateStreamOverRandomAccessStream(stream.Get(), IID_PPV_ARGS(reader.GetAddressOf()))));
+            QByteArray copy(bytes.size(), Qt::Uninitialized);
+            ULONG read = 0;
+            CHECK(SUCCEEDED(reader->Read(copy.data(), ULONG(copy.size()), &read)) && read == ULONG(bytes.size()));
+            const QImage decoded = QImage::fromData(copy, "PNG");
+            CHECK(decoded.size() == still.size() && decoded.pixel(10, 10) == still.pixel(10, 10));
+        }
+        CHECK(SUCCEEDED(apartment) || apartment == RPC_E_CHANGED_MODE);
+        HSTRING_HEADER header;
+        HSTRING name;
+        const auto className = RuntimeClass_Windows_Storage_Streams_RandomAccessStreamReference;
+        CHECK(SUCCEEDED(WindowsCreateStringReference(className, UINT32(wcslen(className)), &header, &name)));
+        ComPtr<ABI::Windows::Storage::Streams::IRandomAccessStreamReferenceStatics> streams;
+        CHECK(SUCCEEDED(RoGetActivationFactory(name, IID_PPV_ARGS(streams.GetAddressOf()))));
+        ComPtr<ABI::Windows::Storage::Streams::IRandomAccessStreamReference> reference;
+        CHECK(SUCCEEDED(streams->CreateFromStream(thumbnailStream(bytes).Get(), reference.GetAddressOf())) && reference);
     }
 
     // The timeline mirrors the published state in 100 ns ticks.

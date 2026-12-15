@@ -102,6 +102,7 @@ public:
     Q_INVOKABLE void endScrub();
     Q_INVOKABLE void requestPreview(double seconds);
     Q_INVOKABLE void clearPreview();
+    const QString &path() const { return file; }
     QString title, error, preview;
     bool previewApproximate = false;
     qint64 previewUsec = -1;

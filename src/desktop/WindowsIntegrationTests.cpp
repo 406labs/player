@@ -80,6 +80,8 @@ int main() {
     CHECK(!integration.registered());
     integration.ensure();
     CHECK(integration.registered() && QFile::exists(menu + "/Player.lnk"));
+    // The shell maps Player's windows and media session to this shortcut by its ID.
+    CHECK(WindowsIntegration::shortcutAppUserModelId(menu + "/Player.lnk") == WindowsIntegration::appUserModelId);
     CHECK(value(app, "FriendlyAppName") == "Player" && value(app, "PlayerRevision") == WindowsIntegration::revision);
     CHECK(registeredTo() == commandFor(first));
     CHECK(value(app + "\\DefaultIcon") == "\"" + QDir::toNativeSeparators(first) + "\",0");

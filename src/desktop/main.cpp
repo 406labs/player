@@ -450,7 +450,10 @@ int main(int argc, char **argv) {
     QNetworkAccessManager updateNetwork;
     Updates updater(updateNetwork, smoke);
     // List Player in the Start menu and Open with. Headless runs never touch the desktop shell.
-    if (!smoke) WindowsIntegration(WindowsIntegration::userLocations()).ensure();
+    if (!smoke) {
+        WindowsIntegration::identifyProcess();
+        WindowsIntegration(WindowsIntegration::userLocations()).ensure();
+    }
     QQmlEngine engine;
     QObject::connect(&engine, &QQmlEngine::quit, &app, &QCoreApplication::quit);
     engine.addImageProvider("frames", images);

@@ -9,6 +9,8 @@
 class HistoryStills final : public QQuickAsyncImageProvider {
 public:
     HistoryStills() { pool.setMaxThreadCount(1); }
+    // ffmpeg arguments that write one JPEG still of the first video stream, or cover art, to stdout.
+    static QStringList arguments(const QString &path, double seconds);
     QQuickImageResponse *requestImageResponse(const QString &id, const QSize &) override;
 private:
     // The serial pool owns all cache access and drains before their destruction.

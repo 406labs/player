@@ -24,7 +24,10 @@ class WindowsMedia final : public DesktopMediaBackend {
     ComPtr<ISystemMediaTransportControls> controls;
     ComPtr<ISystemMediaTransportControls2> seekable;
     ComPtr<ISystemMediaTransportControlsTimelineProperties> timeline;
+    ComPtr<ABI::Windows::Storage::Streams::IRandomAccessStreamReferenceStatics> streams;
     EventRegistrationToken buttons{}, seeks{};
+    qint64 artworkKey = 0;
+    QByteArray thumbnail;
     bool inhibited = false;
 
     HRESULT initialize(DesktopMedia &controller, QWindow &window) {
@@ -62,6 +65,21 @@ class WindowsMedia final : public DesktopMediaBackend {
         return hr;
     }
 
+    void publishThumbnail(ISystemMediaTransportControlsDisplayUpdater *updater, const DesktopMediaState &s) {
+        if (artworkKey != s.artwork.cacheKey()) {
+            artworkKey = s.artwork.cacheKey();
+            thumbnail = SystemMedia::encodeThumbnail(s.artwork);
+        }
+        if (thumbnail.isEmpty()) return;
+        if (!streams && FAILED(activationFactory(RuntimeClass_Windows_Storage_Streams_RandomAccessStreamReference,
+                                                 IID_PPV_ARGS(streams.GetAddressOf()))))
+            return;
+        const auto stream = SystemMedia::thumbnailStream(thumbnail);
+        ComPtr<ABI::Windows::Storage::Streams::IRandomAccessStreamReference> reference;
+        if (stream && SUCCEEDED(streams->CreateFromStream(stream.Get(), reference.GetAddressOf())))
+            updater->put_Thumbnail(reference.Get());
+    }
+
     void publishTimeline(const DesktopMediaState &s) {
         if (!seekable) return;
         const SystemMedia::Timeline values = SystemMedia::timeline(s);
@@ -80,6 +98,8 @@ public:
         else if (FAILED(result = initializeTimeline(controller)))
             qWarning("System media timeline unavailable (0x%lx)", result);
     }
+
+    bool showsArtwork() const override { return true; }
 
     // Republished on changes and seeks; the system advances the position while playing.
     void publish(const DesktopMediaState &s, bool) override {
@@ -104,6 +124,7 @@ public:
             const auto text = s.title.toStdWString();
             if (FAILED(WindowsCreateString(text.c_str(), UINT32(text.size()), &title))) return;
             updater->put_Type(s.video ? MediaPlaybackType_Video : MediaPlaybackType_Music);
+            publishThumbnail(updater.Get(), s);
             if (s.video) {
                 ComPtr<IVideoDisplayProperties> video;
                 if (SUCCEEDED(updater->get_VideoProperties(video.GetAddressOf())) && video) video->put_Title(title);
@@ -121,6 +142,7 @@ public:
         if (controls) controls->remove_ButtonPressed(buttons);
         seekable.Reset();
         timeline.Reset();
+        streams.Reset();
         controls.Reset();
         if (SUCCEEDED(apartment)) RoUninitialize();
     }

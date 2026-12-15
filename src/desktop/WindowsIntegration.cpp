@@ -7,6 +7,8 @@
 #include <QStandardPaths>
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
+#include <propkey.h>
+#include <propvarutil.h>
 #include <shlobj.h>
 #include <shobjidl.h>
 #include <string>
@@ -70,10 +72,18 @@ bool writeShortcut(const QString &path, const QString &target) {
     if (SUCCEEDED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&link)))) {
         const auto program = wide(target), folder = wide(QFileInfo(target).absolutePath());
         IPersistFile *file = nullptr;
+        IPropertyStore *properties = nullptr;
+        PROPVARIANT id;
+        PropVariantInit(&id);
         saved = SUCCEEDED(link->SetPath(program.c_str())) && SUCCEEDED(link->SetWorkingDirectory(folder.c_str()))
             && SUCCEEDED(link->SetDescription(L"Player")) && SUCCEEDED(link->SetIconLocation(program.c_str(), 0))
+            && SUCCEEDED(link->QueryInterface(IID_PPV_ARGS(&properties)))
+            && SUCCEEDED(InitPropVariantFromString(wide(WindowsIntegration::appUserModelId).c_str(), &id))
+            && SUCCEEDED(properties->SetValue(PKEY_AppUserModel_ID, id)) && SUCCEEDED(properties->Commit())
             && SUCCEEDED(link->QueryInterface(IID_PPV_ARGS(&file)))
             && SUCCEEDED(file->Save(wide(path).c_str(), TRUE));
+        PropVariantClear(&id);
+        if (properties) properties->Release();
         if (file) file->Release();
         link->Release();
     }
@@ -99,6 +109,38 @@ QStringList WindowsIntegration::shellSuffixes() {
 }
 
 WindowsIntegration::WindowsIntegration(Locations locations) : where(std::move(locations)) {}
+
+void WindowsIntegration::identifyProcess() {
+#ifdef Q_OS_WIN
+    if (FAILED(SetCurrentProcessExplicitAppUserModelID(wide(appUserModelId).c_str())))
+        qWarning("Could not set Player's AppUserModelID");
+#endif
+}
+
+QString WindowsIntegration::shortcutAppUserModelId(const QString &path) {
+    QString result;
+#ifdef Q_OS_WIN
+    const HRESULT apartment = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    IShellLinkW *link = nullptr;
+    IPersistFile *file = nullptr;
+    IPropertyStore *properties = nullptr;
+    PROPVARIANT id;
+    PropVariantInit(&id);
+    if (SUCCEEDED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&link)))
+            && SUCCEEDED(link->QueryInterface(IID_PPV_ARGS(&file))) && SUCCEEDED(file->Load(wide(path).c_str(), STGM_READ))
+            && SUCCEEDED(link->QueryInterface(IID_PPV_ARGS(&properties)))
+            && SUCCEEDED(properties->GetValue(PKEY_AppUserModel_ID, &id)) && id.vt == VT_LPWSTR)
+        result = QString::fromWCharArray(id.pwszVal);
+    PropVariantClear(&id);
+    if (properties) properties->Release();
+    if (file) file->Release();
+    if (link) link->Release();
+    if (SUCCEEDED(apartment)) CoUninitialize();
+#else
+    Q_UNUSED(path);
+#endif
+    return result;
+}
 
 bool WindowsIntegration::supported() {
 #ifdef Q_OS_WIN
