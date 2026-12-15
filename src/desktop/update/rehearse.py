@@ -175,8 +175,9 @@ def windows(root, old, new, base):
     # moves, recovery and cleanup. Record which version it tried to open.
     launch = """
 function Start-Process($FilePath, $WorkingDirectory) {
-    $name = Split-Path -Leaf $FilePath
-    if ((Split-Path -Parent $FilePath) -ne $WorkingDirectory -or ($name -ne 'player.exe' -and $name -ne 'player-qt.exe')) { throw 'Wrong launch path' }
+    # The new player.exe, or the preview's player-qt.exe after a rollback.
+    if ($FilePath -ne (Join-Path $WorkingDirectory 'player.exe') -and
+        $FilePath -ne (Join-Path $WorkingDirectory 'player-qt.exe')) { throw 'Wrong launch path' }
     $marker = Join-Path $WorkingDirectory 'Player.version'
     if (!(Test-Path -LiteralPath $marker)) { $marker = Join-Path $WorkingDirectory 'PlayerQt.version' }
     $version = [IO.File]::ReadAllText($marker).Trim()
