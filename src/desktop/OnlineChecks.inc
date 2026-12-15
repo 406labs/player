@@ -13,6 +13,24 @@
             if (!until("online settings starts without credentials", [&] {
                 return item("openSubtitlesKey") && item("openSubtitlesKey")->isVisible() && !service->configured();
             })) return false;
+            if (!until("credentials help aligns with the heading", [&] {
+                auto *heading = item("credentialsHeading");
+                auto *help = item("credentialsHelp");
+                // QML anchors center the item, while Text's boundingRect depends on the font.
+                return heading && help && heading->isVisible() && help->isVisible() &&
+                    qAbs(heading->mapToItem(help, {0, heading->height()/2}).y() - help->height()/2) <= .5;
+            })) return false;
+            if (!until("credentials divider follows the field margins and separates key and login", [&] {
+                auto *divider = item("credentialsDivider");
+                auto *key = item("openSubtitlesKey");
+                auto *username = item("onlineUsername");
+                return divider && key && username &&
+                    divider->isVisible() && divider->width() == username->width() &&
+                    username->mapToItem(divider, {0, 0}).x() == 0 &&
+                    key->mapToItem(divider, {0, key->height()}).y() < 0 &&
+                    username->mapToItem(divider, {0, 0}).y() > divider->height();
+            })) return false;
+            if (!output.isEmpty()) capture().save(output + ".credentials.png");
             click(item("saveBesideMedia"), .5);
             if (!until("online copy preference persists", [&] {
                 return QSettings().value("openSubtitles/saveBesideMedia").toBool();
