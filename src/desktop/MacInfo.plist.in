@@ -9,6 +9,49 @@
     <key>CFBundleVersion</key><string>${MACOSX_BUNDLE_BUNDLE_VERSION}</string>
     <key>CFBundleShortVersionString</key><string>${MACOSX_BUNDLE_SHORT_VERSION_STRING}</string>
     <key>CFBundleIconFile</key><string>${MACOSX_BUNDLE_ICON_FILE}</string>
+    <!-- The release replaces this subset with the full list in macos/PlayerIdentity.plist. -->
+    <key>CFBundleDocumentTypes</key><array><dict>
+        <key>CFBundleTypeName</key><string>Media files</string>
+        <key>CFBundleTypeRole</key><string>Viewer</string>
+        <key>LSHandlerRank</key><string>Alternate</string>
+        <key>LSItemContentTypes</key><array>
+            <string>public.mpeg-4</string><string>org.matroska.mkv</string>
+            <string>com.apple.quicktime-movie</string><string>org.webmproject.webm</string>
+            <string>org.videolan.webm</string><string>public.avi</string>
+            <string>public.mp3</string><string>com.apple.m4a-audio</string><string>public.mpeg-4-audio</string>
+            <string>org.xiph.flac</string><string>org.xiph.ogg-audio</string>
+            <string>org.videolan.ogg-audio</string><string>com.microsoft.waveform-audio</string>
+        </array>
+    </dict></array>
+    <key>UTImportedTypeDeclarations</key><array>
+        <dict>
+            <key>UTTypeIdentifier</key><string>org.xiph.ogg-audio</string>
+            <key>UTTypeDescription</key><string>Ogg audio</string>
+            <key>UTTypeConformsTo</key><array><string>public.audio</string></array>
+            <key>UTTypeTagSpecification</key><dict>
+                <key>public.filename-extension</key><string>ogg</string>
+                <key>public.mime-type</key><string>audio/ogg</string>
+            </dict>
+        </dict>
+        <dict>
+            <key>UTTypeIdentifier</key><string>org.matroska.mkv</string>
+            <key>UTTypeDescription</key><string>Matroska video</string>
+            <key>UTTypeConformsTo</key><array><string>public.movie</string></array>
+            <key>UTTypeTagSpecification</key><dict>
+                <key>public.filename-extension</key><string>mkv</string>
+                <key>public.mime-type</key><string>video/x-matroska</string>
+            </dict>
+        </dict>
+        <dict>
+            <key>UTTypeIdentifier</key><string>org.webmproject.webm</string>
+            <key>UTTypeDescription</key><string>WebM video</string>
+            <key>UTTypeConformsTo</key><array><string>public.movie</string></array>
+            <key>UTTypeTagSpecification</key><dict>
+                <key>public.filename-extension</key><string>webm</string>
+                <key>public.mime-type</key><string>video/webm</string>
+            </dict>
+        </dict>
+    </array>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSAppleEventsUsageDescription</key>
     <string>Player uses Finder to save watch progress in file comments when you enable this in Settings.</string>

@@ -12,12 +12,24 @@
                 return item("episodeList")->property("count") == 2 && item("episodeList")->property("currentIndex") == 1;
             })) return false;
             click(item("episodesHistory"), .5);
+            if (!until("History never offers to change defaults in a headless run", [&] {
+                auto *offer = item("defaultPlayerOffer");
+                return item("historyHome")->isVisible() && offer && !offer->isVisible();
+            })) return false;
             if (!until("history groups both plays by folder", [&] {
                 const auto groups = history.groups();
                 return item("historyHome")->isVisible() && groups.size() == 1 &&
                     groups.first().toMap()["history"].toList().size() == 2 &&
                     groups.first().toMap()["available"].toBool();
             })) return false;
+            auto *unavailable = root.findChild<QObject *>("folderUnavailable");
+            if (!unavailable) return false;
+            emit history.revealFailed();
+            if (!until("a late reveal failure explains that the folder can't open", [&] {
+                return unavailable->property("opened").toBool();
+            })) return false;
+            QMetaObject::invokeMethod(unavailable, "close");
+            if (!until("reveal error closes", [&] { return !unavailable->property("visible").toBool(); })) return false;
             auto *historyList = item("historyList");
             auto *searchHistory = item("historySearch");
             auto *entries = item("historyCards");

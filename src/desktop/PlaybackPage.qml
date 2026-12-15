@@ -5,7 +5,59 @@ Column {
     spacing: 20
     property string audio: prefs.trackSummary(true)
     property string subs: prefs.trackSummary(false)
+    function refreshDefaults() {
+        defaultPlayer.refresh()
+        defaultAudioPlayer.refresh()
+    }
+    Component.onCompleted: refreshDefaults()
+    Connections {
+        target: Qt.application
+        function onStateChanged() {
+            // Windows sends the user to Settings to choose the actual associations.
+            if (Qt.application.state === Qt.ApplicationActive) page.refreshDefaults()
+        }
+    }
     SettingsText { title: true; text: qsTr("Playback") }
+    component DefaultRow: Column {
+        id: row
+        required property bool forAudio
+        readonly property var controller: forAudio ? defaultAudioPlayer : defaultPlayer
+        readonly property string formats: forAudio ? qsTr("MP3, M4A, FLAC, OGG and WAV") : qsTr("MP4, MKV, MOV, WebM and AVI")
+        width: parent.width; spacing: 6
+        Item {
+            width: parent.width; height: Math.max(defaultStatus.height, makeDefault.height)
+            SettingsText {
+                id: defaultStatus
+                objectName: row.forAudio ? "defaultAudioPlayerStatus" : "defaultPlayerStatus"
+                width: parent.width - makeDefault.width - 12
+                anchors.verticalCenter: parent.verticalCenter
+                heading: true
+                text: row.forAudio ? qsTr("Default audio player: %1").arg(row.controller.status)
+                                   : qsTr("Default video player: %1").arg(row.controller.status)
+            }
+            SettingsButton {
+                id: makeDefault
+                objectName: row.forAudio ? "makeAudioDefault" : "makeDefault"
+                anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                text: qsTr("Make default")
+                Accessible.name: row.forAudio ? qsTr("Make Player the default audio player")
+                                              : qsTr("Make Player the default video player")
+                enabled: row.controller.canChange
+                onClicked: row.controller.makeDefault()
+            }
+        }
+        SettingsText {
+            secondary: true
+            text: Qt.platform.os === "windows"
+                ? qsTr("Choose Player for %1 in Windows Settings.").arg(row.formats)
+                : qsTr("Open %1 files in Player.").arg(row.formats)
+        }
+    }
+    SettingsCard {
+        DefaultRow { forAudio: false }
+        Rectangle { width: parent.width; height: 1; color: ui.border }
+        DefaultRow { forAudio: true }
+    }
     SettingsCard {
         SettingsText { heading: true; text: qsTr("Video rendering") }
         SettingsChoice {
