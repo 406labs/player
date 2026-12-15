@@ -49,8 +49,14 @@ let size = NSSize(width: width, height: height)
 if CommandLine.arguments.contains("--verify") {
     let bookmark = FileHandle.standardInput.readDataToEndOfFile()
     var stale = false
-    let resolved = try URL(resolvingBookmarkData: bookmark, options: [.withoutUI, .withoutMounting],
+    let resolved: URL
+    do {
+        resolved = try URL(resolvingBookmarkData: bookmark, options: [.withoutUI, .withoutMounting],
                            relativeTo: nil, bookmarkDataIsStale: &stale)
+    } catch {
+        print("Cannot resolve Finder background bookmark for \(file.path): \(error)")
+        exit(1)
+    }
     guard resolved.resolvingSymlinksInPath() == file.resolvingSymlinksInPath(),
           let image = NSImage(contentsOf: resolved), image.size == size,
           [1, 2].allSatisfy({ scale in
