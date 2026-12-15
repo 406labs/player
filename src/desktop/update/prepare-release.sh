@@ -5,6 +5,8 @@ here=$(cd "$(dirname "$0")/.." && pwd)
 tag=$(bash "$here/update/release-tag.sh")
 version=${tag#*v}
 preview=${1:?provide a qualified preview directory}
+# Absolute, because the Windows package is read after changing into the release directory.
+preview=$(cd "$preview" && pwd)
 platform=${2:?provide the runner OS}
 case "${3:?provide the runner architecture}" in
     ARM64|arm64) arch=arm64; debarch=arm64 ;;

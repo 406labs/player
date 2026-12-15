@@ -31,11 +31,12 @@ for version in 0.1.0-beta.4 1.0.0-rc.1 1.0.0; do
     done
     asset "Player-$version-Windows-x86_64.msi"
     # Windows releases carry the portable ZIP and the Windows Installer package.
+    # Run from the parent with relative paths, as the release workflow does.
     mkdir "../windows-$version"
     (cd "../windows-$version" && asset PlayerQt-local.zip && mv PlayerQt-local.zip.sha256 SHA256SUMS)
-    reject bash ../update/prepare-release.sh "../windows-$version" Windows ARM64 "../missing-$version"
+    (cd .. && reject bash update/prepare-release.sh "windows-$version" Windows ARM64 "missing-$version")
     (cd "../windows-$version" && asset Player-local.msi)
-    bash ../update/prepare-release.sh "../windows-$version" Windows ARM64 "../packaged-$version"
+    (cd .. && bash update/prepare-release.sh "windows-$version" Windows ARM64 "packaged-$version")
     mv "../packaged-$version"/* .
     if [[ $version != *-beta.* ]]; then
         [[ $(bash ../update/release-tag.sh) == "v$version" ]]
