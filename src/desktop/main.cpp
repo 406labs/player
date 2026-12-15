@@ -18,6 +18,9 @@
 #include "Updates.h"
 #include "WindowsIntegration.h"
 #include "SingleInstance.h"
+#ifdef Q_OS_LINUX
+#include "LinuxAppearance.h"
+#endif
 #if defined(Q_OS_MACOS) || defined(Q_OS_LINUX)
 #include "SwiftPreferences.h"
 #include <QMessageBox>
@@ -441,6 +444,9 @@ int main(int argc, char **argv) {
         if (!context.makeCurrent(&surface)) { qCritical("Cannot bind offscreen GL context"); return 2; }
         control = std::make_unique<QQuickRenderControl>();
     }
+#ifdef Q_OS_LINUX
+    LinuxAppearance linuxAppearance;
+#endif
     // Destroy mpv after the Quick window and before releasing the GL context.
     auto *images = new PreviewImages;
     TVmaze tvmaze;
@@ -468,6 +474,9 @@ int main(int argc, char **argv) {
     DefaultPlayer defaultPlayer(defaultsFor(DefaultPlayer::Kind::Video));
     DefaultPlayer defaultAudioPlayer(defaultsFor(DefaultPlayer::Kind::Audio));
     QQmlEngine engine;
+#ifdef Q_OS_LINUX
+    engine.rootContext()->setContextProperty("linuxAppearance", &linuxAppearance);
+#endif
     QObject::connect(&engine, &QQmlEngine::quit, &app, &QCoreApplication::quit);
     engine.addImageProvider("frames", images);
     engine.addImageProvider("history", new HistoryStills);
