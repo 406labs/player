@@ -143,6 +143,17 @@
                 return !service->busy() && service->needsSignIn() && onlineItem("onlineRecoveryError")->isVisible() &&
                     password->property("text").toString().isEmpty() && fixture.requests.last().url().path() == "/api/v1/login";
             })) return false;
+            fixture.storeAvailable = false;
+            service->initialize();
+            if (!until("inline sign-in says which package remembering the password needs", [&] {
+                return onlineItem("onlineRecoveryStoreProblem")->isVisible() && !onlineItem("onlineRecoveryRemember")->isEnabled();
+            })) return false;
+            if (!output.isEmpty()) capture().save(output + ".signin-store.png");
+            fixture.storeAvailable = true;
+            service->initialize();
+            if (!until("inline sign-in can remember the password once the package is installed", [&] {
+                return !onlineItem("onlineRecoveryStoreProblem")->isVisible() && onlineItem("onlineRecoveryRemember")->isEnabled();
+            })) return false;
             fixture.status = 200;
             click(onlineItem("onlineRecoveryRemember"), .5);
             password->setProperty("text", "password-fixture");

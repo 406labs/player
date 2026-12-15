@@ -86,6 +86,11 @@ PanelPopup {
                 enabled: !onlineSubs.busy && !onlineSubs.storeProblem
                 text: onlineSubs.rememberLabel
             }
+            SettingsText {
+                objectName: "onlineRecoveryStoreProblem"
+                visible: !!text; secondary: true
+                text: onlineSubs.storeProblem
+            }
             OpenSubtitlesAlert {
                 objectName: "onlineRecoveryError"
                 visible: panel.submitted && onlineSubs.settingsError
