@@ -1,10 +1,10 @@
 # Development
 
-## Player 1.0
+## Player
 
 Use the [root CMake build](../README.md#build-from-source) for Qt on macOS, Linux and Windows. The [desktop guide](../src/desktop/README.md) lists the dependencies and platform-specific tests.
 
-The [desktop release workflow](../.github/workflows/release.yml) tests all five OS and CPU combinations. A matching `qt-vX.Y.Z-beta.N` or `vX.Y.Z-rc.N` tag prepares a prerelease draft. Release candidates and final `vX.Y.Z` builds include the additional Player.app ZIP for Mac upgrades. An ordinary push to main runs verification only. Publication is manual. See [release qualification](../src/desktop/BETA.md#packaging-updates).
+The [desktop release workflow](../.github/workflows/release.yml) tests all five OS and CPU combinations. A matching `vX.Y.Z-beta.N` or `vX.Y.Z-rc.N` tag prepares a prerelease draft, and `vX.Y.Z` prepares a stable one. An ordinary push to main runs verification only. Publication is manual. See [release qualification](../src/desktop/BETA.md#packaging-updates).
 
 ## Reproducing the original Swift apps
 
