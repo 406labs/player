@@ -45,8 +45,14 @@ Column {
         spacing: 16
         Row {
             spacing: 8
-            SettingsText { width: implicitWidth; heading: true; text: qsTr("Credentials") }
+            SettingsText {
+                objectName: "credentialsHeading"
+                width: implicitWidth; anchors.verticalCenter: parent.verticalCenter
+                heading: true; text: qsTr("Credentials")
+            }
             SettingsButton {
+                objectName: "credentialsHelp"
+                anchors.verticalCenter: parent.verticalCenter
                 width: 18; height: 18; horizontalPadding: 0
                 text: "?"; Accessible.name: qsTr("About OpenSubtitles limits")
                 onClicked: help.visible = !help.visible
@@ -109,6 +115,10 @@ Column {
                 }
                 SettingsButton { text: qsTr("Remove"); onClicked: onlineSubs.removeKey() }
             }
+        }
+        Rectangle {
+            objectName: "credentialsDivider"
+            width: parent.width; height: 1; color: ui.border
         }
         Item {
             visible: onlineSubs.signedIn; enabled: !onlineSubs.busy && !page.changing

@@ -13,6 +13,20 @@
             if (!until("online settings starts without credentials", [&] {
                 return item("openSubtitlesKey") && item("openSubtitlesKey")->isVisible() && !service->configured();
             })) return false;
+            if (!until("credentials help aligns with the heading and the divider separates key and login", [&] {
+                auto *heading = item("credentialsHeading");
+                auto *help = item("credentialsHelp");
+                auto *divider = item("credentialsDivider");
+                auto *key = item("openSubtitlesKey");
+                auto *username = item("onlineUsername");
+                if (!heading || !help || !divider || !key || !username) return false;
+                return qAbs(heading->mapToItem(help, heading->boundingRect().center()).y() - help->height()/2) <= .5 &&
+                    divider->isVisible() && divider->width() == username->width() &&
+                    username->mapToItem(divider, {0, 0}).x() == 0 &&
+                    key->mapToItem(divider, {0, key->height()}).y() < 0 &&
+                    username->mapToItem(divider, {0, 0}).y() > divider->height();
+            })) return false;
+            if (!output.isEmpty()) capture().save(output + ".credentials.png");
             click(item("saveBesideMedia"), .5);
             if (!until("online copy preference persists", [&] {
                 return QSettings().value("openSubtitles/saveBesideMedia").toBool();
