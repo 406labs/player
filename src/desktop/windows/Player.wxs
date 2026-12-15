@@ -1,0 +1,29 @@
+<!--
+  Player's Windows Installer package. One package installs per user by default, with no
+  administrator prompt, into %LOCALAPPDATA%\Programs\Player. Administrators install it for
+  every user with msiexec /i Player.msi ALLUSERS=1. update/prepare-msi.ps1 builds it from the
+  staged portable folder and the Registration fragment that msi-registration generates.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="Player" Manufacturer="406labs" Version="$(var.Version)"
+           UpgradeCode="B7F7E8A9-BA48-48B6-A6B6-8282982F97AD" Scope="perUserOrMachine" Compressed="yes">
+    <!-- A preview and its final release share x.y.z, so the same version must upgrade too. -->
+    <MajorUpgrade AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="A newer version of Player is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <Icon Id="Player.ico" SourceFile="$(var.Icon)" />
+    <Property Id="ARPPRODUCTICON" Value="Player.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/406labs/player" />
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="Player" />
+    </StandardDirectory>
+    <ComponentGroup Id="Payload" Directory="INSTALLFOLDER">
+      <Files Include="$(var.Payload)\**" />
+      <File Source="$(var.Marker)" Name="PlayerQt.installed" />
+    </ComponentGroup>
+    <Feature Id="Player">
+      <ComponentGroupRef Id="Payload" />
+      <ComponentGroupRef Id="Registration" />
+    </Feature>
+  </Package>
+</Wix>

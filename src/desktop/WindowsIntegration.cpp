@@ -1,4 +1,5 @@
 #include "WindowsIntegration.h"
+#include "Installation.h"
 #include "MediaTypes.h"
 #include <QCoreApplication>
 #include <QDir>
@@ -194,27 +195,36 @@ bool WindowsIntegration::remove() {
 #endif
 }
 
-bool WindowsIntegration::install() {
-#ifdef Q_OS_WIN
+QList<WindowsIntegration::RegistryValue> WindowsIntegration::registryValues() const {
     const auto key = applicationKey(), type = progIdKey();
     const auto icon = "\"" + QDir::toNativeSeparators(where.executable) + "\",0";
-    // Start clean so suffixes dropped in later versions do not linger.
-    bool ok = remove()
-        && writeString(key, "FriendlyAppName", "Player")
-        && writeString(key + "\\DefaultIcon", {}, icon)
-        && writeString(key + "\\shell\\open\\command", {}, command())
+    QList<RegistryValue> values{
+        {key, "FriendlyAppName", "Player"},
+        {key + "\\DefaultIcon", {}, icon},
+        {key + "\\shell\\open\\command", {}, command()},
         // Windows 11 lists only OpenWithProgids entries in the Open with menu.
-        && writeString(type, {}, "Player media file")
-        && writeString(type + "\\DefaultIcon", {}, icon)
-        && writeString(type + "\\shell\\open", "FriendlyAppName", "Player")
-        && writeString(type + "\\shell\\open\\command", {}, command());
+        {type, {}, "Player media file"},
+        {type + "\\DefaultIcon", {}, icon},
+        {type + "\\shell\\open", "FriendlyAppName", "Player"},
+        {type + "\\shell\\open\\command", {}, command()}};
     for (const auto &suffix : shellSuffixes()) {
-        ok = ok && writeString(key + "\\SupportedTypes", "." + suffix, {})
-            && writeString(openWithKey(suffix), progId, {});
+        values.append({key + "\\SupportedTypes", "." + suffix, {}});
+        values.append({openWithKey(suffix), progId, {}});
     }
+    // Last, so a partial registration is retried on the next launch.
+    values.append({key, "PlayerRevision", revision});
+    return values;
+}
+
+bool WindowsIntegration::install() {
+#ifdef Q_OS_WIN
+    // Start clean so suffixes dropped in later versions do not linger.
+    bool ok = remove();
+    const auto values = registryValues();
+    for (qsizetype i = 0; ok && i + 1 < values.size(); ++i)
+        ok = writeString(values[i].key, values[i].name, values[i].data);
     ok = ok && QDir().mkpath(where.startMenu) && writeShortcut(shortcut(), where.executable)
-        // Written last, so a partial registration is retried on the next launch.
-        && writeString(key, "PlayerRevision", revision);
+        && writeString(values.last().key, values.last().name, values.last().data);
     if (!ok) {
         remove();
         qWarning("Could not add Player to the Start menu and Open with");
@@ -232,6 +242,10 @@ void WindowsIntegration::ensure() {
     const auto registeredCommand = readString(key + "\\shell\\open\\command");
     const auto current = registeredCommand.section('"', 1, 1);
     const bool thisCopy = current.compare(QDir::toNativeSeparators(where.executable), Qt::CaseInsensitive) == 0;
+    if (installation(QFileInfo(where.executable).absolutePath(), userProgramsFolder()) != Installation::Portable) {
+        if (!current.isEmpty() && !thisCopy && !QFileInfo(current).isFile()) remove();
+        return;
+    }
     // Leave another working copy registered unless an older version wrote its registration.
     // Updates keep the folder path, so they stay this copy.
     if (!current.isEmpty() && !thisCopy && QFileInfo(current).isFile()

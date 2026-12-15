@@ -1,4 +1,5 @@
 #include "WindowsIntegration.h"
+#include "Installation.h"
 #include <QDebug>
 #include <QDir>
 #include <QFile>
@@ -131,6 +132,28 @@ int main() {
     other.ensure();
     CHECK(registeredTo() == commandFor(moved) && value(type + "\\shell\\open\\command") == commandFor(moved));
     CHECK(QFile::exists(menu + "/Player.lnk"));
+
+    // The Windows Installer package is generated from this list, so it must match install().
+    const auto values = other.registryValues();
+    CHECK(values.size() > 20 && values.last().name == "PlayerRevision");
+    for (const auto &entry : values)
+        CHECK(hasValue(entry.key, entry.name) && value(entry.key, entry.name) == entry.data);
+
+    // An installed copy leaves registration to its package. It keeps a working portable
+    // copy's registration, clears one whose copy is gone, and never registers itself.
+    const auto installedExe = dir.filePath("Installed Player/player-qt.exe");
+    CHECK(touch(installedExe) && touch(dir.filePath("Installed Player/") + installedMarker));
+    WindowsIntegration installed({classes, menu, installedExe});
+    installed.ensure();
+    CHECK(registeredTo() == commandFor(moved) && QFile::exists(menu + "/Player.lnk"));
+    CHECK(QFile::remove(moved));
+    installed.ensure();
+    CHECK(!installed.registered() && !exists(app) && !QFile::exists(menu + "/Player.lnk"));
+    installed.ensure();
+    CHECK(!installed.registered());
+    CHECK(touch(moved));
+    other.ensure();
+    CHECK(registeredTo() == commandFor(moved));
 
     CHECK(other.remove() && !other.registered());
     CHECK(!exists(app) && !exists(type) && !QFile::exists(menu + "/Player.lnk"));

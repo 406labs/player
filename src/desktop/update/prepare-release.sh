@@ -5,6 +5,8 @@ here=$(cd "$(dirname "$0")/.." && pwd)
 tag=$(bash "$here/update/release-tag.sh")
 version=${tag#*v}
 preview=${1:?provide a qualified preview directory}
+# Absolute, because the Windows package is read after changing into the release directory.
+preview=$(cd "$preview" && pwd)
 platform=${2:?provide the runner OS}
 case "${3:?provide the runner architecture}" in
     ARM64|arm64) arch=arm64; debarch=arm64 ;;
@@ -32,3 +34,13 @@ cp "$preview/$name" "$out/$asset"
 cd "$out"
 printf '%s *%s\n' "$digest" "$asset" > "$asset.sha256"
 "${checksum[@]}" -c "$asset.sha256"
+if [[ $platform == Windows ]]; then
+    # Installed copies update from the Windows Installer package of the same release.
+    read -r digest source < "$preview/Player-local.msi.sha256"
+    source=${source#\*}
+    [[ "$source" == Player-local.msi && "$digest" =~ ^[a-f0-9]{64}$ ]] || exit 1
+    package="Player-$version-$platform-$arch.msi"
+    cp "$preview/$source" "$package"
+    printf '%s *%s\n' "$digest" "$package" > "$package.sha256"
+    "${checksum[@]}" -c "$package.sha256"
+fi

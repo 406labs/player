@@ -1,4 +1,5 @@
 #include "UpdateInstall.h"
+#include "Installation.h"
 #include "Updates.h"
 #include <QCoreApplication>
 #include <QDir>
@@ -53,6 +54,10 @@ QString UpdateInstall::directoryTemplate() {
 #ifdef Q_OS_MACOS
     if (!target().endsWith(".app")) return QDir::tempPath() + "/player-qt-update-XXXXXX";
 #endif
+#ifdef Q_OS_WIN
+    // The package installs itself, so its download stays out of the installed folders.
+    if (currentInstallation(target()) != Installation::Portable) return QDir::tempPath() + "/player-qt-update-XXXXXX";
+#endif
 #if defined(Q_OS_MACOS) || defined(Q_OS_WIN)
     // Keep replacements and rollback copies on the same filesystem.
     return QFileInfo(target()).absolutePath() + "/.player-qt-update-XXXXXX";
@@ -72,7 +77,13 @@ void UpdateInstall::start(QObject *owner, QTemporaryDir &stage, const QString &a
 #ifdef Q_OS_WIN
     wchar_t system[MAX_PATH];
     const auto length = GetSystemDirectoryW(system, MAX_PATH);
-    const auto commands = script("windows.ps1");
+    const bool package = currentInstallation(live) == Installation::User;
+    if (!package && currentInstallation(live) != Installation::Portable) {
+        job->deleteLater();
+        done(QObject::tr("Your administrator installs updates for this copy of Player."));
+        return;
+    }
+    const auto commands = script(package ? "windows-msi.ps1" : "windows.ps1");
     if (!length || length >= MAX_PATH || commands.isEmpty()) {
         job->deleteLater();
         done(QObject::tr("Couldn’t prepare the Windows installer."));
