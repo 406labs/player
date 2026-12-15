@@ -404,6 +404,16 @@ FocusScope {
         background: Rectangle { radius: 15; color: ui.surface(.055); border.color: ui.border }
         contentItem: Column {
             spacing: next.tight ? 8 : 16
+            // The modal popup blocks the player window's file shortcuts.
+            focus: true
+            Keys.onPressed: event => {
+                if (event.modifiers !== Qt.NoModifier) return
+                const previous = event.key === Qt.Key_P || event.key === Qt.Key_F7
+                const forward = event.key === Qt.Key_N || event.key === Qt.Key_F9
+                if (!previous && !forward) return
+                event.accepted = true
+                if (!event.isAutoRepeat) playback.stepEpisode(previous ? -1 : 1)
+            }
             Text { text: qsTr("Load the next file?"); font.pixelSize: 13; font.bold: true; color: ui.text }
             Text {
                 width: parent.width
@@ -562,8 +572,8 @@ FocusScope {
     }
     Shortcut { sequence: "I"; enabled: root.canControl; onActivated: segments.skip() }
     Shortcut { sequence: "M"; enabled: root.canControl; onActivated: playback.toggleMute() }
-    Shortcut { sequences: ["P", "F7"]; autoRepeat: false; enabled: root.canStep; onActivated: playback.stepEpisode(-1) }
-    Shortcut { sequences: ["N", "F9"]; autoRepeat: false; enabled: root.canStep; onActivated: playback.stepEpisode(1) }
+    Shortcut { sequences: ["P", "F7"]; autoRepeat: false; enabled: root.canControl; onActivated: playback.stepEpisode(-1) }
+    Shortcut { sequences: ["N", "F9"]; autoRepeat: false; enabled: root.canControl; onActivated: playback.stepEpisode(1) }
     Shortcut { sequence: "A"; enabled: root.canControl; onActivated: playback.cycleTrack(true) }
     Shortcut { sequence: "S"; enabled: root.canControl; onActivated: playback.cycleTrack(false) }
     Shortcut { sequence: "["; enabled: root.canControl; onActivated: playback.setDelay(false, playback.subtitleDelay - 0.1) }

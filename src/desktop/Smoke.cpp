@@ -1379,13 +1379,14 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             return !player.nextFile.isEmpty() && prompt->property("opened").toBool() &&
                 !remember->property("checked").toBool();
         })) return false;
-        player.stepEpisode(-1);
-        if (!until("previous at folder start preserves prompt", [&] {
+        keyPress(Qt::Key_P);
+        if (!until("P at folder start preserves prompt", [&] {
             return !player.nextFile.isEmpty() && card("previous", "First file in this folder");
         })) return false;
-        player.stepEpisode(1);
-        if (!until("next at EOF clears prompt and starts new clock", [&] {
-            return player.episode == 1 && player.nextFile.isEmpty() && player.position > .1 && !player.paused;
+        keyPress(Qt::Key_N);
+        if (!until("N at EOF clears prompt and starts new clock", [&] {
+            return player.episode == 1 && player.nextFile.isEmpty() && !prompt->property("visible").toBool() &&
+                player.position > .1 && !player.paused && player.policy() == "ask";
         })) return false;
         if (!finish()) return false;
         if (!until("automatic EOF pause stays silent", [&] {
@@ -1466,6 +1467,18 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         QMetaObject::invokeMethod(shell, "togglePip");
         player.requestPreview(2);
         if (!until("audio rejects PiP and preview", [&] { return !root.property("compact").toBool() && player.preview.isEmpty(); })) return false;
+        player.open(QFileInfo(originalFile).dir().filePath("Season 2/Episode 1.mkv"));
+        if (!until("play middle file before testing P", [&] { return player.loaded && player.episode == 1; })) return false;
+        if (!finish() || !until("middle file prompts for the next episode", [&] {
+            return player.nextFile == "Intro.mkv" && prompt->property("opened").toBool();
+        })) return false;
+        click(remember, .25);
+        if (!remember->property("checked").toBool()) return false;
+        keyPress(Qt::Key_P);
+        if (!until("P plays the previous file without remembering a decision", [&] {
+            return player.title == "Audio only.m4a" && player.loaded && !player.paused && player.position > .1 &&
+                player.nextFile.isEmpty() && !prompt->property("visible").toBool() && player.policy() == "ask";
+        })) return false;
         player.setPolicy("history");
         if (!finish() || !until("history policy returns home on completion", [&] { return item("historyHome")->isVisible(); })) return false;
         qualityPrefs->powerSourceChanged(true);
