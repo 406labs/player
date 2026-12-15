@@ -63,11 +63,6 @@ bool SingleInstance::forward(const QString &media, const QString &activation, in
     auto message = (media.isEmpty() ? QString() : QFileInfo(media).absoluteFilePath()).toUtf8();
     if (!activation.isEmpty()) message.append('\0').append(activation.toUtf8());
     message += '\n';
-#ifdef Q_OS_WIN
-    // Windows only lets a background process take focus when the foreground one allows it.
-    // The shell starts this launch in the foreground, so pass that on to the running Player.
-    AllowSetForegroundWindow(ASFW_ANY);
-#endif
     // The running Player may still be starting. Its window shows once it reads the message.
     const QDeadlineTimer deadline(waitMs);
     do {
