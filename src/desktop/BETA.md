@@ -130,10 +130,10 @@ bash qualify.sh build preview
 
 For [#80](https://github.com/406labs/player/issues/80), use two visually distinct clips each in MP4, MKV and AVI, a short portrait clip, a corrupt video, and MP3 and FLAC files with and without covers. In both icon and list views, turn previews on and off. Assign one video type and one audio type to another app, then switch them back. Check the same files without editing them. A visible badge should follow the default, appear only once and leave the image easy to see.
 
-Headless results on ARM64, with visual checks in the three file managers still open:
+ARM64 test results and remaining visual checks
 
-- **Ubuntu 26.04** produced 240 × 135 frames and 240 × 240 covers with the GStreamer thumbnailers. Both files without art returned no thumbnail. The packaged Nautilus extension responded to live GIO changes with temporary defaults and a stand-in for the file view.
-- **Windows 11** returned frames for both sets of clips, FLAC artwork and an MP3 tagged as a front cover. The same MP3 with a different picture tag returned no image. The registration test uses a private registry key, so actual Explorer overlay placement and switching still need checking.
+- **Ubuntu 26.04** produced video frames and embedded covers, and skipped files without artwork. Files 50 showed Player badges on two MP4 previews. In the grid, a 96 × 54 preview had a 23-pixel badge and a 168 × 94 preview had a 32-pixel badge, each extending two pixels past the lower-right corner. A 48 × 27 preview and list view kept the native layout. The packaged extension passed default-app changes with temporary GIO settings.
+- **Windows 11** returned frames for both sets of clips, FLAC artwork and an MP3 tagged as a front cover. The same MP3 with a different picture tag returned no image. Explorer showed a single Player icon over the bottom-right corner of MKV and AVI thumbnails. Check switching the default app in Explorer separately.
 - **macOS 27.0.1** displayed a WebM frame through the extension and MP4 and MP3 previews through native providers. The decoder passed MKV, AVI and FLAC tests directly. On this machine Quick Look selected the built-in provider for those types and returned no MKV or AVI frame and a generic FLAC icon. Recheck provider selection on a clean Mac.
 
 ### Packaging updates
