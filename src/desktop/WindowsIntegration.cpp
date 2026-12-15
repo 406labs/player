@@ -232,8 +232,11 @@ void WindowsIntegration::ensure() {
     const auto registeredCommand = readString(key + "\\shell\\open\\command");
     const auto current = registeredCommand.section('"', 1, 1);
     const bool thisCopy = current.compare(QDir::toNativeSeparators(where.executable), Qt::CaseInsensitive) == 0;
-    // Leave another working copy registered. Updates keep the folder path, so they stay this copy.
-    if (!current.isEmpty() && !thisCopy && QFileInfo(current).isFile()) return;
+    // Leave another working copy registered unless an older version wrote its registration.
+    // Updates keep the folder path, so they stay this copy.
+    if (!current.isEmpty() && !thisCopy && QFileInfo(current).isFile()
+            && readString(key, "PlayerRevision").toInt() >= QByteArray(revision).toInt())
+        return;
     if (thisCopy && registeredCommand == command() && readString(key, "PlayerRevision") == revision
             && keyExists(progIdKey()) && QFile::exists(shortcut()))
         return;

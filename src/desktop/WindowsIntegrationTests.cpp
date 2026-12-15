@@ -115,6 +115,16 @@ int main() {
     WindowsIntegration other({classes, menu, moved});
     other.ensure();
     CHECK(registeredTo() == commandFor(first));
+    // A newer version takes over a registration an older version wrote, such as one
+    // without the shortcut's AppUserModelID, and the older copy leaves it alone.
+    CHECK(write(app, "PlayerRevision", "1"));
+    other.ensure();
+    CHECK(registeredTo() == commandFor(moved) && value(app, "PlayerRevision") == WindowsIntegration::revision);
+    CHECK(WindowsIntegration::shortcutAppUserModelId(menu + "/Player.lnk") == WindowsIntegration::appUserModelId);
+    integration.install();
+    CHECK(registeredTo() == commandFor(first));
+    other.ensure();
+    CHECK(registeredTo() == commandFor(first));
 
     // When the registered copy is gone, the next launch takes over.
     CHECK(QFile::remove(first));

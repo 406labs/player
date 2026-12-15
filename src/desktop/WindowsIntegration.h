@@ -31,8 +31,8 @@ public:
     static QString shortcutAppUserModelId(const QString &path);
     bool registered() const;
     QString command() const;
-    // Run on each normal launch. Registers this copy unless another working copy is
-    // registered, and rewrites the entries only when they are missing or out of date.
+    // Run on each normal launch. Registers this copy unless another working copy is registered
+    // by the same or a newer version, and rewrites the entries only when missing or out of date.
     void ensure();
     bool install();
     bool remove();
