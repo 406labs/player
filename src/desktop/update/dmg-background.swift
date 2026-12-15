@@ -46,7 +46,10 @@ func background(scale: Int) -> NSBitmapImageRep {
 
 let file = URL(fileURLWithPath: CommandLine.arguments[1])
 let size = NSSize(width: width, height: height)
-if CommandLine.arguments.contains("--verify") {
+if CommandLine.arguments.contains("--bookmark") {
+    let bookmark = try file.bookmarkData(options: [.minimalBookmark, .withoutImplicitSecurityScope])
+    FileHandle.standardOutput.write(bookmark)
+} else if CommandLine.arguments.contains("--verify") {
     let bookmark = FileHandle.standardInput.readDataToEndOfFile()
     var stale = false
     let resolved: URL
@@ -54,7 +57,7 @@ if CommandLine.arguments.contains("--verify") {
         resolved = try URL(resolvingBookmarkData: bookmark, options: [.withoutUI, .withoutMounting],
                            relativeTo: nil, bookmarkDataIsStale: &stale)
     } catch {
-        print("Cannot resolve Finder background bookmark for \(file.path): \(error)")
+        print("Cannot resolve \(bookmark.count)-byte Finder background bookmark for \(file.path): \(error)")
         exit(1)
     }
     guard resolved.resolvingSymlinksInPath() == file.resolvingSymlinksInPath(),

@@ -5,7 +5,8 @@ from pathlib import Path
 import sys
 
 from ds_store import DSStore
-from mac_alias import Alias, Bookmark, URL, kBookmarkVolumePath, kBookmarkVolumeURL
+from mac_alias import Alias, Bookmark
+from mac_alias.bookmark import kBookmarkTOCPath, kBookmarkVolumeBookmark, kBookmarkUserName, kBookmarkUID
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("volume", type=Path)
@@ -17,11 +18,7 @@ args = parser.parse_args()
 volume = args.volume.resolve()
 picture = str(volume / ".background/install.tiff")
 background = Alias.for_file(picture)
-bookmark = Bookmark.for_file(picture)
-# Never embed the runner's temporary mount path in the published image.
 background.volume.posix_path = "/Volumes/Player"
-bookmark[kBookmarkVolumePath] = "/Volumes/Player"
-bookmark[kBookmarkVolumeURL] = URL("file:///Volumes/Player")
 window = {
     # Reserve 60 points for Finder's title and path bars above and below the artwork.
     "WindowBounds": "{{180, 160}, {540, 300}}",
@@ -78,4 +75,10 @@ with DSStore.open(str(volume / ".DS_Store"), "r" if args.verify else "w+") as st
         # Let macOS resolve the stored bookmark on the read-only image.
         sys.stdout.buffer.write(store["."]["pBBk"].to_bytes())
     else:
-        store["."]["pBBk"] = bookmark
+        # Keep Foundation's file and volume identifiers. Its additional tables
+        # describe the build Mac and the temporary DMG, which won't travel with it.
+        native = Bookmark.from_bytes(sys.stdin.buffer.read())
+        table_id, target = native.tocs[0]
+        for key in (kBookmarkTOCPath, kBookmarkVolumeBookmark, kBookmarkUserName, kBookmarkUID):
+            target.pop(key, None)
+        store["."]["pBBk"] = Bookmark([(table_id, target)])

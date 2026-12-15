@@ -12,8 +12,7 @@ cd "${1:?provide the directory containing the verified Player ZIP}"
 work=$(mktemp -d)
 volume=
 attach_image() {
-    # Use the same mount location as Finder. macOS 15 can fail to resolve
-    # the background bookmark when mounted under a temporary directory.
+    # Create the native background bookmark at Finder's normal mount location.
     # Ask hdiutil for the actual path in case another Player disk is mounted.
     volume=$(hdiutil attach -nobrowse -noautoopen -plist "$@" | python3 -c '
 import plistlib, sys
@@ -43,7 +42,8 @@ attach_image "$work/layout.dmg"
 SetFile -a C "$volume"
 # Leave extension display to Finder. SetFile -a E adds FinderInfo to the
 # signed bundle, which fails codesign --strict.
-python3 "$here/dmg-layout.py" "$volume"
+swift "$here/dmg-background.swift" "$volume/.background/install.tiff" --bookmark |
+    python3 "$here/dmg-layout.py" "$volume"
 detach_image
 hdiutil convert "$work/layout.dmg" -format UDZO -o "$work/$name.dmg"
 hdiutil verify "$work/$name.dmg"
