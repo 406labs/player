@@ -9,7 +9,10 @@ Column {
     readonly property bool enteringKey: changing || !onlineSubs.configured
     spacing: 14
     Component.onCompleted: onlineSubs.initialize()
-    Component.onDestruction: onlineSubs.cancelLogin()
+    Component.onDestruction: {
+        onlineSubs.cancelKeyCheck()
+        onlineSubs.cancelLogin()
+    }
     Connections {
         target: onlineSubs
         function onCredentialsSaved() {
@@ -69,7 +72,7 @@ Column {
             text: onlineSubs.storageWarning
         }
         Column {
-            visible: page.enteringKey; enabled: !onlineSubs.busy
+            visible: page.enteringKey; enabled: !onlineSubs.busy || onlineSubs.checkingKey
             width: parent.width; spacing: 10
             Row {
                 width: parent.width; spacing: 8
@@ -79,19 +82,28 @@ Column {
                     width: parent.width - save.width - 8 - (cancel.visible ? cancel.width + 8 : 0)
                     placeholderText: qsTr("Application API key"); Accessible.name: placeholderText
                     echoMode: TextInput.Password
+                    readOnly: onlineSubs.checkingKey
+                    onTextEdited: if (onlineSubs.keyError) onlineSubs.cancelKeyCheck()
                     onAccepted: if (save.enabled) save.clicked()
+                }
+                SettingsButton {
+                    id: cancel
+                    objectName: "onlineCancelKey"
+                    text: qsTr("Cancel"); visible: onlineSubs.configured || onlineSubs.checkingKey
+                    onClicked: { onlineSubs.cancelKeyCheck(); page.changing = false; apiKey.clear() }
                 }
                 SettingsButton {
                     id: save
                     objectName: "onlineSaveKey"
-                    text: qsTr("Save key"); enabled: apiKey.text.trim().length > 0
-                    onClicked: { onlineSubs.saveKey(apiKey.text); apiKey.clear() }
+                    text: onlineSubs.checkingKey ? qsTr("Checking…") : qsTr("Save key")
+                    enabled: !onlineSubs.busy && apiKey.text.trim().length > 0
+                    onClicked: onlineSubs.saveKey(apiKey.text)
                 }
-                SettingsButton {
-                    id: cancel
-                    text: qsTr("Cancel"); visible: onlineSubs.configured
-                    onClicked: { page.changing = false; apiKey.clear() }
-                }
+            }
+            OpenSubtitlesAlert {
+                objectName: "onlineKeyError"
+                visible: onlineSubs.keyError
+                text: onlineSubs.message
             }
             SettingsText {
                 textFormat: Text.StyledText; linkColor: ui.accent
@@ -110,6 +122,7 @@ Column {
                 id: keyActions
                 anchors.right: parent.right; spacing: 8
                 SettingsButton {
+                    objectName: "onlineChangeKey"
                     text: qsTr("Change API key…")
                     onClicked: { page.savingPassword = false; password.clear(); page.changing = true; apiKey.forceActiveFocus() }
                 }
@@ -211,7 +224,7 @@ Column {
                 }
             }
         }
-        OpenSubtitlesAlert { visible: onlineSubs.settingsError; text: onlineSubs.message }
+        OpenSubtitlesAlert { visible: onlineSubs.settingsError && !onlineSubs.keyError; text: onlineSubs.message }
         SettingsText { visible: !onlineSubs.settingsError && !!text; text: onlineSubs.message }
     }
     SettingsText {

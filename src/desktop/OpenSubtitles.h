@@ -19,6 +19,8 @@ class OpenSubtitles final : public QObject {
     Q_PROPERTY(QString username READ username NOTIFY changed)
     Q_PROPERTY(bool temporary READ temporary NOTIFY changed)
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
+    Q_PROPERTY(bool checkingKey READ checkingKey NOTIFY changed)
+    Q_PROPERTY(bool keyError MEMBER keyError NOTIFY changed)
     Q_PROPERTY(QString message READ message NOTIFY changed)
     Q_PROPERTY(QString status READ status NOTIFY changed)
     Q_PROPERTY(QString searchErrorTitle MEMBER searchErrorTitle NOTIFY changed)
@@ -41,6 +43,7 @@ public:
     bool needsSignIn() const { return !signedIn() && !username().isEmpty(); }
     bool temporary() const { return configured() && !persisted; }
     bool busy() const { return operation != Idle; }
+    bool checkingKey() const { return operation == CheckingKey; }
     QString message() const { return settingsMessage; }
     QString status() const { return searchMessage; }
     QString mediaPath() const;
@@ -51,6 +54,7 @@ public:
 
     Q_INVOKABLE void initialize();
     Q_INVOKABLE void saveKey(const QString &key);
+    Q_INVOKABLE void cancelKeyCheck();
     Q_INVOKABLE void removeKey();
     Q_INVOKABLE void signIn(const QString &username, const QString &password, bool remember);
     Q_INVOKABLE void forgetPassword();
@@ -73,7 +77,7 @@ private:
     friend class OpenSubtitlesFixture;
     using Response = std::function<void(const QByteArray &)>;
     using Retry = std::function<void()>;
-    enum Operation { Idle, Credentials, Login, Search, Download };
+    enum Operation { Idle, CheckingKey, Credentials, Login, Search, Download };
     void begin(Operation op, const QString &message, bool error = false);
     void finish(const QString &message);
     void fail(const QString &message);
@@ -83,6 +87,7 @@ private:
     void login(const QString &name, const QString &password, bool remember, Retry retry = {});
     void renew(Retry retry);
     void rejectSession();
+    void send(QNetworkRequest request, const QJsonObject &body, std::function<void(QNetworkReply *)> done);
     void request(const QString &endpoint, const QJsonObject &body, Response done,
                  const QByteArray &query = {}, const QUrl &file = {}, bool retried = false, bool redirected = false);
     void queryPage(int number);
@@ -107,7 +112,7 @@ private:
     unsigned generation = 0;
     QString settingsMessage, searchMessage;
     QString searchErrorTitle;
-    bool settingsError = false;
+    bool settingsError = false, keyError = false;
     SubtitleData::Search lastSearch;
     QVariantList rows;
 };

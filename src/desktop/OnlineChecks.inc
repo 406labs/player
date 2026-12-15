@@ -40,10 +40,18 @@
                 return warning && warning->isVisible() &&
                     warning->property("text").toString().contains("sudo apt install libsecret-tools");
             })) return false;
-            item("openSubtitlesKey")->setProperty("text", "key-fixture");
+            auto *keyField = item("openSubtitlesKey");
+            keyField->setProperty("text", "bad key");
+            click(item("onlineSaveKey"), .5);
+            if (!until("malformed keys stay editable without a request", [&] {
+                return fixture.requests.isEmpty() && item("onlineKeyError")->isVisible() &&
+                    keyField->property("text") == "bad key" && !service->configured();
+            })) return false;
+            keyField->setProperty("text", " key-fixture ");
             click(item("onlineSaveKey"), .5);
             if (!until("online API key never refills the editor", [&] {
-                return service->temporary() && !fixture.storedKey() && item("onlineRemember")->isVisible() &&
+                return fixture.requests.size() == 1 && fixture.requests.last().rawHeader("Api-Key") == "key-fixture" &&
+                    service->temporary() && !fixture.storedKey() && item("onlineRemember")->isVisible() &&
                     !item("onlineRemember")->isEnabled() &&
                     item("openSubtitlesKey")->property("text").toString().isEmpty();
             })) return false;
@@ -53,7 +61,7 @@
             click(item("onlineLogin"), .5);
             if (!until("online sign-in via secure fields", [&] {
                 return service->signedIn() && service->temporary() && !item("onlineManagePassword")->isEnabled() &&
-                    !service->passwordSaved() && !fixture.storedPassword() && fixture.requests.size() == 1 &&
+                    !service->passwordSaved() && !fixture.storedPassword() && fixture.requests.size() == 2 &&
                     fixture.requests.last().attribute(QNetworkRequest::RedirectPolicyAttribute).toInt() ==
                         QNetworkRequest::ManualRedirectPolicy &&
                     item("onlinePassword")->property("text").toString().isEmpty();
@@ -94,7 +102,68 @@
             if (!until("account can opt in without signing out first", [&] {
                 return service->passwordSaved() && fixture.storedPassword();
             })) return false;
+            const auto sessionIntact = [&] {
+                return service->signedIn() && service->username() == "Viewer" && service->passwordSaved() &&
+                    fixture.storedKey() && fixture.storedPassword();
+            };
+            click(item("onlineChangeKey"), .5);
+            keyField = item("openSubtitlesKey");
+            keyField->setProperty("text", "candidate-fixture");
+            fixture.holdKeyCheck = true;
+            const auto beforeCheck = fixture.requests.size();
+            keyField->forceActiveFocus();
+            keyPress(Qt::Key_Return);
+            service->saveKey("duplicate");
+            if (!until("Return checks the candidate once without the saved session or media details", [&] {
+                if (!service->checkingKey() || fixture.requests.size() != beforeCheck + 1) return false;
+                const auto &req = fixture.requests.last();
+                return req.url() == QUrl("https://api.opensubtitles.com/api/v1/features?query=player") &&
+                    req.rawHeader("Api-Key") == "candidate-fixture" && !req.hasRawHeader("Authorization") &&
+                    req.attribute(QNetworkRequest::RedirectPolicyAttribute).toInt() == QNetworkRequest::ManualRedirectPolicy &&
+                    keyField->property("readOnly").toBool() && !item("onlineSaveKey")->isEnabled() &&
+                    item("onlineCancelKey")->isVisible() && item("onlineCancelKey")->isEnabled();
+            })) return false;
+            click(item("onlineCancelKey"), .5);
+            if (!until("cancelling a key change preserves the signed-in account", [&] {
+                return sessionIntact() && !keyField->isVisible() && keyField->property("text").toString().isEmpty();
+            })) return false;
+            fixture.holdKeyCheck = false;
+            click(item("onlineChangeKey"), .5);
+            if (!until("key editor reopens ready for a replacement", [&] {
+                return keyField->hasActiveFocus() && item("onlineCancelKey")->isVisible();
+            })) return false;
+            keyField->setProperty("text", "candidate-fixture");
+            fixture.featureResponse = R"({"message":"candidate-fixture"})";
+            fixture.redirects = {QUrl("https://untrusted.invalid/features")};
+            for (int code : {401, 403, 0, 429, 503, 302, 200}) {
+                fixture.status = code;
+                const auto before = fixture.requests.size();
+                click(item("onlineSaveKey"), .5);
+                const bool rejected = code == 401 || code == 403;
+                if (!until(rejected ? "rejected key preserves the saved account and masked input"
+                                    : "unverified key can be retried without replacing credentials", [&] {
+                    return fixture.requests.size() == before + 1 && sessionIntact() && item("onlineKeyError")->isVisible() &&
+                        service->message().contains(rejected ? "rejected" : "verify") &&
+                        !service->message().contains("candidate-fixture") && item("onlineSaveKey")->isEnabled() &&
+                        !keyField->property("readOnly").toBool() && keyField->property("text") == "candidate-fixture";
+                })) return false;
+                if (code == 403 && !output.isEmpty()) capture().save(output + ".key-error.png");
+            }
+            fixture.featureResponse = R"({"data":[]})";
+            keyField->setProperty("text", "key-fixture");
+            const auto beforeRetry = fixture.requests.size();
+            click(item("onlineSaveKey"), .5);
+            if (!until("rechecking the saved key retains the session and remembered password", [&] {
+                return fixture.requests.size() == beforeRetry + 1 && sessionIntact() && !keyField->isVisible() &&
+                    !item("onlineKeyError")->isVisible();
+            })) return false;
+            fixture.holdKeyCheck = true;
+            service->saveKey("candidate-fixture");
             QMetaObject::invokeMethod(settings, "close");
+            if (!until("closing Settings cancels pending key verification", [&] {
+                return !item("openSubtitlesKey") && sessionIntact();
+            })) return false;
+            fixture.holdKeyCheck = false;
             window.resize(previousSize);
             QMetaObject::invokeMethod(panel, "open");
             auto *content = panel->property("contentItem").value<QQuickItem *>();
@@ -237,6 +306,10 @@
             service->signOut();
             if (!until("signing out deletes the saved password and keeps the API key", [&] {
                 return service->configured() && !service->signedIn() && !service->passwordSaved() && !fixture.storedPassword();
+            })) return false;
+            service->saveKey("replacement-fixture");
+            if (!until("verified replacement is written to the credential store", [&] {
+                return service->configured() && !service->temporary() && fixture.storedKey("replacement-fixture");
             })) return false;
             service->removeKey();
             if (!until("removing the API key clears credentials", [&] { return !service->configured(); })) return false;
