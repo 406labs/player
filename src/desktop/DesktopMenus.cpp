@@ -7,7 +7,7 @@
 #include <QQuickWindow>
 #include <QShortcut>
 
-void PlayerApplication::open(const QUrl &url) {
+void PlayerApplication::open(const QUrl &url, const QString &activation) {
     if (!player || !target) {
         if (url.isValid()) pending = url;
         return;
@@ -15,6 +15,9 @@ void PlayerApplication::open(const QUrl &url) {
     if (url.isValid()) player->openDroppedFile(url);
     if (target->visibility() == QWindow::Minimized) target->showNormal();
     target->raise();
+    // Qt's Wayland plugin activates with this variable's token, then clears it.
+    if (!activation.isEmpty() && platformName().startsWith("wayland"))
+        qputenv("XDG_ACTIVATION_TOKEN", activation.toUtf8());
     target->requestActivate();
 }
 

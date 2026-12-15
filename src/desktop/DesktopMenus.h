@@ -16,7 +16,9 @@ public:
     using QApplication::QApplication;
     void attach(Playback &playback, QQuickWindow &window);
     // Opens a file in the existing window and brings it forward. An empty URL only raises it.
-    void open(const QUrl &url);
+    // On Wayland, activation is the launching process's token, without which the
+    // compositor only marks the window as wanting attention.
+    void open(const QUrl &url, const QString &activation = {});
 protected:
     bool event(QEvent *event) override;
 private:

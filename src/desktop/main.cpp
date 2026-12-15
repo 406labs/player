@@ -374,9 +374,9 @@ int main(int argc, char **argv) {
     std::unique_ptr<SingleInstance> instance;
     if (!smoke) {
         instance = std::make_unique<SingleInstance>();
-        if (instance->forward(media)) return 0;
-        instance->listen([&app](const QString &path) {
-            app.open(path.isEmpty() ? QUrl() : QUrl::fromLocalFile(path));
+        if (instance->forward(media, qEnvironmentVariable("XDG_ACTIVATION_TOKEN"))) return 0;
+        instance->listen([&app](const QString &path, const QString &activation) {
+            app.open(path.isEmpty() ? QUrl() : QUrl::fromLocalFile(path), activation);
         });
     }
     QTemporaryDir settings;
