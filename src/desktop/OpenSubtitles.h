@@ -17,6 +17,7 @@ class OpenSubtitles final : public QObject {
     Q_PROPERTY(bool needsSignIn READ needsSignIn NOTIFY changed)
     Q_PROPERTY(QString username READ username NOTIFY changed)
     Q_PROPERTY(bool temporary READ temporary NOTIFY changed)
+    Q_PROPERTY(QString storeProblem READ storeProblem NOTIFY changed)
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(QString message READ message NOTIFY changed)
     Q_PROPERTY(QString status READ status NOTIFY changed)
@@ -38,6 +39,8 @@ public:
     QString username() const { return credentials["username"].toString(); }
     bool needsSignIn() const { return !signedIn() && !username().isEmpty(); }
     bool temporary() const { return configured() && !persisted; }
+    // How to fix a missing credential store, or empty when there is one.
+    QString storeProblem() const;
     bool busy() const { return operation != Idle; }
     QString message() const { return settingsMessage; }
     QString status() const { return searchMessage; }
@@ -75,6 +78,7 @@ private:
     void begin(Operation op, const QString &message, bool error = false);
     void finish(const QString &message);
     void fail(const QString &message);
+    void checkStore();
     void persist(const QJsonObject &value, const QString &message, bool rejected = false, Retry retry = {});
     void login(const QString &name, const QString &password, bool remember, Retry retry = {});
     void renew(Retry retry);
@@ -91,9 +95,10 @@ private:
     QString cacheDirectory;
     QNetworkReply *active = nullptr;
     QJsonObject credentials;
+    std::function<bool()> storeAvailable;
     std::function<bool(QByteArray &)> readCredential;
     std::function<bool(const QByteArray &)> writeCredential;
-    bool remembered = false;
+    bool remembered = false, storeMissing = false;
     QElapsedTimer lastLogin;
     Operation operation = Idle;
     bool initialized = false, persisted = false, saveBesideMedia = false;

@@ -8,7 +8,28 @@
             const auto previousSize = window.size();
             window.resize(880, 780);
             settings->setProperty("page", 5);
+            fixture.storeAvailable = false;
             QMetaObject::invokeMethod(settings, "open");
+            if (!until("a missing credential store names the package to install before sign-in", [&] {
+                return item("onlineStoreProblem") && item("onlineStoreProblem")->isVisible() && !service->configured() &&
+                    item("onlineStoreProblem")->property("text").toString().contains("sudo apt install libsecret-tools");
+            })) return false;
+            item("openSubtitlesKey")->setProperty("text", "key-fixture");
+            click(item("onlineSaveKey"), .5);
+            if (!until("without a credential store the key lasts for the session and the password can't be remembered", [&] {
+                return service->temporary() && !fixture.storedKey() && item("onlineRemember")->isVisible() &&
+                    !item("onlineRemember")->isEnabled() && !item("onlineManagePassword")->isEnabled();
+            })) return false;
+            if (!output.isEmpty()) capture().save(output + ".store.png");
+            QMetaObject::invokeMethod(settings, "close");
+            if (!until("settings close before the package is installed", [&] { return !item("onlineStoreProblem"); })) return false;
+            fixture.storeAvailable = true;
+            QMetaObject::invokeMethod(settings, "open");
+            if (!until("reopening settings after installing the package saves the key and allows remembering", [&] {
+                return item("onlineStoreProblem") && !item("onlineStoreProblem")->isVisible() && !service->temporary() &&
+                    fixture.storedKey() && item("onlineRemember")->isEnabled();
+            })) return false;
+            service->removeKey();
             if (!until("online settings starts without credentials", [&] {
                 return item("openSubtitlesKey") && item("openSubtitlesKey")->isVisible() && !service->configured();
             })) return false;

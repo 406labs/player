@@ -139,7 +139,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
     set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
     set(CPACK_DEBIAN_PACKAGE_DEPENDS "ffmpeg, pkexec, libgl1-mesa-dri, libxcb-cursor0, qt6-qpa-plugins, qml6-module-qtquick, qml6-module-qtquick-controls, qml6-module-qtquick-layouts, qml6-module-qtquick-templates, qml6-module-qtquick-window, qml6-module-qtqml-workerscript")
-    set(CPACK_DEBIAN_PACKAGE_RECOMMENDS "qt6-wayland")
+    # libsecret-tools stores OpenSubtitles credentials. It can't be a dependency:
+    # the updater installs with dpkg, which fails when one is missing.
+    set(CPACK_DEBIAN_PACKAGE_RECOMMENDS "qt6-wayland, libsecret-tools")
     set(CPACK_PACKAGE_CHECKSUM SHA256)
     include(CPack)
 endif()

@@ -57,6 +57,11 @@ Column {
             visible: false; secondary: true
             text: qsTr("The API key identifies your app. Optional sign-in lets you use your account’s download allowance. Searching and using a cached copy are free. Requesting a new download link counts against your daily allowance even if the file transfer fails.")
         }
+        OpenSubtitlesAlert {
+            objectName: "onlineStoreProblem"
+            visible: !!text && !(onlineSubs.settingsError && onlineSubs.message.includes(text))
+            text: onlineSubs.storeProblem
+        }
         Column {
             visible: page.enteringKey; enabled: !onlineSubs.busy
             width: parent.width; spacing: 10
@@ -122,6 +127,7 @@ Column {
             SettingsButton {
                 id: managePassword
                 objectName: "onlineManagePassword"
+                enabled: onlineSubs.passwordSaved || !onlineSubs.storeProblem
                 text: onlineSubs.passwordSaved ? qsTr("Forget password") : qsTr("Remember password…")
                 onClicked: {
                     if (onlineSubs.passwordSaved) onlineSubs.forgetPassword()
@@ -162,6 +168,7 @@ Column {
                 id: remember
                 objectName: "onlineRemember"
                 visible: !page.savingPassword && !page.enteringKey
+                enabled: !onlineSubs.storeProblem
                 text: onlineSubs.rememberLabel
             }
             Row {

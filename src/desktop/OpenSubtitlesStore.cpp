@@ -26,6 +26,8 @@ OSStatus readItem(CFMutableDictionaryRef query, QByteArray &data) {
 }
 }
 
+bool SubtitleStore::available() { return true; }
+
 bool SubtitleStore::load(QByteArray &data) {
     return readItem(keychainQuery(), data) == errSecSuccess;
 }
@@ -67,6 +69,8 @@ bool SubtitleStore::save(const QByteArray &data) {
 
 static wchar_t target[] = L"com.406labs.player.qt-prototype.opensubtitles";
 
+bool SubtitleStore::available() { return true; }
+
 bool SubtitleStore::load(QByteArray &data) {
     PCREDENTIALW record = nullptr;
     if (!CredReadW(target, CRED_TYPE_GENERIC, 0, &record)) return false;
@@ -89,13 +93,18 @@ bool SubtitleStore::save(const QByteArray &data) {
 }
 
 #else
+#include <QFileInfo>
 #include <QProcess>
+
+static const QString secretToolPath = QStringLiteral("/usr/bin/secret-tool");
+
+bool SubtitleStore::available() { return QFileInfo(secretToolPath).isExecutable(); }
 
 static bool secretTool(QStringList args, QByteArray *result, const QByteArray &input = {}) {
     // libsecret-tools accepts the secret on stdin, never in the process list.
     args << "application" << "com.406labs.player.qt-prototype" << "service" << "opensubtitles";
     QProcess process;
-    process.start("/usr/bin/secret-tool", args);
+    process.start(secretToolPath, args);
     if (!process.waitForStarted(3000)) return false;
     if (!input.isEmpty()) process.write(input);
     process.closeWriteChannel();

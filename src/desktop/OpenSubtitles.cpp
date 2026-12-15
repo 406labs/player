@@ -38,6 +38,7 @@ bool headerValue(const QString &text) {
 
 OpenSubtitles::OpenSubtitles(Playback &player, bool headless) : player(player), headless(headless) {
     if (!headless) {
+        storeAvailable = SubtitleStore::available;
         readCredential = SubtitleStore::load;
         writeCredential = SubtitleStore::save;
         network = new QNetworkAccessManager(this);
@@ -88,6 +89,11 @@ QString OpenSubtitles::rememberLabel() const {
 #endif
 }
 
+QString OpenSubtitles::storeProblem() const {
+    return storeMissing ? tr("Player needs libsecret-tools to save your API key and password. "
+                             "Run “sudo apt install libsecret-tools”, then reopen OpenSubtitles settings.") : QString();
+}
+
 QString OpenSubtitles::suggestion() const {
     return QFileInfo(mediaPath()).completeBaseName().replace('.', ' ').replace('_', ' ');
 }
@@ -114,7 +120,18 @@ void OpenSubtitles::begin(Operation op, const QString &message, bool error) {
 void OpenSubtitles::finish(const QString &message) { begin(Idle, message); }
 void OpenSubtitles::fail(const QString &message) { begin(Idle, message, true); }
 
+void OpenSubtitles::checkStore() {
+    const bool missing = storeAvailable && !storeAvailable();
+    if (missing == storeMissing) return;
+    storeMissing = missing;
+    emit changed();
+}
+
 void OpenSubtitles::initialize() {
+    const bool wasMissing = storeMissing;
+    checkStore();
+    // The package was installed while Player was open. Keep this session's key.
+    if (wasMissing && !storeMissing && temporary() && !busy()) persist(credentials, {});
     if (initialized) return;
     initialized = true;
     if (headless) return;
@@ -141,7 +158,8 @@ void OpenSubtitles::initialize() {
         if (value && value->isEmpty() && !persisted) { finish({}); return; }
         if (!value || !headerValue(value->value("key").toString())) {
             initialized = false;
-            fail(tr("Could not read saved credentials. Unlock the system credential store and reopen this page."));
+            fail(storeMissing ? storeProblem()
+                              : tr("Could not read saved credentials. Unlock the system credential store and reopen this page."));
             return;
         }
         credentials = *value;
@@ -155,12 +173,13 @@ void OpenSubtitles::persist(const QJsonObject &value, const QString &message, bo
     auto session = value;
     const bool remember = !session.take("password").toString().isEmpty();
     const auto apply = [this, session, remember, message, rejected, retry, op = operation, id = generation](bool saved) {
+        if (!saved) checkStore();
         if (!saved && persisted && !rejected) {
             if (retry && id == generation) {
                 searchErrorTitle = tr("Couldn’t save the new session");
-                searchMessage = tr("Unlock the credential store and try again.");
+                searchMessage = storeMissing ? storeProblem() : tr("Unlock the credential store and try again.");
             }
-            fail(tr("Could not update the system credential store. Unlock it and try again."));
+            fail(storeMissing ? storeProblem() : tr("Could not update the system credential store. Unlock it and try again."));
             return;
         }
         credentials = session;
@@ -177,10 +196,12 @@ void OpenSubtitles::persist(const QJsonObject &value, const QString &message, bo
             return;
         }
         if (rejected && persisted && !saved)
-            fail(tr("The login was rejected. Unlock the credential store and sign in again."));
+            fail(storeMissing ? tr("The login was rejected. %1").arg(storeProblem())
+                              : tr("The login was rejected. Unlock the credential store and sign in again."));
         else if (!saved && remember) {
             searchErrorTitle = tr("Password not saved");
-            searchMessage = tr("Signed in for this session only. Unlock the credential store to save your password.");
+            searchMessage = storeMissing ? tr("Signed in for this session only. %1").arg(storeProblem())
+                : tr("Signed in for this session only. Unlock the credential store to save your password.");
             fail(searchMessage);
         } else if (rejected)
             fail(message);
@@ -266,7 +287,9 @@ void OpenSubtitles::renew(Retry retry) {
         }, [this, id, retry](const QString &password) {
             if (id != generation) return;
             if (password.isEmpty()) {
-                fail(tr("Could not read the saved password. Unlock the credential store or sign in again in Settings."));
+                checkStore();
+                fail(storeMissing ? storeProblem()
+                                  : tr("Could not read the saved password. Unlock the credential store or sign in again in Settings."));
                 return;
             }
             login(username(), password, true, retry);
