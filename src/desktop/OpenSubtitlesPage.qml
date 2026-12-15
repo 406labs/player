@@ -57,6 +57,11 @@ Column {
             visible: false; secondary: true
             text: qsTr("The API key identifies your app. Optional sign-in lets you use your account’s download allowance. Searching and using a cached copy are free. Requesting a new download link counts against your daily allowance even if the file transfer fails.")
         }
+        OpenSubtitlesAlert {
+            objectName: "onlineStorageWarning"
+            visible: !!text
+            text: onlineSubs.storageWarning
+        }
         Column {
             visible: page.enteringKey; enabled: !onlineSubs.busy
             width: parent.width; spacing: 10
@@ -122,6 +127,7 @@ Column {
             SettingsButton {
                 id: managePassword
                 objectName: "onlineManagePassword"
+                enabled: !onlineSubs.storageWarning
                 text: onlineSubs.passwordSaved ? qsTr("Forget password") : qsTr("Remember password…")
                 onClicked: {
                     if (onlineSubs.passwordSaved) onlineSubs.forgetPassword()
@@ -161,6 +167,7 @@ Column {
             SettingsCheck {
                 id: remember
                 objectName: "onlineRemember"
+                enabled: !onlineSubs.storageWarning
                 visible: !page.savingPassword && !page.enteringKey
                 text: onlineSubs.rememberLabel
             }
@@ -194,12 +201,15 @@ Column {
                 }
             }
         }
-        OpenSubtitlesAlert { visible: onlineSubs.settingsError; text: onlineSubs.message }
+        OpenSubtitlesAlert {
+            visible: onlineSubs.settingsError && text !== onlineSubs.storageWarning
+            text: onlineSubs.message
+        }
         SettingsText { visible: !onlineSubs.settingsError && !!text; text: onlineSubs.message }
     }
     SettingsText {
         secondary: true
-        text: (onlineSubs.temporary
+        text: (onlineSubs.temporary || onlineSubs.storageWarning
             ? qsTr("Secure storage is unavailable. Your API key and login token will only last for this session. ")
             : qsTr("Player uses the system credential store for API keys and login tokens. "))
             + qsTr("Remember password enables automatic sign-in when a session expires. Searches send a file fingerprint or your search text to OpenSubtitles. Videos stay on this device.")

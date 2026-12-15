@@ -88,6 +88,11 @@ QString OpenSubtitles::rememberLabel() const {
 #endif
 }
 
+QString OpenSubtitles::storageWarning() const {
+    if (!missingSecretTool) return {};
+    return tr("Player can’t find secret-tool. Install libsecret-tools and reopen these settings to save your API key and password in the system keyring.");
+}
+
 QString OpenSubtitles::suggestion() const {
     return QFileInfo(mediaPath()).completeBaseName().replace('.', ' ').replace('_', ' ');
 }
@@ -115,6 +120,15 @@ void OpenSubtitles::finish(const QString &message) { begin(Idle, message); }
 void OpenSubtitles::fail(const QString &message) { begin(Idle, message, true); }
 
 void OpenSubtitles::initialize() {
+#ifdef Q_OS_LINUX
+    if (!headless) {
+        const bool missing = !SubtitleStore::secretToolAvailable();
+        if (missingSecretTool != missing) {
+            missingSecretTool = missing;
+            emit changed();
+        }
+    }
+#endif
     if (initialized) return;
     initialized = true;
     if (headless) return;
@@ -124,6 +138,11 @@ void OpenSubtitles::initialize() {
     if (!persisted && settings.contains("credentialStored")) return;
 #else
     if (!persisted) return;
+    if (missingSecretTool) {
+        initialized = false;
+        fail(storageWarning());
+        return;
+    }
 #endif
     begin(Credentials, tr("Reading saved credentials…"));
     inBackground(this, [local = persisted, read = readCredential]() -> std::optional<QJsonObject> {
@@ -160,7 +179,7 @@ void OpenSubtitles::persist(const QJsonObject &value, const QString &message, bo
                 searchErrorTitle = tr("Couldn’t save the new session");
                 searchMessage = tr("Unlock the credential store and try again.");
             }
-            fail(tr("Could not update the system credential store. Unlock it and try again."));
+            fail(missingSecretTool ? storageWarning() : tr("Could not update the system credential store. Unlock it and try again."));
             return;
         }
         credentials = session;
@@ -189,7 +208,7 @@ void OpenSubtitles::persist(const QJsonObject &value, const QString &message, bo
         emit credentialsSaved();
     };
     begin(Credentials, {});
-    if (!writeCredential || (!persisted && value.isEmpty())) {
+    if (missingSecretTool || !writeCredential || (!persisted && value.isEmpty())) {
         apply(false);
         return;
     }

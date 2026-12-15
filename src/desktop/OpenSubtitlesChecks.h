@@ -45,6 +45,10 @@ public:
     QList<QUrl> redirects;
     bool validLoginBody = true;
     QByteArray token = "session-fixture";
+    void setSecretToolMissing(bool missing) {
+        service.missingSecretTool = missing;
+        emit service.changed();
+    }
     bool storedPassword() const {
         return !service.busy() && QJsonDocument::fromJson(*store).object().value("password") == "password-fixture";
     }

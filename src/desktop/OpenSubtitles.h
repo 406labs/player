@@ -14,6 +14,7 @@ class OpenSubtitles final : public QObject {
     Q_PROPERTY(bool signedIn READ signedIn NOTIFY changed)
     Q_PROPERTY(bool passwordSaved READ passwordSaved NOTIFY changed)
     Q_PROPERTY(QString rememberLabel READ rememberLabel CONSTANT)
+    Q_PROPERTY(QString storageWarning READ storageWarning NOTIFY changed)
     Q_PROPERTY(bool needsSignIn READ needsSignIn NOTIFY changed)
     Q_PROPERTY(QString username READ username NOTIFY changed)
     Q_PROPERTY(bool temporary READ temporary NOTIFY changed)
@@ -35,6 +36,7 @@ public:
     bool signedIn() const { return !credentials["token"].toString().isEmpty(); }
     bool passwordSaved() const { return remembered; }
     QString rememberLabel() const;
+    QString storageWarning() const;
     QString username() const { return credentials["username"].toString(); }
     bool needsSignIn() const { return !signedIn() && !username().isEmpty(); }
     bool temporary() const { return configured() && !persisted; }
@@ -94,6 +96,7 @@ private:
     std::function<bool(QByteArray &)> readCredential;
     std::function<bool(const QByteArray &)> writeCredential;
     bool remembered = false;
+    bool missingSecretTool = false;
     QElapsedTimer lastLogin;
     Operation operation = Idle;
     bool initialized = false, persisted = false, saveBesideMedia = false;

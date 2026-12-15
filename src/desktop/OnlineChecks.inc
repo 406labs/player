@@ -16,19 +16,30 @@
             if (!until("online copy preference persists", [&] {
                 return QSettings().value("openSubtitles/saveBesideMedia").toBool();
             })) return false;
+            fixture.setSecretToolMissing(true);
+            if (!until("missing secret-tool shows the package to install before entering a key", [&] {
+                auto *warning = item("onlineStorageWarning");
+                return warning && warning->isVisible() && warning->property("text").toString().contains("libsecret-tools");
+            })) return false;
             item("openSubtitlesKey")->setProperty("text", "key-fixture");
             click(item("onlineSaveKey"), .5);
             if (!until("online API key never refills the editor", [&] {
-                return service->configured() && item("openSubtitlesKey")->property("text").toString().isEmpty();
+                return service->temporary() && !item("onlineRemember")->isEnabled() &&
+                    item("openSubtitlesKey")->property("text").toString().isEmpty();
             })) return false;
             item("onlineUsername")->setProperty("text", "Viewer");
             item("onlinePassword")->setProperty("text", "password-fixture");
             click(item("onlineLogin"), .5);
             if (!until("online sign-in via secure fields", [&] {
-                return service->signedIn() && !service->passwordSaved() && !fixture.storedPassword() && fixture.requests.size() == 1 &&
+                return service->signedIn() && service->temporary() && !item("onlineManagePassword")->isEnabled() &&
+                    !service->passwordSaved() && !fixture.storedPassword() && fixture.requests.size() == 1 &&
                     fixture.requests.last().attribute(QNetworkRequest::RedirectPolicyAttribute).toInt() ==
                         QNetworkRequest::ManualRedirectPolicy &&
                     item("onlinePassword")->property("text").toString().isEmpty();
+            })) return false;
+            fixture.setSecretToolMissing(false);
+            if (!until("restoring secret-tool enables password storage", [&] {
+                return !item("onlineStorageWarning")->isVisible() && item("onlineManagePassword")->isEnabled();
             })) return false;
             fixture.status = 401;
             service->search("Episode", 0, false, {});
