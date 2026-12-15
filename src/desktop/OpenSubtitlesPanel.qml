@@ -83,8 +83,13 @@ PanelPopup {
             SettingsCheck {
                 id: remember
                 objectName: "onlineRecoveryRemember"
-                enabled: !onlineSubs.busy
+                enabled: !onlineSubs.busy && !onlineSubs.storageWarning
                 text: onlineSubs.rememberLabel
+            }
+            SettingsText {
+                objectName: "onlineRecoveryStoreProblem"
+                visible: !!text; secondary: true
+                text: onlineSubs.storageWarning
             }
             OpenSubtitlesAlert {
                 objectName: "onlineRecoveryError"
