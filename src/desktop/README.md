@@ -165,7 +165,7 @@ Player uses its own Qt settings under `PlayerPrototype/PlayerQt`. It remembers p
 
 History import uses local URLs. On macOS, Qt asks Finder to resolve saved file bookmarks without prompting or mounting volumes. Unresolved bookmarks keep their last known paths. A move across volumes or machines can change file identity. The importer does not guess matches by filename. Test with copies and a separate Qt profile before considering any upgrade.
 
-On macOS the build dependencies are available with `brew install cmake qtdeclarative mpv ffmpeg chromaprint`. Ubuntu needs `cmake g++ qt6-declarative-dev libqt6opengl6-dev libmpv-dev libchromaprint-dev ffmpeg qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts qml6-module-qtquick-templates qml6-module-qtqml-workerscript qml6-module-qtquick-window`. Install `qt6-wayland` for Wayland.
+On macOS the build dependencies are available with `brew install cmake qtdeclarative mpv ffmpeg chromaprint`. Ubuntu needs `cmake g++ qt6-declarative-dev libqt6opengl6-dev libmpv-dev libchromaprint-dev ffmpeg qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts qml6-module-qtquick-templates qml6-module-qtqml-workerscript qml6-module-qtquick-window`. Install `qt6-wayland` for Wayland and `dbus-daemon` for the isolated Linux appearance test.
 
 ### macOS development app
 

@@ -72,7 +72,7 @@ jobs:
                 libmpv-dev libchromaprint-dev ffmpeg qt6-qpa-plugins \
                 qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts \
                 qml6-module-qtquick-templates qml6-module-qtquick-window qml6-module-qtqml-workerscript \
-                libgl1-mesa-dri libxcb-cursor0 xvfb xauth fonts-dejavu-core dpkg-dev file
+                libgl1-mesa-dri libxcb-cursor0 xvfb xauth fonts-dejavu-core dbus-daemon dpkg-dev file
               bash qualify.sh build preview
               python3 update/rehearse.py preview Linux "$RUNNER_ARCH"
             '

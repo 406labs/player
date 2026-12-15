@@ -17,7 +17,9 @@ QtObject {
     // Keep saved and imported theme numbers stable. Mono precedes Mineral (0).
     readonly property int selected: Math.max(0, Math.min(themes.length - 1, Number(prefs.appearance.selected ?? -1) + 1))
     readonly property int mode: prefs.appearance.mode ?? 0
-    readonly property string variant: mode === 2 || (mode === 0 && luminance(systemColors.window) < .18) ? "dark" : "light"
+    readonly property bool systemDark: (Qt.platform.os === "linux" ? linuxAppearance.dark : null)
+                                       ?? (luminance(systemColors.window) < .18)
+    readonly property string variant: mode === 2 || (mode === 0 && systemDark) ? "dark" : "light"
     readonly property color background: themes[selected][variant]
     readonly property color accent: themes[selected][variant + "Accent"]
     readonly property bool supportsThemedIcon: Qt.platform.os === "osx"
