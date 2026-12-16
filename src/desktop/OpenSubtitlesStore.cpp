@@ -89,13 +89,18 @@ bool SubtitleStore::save(const QByteArray &data) {
 }
 
 #else
+#include <QCoreApplication>
 #include <QFileInfo>
 #include <QProcess>
 
-static const QString secretToolPath = QStringLiteral("/usr/bin/secret-tool");
+// The AppImage carries its own copy beside Player. Other builds use the system's.
+static QString secretToolPath() {
+    const auto bundled = QCoreApplication::applicationDirPath() + "/secret-tool";
+    return QFileInfo(bundled).isExecutable() ? bundled : QStringLiteral("/usr/bin/secret-tool");
+}
 
 bool SubtitleStore::secretToolAvailable() {
-    const QFileInfo tool(secretToolPath);
+    const QFileInfo tool(secretToolPath());
     return tool.isFile() && tool.isExecutable();
 }
 
@@ -103,7 +108,7 @@ static bool secretTool(QStringList args, QByteArray *result, const QByteArray &i
     // libsecret-tools accepts the secret on stdin, never in the process list.
     args << "application" << "com.406labs.player.qt-prototype" << "service" << "opensubtitles";
     QProcess process;
-    process.start(secretToolPath, args);
+    process.start(secretToolPath(), args);
     if (!process.waitForStarted(3000)) return false;
     if (!input.isEmpty()) process.write(input);
     process.closeWriteChannel();
