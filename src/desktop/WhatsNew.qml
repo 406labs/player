@@ -4,8 +4,6 @@ import QtQuick.Controls.Basic
 PanelPopup {
     id: panel
     property var releases: []
-    // Set before closing for a reason other than the user's, to leave the update's notes unread.
-    property bool interrupted: false
     readonly property bool wide: width >= 560
     readonly property int gap: parent.height < 360 ? 8 : 20
     modal: true
@@ -15,8 +13,6 @@ PanelPopup {
     width: Math.min(parent.width - 16, 640)
     height: Math.min(parent.height - 16, 720, notes.height + 2 * padding + heading.height + footer.height + 2 * gap)
     background: Rectangle { color: ui.background; border.color: ui.border; radius: 15 }
-    onAboutToShow: interrupted = false
-    onClosed: if (!interrupted) releaseNotes.seen()
     onOpened: {
         list.contentY = 0
         list.forceActiveFocus()

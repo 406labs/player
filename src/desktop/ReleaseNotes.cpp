@@ -5,12 +5,9 @@
 #include <QJsonObject>
 #include <QLocale>
 #include <QRegularExpression>
-#include <QSettings>
 #include <algorithm>
 
 namespace {
-constexpr auto lastVersion = "updates/lastVersion";
-
 QVariantMap block(const QString &type, const QString &markdown) {
     static const QRegularExpression link(R"(\[([^\]]+)\]\((https://[^)\s]+)\))"), bold(R"(\*\*([^*]+)\*\*)"), code("`([^`]+)`");
     auto plain = markdown, styled = markdown.toHtmlEscaped();
@@ -100,44 +97,11 @@ QList<ReleaseNote> ReleaseNote::between(const QList<ReleaseNote> &notes, const Q
                                         const QString &current, bool beta) {
     QList<ReleaseNote> result;
     for (const auto &note : notes) {
-        const bool skipped = !previous.isEmpty() && (beta || !note.version.contains('-'))
-            && QtRelease::newer(note.version, previous) && QtRelease::newer(current, note.version);
-        if (note.version == current || skipped) result.append(note);
+        if ((beta || !note.version.contains('-')) && QtRelease::newer(note.version, previous)
+            && !QtRelease::newer(note.version, current)) result.append(note);
     }
     std::sort(result.begin(), result.end(), [](const ReleaseNote &a, const ReleaseNote &b) {
         return QtRelease::newer(a.version, b.version);
     });
     return result;
-}
-
-bool ReleaseNotes::profileExists() {
-    QSettings settings;
-    settings.setFallbacksEnabled(false);
-    return !settings.allKeys().isEmpty();
-}
-
-ReleaseNotes::ReleaseNotes(const QByteArray &markdown, const QString &current, bool beta, bool existingProfile, bool headless)
-    : current(current), offline(headless) {
-    const auto notes = ReleaseNote::parse(markdown);
-    shipped = ReleaseNote::rows(notes);
-    if (offline) return;
-    auto previous = QSettings().value(lastVersion).toString();
-    if (previous == current) return;
-    // Releases before this feature never stored a version, so an existing
-    // profile without one was updated from a version nobody can name.
-    const bool known = QtRelease::newer(previous, "0.0.0-beta.1");
-    if (!known) previous.clear();
-    if (known ? QtRelease::newer(current, previous) : existingProfile)
-        unread = ReleaseNote::rows(ReleaseNote::between(notes, previous, current, beta));
-    waiting = !unread.isEmpty();
-    if (!waiting) remember();
-}
-
-void ReleaseNotes::remember() { QSettings().setValue(lastVersion, current); }
-
-void ReleaseNotes::seen() {
-    if (!waiting) return;
-    waiting = false;
-    remember();
-    emit changed();
 }

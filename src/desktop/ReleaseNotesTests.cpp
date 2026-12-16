@@ -6,8 +6,6 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
-#include <QSettings>
-#include <QTemporaryDir>
 #include <algorithm>
 
 #define CHECK(condition) do { if (!(condition)) { qCritical("Failed at %d: %s", __LINE__, #condition); return 1; } } while (0)
@@ -53,21 +51,8 @@ static QStringList versions(const QList<ReleaseNote> &notes) {
     return result;
 }
 
-static QStringList versions(const QVariantList &notes) {
-    QStringList result;
-    for (const auto &note : notes) result << note.toMap()["version"].toString();
-    return result;
-}
-
 int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
-    app.setOrganizationName("PlayerReleaseNotesTests");
-    app.setApplicationName("PlayerReleaseNotesTests");
-    QTemporaryDir profile;
-    CHECK(profile.isValid());
-    QSettings::setDefaultFormat(QSettings::IniFormat);
-    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, profile.path());
-
     const auto notes = ReleaseNote::parse(markdown);
     CHECK(notes.size() == 6);
     CHECK(notes[1].version == "1.4.0" && notes[1].date == QDate(2027, 1, 5) && notes[1].blocks.size() == 4);
@@ -88,9 +73,8 @@ int main(int argc, char **argv) {
     CHECK(between("1.2.0", "1.4.0", true) == QStringList({"1.4.0", "1.4.0-rc.1", "1.4.0-beta.2", "1.3.0"}));
     CHECK(between("1.4.0-beta.2", "1.4.0", true) == QStringList({"1.4.0", "1.4.0-rc.1"}));
     CHECK(between("1.4.0-beta.2", "1.4.0", false) == QStringList({"1.4.0"}));
-    // A prerelease installed by hand on the stable channel still shows its own notes.
-    CHECK(between("1.2.0", "1.4.0-rc.1", false) == QStringList({"1.4.0-rc.1", "1.3.0"}));
-    CHECK(between("", "1.4.0", true) == QStringList({"1.4.0"}));
+    CHECK(between("1.2.0", "1.4.0-rc.1", true) == QStringList({"1.4.0-rc.1", "1.4.0-beta.2", "1.3.0"}));
+    CHECK(between("1.4.0", "1.4.0", true).isEmpty() && between("1.4.0", "1.3.0", true).isEmpty());
     // Order comes from the versions, not from the file.
     auto reversed = notes;
     std::reverse(reversed.begin(), reversed.end());
@@ -111,49 +95,10 @@ int main(int argc, char **argv) {
     for (const auto &entry : online[0].blocks) plain << entry.toMap()["plain"].toString();
     CHECK(plain == QStringList({"What changed", "One", "Two <img src=x>", "9.9.9 (2030-01-01)", "Known issue", "Text"}));
     CHECK(online[0].blocks[2].toMap()["styled"] == "Two &lt;img src=x&gt;");
+    const auto rows = ReleaseNote::rows(online);
+    CHECK(rows.size() == 2 && rows[0].toMap()["url"] == "https://github.com/406labs/player/releases/tag/v1.4.0");
+    CHECK(!rows[0].toMap()["date"].toString().isEmpty());
     CHECK(ReleaseNote::published("{}").isEmpty() && ReleaseNote::published("not json").isEmpty());
-
-    const auto stored = [] { return QSettings().value("updates/lastVersion").toString(); };
-    const auto launch = [&](const char *current, bool headless = false, bool beta = false) {
-        return ReleaseNotes(markdown, current, beta, ReleaseNotes::profileExists(), headless);
-    };
-    CHECK(!ReleaseNotes::profileExists());
-    {   // Headless runs neither show the notes nor save the version.
-        const ReleaseNotes headless(markdown, "1.3.0", false, true, true);
-        CHECK(!headless.pending() && stored().isEmpty() && headless.all().size() == 6);
-    }
-    {   // A fresh install starts quietly, and so does the same version afterwards.
-        CHECK(!launch("1.2.0").pending() && stored() == "1.2.0");
-        CHECK(!launch("1.2.0").pending());
-    }
-    {   // The notes stay pending across launches until they have been read, then never return.
-        CHECK(launch("1.3.0").pending() && stored() == "1.2.0");
-        auto updated = launch("1.4.0");
-        CHECK(updated.pending() && versions(updated.updates()) == QStringList({"1.4.0", "1.3.0"}));
-        const auto first = updated.updates().first().toMap();
-        CHECK(first["url"] == "https://github.com/406labs/player/releases/tag/v1.4.0" && !first["date"].toString().isEmpty());
-        int changes = 0;
-        QObject::connect(&updated, &ReleaseNotes::changed, &app, [&] { ++changes; });
-        updated.seen();
-        updated.seen();
-        CHECK(changes == 1 && !updated.pending() && stored() == "1.4.0");
-        CHECK(!launch("1.4.0").pending());
-    }
-    {   // A downgrade is quiet. Updating from there shows what changed since.
-        CHECK(!launch("1.3.0").pending() && stored() == "1.3.0");
-        CHECK(versions(launch("1.4.0").updates()) == QStringList({"1.4.0"}));
-        CHECK(launch("1.4.0", false, true).updates().size() == 3);
-    }
-    {   // A version that shipped without notes is recorded without an empty view.
-        CHECK(!launch("1.3.1").pending() && stored() == "1.3.1");
-    }
-    for (const auto *unknown : {"", "not a version"}) {
-        // Existing settings but no usable version: an update from before versions were stored.
-        QSettings().setValue("updates/lastVersion", unknown);
-        QSettings().setValue("history/recent", "[]");
-        auto updated = launch("1.4.0");
-        CHECK(updated.pending() && versions(updated.updates()) == QStringList({"1.4.0"}));
-    }
 
     // The notes Player ships: this version has an entry, newest first, in Markdown the view can show.
     QFile file(app.arguments().value(1));

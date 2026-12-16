@@ -72,7 +72,7 @@ Column {
                 text: updater.notes.length ? qsTr("What’s New in %1").arg(updater.available) : qsTr("What’s New")
                 onClicked: {
                     // Versions the update would bring come first, then the ones this copy ships with.
-                    whatsNew.releases = updater.notes.map(note => Object.assign({upcoming: true}, note)).concat(releaseNotes.all)
+                    whatsNew.releases = updater.notes.map(note => Object.assign({upcoming: true}, note)).concat(releaseNotes)
                     whatsNew.open()
                 }
             }

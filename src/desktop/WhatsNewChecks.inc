@@ -1,38 +1,26 @@
         {
-            // Headless runs never offer the notes, so stand in for a launch that follows an update.
             auto *news = root.findChild<QObject *>("whatsNew");
             auto *context = qmlContext(&root)->engine()->rootContext();
-            auto *original = context->contextProperty("releaseNotes").value<QObject *>();
-            if (!news || !original || original->property("pending").toBool()) return false;
+            if (!news || news->property("visible").toBool()) return false;
+            // Stand in for longer notes than any release has, keeping the shipped ones to put back.
+            const auto shipped = context->contextProperty("releaseNotes");
             QByteArray text = "## 3.0.0 (2027-01-03)\n\nIntroduction.\n\n### Playback\n\n";
             for (int i = 0; i < 30; ++i) text += "- **Change** with `code` and a [link](https://example.org), long enough to wrap in a narrow window.\n";
             text += "\n## 2.0.0 (2027-01-02)\n\n- Earlier\n\n## 1.0.0 (2027-01-01)\n\n- First\n";
-            const auto stored = [] { return QSettings().value("updates/lastVersion").toString(); };
-            QSettings().setValue("updates/lastVersion", "1.0.0");
-            ReleaseNotes updated(text, "3.0.0", false, true, false);
-            // main.cpp owns the original. Put it back before this one goes away.
-            struct Restore {
-                QQmlContext *context; QObject *original;
-                ~Restore() { context->setContextProperty("releaseNotes", original); }
-            } restore{context, original};
-            player.open(originalFile);
-            context->setContextProperty("releaseNotes", &updated);
-            QElapsedTimer settle;
-            settle.start();
-            if (!until("an update never interrupts the file that opened Player", [&] {
-                return !news->property("visible").toBool() && player.loaded && player.position > .1 && settle.elapsed() > 900;
-            })) return false;
-            player.showHistory();
+            context->setContextProperty("releaseNotes", ReleaseNote::rows(ReleaseNote::parse(text)));
             const auto shown = [&] {
-                return news->property("opened").toBool() && news->property("releases").toList().size() == 2;
+                return news->property("opened").toBool() && news->property("releases").toList().size() == 3;
             };
-            if (!until("History shows the notes for each skipped version", shown) || stored() != "1.0.0") return false;
+            if (!QMetaObject::invokeMethod(&root, "openWhatsNew") || !until("Help opens every version's notes", shown)) return false;
             player.open(originalFile);
             if (!until("a file opened over the notes closes them and plays", [&] {
                 return !news->property("visible").toBool() && player.loaded && player.position > .1;
-            }) || stored() != "1.0.0") return false;
+            })) return false;
             player.showHistory();
-            if (!until("unread notes return with History", shown)) return false;
+            if (!until("History returns without the notes", [&] {
+                return item("historyHome")->isVisible() && !news->property("visible").toBool();
+            })) return false;
+            if (!QMetaObject::invokeMethod(&root, "openWhatsNew") || !until("Help opens the notes again", shown)) return false;
             auto *list = item("releaseList");
             auto *done = item("closeWhatsNew");
             if (!list || !done) return false;
@@ -66,17 +54,17 @@
                 const auto top = link->mapToItem(list, {0, 0}).y();
                 return list->property("contentY").toReal() > 0 && top >= 0 && top + link->height() <= list->height();
             })) return false;
-            if (!keyPress(Qt::Key_Tab) || !until("Tab reaches Done", [&] { return done->hasActiveFocus(); })
-                || !keyPress(Qt::Key_Space) || !until("Done marks the notes as read", [&] {
-                return !news->property("visible").toBool() && stored() == "3.0.0" && !updated.pending();
+            if (!keyPress(Qt::Key_Tab) || !keyPress(Qt::Key_Tab)
+                || !until("Tab reaches Done", [&] { return done->hasActiveFocus(); })
+                || !keyPress(Qt::Key_Space) || !until("Done closes the notes", [&] {
+                return !news->property("visible").toBool();
             })) return false;
             // Escape works with the default too.
             hints->setTabFocusBehavior(Qt::TabFocusBehavior(Qt::TabFocusTextControls | Qt::TabFocusListControls));
-            if (!QMetaObject::invokeMethod(&root, "openWhatsNew") || !until("Help reopens every version's notes", [&] {
-                return news->property("opened").toBool() && news->property("releases").toList().size() == 3;
-            })) return false;
-            if (!keyPress(Qt::Key_Escape) || !until("Escape closes the notes", [&] {
+            if (!QMetaObject::invokeMethod(&root, "openWhatsNew") || !until("notes reopen", shown)
+                || !keyPress(Qt::Key_Escape) || !until("Escape closes the notes", [&] {
                 return !news->property("visible").toBool() && item("historyHome")->isVisible();
             })) return false;
             hints->setTabFocusBehavior(tabs);
+            context->setContextProperty("releaseNotes", shipped);
         }
