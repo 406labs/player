@@ -645,7 +645,6 @@ void Playback::fileLoaded() {
         audioTitle = tag("metadata/by-key/title");
         if (audioTitle.isEmpty()) audioTitle = QFileInfo(title).completeBaseName();
         audioArtist = tag("metadata/by-key/artist");
-        emit restoreWindow();
     }
     const double start = record.resumePosition();
     if (requestedStart >= 0) seekTo(requestedStart, false, false);

@@ -85,9 +85,9 @@ Rectangle {
         Tool { objectName: "ccButton"; symbol: "cc"; label: qsTr("Subtitles") }
         ControlButton {
             objectName: "pipButton"; symbol: "pip"; visible: !rail.overflow && (rail.compact || rail.options.pip)
-            enabled: rail.preview || rail.compact || playback.hasVideo
-            label: rail.compact ? qsTr("Restore window") : qsTr("Picture in picture")
-            selected: rail.compact; onClicked: shell.togglePip()
+            enabled: rail.preview || rail.compact || playback.hasVideo || playback.audioOnly
+            label: rail.compact ? qsTr("Restore window") : playback.audioOnly ? qsTr("Mini player") : qsTr("Picture in picture")
+            selected: rail.compact; onClicked: shell.toggleCompact()
         }
         ControlButton {
             objectName: "fullButton"; symbol: "full"; visible: !rail.compact && !rail.overflow && rail.options.full

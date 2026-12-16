@@ -148,9 +148,9 @@ DesktopMenus::DesktopMenus(QQuickWindow &window, QQuickItem &root, Playback &pla
         root.setProperty("showEpisodes", !root.property("showEpisodes").toBool());
     });
     auto *sync = view->addAction(tr("Visual Subtitle Sync"), invoke("toggleVisualSync"));
-    auto *pip = view->addAction(tr("Picture in Picture"), invoke("togglePip"));
+    auto *floating = view->addAction(tr("Picture in Picture"), invoke("toggleCompact"));
     auto *full = view->addAction(tr("Full Screen"), invoke("toggleFullscreen"));
-    for (auto *action : {episodes, sync, pip, full}) action->setCheckable(true);
+    for (auto *action : {episodes, sync, floating, full}) action->setCheckable(true);
     connect(view, &QMenu::aboutToShow, this, [=, &root, &player] {
         const bool active = root.property("canControl").toBool();
         const bool compact = root.property("compact").toBool();
@@ -158,8 +158,9 @@ DesktopMenus::DesktopMenus(QQuickWindow &window, QQuickItem &root, Playback &pla
         episodes->setEnabled(active && !compact);
         sync->setChecked(root.property("visualSyncOpen").toBool());
         sync->setEnabled(root.property("canToggleSync").toBool());
-        pip->setChecked(compact);
-        pip->setEnabled(active && player.hasVideo);
+        floating->setText(player.audioOnly() ? tr("Mini Player") : tr("Picture in Picture"));
+        floating->setChecked(compact);
+        floating->setEnabled(active && (player.hasVideo || player.audioOnly()));
         full->setChecked(root.property("fullscreen").toBool());
         full->setEnabled(active && !compact);
     });

@@ -29,7 +29,7 @@ case "$(uname -m)" in
 esac
 
 export DEBIAN_FRONTEND=noninteractive
-apt-get update
+bash "$here/update/apt-update.sh"
 # mpv's codecs and outputs, the XCB libraries Qt's binaries expect, then the test tools.
 apt-get install -y --no-install-recommends \
     build-essential ca-certificates cmake curl file meson patchelf pkg-config python3-venv squashfs-tools \
