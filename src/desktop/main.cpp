@@ -12,6 +12,7 @@
 #include "TVmaze.h"
 #include "Segments.h"
 #include "ClipExport.h"
+#include "AudioWaveform.h"
 #include "SubtitleSync.h"
 #include "Smoke.h"
 #include "VideoSurface.h"
@@ -461,6 +462,7 @@ int main(int argc, char **argv) {
     FinderTracking finder(player, smoke);
     Segments segments(player, smoke);
     SubtitleSync subtitleSync(player);
+    AudioWaveform audioWave(player, 1.);
     ClipExport exporter(player);
     QNetworkAccessManager updateNetwork;
     Updates updater(updateNetwork, smoke);
@@ -522,6 +524,7 @@ int main(int argc, char **argv) {
     engine.rootContext()->setContextProperty("finderTracking", &finder);
     engine.rootContext()->setContextProperty("segments", &segments);
     engine.rootContext()->setContextProperty("subtitleSync", &subtitleSync);
+    engine.rootContext()->setContextProperty("audioWave", &audioWave);
     engine.rootContext()->setContextProperty("clips", &exporter);
     QQmlComponent style(&engine, QUrl("qrc:/InterfaceStyle.qml"));
     std::unique_ptr<QObject> interfaceStyle(style.create());

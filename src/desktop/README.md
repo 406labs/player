@@ -87,6 +87,7 @@ Open a local file, drop it into the window, or pass its path on the command line
 | Previous / next bookmark | Shift+P / Shift+N |
 | Open subtitle file / find subtitles online | Ctrl+Shift+O / Ctrl+Shift+D |
 | Visual subtitle sync | Ctrl+S |
+| Audio sync | Ctrl+Shift+S |
 | Mark clip start / end | Alt+[ / Alt+] |
 | Open or close clip editor | Ctrl+Alt+E |
 | Adjust a focused trim handle by one frame or one second | Left or Right / Shift with Left or Right |
@@ -148,6 +149,8 @@ On Linux, saving OpenSubtitles credentials requires a desktop keyring that provi
 With Visual Subtitle Sync open, press **⌘F** on Mac or **Ctrl+F** elsewhere to find a line. Type words in any order. Search ignores accents and tolerates small typos. Press Return or Shift+Return to center the next or previous match without seeking. Escape clears the search. Drag a line to shift the track, or hold ⌘ or Ctrl to shift from that line onward. **Undo shift** steps back through changes until you switch files or subtitle tracks. **Export…** saves synced SRT or preserves ASS styling for styled subtitles. Use an `.srt` filename to save a plain copy of a styled track.
 
 **Command+S** on macOS or **Ctrl+S** on Windows and Linux toggles the full-width **Visual Subtitle Sync** drawer below the playback controls.
+
+**Audio Sync** corrects sound that plays too early or too late. Open it from the audio menu or with **Command+Shift+S** on macOS and **Ctrl+Shift+S** on Windows and Linux. Pause on a moment you can hear, such as a door closing, then drag its sound in the waveform to the line. The start of a loud sound snaps to the line. Hold Alt (Option on macOS) or turn off **Snap** to place it freely. The buttons and Left or Right move the audio by 0.1 or 0.01 seconds, **Reset** returns it to zero, and clicking the waveform seeks. Playback pauses while you drag, and Escape cancels. Each file and audio track keeps its own offset, and subtitle timing doesn’t change. Audio Sync needs a video, so it is unavailable for audio-only files.
 
 Scroll horizontally or vertically in the drawer to pan. Command-scroll to zoom around the pointer. If the whole file fits in the timeline, zoom in first. Select **Center on cursor** to resume following playback. Drag any cue to preview the whole track moving together. Hold Command when starting a drag to move only that cue and later cues. Hold Option to bypass snapping. Release to apply the shift as one edit or press Escape to cancel. Use Ctrl and Alt for these modifiers outside macOS. Corrections are stored per track. Picture-based subtitles have no editable cues.
 

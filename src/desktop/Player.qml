@@ -79,19 +79,30 @@ FocusScope {
     readonly property bool transcriptEnabled: false
     PanelMotion { id: side }
     PanelMotion { id: bottom }
+    PanelMotion { id: audioMotion }
     PanelMotion { id: clipMotion; opened: clips.editing }
     PanelMotion { id: episodeMotion; opened: root.showEpisodes && !root.compact }
     // The floating rail slides over the video, never resizing its framebuffer.
     PanelMotion { id: controlMotion; opened: !root.controlsIdle }
-    readonly property bool movingPanels: side.moving || episodeMotion.moving || bottom.moving || clipMotion.moving || railHeight.running
+    readonly property bool movingPanels: side.moving || episodeMotion.moving || bottom.moving || audioMotion.moving || clipMotion.moving || railHeight.running
     readonly property bool syncOpen: side.opened || bottom.opened
-    readonly property bool editingMedia: syncOpen || clips.editing
-    readonly property real drawerInset: Math.max(wave.height * bottom.progress, clipDrawer.height * clipMotion.progress)
-    readonly property real editProgress: Math.max(side.progress, bottom.progress, clipMotion.progress)
+    readonly property bool editingMedia: syncOpen || audioMotion.opened || clips.editing
+    readonly property real drawerInset: Math.max(wave.height * bottom.progress, audioSync.height * audioMotion.progress, clipDrawer.height * clipMotion.progress)
+    readonly property real editProgress: Math.max(side.progress, bottom.progress, audioMotion.progress, clipMotion.progress)
     onSyncOpenChanged: subtitleSync.setActive(syncOpen)
     function closeSync() {
         side.opened = false
         bottom.opened = false
+        audioMotion.opened = false
+    }
+    function toggleAudioSync() {
+        if (!audioMotion.opened && !canSyncAudio) return
+        const opening = !audioMotion.opened
+        closeSync()
+        if (clips.editing) clips.toggle()
+        feedback.dismiss()
+        audioMotion.opened = opening
+        if (loaded) video.forceActiveFocus()
     }
     function openSync(visual) {
         if (!visual && !transcriptEnabled) return
@@ -99,6 +110,7 @@ FocusScope {
         if (clips.editing) clips.toggle()
         if (!visual && !side.opened && width < 602) root.showEpisodes = false
         feedback.dismiss()
+        audioMotion.opened = false
         if (visual) bottom.opened = !bottom.opened
         else side.opened = !side.opened
         if (loaded) video.forceActiveFocus()
@@ -166,6 +178,14 @@ FocusScope {
         y: parent.height - height * bottom.progress
         z: 4
         onCloseRequested: root.openSync(true)
+    }
+    AudioSyncDrawer {
+        id: audioSync; objectName: "audioSync"
+        enabled: audioMotion.opened; visible: opacity > 0; opacity: audioMotion.progress
+        width: parent.width; height: wave.height
+        y: parent.height - height * audioMotion.progress
+        z: 4
+        onCloseRequested: root.toggleAudioSync()
     }
     ClipDrawer {
         id: clipDrawer; objectName: "clipDrawer"
@@ -272,6 +292,7 @@ FocusScope {
         transcriptEnabled: root.transcriptEnabled
         onDownloadRequested: downloads.open()
         onSyncRequested: visual => root.openSync(visual)
+        onAudioSyncRequested: root.toggleAudioSync()
         objectName: "tools"
         accent: root.accent
         x: Math.max(0, rail.x + rail.width - width - 10)
@@ -354,6 +375,10 @@ FocusScope {
             glyph: "history"; text: qsTr("Subtitle timing…"); keys: help.primaryAlt + "S"; onTriggered: root.openSync(false)
         }
         Command { glyph: "audio"; text: qsTr("Visual subtitle sync…"); keys: help.primary + "S"; onTriggered: root.openSync(true) }
+        Command {
+            glyph: "audio"; text: qsTr("Audio sync…"); keys: help.primaryShift + "S"
+            enabled: root.audioSyncOpen || playback.hasVideo; onTriggered: root.toggleAudioSync()
+        }
         Command { glyph: "search"; text: qsTr("Find subtitles online…"); keys: help.primaryShift + "D"; onTriggered: downloads.open() }
         Command { glyph: "cc"; text: qsTr("Open subtitle file…"); keys: help.primaryShift + "O"; onTriggered: playback.chooseSubtitles() }
         Divider {}
@@ -400,6 +425,7 @@ FocusScope {
     readonly property bool canEditClip: canControl && !compact && (clips.canExport || clips.editing)
     readonly property bool clipEditing: clips.editing
     readonly property bool visualSyncOpen: bottom.opened
+    readonly property bool audioSyncOpen: audioMotion.opened
     Preferences { id: settings }
     PanelPopup {
         id: next
@@ -530,11 +556,13 @@ FocusScope {
                ? (rail.height + 8) * rail.reveal * (1 - root.editProgress) * 100 / root.height : 0
     }
     Shortcut {
-        sequence: "Escape"; enabled: !next.visible && !toolPopup.visible && !root.modalOpen && !home.editing && !wave.editing && !clipDrawer.editingText
+        objectName: "escape"; sequence: "Escape"; enabled: !next.visible && !toolPopup.visible && !root.modalOpen && !home.editing && !wave.editing && !clipDrawer.editingText
         onActivated: {
             if (root.showEpisodes) root.showEpisodes = false
             else if (wave.gesture) wave.cancelDrag()
             else if (bottom.opened) root.openSync(true)
+            else if (audioSync.gesture) audioSync.cancelDrag()
+            else if (audioMotion.opened) root.toggleAudioSync()
             else if (side.opened) root.openSync(false)
             else if (clips.editing) clips.toggle()
             else shell.restore()
@@ -542,6 +570,12 @@ FocusScope {
     }
     Shortcut { sequences: [StandardKey.Open]; enabled: !root.modalOpen && !next.visible; onActivated: playback.chooseFile() }
     readonly property bool canToggleSync: loaded && !compact && !modalOpen && !next.visible
+    // An audio-only file has no picture to match.
+    readonly property bool canSyncAudio: canToggleSync && playback.hasVideo
+    Shortcut {
+        objectName: "toggleAudioSync"; sequence: "Ctrl+Shift+S"; enabled: root.canSyncAudio; autoRepeat: false
+        onActivated: root.toggleAudioSync()
+    }
     Shortcut {
         objectName: "toggleVisualSync"; sequence: "Ctrl+S"; enabled: root.canToggleSync; autoRepeat: false
         onActivated: root.openSync(true)

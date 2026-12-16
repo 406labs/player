@@ -161,3 +161,15 @@ QList<double> AudioWaveform::soundsAround(double time) const {
     if (it != onsets.cbegin()) result.append(*std::prev(it) + offset);
     return result;
 }
+
+double AudioWaveform::snap(double delta, double tolerance) const {
+    double result = delta;
+    for (const double sound : soundsAround(player.position - delta)) {
+        const double exact = player.position - sound;
+        if (qAbs(exact - delta) < tolerance) {
+            tolerance = qAbs(exact - delta);
+            result = exact;
+        }
+    }
+    return result;
+}

@@ -13,14 +13,18 @@ class Playback;
 class AudioWaveform final : public QObject {
     Q_OBJECT
     Q_PROPERTY(QString status READ status NOTIFY changed)
+    Q_PROPERTY(bool ready READ ready NOTIFY changed)
 public:
     // reach is how much audio to keep ready beyond each edge, in visible ranges.
     AudioWaveform(Playback &player, double reach);
     ~AudioWaveform() override;
     QString status() const { return message; }
+    bool ready() const { return !cache.isEmpty(); }
     Q_INVOKABLE void waveform(double start, double span);
     Q_INVOKABLE void stop();
     Q_INVOKABLE QVariantList peaks(double start, double span, int bins) const;
+    // Adjusts a change of offset so a nearby sound starts at the current position.
+    Q_INVOKABLE double snap(double delta, double tolerance) const;
     // Sound starts on either side of a playback time, with the offset applied.
     QList<double> soundsAround(double time) const;
     void clear();

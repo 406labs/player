@@ -55,4 +55,206 @@
             })) return false;
             sync->undo();
             if (!toggle("toggleVisualSync", "Ctrl+S") || !until("visual subtitle sync closes", [&] { return !subtitles->isVisible(); })) return false;
+
+            auto *audioWave = qobject_cast<AudioWaveform *>(qmlContext(&root)->contextProperty("audioWave").value<QObject *>());
+            auto *panel = item("audioSync");
+            auto *plot = item("audioTimeline");
+            if (!audioWave || !panel || !plot) return false;
+            const auto engineDelay = [&] {
+                double value = 99;
+                mpv_get_property(player.handle(), "audio-delay", MPV_FORMAT_DOUBLE, &value);
+                return value;
+            };
+            const auto offsetIs = [&](double value) {
+                return std::abs(player.audioDelay - value) < .001 && std::abs(engineDelay() - value) < .001 &&
+                    std::abs(panel->property("offset").toDouble() - value) < .001 && !panel->property("gesture").toBool();
+            };
+            const auto enginePaused = [&] {
+                int paused = 0;
+                mpv_get_property(player.handle(), "pause", MPV_FORMAT_FLAG, &paused);
+                return bool(paused);
+            };
+            const auto at = [&](double time) {
+                return plot->mapToScene({(time - panel->property("origin").toDouble()) * plot->width() /
+                                         panel->property("span").toDouble(), plot->height() / 2});
+            };
+            const auto press = [&](double time) { mouse(at(time), QEvent::MouseButtonPress, Qt::LeftButton); };
+            const auto move = [&](double time, Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
+                mouse(at(time), QEvent::MouseMove, Qt::LeftButton, modifiers);
+            };
+            const auto release = [&](double time) { mouse(at(time), QEvent::MouseButtonRelease, Qt::NoButton); };
+            const auto audioSync = [&] { return toggle("toggleAudioSync", "Ctrl+Shift+S"); };
+            const auto escape = [&] { return toggle("escape", "Escape"); };
+
+            player.setDelay(false, .5);
+            const auto fullSize = video->size();
+            if (!audioSync() || !waitForSlide("audio sync slides in over a stable video surface", [&] {
+                return panel->opacity() > 0 && panel->opacity() < 1 && video->size() == fullSize;
+            })) return false;
+            if (!until("audio sync opens below the controls and draws each sound", [&] {
+                return panel->opacity() == 1 && rail->y() + rail->height() == panel->y() && root.property("audioSyncOpen").toBool() &&
+                    soundAt(*audioWave, 2.4) && soundAt(*audioWave, 6.4) && soundAt(*audioWave, 9.4);
+            })) return false;
+            if (!output.isEmpty()) capture().save(output + ".audio-sync.png");
+
+            // Match the sound at 6.4 s to the picture at 6 s.
+            const int picture = frameCode(video);
+            press(6.4);
+            move(6.2);
+            move(5.95);
+            if (!panel->property("gesture").toBool() || std::abs(panel->property("offset").toDouble() + .4) > .001 || engineDelay() != 0) {
+                qCritical() << "FAIL dragging previews the snapped offset without applying it" << panel->property("offset");
+                return false;
+            }
+            if (!output.isEmpty()) capture().save(output + ".audio-sync-drag.png");
+            player.togglePause();
+            release(5.95);
+            if (!until("releasing a sound on the line applies its offset and keeps the picture", [&] {
+                return offsetIs(-.4) && soundAt(*audioWave, 6.) && audioWave->status().isEmpty() && enginePaused() && player.paused
+                    && frameCode(video) == picture && std::abs(player.position - 6.) < .01;
+            })) return false;
+            if (!until("moving the audio leaves subtitle timing alone", [&] {
+                return std::abs(player.timing().offset - .5) < .001;
+            })) return false;
+
+            player.setDelay(true, .2);
+            if (!until("another control updates the open panel", [&] { return offsetIs(.2) && soundAt(*audioWave, 6.6); })) return false;
+            press(5.);
+            move(4.);
+            if (!panel->property("gesture").toBool() || !escape()) return false;
+            release(4.);
+            if (!until("Escape cancels an audio drag and keeps the panel open", [&] {
+                return offsetIs(.2) && root.property("audioSyncOpen").toBool() && std::abs(player.position - 6.) < .01;
+            })) return false;
+            press(5.);
+            move(4.);
+            player.setDelay(true, .1);
+            release(4.);
+            if (!until("changing the offset elsewhere cancels a drag", [&] { return offsetIs(.1); })) return false;
+            player.setDelay(true, 0);
+
+            press(6.4);
+            move(5.95, Qt::AltModifier);
+            release(5.95);
+            if (!until("Alt bypasses snapping to a sound", [&] { return offsetIs(-.45); })) return false;
+            player.setDelay(true, 0);
+            press(3.);
+            release(3.);
+            if (!until("a click seeks without changing the offset", [&] { return std::abs(player.position - 3.) < .05 && offsetIs(0); })) return false;
+
+            if (!keyPress(Qt::Key_Left) || !offsetIs(-.1) || !keyPress(Qt::Key_Right, Qt::ShiftModifier) || !offsetIs(-.09)) {
+                qCritical() << "FAIL arrow keys adjust audio by 0.1 and 0.01 seconds" << player.audioDelay;
+                return false;
+            }
+            click(item("audioSyncLaterFine"), .5);
+            if (!until("the fine step moves audio by 0.01 seconds", [&] { return offsetIs(-.08); })) return false;
+            click(item("audioSyncReset"), .5);
+            if (!until("Reset returns the audio offset to zero", [&] { return offsetIs(0); })) return false;
+
+            player.togglePause();
+            if (!until("playing with the panel open", [&] { return !player.paused && player.position > 3.3; })) return false;
+            press(6.);
+            move(5.5, Qt::AltModifier);
+            player.togglePause();
+            if (!until("dragging pauses playback and ignores play", [&] { return enginePaused() && player.paused; })) return false;
+            release(5.5);
+            if (!until("releasing resumes playback", [&] { return !enginePaused() && !player.paused && player.audioDelay < -.4; })) return false;
+            press(6.);
+            move(5.5, Qt::AltModifier);
+            if (!escape()) return false;
+            release(5.5);
+            if (!until("Escape resumes playback too", [&] { return !enginePaused() && !player.paused; })) return false;
+            player.togglePause();
+            player.setDelay(true, -.4);
+
+            player.chooseTrack(true, player.audioTracks.last().toMap()["trackId"].toInt());
+            if (!until("another track shows its own sounds and offset", [&] {
+                return offsetIs(0) && soundAt(*audioWave, 3.1) && soundAt(*audioWave, 8.1) && !soundAt(*audioWave, 6.4);
+            })) return false;
+            player.chooseTrack(true, player.audioTracks.first().toMap()["trackId"].toInt());
+            if (!until("the first track returns with its offset", [&] { return offsetIs(-.4) && soundAt(*audioWave, 6.); })) return false;
+
+            // Pan while zoomed in, then drag past the edge.
+            player.setDelay(true, 0);
+            {
+                const auto point = at(6.);
+                QWheelEvent zoom(point, window.mapToGlobal(point), {}, {0, 1200}, Qt::NoButton, Qt::ControlModifier, Qt::NoScrollPhase, false);
+                QCoreApplication::sendEvent(&window, &zoom);
+                QWheelEvent pan(point, window.mapToGlobal(point), {}, {0, -300}, Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+                QCoreApplication::sendEvent(&window, &pan);
+            }
+            const double span = panel->property("span").toDouble(), origin = panel->property("origin").toDouble();
+            if (!until("zoomed audio is ready", [&] { return span < 5 && audioWave->status().isEmpty(); })) return false;
+            press(origin + span - .1);
+            move(origin - span, Qt::AltModifier);
+            if (std::abs(panel->property("dragTime").toDouble() + span) > .001 ||
+                audioWave->peaks(origin + span, span, 10).size() != 10 || !audioWave->status().isEmpty()) {
+                qCritical() << "FAIL a drag stops after one visible range" << panel->property("dragTime") << span;
+                return false;
+            }
+            if (!escape()) return false;
+            release(origin);
+
+            for (const QSize &size : {QSize(1120, 330), QSize(420, 600), QSize(320, 200)}) {
+                window.resize(size);
+                if (!until("the offset, steps and Reset fit a small window", [&] {
+                    for (const char *name : {"audioSyncEarlier", "audioSyncLaterFine", "audioSyncReset"}) {
+                        auto *control = item(name);
+                        if (!control->isVisible() || control->mapToScene({control->width(), 0}).x() > window.width()) return false;
+                    }
+                    const bool low = panel->height() < 165;
+                    auto *value = item(low ? "audioSyncShortOffset" : "audioSyncOffset");
+                    return panel->opacity() == 1 && value->isVisible() && value->mapToScene({0, 0}).x() >= 0;
+                })) return false;
+                if (!output.isEmpty()) capture().save(output + QString(".audio-sync-%1x%2.png").arg(size.width()).arg(size.height()));
+            }
+            window.resize(1120, 740);
+
+            if (!toggle("toggleVisualSync", "Ctrl+S") || !until("visual subtitle sync replaces audio sync", [&] {
+                return subtitles->opacity() == 1 && !panel->isVisible() && !root.property("audioSyncOpen").toBool();
+            })) return false;
+            if (!audioSync() || !until("audio sync replaces visual subtitle sync", [&] {
+                return panel->opacity() == 1 && !subtitles->isVisible();
+            })) return false;
+            auto *clipEditor = qobject_cast<ClipExport *>(qmlContext(&root)->contextProperty("clips").value<QObject *>());
+            clipEditor->toggle();
+            if (!until("clip export replaces audio sync", [&] { return clipEditor->isEditing() && !panel->isVisible(); })) return false;
+            if (!audioSync() || !until("audio sync replaces clip export", [&] { return panel->opacity() == 1 && !clipEditor->isEditing(); })) return false;
+            auto *shellObject = qmlContext(&root)->contextProperty("shell").value<QObject *>();
+            QMetaObject::invokeMethod(shellObject, "toggleFullscreen");
+            if (!until("audio sync stays open in fullscreen with the controls visible", [&] {
+                return root.property("fullscreen").toBool() && panel->opacity() == 1 && rail->isVisible() && !root.property("autoHide").toBool();
+            })) return false;
+            if (!escape() || !until("Escape closes audio sync before leaving fullscreen", [&] {
+                return !panel->isVisible() && root.property("fullscreen").toBool();
+            })) return false;
+            if (!escape() || !until("the next Escape leaves fullscreen", [&] { return !root.property("fullscreen").toBool(); })) return false;
+            if (!audioSync() || !until("audio sync reopens in a window", [&] { return panel->opacity() == 1; })) return false;
+            QMetaObject::invokeMethod(shellObject, "togglePip");
+            if (!until("picture in picture closes audio sync", [&] {
+                return root.property("compact").toBool() && !panel->isVisible() && !root.property("canSyncAudio").toBool();
+            })) return false;
+            QMetaObject::invokeMethod(shellObject, "togglePip");
+            if (!until("leaving picture in picture allows audio sync", [&] { return root.property("canSyncAudio").toBool(); })) return false;
+            if (!audioSync() || !until("audio sync opens after picture in picture", [&] { return panel->opacity() == 1; })) return false;
+            if (!escape() || !until("Escape closes audio sync", [&] { return !panel->isVisible() && window.activeFocusItem() == video; })) return false;
+
+            if (!audioSync()) return false;
+            player.setDelay(true, -.4);
+            player.open(QFileInfo(originalFile).dir().filePath("Sync/Silent.mkv"));
+            if (!until("another file closes audio sync", [&] { return player.loaded && player.title == "Silent.mkv" && !panel->isVisible(); })) return false;
+            if (!audioSync() || !until("a video without audio explains why nothing can move", [&] {
+                return panel->opacity() == 1 && item("audioSyncStatus")->isVisible() && audioWave->status().startsWith("Choose an audio track") &&
+                    !item("audioSyncEarlier")->isEnabled() && !item("audioSyncReset")->isEnabled();
+            })) return false;
+            if (!output.isEmpty()) capture().save(output + ".audio-sync-none.png");
+            player.open(QFileInfo(originalFile).dir().filePath("Season 2/Audio only.m4a"));
+            if (!until("an audio-only file closes audio sync and disables it", [&] {
+                return player.loaded && !player.hasVideo && !panel->isVisible() && !root.property("audioSyncOpen").toBool() &&
+                    !root.property("canSyncAudio").toBool();
+            })) return false;
+            player.open(QFileInfo(originalFile).dir().filePath("Sync/Bursts.mkv"));
+            if (!until("reopening the file restores its audio offset", [&] {
+                return player.loaded && player.hasVideo && std::abs(player.audioDelay + .4) < .001 && std::abs(engineDelay() + .4) < .001;
+            })) return false;
         }
