@@ -448,7 +448,7 @@ void Playback::restoreDecoder() {
         savedDecoder.clear();
 }
 void Playback::togglePause() {
-    if (!loaded || scrubbing) return;
+    if (!loaded || scrubbing || holding) return;
     // Read the engine directly so two presses before the next property notification
     // still toggle twice. Automatic pauses (including EOF) never enter this path.
     int current = 0, eof = 0;
@@ -552,9 +552,29 @@ void Playback::endScrub() {
     save();
     emit changed();
 }
+void Playback::holdFrame() {
+    if (!loaded || scrubbing || holding) return;
+    int current = 0, hold = 1;
+    if (mpv_get_property(handle(), "pause", MPV_FORMAT_FLAG, &current) < 0 ||
+        mpv_set_property(handle(), "pause", MPV_FORMAT_FLAG, &hold) < 0) return;
+    resumeAfterHold = !current;
+    paused = holding = true;
+    emit changed();
+}
+void Playback::releaseFrame() {
+    if (!holding) return;
+    holding = false;
+    // Opening the clip editor pauses playback and closes the panel mid-drag.
+    int hold = !resumeAfterHold || clipEditing;
+    const int result = mpv_set_property(handle(), "pause", MPV_FORMAT_FLAG, &hold);
+    if (result < 0) { fail(mpv_error_string(result)); return; }
+    paused = hold;
+    emit changed();
+}
 void Playback::resetMedia() {
     save();
     restoreDecoder();
+    holding = false;
     emit mediaChanging();
     cancelScrubAndSeek();
     clearCompletion();

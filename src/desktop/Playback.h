@@ -29,6 +29,7 @@ private:
 class Playback : public QObject {
     friend class Navigation;
     friend class Segments;
+    friend class AudioWaveform;
     friend class SubtitleSync;
     friend class ClipExport;
     Q_OBJECT
@@ -107,6 +108,9 @@ public:
     Q_INVOKABLE void beginScrub();
     Q_INVOKABLE void scrub(double seconds);
     Q_INVOKABLE void endScrub();
+    // Pause on the current frame during a timing drag, then restore playback without seeking.
+    Q_INVOKABLE void holdFrame();
+    Q_INVOKABLE void releaseFrame();
     Q_INVOKABLE void requestPreview(double seconds);
     Q_INVOKABLE void clearPreview();
     const QString &path() const { return file; }
@@ -170,6 +174,7 @@ private:
     QElapsedTimer lastScrubSeek;
     double seekTarget = 0;
     bool scrubbing = false, resumeAfterScrub = false, scrubForward = true;
+    bool holding = false, resumeAfterHold = false;
     double requestedStart = -1;
     int previousIndex = -1, nextIndex = -1;
     TVmaze *ordering = nullptr;
