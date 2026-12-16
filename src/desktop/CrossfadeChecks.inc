@@ -106,14 +106,21 @@
 
             // Four-second tracks blend for half their length, and the third loads while two are heard.
             int most = 0;
+            const auto count = [&] {
+                // A stopped player takes a moment to go idle.
+                QElapsedTimer stopping;
+                stopping.start();
+                while (sounding() > 2 && stopping.elapsed() < 300) QThread::msleep(5);
+                most = qMax(most, sounding());
+            };
             if (!play("Short/1.flac", 0)) return false;
             for (const char *name : {"2.flac", "3.flac"})
                 if (!until("short tracks blend one after another", [&] {
-                    most = qMax(most, sounding());
+                    count();
                     return player.title == name && player.audibleHandles().size() == 2;
                 })) return false;
             if (!until("the last short track plays alone", [&] {
-                most = qMax(most, sounding());
+                count();
                 return player.audibleHandles().size() == 1 && player.title == "3.flac";
             })) return false;
             if (most != 2) { qCritical() << "FAIL never more than two tracks at once" << most; return false; }

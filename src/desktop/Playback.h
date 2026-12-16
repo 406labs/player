@@ -247,6 +247,8 @@ private:
     int crossfade = 0;
     // Where playback of this file began, and whether it has no track to blend into.
     double startedAt = 0;
+    // The position by which the previous track has faded out.
+    double blendEnd = 0;
     bool findingNext = false, noBlend = false;
     PreviewImages *images;
     QString file;

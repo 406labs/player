@@ -885,6 +885,9 @@ void Playback::dropNext() {
 }
 void Playback::updateBlend() {
     if (!loaded || hasVideo || completed) return;
+    // mpv reports the end of a track before its last sound is heard. Ending the blend
+    // then would also skip the end of the fade in, which clicks.
+    if (outgoing && !seekInProgress() && position >= blendEnd) endBlend();
     if (!crossfade || audioCompletion != "always" || clipEditing) { dropNext(); return; }
     if (paused || scrubbing || holding || seekInProgress() || duration <= 0) return;
     constexpr double lead = 10;
@@ -917,6 +920,7 @@ void Playback::startBlend() {
     // Panels clean up through handle(), so change players after this.
     resetMedia();
     outgoing = std::exchange(active, incoming.deck);
+    blendEnd = incoming.start + incoming.length + .1;
     beginFile(incoming.path);
     fileLoaded(incoming.start);
 }
@@ -942,9 +946,6 @@ void Playback::handleOther(Deck &deck, const mpv_event &event) {
             dropNext();
             noBlend = true;
         }
-    } else if (event.event_id == MPV_EVENT_PROPERTY_CHANGE && &deck == outgoing) {
-        const auto *p = static_cast<mpv_event_property *>(event.data);
-        if (QByteArray(p->name) == "eof-reached" && p->data && *static_cast<int *>(p->data)) endBlend();
     }
 }
 void Playback::drain() {
