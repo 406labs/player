@@ -20,8 +20,7 @@ namespace {
 // Keep the old Media ProgID working for existing defaults. Scope the new
 // thumbnail handler to Player's audio associations, never shared suffix keys.
 QString association(const QString &suffix) {
-    static const auto audio = QStringLiteral("mp3 m4a aac flac wav aiff ogg opus").split(' ');
-    return audio.contains(suffix) ? WindowsIntegration::audioProgId : WindowsIntegration::progId;
+    return audioSuffixes().contains(suffix) ? WindowsIntegration::audioProgId : WindowsIntegration::progId;
 }
 
 #ifdef Q_OS_WIN

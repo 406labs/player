@@ -1486,6 +1486,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         })) return false;
         player.setPolicy("history");
         if (!finish() || !until("history policy returns home on completion", [&] { return item("historyHome")->isVisible(); })) return false;
+#include "AudioHistoryChecks.inc"
         qualityPrefs->powerSourceChanged(true);
         qualityPrefs->powerSourceChanged(false);
         if (feedback->isVisible() || scale() != highScale) return false;

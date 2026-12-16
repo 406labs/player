@@ -634,7 +634,8 @@ void Playback::fileLoaded() {
     if (requestedStart >= 0) seekTo(requestedStart, false, false);
     else if (start > 0 && duration - start > 5) seekTo(start, false, false);
     emit mediaReady();
-    history.opened(file, duration, record.bookmarks.size(), navigation.chapterTitle(record.position));
+    history.opened(file, duration, record.bookmarks.size(), navigation.chapterTitle(record.position),
+                   !hasVideo, audioTitle, audioArtist);
     mpv_set_property_string(handle(), "pause", "no");
     paused = false;
     emit changed();

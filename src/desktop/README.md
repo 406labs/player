@@ -56,6 +56,8 @@ cmake --build .build/qt-player --parallel
 
 The window opens at 1120 × 740 when space allows. On **History**, the heading, search field, cards and expanded files scroll together beneath the fixed toolbar. Use Command+F on macOS or Ctrl+F elsewhere to return to search.
 
+When History contains both videos and audio, choose **All**, **Videos** or **Audio**. Search works within the selected view. Clearing **Videos** or **Audio** keeps the other type in History. Video cards group episodes by folder. Each audio track gets its own card with the existing cover or a waveform drawn from up to the first 12 seconds. This works inside Player on macOS, Windows and Linux without changing the file. You can search by artist or track title after playing a track.
+
 The macOS menu bar exposes File, Edit, Playback, View and Help. On Linux and Windows, press F10 for the same commands. On macOS, the app accepts local file-open events from Finder. See [Default video and audio player](#default-video-and-audio-player) to change which app opens your files.
 
 Desktop playback publishes Now Playing information and receives transport commands through MediaPlayer on macOS, MPRIS on Linux and System Media Transport Controls on Windows. The player requests that the display stay awake while video is playing and releases the request on pause or close. Linux requires Qt DBus at build time and a session bus at runtime. Headless tests skip registration with the desktop.
@@ -124,7 +126,7 @@ On Linux, saving OpenSubtitles credentials requires a desktop keyring that provi
 **Remember password** is off by default. Select it when signing in, or open **Settings → OpenSubtitles → Remember password…** if you’re already signed in. Player saves the password in the same system credential store after a successful login. If OpenSubtitles rejects your session, Player signs in once and retries the interrupted search or download. A rejected login or a second rejection returns you to the password prompt. You can also choose **Continue without account** to sign out and use the anonymous allowance.
 
 **Forget password** removes the saved password and keeps the current session active. Signing out, changing the API key or removing it also removes the saved password. If secure storage is unavailable, Player leaves the password unsaved and displays a warning.
-- **TVmaze** features start off. Choose posters, episode details, missing episode warnings, season progress, series details, cast or episode order individually. When enabled, lookups can send a series name and episode identifiers to TVmaze. History uses a local frame when no remote image is available. **See Files** includes files in the folder that have never been opened.
+- **TVmaze** features start off. Choose posters, episode details, missing episode warnings, season progress, series details, cast or episode order individually. When enabled, lookups can send a series name and episode identifiers to TVmaze. History uses a local frame when no remote image is available. **See Files** includes videos in the folder that have never been opened.
 
 ### Timing, clips and episode skipping
 

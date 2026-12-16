@@ -137,7 +137,7 @@
             })) return false;
             window.resize(800, 546);
             const auto first = history.groups().first().toMap()["path"].toString();
-            history.removeFolder(dir);
+            history.removeVideoFolder(dir);
             if (!until("history removal keeps files and progress", [&] {
                 return History().groups().isEmpty() && QFileInfo::exists(path) && PlaybackStore().load(first).percent() > 0;
             })) return false;
