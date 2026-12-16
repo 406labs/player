@@ -80,6 +80,24 @@ cp "$tmp/Season 2/Audio only.m4a" "$tmp/Music/Unplayed.m4a"
 ffmpeg -nostdin -loglevel error -f lavfi -i 'sine=frequency=110:duration=15' \
   -f lavfi -i 'color=orange:size=96x96:rate=1:duration=1' -map 0:a -map 1:v \
   -af "volume=0:enable='between(t,6,10)'" -metadata title=Daybreak -metadata artist="Elia West" -c:a libmp3lame -c:v mjpeg -disposition:v attached_pic "$tmp/Music/Tagged.mp3"
+# Short tones at known times for the waveform checks. FLAC keeps them exact.
+mkdir "$tmp/Sync"
+tones() {
+  printf 'aevalsrc=0.8*sin(2*PI*1000*t)*('
+  for at in "$@"; do printf 'between(t\\,%s\\,%s+0.1)+' "$at" "$at"; done
+  printf '0):s=48000:d=12'
+}
+ffmpeg -nostdin -loglevel error -f lavfi -i 'color=red:size=640x360:rate=24:duration=12' -f lavfi -i "$(tones 2.4 6.4 9.4)" -f lavfi -i "$(tones 3.1 8.1)" \
+  -map 0:v -map 1:a -map 2:a -metadata:s:a:0 title=Doors -metadata:s:a:1 title=Steps -vf "$filter" -c:v libx264 -preset ultrafast -pix_fmt yuv420p -c:a flac "$tmp/Sync/Bursts.mkv"
+cat > "$tmp/Sync/Bursts.srt" <<'SUBTITLES'
+1
+00:00:01,000 --> 00:00:02,000
+Before the doors
+
+2
+00:00:06,100 --> 00:00:06,250
+The second door
+SUBTITLES
 if [ -n "${PLAYER_QT_SOAK_SECONDS:-}" ]; then
     "$binary" --headless --soak "$PLAYER_QT_SOAK_SECONDS" "$tmp/Episode 2.mkv"
 elif [ "$#" -ge 2 ]; then
