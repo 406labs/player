@@ -8,6 +8,7 @@
 #include "History.h"
 #include "Navigation.h"
 #include "Preferences.h"
+#include "ReleaseNotes.h"
 #include <QFileInfo>
 #include <QAnimationDriver>
 #include <QCoreApplication>
@@ -26,11 +27,14 @@
 #include <QOpenGLFramebufferObject>
 #include <QOpenGLFunctions>
 #include <QQmlContext>
+#include <QQmlEngine>
+#include <QQmlPropertyMap>
 #include <QQuickRenderControl>
 #include <QQuickRenderTarget>
 #include <QQuickWindow>
 #include <QQuickItem>
 #include <QScreen>
+#include <QStyleHints>
 #include <QThread>
 #include <cmath>
 #include "PlaybackSoak.h"
@@ -1454,6 +1458,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             return !help->property("visible").toBool() && toggle->property("enabled").toBool();
         })) return false;
 #include "HistoryChecks.inc"
+#include "WhatsNewChecks.inc"
         player.open(originalFile);
         if (!until("video from home", [&] { return player.loaded && player.hasVideo && player.episode == 0; })) return false;
         click(pip, .5);

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Installation.h"
+#include "ReleaseNotes.h"
 #include <QCryptographicHash>
 #include <QFile>
 #include <QNetworkAccessManager>
@@ -29,6 +30,8 @@ class Updates final : public QObject {
     Q_PROPERTY(QString status READ status NOTIFY changed)
     Q_PROPERTY(QString phase READ phase NOTIFY changed)
     Q_PROPERTY(QString available READ available NOTIFY changed)
+    // What changed in each version the available update brings, newest first.
+    Q_PROPERTY(QVariantList notes READ notes NOTIFY changed)
     Q_PROPERTY(double progress READ progress NOTIFY transferred)
 public:
     explicit Updates(QNetworkAccessManager &network, bool headless);
@@ -39,6 +42,7 @@ public:
     QString phase() const { return state; }
     QString status() const { return message; }
     QString available() const { return release.version; }
+    QVariantList notes() const { return release.version.isEmpty() ? QVariantList() : offered; }
     double progress() const { return release.size ? double(download.size()) / release.size : 0; }
     void setAutomatic(bool value);
     void setBeta(bool value);
@@ -63,6 +67,8 @@ private:
     bool autoCheck, includeBeta;
     QString state = "idle", message;
     QtRelease release;
+    QList<ReleaseNote> published;
+    QVariantList offered;
     QPointer<QNetworkReply> reply;
     QByteArray page;
     std::unique_ptr<QTemporaryDir> staging;

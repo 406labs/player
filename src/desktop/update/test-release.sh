@@ -5,7 +5,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/update"
-cp "$here"/{release-tag,prepare-release,verify-release}.sh "$tmp/update/"
+cp "$here"/{release-tag,release-notes,prepare-release,verify-release}.sh "$tmp/update/"
 cd "$tmp"
 
 asset() {
@@ -49,6 +49,16 @@ for version in 0.1.0-beta.4 1.0.0-rc.1 1.0.0; do
     asset "Player-Qt-$version-Windows-arm64.zip"
     reject bash ../update/verify-release.sh .
     cd ..
+done
+# The draft release opens with this version's notes, and can't be prepared without them.
+printf '# Title\n\n## 1.1.0 (2027-01-02)\n\n### New\n\n- One\n\n## 1.0.0-rc.1 (2027-01-01)\n\n- Two\n\n## 0.9.0 (2026-12-31)\n' > RELEASES.md
+echo 1.1.0 > VERSION.txt
+[[ $(bash update/release-notes.sh) == *$'### New\n\n- One' && $(bash update/release-notes.sh) != *Two* ]]
+echo 1.0.0-rc.1 > VERSION.txt
+[[ $(bash update/release-notes.sh) == *"- Two" ]]
+for missing in 1.0.0 0.9.0; do
+    echo "$missing" > VERSION.txt
+    reject bash update/release-notes.sh
 done
 for invalid in 1.0.0-beta.0 1.0.0-rc.0 1.0.0-rc.01 1.0.0-rc 1.0.0-rc.1.2 1.0.0-dev.1; do
     echo "$invalid" > VERSION.txt

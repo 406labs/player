@@ -174,6 +174,7 @@ jobs:
       - name: Check the complete updater asset set
         run: |
           bash src/desktop/update/test-release.sh
+          bash src/desktop/update/release-notes.sh
           bash src/desktop/update/verify-release.sh dist
 
   draft:
@@ -199,6 +200,7 @@ jobs:
         run: |
           tag=$(bash ../src/desktop/update/release-tag.sh)
           bash ../src/desktop/update/verify-release.sh .
+          changes=$(bash ../src/desktop/update/release-notes.sh)
           flags=(--draft --latest=false)
           if [[ $GITHUB_REF_TYPE == tag ]]; then flags+=(--verify-tag); fi
           if [[ $tag == v*-beta.* ]]; then
@@ -214,6 +216,7 @@ jobs:
             title="Player ${tag#v}"
             notes="Unsigned build. On macOS open the DMG and drag Player to Applications. The in-app updater uses the ZIP. On Windows run the MSI, which installs for your account without an administrator, or use the portable ZIP. Ubuntu uses the DEB. The previous AppImage requires a manual transition."
           fi
+          notes="$changes"$'\n\n### Install\n\n'"$notes"
           shopt -s nullglob
           gh release create "$tag" --title "$title" --target "$GITHUB_SHA" --notes "$notes" \
             "${flags[@]}" ./*.zip ./*.msi ./*.dmg ./*.deb ./*.sha256
