@@ -6,6 +6,14 @@ import PlayerPrototype 1.0
 Column {
     id: page
     readonly property bool compact: Window.height < 600
+    function showEqualizer() {
+        // Custom changes the card's height before the next layout pass.
+        equalizer.column.forceLayout()
+        page.forceLayout()
+        revealEqualizer(equalizer)
+    }
+    function focusEqualizer() { sounds.focusCurrent(); Qt.callLater(showEqualizer) }
+    signal revealEqualizer(Item card)
     spacing: compact ? 8 : 20
     SettingsText { title: true; text: qsTr("Audio") }
     DefaultPlayerCard { forAudio: true }
@@ -124,7 +132,10 @@ Column {
                 label: qsTr("Equalizer")
                 options: [qsTr("Flat"), qsTr("Bass boost"), qsTr("Vocal clarity"), qsTr("Custom")]
                 current: keys.indexOf(prefs.equalizer)
-                onChosen: index => prefs.equalizer = keys[index]
+                onChosen: index => {
+                    prefs.equalizer = keys[index]
+                    if (prefs.equalizer === "custom") page.showEqualizer()
+                }
             }
         }
         SettingsText {

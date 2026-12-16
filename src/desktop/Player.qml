@@ -17,6 +17,7 @@ FocusScope {
         else if (loaded) video.forceActiveFocus()
     }
     readonly property bool loaded: playback.loaded
+    readonly property bool audioOnly: loaded && !playback.hasVideo && playback.audioTracks.length > 0
     // An invisible search field can still accept Space and horizontal arrows.
     onLoadedChanged: if (loaded) video.forceActiveFocus()
     readonly property bool modalOpen: home.modalOpen || downloads.visible || navigation.visible || (headless && settings.visible) || actions.visible || help.visible || whatsNew.visible
@@ -127,7 +128,7 @@ FocusScope {
         }
         Loader {
             anchors.fill: parent
-            active: root.loaded && !playback.hasVideo && playback.audioTracks.length > 0
+            active: root.audioOnly
             sourceComponent: AudioPresentation {
                 bottomInset: root.fullscreen ? rail.height * (1 - root.editProgress) : 0
             }
@@ -338,6 +339,11 @@ FocusScope {
         Command {
             objectName: "menuJump"; glyph: "target"; text: qsTr("Time, chapters and bookmarks…")
             keys: help.primary + "J"; onTriggered: navigation.show()
+        }
+        Command {
+            objectName: "menuEqualizer"; glyph: "sliders"; text: qsTr("Equalizer…")
+            visible: root.audioOnly; enabled: visible; height: visible ? implicitHeight : 0
+            onTriggered: settings.openEqualizer()
         }
         Divider {}
         Command {

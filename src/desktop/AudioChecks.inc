@@ -46,6 +46,25 @@
                 return player.paused && !item("audioVisualizer")->property("running").toBool() &&
                     item("audioPresentation")->property("stateLabel") == "Paused" && rail->isVisible();
             })) return false;
+            rightClickViewport();
+            if (!until("right-clicking music offers Equalizer", [&] {
+                auto *command = item("menuEqualizer");
+                return menu->property("opened").toBool() && command && command->isVisible() && command->isEnabled();
+            })) return false;
+            click(item("menuEqualizer"), .5);
+            if (!until("Equalizer opens with the current preset in view and music still paused", [&] {
+                auto *sounds = item("equalizerSounds"), *scroll = item("settingsScroll");
+                return !menu->property("visible").toBool() && player.paused && sounds && sounds->isVisible() &&
+                    scroll->boundingRect().contains(sounds->mapRectToItem(scroll, sounds->boundingRect())) &&
+                    window.activeFocusItem() && window.activeFocusItem()->objectName() == "segmentFlat";
+            })) return false;
+            click(item("equalizerSounds"), .92);
+            if (!until("choosing Custom brings the bands into view", [&] {
+                auto *reset = item("resetEqualizer"), *scroll = item("settingsScroll");
+                return reset && reset->isVisible() && scroll->boundingRect().contains(reset->mapRectToItem(scroll, reset->boundingRect()));
+            })) return false;
+            click(item("equalizerSounds"), .05);
+            QMetaObject::invokeMethod(item("settingsWindow"), "close");
             const auto choose = [&](const QString &name) {
                 const bool paused = player.paused;
                 const double before = player.position;
