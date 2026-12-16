@@ -24,6 +24,7 @@ Item {
         player: playback
         style: prefs.audioView
         colors: audioPalette
+        intensity: prefs.audioIntensity
         title: playback.audioTitle
         running: visible && playback.loaded && !playback.paused &&
                  (headless || (scene.Window.window && scene.Window.window.visible &&

@@ -39,6 +39,10 @@ Enable thumbnails in your file manager to see video frames and album covers. On 
 
 **About Player** opens **Settings → Updates**. **Check for Updates** opens the same page and checks immediately. Both commands are in the application menu on macOS and under **F10 → Help** on Linux and Windows.
 
+**Settings → Updates → What’s New** and **Help → What’s New in Player** show the notes for every version up to the installed one. They come from [RELEASES.md](RELEASES.md), which ships inside Player, so they work offline. Player never opens them on its own.
+
+When an update is available, the button in Settings reads **What’s New in X.Y.Z** and starts with the notes for each version the update would bring. Those come from the GitHub release list the update check already downloads, without the install steps.
+
 Stable follows final releases. Beta includes betas and release candidates. The first launch uses the channel of the installed build. Changing channels never downgrades the app. Automatic checks use GitHub’s public releases API once a day by default. Disable them in Settings to check manually. An available release appears on History. Downloads and installation each require a click.
 
 The [update feed](Updates.cpp) accepts published `vX.Y.Z` releases and `vX.Y.Z-beta.N` or `vX.Y.Z-rc.N` prereleases with a matching OS and processor. It verifies size and SHA-256 against the GitHub release asset metadata. This trusts GitHub and the release account. A checksum alone cannot establish publisher identity.
@@ -114,6 +118,8 @@ Under **Settings → Playback**, choose **Audio → When a track finishes** and 
 Open **Settings → Playback → Audio** and select a preview. **Horizon** (the default) shows a sunset reflected on water. **Mixtape** shows a cassette with moving reels and level meters. **Orbit** surrounds a spinning record with frequency bars. **Jellyfish** drifts underwater, pulsing with the bass as its tentacles sway and its bell shimmers. Your choice applies immediately and is saved for the next launch.
 
 Choose the visualizer's colors above the previews. **Original** keeps each scene's own palette. **Album artwork** takes one or two prominent colors from the embedded cover and follows track changes. Tracks with a missing or unreadable cover use the original colors. **App theme** uses the active theme's background and accent, including in light themes. Changing colors leaves playback and the selected visualizer alone.
+
+**Visualizer intensity** sets how strongly every visualizer reacts to the music: **Gentle** for subtler motion, **Normal** (the default) or **Intense** for a stronger response. It does not change the volume. Mixtape’s meters are off while paused, so the change shows there when playback resumes.
 
 Player shows the title, artist and embedded cover when available. Untagged files use the filename and a record icon. The visualizer responds to the selected track even when muted and stops when you pause. It analyzes short sections locally with FFmpeg. Video files keep their normal picture.
 

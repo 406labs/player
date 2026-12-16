@@ -17,6 +17,7 @@
 #include "VideoSurface.h"
 #include "UiWatchdog.h"
 #include "Updates.h"
+#include "ReleaseNotes.h"
 #include "WindowsIntegration.h"
 #include "SingleInstance.h"
 #ifdef Q_OS_LINUX
@@ -506,6 +507,9 @@ int main(int argc, char **argv) {
     }
     Shell shell(*window, player, smoke);
     engine.rootContext()->setContextProperty("updater", &updater);
+    QFile notes(":/RELEASES.md");
+    if (!notes.open(QIODevice::ReadOnly)) qWarning("Missing release notes");
+    engine.rootContext()->setContextProperty("releaseNotes", ReleaseNote::rows(ReleaseNote::parse(notes.readAll())));
     engine.rootContext()->setContextProperty("defaultPlayer", &defaultPlayer);
     engine.rootContext()->setContextProperty("defaultAudioPlayer", &defaultAudioPlayer);
     engine.rootContext()->setContextProperty("onlineSubs", &onlineSubs);

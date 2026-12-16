@@ -1,0 +1,68 @@
+# Player releases
+
+Player shows these notes in **Settings → Updates → What’s New** and **Help → What’s New in Player**. The release workflow also puts the matching section at the top of each GitHub release.
+
+Give each version a `## X.Y.Z (YYYY-MM-DD)` heading, newest first, with the planned release date. Inside it, use `###` headings, paragraphs and single-level `-` lists with bold, code and links. Leave downloads and install steps to the GitHub release. Player also reads that page to preview an available update, skipping sections whose heading starts with Install, Upgrading or Download.
+
+## 1.2.0 (2026-12-16)
+
+Player 1.2.0 adds a dedicated audio view in History, four visualizers and separate autoplay settings for music and video.
+
+### Listening and playback
+
+- Choose Horizon, Mixtape, Orbit or Jellyfish in **Settings → Playback → Audio**.
+- Filter History by **All**, **Videos** or **Audio**. Search by title or artist and expand **See Files** to browse covers and waveforms. Tracks and videos in the same folder get separate groups.
+- Let music play continuously while videos still ask before advancing. Autoplay skips other media types in the folder. Both settings start with your previous choice.
+- Choose Player as the default for audio and video independently. Installing the update keeps your existing defaults.
+
+### File previews
+
+Windows Explorer and Ubuntu Files can show a waveform when a track has no cover. Player reads existing artwork and leaves your files and tags untouched. On Ubuntu, if Player opens MP3s by default, launching the update lets Files retry previously failed previews. Restart Files if it still shows the old icons.
+
+Player History shows waveforms on macOS too. Finder may still show Apple’s music-note icon for MP3s without artwork.
+
+### Other improvements
+
+- The macOS disk image now shows where to drag Player to install it.
+- Player follows the system color scheme on Linux and ignores accessory batteries when checking power.
+- Player checks OpenSubtitles API keys before replacing saved credentials.
+
+## 1.1.0 (2026-12-15)
+
+### Windows
+
+- Player now has an installer. The MSI installs for your account without an administrator prompt, and adds Player to the Start menu and **Settings → Apps**. The portable ZIP is still available. ([#64](https://github.com/406labs/player/issues/64), [#65](https://github.com/406labs/player/issues/65))
+- Player appears in **Open with** for video and audio files. It doesn't change your default apps. ([#52](https://github.com/406labs/player/issues/52))
+- Windows media controls show Player's name, icon and artwork, and apps that support it can show the timeline and seek. ([#50](https://github.com/406labs/player/issues/50), [#63](https://github.com/406labs/player/issues/63))
+- Opening Player no longer opens a terminal window.
+
+### Windows and Linux
+
+- Opening another file uses the Player window that's already open instead of starting a second one. On Wayland, that window now comes to the front. ([#49](https://github.com/406labs/player/issues/49))
+
+### macOS
+
+- Pressing a media key such as F8 no longer crashes Player. This was the known issue in 1.0.1. ([#58](https://github.com/406labs/player/issues/58))
+
+### Everywhere
+
+- When a file can't be played, Player names the file and explains the likely cause, such as an unfinished download.
+- "Qt" is gone from the app's file and package names. ([#68](https://github.com/406labs/player/issues/68))
+
+## 1.0.1 (2026-12-14)
+
+- Windows and Linux now use Player’s white-on-black **Mono** icon in the launcher and while the app is running. This fixes [#51](https://github.com/406labs/player/issues/51).
+- On macOS, Mono is the default. Turn on **Settings → Appearance → Match the app icon to the theme** to keep your theme colors in Finder and the Dock after quitting. This requires a writable copy of Player.
+- Player can now recognize more outros followed by a short scene or logo. Skipping the credits leaves that extra footage intact.
+
+### Known issue on macOS
+
+Pressing the F8 media key to pause caused a [crash in 1.0.0](https://github.com/406labs/player/issues/58). The same media-key code is in 1.0.1. Use **Space** with Player focused or click the pause button to avoid that code path.
+
+## 1.0.0 (2026-12-14)
+
+Player 1.0 brings the same Qt Quick interface and mpv playback engine to macOS, Windows and Linux. Open a local file, resume a series by folder, skip detected intros and outros, or line up subtitles with the audio waveform.
+
+### Changes since RC1
+
+Player clips subtitles to the frame during software rendering to address an intermittent resize crash. Release checks now exercise upgrade and rollback from both beta.4 and RC1, plus the original Mac app.

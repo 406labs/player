@@ -291,7 +291,7 @@ void orbit(QPainter &p, double width, double time, const AudioSpectrum &sound) {
 }
 
 void mixtape(QPainter &p, double width, double time, double progress, const QString &title,
-             const AudioSpectrum &sound, bool playing) {
+             const AudioSpectrum &sound, double gain, bool playing) {
     QRadialGradient desk(0, 125, 590);
     desk.setColorAt(0, QColor("#584335"));
     desk.setColorAt(.55, QColor("#2c231e"));
@@ -375,7 +375,11 @@ void mixtape(QPainter &p, double width, double time, double progress, const QStr
     }
     rect(-80, 107, 160, 32, 4, "#12120e");
     for (int row = 0; row < 2; ++row) {
-        const int count = playing ? int((sound.level + (row ? sound.mid : sound.bass)) * 11) : 0;
+        double lit = (sound.level + (row ? sound.mid : sound.bass)) * 11;
+        // Music already fills most of the meter, so a plain boost would hold it at full.
+        // Widen the swing around 12 segments instead.
+        lit *= gain > 1 ? std::pow(lit / 12, gain - 1) : gain;
+        const int count = playing ? int(lit) : 0;
         for (int j = 0; j < 20; ++j)
             rect(-73 + j * 7.5, 115 + row * 10, 5.7, 6, 1,
                  j >= count ? "#39382e" : j < 13 ? "#9ddc94" : j < 17 ? "#ffbe43" : "#ff512c");
@@ -409,13 +413,18 @@ void AudioVisualizer::paintScene(QPainter &p) {
     // thousands of mountain segments for the last few pixels.
     const double scale = std::max(height() / 500, width() / 2400);
     const double sceneWidth = width() / scale;
+    // Scale only what is drawn, so a change also shows while paused.
+    const float gain = intensity == "gentle" ? .5f : intensity == "intense" ? 1.5f : 1;
+    auto sound = spectrum;
+    for (float *value : {&sound.bass, &sound.mid, &sound.level}) *value *= gain;
+    for (float &band : sound.bands) band *= gain;
     p.save();
     p.setRenderHint(QPainter::Antialiasing);
     p.translate(width() / 2, height() / 2 - 250 * scale);
     p.scale(scale, scale);
-    if (style == "orbit") orbit(p, sceneWidth, time, spectrum);
-    else if (style == "mixtape") mixtape(p, sceneWidth, time, progress, title, spectrum, !playback || running());
-    else if (style == "jellyfish") jellyfish(p, sceneWidth, time, spectrum);
-    else horizon(p, sceneWidth, time, spectrum);
+    if (style == "orbit") orbit(p, sceneWidth, time, sound);
+    else if (style == "mixtape") mixtape(p, sceneWidth, time, progress, title, spectrum, gain, !playback || running());
+    else if (style == "jellyfish") jellyfish(p, sceneWidth, time, sound);
+    else horizon(p, sceneWidth, time, sound);
     p.restore();
 }

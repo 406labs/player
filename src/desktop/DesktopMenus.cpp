@@ -177,5 +177,6 @@ DesktopMenus::DesktopMenus(QQuickWindow &window, QQuickItem &root, Playback &pla
     gated(help, about, "canOpenMenu");
     gated(help, updates, "canOpenMenu");
 #endif
+    gated(help, help->addAction(tr("What’s New in Player"), invoke("openWhatsNew")), "canOpenMenu");
     gated(help, help->addAction(tr("Keyboard Shortcuts"), invoke("openShortcuts")), "canOpenMenu");
 }

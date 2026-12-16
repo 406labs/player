@@ -14,6 +14,7 @@ class Preferences final : public QObject {
     Q_PROPERTY(int quality MEMBER quality NOTIFY qualityChanged)
     Q_PROPERTY(QString audioView MEMBER audioView NOTIFY playbackChanged)
     Q_PROPERTY(QString audioColors MEMBER audioColors NOTIFY playbackChanged)
+    Q_PROPERTY(QString audioIntensity MEMBER audioIntensity NOTIFY playbackChanged)
     Q_PROPERTY(bool softwareVideo MEMBER softwareVideo NOTIFY softwareVideoChanged)
     Q_PROPERTY(bool rememberVolume MEMBER rememberVolume NOTIFY playbackChanged)
     Q_PROPERTY(bool previews MEMBER previews NOTIFY playbackChanged)
@@ -54,7 +55,7 @@ private:
     Playback &player;
     QSettings settings;
     bool rememberVolume, previews, rememberTrackChoices;
-    QString audioView, audioColors;
+    QString audioView, audioColors, audioIntensity;
     QString subtitleFont;
     double subtitleSize, subtitleOutline, subtitleBackground, subtitlePosition;
     bool overrideASS, supportsBackground;
