@@ -14,19 +14,6 @@ Column {
             text: qsTr("Remember volume between launches")
             checked: prefs.rememberVolume; onToggled: prefs.rememberVolume = checked
         }
-        Rectangle { width: parent.width; height: 1; color: ui.border }
-        SettingsChoice {
-            objectName: "completionChoice"
-            label: qsTr("When a file finishes")
-            readonly property var options: ["ask", "always", "history", "never"]
-            model: [qsTr("Ask every time"), qsTr("Always load next"), qsTr("Return to history"), qsTr("Never load next")]
-            currentIndex: Math.max(0, options.indexOf(playback.policy))
-            onChosen: index => playback.policy = options[index]
-        }
-        SettingsText {
-            secondary: true
-            text: qsTr("The next file comes from the same folder and resumes from its saved position. Playback stops at the end of the folder.")
-        }
     }
     SettingsCard {
         SettingsText { heading: true; text: qsTr("Audio and subtitle choices") }

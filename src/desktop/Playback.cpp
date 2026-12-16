@@ -33,7 +33,10 @@ Playback::Playback(PreviewImages *provider, History &recent, bool headless) : hi
         mpv_set_option_string(handle(), name, value);
     if (headless) mpv_set_option_string(handle(), "ao", "null");
     QSettings settings;
-    completionPolicy = settings.value("completion", "ask").toString();
+    // Keep the legacy (including imported Swift) preference as a read-only fallback.
+    const auto shared = settings.value("completion", "ask");
+    videoCompletion = settings.value("videoCompletion", shared).toString();
+    audioCompletion = settings.value("audioCompletion", shared).toString();
     auto *checkpoint = new QTimer(this);
     checkpoint->setObjectName("progressCheckpoint");
     checkpoint->setInterval(15000);
@@ -372,10 +375,15 @@ void Playback::scanFolder(int direction) {
         updateOrder();
         emit folderChanged();
         if (direction) { openAdjacent(direction); return; }
-        if (!completed || clipEditing || !hasNext()) return;
-        if (completionPolicy == "always") openEpisode(nextIndex);
-        else if (completionPolicy == "ask") {
-            nextFile = episodes.at(nextIndex);
+        if (!completed || clipEditing || episode < 0) return;
+        // Manual navigation spans the folder. Autoplay follows the same media groups as History.
+        const auto candidates = history.playbackFiles(current, episodes, !hasVideo);
+        const int next = hasVideo && ordering ? ordering->adjacent(file, candidates, 1)
+                                              : candidates.indexOf(current.fileName()) + 1;
+        if (next < 0 || next >= candidates.size()) return;
+        if (completionPolicy() == "always") open(current.dir().filePath(candidates.at(next)));
+        else if (completionPolicy() == "ask") {
+            nextFile = candidates.at(next);
             emit completionChanged();
         }
     });
@@ -648,10 +656,10 @@ void Playback::save() {
     history.updateProgress(file, record.position, record.duration > 0 ? record.duration : duration,
                            record.bookmarks.size(), navigation.chapterTitle(record.position));
 }
-void Playback::setPolicy(const QString &value) {
+void Playback::setPolicy(bool audio, const QString &value) {
     if (value != "ask" && value != "always" && value != "history" && value != "never") return;
-    completionPolicy = value;
-    QSettings().setValue("completion", value);
+    (audio ? audioCompletion : videoCompletion) = value;
+    QSettings().setValue(audio ? "audioCompletion" : "videoCompletion", value);
     emit policyChanged();
 }
 void Playback::clearCompletion() {
@@ -670,14 +678,14 @@ void Playback::finishPlayback() {
     mpv_set_property_string(handle(), "pause", "yes");
     save();
     if (clipEditing) return;
-    if (completionPolicy == "history") showHistory();
-    else if (completionPolicy != "never") scanFolder();
+    if (completionPolicy() == "history") showHistory();
+    else if (completionPolicy() != "never") scanFolder();
 }
 void Playback::respondToNext(bool playNext, bool remember) {
     if (!completed || nextFile.isEmpty()) return;
     const auto path = QFileInfo(file).dir().filePath(nextFile);
     clearCompletion();
-    if (remember) setPolicy(playNext ? "always" : "history");
+    if (remember) setPolicy(!hasVideo, playNext ? "always" : "history");
     if (playNext) open(path);
     else showHistory();
 }

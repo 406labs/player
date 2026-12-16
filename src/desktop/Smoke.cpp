@@ -1372,7 +1372,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         player.respondToNext(true, true);
         if (!until("seeking invalidates prompt and stale remembered decision", [&] {
             return player.nextFile.isEmpty() && !prompt->property("visible").toBool() && player.episode == 0 &&
-                player.policy() == "ask" && std::abs(player.position - 10) < .2;
+                player.videoPolicy() == "ask" && std::abs(player.position - 10) < .2;
         })) return false;
         player.togglePause();
         if (!until("reaching EOF again prompts with a fresh decision", [&] {
@@ -1386,7 +1386,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         keyPress(Qt::Key_N);
         if (!until("N at EOF clears prompt and starts new clock", [&] {
             return player.episode == 1 && player.nextFile.isEmpty() && !prompt->property("visible").toBool() &&
-                player.position > .1 && !player.paused && player.policy() == "ask";
+                player.position > .1 && !player.paused && player.videoPolicy() == "ask";
         })) return false;
         if (!finish()) return false;
         if (!until("automatic EOF pause stays silent", [&] {
@@ -1473,31 +1473,46 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             return player.loaded && player.episode == 1 && player.hasVideo && !item("audioPresentation") && orientedVideo();
         })) return false;
         if (!finish() || !until("middle file prompts for the next episode", [&] {
-            return player.nextFile == "Intro.mkv" && prompt->property("opened").toBool();
+            return player.nextFile == "Intro.mkv" && prompt->property("opened").toBool() &&
+                remember->property("text") == "Remember for videos" && player.audioPolicy() == "always";
         })) return false;
         click(remember, .25);
         if (!remember->property("checked").toBool()) return false;
         keyPress(Qt::Key_P);
         if (!until("P plays the previous file without remembering a decision", [&] {
             return player.title == "Audio only.m4a" && player.loaded && !player.paused && player.position > .1 &&
-                player.nextFile.isEmpty() && !prompt->property("visible").toBool() && player.policy() == "ask" &&
+                player.nextFile.isEmpty() && !prompt->property("visible").toBool() && player.videoPolicy() == "ask" &&
                 item("audioVisualizer") && item("audioVisualizer")->property("style") == "jellyfish" &&
                 item("audioTitle")->property("text") == "Audio only" && !item("audioCover")->isVisible();
         })) return false;
-        player.setPolicy("history");
+        player.setAudioPolicy("history");
         if (!finish() || !until("history policy returns home on completion", [&] { return item("historyHome")->isVisible(); })) return false;
 #include "AudioHistoryChecks.inc"
         qualityPrefs->powerSourceChanged(true);
         qualityPrefs->powerSourceChanged(false);
         if (feedback->isVisible() || scale() != highScale) return false;
         qInfo("PASS automatic power changes apply silently in History");
-        player.setPolicy("always");
+        player.setAudioPolicy("never");
+        player.open(originalFile);
+        if (!until("video keeps asking while audio stops", [&] {
+            return player.loaded && player.hasVideo && player.episode == 0 && player.position > .1;
+        }) || !finish() || !until("video completion asks again", [&] {
+            return prompt->property("opened").toBool() && !remember->property("checked").toBool();
+        })) return false;
+        click(remember, .25);
+        keyPress(Qt::Key_Escape);
+        if (!until("Escape remembers a return to History for video alone", [&] {
+            return item("historyHome")->isVisible() && !prompt->property("visible").toBool() &&
+                player.videoPolicy() == "history" && player.audioPolicy() == "never" &&
+                QSettings().value("videoCompletion") == "history";
+        })) return false;
+        player.setVideoPolicy("always");
         player.open(originalFile);
         if (!until("play before automatic handoff", [&] { return player.loaded && player.episode == 0; })) return false;
         if (!finish() || !until("always policy advances without a prompt", [&] {
             return player.episode == 1 && !player.paused && player.position > .1 && player.nextFile.isEmpty();
         })) return false;
-        player.setPolicy("never");
+        player.setVideoPolicy("never");
         player.openEpisode(0);
         if (!until("play before never policy", [&] { return player.loaded && player.episode == 0; })) return false;
         if (!finish() || !until("never policy holds the completed file", [&] {

@@ -377,6 +377,30 @@ void History::setNeedsProgress(bool enabled) {
     if (enabled) for (const auto &folder : folders.keys()) scan(folder);
 }
 
+QHash<QString, bool> History::folderTypes(const QString &folder, QStringList *bookmarked) const {
+    QHash<QString, bool> types;
+    for (const auto &entry : entries) {
+        const auto row = entry.toMap();
+        const QFileInfo file(row["path"].toString());
+        if (file.absolutePath() != folder) continue;
+        types.insert(file.fileName(), isAudio(row));
+        if (bookmarked && row["bookmarks"].toInt() > 0) bookmarked->append(file.fileName());
+    }
+    return types;
+}
+
+static bool audioFile(const QHash<QString, bool> &types, const QString &name) {
+    const auto known = types.constFind(name);
+    return known != types.cend() ? known.value() : audioSuffixes().contains(QFileInfo(name).suffix().toLower());
+}
+
+QStringList History::playbackFiles(const QFileInfo &current, QStringList files, bool audio) const {
+    auto types = folderTypes(current.absolutePath());
+    types.insert(current.fileName(), audio);
+    files.removeIf([&](const QString &name) { return audioFile(types, name) != audio; });
+    return files;
+}
+
 void History::scan(const QString &folder) {
     auto &state = folders[folder];
     state.loading = true;
@@ -393,20 +417,13 @@ void History::scan(const QString &folder) {
         emit changed();
     });
     QStringList bookmarked;
-    QHash<QString, bool> knownAudio;
-    for (const auto &entry : std::as_const(entries)) {
-        const auto row = entry.toMap();
-        const QFileInfo file(row["path"].toString());
-        if (file.absolutePath() != folder) continue;
-        knownAudio.insert(file.fileName(), isAudio(row));
-        if (row["bookmarks"].toInt() > 0) bookmarked.append(file.fileName());
-    }
+    const auto knownAudio = folderTypes(folder, &bookmarked);
     job->setFuture(QtConcurrent::run([dir = QDir(folder), result = state, full = needsProgress, bookmarked, knownAudio]() mutable {
         result.readable = dir.isReadable();
         result.video.files.clear();
         result.audio.files.clear();
         for (const auto &name : folderFiles(dir)) {
-            const bool audio = knownAudio.value(name, audioSuffixes().contains(QFileInfo(name).suffix().toLower()));
+            const bool audio = audioFile(knownAudio, name);
             (audio ? result.audio : result.video).files.append(name);
         }
         auto files = bookmarked;

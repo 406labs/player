@@ -31,6 +31,7 @@ public:
     History();
     static bool supportsMedia(const QFileInfo &info);
     static QStringList folderFiles(const QDir &directory);
+    QStringList playbackFiles(const QFileInfo &current, QStringList files, bool audio) const;
     void opened(const QString &path, double duration, int bookmarkCount, const QString &chapter,
                 bool audio, const QString &trackTitle, const QString &artist);
     void updateProgress(const QString &path, double position, double duration, int bookmarkCount = 0,
@@ -60,6 +61,7 @@ signals:
 private:
     void persist();
     void scan(const QString &folder);
+    QHash<QString, bool> folderTypes(const QString &folder, QStringList *bookmarked = nullptr) const;
     struct Section {
         QStringList files;
         bool expanded = false;

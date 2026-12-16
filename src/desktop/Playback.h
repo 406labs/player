@@ -40,7 +40,8 @@ class Playback : public QObject {
     Q_PROPERTY(bool hasVideo MEMBER hasVideo NOTIFY tracksChanged)
     Q_PROPERTY(double videoAspect MEMBER videoAspect NOTIFY changed)
     Q_PROPERTY(QString nextFile MEMBER nextFile NOTIFY completionChanged)
-    Q_PROPERTY(QString policy READ policy WRITE setPolicy NOTIFY policyChanged)
+    Q_PROPERTY(QString videoPolicy READ videoPolicy WRITE setVideoPolicy NOTIFY policyChanged)
+    Q_PROPERTY(QString audioPolicy READ audioPolicy WRITE setAudioPolicy NOTIFY policyChanged)
     Q_PROPERTY(QString error MEMBER error NOTIFY changed)
     Q_PROPERTY(double position MEMBER position NOTIFY changed)
     Q_PROPERTY(double duration MEMBER duration NOTIFY changed)
@@ -67,8 +68,10 @@ public:
     Navigation navigation{*this};
     const QString &mediaPath() const { return file; }
     SubtitleTiming timing() const { return record.subtitleTiming(subtitleKey); }
-    QString policy() const { return completionPolicy; }
-    void setPolicy(const QString &value);
+    QString videoPolicy() const { return videoCompletion; }
+    QString audioPolicy() const { return audioCompletion; }
+    void setVideoPolicy(const QString &value) { setPolicy(false, value); }
+    void setAudioPolicy(const QString &value) { setPolicy(true, value); }
     bool hasVideo = false, loaded = false;
     double videoAspect = 0;
     QString nextFile;
@@ -149,7 +152,9 @@ private:
     void refreshTracks();
     PlaybackStore store;
     PlaybackRecord record;
-    QString completionPolicy;
+    QString videoCompletion, audioCompletion;
+    QString completionPolicy() const { return hasVideo ? videoCompletion : audioCompletion; }
+    void setPolicy(bool audio, const QString &value);
     QString audioKey, subtitleKey;
     int renderedSubtitleId = -1;
     bool clipEditing = false;
