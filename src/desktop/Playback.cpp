@@ -267,6 +267,7 @@ void Playback::refreshTracks() {
 }
 void Playback::readTracks(const mpv_node &tracks) {
     QString audio, subtitle;
+    bool embeddedCover = false;
     bool renderedSelected = false;
     hasVideo = false;
     audioTracks.clear();
@@ -298,6 +299,7 @@ void Playback::readTracks(const mpv_node &tracks) {
                 if (key == "lang") language = QString::fromUtf8(v.u.string);
             }
             if (type == "video" && !albumArt) hasVideo = true;
+            if (type == "video" && albumArt && external.isEmpty()) embeddedCover = true;
             if (type != "audio" && type != "sub") continue;
             // A retimed track replaces the rendered cues, never the user's selection.
             if (type == "sub" && id == renderedSubtitleId) {
@@ -329,6 +331,7 @@ void Playback::readTracks(const mpv_node &tracks) {
             row = fields;
         }
     }
+    audioCover = embeddedCover && !hasVideo ? HistoryStills::url(file, 0) : QString();
     if (audio != audioKey) applyTiming(true, audioKey = audio);
     if (subtitle != subtitleKey) applyTiming(false, subtitleKey = subtitle);
     emit tracksChanged();
@@ -556,6 +559,9 @@ void Playback::resetMedia() {
     position = duration = audioDelay = subtitleDelay = 0;
     file.clear();
     title.clear();
+    audioTitle.clear();
+    audioArtist.clear();
+    audioCover.clear();
     error.clear();
     record = {};
     audioKey.clear();
@@ -611,7 +617,19 @@ void Playback::fileLoaded() {
     demuxerStart = 0;
     mpv_get_property(handle(), "demuxer-start-time", MPV_FORMAT_DOUBLE, &demuxerStart);
     restoreTracks();
-    if (!hasVideo) emit restoreWindow();
+    if (!hasVideo) {
+        // File tags are distinct from stream names and the filename used for navigation.
+        auto tag = [this](const char *key) {
+            char *value = mpv_get_property_string(handle(), key);
+            const auto text = QString::fromUtf8(value).simplified();
+            mpv_free(value);
+            return text;
+        };
+        audioTitle = tag("metadata/by-key/title");
+        if (audioTitle.isEmpty()) audioTitle = QFileInfo(title).completeBaseName();
+        audioArtist = tag("metadata/by-key/artist");
+        emit restoreWindow();
+    }
     const double start = record.resumePosition();
     if (requestedStart >= 0) seekTo(requestedStart, false, false);
     else if (start > 0 && duration - start > 5) seekTo(start, false, false);

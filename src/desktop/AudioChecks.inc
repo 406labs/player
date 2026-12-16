@@ -1,0 +1,91 @@
+        {
+            if (!until("untagged audio shows Horizon with the filename and fallback record", [&] {
+                auto *scene = item("audioVisualizer");
+                return scene && scene->isVisible() && scene->property("style") == "horizon" &&
+                    scene->property("running").toBool() && item("audioTitle")->property("text") == "Audio only" &&
+                    !item("audioCover")->isVisible() && capture().pixelColor(400, 160).red() > 200;
+            })) return false;
+            player.open(QFileInfo(originalFile).dir().filePath("Music/Tagged.mp3"));
+            if (!until("MP3 cover art stays audio-only and the source drives the visualizer", [&] {
+                auto *scene = item("audioVisualizer");
+                return player.loaded && !player.hasVideo && scene && scene->property("level").toFloat() > .1f &&
+                    item("audioCover")->isVisible() && item("audioTitle")->property("text") == "Daybreak" &&
+                    player.property("audioArtist") == "Elia West";
+            })) return false;
+            if (!output.isEmpty()) capture().save(output + ".horizon.png");
+            const int originalVolume = player.volume();
+            const double beforeMute = player.position;
+            player.setVolume(0);
+            if (!until("muting does not stop source analysis", [&] {
+                return !player.volume() && player.position > beforeMute + .15 &&
+                    item("audioVisualizer")->property("level").toFloat() > .1f;
+            })) return false;
+            player.setVolume(originalVolume);
+            click(item("play"), .5);
+            if (!until("pausing stops visualization and keeps the playback controls", [&] {
+                return player.paused && !item("audioVisualizer")->property("running").toBool() &&
+                    item("audioPresentation")->property("stateLabel") == "Paused" && rail->isVisible();
+            })) return false;
+            const auto choose = [&](const QString &name) {
+                const bool paused = player.paused;
+                const double before = player.position;
+                auto *popup = item("settingsWindow");
+                QMetaObject::invokeMethod(popup, "open");
+                click(item("audioSettings"), .5);
+                const auto button = "visualizer_" + name.toLatin1();
+                if (!until("Audio settings open during music", [&] {
+                    return item(button.constData()) && item(button.constData())->isVisible();
+                })) return false;
+                click(item(button.constData()), .5);
+                if (!until("audio choice applies immediately and preserves playback state", [&] {
+                    auto *scene = item("audioVisualizer");
+                    return scene && scene->property("style").toString() == name && player.paused == paused &&
+                        QSettings().value("playbackSettings/audioView").toString() == name &&
+                        (paused ? std::abs(player.position - before) < .05 : player.position > before);
+                })) return false;
+                QMetaObject::invokeMethod(popup, "close");
+                if (!until("audio controls restored after Settings", [&] { return !feedback->isVisible() && !popup->isVisible(); })) return false;
+                if (!output.isEmpty()) capture().save(output + "." + name + (paused ? "-paused.png" : ".png"));
+                return true;
+            };
+            if (!choose("mixtape") || !choose("orbit") || !choose("jellyfish")) return false;
+            const auto bell = [&] { return capture().copy(300, 80, 200, 110); };
+            const auto pausedBell = bell();
+            QElapsedTimer still;
+            still.start();
+            if (!until("Jellyfish shows a blue bell and stays still on pause", [&] {
+                if (still.elapsed() < 120) return false;
+                int blue = 0;
+                for (int y = 0; y < pausedBell.height(); y += 5)
+                    for (int x = 0; x < pausedBell.width(); x += 5) {
+                        const auto color = pausedBell.pixelColor(x, y);
+                        if (color.blue() > 140 && color.blue() > color.red() + 45) ++blue;
+                    }
+                return blue > 200 && bell() == pausedBell;
+            }) || !choose("horizon")) return false;
+            click(timeline, .5);
+            if (!until("seeking in audio keeps pause", [&] {
+                return player.paused && player.position > 6 && !item("audioVisualizer")->property("running").toBool();
+            })) return false;
+            if (!space() || !until("Space resumes visualization in the silent passage", [&] {
+                auto *scene = item("audioVisualizer");
+                return player.position > 7.6 && player.position < 10 && scene && scene->property("running").toBool() &&
+                    scene->property("level").toFloat() < .01f;
+            })) return false;
+            player.seek(2);
+            if (!until("seeking back to music restores the spectrum", [&] {
+                return player.position < 6 && item("audioVisualizer")->property("level").toFloat() > .1f;
+            })) return false;
+            if (!choose("mixtape") || !choose("orbit") || !choose("jellyfish")) return false;
+            const auto playingBell = bell();
+            if (!until("Jellyfish moves as playback advances", [&] { return bell() != playingBell; })) return false;
+            const auto full = window.size();
+            window.resize(320, 200);
+            if (!until("compact audio keeps the track title and playing state", [&] {
+                auto *title = item("audioTitle");
+                return title && title->width() > 100 && title->mapToScene({0, title->height()}).y() < rail->y() &&
+                    item("audioPresentation")->property("stateLabel") == "Playing";
+            })) return false;
+            if (!output.isEmpty()) capture().save(output + ".audio-small.png");
+            window.resize(full);
+        }

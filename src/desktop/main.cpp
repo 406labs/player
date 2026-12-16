@@ -1,5 +1,6 @@
 #include "AppIcon.h"
 #include "Playback.h"
+#include "AudioVisualizer.h"
 #include "DesktopMedia.h"
 #include "DefaultPlayer.h"
 #include "DesktopMenus.h"
@@ -433,6 +434,7 @@ int main(int argc, char **argv) {
     }
 #endif
     qmlRegisterType<VideoSurface>("PlayerPrototype", 1, 0, "VideoSurface");
+    qmlRegisterType<AudioVisualizer>("PlayerPrototype", 1, 0, "AudioVisualizer");
     QOpenGLContext context;
     QOffscreenSurface surface;
     std::unique_ptr<QQuickRenderControl> control;

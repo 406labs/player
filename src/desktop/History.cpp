@@ -130,11 +130,18 @@ QString normalize(const QString &text) {
 }
 }
 
+QString HistoryStills::url(const QString &path, double seconds) {
+    const auto encoded = path.toUtf8().toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals);
+    return QStringLiteral("image://history/%1/%2").arg(qint64(seconds)).arg(QString::fromLatin1(encoded));
+}
+
 QStringList HistoryStills::arguments(const QString &path, double seconds) {
-    return {"-nostdin", "-v", "error", "-threads", "1", "-filter_threads", "1",
-            "-ss", QString::number(qint64(seconds)), "-i", path, "-map", "0:v:0", "-frames:v", "1",
-            "-vf", "scale=448:300:force_original_aspect_ratio=decrease", "-f", "image2pipe",
-            "-c:v", "mjpeg", "-threads", "1", "pipe:1"};
+    QStringList args{"-nostdin", "-v", "error", "-threads", "1", "-filter_threads", "1"};
+    // Seeking, even to zero, can skip the sole attached picture in an MP3.
+    if (seconds >= 1) args << "-ss" << QString::number(qint64(seconds));
+    return args << "-i" << path << "-map" << "0:v:0" << "-frames:v" << "1"
+                << "-vf" << "scale=448:300:force_original_aspect_ratio=decrease" << "-f" << "image2pipe"
+                << "-c:v" << "mjpeg" << "-threads" << "1" << "pipe:1";
 }
 
 QQuickImageResponse *HistoryStills::requestImageResponse(const QString &id, const QSize &) {
@@ -403,8 +410,7 @@ QVariantList History::groups() const {
         card["readable"] = state.readable;
         const double position = card["position"].toDouble();
         const double sample = position > 1 && !card["watched"].toBool() ? position : card["duration"].toDouble() * .3;
-        const auto encoded = card["path"].toString().toUtf8().toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals);
-        card["still"] = QStringLiteral("image://history/%1/%2").arg(qint64(sample)).arg(QString::fromLatin1(encoded));
+        card["still"] = HistoryStills::url(card["path"].toString(), sample);
         card["next"] = index >= 0 && index + 1 < state.files.size() ? dir.filePath(state.files.at(index + 1)) : QString();
         card["history"] = rows;
         if (state.expanded) {
