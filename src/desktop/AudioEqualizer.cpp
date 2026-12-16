@@ -1,0 +1,91 @@
+#include "AudioEqualizer.h"
+#include <QtMinMax>
+#include <cmath>
+#include <mpv/client.h>
+
+namespace {
+constexpr int centers[] = {60, 250, 1000, 3500, 10000};
+}
+
+AudioEqualizer::Levels AudioEqualizer::preset(const QString &name) {
+    if (name == "bass") return {6, 3, 0, 0, 0};
+    if (name == "vocal") return {-2, -2, 2, 4, 1};
+    return {};
+}
+
+double AudioEqualizer::ceiling() const {
+    char *value = mpv_get_property_string(mpv, "audio-out-params/format");
+    const QByteArray format(value);
+    mpv_free(value);
+    // Integer output clips at full level before mpv applies the volume.
+    if (!format.isEmpty() && !format.startsWith("float") && !format.startsWith("double")) return 1;
+    return qBound(1., 1 / qMax(.001, volume), 8.);
+}
+
+bool AudioEqualizer::send(const char *filter, const char *option, const QByteArray &value) {
+    const char *args[] = {"af-command", "equalizer", option, value.constData(), filter, nullptr};
+    return mpv_command(mpv, args) >= 0;
+}
+
+bool AudioEqualizer::write() {
+    const double limit = ceiling();
+    // Double precision returns the original samples when every band is at zero.
+    QByteArray chain = "@equalizer:lavfi=[aformat=sample_fmts=dblp";
+    for (size_t i = 0; i < levels.size(); ++i)
+        chain += ",equalizer@band" + QByteArray::number(int(i)) + "=f=" + QByteArray::number(centers[i]) +
+                 ":t=o:w=2:g=" + QByteArray::number(levels[i]);
+    // alimiter can't limit above full level. Dividing by eight and multiplying back is exact.
+    chain += ",alimiter@limiter=level_in=0.125:level_out=8:limit=" + QByteArray::number(limit / 8, 'f', 6) +
+             ":level=0:attack=5:release=50:latency=1]";
+    const char *args[] = {"af", "add", chain.constData(), nullptr};
+    if (mpv_command(mpv, args) < 0) return false;
+    applied = written = levels;
+    appliedCeiling = writtenCeiling = limit;
+    return installed = true;
+}
+
+bool AudioEqualizer::begin(bool audioOnly) {
+    active = audioOnly;
+    installed = false;
+    if (!active || levels == Levels{}) return false;
+    return write();
+}
+
+void AudioEqualizer::setLevels(const Levels &value) {
+    levels = value;
+    if (!active) return;
+    if (!installed) {
+        if (levels != Levels{}) write();
+        return;
+    }
+    for (size_t i = 0; i < levels.size(); ++i) {
+        if (levels[i] == applied[i]) continue;
+        // mpv refuses until new filters have received audio, as when a band moves quickly.
+        if (!send(("equalizer@band" + QByteArray::number(int(i))).constData(), "g", QByteArray::number(levels[i]))) { write(); return; }
+        applied[i] = levels[i];
+    }
+}
+
+void AudioEqualizer::setVolume(int percent) {
+    // mpv's volume is cubic.
+    volume = std::pow(percent / 100., 3);
+    if (!installed) return;
+    const double limit = ceiling();
+    if (limit == appliedCeiling) return;
+    if (send("alimiter@limiter", "limit", QByteArray::number(limit / 8, 'f', 6))) appliedCeiling = limit;
+    else write();
+}
+
+void AudioEqualizer::commit() {
+    if (!installed) return;
+    if (levels != Levels{}) {
+        if (written != levels || writtenCeiling != ceiling()) write();
+        return;
+    }
+    const char *args[] = {"af", "remove", "@equalizer", nullptr};
+    installed = mpv_command(mpv, args) < 0;
+}
+
+void AudioEqualizer::outputChanged() {
+    if (installed && (written != levels || writtenCeiling != ceiling())) write();
+}

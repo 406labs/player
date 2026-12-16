@@ -26,6 +26,9 @@ QImage PreviewImages::requestImage(const QString &, QSize *size, const QSize &) 
 Playback::Playback(PreviewImages *provider, History &recent, bool headless) : history(recent), images(provider) {
     client.reset(mpv_create());
     if (!client) qFatal("Cannot create libmpv");
+    equalizer = std::make_unique<AudioEqualizer>(handle());
+    // Integer output would clip a boost before mpv applies the volume.
+    mpv_set_option_string(handle(), "audio-format", "float");
     for (const auto &[name, value] : {std::pair{"vo", "libmpv"}, {"hwdec", "auto-safe"},
             {"keep-open", "yes"}, {"load-scripts", "no"}, {"ytdl", "no"},
             {"config", "no"}, {"audio-display", "no"}, {"input-default-bindings", "no"},
@@ -52,6 +55,7 @@ Playback::Playback(PreviewImages *provider, History &recent, bool headless) : hi
         level = qBound(0, settings.value("volume", 80).toInt(), 100);
     unmuted = level ? level : qBound(1, settings.value("unmuted", 80).toInt(), 100);
     mpv_set_option_string(handle(), "volume", QByteArray::number(level).constData());
+    equalizer->setVolume(level);
     if (mpv_initialize(handle()) < 0) qFatal("Cannot initialize libmpv");
     seekTimeout.setSingleShot(true);
     seekTimeout.setInterval(3000);
@@ -169,6 +173,7 @@ void Playback::setVolume(int value) {
     if (level == value) return;
     level = value;
     if (level) unmuted = level;
+    equalizer->setVolume(level);
     command({"set", "volume", QString::number(level)});
     QSettings settings;
     if (settings.value("playbackSettings/rememberVolume", true).toBool()) {
@@ -230,6 +235,7 @@ void Playback::chooseTrack(bool audio, int id) {
 }
 bool Playback::selectTrack(bool audio, int id) {
     const auto value = id ? QByteArray::number(id) : QByteArray("no");
+    if (audio) equalizer->commit();
     if (mpv_set_property_string(handle(), audio ? "aid" : "sid", value.constData()) < 0) return false;
     if (!audio && id) mpv_set_property_string(handle(), "sub-visibility", "yes");
     refreshTracks();
@@ -483,6 +489,7 @@ void Playback::seekTo(double seconds, bool forward, bool feedback) {
     const double target = qBound(0., seconds, duration);
     if (!seekTimeout.isActive() || seekTarget != target) {
         const auto time = QByteArray::number(target, 'g', 15);
+        equalizer->commit();
         const char *args[] = {"seek", time.constData(), "absolute+exact", nullptr};
         const int result = mpv_command(handle(), args);
         if (result < 0) { fail(mpv_error_string(result)); return; }
@@ -556,6 +563,7 @@ void Playback::resetMedia() {
     save();
     restoreDecoder();
     emit mediaChanging();
+    equalizer->end();
     cancelScrubAndSeek();
     clearCompletion();
     clearPreview();
@@ -612,7 +620,7 @@ void Playback::openAt(const QString &path, double seconds) {
 void Playback::load() {
     // Hold the new file until its selected tracks, timing and start time are restored.
     command({"loadfile", file, "replace", "-1",
-             "pause=yes,aid=auto,sid=auto,sub-visibility=yes,audio-delay=0,sub-delay=0,sub-speed=1"});
+             "pause=yes,aid=auto,sid=auto,sub-visibility=yes,audio-delay=0,sub-delay=0,sub-speed=1,af="});
 }
 void Playback::fileLoaded() {
     char *path = mpv_get_property_string(handle(), "path");
@@ -625,6 +633,7 @@ void Playback::fileLoaded() {
     demuxerStart = 0;
     mpv_get_property(handle(), "demuxer-start-time", MPV_FORMAT_DOUBLE, &demuxerStart);
     restoreTracks();
+    const bool equalized = equalizer->begin(!hasVideo);
     if (!hasVideo) {
         // File tags are distinct from stream names and the filename used for navigation.
         auto tag = [this](const char *key) {
@@ -641,6 +650,8 @@ void Playback::fileLoaded() {
     const double start = record.resumePosition();
     if (requestedStart >= 0) seekTo(requestedStart, false, false);
     else if (start > 0 && duration - start > 5) seekTo(start, false, false);
+    // Replace the audio mpv buffered before the equalizer was added.
+    else if (equalized) seekTo(0, false, false);
     emit mediaReady();
     history.opened(file, duration, record.bookmarks.size(), navigation.chapterTitle(record.position),
                    !hasVideo, audioTitle, audioArtist);
@@ -701,6 +712,7 @@ void Playback::drain() {
                 if (loaded && paused) command({"frame-back-step"});
             }
         }
+        if (event->event_id == MPV_EVENT_AUDIO_RECONFIG) equalizer->outputChanged();
         if (event->event_id == MPV_EVENT_FILE_LOADED) {
             fileLoaded();
         } else if (event->event_id == MPV_EVENT_END_FILE) {

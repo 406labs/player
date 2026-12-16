@@ -102,4 +102,33 @@ Column {
             }
         }
     }
+    SettingsCard {
+        spacing: page.compact ? 8 : 12
+        Item {
+            // The segments move below the heading when they don't fit beside it.
+            readonly property bool stacked: heading.implicitWidth + 12 + sounds.width > width
+            width: parent.width; height: stacked ? heading.height + 8 + sounds.height : sounds.height
+            SettingsText {
+                id: heading
+                width: implicitWidth
+                y: parent.stacked ? 0 : (sounds.height - height) / 2
+                heading: true; text: qsTr("Equalizer")
+            }
+            SettingsSegments {
+                id: sounds
+                objectName: "equalizerSounds"
+                readonly property var keys: ["flat", "bass", "vocal"]
+                x: parent.stacked ? 0 : parent.width - width
+                y: parent.stacked ? heading.height + 8 : 0
+                label: qsTr("Equalizer")
+                options: [qsTr("Flat"), qsTr("Bass boost"), qsTr("Vocal clarity")]
+                current: keys.indexOf(prefs.equalizer)
+                onChosen: index => prefs.equalizer = keys[index]
+            }
+        }
+        SettingsText {
+            secondary: true
+            text: qsTr("Applies to audio files. Videos keep their original sound.")
+        }
+    }
 }

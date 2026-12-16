@@ -64,6 +64,7 @@ jobs:
         working-directory: src/desktop
         # Match the VM's Qt and mpv packages. Xvfb uses software OpenGL.
         run: |
+          bash update/pull-ci-image.sh ubuntu:26.04
           docker run --rm -v "$PWD:/src" -w /src -e PLAYER_QT_SOAK_SECONDS -e RUNNER_ARCH \
             -e DEBIAN_FRONTEND=noninteractive ubuntu:26.04 bash -ec '
               apt-get update
@@ -173,6 +174,7 @@ jobs:
           persist-credentials: false
       - name: Build on the oldest supported Ubuntu
         run: |
+          bash src/desktop/update/pull-ci-image.sh ubuntu:24.04
           docker run --rm -v "$PWD:/player" -w /player/src/desktop ubuntu:24.04 \
             bash update/prepare-appimage.sh dist
       - name: Check a clean Ubuntu 24.04
@@ -188,6 +190,7 @@ jobs:
             '
       - name: Check the current Fedora, mounting the AppImage as a desktop does
         run: |
+          bash src/desktop/update/pull-ci-image.sh fedora:latest
           docker run --rm -v "$PWD:/player:ro" -w /player/src/desktop \
             --device /dev/fuse --cap-add SYS_ADMIN --security-opt apparmor=unconfined fedora:latest bash -ec '
               dnf install -y --setopt=install_weak_deps=False \
