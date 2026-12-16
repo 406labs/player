@@ -19,6 +19,7 @@ Item {
         width: parent.width / scale; height: parent.height / scale
         player: playback
         style: prefs.audioView
+        intensity: prefs.audioIntensity
         title: playback.audioTitle
         running: visible && playback.loaded && !playback.paused &&
                  (headless || (scene.Window.window && scene.Window.window.visible &&

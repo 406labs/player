@@ -50,6 +50,7 @@ Column {
                         width: page.compact ? Math.round(parent.width * .56) : parent.width
                         height: page.compact ? 58 : Math.round(Math.min(width * 9 / 16, page.Window.height * .21))
                         style: option.key
+                        intensity: prefs.audioIntensity
                         title: qsTr("Daybreak")
                     }
                     Text {
@@ -64,6 +65,24 @@ Column {
             VisualizerChoice { key: "mixtape"; text: qsTr("Mixtape") }
             VisualizerChoice { key: "orbit"; text: qsTr("Orbit") }
             VisualizerChoice { key: "jellyfish"; text: qsTr("Jellyfish") }
+        }
+        Item {
+            width: parent.width; height: intensity.height
+            SettingsText {
+                width: parent.width - intensity.width - 12
+                anchors.verticalCenter: parent.verticalCenter
+                text: qsTr("Visualizer intensity")
+            }
+            SettingsSegments {
+                id: intensity
+                objectName: "visualizerIntensity"
+                readonly property var keys: ["gentle", "normal", "intense"]
+                anchors.right: parent.right
+                label: qsTr("Visualizer intensity")
+                options: [qsTr("Gentle"), qsTr("Normal"), qsTr("Intense")]
+                current: keys.indexOf(prefs.audioIntensity)
+                onChosen: index => prefs.audioIntensity = keys[index]
+            }
         }
     }
 }

@@ -8,6 +8,7 @@ AudioVisualizer::AudioVisualizer() {
     timer.setInterval(33);
     connect(&timer, &QTimer::timeout, this, &AudioVisualizer::advance);
     connect(this, &AudioVisualizer::styleChanged, this, [this] { update(); });
+    connect(this, &AudioVisualizer::intensityChanged, this, [this] { update(); });
     connect(this, &AudioVisualizer::titleChanged, this, [this] { update(); });
     connect(this, &AudioVisualizer::runningChanged, this, [this] { update(); });
     // A stationary sample for the previews in Settings.
