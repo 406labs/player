@@ -55,6 +55,10 @@
                 || !keyPress(Qt::Key_End) || !until("End scrolls to the oldest version", [&] {
                 return list->property("atYEnd").toBool();
             })) return false;
+            // By default macOS tabs only to text fields and lists. Check with its Keyboard navigation setting on.
+            auto *hints = QGuiApplication::styleHints();
+            const auto tabs = hints->tabFocusBehavior();
+            hints->setTabFocusBehavior(Qt::TabFocusAllControls);
             if (!keyPress(Qt::Key_Home) || !keyPress(Qt::Key_Tab) || !keyPress(Qt::Key_Tab)
                 || !until("Tab reaches each release link and scrolls it into view", [&] {
                 auto *link = window.activeFocusItem();
@@ -66,10 +70,13 @@
                 || !keyPress(Qt::Key_Space) || !until("Done marks the notes as read", [&] {
                 return !news->property("visible").toBool() && stored() == "3.0.0" && !updated.pending();
             })) return false;
+            // Escape works with the default too.
+            hints->setTabFocusBehavior(Qt::TabFocusBehavior(Qt::TabFocusTextControls | Qt::TabFocusListControls));
             if (!QMetaObject::invokeMethod(&root, "openWhatsNew") || !until("Help reopens every version's notes", [&] {
                 return news->property("opened").toBool() && news->property("releases").toList().size() == 3;
             })) return false;
             if (!keyPress(Qt::Key_Escape) || !until("Escape closes the notes", [&] {
                 return !news->property("visible").toBool() && item("historyHome")->isVisible();
             })) return false;
+            hints->setTabFocusBehavior(tabs);
         }

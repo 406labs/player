@@ -34,6 +34,7 @@
 #include <QQuickWindow>
 #include <QQuickItem>
 #include <QScreen>
+#include <QStyleHints>
 #include <QThread>
 #include <cmath>
 #include "PlaybackSoak.h"
