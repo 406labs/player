@@ -94,8 +94,18 @@ int main(int argc, char **argv) {
         CHECK(read(name) == before);
     }
     CHECK(preview("tone.mp3", 0).isNull() && preview("tone.mp3", 1025).isNull());
-    CHECK(encode({"-f", "lavfi", "-i", "color=size=64x64:duration=0.1", "-i", "tone.mp3", "-c:v", "mpeg4", "movie.mp4"}));
+    CHECK(encode({"-f", "lavfi", "-i", "color=red:size=160x90:duration=0.1", "-i", "tone.mp3", "-c:v", "mpeg4", "movie.mp4"}));
     CHECK(preview("movie.mp4").isNull());
+#ifdef Q_OS_WIN
+    // Existing Windows defaults share one thumbnail handler for MP3s and movies.
+    CHECK(encode({"-f", "lavfi", "-i", "color=red:size=120x90:duration=2", "-vf", "setsar=4/3", "-c:v", "mpeg4", "silent.mkv"}));
+    for (auto name : {"movie.mp4", "silent.mkv"}) {
+        const auto before = read(name);
+        auto frame = shellPreview(app.arguments()[1], name);
+        CHECK(frame.size() == QSize(128, 72) && frame.pixelColor(64, 36).red() > 230);
+        CHECK(read(name) == before);
+    }
+#endif
     QFile bad("bad.mp3");
     CHECK(bad.open(QIODevice::WriteOnly) && bad.write("broken") == 6);
     bad.close();

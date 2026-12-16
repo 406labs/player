@@ -124,7 +124,7 @@ function Assert-Removed($Scope) {
 $user = Get-Scope $false
 $machine = Get-Scope $true
 $playerKeys = 'Software\Classes\Applications\player.exe', 'Software\Classes\406labs.Player.Media',
-              'Software\Classes\406labs.Player.Audio', 'Software\Classes\.mkv'
+              'Software\Classes\406labs.Player.Audio', 'Software\Classes\406labs.Player.Video', 'Software\Classes\.mkv'
 $preexisting = @(foreach ($root in 'HKCU:', 'HKLM:') {
     foreach ($key in $playerKeys) { if (Test-Path -LiteralPath "$root\$key") { "$root\$key" } }
 })

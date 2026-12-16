@@ -66,7 +66,7 @@ public:
         if (FAILED(stream->Stat(&stat, STATFLAG_NONAME))) return E_FAIL;
         try {
             Input file(stream.Get(), stat.cbSize.QuadPart);
-            auto image = audioThumbnail(file, qMin(side, 1024u));
+            auto image = explorerThumbnail(file, qMin(side, 1024u));
             if (image.isNull()) return E_FAIL;
             *bitmap = image.convertToFormat(QImage::Format_ARGB32_Premultiplied).toHBITMAP();
             if (!*bitmap) return E_OUTOFMEMORY;

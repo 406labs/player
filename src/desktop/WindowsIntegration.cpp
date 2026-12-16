@@ -17,10 +17,9 @@
 #endif
 
 namespace {
-// Keep the old Media ProgID working for existing defaults. Scope the new
-// thumbnail handler to Player's audio associations, never shared suffix keys.
+// Advertise distinct types for new choices. Never write shared suffix handlers.
 QString association(const QString &suffix) {
-    return audioSuffixes().contains(suffix) ? WindowsIntegration::audioProgId : WindowsIntegration::progId;
+    return audioSuffixes().contains(suffix) ? WindowsIntegration::audioProgId : WindowsIntegration::videoProgId;
 }
 
 #ifdef Q_OS_WIN
@@ -167,7 +166,7 @@ QString WindowsIntegration::legacyApplicationKey() const {
 }
 
 QString WindowsIntegration::progIdKey() const {
-    return classes() + "\\" + progId;
+    return classes() + "\\" + legacyProgId;
 }
 
 QString WindowsIntegration::openWithKey(const QString &suffix) const {
@@ -202,7 +201,7 @@ std::optional<bool> WindowsIntegration::chosenFor(const QString &extension) {
             || result == HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND)) return false;
     if (result != S_OK) return std::nullopt;
     const auto chosen = QString::fromWCharArray(id);
-    return chosen.compare(progId, Qt::CaseInsensitive) == 0 ||
+    return chosen.compare(legacyProgId, Qt::CaseInsensitive) == 0 ||
            chosen.compare(association(extension.mid(1)), Qt::CaseInsensitive) == 0;
 #else
     Q_UNUSED(extension);
@@ -229,6 +228,7 @@ QString WindowsIntegration::settingsUrl() const {
 bool WindowsIntegration::remove() {
 #ifdef Q_OS_WIN
     bool ok = deleteKey(applicationKey()) && deleteKey(legacyApplicationKey()) && deleteKey(progIdKey());
+    ok = deleteKey(classes() + "\\" + videoProgId) && ok;
     ok = deleteKey(classes() + "\\" + audioProgId) && ok;
     ok = deleteKey(classes() + "\\CLSID\\" + thumbnailClass) && ok;
     if (readString(registeredApps(), "Player") == capabilities())
@@ -237,7 +237,7 @@ bool WindowsIntegration::remove() {
     // Cover every suffix any version registered. Keep other apps' entries and defaults.
     for (const auto &suffix : mediaSuffixes()) {
         const auto key = openWithKey(suffix);
-        ok = deleteValue(key, progId) && deleteValue(key, audioProgId) &&
+        ok = deleteValue(key, legacyProgId) && deleteValue(key, videoProgId) && deleteValue(key, audioProgId) &&
              deleteIfEmpty(key) && deleteIfEmpty(classes() + "\\." + suffix) && ok;
     }
     ok = (!QFile::exists(shortcut()) || QFile::remove(shortcut())) && ok;
@@ -249,7 +249,8 @@ bool WindowsIntegration::remove() {
 }
 
 QList<WindowsIntegration::RegistryValue> WindowsIntegration::registryValues() const {
-    const auto key = applicationKey(), type = progIdKey();
+    const auto key = applicationKey(), legacy = progIdKey();
+    const auto video = classes() + "\\" + videoProgId;
     const auto audio = classes() + "\\" + audioProgId;
     const auto server = classes() + "\\CLSID\\" + thumbnailClass + "\\InprocServer32";
     const auto dll = QFileInfo(where.executable).path() + "/player-audio-thumbnail.dll";
@@ -260,12 +261,15 @@ QList<WindowsIntegration::RegistryValue> WindowsIntegration::registryValues() co
         {key + "\\shell\\open\\command", {}, command()},
         {server, {}, QDir::toNativeSeparators(dll)},
         {server, "ThreadingModel", "Apartment"},
+        // An upgrade cannot change UserChoice. Media still needs to handle MP3s
+        // as well as videos. New Video choices keep Windows' own thumbnailer.
+        {legacy + thumbnailSlot, {}, thumbnailClass},
         {audio + thumbnailSlot, {}, thumbnailClass},
         {capabilities(), "ApplicationName", "Player"},
         {capabilities(), "ApplicationDescription", "Play local video and audio files"},
         {capabilities(), "ApplicationIcon", icon}};
-    for (const auto &id : {type, audio}) {
-        values.append({id, {}, id == audio ? "Player audio file" : "Player media file"});
+    for (const auto &id : {legacy, video, audio}) {
+        values.append({id, {}, id == audio ? "Player audio file" : id == video ? "Player video file" : "Player media file"});
         values.append({id + "\\DefaultIcon", {}, icon});
         // Explorer composites the active ProgID's badge. Resource 1 is player.ico.
         values.append({id, "TypeOverlay", "\"" + QDir::toNativeSeparators(where.executable) + "\",-1"});

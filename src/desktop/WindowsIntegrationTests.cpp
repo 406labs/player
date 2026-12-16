@@ -71,7 +71,9 @@ int main() {
     CHECK(touch(first));
     // Windows lists its own apps for .mp4. Those entries and the default must survive.
     CHECK(write(classes + "\\.mp4", {}, "Other.mp4") && write(classes + "\\.mp4\\OpenWithProgids", "Other.mp4", {}));
-    const QString progId = WindowsIntegration::progId;
+    const QString progId = WindowsIntegration::legacyProgId;
+    const QString videoId = WindowsIntegration::videoProgId;
+    const auto video = classes + "\\" + videoId;
     const auto type = classes + "\\" + progId;
     const QString audioId = WindowsIntegration::audioProgId;
     const auto audio = classes + "\\" + audioId;
@@ -100,11 +102,14 @@ int main() {
     CHECK(value(apps, "Player") == capabilities);
     CHECK(integration.settingsUrl() == "ms-settings:defaultapps?registeredAppUser=Player");
     for (const auto &ext : {".mp4", ".mkv", ".mov", ".webm", ".avi"})
-        CHECK(value(capabilities + "\\FileAssociations", ext) == progId);
+        CHECK(value(capabilities + "\\FileAssociations", ext) == videoId);
     for (const auto &ext : {".mp3", ".m4a", ".flac", ".ogg", ".wav"})
         CHECK(value(capabilities + "\\FileAssociations", ext) == audioId);
     CHECK(value(audio + slot) == WindowsIntegration::thumbnailClass);
-    CHECK(!exists(type + slot) && !exists(classes + "\\.mp3" + slot));
+    CHECK(value(type + slot) == WindowsIntegration::thumbnailClass);
+    CHECK(!exists(video + slot) && !exists(classes + "\\.mp3" + slot) && !exists(classes + "\\.mp4" + slot));
+    CHECK(value(video + "\\shell\\open\\command") == commandFor(first));
+    CHECK(value(video, "TypeOverlay") == value(type, "TypeOverlay"));
     CHECK(value(classes + "\\.wav" + slot) == "Existing provider");
     CHECK(value(audio + "\\shell\\open\\command") == commandFor(first));
     CHECK(value(audio, "TypeOverlay") == value(type, "TypeOverlay"));
@@ -129,7 +134,7 @@ int main() {
     CHECK(value(type + "\\shell\\open\\command") == commandFor(first));
     CHECK(value(type + "\\shell\\open", "FriendlyAppName") == "Player");
     for (const auto &suffix : {"mkv", "mp4", "m2ts"})
-        CHECK(hasValue(classes + "\\." + suffix + "\\OpenWithProgids", progId));
+        CHECK(hasValue(classes + "\\." + suffix + "\\OpenWithProgids", videoId));
     for (const auto &suffix : {"mp3", "m4a", "aac", "flac", "ogg", "wav", "opus", "aiff"})
         CHECK(hasValue(classes + "\\." + suffix + "\\OpenWithProgids", audioId));
     CHECK(!exists(classes + "\\.ts"));
@@ -203,11 +208,12 @@ int main() {
     CHECK(!hasValue(apps, "Player") && !exists(capabilities) && hasValue(apps, "Other"));
     CHECK(value(choice, "ProgId") == progId);
     CHECK(!exists(app) && !exists(type) && !QFile::exists(menu + "/Player.lnk"));
-    CHECK(!exists(audio) && !exists(provider));
+    CHECK(!exists(audio) && !exists(video) && !exists(provider));
     CHECK(value(classes + "\\.wav" + slot) == "Existing provider");
     // Keys Player created are gone. Other apps' entries stay.
     CHECK(!exists(classes + "\\.mkv") && !exists(classes + "\\.mp3"));
     CHECK(value(classes + "\\.mp4") == "Other.mp4" && hasValue(classes + "\\.mp4\\OpenWithProgids", "Other.mp4"));
     CHECK(!hasValue(classes + "\\.mp4\\OpenWithProgids", progId));
+    CHECK(!hasValue(classes + "\\.mp4\\OpenWithProgids", videoId));
     CHECK(other.remove());
 }

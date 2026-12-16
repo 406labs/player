@@ -1,12 +1,10 @@
 #include "AudioThumbnail.h"
+#include "ThumbnailFrame.h"
 #include <QPainter>
 #include <algorithm>
 #include <array>
 #include <cmath>
 extern "C" {
-#include <libavformat/avformat.h>
-#include <libavcodec/avcodec.h>
-#include <libavutil/time.h>
 #include <libswresample/swresample.h>
 #include <libswscale/swscale.h>
 }
@@ -101,10 +99,12 @@ struct Reader {
         return avcodec_open2(decoder, codec, nullptr) == 0;
     }
 
-    QImage cover(AVStream *stream, int side) {
-        if (!openDecoder(stream) || avcodec_send_packet(decoder, &stream->attached_pic) < 0 ||
-            avcodec_receive_frame(decoder, frame) < 0 || frame->width <= 0 || frame->height <= 0) return {};
-        auto size = QSize(frame->width, frame->height).scaled(side, side, Qt::KeepAspectRatio);
+    QImage picture(AVStream *stream, int side) {
+        if (!openDecoder(stream) || !readThumbnailFrame(input, stream, decoder, packet, frame, deadline)) return {};
+        const auto sar = av_guess_sample_aspect_ratio(input, stream, frame);
+        double width = frame->width * (sar.num > 0 && sar.den > 0 ? av_q2d(sar) : 1.);
+        double scale = side / std::max(width, double(frame->height));
+        const QSize size(std::max(1, qRound(width * scale)), std::max(1, qRound(frame->height * scale)));
         QImage image(size, QImage::Format_ARGB32);
         if (image.isNull()) return {};
         auto *scaler = sws_getContext(frame->width, frame->height, AVPixelFormat(frame->format),
@@ -142,7 +142,8 @@ struct Reader {
         return wave.draw(side);
     }
 
-    QImage decode(int side) {
+    QImage decode(int side, bool allowVideo) {
+        if (!source.isReadable() || source.isSequential() || side <= 0 || side > 1024) return {};
         if (!input || !packet || !frame || !source.seek(0)) return {};
         auto *buffer = static_cast<uint8_t *>(av_malloc(32768));
         if (!buffer) return {};
@@ -153,24 +154,30 @@ struct Reader {
         input->probesize = 4 * 1024 * 1024;
         input->max_analyze_duration = AV_TIME_BASE;
         input->protocol_whitelist = av_strdup("");
-        input->format_whitelist = av_strdup("mp3,flac,ogg,wav,aiff,aac,mov,mp4,m4a,3gp,3g2,mj2");
+        input->format_whitelist = av_strdup(allowVideo
+            ? "mp3,flac,ogg,wav,aiff,aac,mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,asf,flv,mpeg,mpegts"
+            : "mp3,flac,ogg,wav,aiff,aac,mov,mp4,m4a,3gp,3g2,mj2");
         if (avformat_open_input(&input, nullptr, nullptr, nullptr) < 0 ||
             avformat_find_stream_info(input, nullptr) < 0 || expired(this)) return {};
-        int track = av_find_best_stream(input, AVMEDIA_TYPE_AUDIO, -1, -1, nullptr, 0);
-        if (track < 0) return {};
-        AVStream *picture = nullptr;
+        AVStream *cover = nullptr;
         for (unsigned i = 0; i < input->nb_streams; ++i) {
             auto *stream = input->streams[i];
             if (stream->codecpar->codec_type != AVMEDIA_TYPE_VIDEO) continue;
-            if (!(stream->disposition & AV_DISPOSITION_ATTACHED_PIC)) return {};
-            if (!picture) picture = stream;
+            if (!(stream->disposition & AV_DISPOSITION_ATTACHED_PIC))
+                return allowVideo ? picture(stream, side) : QImage{};
+            if (!cover) cover = stream;
         }
-        return picture ? cover(picture, side) : waveform(track, side);
+        int track = av_find_best_stream(input, AVMEDIA_TYPE_AUDIO, -1, -1, nullptr, 0);
+        if (track < 0) return {};
+        return cover ? picture(cover, side) : waveform(track, side);
     }
 };
 }
 
 QImage audioThumbnail(QIODevice &source, int side) {
-    if (!source.isReadable() || source.isSequential() || side <= 0 || side > 1024) return {};
-    return Reader{source}.decode(side);
+    return Reader{source}.decode(side, false);
+}
+
+QImage explorerThumbnail(QIODevice &source, int side) {
+    return Reader{source}.decode(side, true);
 }
