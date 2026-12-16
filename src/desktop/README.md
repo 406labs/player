@@ -116,7 +116,7 @@ Open a local file, drop it into the window, or pass its path on the command line
 | Cycle audio / subtitles including Off | A / S |
 | Adjust subtitle / audio timing by 0.1 seconds | [ and ] / Shift with [ and ] |
 | Fullscreen / restore | F / Escape |
-| Picture in picture | Ctrl+Alt+P (Command+Option+P on macOS) |
+| Picture in picture for video / Mini player for audio | Ctrl+Alt+P (Command+Option+P on macOS) |
 
 The left sidebar slides in beside the video and playback controls. For files with chapters, select **Chapters** to search by title or jump to a chapter. **Current chapter** clears the filter and returns to the playing chapter. On narrow windows the panel can cover part of the video to leave room for the controls.
 
@@ -131,6 +131,10 @@ Hold and drag the timeline to pause temporarily. Releasing it restores the prior
 Under **Settings → Playback**, choose **Audio → When a track finishes** and **Video → When a video finishes** independently. Both start with your previous setting, or **Ask every time** for a new profile. Remembering a choice at the end of playback changes only that media type. Autoplay skips other media types and stops at the last matching file in the folder. Manual Previous and Next still navigate the whole folder. **General** controls volume and track preferences and can restore all playback defaults.
 
 ### Audio-only playback
+
+Choose **View → Mini Player** or click the picture-in-picture button on the playback bar. On narrow windows, look under **More**. The mini player stays above other windows and shows the cover, title, artist and time remaining. Use Previous, Play/Pause and Next or your media keys. Drag the cover or title to move the window.
+
+Press **Escape**, double-click the cover or click **Restore window** to switch back. Switching views keeps your position and play/pause state. The mini player stays open between audio tracks. Opening a video or returning to History restores the full window. On Wayland, the compositor controls placement and whether a window stays on top.
 
 Open **Settings → Playback → Audio** and select a preview. **Horizon** (the default) shows a sunset reflected on water. **Mixtape** shows a cassette with moving reels and level meters. **Orbit** surrounds a spinning record with frequency bars. **Jellyfish** drifts underwater, pulsing with the bass as its tentacles sway and its bell shimmers. Your choice applies immediately and is saved for the next launch.
 

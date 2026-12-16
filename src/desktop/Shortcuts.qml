@@ -167,9 +167,9 @@ PanelPopup {
                     Entry { action: qsTr("Trim by frame / second"); keys: "← / → · " + panel.shift + "← / →" }
 
                     Section { text: qsTr("Window & app") }
-                    Entry { action: qsTr("Picture in picture"); keys: panel.primaryAlt + "P" }
+                    Entry { action: qsTr("Picture in picture / Mini player"); keys: panel.primaryAlt + "P" }
                     Entry { action: qsTr("Toggle fullscreen"); keys: panel.primary + "F / F" }
-                    Entry { action: qsTr("Exit fullscreen / PiP"); keys: "Esc" }
+                    Entry { action: qsTr("Exit fullscreen, PiP or Mini player"); keys: "Esc" }
                     Entry { action: qsTr("Settings"); keys: panel.primary + "," }
                     Entry { visible: !panel.mac; action: qsTr("Application menu"); keys: "F10" }
                     Entry { action: qsTr("Keyboard shortcuts"); keys: panel.primary + "/" }

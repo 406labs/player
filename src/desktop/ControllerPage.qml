@@ -87,7 +87,7 @@ Column {
                     Option { key: "volume"; text: qsTr("Volume") }
                     Option { key: "audio"; text: qsTr("Audio tracks") }
                     Option { key: "cc"; text: qsTr("Subtitles") }
-                    Option { key: "pip"; text: qsTr("Picture in Picture") }
+                    Option { key: "pip"; text: qsTr("Picture in Picture / Mini player") }
                     Option { key: "full"; text: qsTr("Full screen") }
                 }
                 SettingsText { secondary: true; text: qsTr("Play/pause and the progress bar stay visible.") }

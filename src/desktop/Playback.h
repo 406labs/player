@@ -39,6 +39,7 @@ class Playback : public QObject {
     Q_PROPERTY(QString path READ path NOTIFY tracksChanged)
     Q_PROPERTY(bool loaded MEMBER loaded NOTIFY changed)
     Q_PROPERTY(bool hasVideo MEMBER hasVideo NOTIFY tracksChanged)
+    Q_PROPERTY(bool audioOnly READ audioOnly NOTIFY tracksChanged)
     Q_PROPERTY(double videoAspect MEMBER videoAspect NOTIFY changed)
     Q_PROPERTY(QString nextFile MEMBER nextFile NOTIFY completionChanged)
     Q_PROPERTY(QString videoPolicy READ videoPolicy WRITE setVideoPolicy NOTIFY policyChanged)
@@ -66,6 +67,7 @@ public:
     Q_PROPERTY(bool hasNext READ hasNext NOTIFY folderChanged)
     bool hasPrevious() const { return previousIndex >= 0; }
     bool hasNext() const { return nextIndex >= 0; }
+    bool audioOnly() const { return !hasVideo && !audioTracks.isEmpty(); }
     Navigation navigation{*this};
     const QString &mediaPath() const { return file; }
     SubtitleTiming timing() const { return record.subtitleTiming(subtitleKey); }

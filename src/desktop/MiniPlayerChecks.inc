@@ -1,0 +1,127 @@
+        {
+            const auto full = window.geometry();
+            const auto flags = window.flags();
+            const auto pipWidth = QSettings().value("pip/width");
+            const auto pipX = QSettings().value("pip/x");
+            const auto mini = [&] {
+                return root.property("miniPlayer").toBool() && window.flags().testFlag(Qt::WindowStaysOnTopHint)
+                    && window.flags().testFlag(Qt::FramelessWindowHint) && !rail->isVisible()
+                    && window.size() == QSize(360, 112) && item("miniPlay") && item("miniPlay")->isVisible()
+                    && !item("audioVisualizer")->property("running").toBool() && !feedback->isVisible();
+            };
+            const auto restored = [&] {
+                return !root.property("compact").toBool() && window.geometry() == full && window.flags() == flags
+                    && window.minimumSize() == QSize(320, 200) && rail->isVisible();
+            };
+            const auto music = QFileInfo(originalFile).dir();
+            player.openAt(music.filePath("Music/Tagged.mp3"), 3.);
+            if (!until("mini player fixture has playback and cover art", [&] {
+                return player.loaded && player.position > 3.1 && player.hasNext() &&
+                    item("audioCover") && item("audioCover")->isVisible();
+            })) return false;
+            click(item("play"), .5);
+            if (!until("pause the full audio view", [&] { return player.paused; })) return false;
+            const double position = player.position;
+            click(pip, .5);
+            if (!until("mini player preserves paused position, cover, title and artist", [&] {
+                return mini() && player.paused && std::abs(player.position - position) < .05 &&
+                    item("audioCover")->isVisible() && item("audioTitle")->property("text") == "Daybreak" &&
+                    item("audioArtist")->isVisible() && item("audioArtist")->property("text") == "Elia West" &&
+                    item("miniPlay")->property("symbol") == "play";
+            })) return false;
+            if (!output.isEmpty()) capture().save(output + ".mini-player.png");
+            const auto appearance = qualityPrefs->property("appearance");
+            qualityPrefs->setProperty("appearance", QVariantMap{{"mode", 1}, {"selected", -1}});
+            if (!until("mini player follows light mode and keeps the embedded cover", [&] {
+                const auto image = capture();
+                auto *cover = item("audioCover");
+                const auto art = image.pixelColor(cover->mapToScene(cover->boundingRect().center()).toPoint());
+                return image.pixelColor(6, 6) == Qt::white && item("audioTitle")->property("color").value<QColor>() == Qt::black &&
+                    art.red() > 220 && art.blue() < 40 && player.paused;
+            })) return false;
+            if (!output.isEmpty()) capture().save(output + ".mini-light.png");
+            qualityPrefs->setProperty("appearance", appearance);
+            const auto start = window.position();
+            drag({50,50}, {-80,70});
+            if (!wayland && !until("mini player drags by its artwork", [&] {
+                return window.position() == start + QPoint(-80,70);
+            })) return false;
+            const auto moved = window.position();
+            click(item("miniRestore"), .5);
+            if (!until("returning from mini player keeps pause and video PiP preferences", [&] {
+                return restored() && player.paused && std::abs(player.position - position) < .05 &&
+                    QSettings().value("pip/width") == pipWidth && QSettings().value("pip/x") == pipX;
+            })) return false;
+            if (!space() || !until("resume audio in the full player", [&] {
+                return !player.paused && player.position > position + .1;
+            })) return false;
+            auto *shortcut = root.findChild<QObject *>("toggleCompactShortcut");
+            const double playing = player.position;
+            if (!shortcut || !shortcut->property("enabled").toBool() ||
+                !QMetaObject::invokeMethod(shortcut, "activated") ||
+                !until("mini player shortcut keeps playing and restores its own position", [&] {
+                    return mini() && !player.paused && player.position > playing && (wayland || moved == window.position());
+                })) return false;
+            click(item("miniPlay"), .5);
+            if (!until("mini player pause updates the main controls", [&] {
+                return mini() && player.paused && item("play")->property("symbol") == "play";
+            })) return false;
+            // DesktopMedia dispatches play/pause through the same model without registering media keys here.
+            player.togglePause();
+            if (!until("external playback change updates the mini player", [&] {
+                return mini() && !player.paused && item("miniPlay")->property("symbol") == "pause";
+            })) return false;
+            click(item("miniNext"), .5);
+            if (!until("next track uses the filename and record and disables next at folder end", [&] {
+                return mini() && player.loaded && item("audioTitle")->property("text") == "Unplayed" &&
+                    !item("audioArtist")->isVisible() && item("audioRecord")->isVisible() &&
+                    !item("miniNext")->isEnabled() && item("miniPrevious")->isEnabled();
+            })) return false;
+            if (!output.isEmpty()) capture().save(output + ".mini-untagged.png");
+            click(item("miniPrevious"), .5);
+            if (!until("previous track restores tagged details without leaving mini player", [&] {
+                return mini() && player.loaded && item("audioCover")->isVisible() &&
+                    item("audioTitle")->property("text") == "Daybreak" && item("audioArtist")->isVisible();
+            })) return false;
+            const double beforeRestore = player.position;
+            click(item("miniRestore"), .5);
+            if (!until("restoring while playing resumes visualization without interrupting audio", [&] {
+                return restored() && !player.paused && player.position > beforeRestore &&
+                    item("audioVisualizer")->property("running").toBool();
+            })) return false;
+            window.resize(320, 200);
+            // The utility row lays out its overflow button on the next frame.
+            if (!until("narrow audio controls move into More", [&] {
+                return item("more")->isVisible() && !pip->isVisible() && rail->width() == window.width();
+            })) return false;
+            click(item("more"), .5);
+            if (!until("More offers the mini player in a narrow window", [&] {
+                return tools->property("opened").toBool() && item("compactAction")->isVisible() &&
+                    item("compactAction")->property("text") == "Mini player";
+            })) return false;
+            if (!output.isEmpty()) capture().save(output + ".mini-menu.png");
+            click(item("compactAction"), .5);
+            if (!until("More opens the floating audio controls", [&] {
+                return mini() && !tools->property("visible").toBool();
+            })) return false;
+            player.setAudioPolicy("ask");
+            player.open(music.filePath("Music/Prelude.m4a"));
+            if (!until("opening another audio track keeps the mini player", [&] {
+                return mini() && player.loaded && player.position > .1 && player.title == "Prelude.m4a";
+            }) || !finish() || !until("track completion prompt fits inside the mini player", [&] {
+                return mini() && prompt->property("opened").toBool() && player.nextFile == "Tagged.mp3" &&
+                    prompt->property("height").toReal() <= window.height();
+            })) return false;
+            if (!output.isEmpty()) capture().save(output + ".mini-prompt.png");
+            keyPress(Qt::Key_Return);
+            if (!until("mini player advances from the prompt", [&] {
+                return mini() && player.loaded && player.title == "Tagged.mp3" && !prompt->property("visible").toBool();
+            })) return false;
+            click(item("miniPrevious"), .5);
+            if (!until("reaching a video restores the prior window and regular PiP action", [&] {
+                return player.loaded && player.hasVideo && window.size() == QSize(320, 200) && window.flags() == flags &&
+                    !root.property("compact").toBool() && item("compactAction")->property("text") == "Picture in picture" &&
+                    orientedVideo();
+            })) return false;
+            window.setGeometry(full);
+        }
