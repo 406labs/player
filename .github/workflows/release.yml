@@ -84,7 +84,7 @@ jobs:
             ubuntu:26.04 bash -ec '
               apt-get update
               apt-get install -y --no-install-recommends /src/preview/*.deb \
-                xvfb xauth fonts-dejavu-core desktop-file-utils python3-nautilus
+                xvfb xauth fonts-dejavu-core desktop-file-utils python3-nautilus gir1.2-gdkpixbuf-2.0
               desktop-file-validate /usr/share/applications/player.desktop
               test -s /usr/share/icons/hicolor/512x512/apps/player.png
               test -x /usr/bin/player-audio-thumbnailer

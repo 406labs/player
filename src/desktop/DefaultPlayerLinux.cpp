@@ -6,6 +6,12 @@
 #include <QtConcurrentRun>
 
 namespace {
+void syncAudioThumbnails() {
+    // dpkg replaces the extension on disk, but an open Files window still runs
+    // the old copy. Do the per-user setup on Player's first launch as well.
+    QProcess::startDetached("/usr/bin/python3", {"-IB", "/usr/share/nautilus-python/extensions/player_emblem.py"});
+}
+
 std::optional<QString> xdg(const QString &program, const QStringList &arguments) {
     QProcess process;
     process.start(program, arguments);
@@ -17,6 +23,7 @@ std::optional<QString> xdg(const QString &program, const QStringList &arguments)
 
 DefaultPlayer::System DefaultPlayer::platform(Kind kind) {
     if (QCoreApplication::applicationFilePath() != "/usr/bin/player") return {};
+    if (kind == Kind::Audio) syncAudioThumbnails();
     return xdgSystem(kind, QStandardPaths::findExecutable("xdg-mime"), "/usr/share/applications/player.desktop");
 }
 
@@ -36,9 +43,13 @@ DefaultPlayer::System DefaultPlayer::xdgSystem(Kind kind, const QString &program
         const auto app = xdg(program, {"query", "default", type});
         if (!app) return std::nullopt;
         return *app == "player.desktop";
-    }, [program](const QStringList &missing, Completion done) {
+    }, [program, kind](const QStringList &missing, Completion done) {
         QtConcurrent::run([program, missing] {
             return xdg(program, QStringList{"default", "player.desktop"} + missing).has_value();
-        }).then(qApp, std::move(done));
+        }).then(qApp, [kind, done = std::move(done)](bool success) {
+            if (success && kind == Kind::Audio && QCoreApplication::applicationFilePath() == "/usr/bin/player")
+                syncAudioThumbnails();
+            done(success);
+        });
     }};
 }

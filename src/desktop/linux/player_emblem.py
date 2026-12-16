@@ -2,7 +2,47 @@
 from functools import cache
 from pathlib import Path
 
-from gi.repository import Gio, GLib, GObject, Nautilus
+from gi.repository import Gio, GLib
+
+
+def _local_audio_failure(marker):
+    import hashlib
+
+    # GNOME writes Thumb::URI in an uncompressed PNG text chunk. Read only
+    # bounded metadata without decoding images or following paths in the cache.
+    if marker.is_symlink() or not marker.is_file():
+        return False
+    with marker.open("rb") as stream:
+        data = stream.read(16384)
+    key = b"tEXtThumb::URI\0"
+    start = data.find(key)
+    if start < 4 or not data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return False
+    end = start + 4 + int.from_bytes(data[start - 4:start], "big")
+    uri = data[start + len(key):end]
+    if end > len(data) or not uri.startswith(b"file:///"):
+        return False
+    if marker.stem != hashlib.md5(uri, usedforsecurity=False).hexdigest():
+        return False
+    return uri.lower().endswith((b".mp3", b".m4a", b".aac", b".flac", b".wav", b".aiff", b".ogg", b".opus"))
+
+
+def _retry_audio_failures(stamp):
+    # GNOME doesn't retry a failed URI until the original file changes. Read
+    # only the tiny failure records, never the media or successful previews.
+    failures = Path(GLib.get_user_cache_dir()) / "thumbnails/fail/gnome-thumbnail-factory"
+    try:
+        for marker in failures.glob("*.png"):
+            try:
+                if _local_audio_failure(marker):
+                    marker.unlink(missing_ok=True)
+            except OSError:
+                continue
+        # Leave later failures (for example a corrupt track) alone.
+        stamp.parent.mkdir(parents=True, exist_ok=True)
+        stamp.touch()
+    except OSError:
+        pass
 
 
 def _audio_priority(enabled, entry=Path("/usr/share/thumbnailers/player-audio.thumbnailer")):
@@ -15,11 +55,42 @@ def _audio_priority(enabled, entry=Path("/usr/share/thumbnailers/player-audio.th
             link.parent.mkdir(exist_ok=True, parents=True)
             if not link.is_symlink() and not link.exists():
                 link.symlink_to(entry)
+            return link.is_symlink() and link.readlink() == entry
         elif link.is_symlink() and link.readlink() == entry:
             link.unlink()
     except OSError:
         # A read-only profile still has the system thumbnailer.
-        pass
+        return False
+    return False
+
+
+def _sync_audio(enabled, *, files_started=False):
+    if not _audio_priority(enabled):
+        return
+    # A running Files process can keep using the previous provider and cache
+    # failures again. Give the freshly loaded extension one final retry.
+    cache = Path(GLib.get_user_cache_dir()) / "player"
+    final = cache / "audio-thumbnails-v1"
+    stamp = final if files_started else cache / "audio-thumbnails-v1-pending"
+    if final.exists() or stamp.exists():
+        return
+    if __name__ == "__main__":
+        _retry_audio_failures(stamp)
+    else:
+        # Keep cache I/O off the Files UI thread.
+        from threading import Thread
+        Thread(target=_retry_audio_failures, args=(stamp,), daemon=True).start()
+
+
+if __name__ == "__main__":
+    # Also run on Player relaunch after an in-app upgrade. python3-nautilus
+    # is optional, and a running Files process can still have the old extension.
+    app = Gio.AppInfo.get_default_for_type("audio/mpeg", False)
+    _sync_audio(app is not None and app.get_id() == "player.desktop")
+    raise SystemExit
+
+
+from gi.repository import GObject, Nautilus
 
 
 def _badge_transform(x, y, width, height, size):
@@ -125,7 +196,7 @@ class PlayerEmblem(GObject.GObject, Nautilus.InfoProvider):
         self.files = {}
         self.monitor = Gio.AppInfoMonitor.get()
         self.monitor.connect("changed", self.defaults_changed)
-        _audio_priority(self.opens("audio/mpeg"))
+        _sync_audio(self.opens("audio/mpeg"), files_started=True)
 
     def opens(self, mime):
         if mime not in self.defaults:
@@ -149,7 +220,7 @@ class PlayerEmblem(GObject.GObject, Nautilus.InfoProvider):
         previous, self.defaults = self.defaults, {}
         changed = {mime for mime, opened in previous.items() if self.opens(mime) != opened}
         if "audio/mpeg" in changed:
-            _audio_priority(self.opens("audio/mpeg"))
+            _sync_audio(self.opens("audio/mpeg"))
         if changed:
             for ref in list(self.files.values()):
                 file = ref()
