@@ -109,6 +109,8 @@ Preferences::Preferences(Playback &player) : player(player) {
     applySetting();
     audioView = settings.value("audioView").toString();
     if (audioView != "mixtape" && audioView != "orbit" && audioView != "jellyfish") audioView = "horizon";
+    audioColors = settings.value("audioColors").toString();
+    if (audioColors != "artwork" && audioColors != "theme") audioColors = "original";
     rememberVolume = settings.value("rememberVolume", true).toBool();
     previews = settings.value("previews", true).toBool();
     rememberTrackChoices = settings.value("rememberTrackChoices", true).toBool();
@@ -129,6 +131,7 @@ Preferences::Preferences(Playback &player) : player(player) {
 
     connect(this, &Preferences::playbackChanged, this, [this] {
         settings.setValue("audioView", audioView);
+        settings.setValue("audioColors", audioColors);
         settings.setValue("previews", previews);
         settings.setValue("rememberVolume", rememberVolume);
         settings.setValue("rememberTrackChoices", rememberTrackChoices);
@@ -199,6 +202,7 @@ void Preferences::clearTrackChoices() {
 
 void Preferences::resetPlayback() {
     audioView = "horizon";
+    audioColors = "original";
     quality = 0;
     emit qualityChanged();
     rememberVolume = previews = rememberTrackChoices = true;

@@ -113,6 +113,8 @@ Under **Settings → Playback**, choose **Audio → When a track finishes** and 
 
 Open **Settings → Playback → Audio** and select a preview. **Horizon** (the default) shows a sunset reflected on water. **Mixtape** shows a cassette with moving reels and level meters. **Orbit** surrounds a spinning record with frequency bars. **Jellyfish** drifts underwater, pulsing with the bass as its tentacles sway and its bell shimmers. Your choice applies immediately and is saved for the next launch.
 
+Choose the visualizer's colors above the previews. **Original** keeps each scene's own palette. **Album artwork** takes one or two prominent colors from the embedded cover and follows track changes. Tracks with a missing or unreadable cover use the original colors. **App theme** uses the active theme's background and accent, including in light themes. Changing colors leaves playback and the selected visualizer alone.
+
 Player shows the title, artist and embedded cover when available. Untagged files use the filename and a record icon. The visualizer responds to the selected track even when muted and stops when you pause. It analyzes short sections locally with FFmpeg. Video files keep their normal picture.
 
 ### Settings

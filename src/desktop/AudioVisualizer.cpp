@@ -32,6 +32,14 @@ void AudioVisualizer::setPlayer(Playback *value) {
     refreshTrack();
 }
 
+void AudioVisualizer::setColors(AudioPalette *value) {
+    if (value == tones) return;
+    if (tones) disconnect(tones, nullptr, this, nullptr);
+    tones = value;
+    if (tones) connect(tones, &AudioPalette::changed, this, [this] { update(); });
+    update();
+}
+
 void AudioVisualizer::refreshTrack() {
     const auto next = playback && playback->loaded && !playback->hasVideo
         ? MediaExtraction::input(playback->path(), MediaExtraction::selectedTrack(playback->audioTracks), true)

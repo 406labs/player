@@ -167,7 +167,8 @@
                 return audio && status && status->isVisible() && status->width() > 0 && audio->isVisible() &&
                     !audio->isEnabled() && !item("makeDefault") && !item("timelinePreviews") && !item("autoIntro") && !hasSharedControls() &&
                     item("audioCompletionChoice") && !item("videoCompletionChoice") &&
-                    visualizerGridFits() && item("visualizer_horizon")->property("chosen").toBool();
+                    visualizerGridFits() && item("visualizer_horizon")->property("chosen").toBool() &&
+                    prefs->property("audioColors") == "original" && item("audioColors")->property("current").toInt() == 0;
             }) || !shot("audio-settings")) return false;
             QMetaObject::invokeMethod(item("audioCompletionChoice"), "chosen", Q_ARG(int, 1));
             if (!until("audio autoplay changes without affecting video", [&] {
@@ -179,6 +180,23 @@
                 return QSettings().value("playbackSettings/audioView") == "mixtape" &&
                     item("visualizer_mixtape")->property("chosen").toBool() && !item("audioPresentation") && player.hasVideo;
             })) return false;
+            const auto colorChoice = [&](const char *name) -> QQuickItem * {
+                // Repeater delegates have a visual parent only.
+                auto *row = item("audioColors");
+                if (row) for (auto *segment : row->childItems()) if (segment->objectName() == name) return segment;
+                return nullptr;
+            };
+            click(colorChoice("segmentApp theme"), .5);
+            if (!until("visualizer colors are saved without changing the scene", [&] {
+                return QSettings().value("playbackSettings/audioColors") == "theme" &&
+                    QSettings().value("playbackSettings/audioView") == "mixtape" &&
+                    root.findChild<QObject *>("audioPalette")->property("active") == "theme" && player.hasVideo;
+            }) || !shot("audio-theme-colors")) return false;
+            click(colorChoice("segmentAlbum artwork"), .5);
+            if (!until("artwork colors fall back to Original without a cover", [&] {
+                return QSettings().value("playbackSettings/audioColors") == "artwork" &&
+                    root.findChild<QObject *>("audioPalette")->property("active") == "original";
+            }) || !shot("audio-artwork-colors")) return false;
             click(item("videoSettings"), .5);
             if (!until("Video restores the rendering controls", [&] {
                 return item("renderingChoiceInput") && item("renderingChoiceInput")->isVisible() && item("makeDefault") &&
@@ -235,7 +253,8 @@
                 return prefs->property("rememberVolume").toBool() && prefs->property("rememberTrackChoices").toBool() &&
                     prefs->property("previews").toBool() && player.videoPolicy() == "ask" && player.audioPolicy() == "ask" &&
                     !QSettings().value("segments/intro").toBool()
-                    && QSettings().value("playbackSettings/audioView") == "horizon";
+                    && QSettings().value("playbackSettings/audioView") == "horizon"
+                    && QSettings().value("playbackSettings/audioColors") == "original";
             })) return false;
             click(item("subtitleSettings"), .5);
             if (!until("subtitle settings opens", [&] {

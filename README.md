@@ -34,7 +34,7 @@ On a fresh Mac or Linux profile, quit the original app and choose **Import from 
 ## Listening to audio
 
 - **Find a track.** Filter History by Audio, search by title or artist, and expand **See Files** to browse tracks in a folder. Tracks without cover art show a waveform. Player leaves your audio files and tags untouched.
-- **Choose a visualizer.** Under **Settings → Playback → Audio**, pick Horizon, Mixtape, Orbit or Jellyfish.
+- **Choose a visualizer.** Under **Settings → Playback → Audio**, pick Horizon, Mixtape, Orbit or Jellyfish. Keep its original colors, or match the album artwork or your app theme.
 - **Keep music playing.** Set audio to **Always load next** and video to **Ask every time**. Player skips videos between tracks in the same folder.
 
 ## Watching a series
