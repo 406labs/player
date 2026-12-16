@@ -7,6 +7,10 @@ Item {
     objectName: "audioPresentation"
     property real bottomInset: 0
     readonly property real margin: Math.max(12, Math.min(32, width * .034, height * .06))
+    // Theme colors can make the scene light, so the details follow the theme too.
+    readonly property bool themed: audioPalette.active === "theme"
+    readonly property color backdrop: themed ? ui.background : "#040912"
+    readonly property color ink: themed ? ui.ink : "white"
     readonly property string stateLabel: playback.paused ? qsTr("Paused") : qsTr("Playing")
     Accessible.role: Accessible.StaticText
     Accessible.name: [playback.audioTitle, playback.audioArtist, stateLabel].filter(Boolean).join(", ")
@@ -19,6 +23,7 @@ Item {
         width: parent.width / scale; height: parent.height / scale
         player: playback
         style: prefs.audioView
+        colors: audioPalette
         intensity: prefs.audioIntensity
         title: playback.audioTitle
         running: visible && playback.loaded && !playback.paused &&
@@ -30,8 +35,8 @@ Item {
         width: parent.width
         height: Math.min(parent.height, details.height * 2 + scene.bottomInset + 2 * scene.margin)
         gradient: Gradient {
-            GradientStop { position: 0; color: "#00040912" }
-            GradientStop { position: 1; color: "#ee040912" }
+            GradientStop { position: 0; color: Qt.alpha(scene.backdrop, 0) }
+            GradientStop { position: 1; color: Qt.alpha(scene.backdrop, .93) }
         }
     }
     Item {
@@ -82,12 +87,13 @@ Item {
             spacing: 3
             Text {
                 objectName: "audioTitle"
-                width: parent.width; color: "white"; elide: Text.ElideRight
+                width: parent.width; color: scene.ink; elide: Text.ElideRight
                 text: playback.audioTitle; textFormat: Text.PlainText
                 font.pixelSize: Math.max(15, Math.min(24, scene.width * .03)); font.weight: Font.DemiBold
             }
             Text {
-                width: parent.width; color: "#c4ffffff"; elide: Text.ElideRight
+                objectName: "audioArtist"
+                width: parent.width; color: Qt.alpha(scene.ink, .77); elide: Text.ElideRight
                 visible: text.length > 0 && scene.height > 145
                 text: playback.audioArtist; textFormat: Text.PlainText
                 font.pixelSize: Math.max(12, Math.min(16, scene.width * .02))
@@ -99,9 +105,9 @@ Item {
             spacing: 4
             Glyph {
                 width: 14; height: 14; anchors.verticalCenter: parent.verticalCenter
-                symbol: playback.paused ? "pause" : "play"; ink: "white"
+                symbol: playback.paused ? "pause" : "play"; ink: scene.ink
             }
-            Text { text: scene.stateLabel; color: "white"; font.pixelSize: 12 }
+            Text { objectName: "audioState"; text: scene.stateLabel; color: scene.ink; font.pixelSize: 12 }
         }
     }
 }

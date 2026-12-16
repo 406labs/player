@@ -1,7 +1,9 @@
 #pragma once
 
+#include "AudioPalette.h"
 #include "AudioSpectrum.h"
 #include "Playback.h"
+#include <QPointer>
 #include <QQuickPaintedItem>
 
 // Settings previews use the same painter without attaching a playback session.
@@ -11,6 +13,7 @@ class AudioVisualizer : public QQuickPaintedItem {
     Q_PROPERTY(QString style MEMBER style NOTIFY styleChanged)
     Q_PROPERTY(QString intensity MEMBER intensity NOTIFY intensityChanged)
     Q_PROPERTY(QString title MEMBER title NOTIFY titleChanged)
+    Q_PROPERTY(AudioPalette *colors READ colors WRITE setColors)
     Q_PROPERTY(bool running READ running WRITE setRunning NOTIFY runningChanged)
     Q_PROPERTY(float level READ level NOTIFY frameChanged)
 public:
@@ -18,6 +21,8 @@ public:
     ~AudioVisualizer() override;
     Playback *player() const { return playback; }
     void setPlayer(Playback *value);
+    AudioPalette *colors() const { return tones; }
+    void setColors(AudioPalette *value);
     bool running() const { return timer.isActive(); }
     void setRunning(bool active);
     float level() const { return spectrum.level; }
@@ -29,11 +34,14 @@ signals:
     void runningChanged();
     void frameChanged();
 private:
+    void paintScene(QPainter &painter);
     void refreshTrack();
     void advance();
     void requestSamples(double at);
 
     Playback *playback = nullptr;
+    QPointer<AudioPalette> tones;
+    QImage canvas;
     QString style, intensity, title;
     QTimer timer;
     QElapsedTimer positionClock;

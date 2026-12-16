@@ -68,6 +68,77 @@
                 if (!output.isEmpty()) capture().save(output + "." + name + (paused ? "-paused.png" : ".png"));
                 return true;
             };
+            auto *colorPrefs = qmlContext(&root)->contextProperty("prefs").value<QObject *>();
+            auto *palette = root.findChild<QObject *>("audioPalette");
+            if (!colorPrefs || !palette) return false;
+            const auto savedAppearance = colorPrefs->property("appearance");
+            // Average the scene above the track details, which keep their own colors.
+            const auto sceneColor = [&] {
+                const auto pixel = capture().copy(40, 10, 720, 380).scaled(1, 1, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+                return pixel.pixelColor(0, 0);
+            };
+            // Only text and its backdrop remain in this strip, so its extremes give the contrast.
+            const auto detailsContrast = [&] {
+                const auto luminance = [](const QColor &color) {
+                    const auto linear = [](double x) { return x <= .04045 ? x / 12.92 : std::pow((x + .055) / 1.055, 2.4); };
+                    return .2126 * linear(color.redF()) + .7152 * linear(color.greenF()) + .0722 * linear(color.blueF());
+                };
+                const auto image = capture();
+                double contrast = 21;
+                for (const char *name : {"audioTitle", "audioArtist", "audioState"}) {
+                    auto *text = item(name);
+                    const auto ink = text->property("color").value<QColor>();
+                    const QRectF area(text->mapToScene({}), QSizeF(text->property("contentWidth").toReal(), text->height()));
+                    // Sample just outside the glyphs.
+                    for (double x = area.left(); x < area.right(); x += 4) {
+                        const auto back = image.pixelColor(int(x), int(area.top()) - 1);
+                        const auto front = QColor::fromRgbF(
+                            back.redF() + (ink.redF() - back.redF()) * ink.alphaF(),
+                            back.greenF() + (ink.greenF() - back.greenF()) * ink.alphaF(),
+                            back.blueF() + (ink.blueF() - back.blueF()) * ink.alphaF());
+                        const double a = luminance(front), b = luminance(back);
+                        contrast = std::min(contrast, (std::max(a, b) + .05) / (std::min(a, b) + .05));
+                    }
+                }
+                return contrast;
+            };
+            const auto recolor = [&](const QString &source, const QVariantMap &appearance, const char *label, auto matches) {
+                const double before = player.position;
+                colorPrefs->setProperty("appearance", appearance);
+                colorPrefs->setProperty("audioColors", source);
+                for (const char *style : {"horizon", "mixtape", "orbit", "jellyfish"}) {
+                    colorPrefs->setProperty("audioView", style);
+                    if (!until(label, [&] {
+                        return palette->property("active").toString() == source && player.paused && player.loaded &&
+                            std::abs(player.position - before) < .05 && colorPrefs->property("audioView") == style &&
+                            QSettings().value("playbackSettings/audioColors").toString() == source &&
+                            matches(sceneColor()) && detailsContrast() >= 4.5;
+                    })) {
+                        qWarning() << style << sceneColor() << detailsContrast();
+                        return false;
+                    }
+                    if (!output.isEmpty()) capture().save(output + ".colors-" + QString(label).replace(' ', '-') + "-" + style + ".png");
+                }
+                return true;
+            };
+            if (!recolor("artwork", savedAppearance.toMap(), "artwork tints every paused visualizer", [](const QColor &color) {
+                    return color.red() > color.green() && color.green() > color.blue() && color.red() > color.blue() * 1.5;
+                }) ||
+                !recolor("theme", {{"mode", 2}, {"selected", -1}}, "Mono dark removes color", [](const QColor &color) {
+                    return color.hsvSaturation() < 6 && color.value() < 150;
+                }) ||
+                !recolor("theme", {{"mode", 1}, {"selected", -1}}, "theme changes recolor the visualizer", [](const QColor &color) {
+                    return color.hsvSaturation() < 6 && color.value() > 120;
+                }) ||
+                !recolor("theme", {{"mode", 1}, {"selected", 2}}, "Paper light keeps details legible", [](const QColor &color) {
+                    return color.red() > color.blue() + 10 && color.value() > 120;
+                })) return false;
+            colorPrefs->setProperty("appearance", savedAppearance);
+            colorPrefs->setProperty("audioColors", "original");
+            colorPrefs->setProperty("audioView", "horizon");
+            if (!until("Original restores the scene's own palette", [&] {
+                return palette->property("active") == "original" && sceneColor().hsvSaturation() > 60;
+            })) return false;
             if (!choose("mixtape") || !choose("orbit") || !choose("jellyfish")) return false;
             const auto bell = [&] { return capture().copy(300, 80, 200, 110); };
             const auto pausedBell = bell();
@@ -140,6 +211,19 @@
             if (!choose("orbit") || !choose("jellyfish")) return false;
             const auto playingBell = bell();
             if (!until("Jellyfish moves as playback advances", [&] { return bell() != playingBell; })) return false;
+            colorPrefs->setProperty("audioColors", "artwork");
+            if (!until("artwork colors apply while playing", [&] {
+                return palette->property("active") == "artwork" && !player.paused && item("audioVisualizer")->property("running").toBool();
+            })) return false;
+            player.open(QFileInfo(originalFile).dir().filePath("Music/Prelude.m4a"));
+            if (!until("a track without a cover keeps the original colors", [&] {
+                return player.loaded && player.title == "Prelude.m4a" && palette->property("active") == "original";
+            })) return false;
+            player.open(QFileInfo(originalFile).dir().filePath("Music/Tagged.mp3"));
+            if (!until("the next cover supplies new colors", [&] {
+                return player.loaded && player.title == "Tagged.mp3" && palette->property("active") == "artwork";
+            })) return false;
+            colorPrefs->setProperty("audioColors", "original");
             const auto full = window.size();
             window.resize(320, 200);
             if (!until("compact audio keeps the track title and playing state", [&] {

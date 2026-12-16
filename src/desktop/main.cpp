@@ -436,6 +436,7 @@ int main(int argc, char **argv) {
     }
 #endif
     qmlRegisterType<VideoSurface>("PlayerPrototype", 1, 0, "VideoSurface");
+    qmlRegisterType<AudioPalette>("PlayerPrototype", 1, 0, "AudioPalette");
     qmlRegisterType<AudioVisualizer>("PlayerPrototype", 1, 0, "AudioVisualizer");
     QOpenGLContext context;
     QOffscreenSurface surface;

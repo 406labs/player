@@ -37,6 +37,7 @@ class Playback : public QObject {
     Q_PROPERTY(QString audioTitle MEMBER audioTitle NOTIFY changed)
     Q_PROPERTY(QString audioArtist MEMBER audioArtist NOTIFY changed)
     Q_PROPERTY(QString audioCover MEMBER audioCover NOTIFY tracksChanged)
+    Q_PROPERTY(QString path READ path NOTIFY tracksChanged)
     Q_PROPERTY(bool loaded MEMBER loaded NOTIFY changed)
     Q_PROPERTY(bool hasVideo MEMBER hasVideo NOTIFY tracksChanged)
     Q_PROPERTY(double videoAspect MEMBER videoAspect NOTIFY changed)

@@ -427,6 +427,18 @@ FocusScope {
     readonly property bool clipEditing: clips.editing
     readonly property bool visualSyncOpen: bottom.opened
     readonly property bool audioSyncOpen: audioMotion.opened
+    AudioPalette {
+        id: audioPalette
+        objectName: "audioPalette"
+        source: prefs.audioColors
+        background: ui.background; accent: ui.accent
+        Binding on cover {
+            // Keep the last cover's colors while the next track loads.
+            when: playback.loaded
+            value: playback.audioCover.length > 0 ? playback.path : ""
+            restoreMode: Binding.RestoreNone
+        }
+    }
     Preferences { id: settings }
     PanelPopup {
         id: next
