@@ -6,13 +6,13 @@ Player plays local video and audio on **macOS, Windows and Linux**. The same Qt 
 
 ## Install Player
 
-Download Player 1.1.0 below, or choose another build from [Releases](https://github.com/406labs/player/releases). The [latest release](https://github.com/406labs/player/releases/latest) excludes betas and release candidates. Each package has a matching `.sha256` file.
+Download Player 1.2.0 below, or choose another build from [Releases](https://github.com/406labs/player/releases). The [latest release](https://github.com/406labs/player/releases/latest) excludes betas and release candidates. Each package has a matching `.sha256` file.
 
 | Platform | Intel or AMD (x64) | Arm (ARM64) |
 | --- | --- | --- |
-| macOS 15+ | — | [DMG](https://github.com/406labs/player/releases/download/v1.1.0/Player-1.1.0-macOS-arm64.dmg) |
-| Windows | [MSI](https://github.com/406labs/player/releases/download/v1.1.0/Player-1.1.0-Windows-x86_64.msi) · [portable ZIP](https://github.com/406labs/player/releases/download/v1.1.0/Player-1.1.0-Windows-x86_64.zip) | [MSI](https://github.com/406labs/player/releases/download/v1.1.0/Player-1.1.0-Windows-arm64.msi) · [portable ZIP](https://github.com/406labs/player/releases/download/v1.1.0/Player-1.1.0-Windows-arm64.zip) |
-| Ubuntu 26.04 | [DEB](https://github.com/406labs/player/releases/download/v1.1.0/Player-1.1.0-Linux-x86_64.deb) | [DEB](https://github.com/406labs/player/releases/download/v1.1.0/Player-1.1.0-Linux-arm64.deb) |
+| macOS 15+ | — | [DMG](https://github.com/406labs/player/releases/download/v1.2.0/Player-1.2.0-macOS-arm64.dmg) |
+| Windows | [MSI](https://github.com/406labs/player/releases/download/v1.2.0/Player-1.2.0-Windows-x86_64.msi) · [portable ZIP](https://github.com/406labs/player/releases/download/v1.2.0/Player-1.2.0-Windows-x86_64.zip) | [MSI](https://github.com/406labs/player/releases/download/v1.2.0/Player-1.2.0-Windows-arm64.msi) · [portable ZIP](https://github.com/406labs/player/releases/download/v1.2.0/Player-1.2.0-Windows-arm64.zip) |
+| Ubuntu 26.04 | [DEB](https://github.com/406labs/player/releases/download/v1.2.0/Player-1.2.0-Linux-x86_64.deb) | [DEB](https://github.com/406labs/player/releases/download/v1.2.0/Player-1.2.0-Linux-arm64.deb) |
 
 - **Mac** — Open the DMG, drag **Player** to **Applications**, then eject the disk image. The in-app updater uses the ZIP.
 - **Windows** — Run the MSI. It installs for your account without an administrator prompt. For a portable copy, extract the entire ZIP to a folder you can write to, then run `player.exe`.
@@ -24,11 +24,18 @@ Download Player 1.1.0 below, or choose another build from [Releases](https://git
 
 Back up your profile and keep the previous app until you’ve checked your history, playback positions and preferences.
 
-- **Player 1.0, betas and release candidates** — Install 1.1.0 manually once. These versions look for the old `Player-Qt` package names, so **Settings → Updates** doesn't offer it. Your profile carries over, and later updates arrive in the app. On Windows, delete the old portable folder afterwards. On Ubuntu, the DEB replaces `player-qt-preview`.
+- **Player 1.1.0** — Check **Settings → Updates** or install the matching package above. Your current autoplay choice carries over to both audio and video. You can change each one separately under **Settings → Playback**.
+- **Player 1.0, betas and release candidates** — Install 1.2.0 manually once. These versions look for the old `Player-Qt` package names, so **Settings → Updates** doesn't offer it. Your profile carries over, and later updates arrive in the app. On Windows, delete the old portable folder afterwards. On Ubuntu, the DEB replaces `player-qt-preview`.
 - **Original Mac app** — Choose **Player → Check for Updates** for stable releases. To try a release candidate, install its ZIP manually.
 - **Linux AppImage** — Install the DEB manually. Keep the AppImage if you want to switch back.
 
 On a fresh Mac or Linux profile, quit the original app and choose **Import from Player** on first launch. Player copies your data and leaves the original profile intact. See [import and rollback](src/desktop/README.md#first-launch-and-rollback) for existing profiles and recovery.
+
+## Listening to audio
+
+- **Find a track.** Filter History by Audio, search by title or artist, and expand **See Files** to browse tracks in a folder. Tracks without cover art show a waveform. Player leaves your audio files and tags untouched.
+- **Choose a visualizer.** Under **Settings → Playback → Audio**, pick Horizon, Mixtape, Orbit or Jellyfish.
+- **Keep music playing.** Set audio to **Always load next** and video to **Ask every time**. Player skips videos between tracks in the same folder.
 
 ## Watching a series
 
