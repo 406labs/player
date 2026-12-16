@@ -82,6 +82,7 @@ if(BUILD_TESTING)
 endif()
 add_executable(player-qt main.cpp AppIcon.cpp Playback.cpp Playback.h PlaybackErrors.cpp PlaybackErrors.h History.cpp History.h Navigation.cpp Navigation.h
     DesktopMedia.cpp DesktopMedia.h DesktopMenus.cpp DesktopMenus.h SingleInstance.cpp SingleInstance.h
+    AudioWaveform.cpp AudioWaveform.h
     SubtitleSync.cpp SubtitleSync.h ClipExport.cpp ClipExport.h ClipFormat.cpp ClipFormat.h
     AudioVisualizer.cpp AudioVisualizer.h AudioArtwork.cpp AudioSpectrum.cpp AudioSpectrum.h MediaExtraction.h
     Segments.cpp Segments.h

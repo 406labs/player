@@ -29,9 +29,11 @@
                     soundAt(*sync, 2.4) && soundAt(*sync, 6.4) && soundAt(*sync, 9.4);
             })) return false;
             player.setDelay(true, .2);
-            if (!until("subtitle waveform follows the audio offset", [&] {
-                return soundAt(*sync, 2.6) && soundAt(*sync, 6.6) && !soundAt(*sync, 6.4);
-            })) return false;
+            if (!soundAt(*sync, 2.6) || !soundAt(*sync, 6.6) || soundAt(*sync, 6.4) || !sync->waveformStatus().isEmpty()) {
+                qCritical("FAIL subtitle waveform moves with the audio offset without decoding again");
+                return false;
+            }
+            qInfo("PASS subtitle waveform moves with the audio offset without decoding again");
             player.setDelay(true, 0);
             auto *lines = item("subtitleTimeline");
             const auto secondLine = [&]() -> QQuickItem * {

@@ -29,6 +29,7 @@ private:
 class Playback : public QObject {
     friend class Navigation;
     friend class Segments;
+    friend class AudioWaveform;
     friend class SubtitleSync;
     friend class ClipExport;
     Q_OBJECT
