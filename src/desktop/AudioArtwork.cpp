@@ -389,7 +389,26 @@ void mixtape(QPainter &p, double width, double time, double progress, const QStr
 
 void AudioVisualizer::paint(QPainter *painter) {
     if (height() < 1 || width() < 1) return;
-    auto &p = *painter;
+    if (!tones || !tones->ramp()) {
+        canvas = {};
+        paintScene(*painter);
+        return;
+    }
+    // Paint at the texture's resolution, then replace the finished scene's colors.
+    const double ratio = painter->deviceTransform().m11();
+    const QSize size(int(std::ceil(width() * ratio)), int(std::ceil(height() * ratio)));
+    if (canvas.size() != size) canvas = QImage(size, QImage::Format_RGB32);
+    canvas.setDevicePixelRatio(ratio);
+    canvas.fill(Qt::black);
+    {
+        QPainter scene(&canvas);
+        paintScene(scene);
+    }
+    AudioPalette::recolor(canvas, *tones->ramp());
+    painter->drawImage(QPointF(), canvas);
+}
+
+void AudioVisualizer::paintScene(QPainter &p) {
     // A drawer can reduce the viewport to a sliver. Crop instead of generating
     // thousands of mountain segments for the last few pixels.
     const double scale = std::max(height() / 500, width() / 2400);

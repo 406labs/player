@@ -11,14 +11,30 @@ Column {
     DefaultPlayerCard { forAudio: true }
     SettingsCard {
         spacing: page.compact ? 8 : 12
-        Row {
-            width: parent.width; spacing: 12
-            SettingsText { id: visualizerTitle; width: implicitWidth; heading: true; text: qsTr("Audio visualizer") }
+        Item {
+            width: parent.width; height: colors.height
             SettingsText {
-                width: parent.width - visualizerTitle.width - parent.spacing
-                secondary: true; horizontalAlignment: Text.AlignRight
-                text: qsTr("Applies immediately to audio-only files.")
+                anchors { left: parent.left; right: colors.left; rightMargin: 8; verticalCenter: parent.verticalCenter }
+                heading: true; wrapMode: Text.NoWrap; elide: Text.ElideRight
+                text: qsTr("Visualizer")
             }
+            SettingsSegments {
+                id: colors
+                objectName: "audioColors"
+                readonly property var keys: ["original", "artwork", "theme"]
+                anchors.right: parent.right
+                label: qsTr("Visualizer colors")
+                options: [qsTr("Original"), qsTr("Album artwork"), qsTr("App theme")]
+                current: keys.indexOf(prefs.audioColors)
+                onChosen: index => prefs.audioColors = keys[index]
+            }
+        }
+        SettingsText {
+            visible: !page.compact
+            secondary: true
+            text: [qsTr("Each visualizer uses its own colors."),
+                   qsTr("Colors come from the current track’s cover. Tracks without one keep the original colors."),
+                   qsTr("Colors follow the background and accent of your theme.")][colors.current]
         }
         Grid {
             id: choices
@@ -47,9 +63,10 @@ Column {
                     spacing: 6
                     AudioVisualizer {
                         id: preview
-                        width: page.compact ? Math.round(parent.width * .56) : parent.width
+                        width: page.compact ? Math.round(parent.width * .56) : Math.floor(parent.width)
                         height: page.compact ? 58 : Math.round(Math.min(width * 9 / 16, page.Window.height * .21))
                         style: option.key
+                        colors: audioPalette
                         intensity: prefs.audioIntensity
                         title: qsTr("Daybreak")
                     }

@@ -34,6 +34,9 @@ if(BUILD_TESTING)
     add_executable(audio-spectrum-tests AudioSpectrumTests.cpp AudioSpectrum.cpp)
     target_link_libraries(audio-spectrum-tests PRIVATE Qt6::Core)
     add_test(NAME audio-spectrum COMMAND audio-spectrum-tests)
+    add_executable(audio-palette-tests AudioPaletteTests.cpp AudioPalette.cpp AudioPalette.h)
+    target_link_libraries(audio-palette-tests PRIVATE Qt6::Gui)
+    add_test(NAME audio-palette COMMAND audio-palette-tests)
     add_executable(update-tests UpdateTests.cpp)
     if(WIN32)
         # Windows can classify executables named "update" as elevated installers.
@@ -83,7 +86,7 @@ endif()
 add_executable(player-qt main.cpp AppIcon.cpp Playback.cpp Playback.h PlaybackErrors.cpp PlaybackErrors.h History.cpp History.h Navigation.cpp Navigation.h
     DesktopMedia.cpp DesktopMedia.h DesktopMenus.cpp DesktopMenus.h SingleInstance.cpp SingleInstance.h
     SubtitleSync.cpp SubtitleSync.h ClipExport.cpp ClipExport.h ClipFormat.cpp ClipFormat.h
-    AudioVisualizer.cpp AudioVisualizer.h AudioArtwork.cpp AudioSpectrum.cpp AudioSpectrum.h MediaExtraction.h
+    AudioVisualizer.cpp AudioVisualizer.h AudioArtwork.cpp AudioPalette.cpp AudioPalette.h AudioSpectrum.cpp AudioSpectrum.h MediaExtraction.h
     Segments.cpp Segments.h
     TVmaze.cpp TVmaze.h OpenSubtitles.cpp OpenSubtitles.h OpenSubtitlesStore.cpp OpenSubtitlesStore.h
     OpenSubtitlesData.cpp OpenSubtitlesData.h
