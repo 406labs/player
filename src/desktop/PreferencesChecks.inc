@@ -279,6 +279,10 @@
                 window.resize(660, 360);
                 item("audioSettings")->forceActiveFocus(Qt::TabFocusReason);
                 bool reached = false;
+                // macOS otherwise moves Tab only between text fields and lists.
+                auto *hints = QGuiApplication::styleHints();
+                const auto tabs = hints->tabFocusBehavior();
+                hints->setTabFocusBehavior(Qt::TabFocusAllControls);
                 for (int i = 0; i < 60 && !reached; ++i) {
                     keyPress(Qt::Key_Tab);
                     processSmokeEvents();
@@ -296,6 +300,7 @@
                     }
                     reached = focused == item("resetEqualizer");
                 }
+                hints->setTabFocusBehavior(tabs);
                 if (!until("Tab reaches every equalizer control in a small window", [&] { return reached; }) ||
                     !shot("equalizer-small")) return false;
                 click(item("resetEqualizer"), .5);

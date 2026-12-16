@@ -708,7 +708,7 @@ void Playback::drain() {
                 if (loaded && paused) command({"frame-back-step"});
             }
         }
-        if (event->event_id == MPV_EVENT_AUDIO_RECONFIG) equalizer->commit();
+        if (event->event_id == MPV_EVENT_AUDIO_RECONFIG) equalizer->outputChanged();
         if (event->event_id == MPV_EVENT_FILE_LOADED) {
             fileLoaded();
         } else if (event->event_id == MPV_EVENT_END_FILE) {

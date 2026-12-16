@@ -245,6 +245,9 @@
                     return player.loaded && !player.hasVideo && filters().contains("f=3500:t=o:w=2:g=4") && player.position > .1 && !player.paused;
                 })) return false;
                 colorPrefs->setProperty("equalizer", "flat");
+                if (filters().isEmpty()) { qCritical("FAIL returning to Flat keeps the filters while the sound plays"); return false; }
+                player.seek(2.);
+                if (!filters().isEmpty()) { qCritical() << "FAIL a seek removes flat filters" << filters(); return false; }
                 player.open(music("Music/Prelude.m4a"));
                 if (!until("a track opened in Flat has no filters", [&] {
                     return player.loaded && player.title == "Prelude.m4a" && player.position > .1 && filters().isEmpty();

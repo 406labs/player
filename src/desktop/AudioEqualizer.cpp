@@ -53,5 +53,8 @@ void AudioEqualizer::setLevels(const Levels &value) {
 }
 
 void AudioEqualizer::commit() {
-    if (installed && written != levels) write();
+    if (!installed) return;
+    if (levels != Levels{}) { if (written != levels) write(); return; }
+    const char *args[] = {"af", "remove", "@equalizer", nullptr};
+    installed = mpv_command(mpv, args) < 0;
 }

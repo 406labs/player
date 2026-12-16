@@ -20,9 +20,11 @@ public:
     // buffered before this call lacks the equalizer.
     bool begin(bool audioOnly);
     void end() { active = installed = false; }
-    // mpv rebuilds its filters on a seek, a track change or a new output device,
-    // and then returns to the levels last written. Write the current ones.
+    // mpv rebuilds its filters on a seek or a track change, and then returns to the
+    // levels last written. Write the current ones first, or remove flat filters.
     void commit();
+    // A new output device resets the levels too, but doesn't hide a removal.
+    void outputChanged() { if (installed && written != levels) write(); }
 
 private:
     bool write();

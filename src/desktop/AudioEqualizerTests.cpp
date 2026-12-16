@@ -52,10 +52,12 @@ struct Player {
     AudioEqualizer equalizer{mpv};
     const QString path;
     bool failed = false;
+    // Where each step ran. A busy machine can run one late.
+    std::vector<double> at;
     Player(const QString &path, bool floating) : path(path) {
-        for (const auto &[name, value] : {std::pair{"vo", "null"}, {"vid", "no"}, {"ao", "pcm"}, {"config", "no"}, {"af", "@pace:lavfi=[arealtime=speed=2]"}})
+        for (const auto &[name, value] : {std::pair{"vo", "null"}, {"vid", "no"}, {"ao", "pcm"}, {"config", "no"}, {"af", "@pace:lavfi=[arealtime=speed=1.5]"}})
             mpv_set_option_string(mpv, name, value);
-        mpv_set_option_string(mpv, "ao-pcm-file", QFile::encodeName(path).constData());
+        mpv_set_option_string(mpv, "ao-pcm-file", path.toUtf8().constData());
         if (floating) mpv_set_option_string(mpv, "audio-format", "float");
         failed = mpv_initialize(mpv) < 0;
     }
@@ -72,7 +74,7 @@ struct Player {
     }
     // Opens the file paused, as Player does, then runs each step at its position.
     bool play(const QString &file, std::initializer_list<std::pair<double, std::function<void()>>> steps) {
-        command({"loadfile", QFile::encodeName(file).constData(), "replace", "-1", "pause=yes"});
+        command({"loadfile", file.toUtf8().constData(), "replace", "-1", "pause=yes"});
         auto step = steps.begin();
         QElapsedTimer timeout;
         timeout.start();
@@ -82,9 +84,12 @@ struct Player {
                 if (equalizer.begin(true)) command({"seek", "0", "absolute+exact"});
                 mpv_set_property_string(mpv, "pause", "no");
             }
-            if (event->event_id == MPV_EVENT_AUDIO_RECONFIG) equalizer.commit();
+            if (event->event_id == MPV_EVENT_AUDIO_RECONFIG) equalizer.outputChanged();
             if (event->event_id == MPV_EVENT_END_FILE) return step == steps.end();
-            if (step != steps.end() && position() >= step->first) (step++)->second();
+            if (step != steps.end() && position() >= step->first) {
+                at.push_back(position());
+                (step++)->second();
+            }
         }
         return false;
     }
@@ -131,13 +136,16 @@ int main() {
         };
         // Starts flat with no filters, adds Bass boost, then changes one band.
         CHECK(player.play(file("two.wav"), {{1.5, [&] { before = output(); player.equalizer.setLevels({6, 0, 0, 0, 0}); }},
-                                            {3.5, [&] { after = output(); player.equalizer.setLevels({-6, 0, 0, 0, 0}); }}}));
+                                            {3, [&] { after = output(); player.equalizer.setLevels({-6, 0, 0, 0, 0}); }}}));
         const auto result = decode(file("live.wav"));
         CHECK(result.samples.size() == source.samples.size(), << result.samples.size() << source.samples.size());
         CHECK(!before.isEmpty() && before == after, << before << after);
-        CHECK(within(result.tone(1, 60), bass) && within(result.tone(3, 60), bass + 6) && within(result.tone(5.5, 60), bass - 6),
-              << result.tone(1, 60) << result.tone(3, 60) << result.tone(5.5, 60) << bass);
-        CHECK(within(result.tone(3, 3500), presence) && within(result.tone(5.5, 3500), presence));
+        // Each change lands between its step and about half a second later.
+        const double raised = player.at[1] - .1, lowered = 5.8;
+        CHECK(player.at[1] - player.at[0] > .8 && player.at[1] < 4.8, << "steps ran too late to measure" << player.at[0] << player.at[1]);
+        CHECK(within(result.tone(1, 60), bass) && within(result.tone(raised, 60), bass + 6) && within(result.tone(lowered, 60), bass - 6),
+              << result.tone(1, 60) << result.tone(raised, 60) << result.tone(lowered, 60) << bass);
+        CHECK(within(result.tone(raised, 3500), presence) && within(result.tone(lowered, 3500), presence));
         CHECK(result.jump() < source.jump() * 1.6, << result.jump() << source.jump());
     }
     {
@@ -179,7 +187,7 @@ int main() {
         mpv_handle *mpv = mpv_create();
         mpv_set_option_string(mpv, "ao", "null");
         CHECK(mpv_initialize(mpv) >= 0);
-        const auto two = QFile::encodeName(file("two.wav"));
+        const auto two = file("two.wav").toUtf8();
         const char *load[] = {"loadfile", two.constData(), "replace", "-1", "pause=yes", nullptr};
         CHECK(mpv_command(mpv, load) >= 0);
         QElapsedTimer opening;
