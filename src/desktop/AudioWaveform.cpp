@@ -128,6 +128,8 @@ void AudioWaveform::decode() {
             cache.append(std::move(buffer));
             if (cache.size() > 4) cache.removeFirst();
             message.clear();
+            // The view may have moved toward the edge of this buffer meanwhile.
+            if (desiredSpan > 0) waveform(desiredStart, desiredSpan);
         }
         emit changed();
     }, 10000);

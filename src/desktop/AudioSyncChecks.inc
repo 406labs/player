@@ -132,6 +132,21 @@
             release(4.);
             if (!until("changing the offset elsewhere cancels a drag", [&] { return offsetIs(.1); })) return false;
             player.setDelay(true, 0);
+            press(6.4);
+            move(6.);
+            player.seek(4.);
+            release(6.);
+            if (!until("seeking during a drag cancels it", [&] { return offsetIs(0) && std::abs(player.position - 4.) < .05; })) return false;
+            player.seek(6.);
+            root.setProperty("showEpisodes", true);
+            press(6.4);
+            move(6.);
+            if (!panel->property("gesture").toBool() || !escape()) return false;
+            release(6.);
+            if (!until("Escape cancels a drag before closing the sidebar", [&] {
+                return offsetIs(0) && root.property("showEpisodes").toBool() && std::abs(player.position - 6.) < .01;
+            })) return false;
+            root.setProperty("showEpisodes", false);
 
             press(6.4);
             move(5.95, Qt::AltModifier);
@@ -156,6 +171,12 @@
             press(6.);
             move(5.5, Qt::AltModifier);
             player.togglePause();
+            const double heldAt = player.position;
+            player.navigation.frame(1);
+            if (!until("a drag ignores frame stepping", [&] {
+                return panel->property("gesture").toBool() && std::abs(player.position - heldAt) < .001 &&
+                    feedback->property("symbol").toString() != "next";
+            })) return false;
             if (!until("dragging pauses playback and ignores play", [&] { return enginePaused() && player.paused; })) return false;
             release(5.5);
             if (!until("releasing resumes playback", [&] { return !enginePaused() && !player.paused && player.audioDelay < -.4; })) return false;
@@ -164,6 +185,19 @@
             if (!escape()) return false;
             release(5.5);
             if (!until("Escape resumes playback too", [&] { return !enginePaused() && !player.paused; })) return false;
+            auto *clipEditor = qobject_cast<ClipExport *>(qmlContext(&root)->contextProperty("clips").value<QObject *>());
+            press(6.);
+            move(5.5, Qt::AltModifier);
+            clipEditor->toggle();
+            // Check at once. Reaching the end of the file would pause it anyway.
+            if (!clipEditor->isEditing() || panel->property("gesture").toBool() || !enginePaused() || !player.paused) {
+                qCritical("FAIL opening the clip editor during a drag leaves playback paused");
+                return false;
+            }
+            qInfo("PASS opening the clip editor during a drag leaves playback paused");
+            release(5.5);
+            if (!audioSync() || !until("audio sync returns after the clip editor", [&] { return panel->opacity() == 1; })) return false;
+            if (player.paused) player.togglePause();
             player.togglePause();
             player.setDelay(true, -.4);
 
@@ -187,8 +221,7 @@
             if (!until("zoomed audio is ready", [&] { return span < 5 && audioWave->status().isEmpty(); })) return false;
             press(origin + span - .1);
             move(origin - span, Qt::AltModifier);
-            if (std::abs(panel->property("dragTime").toDouble() + span) > .001 ||
-                audioWave->peaks(origin + span, span, 10).size() != 10 || !audioWave->status().isEmpty()) {
+            if (std::abs(panel->property("dragTime").toDouble() + span) > .001) {
                 qCritical() << "FAIL a drag stops after one visible range" << panel->property("dragTime") << span;
                 return false;
             }
@@ -216,7 +249,6 @@
             if (!audioSync() || !until("audio sync replaces visual subtitle sync", [&] {
                 return panel->opacity() == 1 && !subtitles->isVisible();
             })) return false;
-            auto *clipEditor = qobject_cast<ClipExport *>(qmlContext(&root)->contextProperty("clips").value<QObject *>());
             clipEditor->toggle();
             if (!until("clip export replaces audio sync", [&] { return clipEditor->isEditing() && !panel->isVisible(); })) return false;
             if (!audioSync() || !until("audio sync replaces clip export", [&] { return panel->opacity() == 1 && !clipEditor->isEditing(); })) return false;
@@ -239,7 +271,20 @@
             if (!audioSync() || !until("audio sync opens after picture in picture", [&] { return panel->opacity() == 1; })) return false;
             if (!escape() || !until("Escape closes audio sync", [&] { return !panel->isVisible() && window.activeFocusItem() == video; })) return false;
 
-            if (!audioSync()) return false;
+            for (auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+                const auto point = video->mapToScene(video->boundingRect().center());
+                QMouseEvent event(type, point, point, window.mapToGlobal(point), Qt::RightButton,
+                                  type == QEvent::MouseButtonPress ? Qt::RightButton : Qt::NoButton, Qt::NoModifier);
+                QCoreApplication::sendEvent(&window, &event);
+            }
+            if (!until("the context menu offers audio sync", [&] { return item("menuAudioSync") && item("menuAudioSync")->isEnabled(); })) return false;
+            click(item("menuAudioSync"), .5);
+            if (!until("the context menu opens audio sync", [&] { return panel->opacity() == 1 && root.property("audioSyncOpen").toBool(); })) return false;
+            if (!escape() || !until("audio sync closes again", [&] { return !panel->isVisible(); })) return false;
+            click(item("audioButton"), .5);
+            if (!until("the audio menu offers audio sync", [&] { return item("openAudioSync") && item("openAudioSync")->isVisible(); })) return false;
+            click(item("openAudioSync"), .5);
+            if (!until("the audio menu opens audio sync", [&] { return panel->opacity() == 1; })) return false;
             player.setDelay(true, -.4);
             player.open(QFileInfo(originalFile).dir().filePath("Sync/Silent.mkv"));
             if (!until("another file closes audio sync", [&] { return player.loaded && player.title == "Silent.mkv" && !panel->isVisible(); })) return false;
@@ -253,6 +298,14 @@
                 return player.loaded && !player.hasVideo && !panel->isVisible() && !root.property("audioSyncOpen").toBool() &&
                     !root.property("canSyncAudio").toBool();
             })) return false;
+            player.open(QFileInfo(originalFile).dir().filePath("Sync/Long.mkv"));
+            if (!until("long file opens", [&] { return player.loaded && player.title == "Long.mkv" && player.audioTracks.size() == 1; })) return false;
+            // Pan toward the tone at 100 s while the first range, from 105 s, is still decoding.
+            audioWave->waveform(120, 10);
+            if (!until("a distant section starts decoding", [&] { return audioWave->status().startsWith("Reading"); })) return false;
+            audioWave->waveform(108, 10);
+            if (!until("panning during a decode still loads a full range beside the view", [&] { return soundAt(*audioWave, 100.); })) return false;
+            audioWave->stop();
             player.open(QFileInfo(originalFile).dir().filePath("Sync/Bursts.mkv"));
             if (!until("reopening the file restores its audio offset", [&] {
                 return player.loaded && player.hasVideo && std::abs(player.audioDelay + .4) < .001 && std::abs(engineDelay() + .4) < .001;

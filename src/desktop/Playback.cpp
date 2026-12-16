@@ -415,7 +415,6 @@ void Playback::openAdjacent(int direction) {
 }
 void Playback::toggleSubtitles() { command({"cycle", "sub-visibility"}); }
 void Playback::stepFrame(bool back) {
-    if (holding) return;
     if (!back) {
         backstepAfterRestart = false;
         command({"frame-step"});
@@ -565,7 +564,8 @@ void Playback::holdFrame() {
 void Playback::releaseFrame() {
     if (!holding) return;
     holding = false;
-    int hold = !resumeAfterHold;
+    // Opening the clip editor pauses playback and closes the panel mid-drag.
+    int hold = !resumeAfterHold || clipEditing;
     const int result = mpv_set_property(handle(), "pause", MPV_FORMAT_FLAG, &hold);
     if (result < 0) { fail(mpv_error_string(result)); return; }
     paused = hold;
@@ -574,9 +574,9 @@ void Playback::releaseFrame() {
 void Playback::resetMedia() {
     save();
     restoreDecoder();
+    holding = false;
     emit mediaChanging();
     cancelScrubAndSeek();
-    holding = false;
     clearCompletion();
     clearPreview();
     thumbnails.clear();

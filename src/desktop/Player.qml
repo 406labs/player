@@ -96,7 +96,7 @@ FocusScope {
         audioMotion.opened = false
     }
     function toggleAudioSync() {
-        if (!audioMotion.opened && !canSyncAudio) return
+        if (!audioMotion.opened && !(loaded && !compact && playback.hasVideo)) return
         const opening = !audioMotion.opened
         closeSync()
         if (clips.editing) clips.toggle()
@@ -376,8 +376,9 @@ FocusScope {
         }
         Command { glyph: "audio"; text: qsTr("Visual subtitle sync…"); keys: help.primary + "S"; onTriggered: root.openSync(true) }
         Command {
+            objectName: "menuAudioSync"
             glyph: "audio"; text: qsTr("Audio sync…"); keys: help.primaryShift + "S"
-            enabled: root.audioSyncOpen || playback.hasVideo; onTriggered: root.toggleAudioSync()
+            enabled: !root.compact && playback.hasVideo; onTriggered: root.toggleAudioSync()
         }
         Command { glyph: "search"; text: qsTr("Find subtitles online…"); keys: help.primaryShift + "D"; onTriggered: downloads.open() }
         Command { glyph: "cc"; text: qsTr("Open subtitle file…"); keys: help.primaryShift + "O"; onTriggered: playback.chooseSubtitles() }
@@ -558,10 +559,10 @@ FocusScope {
     Shortcut {
         objectName: "escape"; sequence: "Escape"; enabled: !next.visible && !toolPopup.visible && !root.modalOpen && !home.editing && !wave.editing && !clipDrawer.editingText
         onActivated: {
-            if (root.showEpisodes) root.showEpisodes = false
-            else if (wave.gesture) wave.cancelDrag()
-            else if (bottom.opened) root.openSync(true)
+            if (wave.gesture) wave.cancelDrag()
             else if (audioSync.gesture) audioSync.cancelDrag()
+            else if (root.showEpisodes) root.showEpisodes = false
+            else if (bottom.opened) root.openSync(true)
             else if (audioMotion.opened) root.toggleAudioSync()
             else if (side.opened) root.openSync(false)
             else if (clips.editing) clips.toggle()

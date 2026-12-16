@@ -39,6 +39,8 @@ Rectangle {
         target: playback
         function onTracksChanged() { panel.cancelDrag() }
         function onMediaChanging() { panel.cancelDrag() }
+        // The drag was measured against a picture that is no longer there.
+        function onSeekRequested() { panel.cancelDrag() }
         function onChanged() { if (panel.gesture && playback.audioDelay !== panel.dragFrom) panel.cancelDrag() }
     }
     Connections {
