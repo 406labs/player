@@ -17,6 +17,7 @@
 #include "VideoSurface.h"
 #include "UiWatchdog.h"
 #include "Updates.h"
+#include "ReleaseNotes.h"
 #include "WindowsIntegration.h"
 #include "SingleInstance.h"
 #ifdef Q_OS_LINUX
@@ -433,6 +434,8 @@ int main(int argc, char **argv) {
         }
     }
 #endif
+    // Preferences writes a default at startup, so look for earlier settings first.
+    const bool existingProfile = ReleaseNotes::profileExists();
     qmlRegisterType<VideoSurface>("PlayerPrototype", 1, 0, "VideoSurface");
     qmlRegisterType<AudioVisualizer>("PlayerPrototype", 1, 0, "AudioVisualizer");
     QOpenGLContext context;
@@ -463,6 +466,9 @@ int main(int argc, char **argv) {
     ClipExport exporter(player);
     QNetworkAccessManager updateNetwork;
     Updates updater(updateNetwork, smoke);
+    QFile notes(":/RELEASES.md");
+    if (!notes.open(QIODevice::ReadOnly)) qWarning("Missing release notes");
+    ReleaseNotes releaseNotes(notes.readAll(), Updates::version(), updater.beta(), existingProfile, smoke);
     // Headless runs never register with the desktop or query file associations.
     const bool desktop = !smoke && app.platformName() != "offscreen" && app.platformName() != "minimal";
     if (desktop && WindowsIntegration::supported()) {
@@ -505,6 +511,7 @@ int main(int argc, char **argv) {
     }
     Shell shell(*window, player, smoke);
     engine.rootContext()->setContextProperty("updater", &updater);
+    engine.rootContext()->setContextProperty("releaseNotes", &releaseNotes);
     engine.rootContext()->setContextProperty("defaultPlayer", &defaultPlayer);
     engine.rootContext()->setContextProperty("defaultAudioPlayer", &defaultAudioPlayer);
     engine.rootContext()->setContextProperty("onlineSubs", &onlineSubs);

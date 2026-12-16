@@ -19,7 +19,7 @@ FocusScope {
     readonly property bool loaded: playback.loaded
     // An invisible search field can still accept Space and horizontal arrows.
     onLoadedChanged: if (loaded) video.forceActiveFocus()
-    readonly property bool modalOpen: home.modalOpen || downloads.visible || navigation.visible || (headless && settings.visible) || actions.visible || help.visible
+    readonly property bool modalOpen: home.modalOpen || downloads.visible || navigation.visible || (headless && settings.visible) || actions.visible || help.visible || whatsNew.visible
     readonly property bool canControl: loaded && !episodes.editing && !syncPane.editing && !wave.editing && !clipDrawer.editingText && !modalOpen && !next.visible
     readonly property bool canStep: canControl || next.visible
     readonly property color accent: ui.accent
@@ -377,6 +377,24 @@ FocusScope {
         onSettingsRequested: { close(); settings.page = 5; settings.open() }
     }
     Shortcuts { id: help; accent: root.accent; transcriptEnabled: root.transcriptEnabled }
+    WhatsNew {
+        id: whatsNew
+        objectName: "whatsNew"
+        function show(notes) {
+            releases = notes
+            open()
+        }
+    }
+    Timer {
+        // Let a file that launched Player arrive first. Playback always wins.
+        interval: 500
+        running: releaseNotes.pending && home.visible && !root.modalOpen && !next.visible && !settings.visible
+        onTriggered: whatsNew.show(releaseNotes.updates)
+    }
+    Connections {
+        target: Qt.application
+        function onAboutToQuit() { if (whatsNew.visible) releaseNotes.seen() }
+    }
     Navigation { id: navigation; shortcutsEnabled: root.canControl; accent: root.accent }
     function openSettings() { settings.open() }
     function openAbout() {
@@ -389,6 +407,7 @@ FocusScope {
     }
     function openDownloads() { downloads.open() }
     function openShortcuts() { help.open() }
+    function openWhatsNew() { whatsNew.show(releaseNotes.all) }
     function jumpToTime() { navigation.show() }
     function toggleVisualSync() { openSync(true) }
     function toggleClipEditor() { clips.toggle() }
@@ -504,6 +523,9 @@ FocusScope {
                 if (!episodes.openingEpisode) root.showEpisodes = false
                 navigation.close()
                 downloads.close()
+                // A file opened over the notes. Offer them again back on History.
+                whatsNew.interrupted = true
+                whatsNew.close()
                 root.closeSync()
             }
             function onIndicatorRequested(symbol, text, progress) {

@@ -327,6 +327,42 @@
             if (!until("Updates shows automatic checks and a manual check", [&] {
                 return item("checkUpdates") && item("automaticUpdates") && item("automaticUpdates")->property("checked").toBool();
             }) || !shot("updates")) return false;
+            auto *shipped = root.findChild<QObject *>("settingsWhatsNew");
+            click(item("showWhatsNew"), .5);
+            if (!shipped || !until("Settings lists every version's notes", [&] {
+                return shipped->property("opened").toBool() && shipped->property("releases").toList().size() >= 4;
+            }) || !shot("updates-whats-new")) return false;
+            if (!keyPress(Qt::Key_Escape) || !until("Escape closes the notes and leaves Settings open", [&] {
+                return !shipped->property("visible").toBool() && popup->isVisible();
+            })) return false;
+            {
+                // Headless checks stay offline, so stand in for an update that was found.
+                auto *context = qmlContext(&root)->engine()->rootContext();
+                auto *updater = context->contextProperty("updater").value<QObject *>();
+                const auto count = shipped->property("releases").toList().size();
+                struct Found final : QQmlPropertyMap { Found() : QQmlPropertyMap(this, nullptr) {} } found;
+                for (const auto *name : {"version", "beta", "automatic", "progress"}) found.insert(name, updater->property(name));
+                found.insert("phase", "available");
+                found.insert("available", "9.1.0");
+                found.insert("status", "Player 9.1.0 is available (80.0 MB).");
+                found.insert("notes", ReleaseNote::rows(ReleaseNote::parse(
+                    "## 9.1.0 (2027-02-02)\n\n- Newest\n\n## 9.0.0 (2027-02-01)\n\n- Newer\n")));
+                context->setContextProperty("updater", &found);
+                const bool offered = until("an available update names its notes", [&] {
+                    return item("showWhatsNew")->property("text").toString().contains("9.1.0");
+                });
+                if (offered) click(item("showWhatsNew"), .5);
+                const bool previewed = offered && until("notes for an available update come before the installed ones", [&] {
+                    const auto list = shipped->property("releases").toList();
+                    return shipped->property("opened").toBool() && list.size() == count + 2
+                        && list[0].toMap()["version"] == "9.1.0" && list[1].toMap()["upcoming"].toBool()
+                        && !list[2].toMap()["upcoming"].toBool();
+                }) && shot("update-notes") && keyPress(Qt::Key_Escape) && until("update notes close", [&] {
+                    return !shipped->property("visible").toBool();
+                });
+                context->setContextProperty("updater", updater);
+                if (!previewed) return false;
+            }
             click(item("automaticUpdates"), .5);
             if (!until("automatic check opt-out persists", [&] {
                 return !QSettings().value("updates/automatic", true).toBool();

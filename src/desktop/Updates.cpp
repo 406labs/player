@@ -179,6 +179,8 @@ void Updates::check() {
     stopRequest();
     timer.stop();
     release = {};
+    published.clear();
+    offered.clear();
     release.installer = installed == Installation::User;
     if (offline) {
         show("idle", tr("Online checks are disabled during headless tests."));
@@ -208,6 +210,7 @@ void Updates::getPage(int number) {
             fail(tr("GitHub returned an unreadable release list."));
             return;
         }
+        published += ReleaseNote::published(page);
         if (result->rawHeader("Link").contains("rel=\"next\"")) {
             if (number >= 10) { fail(tr("Couldn’t finish reading the release list.")); return; }
             getPage(number + 1);
@@ -222,6 +225,7 @@ void Updates::getPage(int number) {
         } else {
             // Check again on the next launch if the offer was left pending.
             QSettings().remove(lastCheck);
+            offered = ReleaseNote::rows(ReleaseNote::between(published, version(), release.version, includeBeta));
             show("available", tr("Player %1 is available (%2 MB).").arg(release.version).arg(release.size / 1000000.0, 0, 'f', 1));
         }
     });

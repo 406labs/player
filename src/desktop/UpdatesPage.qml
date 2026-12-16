@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls.Basic
 
 Column {
     id: page
@@ -10,6 +11,11 @@ Column {
     readonly property bool offered: updater.phase === "available"
     readonly property bool manual: updater.phase === "manual"
 
+    WhatsNew {
+        id: whatsNew
+        objectName: "settingsWhatsNew"
+        parent: Overlay.overlay
+    }
     SettingsText { title: true; text: qsTr("Updates") }
     SettingsCard {
         spacing: 14
@@ -40,9 +46,9 @@ Column {
         }
         Flow {
             width: parent.width; spacing: 8
-            visible: !page.manual
             SettingsButton {
                 objectName: "checkUpdates"
+                visible: !page.manual
                 primary: true; height: 28
                 enabled: !page.installing && !page.downloading && !page.checking && !(page.ready && clips.running)
                 text: page.ready ? qsTr("Install and Restart") : page.offered ? qsTr("Download Update")
@@ -59,6 +65,16 @@ Column {
                 visible: page.checking || page.downloading || page.ready
                 text: page.ready ? qsTr("Discard Download") : qsTr("Cancel")
                 onClicked: updater.cancel()
+            }
+            SettingsButton {
+                objectName: "showWhatsNew"
+                height: 28
+                text: updater.notes.length ? qsTr("What’s New in %1").arg(updater.available) : qsTr("What’s New")
+                onClicked: {
+                    // Versions the update would bring come first, then the ones this copy ships with.
+                    whatsNew.releases = updater.notes.map(note => Object.assign({upcoming: true}, note)).concat(releaseNotes.all)
+                    whatsNew.open()
+                }
             }
         }
     }

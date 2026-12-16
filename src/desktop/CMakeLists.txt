@@ -11,7 +11,7 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 find_package(Qt6 6.4 REQUIRED COMPONENTS Quick OpenGL Widgets Concurrent Network)
-add_library(player-updates STATIC Updates.cpp UpdateInstall.cpp)
+add_library(player-updates STATIC Updates.cpp UpdateInstall.cpp ReleaseNotes.cpp)
 target_link_libraries(player-updates PUBLIC Qt6::Network)
 if(WIN32)
     target_link_libraries(player-updates PUBLIC ole32 shell32)
@@ -41,6 +41,10 @@ if(BUILD_TESTING)
     endif()
     target_link_libraries(update-tests PRIVATE player-updates)
     add_test(NAME updates COMMAND update-tests)
+    # Fails while VERSION.txt has no entry in RELEASES.md, so no release ships without notes.
+    add_executable(release-notes-tests ReleaseNotesTests.cpp)
+    target_link_libraries(release-notes-tests PRIVATE player-updates)
+    add_test(NAME release-notes COMMAND release-notes-tests "${CMAKE_CURRENT_SOURCE_DIR}/RELEASES.md")
     add_executable(playback-errors-tests PlaybackErrorsTests.cpp PlaybackErrors.cpp)
     target_include_directories(playback-errors-tests PRIVATE "${MPV_INCLUDE_DIR}")
     target_link_libraries(playback-errors-tests PRIVATE Qt6::Core "${MPV_LIBRARY}")
@@ -90,6 +94,7 @@ qt_add_resources(player-qt ui PREFIX "/" FILES Player.qml AudioPresentation.qml 
     update/stage-mac.sh update/relaunch-mac.sh update/windows.ps1 update/windows-msi.ps1 update/install-deb.sh
     ClipDrawer.qml SubtitleSyncPanel.qml VisualSubtitleDrawer.qml SyncButton.qml CueRow.qml PanelPopup.qml
     Timeline.qml Tools.qml Episodes.qml PipHandles.qml History.qml Navigation.qml Preferences.qml Shortcuts.qml UpdatesPage.qml
+    WhatsNew.qml RELEASES.md
     InterfaceStyle.qml ControllerRail.qml AppearancePage.qml ControllerPage.qml PlaybackPage.qml
     VideoPage.qml AudioPage.qml DefaultPlayerCard.qml
     SubtitlesPage.qml FinderPage.qml TVmazePage.qml OpenSubtitlesPage.qml OpenSubtitlesPanel.qml OpenSubtitlesAlert.qml

@@ -21,6 +21,7 @@ static QJsonObject row(QString version, QByteArray content = package) {
                       {"digest", "sha256:" + QString::fromLatin1(digest)},
                       {"browser_download_url", "https://example.org/ignored"}};
     return {{"tag_name", "v" + version}, {"draft", false}, {"prerelease", version.contains('-')},
+            {"published_at", "2027-01-02T03:04:05Z"}, {"body", "- Change\r\n\r\n### Install\r\n\r\nRun it."},
             {"assets", QJsonArray{asset}}};
 }
 
@@ -138,16 +139,20 @@ int main(int argc, char **argv) {
     updates.check();
     CHECK(await("available") && updates.available() == "3.0.0-beta.2");
     CHECK(network.requests.size() == 2 && network.requests.last().host() == "api.github.com");
+    // The notes cover every version the update brings, in the order people read them.
+    const auto offered = updates.notes();
+    CHECK(offered.size() == 2 && offered[0].toMap()["version"] == "3.0.0-beta.2" && offered[1].toMap()["version"] == "2.0.0");
+    CHECK(offered[1].toMap()["blocks"].toList().size() == 1);
     updates.downloadUpdate();
-    CHECK(await("ready") && updates.progress() == 1);
+    CHECK(await("ready") && updates.progress() == 1 && updates.notes().size() == 2);
     CHECK(network.requests.last().host() == "github.com");
     updates.cancel();
-    CHECK(updates.phase() == "idle" && updates.available().isEmpty());
+    CHECK(updates.phase() == "idle" && updates.available().isEmpty() && updates.notes().isEmpty());
     updates.setAutomatic(false);
     CHECK(!QSettings().value("updates/automatic", true).toBool());
     network.pages = {first, second};
     updates.setBeta(false);
-    CHECK(await("available") && updates.available() == "2.0.0");
+    CHECK(await("available") && updates.available() == "2.0.0" && updates.notes().size() == 1);
     for (auto bad : {QByteArray("bad! package"), QByteArray("short"), package + "extra"}) {
         network.payload = bad;
         updates.downloadUpdate();
