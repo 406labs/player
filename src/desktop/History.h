@@ -43,9 +43,9 @@ public:
     Q_INVOKABLE void setNeedsProgress(bool enabled);
     Q_INVOKABLE void collapseAll();
     Q_INVOKABLE void refreshEpisodes(const QStringList &files);
-    Q_INVOKABLE void expand(const QString &folder, bool expanded);
+    Q_INVOKABLE void expand(const QString &folder, bool audio, bool expanded);
     Q_INVOKABLE void removeFile(const QString &path);
-    Q_INVOKABLE void removeVideoFolder(const QString &folder);
+    Q_INVOKABLE void removeFolder(const QString &folder, bool audio);
     Q_INVOKABLE void clear();
     Q_INVOKABLE void clearType(bool audio);
     Q_INVOKABLE bool reveal(const QString &folder) const;
@@ -60,12 +60,15 @@ signals:
 private:
     void persist();
     void scan(const QString &folder);
-    struct Folder {
+    struct Section {
         QStringList files;
-        QStringList videos;
+        bool expanded = false;
+    };
+    struct Folder {
+        Section video, audio;
         QStringList finished;
         QVariantMap records;
-        bool expanded = false, loading = true, readable = false;
+        bool loading = true, readable = false;
         unsigned revision = 0;
     };
     QHash<QString, Folder> folders;

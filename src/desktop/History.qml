@@ -314,6 +314,7 @@ Rectangle {
             required property int index
             readonly property var modelData: home.results[index]
             readonly property var group: modelData.group
+            readonly property bool multipleTracks: group.audio && group.history.length > 1
             readonly property var tv: {
                 const rev = tvmaze.revision
                 return !group.audio && tvmaze.enabled ? tvmaze.metadata(group.path, group.filenames, group.finished) : ({})
@@ -410,13 +411,16 @@ Rectangle {
                     Text {
                         objectName: "historyTitle"
                         Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.maximumWidth: Math.ceil(implicitWidth)
-                        text: card.tv.name || card.group.show; textFormat: Text.PlainText
+                        text: card.group.audio && !card.multipleTracks ? card.group.title
+                            : card.tv.name || card.group.show || card.group.title
+                        textFormat: Text.PlainText
                         font.pixelSize: home.narrow ? 19 : 24; font.weight: Font.DemiBold
                         color: ui.text; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
                     }
                     Text {
                         visible: !!text && !home.narrow && body.width > 500
-                        text: card.tv.progress || ""; color: ui.muted; font.pixelSize: 11; padding: 4
+                        text: card.multipleTracks ? qsTr("%1 tracks").arg(card.group.history.length) : card.tv.progress || ""
+                        color: ui.muted; font.pixelSize: 11; padding: 4
                         Rectangle { anchors.fill: parent; radius: 10; color: ui.field; z: -1 }
                     }
                     Action {
@@ -431,17 +435,15 @@ Rectangle {
                     }
                     Action {
                         objectName: "historyRemoveCard"
-                        glyph: "trash"; hint: card.group.audio ? qsTr("Remove this track from history")
+                        glyph: "trash"; hint: card.group.audio ? qsTr("Remove this folder’s audio from history")
                             : qsTr("Remove this folder’s videos from history")
-                        onClicked: {
-                            if (card.group.audio) historyModel.removeFile(card.group.path)
-                            else historyModel.removeVideoFolder(card.group.folder)
-                        }
+                        onClicked: historyModel.removeFolder(card.group.folder, card.group.audio)
                     }
                 }
                 Text {
                     Layout.fillWidth: true; Layout.minimumWidth: 0
-                    text: card.group.audio ? [card.group.artist, card.group.format].filter(Boolean).join("  ·  ")
+                    text: card.group.audio ? [card.multipleTracks ? card.group.title : "", card.group.artist,
+                                              card.group.format].filter(Boolean).join("  ·  ")
                         : [card.tv.episodeLabel || card.group.episodeLabel, card.tv.episodeTitle,
                            /^episode$/i.test(card.group.chapter) ? "" : card.group.chapter].filter(Boolean).join("  ·  ")
                     color: ui.muted; textFormat: Text.PlainText; font.pixelSize: 13; font.weight: Font.DemiBold
@@ -518,22 +520,21 @@ Rectangle {
                         text: card.group.loading ? qsTr("Loading…") : !card.group.available ? qsTr("Unavailable")
                             : card.group.audio && !card.group.watched ? (card.group.position > 0 ? qsTr("Resume") : qsTr("Play"))
                             : !card.group.watched ? (body.width < 290 ? qsTr("Continue") : qsTr("Continue Watching"))
-                            : card.hasNext ? qsTr("Play Next File") : qsTr("Play Again")
+                            : !card.hasNext ? qsTr("Play Again") : card.group.audio ? qsTr("Play Next Track") : qsTr("Play Next File")
                         enabled: !card.group.loading && card.group.available
                         onClicked: home.playFile(card.hasNext ? card.nextFile : card.group.path)
                     }
                     Action {
                         id: seeFiles
                         objectName: "seeFiles"
-                        text: card.group.audio ? "" : card.group.expanded ? qsTr("Hide Files") : qsTr("See Files")
-                        glyph: card.group.audio ? "more" : ""
-                        hint: card.group.audio ? qsTr("Track options") : ""
-                        trailing: card.group.audio ? "" : card.group.expanded ? "up" : "down"
+                        readonly property string label: card.group.expanded ? qsTr("Hide Files") : qsTr("See Files")
+                        readonly property string arrow: card.group.expanded ? "up" : "down"
+                        text: body.width < 246 ? "" : label
+                        glyph: iconOnly ? arrow : ""
+                        hint: iconOnly ? label : ""
+                        trailing: iconOnly ? "" : arrow
                         anchors.verticalCenter: resume.verticalCenter
-                        onClicked: {
-                            if (card.group.audio) home.showOptions(card.group)
-                            else historyModel.expand(card.group.folder, !card.group.expanded)
-                        }
+                        onClicked: historyModel.expand(card.group.folder, card.group.audio, !card.group.expanded)
                     }
                 }
             }
@@ -541,7 +542,8 @@ Rectangle {
                 id: fileList
                 y: card.summaryHeight; width: parent.width
                 group: card.group
-                rows: group.expanded ? group.files : home.filtering && !group.audio ? card.modelData.rows : []
+                rows: group.expanded ? group.files
+                    : home.filtering && (!group.audio || card.multipleTracks) ? card.modelData.rows : []
                 viewport: cards
                 onOptions: entry => home.showOptions(entry)
             }

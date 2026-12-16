@@ -78,7 +78,7 @@
             const auto dir = latest["folder"].toString();
             const auto path = latest["path"].toString();
             history.removeFile(path);
-            history.expand(dir, true);
+            history.expand(dir, false, true);
             if (!until("See Files includes media outside history in natural order", [&] {
                 const auto group = history.groups().first().toMap();
                 const auto files = group["files"].toList();
@@ -137,7 +137,7 @@
             })) return false;
             window.resize(800, 546);
             const auto first = history.groups().first().toMap()["path"].toString();
-            history.removeVideoFolder(dir);
+            history.removeFolder(dir, false);
             if (!until("history removal keeps files and progress", [&] {
                 return History().groups().isEmpty() && QFileInfo::exists(path) && PlaybackStore().load(first).percent() > 0;
             })) return false;

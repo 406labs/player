@@ -5,6 +5,10 @@
                     scene->property("running").toBool() && item("audioTitle")->property("text") == "Audio only" &&
                     !item("audioCover")->isVisible() && capture().pixelColor(400, 160).red() > 200;
             })) return false;
+            player.open(QFileInfo(originalFile).dir().filePath("Music/Prelude.m4a"));
+            if (!until("first track in a shared music folder", [&] {
+                return player.loaded && !player.hasVideo && player.title == "Prelude.m4a";
+            })) return false;
             player.open(QFileInfo(originalFile).dir().filePath("Music/Tagged.mp3"));
             if (!until("MP3 cover art stays audio-only and the source drives the visualizer", [&] {
                 auto *scene = item("audioVisualizer");

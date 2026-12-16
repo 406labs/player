@@ -132,8 +132,10 @@ void nameRow(QVariantMap &row, const QFileInfo &file) {
     row["name"] = file.fileName();
     if (row.value("audio").toBool()) {
         const auto title = row.value("trackTitle").toString();
-        row["show"] = title.isEmpty() ? file.completeBaseName() : title;
+        row["show"] = file.dir().dirName();
+        row["title"] = title.isEmpty() ? file.completeBaseName() : title;
         row["format"] = file.suffix().toUpper();
+        row["still"] = imageUrl(file.filePath(), "audio");
         return;
     }
     // Use the same release-name parser for local titles and opt-in online matching.
@@ -264,10 +266,10 @@ void History::removeFile(const QString &path) {
     persist();
 }
 
-void History::removeVideoFolder(const QString &folder) {
+void History::removeFolder(const QString &folder, bool audio) {
     entries.removeIf([&](const QVariant &entry) {
         const auto row = entry.toMap();
-        return !isAudio(row) && QFileInfo(row["path"].toString()).absolutePath() == folder;
+        return isAudio(row) == audio && QFileInfo(row["path"].toString()).absolutePath() == folder;
     });
     persist();
 }
@@ -353,8 +355,9 @@ void History::refresh() {
     emit changed();
 }
 
-void History::expand(const QString &folder, bool expanded) {
-    folders[folder].expanded = expanded;
+void History::expand(const QString &folder, bool audio, bool expanded) {
+    auto &state = folders[folder];
+    (audio ? state.audio : state.video).expanded = expanded;
     if (expanded) scan(folder);
     emit changed();
 }
@@ -362,8 +365,8 @@ void History::expand(const QString &folder, bool expanded) {
 void History::collapseAll() {
     bool any = false;
     for (auto &folder : folders) {
-        any |= folder.expanded;
-        folder.expanded = false;
+        any |= folder.video.expanded || folder.audio.expanded;
+        folder.video.expanded = folder.audio.expanded = false;
     }
     if (any) emit changed();
 }
@@ -383,9 +386,10 @@ void History::scan(const QString &folder) {
         job->deleteLater();
         auto it = folders.find(folder);
         if (it == folders.end() || it->revision != job->result().revision) return;
-        const bool expanded = it->expanded;
-        it.value() = job->result();
-        it->expanded = expanded;
+        auto result = job->result();
+        result.video.expanded = it->video.expanded;
+        result.audio.expanded = it->audio.expanded;
+        it.value() = std::move(result);
         emit changed();
     });
     QStringList bookmarked;
@@ -399,19 +403,19 @@ void History::scan(const QString &folder) {
     }
     job->setFuture(QtConcurrent::run([dir = QDir(folder), result = state, full = needsProgress, bookmarked, knownAudio]() mutable {
         result.readable = dir.isReadable();
-        result.files = folderFiles(dir);
-        result.videos = result.files;
-        result.videos.removeIf([&](const QString &name) {
-            return knownAudio.value(name, audioSuffixes().contains(QFileInfo(name).suffix().toLower()));
-        });
-        auto files = bookmarked;
-        if (result.expanded || full) {
-            files.append(result.videos);
-            files.removeDuplicates();
+        result.video.files.clear();
+        result.audio.files.clear();
+        for (const auto &name : folderFiles(dir)) {
+            const bool audio = knownAudio.value(name, audioSuffixes().contains(QFileInfo(name).suffix().toLower()));
+            (audio ? result.audio : result.video).files.append(name);
         }
+        auto files = bookmarked;
+        if (result.video.expanded || full) files.append(result.video.files);
+        if (result.audio.expanded) files.append(result.audio.files);
+        files.removeDuplicates();
         result.records = readRecords(dir, files, true);
         result.finished.clear();
-        if (full) for (const auto &file : std::as_const(result.videos))
+        if (full) for (const auto &file : std::as_const(result.video.files))
             if (result.records.value(file).toMap()["watched"].toBool()) result.finished.append(file);
         result.loading = false;
         return result;
@@ -420,67 +424,65 @@ void History::scan(const QString &folder) {
 
 QVariantList History::groups() const {
     QList<QVariantList> grouped;
-    QHash<QString, qsizetype> videoGroups;
+    QHash<QPair<QString, bool>, qsizetype> groupIndex;
     for (const auto &entry : entries) {
         auto row = entry.toMap();
         const QFileInfo file(row["path"].toString());
         const bool audio = isAudio(row);
         row["audio"] = audio;
-        const auto folder = file.absolutePath();
+        const auto key = qMakePair(file.absolutePath(), audio);
         nameRow(row, file);
         row.insert(summary(row["position"].toDouble(), row["duration"].toDouble()));
         row["recent"] = true;
         const auto date = QDateTime::fromSecsSinceEpoch(row["date"].toLongLong()).date();
         const auto days = date.daysTo(QDate::currentDate());
         row["when"] = days == 0 ? tr("Today") : days == 1 ? tr("Yesterday") : QLocale().toString(date, "MMMM d, yyyy");
-        // Keep the first (most recent) place for each video folder and give each track its own card.
-        if (audio) {
-            grouped.append(QVariantList{row});
-        } else {
-            if (!videoGroups.contains(folder)) {
-                videoGroups.insert(folder, grouped.size());
-                grouped.append(QVariantList{});
-            }
-            grouped[videoGroups.value(folder)].append(row);
+        // The first play for each folder and media type sets its place and resume target.
+        if (!groupIndex.contains(key)) {
+            groupIndex.insert(key, grouped.size());
+            grouped.append(QVariantList{});
         }
+        grouped[groupIndex.value(key)].append(row);
     }
     QVariantList result;
     for (auto &rows : grouped) {
         const auto folder = QFileInfo(rows.first().toMap()["path"].toString()).absolutePath();
         const auto state = folders.value(folder);
+        const bool audio = rows.first().toMap()["audio"].toBool();
+        const auto &section = audio ? state.audio : state.video;
         const QDir dir(folder);
         QHash<QString, QVariantMap> recent;
         for (auto &value : rows) {
             auto row = value.toMap();
             const auto name = row["name"].toString();
-            row["available"] = state.files.contains(name);
+            row["available"] = section.files.contains(name);
             row["marks"] = state.records.value(name).toMap()["marks"].toList();
             recent.insert(name, row);
             value = row;
         }
         auto card = rows.first().toMap();
-        const bool audio = card["audio"].toBool();
-        const int index = audio ? -1 : state.videos.indexOf(card["name"].toString());
+        const int index = section.files.indexOf(card["name"].toString());
         card["folder"] = folder;
         const auto home = QDir::homePath();
         card["displayFolder"] = QDir::toNativeSeparators(folder == home || folder.startsWith(home + "/")
                                                             ? "~" + folder.mid(home.size()) : folder);
-        card["filenames"] = audio ? QStringList{} : state.videos;
+        card["filenames"] = section.files;
         card["finished"] = audio ? QStringList{} : state.finished;
-        card["expanded"] = !audio && state.expanded;
+        card["expanded"] = section.expanded;
         card["loading"] = state.loading;
         card["readable"] = state.readable;
-        const double position = card["position"].toDouble();
-        const double sample = position > 1 && !card["watched"].toBool() ? position : card["duration"].toDouble() * .3;
-        const auto path = card["path"].toString();
-        card["still"] = audio ? imageUrl(path, "audio") : HistoryStills::url(path, sample);
-        card["next"] = index >= 0 && index + 1 < state.videos.size() ? dir.filePath(state.videos.at(index + 1)) : QString();
+        if (!audio) {
+            const double position = card["position"].toDouble();
+            const double sample = position > 1 && !card["watched"].toBool() ? position : card["duration"].toDouble() * .3;
+            card["still"] = HistoryStills::url(card["path"].toString(), sample);
+        }
+        card["next"] = index >= 0 && index + 1 < section.files.size() ? dir.filePath(section.files.at(index + 1)) : QString();
         card["history"] = rows;
-        if (!audio && state.expanded) {
+        if (section.expanded) {
             QVariantList files;
-            for (const auto &name : state.videos) {
+            for (const auto &name : section.files) {
                 auto file = recent.value(name, {{"name", name}, {"path", dir.filePath(name)}, {"recent", false},
-                    {"available", true}, {"status", tr("Not started")}, {"percent", 0}});
+                    {"audio", audio}, {"available", true}, {"status", tr("Not started")}, {"percent", 0}});
                 if (!file.contains("title")) nameRow(file, QFileInfo(dir.filePath(name)));
                 file.insert(state.records.value(name).toMap());
                 files.append(file);

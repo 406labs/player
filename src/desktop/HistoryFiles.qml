@@ -7,6 +7,7 @@ Column {
     required property var group
     required property var rows
     required property Flickable viewport
+    readonly property int rowHeight: group.audio ? 52 : 36
     signal options(var entry)
     visible: group.expanded || rows.length > 0
     spacing: 6
@@ -18,12 +19,12 @@ Column {
         verticalAlignment: Text.AlignVCenter
         text: files.group.loading ? qsTr("Loading folder…")
             : !files.group.readable ? qsTr("Folder unavailable")
-            : qsTr("Folder files   %1").arg(files.rows.length)
+            : files.group.audio ? qsTr("Audio files   %1").arg(files.rows.length) : qsTr("Folder files   %1").arg(files.rows.length)
     }
     // Reserve the full folder height, but only create rows near the viewport.
     Item {
         id: extent
-        x: 10; width: parent.width - 20; height: files.rows.length * 36
+        x: 10; width: parent.width - 20; height: files.rows.length * files.rowHeight
         ListView {
             id: list
             objectName: "historyFiles"
@@ -37,7 +38,7 @@ Column {
                 id: file
                 required property var modelData
                 readonly property bool latest: modelData.path === files.group.path
-                width: list.width; height: 36
+                width: list.width; height: files.rowHeight
                 radius: 6
                 color: open.hovered || more.hovered || open.visualFocus ? ui.field
                     : latest ? Qt.rgba(ui.accent.r, ui.accent.g, ui.accent.b, .08) : "transparent"
@@ -54,18 +55,41 @@ Column {
                     contentItem: RowLayout {
                         spacing: 8
                         Item {
-                            implicitWidth: 16; implicitHeight: 16
+                            implicitWidth: files.group.audio ? 36 : 16; implicitHeight: implicitWidth
                             HistoryGlyph {
                                 anchors.fill: parent
+                                visible: !files.group.audio || !open.enabled
                                 symbol: !open.enabled ? "warning" : file.modelData.watched ? "finished" : file.modelData.percent ? "play" : "unplayed"
                                 ink: file.latest ? ui.accent : ui.muted
                             }
+                            Glyph {
+                                anchors.centerIn: parent; width: 20; height: 20
+                                visible: files.group.audio && open.enabled && !poster.visible
+                                symbol: "audio"; ink: ui.muted
+                            }
+                            Image {
+                                id: poster
+                                objectName: "historyTrackPoster"
+                                anchors.fill: parent; fillMode: Image.PreserveAspectFit
+                                asynchronous: true; cache: false; mipmap: true
+                                source: files.group.audio && open.enabled ? file.modelData.still || "" : ""
+                                visible: status === Image.Ready && sourceSize.width > 1
+                            }
                         }
-                        Text {
+                        Column {
                             Layout.fillWidth: true; Layout.minimumWidth: 0
-                            text: file.modelData.show === files.group.show ? file.modelData.title : file.modelData.name
-                            color: open.enabled ? ui.text : ui.muted; textFormat: Text.PlainText
-                            elide: Text.ElideMiddle; font.pixelSize: 13; font.weight: file.latest ? Font.DemiBold : Font.Normal
+                            spacing: 2
+                            Text {
+                                width: parent.width
+                                text: files.group.audio || file.modelData.show === files.group.show ? file.modelData.title : file.modelData.name
+                                color: open.enabled ? ui.text : ui.muted; textFormat: Text.PlainText
+                                elide: Text.ElideMiddle; font.pixelSize: 13; font.weight: file.latest ? Font.DemiBold : Font.Normal
+                            }
+                            Text {
+                                width: parent.width; visible: files.group.audio
+                                text: [file.modelData.artist, file.modelData.format].filter(Boolean).join("  ·  ")
+                                color: ui.muted; textFormat: Text.PlainText; elide: Text.ElideRight; font.pixelSize: 11
+                            }
                         }
                         Text {
                             visible: file.latest && list.width > 500
@@ -85,7 +109,7 @@ Column {
                         Text {
                             text: !open.enabled ? qsTr("Unavailable")
                                 : file.modelData.percent > 0 && !file.modelData.watched ? file.modelData.percent + "%"
-                                : file.modelData.when || (file.modelData.watched ? qsTr("Watched") : "")
+                                : file.modelData.when || (file.modelData.watched ? qsTr("Finished") : "")
                             color: ui.muted; font.pixelSize: 11; elide: Text.ElideRight
                             Layout.maximumWidth: Math.min(146, list.width / 3)
                         }

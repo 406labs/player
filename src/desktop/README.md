@@ -56,7 +56,9 @@ cmake --build .build/qt-player --parallel
 
 The window opens at 1120 × 740 when space allows. On **History**, the heading, search field, cards and expanded files scroll together beneath the fixed toolbar. Use Command+F on macOS or Ctrl+F elsewhere to return to search.
 
-When History contains both videos and audio, choose **All**, **Videos** or **Audio**. Search works within the selected view. Clearing **Videos** or **Audio** keeps the other type in History. Video cards group episodes by folder. Each audio track gets its own card with the existing cover or a waveform drawn from up to the first 12 seconds. This works inside Player on macOS, Windows and Linux without changing the file. You can search by artist or track title after playing a track.
+When History contains both videos and audio, choose **All**, **Videos** or **Audio**. Search works within the selected view. History groups files by folder, with separate cards for audio and video. Removing a folder’s audio keeps its videos in History, and vice versa.
+
+An audio card shows the last track you played. Choose **See Files** to browse the folder’s audio tracks with their individual covers or waveforms. Player draws waveforms from up to the first 12 seconds without changing your files. You can search played tracks by artist or title.
 
 The macOS menu bar exposes File, Edit, Playback, View and Help. On Linux and Windows, press F10 for the same commands. On macOS, the app accepts local file-open events from Finder. See [Default video and audio player](#default-video-and-audio-player) to change which app opens your files.
 
