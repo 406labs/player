@@ -27,6 +27,8 @@ Playback::Playback(PreviewImages *provider, History &recent, bool headless) : hi
     client.reset(mpv_create());
     if (!client) qFatal("Cannot create libmpv");
     equalizer = std::make_unique<AudioEqualizer>(handle());
+    // Integer output would clip a boost before mpv applies the volume.
+    mpv_set_option_string(handle(), "audio-format", "float");
     for (const auto &[name, value] : {std::pair{"vo", "libmpv"}, {"hwdec", "auto-safe"},
             {"keep-open", "yes"}, {"load-scripts", "no"}, {"ytdl", "no"},
             {"config", "no"}, {"audio-display", "no"}, {"input-default-bindings", "no"},
@@ -53,6 +55,7 @@ Playback::Playback(PreviewImages *provider, History &recent, bool headless) : hi
         level = qBound(0, settings.value("volume", 80).toInt(), 100);
     unmuted = level ? level : qBound(1, settings.value("unmuted", 80).toInt(), 100);
     mpv_set_option_string(handle(), "volume", QByteArray::number(level).constData());
+    equalizer->setVolume(level);
     if (mpv_initialize(handle()) < 0) qFatal("Cannot initialize libmpv");
     seekTimeout.setSingleShot(true);
     seekTimeout.setInterval(3000);
@@ -170,6 +173,7 @@ void Playback::setVolume(int value) {
     if (level == value) return;
     level = value;
     if (level) unmuted = level;
+    equalizer->setVolume(level);
     command({"set", "volume", QString::number(level)});
     QSettings settings;
     if (settings.value("playbackSettings/rememberVolume", true).toBool()) {

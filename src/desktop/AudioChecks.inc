@@ -235,6 +235,20 @@
                 player.seek(3.);
                 if (!filters().contains("f=3500:t=o:w=2:g=4")) { qCritical() << "FAIL a seek keeps the current levels" << filters(); return false; }
                 if (!until("seeking keeps playing with the equalizer", [&] { return player.position > 3.2 && !player.paused; })) return false;
+                const int usual = player.volume();
+                char *format = mpv_get_property_string(player.handle(), "audio-format");
+                const bool floating = QByteArray(format) == "float";
+                mpv_free(format);
+                player.setVolume(100);
+                player.seek(2.);
+                const bool full = filters().contains("limit=0.125000");
+                player.setVolume(50);
+                player.seek(3.);
+                if (!floating || !full || !filters().contains("limit=1.000000")) {
+                    qCritical() << "FAIL a boost uses the room below full volume" << floating << full << filters();
+                    return false;
+                }
+                player.setVolume(usual);
                 player.open(music("Episode 2.mkv"));
                 if (!filters().isEmpty() && !until("a video opens without the previous track's equalizer", [&] { return filters().isEmpty(); })) return false;
                 if (!until("a video plays without the equalizer", [&] {

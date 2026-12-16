@@ -54,11 +54,13 @@ struct Player {
     bool failed = false;
     // Where each step ran. A busy machine can run one late.
     std::vector<double> at;
-    Player(const QString &path, bool floating) : path(path) {
+    Player(const QString &path, bool floating, int volume = 100) : path(path) {
         for (const auto &[name, value] : {std::pair{"vo", "null"}, {"vid", "no"}, {"ao", "pcm"}, {"config", "no"}, {"af", "@pace:lavfi=[arealtime=speed=1.5]"}})
             mpv_set_option_string(mpv, name, value);
         mpv_set_option_string(mpv, "ao-pcm-file", path.toUtf8().constData());
         if (floating) mpv_set_option_string(mpv, "audio-format", "float");
+        mpv_set_option_string(mpv, "volume", QByteArray::number(volume).constData());
+        equalizer.setVolume(volume);
         failed = mpv_initialize(mpv) < 0;
     }
     ~Player() { mpv_terminate_destroy(mpv); }
@@ -168,6 +170,26 @@ int main() {
         CHECK(player.play(file("loud.wav"), {}));
         const double peak = decode(file("loud-out.wav")).peak();
         CHECK(peak <= 1.0001 && peak > .89, << peak);
+    }
+    {
+        // Modern masters stay near full level, with bass and treble at once. Below full
+        // volume a boost has to raise its own band and leave the others where they were.
+        CHECK(generate("'clip(0.75*sin(2*PI*60*t)+0.23*sin(2*PI*3500*t),-1,1)'", "master.wav"));
+        const auto master = decode(file("master.wav"));
+        const double quieter = 60 * std::log10(.8);
+        Player player(file("master-out.wav"), true, 80);
+        player.equalizer.setLevels(AudioEqualizer::preset("bass"));
+        CHECK(player.play(file("master.wav"), {{3, [&] {
+            player.equalizer.setVolume(100);
+            mpv_set_property_string(player.mpv, "volume", "100");
+        }}}));
+        const auto result = decode(file("master-out.wav"));
+        CHECK(within(result.tone(2, 3500), master.tone(2, 3500) + quieter, .7), << "the boost turned the treble down"
+              << result.tone(2, 3500) - master.tone(2, 3500) - quieter);
+        CHECK(result.tone(2, 60) > master.tone(2, 60) + quieter + 5, << result.tone(2, 60) - master.tone(2, 60) - quieter);
+        Track loud;
+        loud.samples = result.samples.mid(5 * rate);
+        CHECK(result.peak() <= 1.3 && loud.peak() <= 1.0001, << "full volume still limits" << loud.peak());
     }
     {
         Player player(file("seek-out.wav"), false);
