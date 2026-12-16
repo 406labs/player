@@ -103,6 +103,20 @@ Column {
         }
     }
     SettingsCard {
+        spacing: page.compact ? 8 : 12
+        SettingsSlider {
+            label: qsTr("Crossfade"); field: "crossfade"
+            from: 0; to: 12; unit: qsTr(" s"); zeroText: qsTr("Off")
+        }
+        SettingsText {
+            objectName: "crossfadeHint"
+            secondary: true
+            text: playback.audioPolicy === "always"
+                ? qsTr("Blends the end of each track into the start of the next.")
+                : qsTr("Choose “Always load next” above to use crossfade.")
+        }
+    }
+    SettingsCard {
         id: equalizer
         spacing: page.compact ? 8 : 12
         Item {

@@ -35,7 +35,7 @@ bool Preferences::applyProfile(bool efficient) {
     if (activeProfile == int(efficient)) return false;
     activeProfile = efficient;
     auto set = [this](const char *key, const char *value) {
-        if (mpv_set_property_string(player.handle(), key, value) < 0)
+        if (mpv_set_property_string(player.videoHandle(), key, value) < 0)
             qWarning("Unavailable video option %s", key);
     };
     set("scale", efficient ? "bilinear" : "lanczos");
@@ -113,6 +113,8 @@ Preferences::Preferences(Playback &player) : player(player) {
     if (audioColors != "artwork" && audioColors != "theme") audioColors = "original";
     audioIntensity = settings.value("audioIntensity").toString();
     if (audioIntensity != "gentle" && audioIntensity != "intense") audioIntensity = "normal";
+    crossfade = qBound(0, settings.value("crossfade").toInt(), 12);
+    player.setCrossfade(crossfade);
     equalizer = settings.value("equalizer").toString();
     if (equalizer != "bass" && equalizer != "vocal" && equalizer != "custom") equalizer = "flat";
     const auto band = [this](const char *name) { return qBound(-12, settings.value(name).toInt(), 12); };
@@ -136,7 +138,7 @@ Preferences::Preferences(Playback &player) : player(player) {
     subtitleBackground = number("subtitleBackground", 0, 0, 1);
     subtitlePosition = number("subtitlePosition", 100, 0, 100);
     overrideASS = settings.value("overrideASS", false).toBool();
-    char *border = mpv_get_property_string(player.handle(), "sub-border-style");
+    char *border = mpv_get_property_string(player.videoHandle(), "sub-border-style");
     supportsBackground = border != nullptr;
     mpv_free(border);
 
@@ -144,6 +146,8 @@ Preferences::Preferences(Playback &player) : player(player) {
         settings.setValue("audioView", audioView);
         settings.setValue("audioColors", audioColors);
         settings.setValue("audioIntensity", audioIntensity);
+        settings.setValue("crossfade", crossfade);
+        this->player.setCrossfade(crossfade);
         settings.setValue("equalizer", equalizer);
         settings.setValue("equalizerBass", equalizerBass);
         settings.setValue("equalizerLowMids", equalizerLowMids);
@@ -182,7 +186,7 @@ void Preferences::resetEqualizerBands() {
 }
 
 void Preferences::applyStyle() {
-    auto *mpv = player.handle();
+    auto *mpv = player.videoHandle();
     const auto family = subtitleFont.trimmed().toUtf8();
     mpv_set_property_string(mpv, "sub-font", family.isEmpty() ? "sans-serif" : family.constData());
     mpv_set_property(mpv, "sub-font-size", MPV_FORMAT_DOUBLE, &subtitleSize);
@@ -205,10 +209,10 @@ void Preferences::applyPosition() {
     // and PiP, and animate only sub-pos without blocking the UI thread.
     const char *mode = overrideASS ? "force" : floatingControls ? "yes" : "no";
     if (appliedASSMode != mode &&
-        mpv_set_property_async(player.handle(), 0, "sub-ass-override", MPV_FORMAT_STRING, &mode) >= 0)
+        mpv_set_property_async(player.videoHandle(), 0, "sub-ass-override", MPV_FORMAT_STRING, &mode) >= 0)
         appliedASSMode = mode;
     if (appliedPosition != pos &&
-        mpv_set_property_async(player.handle(), 0, "sub-pos", MPV_FORMAT_DOUBLE, &pos) >= 0)
+        mpv_set_property_async(player.videoHandle(), 0, "sub-pos", MPV_FORMAT_DOUBLE, &pos) >= 0)
         appliedPosition = pos;
 }
 
@@ -234,6 +238,7 @@ void Preferences::resetPlayback() {
     audioView = "horizon";
     audioColors = "original";
     audioIntensity = "normal";
+    crossfade = 0;
     equalizer = "flat";
     equalizerBass = equalizerLowMids = equalizerMids = equalizerPresence = equalizerTreble = 0;
     quality = 0;

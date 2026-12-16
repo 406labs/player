@@ -15,6 +15,7 @@ class Preferences final : public QObject {
     Q_PROPERTY(QString audioView MEMBER audioView NOTIFY playbackChanged)
     Q_PROPERTY(QString audioColors MEMBER audioColors NOTIFY playbackChanged)
     Q_PROPERTY(QString audioIntensity MEMBER audioIntensity NOTIFY playbackChanged)
+    Q_PROPERTY(int crossfade MEMBER crossfade NOTIFY playbackChanged)
     Q_PROPERTY(QString equalizer MEMBER equalizer NOTIFY playbackChanged)
     Q_PROPERTY(int equalizerBass MEMBER equalizerBass NOTIFY playbackChanged)
     Q_PROPERTY(int equalizerLowMids MEMBER equalizerLowMids NOTIFY playbackChanged)
@@ -64,6 +65,7 @@ private:
     QSettings settings;
     bool rememberVolume, previews, rememberTrackChoices;
     QString audioView, audioColors, audioIntensity;
+    int crossfade = 0;
     // Custom keeps its own levels while a preset is in use.
     QString equalizer;
     int equalizerBass = 0, equalizerLowMids = 0, equalizerMids = 0, equalizerPresence = 0, equalizerTreble = 0;

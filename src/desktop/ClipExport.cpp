@@ -176,7 +176,7 @@ QString ClipExport::thumbnail(double time) const {
 }
 
 void ClipExport::pause(bool paused) {
-    if (mpv_set_property_string(player.handle(), "pause", paused ? "yes" : "no") < 0) return;
+    if (player.setPaused(paused) < 0) return;
     player.paused = paused;
     emit player.changed();
 }
