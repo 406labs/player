@@ -6,13 +6,6 @@ import PlayerPrototype 1.0
 Column {
     id: page
     readonly property bool compact: Window.height < 600
-    function showEqualizer() {
-        // Custom changes the card's height before the next layout pass.
-        equalizer.column.forceLayout()
-        page.forceLayout()
-        revealEqualizer(equalizer)
-    }
-    signal revealEqualizer(Item card)
     spacing: compact ? 8 : 20
     SettingsText { title: true; text: qsTr("Audio") }
     DefaultPlayerCard { forAudio: true }
@@ -110,7 +103,6 @@ Column {
         }
     }
     SettingsCard {
-        id: equalizer
         spacing: page.compact ? 8 : 12
         Item {
             // The segments move below the heading when they don't fit beside it.
@@ -125,36 +117,18 @@ Column {
             SettingsSegments {
                 id: sounds
                 objectName: "equalizerSounds"
-                readonly property var keys: ["flat", "bass", "vocal", "custom"]
+                readonly property var keys: ["flat", "bass", "vocal"]
                 x: parent.stacked ? 0 : parent.width - width
                 y: parent.stacked ? heading.height + 8 : 0
                 label: qsTr("Equalizer")
-                options: [qsTr("Flat"), qsTr("Bass boost"), qsTr("Vocal clarity"), qsTr("Custom")]
+                options: [qsTr("Flat"), qsTr("Bass boost"), qsTr("Vocal clarity")]
                 current: keys.indexOf(prefs.equalizer)
-                onChosen: index => {
-                    prefs.equalizer = keys[index]
-                    if (prefs.equalizer === "custom") page.showEqualizer()
-                }
+                onChosen: index => prefs.equalizer = keys[index]
             }
         }
         SettingsText {
             secondary: true
             text: qsTr("Applies to audio files. Videos keep their original sound.")
-        }
-        Column {
-            visible: prefs.equalizer === "custom"
-            width: parent.width; spacing: page.compact ? 8 : 12
-            component Band: SettingsSlider { from: -12; to: 12; unit: " dB"; showSign: true }
-            Band { label: qsTr("Bass"); field: "equalizerBass" }
-            Band { label: qsTr("Low mids"); field: "equalizerLowMids" }
-            Band { label: qsTr("Mids"); field: "equalizerMids" }
-            Band { label: qsTr("Presence"); field: "equalizerPresence" }
-            Band { label: qsTr("Treble"); field: "equalizerTreble" }
-            SettingsButton {
-                objectName: "resetEqualizer"
-                text: qsTr("Reset bands")
-                onClicked: prefs.resetEqualizerBands()
-            }
         }
     }
 }

@@ -56,12 +56,12 @@
                 click(item("menuEqualizer"), .5);
                 auto *preset = item((QByteArray("menuPreset_") + name).constData());
                 if (!until("the submenu marks the current sound and fits inside Player", [&] {
-                    for (const char *key : {"flat", "bass", "vocal", "custom"}) {
+                    for (const char *key : {"flat", "bass", "vocal"}) {
                         auto *row = item((QByteArray("menuPreset_") + key).constData());
                         if (!row || !row->isVisible() || !root.boundingRect().contains(row->mapRectToScene(row->boundingRect())) ||
                             row->property("checked").toBool() != (QSettings().value("playbackSettings/equalizer", "flat") == key)) return false;
                     }
-                    return true;
+                    return !item("menuPreset_custom");
                 })) return false;
                 click(preset, .5);
                 return until("the preset applies without opening Settings or changing playback state", [&] {
@@ -69,7 +69,7 @@
                         player.paused == paused && QSettings().value("playbackSettings/equalizer") == name;
                 });
             };
-            if (!choosePreset("bass") || !choosePreset("custom") || !choosePreset("flat")) return false;
+            if (!choosePreset("bass") || !choosePreset("flat")) return false;
             const auto choose = [&](const QString &name) {
                 const bool paused = player.paused;
                 const double before = player.position;

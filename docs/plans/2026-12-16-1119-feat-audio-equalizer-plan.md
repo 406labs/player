@@ -10,6 +10,8 @@ execution: code
 
 # Audio Equalizer - Plan
 
+> **Scope update** — The first release offers Flat, Bass boost and Vocal clarity in Audio settings and the playback context menu. [Feature #106](https://github.com/406labs/player/issues/106) tracks the Custom controls described below, including draggable bands and saved levels.
+
 ## Goal Capsule
 
 - **Objective:** Someone listening to music in Player can make it suit their headphones, speakers or recording, and hear the change as they make it.

@@ -366,7 +366,6 @@ FocusScope {
             Preset { preset: "flat"; text: qsTr("Flat") }
             Preset { preset: "bass"; text: qsTr("Bass boost") }
             Preset { preset: "vocal"; text: qsTr("Vocal clarity") }
-            Preset { preset: "custom"; text: qsTr("Custom") }
         }
         Divider {}
         Command {
