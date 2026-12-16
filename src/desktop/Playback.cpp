@@ -25,6 +25,8 @@ QImage PreviewImages::requestImage(const QString &, QSize *size, const QSize &) 
     return current;
 }
 
+static constexpr uint64_t editReply = 1;
+
 Playback::Deck &Playback::addDeck() {
     const bool first = decks.empty();
     auto &deck = *decks.emplace_back(std::make_unique<Deck>());
@@ -545,6 +547,7 @@ void Playback::seekTo(double seconds, bool forward, bool feedback) {
         if (result < 0) { fail(mpv_error_string(result)); return; }
         seekTarget = target;
         seekTimeout.start();
+        startedAt = qMin(startedAt, target);
     }
     // Further skips in the same event turn accumulate from the requested time.
     position = target;
@@ -789,9 +792,13 @@ void Playback::respondToNext(bool playNext, bool remember) {
     if (playNext) open(path);
     else showHistory();
 }
-bool Playback::filter(const Deck &deck, const char *action, const QByteArray &value) {
+bool Playback::filter(Deck &deck, const char *action, const QByteArray &value) {
     const char *args[] = {"af", action, value.constData(), nullptr};
-    return mpv_command(deck.client.get(), args) >= 0;
+    const bool done = mpv_command(deck.client.get(), args) >= 0;
+    // mpv reports the edit like a new output device, but keeps the equalizer's levels.
+    // Writing them again would drop a few milliseconds. This reply marks the end of the edit.
+    if (mpv_get_property_async(deck.client.get(), editReply, "pause", MPV_FORMAT_FLAG) >= 0) ++deck.edits;
+    return done;
 }
 void Playback::silence(Deck &deck) {
     const char *args[] = {"stop", nullptr};
@@ -908,7 +915,10 @@ void Playback::updateBlend() {
         cueNext(left);
         return;
     }
-    if (left <= next->length) startBlend();
+    if (left > next->length) return;
+    // The file can disappear while it waits. Playing on finds what follows then.
+    if (!QFileInfo(next->path).isReadable()) { dropNext(); noBlend = true; return; }
+    startBlend();
 }
 void Playback::startBlend() {
     const Next incoming = *std::exchange(next, std::nullopt);
@@ -946,6 +956,13 @@ void Playback::handleOther(Deck &deck, const mpv_event &event) {
             dropNext();
             noBlend = true;
         }
+    } else if (preparing && event.event_id == MPV_EVENT_PROPERTY_CHANGE && QByteArray(static_cast<mpv_event_property *>(event.data)->name) == "eof-reached") {
+        // A damaged file can open and then have nothing to play.
+        int ended = 0;
+        if (next->loaded && mpv_get_property(deck.client.get(), "eof-reached", MPV_FORMAT_FLAG, &ended) >= 0 && ended) {
+            dropNext();
+            noBlend = true;
+        }
     }
 }
 void Playback::drain() {
@@ -955,7 +972,8 @@ void Playback::drain() {
         mpv_event *event = mpv_wait_event(deck.client.get(), 0);
         if (event->event_id == MPV_EVENT_NONE) break;
         if (event->event_id == MPV_EVENT_START_FILE) deck.started = static_cast<mpv_event_start_file *>(event->data)->playlist_entry_id;
-        if (event->event_id == MPV_EVENT_AUDIO_RECONFIG) deck.equalizer->outputChanged();
+        if (event->event_id == MPV_EVENT_GET_PROPERTY_REPLY && event->reply_userdata == editReply) --deck.edits;
+        if (event->event_id == MPV_EVENT_AUDIO_RECONFIG && !deck.edits) deck.equalizer->outputChanged();
         if (&deck != active) {
             handleOther(deck, *event);
             continue;

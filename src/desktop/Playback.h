@@ -159,6 +159,8 @@ private:
         std::unique_ptr<AudioEqualizer> equalizer;
         // Playlist entries identify events left over from an earlier file.
         qint64 requested = -1, started = -1;
+        // Fade edits whose events are still to come.
+        int edits = 0;
     };
     // The next track, loaded and paused in a silent player.
     struct Next {
@@ -181,7 +183,7 @@ private:
     void silence(Deck &deck);
     void handleOther(Deck &deck, const mpv_event &event);
     int setPaused(bool value);
-    static bool filter(const Deck &deck, const char *action, const QByteArray &value);
+    static bool filter(Deck &deck, const char *action, const QByteArray &value);
     void prepareNext(const QString &path);
     void nextLoaded();
     void cueNext(double left);

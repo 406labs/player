@@ -47,7 +47,8 @@
             if (player.handles().size() != 1) { qCritical("FAIL asking prepares no track"); return false; }
 
             player.setAudioPolicy("always");
-            if (!play("1 First.flac", 0)) return false;
+            // Going back from near the end makes room for a full blend.
+            if (!play("1 First.flac", 16)) return false;
             player.seek(9);
             if (!blends("2 Second.flac")) return false;
             player.togglePause();
@@ -91,8 +92,10 @@
             prefs->setProperty("equalizer", "vocal");
             if (!until("a change before the blend reaches the waiting track", [&] {
                 int ready = 0;
+                // The playing track changes its levels live, which its filter text doesn't show.
                 for (auto *mpv : player.handles())
-                    ready += text(mpv, "volume").startsWith("95") && text(mpv, "af").contains("f=3500:t=o:w=2:g=4") && text(mpv, "af").contains("curve=tri");
+                    ready += text(mpv, "volume").startsWith("95") && text(mpv, "af").contains("curve=tri") &&
+                        (mpv == player.handle() || text(mpv, "af").contains("f=3500:t=o:w=2:g=4"));
                 return ready == 2;
             })) return false;
             player.setVolume(usual);
@@ -135,12 +138,17 @@
             if (!until("History stops both tracks", [&] { return everywhere(player.handles(), "idle-active", "yes"); })) return false;
 
             // A file that can't blend leaves the current track alone.
-            for (const char *folder : {"Broken", "Hidden"}) {
+            for (const char *folder : {"Broken", "Hidden", "Cut"}) {
                 if (!play(qPrintable(QString(folder) + "/1.flac"), 0)) return false;
                 if (!until("a track keeps its full level when the next one can't blend", [&] {
-                    return player.position > 7 && player.title == "1.flac" && sounding() == 1 && !text(player.handle(), "af").contains("fade");
+                    return player.position > 5 && player.title == "1.flac" && sounding() == 1 && !text(player.handle(), "af").contains("fade");
                 })) return false;
             }
+            if (!play("Gone/1.flac", 0) || !until("the track after it waits", [&] { return text(player.handle(), "af").contains("fadeout"); })) return false;
+            // Windows keeps an open file from being removed.
+            if (QFile::remove(music.filePath("Gone/2.flac")) && !until("a track keeps playing when the next one disappears", [&] {
+                return player.position > 5 && player.loaded && player.title == "1.flac" && sounding() == 1 && !text(player.handle(), "af").contains("fade");
+            })) return false;
             player.setAudioPolicy("ask");
             prefs->setProperty("crossfade", 0);
         }

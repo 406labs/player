@@ -103,7 +103,7 @@ Before the doors
 The second door
 SUBTITLES
 # Steady tones for crossfade. Every file in a folder sounds different.
-mkdir -p "$tmp/Blend/Short" "$tmp/Blend/Broken" "$tmp/Blend/Hidden"
+mkdir -p "$tmp/Blend/Short" "$tmp/Blend/Broken" "$tmp/Blend/Hidden" "$tmp/Blend/Cut" "$tmp/Blend/Gone"
 tone() { ffmpeg -nostdin -loglevel error -f lavfi -i "aevalsrc=0.8*sin(2*PI*$1*t):s=48000:d=$2" "$3"; }
 tone 400 20 "$tmp/Blend/1 First.flac"
 tone 610 20 "$tmp/Blend/2 Second.flac"
@@ -111,6 +111,11 @@ for short in 1 2 3; do tone "${short}00" 4 "$tmp/Blend/Short/$short.flac"; done
 tone 400 8 "$tmp/Blend/Broken/1.flac"
 echo 'not audio' > "$tmp/Blend/Broken/2.flac"
 cp "$tmp/Blend/Broken/1.flac" "$tmp/Blend/Hidden/1.flac"
+# A download that stopped after the header.
+cp "$tmp/Blend/Broken/1.flac" "$tmp/Blend/Cut/1.flac"
+head -c 9000 "$tmp/Blend/Broken/1.flac" > "$tmp/Blend/Cut/2.flac"
+cp "$tmp/Blend/Broken/1.flac" "$tmp/Blend/Gone/1.flac"
+cp "$tmp/Blend/Short/2.flac" "$tmp/Blend/Gone/2.flac"
 # A video behind an audio suffix.
 ffmpeg -nostdin -loglevel error -i "$tmp/Episode 2.mkv" -map 0:v -map 0:a:0 -c copy -f mp4 "$tmp/Blend/Hidden/2.m4a"
 if [ -n "${PLAYER_QT_SOAK_SECONDS:-}" ]; then
