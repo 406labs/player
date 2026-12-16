@@ -215,6 +215,58 @@
             if (!until("artwork colors apply while playing", [&] {
                 return palette->property("active") == "artwork" && !player.paused && item("audioVisualizer")->property("running").toBool();
             })) return false;
+            {
+                const auto filters = [&] {
+                    char *value = mpv_get_property_string(player.handle(), "af");
+                    const QByteArray text(value);
+                    mpv_free(value);
+                    return text;
+                };
+                const auto music = [&](const char *name) { return QFileInfo(originalFile).dir().filePath(name); };
+                if (!filters().isEmpty()) { qCritical("FAIL a flat track plays without filters"); return false; }
+                const double before = player.position;
+                colorPrefs->setProperty("equalizer", "bass");
+                if (!filters().contains("f=60:t=o:w=2:g=6") || player.paused || std::abs(player.position - before) > .2) {
+                    qCritical() << "FAIL a preset applies to the playing track" << filters() << player.position << before;
+                    return false;
+                }
+                if (!until("playback continues with a preset", [&] { return player.position > before + .3 && !player.paused; })) return false;
+                colorPrefs->setProperty("equalizer", "vocal");
+                player.seek(3.);
+                if (!filters().contains("f=3500:t=o:w=2:g=4")) { qCritical() << "FAIL a seek keeps the current levels" << filters(); return false; }
+                if (!until("seeking keeps playing with the equalizer", [&] { return player.position > 3.2 && !player.paused; })) return false;
+                const int usual = player.volume();
+                char *format = mpv_get_property_string(player.handle(), "audio-format");
+                const bool floating = QByteArray(format) == "float";
+                mpv_free(format);
+                player.setVolume(100);
+                player.seek(2.);
+                const bool full = filters().contains("limit=0.125000");
+                player.setVolume(50);
+                player.seek(3.);
+                if (!floating || !full || !filters().contains("limit=1.000000")) {
+                    qCritical() << "FAIL a boost uses the room below full volume" << floating << full << filters();
+                    return false;
+                }
+                player.setVolume(usual);
+                player.open(music("Episode 2.mkv"));
+                if (!filters().isEmpty() && !until("a video opens without the previous track's equalizer", [&] { return filters().isEmpty(); })) return false;
+                if (!until("a video plays without the equalizer", [&] {
+                    return player.loaded && player.hasVideo && player.position > .1 && filters().isEmpty();
+                })) return false;
+                player.open(music("Music/Tagged.mp3"));
+                if (!until("the next track starts with the equalizer", [&] {
+                    return player.loaded && !player.hasVideo && filters().contains("f=3500:t=o:w=2:g=4") && player.position > .1 && !player.paused;
+                })) return false;
+                colorPrefs->setProperty("equalizer", "flat");
+                if (filters().isEmpty()) { qCritical("FAIL returning to Flat keeps the filters while the sound plays"); return false; }
+                player.seek(2.);
+                if (!filters().isEmpty()) { qCritical() << "FAIL a seek removes flat filters" << filters(); return false; }
+                player.open(music("Music/Prelude.m4a"));
+                if (!until("a track opened in Flat has no filters", [&] {
+                    return player.loaded && player.title == "Prelude.m4a" && player.position > .1 && filters().isEmpty();
+                })) return false;
+            }
             player.open(QFileInfo(originalFile).dir().filePath("Music/Prelude.m4a"));
             if (!until("a track without a cover keeps the original colors", [&] {
                 return player.loaded && player.title == "Prelude.m4a" && palette->property("active") == "original";
