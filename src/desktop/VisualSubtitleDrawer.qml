@@ -5,8 +5,8 @@ Rectangle {
     id: wave
     color: ui.background
     signal closeRequested()
-    property real span: 30
-    property real origin: 0
+    property alias span: plot.span
+    property alias origin: plot.origin
     property var lines: []
     property real bufferedStart: 0
     property real bufferedSpan: 0
@@ -81,41 +81,17 @@ Rectangle {
             bufferedSpan = span
             lines = subtitleSync.range(origin - span, span * 3)
         }
-        subtitleSync.waveform(origin, span)
-        graph.requestPaint()
+        plot.load()
     }
-    function center(t) {
-        origin = Math.max(0, Math.min(t - span / 2, playback.duration - span))
-        refresh(false)
-    }
-    function showLine(t) {
-        follow.checked = false
-        center(t)
-    }
-    function pan(seconds) { showLine(origin + span / 2 + seconds) }
-    function zoom(factor, anchor) {
-        const at = origin + span * anchor
-        span = Math.max(2, Math.min(120, span * factor))
-        showLine(at + (.5 - anchor) * span)
-    }
+    function showLine(t) { plot.show(t) }
     function resume() {
         if (!enabled) return
         bufferedSpan = 0
-        if (follow.checked) center(playback.position)
-        else refresh()
+        plot.resume()
     }
     onEnabledChanged: {
         if (enabled) Qt.callLater(resume)
         else { search.clear(); searchExpanded = false; cancelDrag(); subtitleSync.stopWaveform() }
-    }
-    Connections {
-        target: playback
-        function onMediaChanging() { follow.checked = true; wave.span = 30 }
-        function onChanged() {
-            if (wave.enabled && follow.checked && !wave.gesture && !scrub.pressed &&
-                    (playback.position < wave.origin || playback.position > wave.origin + .9 * wave.span))
-                wave.center(playback.position)
-        }
     }
     Connections {
         target: subtitleSync
@@ -131,7 +107,7 @@ Rectangle {
                 search.current = search.results.findIndex(row => row.index === subtitleSync.selected)
             if (wave.gesture && wave.dragging.modelData.index !== subtitleSync.selected) wave.cancelDrag()
         }
-        function onWaveformChanged() { if (wave.enabled) graph.requestPaint() }
+        function onWaveformChanged() { if (wave.enabled) plot.repaint() }
     }
     Rectangle { width: parent.width; height: 1; color: ui.border }
     Row {
@@ -249,34 +225,13 @@ Rectangle {
         id: close; x: parent.width - width - wave.inset; y: wave.shortDrawer ? 4 : 12
         symbol: "close"; Accessible.name: qsTr("Close visual subtitle sync"); onClicked: wave.closeRequested()
     }
-    Row {
+    WaveControls {
         id: controls
+        timeline: plot; narrow: wave.narrow
+        sections: !wave.shortDrawer || wave.width >= 410
         visible: !wave.shortDrawer || !wave.searchExpanded
         x: wave.inset; y: wave.shortDrawer ? 4 : 48; spacing: wave.width < 400 ? 4 : 8
         enabled: !wave.gesture
-        SyncButton {
-            visible: !wave.shortDrawer || wave.width >= 410
-            symbol: "earlier"; Accessible.name: qsTr("Earlier section"); enabled: wave.origin > 0
-            onClicked: wave.pan(-.75 * wave.span)
-        }
-        SyncButton {
-            visible: !wave.shortDrawer || wave.width >= 410
-            symbol: "later"; Accessible.name: qsTr("Later section"); enabled: wave.origin + wave.span < playback.duration
-            onClicked: wave.pan(.75 * wave.span)
-        }
-        SyncButton {
-            symbol: "target"; text: wave.narrow ? "" : qsTr("Center on cursor"); Accessible.name: qsTr("Center on cursor")
-            onClicked: { follow.checked = true; wave.center(playback.position) }
-        }
-        SettingsCheck {
-            id: follow; width: wave.narrow ? 68 : 105; anchors.verticalCenter: parent.verticalCenter
-            checked: true; text: wave.narrow ? qsTr("Follow") : qsTr("Follow cursor")
-            onToggled: if (checked) wave.center(playback.position)
-        }
-        SettingsCheck {
-            id: snapping; width: 56; checked: true; text: qsTr("Snap")
-            anchors.verticalCenter: parent.verticalCenter
-        }
     }
     SettingsText {
         y: 54; anchors.right: parent.right; anchors.rightMargin: wave.inset
@@ -284,13 +239,13 @@ Rectangle {
         visible: !wave.shortDrawer && x > controls.x + controls.width + 6
         text: wave.span.toFixed(1) + " s" + (wave.width < 760 ? "" : wave.mac ? qsTr("   ⌘ scroll to zoom") : qsTr("   Ctrl scroll to zoom"))
     }
-    Rectangle {
+    WaveTimeline {
         id: plot
         objectName: "subtitleTimeline"
+        source: subtitleSync; held: wave.gesture; waveBottom: cueTop
+        onMoved: wave.refresh(false)
         x: wave.inset; y: controls.y + 36; width: parent.width - 2*x
         height: Math.max(1, parent.height - y - (wave.shortDrawer ? 4 : 32))
-        clip: true; radius: 6; color: ui.surface(.035)
-        activeFocusOnTab: true
         Accessible.name: qsTr("Subtitle timeline")
         Keys.onPressed: event => {
             if (!visible || (event.key !== Qt.Key_Left && event.key !== Qt.Key_Right)
@@ -300,49 +255,10 @@ Rectangle {
             const step = event.modifiers & Qt.ShiftModifier ? .01 : .1
             subtitleSync.shift(event.key === Qt.Key_Left ? -step : step, !!(event.modifiers & Qt.ControlModifier))
         }
-        readonly property real interval: [1,2,5,10,15,30,60].find(v => v * width / wave.span >= 90) || 60
         // Match the Swift timeline's three lanes at 92, 115 and 138 pt.
         readonly property real cueTop: Math.round(Math.min(92, height * 92 / 174))
         readonly property int laneCount: wave.layout.count
         readonly property real cueHeight: Math.min(21, Math.floor((height - cueTop - 2 * (laneCount - 1)) / laneCount))
-        Repeater {
-            model: Math.ceil(wave.span / plot.interval) + 1
-            Rectangle {
-                required property int index
-                readonly property int second: (Math.ceil(wave.origin / plot.interval) + index) * plot.interval
-                x: Math.round((second - wave.origin) * plot.width / wave.span)
-                y: 21; width: 1; height: Math.max(0, plot.height - y - 14); color: ui.border
-                Text {
-                    y: -18; x: Math.max(-parent.x + 2, -width / 2); color: ui.muted; font.pixelSize: 10
-                    visible: parent.x + x + width <= plot.width
-                    text: Math.floor(parent.second / 60) + ":" + String(parent.second % 60).padStart(2, "0")
-                }
-            }
-        }
-        Canvas {
-            id: graph
-            width: parent.width; height: Math.max(1, Math.min(52, plot.cueTop - 22))
-            y: Math.round((plot.cueTop + 20 - height) / 2)
-            property color ink: ui.muted
-            onInkChanged: requestPaint()
-            onPaint: {
-                const ctx = getContext("2d")
-                ctx.clearRect(0, 0, width, height)
-                const points = subtitleSync.peaks(wave.origin, wave.span, Math.floor(width/2))
-                ctx.fillStyle = ink
-                for (let i = 0; i < points.length; ++i) {
-                    const h = Math.max(1, height * Math.sqrt(points[i]))
-                    ctx.fillRect(2*i, (height - h) / 2, 1, h)
-                }
-            }
-        }
-        MouseArea {
-            id: scrub
-            anchors.fill: parent
-            function seek(x) { playback.seek(wave.origin + Math.max(0, Math.min(1, x / width)) * wave.span) }
-            onPressed: mouse => { plot.forceActiveFocus(); seek(mouse.x) }
-            onPositionChanged: mouse => { if (pressed) seek(mouse.x) }
-        }
         Repeater {
             // A timing edit changes the coordinates, not the number of cues.
             // Keep their text and pointer handlers alive across the drop.
@@ -380,21 +296,13 @@ Rectangle {
                         if (wave.dragging !== block) return
                         let px = mapToItem(plot, mouse.x, mouse.y).x - startX
                         let raw = px * wave.span / plot.width
-                        const snap = snapping.checked && !(mouse.modifiers & Qt.AltModifier)
+                        const snap = controls.snap && !(mouse.modifiers & Qt.AltModifier)
                         wave.dragTime = Math.abs(px) < 3 ? 0 : snap ? subtitleSync.snap(raw, wave.span * 8 / plot.width) : raw
                     }
                     onCanceled: if (wave.dragging === block) wave.cancelDrag()
                     onReleased: if (wave.dragging === block) wave.finishDrag()
                 }
             }
-        }
-        Rectangle {
-            z: 4; y: 21; height: Math.max(0, parent.height - y - 14); width: 2; color: ui.accent
-            x: (playback.position - wave.origin) * plot.width / wave.span
-        }
-        Rectangle {
-            anchors.fill: parent; z: 5; radius: plot.radius
-            visible: plot.activeFocus; color: "transparent"; border.color: ui.accent
         }
     }
     // Receive both axes of a trackpad gesture, including over draggable cues.
@@ -403,23 +311,7 @@ Rectangle {
         anchors.fill: parent
         z: 1
         acceptedButtons: Qt.NoButton
-        onWheel: event => {
-            event.accepted = true
-            if (wave.gesture || scrub.pressed || plot.width <= 0) return
-            const pixels = event.pixelDelta
-            const precise = pixels.x !== 0 || pixels.y !== 0
-            const d = precise ? pixels : event.angleDelta
-            const delta = Math.abs(d.x) > Math.abs(d.y) ? d.x : d.y
-            if (!delta) return
-            if (event.modifiers & Qt.ControlModifier) {
-                const anchor = Math.max(0, Math.min(1, (event.x - plot.x) / plot.width))
-                const factor = precise ? Math.exp(-Math.max(-80, Math.min(80, delta)) * .012)
-                                       : Math.pow(1.25, -delta / 120)
-                wave.zoom(factor, anchor)
-            } else {
-                wave.pan(wave.span * (precise ? delta / plot.width : -delta / 1200))
-            }
-        }
+        onWheel: event => plot.wheel(event, event.x - plot.x)
     }
     SettingsText {
         visible: !wave.shortDrawer
