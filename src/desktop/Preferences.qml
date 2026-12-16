@@ -20,11 +20,6 @@ Item {
         }
         sidebar.select(page)
     }
-    function openEqualizer() {
-        page = audio.number
-        open()
-        pageLoader.item.focusEqualizer()
-    }
     function close() {
         visible = false
         dialog.hide()

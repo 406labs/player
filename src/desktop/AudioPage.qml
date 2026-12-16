@@ -12,7 +12,6 @@ Column {
         page.forceLayout()
         revealEqualizer(equalizer)
     }
-    function focusEqualizer() { sounds.focusCurrent(); Qt.callLater(showEqualizer) }
     signal revealEqualizer(Item card)
     spacing: compact ? 8 : 20
     SettingsText { title: true; text: qsTr("Audio") }

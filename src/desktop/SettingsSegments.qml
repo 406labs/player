@@ -7,9 +7,7 @@ Row {
     required property int current
     required property string label
     signal chosen(int index)
-    function focusCurrent() { segments.itemAt(current)?.forceActiveFocus(Qt.TabFocusReason) }
     Repeater {
-        id: segments
         model: row.options
         Button {
             id: segment

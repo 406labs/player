@@ -290,10 +290,11 @@ FocusScope {
         width: Math.min(root.width - 2 * margins, help.mac ? 312 : 344)
         height: Math.min(implicitHeight, root.height - 2 * margins)
         dim: false
-        background: Rectangle {
+        component MenuPanel: Rectangle {
             radius: 12; color: ui.dark ? ui.surface(.085) : ui.button
             border.color: ui.track
         }
+        background: MenuPanel {}
         component Divider: MenuSeparator {
             horizontalPadding: 8; verticalPadding: 4
             contentItem: Rectangle { implicitHeight: 1; color: ui.dark ? ui.track : ui.border }
@@ -314,6 +315,7 @@ FocusScope {
                 implicitHeight: Math.max(18, caption.implicitHeight)
                 Glyph {
                     width: 17; height: 17; anchors.verticalCenter: parent.verticalCenter
+                    visible: !command.checkable || command.checked
                     symbol: command.glyph; ink: command.active ? ui.accentInk : ui.text
                 }
                 Text {
@@ -340,10 +342,31 @@ FocusScope {
             objectName: "menuJump"; glyph: "target"; text: qsTr("Time, chapters and bookmarks…")
             keys: help.primary + "J"; onTriggered: navigation.show()
         }
-        Command {
-            objectName: "menuEqualizer"; glyph: "sliders"; text: qsTr("Equalizer…")
+        // Menu creates the parent row for each nested menu using this delegate.
+        delegate: Command {
+            objectName: "menuEqualizer"; glyph: "sliders"
             visible: root.audioOnly; enabled: visible; height: visible ? implicitHeight : 0
-            onTriggered: settings.openEqualizer()
+            palette.windowText: active ? ui.accentInk : ui.text
+        }
+        Menu {
+            title: qsTr("Equalizer")
+            enabled: root.audioOnly
+            margins: 6; padding: 6; dim: false
+            width: Math.min(root.width - 2 * margins, 180)
+            height: Math.min(implicitHeight, root.height - 2 * margins)
+            background: MenuPanel {}
+            component Preset: Command {
+                required property string preset
+                objectName: "menuPreset_" + preset
+                glyph: "tick"; indicator: null
+                checkable: true; autoExclusive: true
+                checked: prefs.equalizer === preset
+                onTriggered: prefs.equalizer = preset
+            }
+            Preset { preset: "flat"; text: qsTr("Flat") }
+            Preset { preset: "bass"; text: qsTr("Bass boost") }
+            Preset { preset: "vocal"; text: qsTr("Vocal clarity") }
+            Preset { preset: "custom"; text: qsTr("Custom") }
         }
         Divider {}
         Command {

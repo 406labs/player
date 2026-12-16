@@ -46,25 +46,30 @@
                 return player.paused && !item("audioVisualizer")->property("running").toBool() &&
                     item("audioPresentation")->property("stateLabel") == "Paused" && rail->isVisible();
             })) return false;
-            rightClickViewport();
-            if (!until("right-clicking music offers Equalizer", [&] {
-                auto *command = item("menuEqualizer");
-                return menu->property("opened").toBool() && command && command->isVisible() && command->isEnabled();
-            })) return false;
-            click(item("menuEqualizer"), .5);
-            if (!until("Equalizer opens with the current preset in view and music still paused", [&] {
-                auto *sounds = item("equalizerSounds"), *scroll = item("settingsScroll");
-                return !menu->property("visible").toBool() && player.paused && sounds && sounds->isVisible() &&
-                    scroll->boundingRect().contains(sounds->mapRectToItem(scroll, sounds->boundingRect())) &&
-                    window.activeFocusItem() && window.activeFocusItem()->objectName() == "segmentFlat";
-            })) return false;
-            click(item("equalizerSounds"), .92);
-            if (!until("choosing Custom brings the bands into view", [&] {
-                auto *reset = item("resetEqualizer"), *scroll = item("settingsScroll");
-                return reset && reset->isVisible() && scroll->boundingRect().contains(reset->mapRectToItem(scroll, reset->boundingRect()));
-            })) return false;
-            click(item("equalizerSounds"), .05);
-            QMetaObject::invokeMethod(item("settingsWindow"), "close");
+            const auto choosePreset = [&](const char *name) {
+                const bool paused = player.paused;
+                rightClickViewport();
+                if (!until("right-clicking music offers Equalizer", [&] {
+                    auto *command = item("menuEqualizer");
+                    return menu->property("opened").toBool() && command && command->isVisible() && command->isEnabled();
+                })) return false;
+                click(item("menuEqualizer"), .5);
+                auto *preset = item((QByteArray("menuPreset_") + name).constData());
+                if (!until("the submenu marks the current sound and fits inside Player", [&] {
+                    for (const char *key : {"flat", "bass", "vocal", "custom"}) {
+                        auto *row = item((QByteArray("menuPreset_") + key).constData());
+                        if (!row || !row->isVisible() || !root.boundingRect().contains(row->mapRectToScene(row->boundingRect())) ||
+                            row->property("checked").toBool() != (QSettings().value("playbackSettings/equalizer", "flat") == key)) return false;
+                    }
+                    return true;
+                })) return false;
+                click(preset, .5);
+                return until("the preset applies without opening Settings or changing playback state", [&] {
+                    return !menu->property("visible").toBool() && !preset->isVisible() && !item("settingsWindow")->isVisible() &&
+                        player.paused == paused && QSettings().value("playbackSettings/equalizer") == name;
+                });
+            };
+            if (!choosePreset("bass") || !choosePreset("custom") || !choosePreset("flat")) return false;
             const auto choose = [&](const QString &name) {
                 const bool paused = player.paused;
                 const double before = player.position;
@@ -250,7 +255,7 @@
                     return false;
                 }
                 if (!until("playback continues with a preset", [&] { return player.position > before + .3 && !player.paused; })) return false;
-                colorPrefs->setProperty("equalizer", "vocal");
+                if (!choosePreset("vocal")) return false;
                 player.seek(3.);
                 if (!filters().contains("f=3500:t=o:w=2:g=4")) { qCritical() << "FAIL a seek keeps the current levels" << filters(); return false; }
                 if (!until("seeking keeps playing with the equalizer", [&] { return player.position > 3.2 && !player.paused; })) return false;
