@@ -69,7 +69,7 @@ jobs:
               apt-get update
               apt-get install -y --no-install-recommends \
                 ca-certificates curl python3 cmake build-essential qt6-declarative-dev libqt6opengl6-dev \
-                libmpv-dev libchromaprint-dev ffmpeg qt6-qpa-plugins \
+                libmpv-dev libchromaprint-dev ffmpeg libavformat-dev libavcodec-dev libswscale-dev libswresample-dev qt6-qpa-plugins \
                 qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts \
                 qml6-module-qtquick-templates qml6-module-qtquick-window qml6-module-qtqml-workerscript \
                 libgl1-mesa-dri libxcb-cursor0 xvfb xauth fonts-dejavu-core dbus-daemon dpkg-dev file
@@ -84,13 +84,17 @@ jobs:
             ubuntu:26.04 bash -ec '
               apt-get update
               apt-get install -y --no-install-recommends /src/preview/*.deb \
-                xvfb xauth fonts-dejavu-core desktop-file-utils python3-nautilus
+                xvfb xauth fonts-dejavu-core desktop-file-utils python3-nautilus gir1.2-gdkpixbuf-2.0
               desktop-file-validate /usr/share/applications/player.desktop
               test -s /usr/share/icons/hicolor/512x512/apps/player.png
+              test -x /usr/bin/player-audio-thumbnailer
+              test -s /usr/share/thumbnailers/player-audio.thumbnailer
               python3 -B linux/test_emblem.py /usr/share/applications/player.desktop /usr/share/nautilus-python/extensions
               xvfb-run -a bash smoke.sh /usr/bin/player
               apt-get remove -y player
               test ! -e /usr/bin/player
+              test ! -e /usr/bin/player-audio-thumbnailer
+              test ! -e /usr/share/thumbnailers/player-audio.thumbnailer
               test ! -e /usr/share/applications/player.desktop
               test ! -e /usr/share/nautilus-python/extensions/player_emblem.py
             '

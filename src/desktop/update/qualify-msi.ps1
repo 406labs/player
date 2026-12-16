@@ -85,7 +85,7 @@ function Get-Entries([bool]$Machine) {
 
 function Assert-Installed($Scope, [string]$Version) {
     $folder = $Scope.Folder
-    foreach ($name in 'player.exe', 'Player.installed', 'qt.conf', 'ffmpeg.exe') {
+    foreach ($name in 'player.exe', 'player-audio-thumbnail.dll', 'Player.installed', 'qt.conf', 'ffmpeg.exe') {
         Assert (Test-Path -LiteralPath (Join-Path $folder $name) -PathType Leaf) "Missing $name in $folder"
     }
     Assert ((Get-Content -LiteralPath (Join-Path $folder 'Player.version') -Raw).Trim() -eq $Version) 'Wrong installed version'
@@ -123,7 +123,8 @@ function Assert-Removed($Scope) {
 
 $user = Get-Scope $false
 $machine = Get-Scope $true
-$playerKeys = 'Software\Classes\Applications\player.exe', 'Software\Classes\406labs.Player.Media', 'Software\Classes\.mkv'
+$playerKeys = 'Software\Classes\Applications\player.exe', 'Software\Classes\406labs.Player.Media',
+              'Software\Classes\406labs.Player.Audio', 'Software\Classes\406labs.Player.Video', 'Software\Classes\.mkv'
 $preexisting = @(foreach ($root in 'HKCU:', 'HKLM:') {
     foreach ($key in $playerKeys) { if (Test-Path -LiteralPath "$root\$key") { "$root\$key" } }
 })

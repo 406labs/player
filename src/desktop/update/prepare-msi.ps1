@@ -20,7 +20,7 @@ $product = '{0}.{1}.{2}' -f $Matches[1], $Matches[2], $Matches[3]
 if (Test-Path -LiteralPath $Output) { throw 'Output already exists' }
 $registration = Join-Path $Build 'Registration.wxs'
 $icon = Join-Path $Build 'player.ico'
-foreach ($required in @($registration, $icon, (Join-Path $Payload 'player.exe'))) {
+foreach ($required in @($registration, $icon, (Join-Path $Payload 'player.exe'), (Join-Path $Payload 'player-audio-thumbnail.dll'))) {
     if (!(Test-Path -LiteralPath $required -PathType Leaf)) { throw "Missing $required" }
 }
 & wix build (Join-Path $here 'windows\Player.wxs') $registration -arch $Arch.ToLowerInvariant() `

@@ -24,10 +24,15 @@ On macOS, put the release app in Applications and confirm any changes macOS requ
 
 ### File previews and badges
 
-Enable thumbnails in your file manager to see video frames and embedded covers. The file manager controls which views and icon sizes show previews. Player leaves your files and cached images unmarked so a change of default app can take effect without rewriting either.
+Enable thumbnails in your file manager to see video frames and album covers. On Windows and Ubuntu, Player shows existing artwork first. For audio without a cover, it draws a waveform from up to the first 12 seconds. The file manager caches the preview separately. Player never embeds the waveform or changes the audio file, its tags or its icon. The file manager controls which views and icon sizes show previews.
 
-- **Ubuntu Files** uses the desktop thumbnailers. The DEB recommends them and installs a Nautilus extension that displays the Player emblem on local media whose type opens in Player. In the Files 50 grid, a single Player badge overlaps the lower-right corner of the preview. Small previews, list view, multiple emblems and unrecognized layouts keep the native placement. After an in-app update or a minimal install, run `sudo apt install gst-video-thumbnailer gst-audio-thumbnailer gstreamer1.0-plugins-good gstreamer1.0-libav python3-nautilus` if those packages are missing. Restart Files to load the extension. If a preview failed before the codecs were installed, Files may remember that failure. Try a copy with a new name to check whether the decoder now works.
-- **Windows File Explorer** uses installed codecs and thumbnail handlers. In Folder Options → View, clear **Always show icons, never thumbnails** and enable **Display file icon on thumbnails**. Explorer adds the default app’s icon once. If it can’t read an image, including some MP3 cover tags, it uses the file icon without a separate overlay.
+- **Ubuntu Files** uses the desktop thumbnailers. The DEB installs Player’s audio thumbnailer and a Nautilus extension. When Player opens MP3s by default, launching Player or loading the extension gives its audio thumbnailer priority through a link under `$XDG_DATA_HOME/thumbnailers` (usually `~/.local/share/thumbnailers`). The extension removes Player’s link when you switch MP3 defaults.
+
+  On upgrade, Player lets Files retry previously failed local audio previews without clearing successful thumbnails. An open Files window may keep using the old thumbnailer. The updated extension retries those failures once more when Files next starts. Restart Files to see the change sooner.
+
+  The extension also displays the Player emblem on local media that opens in Player. In the Files 50 grid, a single Player badge overlaps the lower-right corner of the preview. Small previews, list view, multiple emblems and unrecognized layouts keep the native placement. Player’s startup integration uses `python3-gi`. After an in-app update or a minimal install, run `sudo apt install gst-video-thumbnailer gst-audio-thumbnailer gstreamer1.0-plugins-good gstreamer1.0-libav python3-nautilus` if those packages are missing.
+
+- **Windows File Explorer** uses Player’s thumbnail handler for audio. If you selected Player before audio and video had separate entries, the existing association shows waveforms, covers and video frames after upgrading the registered copy. New video associations use the Windows thumbnail handler. In Folder Options → View, clear **Always show icons, never thumbnails** and enable **Display file icon on thumbnails**. Explorer adds the default app’s icon once.
 - **macOS Finder** uses **View → Show View Options → Show icon preview**. Player includes a Quick Look extension for MKV, AVI, WebM, FLAC and several other formats. MP4, MOV, MP3 and M4A stay with macOS. Finder chooses the provider and can still display a generic icon. Quick Look has no separate app-logo overlay for Player to update when the default changes.
 
 ## Updates
@@ -55,6 +60,10 @@ cmake --build .build/qt-player --parallel
 ```
 
 The window opens at 1120 × 740 when space allows. On **History**, the heading, search field, cards and expanded files scroll together beneath the fixed toolbar. Use Command+F on macOS or Ctrl+F elsewhere to return to search.
+
+When History contains both videos and audio, choose **All**, **Videos** or **Audio**. Search works within the selected view. History groups files by folder, with separate cards for audio and video. Removing a folder’s audio keeps its videos in History, and vice versa.
+
+An audio card shows the last track you played. Choose **See Files** to browse the folder’s audio tracks with their individual covers or waveforms. Player draws waveforms from up to the first 12 seconds without changing your files. You can search played tracks by artist or title.
 
 The macOS menu bar exposes File, Edit, Playback, View and Help. On Linux and Windows, press F10 for the same commands. On macOS, the app accepts local file-open events from Finder. See [Default video and audio player](#default-video-and-audio-player) to change which app opens your files.
 
@@ -96,7 +105,9 @@ Comma and period pause playback and show a Previous frame or Next frame card. Wh
 
 Hover over the timeline during playback or while paused. The ≈ marks an approximate keyframe or a frame from an earlier pointer position. Let the pointer settle to get a larger, accurately sought frame. Click to seek. Play, pause, volume, seeks, track and timing changes, and previous or next file actions show brief feedback at the top left. Click outside **Episodes** to dismiss it. In PiP, drag the video to move the window or drag any edge or corner to resize it. Leaving PiP restores the previous window state.
 
-Hold and drag the timeline to pause temporarily. Releasing it restores the prior playback state. When a file ends, the default prompt offers the next file or a return to History. Under **Settings → Playback → General**, choose **When a file finishes**. Here you can also choose whether Player remembers volume and track choices, or restore all playback defaults. A file left within five seconds of its end is marked watched and restarts at zero. Removing history keeps media and playback records.
+Hold and drag the timeline to pause temporarily. Releasing it restores the prior playback state. A file left within five seconds of its end is marked watched and restarts at zero. Removing history keeps media and playback records.
+
+Under **Settings → Playback**, choose **Audio → When a track finishes** and **Video → When a video finishes** independently. Both start with your previous setting, or **Ask every time** for a new profile. Remembering a choice at the end of playback changes only that media type. Autoplay skips other media types and stops at the last matching file in the folder. Manual Previous and Next still navigate the whole folder. **General** controls volume and track preferences and can restore all playback defaults.
 
 ### Audio-only playback
 
@@ -124,7 +135,7 @@ On Linux, saving OpenSubtitles credentials requires a desktop keyring that provi
 **Remember password** is off by default. Select it when signing in, or open **Settings → OpenSubtitles → Remember password…** if you’re already signed in. Player saves the password in the same system credential store after a successful login. If OpenSubtitles rejects your session, Player signs in once and retries the interrupted search or download. A rejected login or a second rejection returns you to the password prompt. You can also choose **Continue without account** to sign out and use the anonymous allowance.
 
 **Forget password** removes the saved password and keeps the current session active. Signing out, changing the API key or removing it also removes the saved password. If secure storage is unavailable, Player leaves the password unsaved and displays a warning.
-- **TVmaze** features start off. Choose posters, episode details, missing episode warnings, season progress, series details, cast or episode order individually. When enabled, lookups can send a series name and episode identifiers to TVmaze. History uses a local frame when no remote image is available. **See Files** includes files in the folder that have never been opened.
+- **TVmaze** features start off. Choose posters, episode details, missing episode warnings, season progress, series details, cast or episode order individually. When enabled, lookups can send a series name and episode identifiers to TVmaze. History uses a local frame when no remote image is available. **See Files** includes videos in the folder that have never been opened.
 
 ### Timing, clips and episode skipping
 
@@ -181,7 +192,7 @@ Player uses its own Qt settings under `PlayerPrototype/PlayerQt`. It remembers p
 
 History import uses local URLs. On macOS, Qt asks Finder to resolve saved file bookmarks without prompting or mounting volumes. Unresolved bookmarks keep their last known paths. A move across volumes or machines can change file identity. The importer does not guess matches by filename. Test with copies and a separate Qt profile before considering any upgrade.
 
-On macOS the build dependencies are available with `brew install cmake qtdeclarative mpv ffmpeg chromaprint`. Ubuntu needs `cmake g++ qt6-declarative-dev libqt6opengl6-dev libmpv-dev libchromaprint-dev ffmpeg qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts qml6-module-qtquick-templates qml6-module-qtqml-workerscript qml6-module-qtquick-window`. Install `qt6-wayland` for Wayland and `dbus-daemon` for the isolated Linux appearance test.
+On macOS the build dependencies are available with `brew install cmake qtdeclarative mpv ffmpeg chromaprint`. Ubuntu needs `cmake g++ qt6-declarative-dev libqt6opengl6-dev libmpv-dev libchromaprint-dev ffmpeg libavformat-dev libavcodec-dev libswscale-dev libswresample-dev qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts qml6-module-qtquick-templates qml6-module-qtqml-workerscript qml6-module-qtquick-window`. Install `qt6-wayland` for Wayland and `dbus-daemon` for the isolated Linux appearance test.
 
 ### macOS development app
 

@@ -134,15 +134,21 @@
                 return rail->height() == 48 && rail->findChild<QQuickItem *>("previous")->isVisible();
             })) return false;
             const auto hasSharedControls = [&] {
-                return item("rememberVolume") || item("completionChoice") || item("rememberTrackChoices") || item("resetSettings");
+                return item("rememberVolume") || item("rememberTrackChoices") || item("resetSettings");
             };
             click(item("videoSettings"), .5);
             if (!until("Video contains only video settings", [&] {
                 auto *video = item("makeDefault"), *status = item("defaultPlayerStatus");
                 return video && status && status->isVisible() && status->width() > 0 &&
                     video->isVisible() && !video->isEnabled() && !item("makeAudioDefault") &&
+                    item("videoCompletionChoice") && !item("audioCompletionChoice") &&
                     item("timelinePreviews") && item("autoIntro") && !item("visualizer_horizon") && !hasSharedControls();
             }) || !shot("playback")) return false;
+            QMetaObject::invokeMethod(item("videoCompletionChoice"), "chosen", Q_ARG(int, 3));
+            if (!until("video autoplay changes without affecting audio", [&] {
+                return player.videoPolicy() == "never" && player.audioPolicy() == "ask" &&
+                    QSettings().value("videoCompletion") == "never";
+            })) return false;
             const auto visualizerGridFits = [&] {
                 auto *horizon = item("visualizer_horizon"), *mixtape = item("visualizer_mixtape");
                 auto *orbit = item("visualizer_orbit"), *jelly = item("visualizer_jellyfish");
@@ -160,8 +166,14 @@
                 auto *audio = item("makeAudioDefault"), *status = item("defaultAudioPlayerStatus");
                 return audio && status && status->isVisible() && status->width() > 0 && audio->isVisible() &&
                     !audio->isEnabled() && !item("makeDefault") && !item("timelinePreviews") && !item("autoIntro") && !hasSharedControls() &&
+                    item("audioCompletionChoice") && !item("videoCompletionChoice") &&
                     visualizerGridFits() && item("visualizer_horizon")->property("chosen").toBool();
             }) || !shot("audio-settings")) return false;
+            QMetaObject::invokeMethod(item("audioCompletionChoice"), "chosen", Q_ARG(int, 1));
+            if (!until("audio autoplay changes without affecting video", [&] {
+                return player.audioPolicy() == "always" && player.videoPolicy() == "never" &&
+                    QSettings().value("audioCompletion") == "always";
+            }) || !shot("audio-autoplay")) return false;
             click(item("visualizer_mixtape"), .5);
             if (!until("Mixtape is saved without changing the video", [&] {
                 return QSettings().value("playbackSettings/audioView") == "mixtape" &&
@@ -169,8 +181,9 @@
             })) return false;
             click(item("videoSettings"), .5);
             if (!until("Video restores the rendering controls", [&] {
-                return item("renderingChoiceInput") && item("renderingChoiceInput")->isVisible() && item("makeDefault");
-            })) return false;
+                return item("renderingChoiceInput") && item("renderingChoiceInput")->isVisible() && item("makeDefault") &&
+                    item("videoCompletionChoice") && item("videoCompletionChoice")->property("currentIndex").toInt() == 3;
+            }) || !shot("video-autoplay")) return false;
             auto *quality = item("renderingChoiceInput");
             if (!quality) return false;
             // Move to the field before clicking so the last playback hover cannot select a popup row.
@@ -206,7 +219,7 @@
             })) return false;
             click(item("generalSettings"), .5);
             if (!until("General contains the shared settings and playback reset", [&] {
-                return item("rememberVolume") && item("completionChoice") && item("rememberTrackChoices") &&
+                return item("rememberVolume") && !item("audioCompletionChoice") && !item("videoCompletionChoice") && item("rememberTrackChoices") &&
                     item("resetSettings") && !item("makeDefault") && !item("makeAudioDefault") &&
                     !item("visualizer_horizon") && !item("timelinePreviews") && !item("autoIntro");
             }) || !shot("general")) return false;
@@ -220,7 +233,8 @@
             click(item("resetSettings"), .5);
             if (!until("one reset restores General, Video and Audio defaults", [&] {
                 return prefs->property("rememberVolume").toBool() && prefs->property("rememberTrackChoices").toBool() &&
-                    prefs->property("previews").toBool() && player.policy() == "ask" && !QSettings().value("segments/intro").toBool()
+                    prefs->property("previews").toBool() && player.videoPolicy() == "ask" && player.audioPolicy() == "ask" &&
+                    !QSettings().value("segments/intro").toBool()
                     && QSettings().value("playbackSettings/audioView") == "horizon";
             })) return false;
             click(item("subtitleSettings"), .5);

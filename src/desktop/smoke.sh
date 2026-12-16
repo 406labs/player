@@ -74,6 +74,9 @@ ffmpeg -nostdin -loglevel error -stream_loop 2 -i "$tmp/Episode 2.mkv" -f ffmeta
   -map 0 -map_chapters 1 -t 32 -c copy "$tmp/Season 2/Intro.mkv"
 ffmpeg -nostdin -loglevel error -i "$tmp/Episode 2.mkv" -vn -c:a copy "$tmp/Season 2/Audio only.m4a"
 mkdir "$tmp/Music"
+cp "$tmp/Season 2/Audio only.m4a" "$tmp/Music/Prelude.m4a"
+cp "$tmp/Episode 2.mkv" "$tmp/Music/Scene.mkv"
+cp "$tmp/Season 2/Audio only.m4a" "$tmp/Music/Unplayed.m4a"
 ffmpeg -nostdin -loglevel error -f lavfi -i 'sine=frequency=110:duration=15' \
   -f lavfi -i 'color=orange:size=96x96:rate=1:duration=1' -map 0:a -map 1:v \
   -af "volume=0:enable='between(t,6,10)'" -metadata title=Daybreak -metadata artist="Elia West" -c:a libmp3lame -c:v mjpeg -disposition:v attached_pic "$tmp/Music/Tagged.mp3"

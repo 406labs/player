@@ -9,6 +9,7 @@ mkdir "$out"
 dir="$out/Player"
 mkdir "$dir"
 cp "$exe" "$dir/player.exe"
+cp "$(dirname "$exe")/player-audio-thumbnail.dll" "$dir/"
 cp "$here/VERSION.txt" "$dir/Player.version"
 if [[ -f "$(dirname "$exe")/libchromaprint.dll" ]]; then
     cp "$(dirname "$exe")/libchromaprint.dll" "$dir/"
@@ -55,9 +56,11 @@ done
 if [[ -n ${PLAYER_QT_WINDOWS_CERT_SHA1:-} ]]; then
     [[ $PLAYER_QT_WINDOWS_CERT_SHA1 =~ ^[[:xdigit:]]{40}$ ]] || { echo "Invalid signing certificate thumbprint" >&2; exit 2; }
     timestamp=${PLAYER_QT_WINDOWS_TIMESTAMP_URL:?provide the timestamp service for Authenticode}
-    signed_exe=$(cygpath -aw "$dir/player.exe")
-    MSYS2_ARG_CONV_EXCL='*' signtool.exe sign /sha1 "$PLAYER_QT_WINDOWS_CERT_SHA1" /fd SHA256 /tr "$timestamp" /td SHA256 "$signed_exe"
-    MSYS2_ARG_CONV_EXCL='*' signtool.exe verify /pa "$signed_exe"
+    for binary in player.exe player-audio-thumbnail.dll; do
+        path=$(cygpath -aw "$dir/$binary")
+        MSYS2_ARG_CONV_EXCL='*' signtool.exe sign /sha1 "$PLAYER_QT_WINDOWS_CERT_SHA1" /fd SHA256 /tr "$timestamp" /td SHA256 "$path"
+        MSYS2_ARG_CONV_EXCL='*' signtool.exe verify /pa "$path"
+    done
 fi
 cat > "$out/test-player" <<'RUN'
 #!/usr/bin/bash

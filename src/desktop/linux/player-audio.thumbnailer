@@ -1,0 +1,4 @@
+[Thumbnailer Entry]
+TryExec=/usr/bin/player-audio-thumbnailer
+Exec=/usr/bin/player-audio-thumbnailer %i %o %s
+MimeType=audio/mpeg;audio/mp3;audio/x-mp3;audio/flac;audio/x-flac;audio/ogg;audio/x-vorbis+ogg;audio/x-opus+ogg;audio/mp4;audio/x-m4a;audio/x-wav;audio/wav;audio/x-aiff;audio/aac;

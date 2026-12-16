@@ -39,9 +39,28 @@ SettingsCard {
         }
     }
     SettingsText {
+        visible: defaults.Window.height >= 480
         secondary: true
         text: Qt.platform.os === "windows"
             ? qsTr("Choose Player for %1 in Windows Settings.").arg(defaults.formats)
             : qsTr("Open %1 files in Player.").arg(defaults.formats)
+    }
+    Rectangle { width: parent.width; height: 1; color: ui.border }
+    SettingsChoice {
+        objectName: defaults.forAudio ? "audioCompletionChoice" : "videoCompletionChoice"
+        label: defaults.forAudio ? qsTr("When a track finishes") : qsTr("When a video finishes")
+        readonly property var options: ["ask", "always", "history", "never"]
+        model: [qsTr("Ask every time"), qsTr("Always load next"), qsTr("Return to history"), qsTr("Never load next")]
+        currentIndex: Math.max(0, options.indexOf(defaults.forAudio ? playback.audioPolicy : playback.videoPolicy))
+        onChosen: index => {
+            if (defaults.forAudio) playback.audioPolicy = options[index]
+            else playback.videoPolicy = options[index]
+        }
+    }
+    SettingsText {
+        visible: defaults.Window.height >= 480
+        secondary: true
+        text: defaults.forAudio ? qsTr("Only audio tracks in this folder play next.")
+                                : qsTr("Only videos in this folder play next.")
     }
 }

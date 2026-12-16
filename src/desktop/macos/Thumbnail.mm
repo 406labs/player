@@ -1,10 +1,8 @@
 #import "Thumbnail.h"
+#include "../ThumbnailFrame.h"
 #include <algorithm>
 #include <cmath>
 extern "C" {
-#include <libavformat/avformat.h>
-#include <libavcodec/avcodec.h>
-#include <libavutil/time.h>
 #include <libswscale/swscale.h>
 }
 
@@ -48,32 +46,7 @@ struct Thumbnail {
         decoder->max_pixels = 8192 * 4320;
         if (avcodec_open2(decoder, codec, nullptr) < 0) return nullptr;
 
-        if (stream->disposition & AV_DISPOSITION_ATTACHED_PIC) {
-            if (avcodec_send_packet(decoder, &stream->attached_pic) < 0 ||
-                avcodec_receive_frame(decoder, frame) < 0) return nullptr;
-        } else {
-            // Skip opening titles where the container has a seek index.
-            if (input->duration > AV_TIME_BASE) {
-                int64_t start = input->start_time == AV_NOPTS_VALUE ? 0 : input->start_time;
-                int64_t target = av_sat_add64(start, input->duration / 5);
-                if (av_seek_frame(input, -1, target, AVSEEK_FLAG_BACKWARD) < 0)
-                    av_seek_frame(input, -1, start, AVSEEK_FLAG_BACKWARD);
-            }
-            while (!expired(this)) {
-                int result = av_read_frame(input, packet);
-                if (result < 0) {
-                    avcodec_send_packet(decoder, nullptr);
-                    if (avcodec_receive_frame(decoder, frame) < 0) return nullptr;
-                    break;
-                }
-                bool video = packet->stream_index == index;
-                if (video) result = avcodec_send_packet(decoder, packet);
-                av_packet_unref(packet);
-                if (!video || result < 0) continue;
-                if (avcodec_receive_frame(decoder, frame) == 0) break;
-            }
-        }
-        if (expired(this) || frame->width <= 0 || frame->height <= 0) return nullptr;
+        if (!readThumbnailFrame(input, stream, decoder, packet, frame, deadline)) return nullptr;
         return scaleImage(side, av_guess_sample_aspect_ratio(input, stream, frame));
     }
 

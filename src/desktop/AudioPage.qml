@@ -5,7 +5,7 @@ import PlayerPrototype 1.0
 
 Column {
     id: page
-    readonly property bool compact: Window.height < 480
+    readonly property bool compact: Window.height < 600
     spacing: compact ? 8 : 20
     SettingsText { title: true; text: qsTr("Audio") }
     DefaultPlayerCard { forAudio: true }

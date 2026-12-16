@@ -57,7 +57,7 @@ inline bool runPlaybackSoak(QQuickWindow &window, QQuickItem &root, Playback &pl
     auto *shell = qmlContext(&root)->contextProperty("shell").value<QObject *>();
     auto *settings = root.findChild<QQuickItem *>("settingsWindow");
     if (!shell || !settings) return false;
-    player.setPolicy("never");
+    player.setVideoPolicy("never");
     QElapsedTimer clock;
     clock.start();
     qint64 last = 0, worst = 0;

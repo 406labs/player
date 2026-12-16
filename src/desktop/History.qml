@@ -16,11 +16,16 @@ Rectangle {
     readonly property bool compact: height < 400
     readonly property int inset: Math.max(narrow ? 12 : 32, (width - 960) / 2)
     readonly property var groups: visible ? historyModel.groups : []
+    readonly property bool mixed: groups.some(group => group.audio) && groups.some(group => !group.audio)
+    property int mediaFilter: 0
+    onMixedChanged: if (!mixed) mediaFilter = 0
+    readonly property string clearLabel: mediaFilter === 2 ? qsTr("Clear audio history")
+        : mediaFilter === 1 ? qsTr("Clear video history") : qsTr("Clear all history")
     readonly property bool filtering: !!search.text.trim()
-    readonly property var results: groups.map(group => ({
+    readonly property var results: groups.filter(group => mediaFilter === 0 || group.audio === (mediaFilter === 2)).map(group => ({
         group: group,
         rows: filtering ? group.history.filter(entry => historyModel.matches(
-            [entry.name, entry.show, entry.title, group.displayFolder, entry.chapter].join(" "), search.text)) : group.history
+            [entry.name, entry.show, entry.title, entry.artist, group.displayFolder, entry.chapter].join(" "), search.text)) : group.history
     })).filter(match => match.rows.length)
     readonly property int count: groups.reduce((total, group) => total + group.history.length, 0)
     readonly property int matches: results.reduce((total, match) => total + match.rows.length, 0)
@@ -220,18 +225,20 @@ Rectangle {
                         Text {
                             objectName: "historyCount"
                             Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.alignment: Qt.AlignBottom; Layout.bottomMargin: 4
-                            text: home.filtering ? qsTr("%1 of %2 files").arg(home.matches).arg(home.count)
+                            text: home.filtering || home.mediaFilter ? qsTr("%1 of %2 files").arg(home.matches).arg(home.count)
                                 : home.count === 1 ? qsTr("1 file") : qsTr("%1 files").arg(home.count)
                             color: ui.muted; font.pixelSize: 12; elide: Text.ElideRight
                         }
                         Action {
-                            objectName: "clearHistory"; glyph: "trash"; hint: qsTr("Clear all history")
+                            objectName: "clearHistory"; glyph: "trash"; hint: home.clearLabel
                             onClicked: confirm.open()
                         }
                     }
-                    RowLayout {
+                    GridLayout {
                         visible: home.count > 0
                         Layout.fillWidth: true
+                        columns: (home.narrow ? 1 : 2) + (home.compact ? 1 : 0)
+                        columnSpacing: 12; rowSpacing: 10
                         TextField {
                             id: search
                             objectName: "historySearch"
@@ -255,15 +262,29 @@ Rectangle {
                             onTextChanged: { historyModel.collapseAll(); cards.toTop() }
                         }
                         Action {
-                            visible: home.compact; glyph: "trash"; hint: qsTr("Clear all history")
+                            visible: home.compact; glyph: "trash"; hint: home.clearLabel
                             onClicked: confirm.open()
+                        }
+                        SettingsSegments {
+                            objectName: "historyFilters"
+                            visible: home.mixed
+                            Layout.alignment: Qt.AlignHCenter
+                            Layout.columnSpan: home.compact && home.narrow ? 2 : 1
+                            label: qsTr("Filter history")
+                            options: [qsTr("All"), qsTr("Videos"), qsTr("Audio")]
+                            current: home.mediaFilter
+                            onChosen: index => {
+                                home.mediaFilter = index
+                                historyModel.collapseAll()
+                                cards.toTop()
+                            }
                         }
                     }
                     Column {
                         Layout.fillWidth: true; visible: home.matches === 0; spacing: 8
                         Text {
                             width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
-                            text: home.count ? qsTr("No matching files") : qsTr("Open a file or drop it here to start watching.")
+                            text: home.count ? qsTr("No matching files") : qsTr("Open a file or drop it here to start playing.")
                             color: ui.text; font.pixelSize: 16; font.weight: Font.Medium
                         }
                         Text {
@@ -293,20 +314,21 @@ Rectangle {
             required property int index
             readonly property var modelData: home.results[index]
             readonly property var group: modelData.group
+            readonly property bool multipleTracks: group.audio && group.history.length > 1
             readonly property var tv: {
                 const rev = tvmaze.revision
-                return tvmaze.enabled ? tvmaze.metadata(group.path, group.filenames, group.finished) : ({})
+                return !group.audio && tvmaze.enabled ? tvmaze.metadata(group.path, group.filenames, group.finished) : ({})
             }
             readonly property string nextFile: {
                 const rev = tvmaze.revision
-                if (!tvmaze.options.order || !group.watched || !group.available) return group.next
+                if (group.audio || !tvmaze.options.order || !group.watched || !group.available) return group.next
                 const index = tvmaze.adjacent(group.path, group.filenames, 1)
                 return index >= 0 ? group.folder + "/" + group.filenames[index] : ""
             }
             readonly property bool hasNext: group.watched && !!nextFile
             readonly property int paddingX: home.narrow ? 13 : 22
             readonly property int paddingY: home.narrow ? 12 : 17
-            readonly property int summaryHeight: body.implicitHeight + 2 * paddingY
+            readonly property int summaryHeight: Math.max(body.implicitHeight, group.audio ? art.width : 0) + 2 * paddingY
             x: home.inset; width: cards.width - 2 * home.inset
             height: summaryHeight + (fileList.visible ? fileList.height : 0)
             radius: 16; color: ui.surface(.035)
@@ -314,7 +336,7 @@ Rectangle {
             readonly property bool nearby: home.visible && y > 0 && y + summaryHeight > cards.contentY - 240
                 && y < cards.contentY + cards.height + 240
             function request() {
-                if (nearby && group && tvmaze.enabled) tvmaze.request(group.path)
+                if (nearby && group && !group.audio && tvmaze.enabled) tvmaze.request(group.path)
             }
             onNearbyChanged: request()
             onGroupChanged: request()
@@ -324,10 +346,15 @@ Rectangle {
             }
             Rectangle {
                 id: art
-                width: home.narrow ? 0 : tvmaze.options.posters ? 144 : Math.min(190, card.width * .28)
-                height: card.summaryHeight; visible: width > 0
+                x: card.group.audio ? card.paddingY : 0
+                y: (card.summaryHeight - height) / 2
+                width: card.group.audio ? Math.min(144, Math.floor(card.width * .25))
+                    : home.narrow ? 0 : tvmaze.options.posters ? 144 : Math.min(190, card.width * .28)
+                height: card.group.audio ? width : card.summaryHeight
+                visible: width > 0
                 clip: true; color: ui.background
                 Rectangle {
+                    visible: !still.visible
                     anchors.fill: parent
                     gradient: Gradient {
                         GradientStop { position: 0; color: home.accent }
@@ -335,13 +362,15 @@ Rectangle {
                     }
                     opacity: .33
                 }
-                HistoryGlyph { symbol: "film"; width: 48; height: 48; anchors.centerIn: parent }
+                HistoryGlyph { visible: !card.group.audio; symbol: "film"; width: 48; height: 48; anchors.centerIn: parent }
+                Glyph { visible: card.group.audio && !still.visible; symbol: "audio"; ink: ui.muted; width: 44; height: 44; anchors.centerIn: parent }
                 Image {
                     id: still
                     objectName: "historyStill"
                     anchors.fill: parent
-                    fillMode: Image.PreserveAspectCrop; asynchronous: true; cache: false
-                    source: card.nearby && !home.narrow && card.group.available && remote.status !== Image.Ready ? card.group.still : ""
+                    fillMode: card.group.audio ? Image.PreserveAspectFit : Image.PreserveAspectCrop
+                    asynchronous: true; cache: false
+                    source: card.nearby && art.visible && card.group.available && remote.status !== Image.Ready ? card.group.still : ""
                     visible: status === Image.Ready && sourceSize.width > 1
                 }
                 Rectangle { anchors.fill: parent; color: ui.background; visible: remote.status === Image.Ready }
@@ -354,7 +383,7 @@ Rectangle {
                 }
                 // Round just the two outside corners without clipping the poster's right edge.
                 Repeater {
-                    model: fileList.visible ? 1 : 2
+                    model: card.group.audio ? 0 : fileList.visible ? 1 : 2
                     Canvas {
                         required property int index
                         property color canvasColor: ui.background
@@ -374,25 +403,28 @@ Rectangle {
             }
             ColumnLayout {
                 id: body
-                x: art.width + card.paddingX; y: card.paddingY
-                width: card.width - art.width - 2 * card.paddingX
+                x: art.x + art.width + card.paddingX; y: Math.round((card.summaryHeight - implicitHeight) / 2)
+                width: card.width - x - card.paddingX
                 spacing: 4
                 RowLayout {
-                    Layout.fillWidth: true; spacing: 8
+                    Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 8
                     Text {
                         objectName: "historyTitle"
-                        Layout.minimumWidth: 0
-                        text: card.tv.name || card.group.show; textFormat: Text.PlainText
+                        Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.maximumWidth: Math.ceil(implicitWidth)
+                        text: card.group.audio && !card.multipleTracks ? card.group.title
+                            : card.tv.name || card.group.show || card.group.title
+                        textFormat: Text.PlainText
                         font.pixelSize: home.narrow ? 19 : 24; font.weight: Font.DemiBold
                         color: ui.text; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
                     }
                     Text {
                         visible: !!text && !home.narrow && body.width > 500
-                        text: card.tv.progress || ""; color: ui.muted; font.pixelSize: 11; padding: 4
+                        text: card.multipleTracks ? qsTr("%1 tracks").arg(card.group.history.length) : card.tv.progress || ""
+                        color: ui.muted; font.pixelSize: 11; padding: 4
                         Rectangle { anchors.fill: parent; radius: 10; color: ui.field; z: -1 }
                     }
                     Action {
-                        visible: tvmaze.enabled
+                        visible: !card.group.audio && tvmaze.enabled
                         glyph: "info"; plain: true; hint: qsTr("Series details and TVmaze match")
                         onClicked: details.show(card.group.path)
                     }
@@ -402,13 +434,17 @@ Rectangle {
                         visible: !home.narrow || body.width > 330
                     }
                     Action {
-                        glyph: "trash"; hint: qsTr("Remove this folder from history")
-                        onClicked: historyModel.removeFolder(card.group.folder)
+                        objectName: "historyRemoveCard"
+                        glyph: "trash"; hint: card.group.audio ? qsTr("Remove this folder’s audio from history")
+                            : qsTr("Remove this folder’s videos from history")
+                        onClicked: historyModel.removeFolder(card.group.folder, card.group.audio)
                     }
                 }
                 Text {
                     Layout.fillWidth: true; Layout.minimumWidth: 0
-                    text: [card.tv.episodeLabel || card.group.episodeLabel, card.tv.episodeTitle,
+                    text: card.group.audio ? [card.multipleTracks ? card.group.title : "", card.group.artist,
+                                              card.group.format].filter(Boolean).join("  ·  ")
+                        : [card.tv.episodeLabel || card.group.episodeLabel, card.tv.episodeTitle,
                            /^episode$/i.test(card.group.chapter) ? "" : card.group.chapter].filter(Boolean).join("  ·  ")
                     color: ui.muted; textFormat: Text.PlainText; font.pixelSize: 13; font.weight: Font.DemiBold
                     wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
@@ -436,10 +472,11 @@ Rectangle {
                     }
                 }
                 RowLayout {
-                    Layout.fillWidth: true; spacing: 4
+                    Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 4
                     Glyph { implicitWidth: 13; implicitHeight: 13; symbol: "folder"; ink: ui.muted }
                     Text {
-                        Layout.minimumWidth: 0; text: card.group.displayFolder; textFormat: Text.PlainText
+                        Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.maximumWidth: Math.ceil(implicitWidth)
+                        text: card.group.displayFolder; textFormat: Text.PlainText
                         font.pixelSize: 11; font.underline: true; color: ui.muted; elide: Text.ElideMiddle
                         Accessible.role: Accessible.Link
                         Accessible.onPressAction: home.reveal(card.group.folder)
@@ -468,7 +505,8 @@ Rectangle {
                     Item { Layout.fillWidth: true }
                     HistoryGlyph { visible: card.group.watched; symbol: "finished"; implicitWidth: 12; implicitHeight: 12 }
                     Text {
-                        text: card.group.watched ? qsTr("Finished") : qsTr("%1% watched").arg(card.group.percent)
+                        text: card.group.watched ? qsTr("Finished") : card.group.audio
+                            ? qsTr("%1% played").arg(card.group.percent) : qsTr("%1% watched").arg(card.group.percent)
                         color: ui.muted; font.pixelSize: 11
                     }
                 }
@@ -480,17 +518,23 @@ Rectangle {
                         primary: true; glyph: card.hasNext ? "next" : "play"
                         width: Math.min(implicitWidth, body.width - seeFiles.width - parent.spacing)
                         text: card.group.loading ? qsTr("Loading…") : !card.group.available ? qsTr("Unavailable")
+                            : card.group.audio && !card.group.watched ? (card.group.position > 0 ? qsTr("Resume") : qsTr("Play"))
                             : !card.group.watched ? (body.width < 290 ? qsTr("Continue") : qsTr("Continue Watching"))
-                            : card.hasNext ? qsTr("Play Next File") : qsTr("Play Again")
+                            : !card.hasNext ? qsTr("Play Again") : card.group.audio ? qsTr("Play Next Track") : qsTr("Play Next File")
                         enabled: !card.group.loading && card.group.available
                         onClicked: home.playFile(card.hasNext ? card.nextFile : card.group.path)
                     }
                     Action {
                         id: seeFiles
                         objectName: "seeFiles"
-                        text: card.group.expanded ? qsTr("Hide Files") : qsTr("See Files")
-                        trailing: card.group.expanded ? "up" : "down"
-                        onClicked: historyModel.expand(card.group.folder, !card.group.expanded)
+                        readonly property string label: card.group.expanded ? qsTr("Hide Files") : qsTr("See Files")
+                        readonly property string arrow: card.group.expanded ? "up" : "down"
+                        text: body.width < 246 ? "" : label
+                        glyph: iconOnly ? arrow : ""
+                        hint: iconOnly ? label : ""
+                        trailing: iconOnly ? "" : arrow
+                        anchors.verticalCenter: resume.verticalCenter
+                        onClicked: historyModel.expand(card.group.folder, card.group.audio, !card.group.expanded)
                     }
                 }
             }
@@ -498,7 +542,8 @@ Rectangle {
                 id: fileList
                 y: card.summaryHeight; width: parent.width
                 group: card.group
-                rows: group.expanded ? group.files : home.filtering ? card.modelData.rows : []
+                rows: group.expanded ? group.files
+                    : home.filtering && (!group.audio || card.multipleTracks) ? card.modelData.rows : []
                 viewport: cards
                 onOptions: entry => home.showOptions(entry)
             }
@@ -640,9 +685,13 @@ Rectangle {
     HistoryDialog {
         id: confirm
         objectName: "clearHistoryDialog"
-        title: qsTr("Clear history?")
+        title: home.mediaFilter === 2 ? qsTr("Clear audio history?")
+            : home.mediaFilter === 1 ? qsTr("Clear video history?") : qsTr("Clear history?")
         message: qsTr("Your files, bookmarks and playback positions will be kept.")
         destructiveAction: qsTr("Clear history")
-        onAccepted: historyModel.clear()
+        onAccepted: {
+            if (home.mediaFilter) historyModel.clearType(home.mediaFilter === 2)
+            else historyModel.clear()
+        }
     }
 }

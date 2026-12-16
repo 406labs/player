@@ -5,7 +5,27 @@
                     scene->property("running").toBool() && item("audioTitle")->property("text") == "Audio only" &&
                     !item("audioCover")->isVisible() && capture().pixelColor(400, 160).red() > 200;
             })) return false;
-            player.open(QFileInfo(originalFile).dir().filePath("Music/Tagged.mp3"));
+            player.open(QFileInfo(originalFile).dir().filePath("Music/Prelude.m4a"));
+            if (!until("first track in a shared music folder", [&] {
+                return player.loaded && !player.hasVideo && player.title == "Prelude.m4a";
+            })) return false;
+            if (!finish() || !until("audio prompt skips the intervening video", [&] {
+                return player.nextFile == "Tagged.mp3" && prompt->property("opened").toBool() &&
+                    remember->property("text") == "Remember for audio" && !remember->property("checked").toBool();
+            })) return false;
+            if (!output.isEmpty()) capture().save(output + ".audio-prompt.png");
+            click(remember, .25);
+            keyPress(Qt::Key_Return);
+            if (!until("remembering Load next applies to audio alone", [&] {
+                return player.loaded && player.title == "Tagged.mp3" && player.audioPolicy() == "always" &&
+                    player.videoPolicy() == "ask" && QSettings().value("audioCompletion") == "always";
+            })) return false;
+            player.open(QFileInfo(originalFile).dir().filePath("Music/Prelude.m4a"));
+            if (!until("reopen the first track for autoplay", [&] {
+                return player.loaded && player.title == "Prelude.m4a" && player.position > .1;
+            }) || !finish() || !until("audio autoplay skips video and advances without prompting", [&] {
+                return player.loaded && player.title == "Tagged.mp3" && player.nextFile.isEmpty() && !player.paused;
+            })) return false;
             if (!until("MP3 cover art stays audio-only and the source drives the visualizer", [&] {
                 auto *scene = item("audioVisualizer");
                 return player.loaded && !player.hasVideo && scene && scene->property("level").toFloat() > .1f &&

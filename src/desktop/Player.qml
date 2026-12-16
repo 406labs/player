@@ -411,17 +411,26 @@ FocusScope {
         background: Rectangle { radius: 15; color: ui.surface(.055); border.color: ui.border }
         contentItem: Column {
             spacing: next.tight ? 8 : 16
-            // The modal popup blocks the player window's file shortcuts.
+            // Handle completion keys here because the modal blocks window shortcuts.
             focus: true
             Keys.onPressed: event => {
-                if (event.modifiers !== Qt.NoModifier) return
+                if (event.modifiers !== Qt.NoModifier && event.modifiers !== Qt.KeypadModifier) return
+                const load = event.key === Qt.Key_Return || event.key === Qt.Key_Enter
+                if (load || event.key === Qt.Key_Escape) {
+                    event.accepted = true
+                    if (!event.isAutoRepeat) playback.respondToNext(load, remember.checked)
+                    return
+                }
                 const previous = event.key === Qt.Key_P || event.key === Qt.Key_F7
                 const forward = event.key === Qt.Key_N || event.key === Qt.Key_F9
                 if (!previous && !forward) return
                 event.accepted = true
                 if (!event.isAutoRepeat) playback.stepEpisode(previous ? -1 : 1)
             }
-            Text { text: qsTr("Load the next file?"); font.pixelSize: 13; font.bold: true; color: ui.text }
+            Text {
+                text: playback.hasVideo ? qsTr("Load the next video?") : qsTr("Load the next track?")
+                font.pixelSize: 13; font.bold: true; color: ui.text
+            }
             Text {
                 width: parent.width
                 text: qsTr("Playback has finished. Load and play %1?").arg(playback.nextFile)
@@ -430,11 +439,13 @@ FocusScope {
             }
             SettingsCheck {
                 id: remember; objectName: "rememberNextFile"
-                text: qsTr("Remember this decision")
+                text: playback.hasVideo ? qsTr("Remember for videos") : qsTr("Remember for audio")
             }
             Text {
                 width: parent.width; visible: root.height >= 210
-                text: qsTr("You can change this in Settings → Playback → General → When a file finishes.")
+                text: playback.hasVideo
+                    ? qsTr("Change this in Settings → Playback → Video → When a video finishes.")
+                    : qsTr("Change this in Settings → Playback → Audio → When a track finishes.")
                 color: ui.muted; font.pixelSize: 13; wrapMode: Text.Wrap
             }
             Row {
@@ -516,10 +527,9 @@ FocusScope {
                ? (rail.height + 8) * rail.reveal * (1 - root.editProgress) * 100 / root.height : 0
     }
     Shortcut {
-        sequence: "Escape"; enabled: !toolPopup.visible && !root.modalOpen && !home.editing && !wave.editing && !clipDrawer.editingText
+        sequence: "Escape"; enabled: !next.visible && !toolPopup.visible && !root.modalOpen && !home.editing && !wave.editing && !clipDrawer.editingText
         onActivated: {
-            if (next.visible) playback.respondToNext(false, remember.checked)
-            else if (root.showEpisodes) root.showEpisodes = false
+            if (root.showEpisodes) root.showEpisodes = false
             else if (wave.gesture) wave.cancelDrag()
             else if (bottom.opened) root.openSync(true)
             else if (side.opened) root.openSync(false)
@@ -527,7 +537,6 @@ FocusScope {
             else shell.restore()
         }
     }
-    Shortcut { sequences: ["Return", "Enter"]; enabled: next.visible; onActivated: playback.respondToNext(true, remember.checked) }
     Shortcut { sequences: [StandardKey.Open]; enabled: !root.modalOpen && !next.visible; onActivated: playback.chooseFile() }
     readonly property bool canToggleSync: loaded && !compact && !modalOpen && !next.visible
     Shortcut {

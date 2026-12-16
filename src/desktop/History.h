@@ -31,7 +31,9 @@ public:
     History();
     static bool supportsMedia(const QFileInfo &info);
     static QStringList folderFiles(const QDir &directory);
-    void opened(const QString &path, double duration, int bookmarkCount = 0, const QString &chapter = {});
+    QStringList playbackFiles(const QFileInfo &current, QStringList files, bool audio) const;
+    void opened(const QString &path, double duration, int bookmarkCount, const QString &chapter,
+                bool audio, const QString &trackTitle, const QString &artist);
     void updateProgress(const QString &path, double position, double duration, int bookmarkCount = 0,
                         const QString &chapter = {});
     QVariantList groups() const;
@@ -42,10 +44,11 @@ public:
     Q_INVOKABLE void setNeedsProgress(bool enabled);
     Q_INVOKABLE void collapseAll();
     Q_INVOKABLE void refreshEpisodes(const QStringList &files);
-    Q_INVOKABLE void expand(const QString &folder, bool expanded);
+    Q_INVOKABLE void expand(const QString &folder, bool audio, bool expanded);
     Q_INVOKABLE void removeFile(const QString &path);
-    Q_INVOKABLE void removeFolder(const QString &folder);
+    Q_INVOKABLE void removeFolder(const QString &folder, bool audio);
     Q_INVOKABLE void clear();
+    Q_INVOKABLE void clearType(bool audio);
     Q_INVOKABLE bool reveal(const QString &folder) const;
     // May return true before the file manager answers. revealFailed() follows if nothing opened.
     Q_INVOKABLE bool revealFile(const QString &path);
@@ -58,11 +61,16 @@ signals:
 private:
     void persist();
     void scan(const QString &folder);
-    struct Folder {
+    QHash<QString, bool> folderTypes(const QString &folder, QStringList *bookmarked = nullptr) const;
+    struct Section {
         QStringList files;
+        bool expanded = false;
+    };
+    struct Folder {
+        Section video, audio;
         QStringList finished;
         QVariantMap records;
-        bool expanded = false, loading = true, readable = false;
+        bool loading = true, readable = false;
         unsigned revision = 0;
     };
     QHash<QString, Folder> folders;

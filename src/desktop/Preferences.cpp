@@ -207,6 +207,7 @@ void Preferences::resetPlayback() {
     QSettings defaults;
     defaults.remove("volume");
     defaults.remove("unmuted");
-    player.setPolicy("ask");
+    player.setVideoPolicy("ask");
+    player.setAudioPolicy("ask");
     emit playbackChanged();
 }
