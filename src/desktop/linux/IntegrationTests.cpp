@@ -132,6 +132,10 @@ int main(int argc, char **argv) {
     // It goes away by itself once the AppImage is deleted.
     CHECK(QFile::remove(system + "/applications/player.desktop") && other.install());
     CHECK(put(system + "/applications/player.desktop", "package") && QFile::rename(moved, moved + ".away"));
+    // A launcher the user changed waits for them to remove it.
+    CHECK(put(launcher, entry + "X-Mine=1\n"));
+    deb.ensure();
+    CHECK(get(launcher) == entry + "X-Mine=1\n" && deb.leftover() && put(launcher, entry));
     deb.ensure();
     CHECK(!QFileInfo::exists(launcher) && !QFileInfo(link).isSymLink());
     CHECK(QFile::rename(moved + ".away", moved) && QFile::remove(system + "/applications/player.desktop"));

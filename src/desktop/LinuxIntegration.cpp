@@ -133,7 +133,7 @@ bool LinuxIntegration::offered() const {
 }
 
 void LinuxIntegration::ensure() {
-    if (leftover() && !QFileInfo::exists(link())) remove();
+    if (leftover() && !QFileInfo::exists(link()) && unchanged(launcher())) remove();
     if (available() && ours() && (installed() || !QFileInfo::exists(link()))) install();
 }
 
@@ -168,6 +168,7 @@ bool LinuxIntegration::install() {
 
 bool LinuxIntegration::remove() {
     if (!leftover() && (!available() || !ours())) return false;
+    // The user asked for this, so it also removes a launcher they changed.
     bool ok = QFile::remove(launcher());
     if (QFileInfo(link()).isSymLink()) ok = QFile::remove(link()) && ok;
     QDir().rmdir(QFileInfo(link()).path());

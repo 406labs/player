@@ -18,9 +18,14 @@ mkdir -m 700 "$HOME" "$XDG_RUNTIME_DIR"
 
 (cd "$(dirname "$image")" && sha256sum --check "$(basename "$image").sha256")
 # Version checks run before any display exists.
-[[ $(QT_QPA_PLATFORM=offscreen "$image" --headless --version) == "PlayerQt $version" ]]
+check_version() {
+    local reported
+    reported=$(QT_QPA_PLATFORM=offscreen "$@" --headless --version) # Stops here if it fails after printing.
+    [[ $reported == "PlayerQt $version" ]]
+}
+check_version "$image"
 # The way to start it without FUSE, from the README.
-[[ $(env -u APPIMAGE_EXTRACT_AND_RUN QT_QPA_PLATFORM=offscreen "$image" --appimage-extract-and-run --headless --version) == "PlayerQt $version" ]]
+check_version env -u APPIMAGE_EXTRACT_AND_RUN "$image" --appimage-extract-and-run
 (cd "$work" && "$image" --appimage-extract >/dev/null)
 tools=$work/squashfs-root/usr/bin
 missing=$(find "$work/squashfs-root" -type f \( -name '*.so*' -o -perm -u+x \) -exec ldd {} + 2>/dev/null | grep 'not found' | sort -u || true)
@@ -61,5 +66,6 @@ for arguments in "$(printf '0%.0s' {1..64}) $version" "$digest 999.0.0"; do
     [[ $(cat "$live") == previous && -f $next ]]
 done
 install "$digest" "$version"
-[[ ! -e $next && $(QT_QPA_PLATFORM=offscreen "$live" --headless --version) == "PlayerQt $version" ]]
+[[ ! -e $next ]]
+check_version "$live"
 echo "Passed on $(. /etc/os-release && echo "$PRETTY_NAME")"

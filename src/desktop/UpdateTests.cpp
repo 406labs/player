@@ -233,11 +233,13 @@ int main(int argc, char **argv) {
     auto linuxAssets = linuxRow["assets"].toArray();
     auto imageAsset = linuxAssets.first().toObject();
     imageAsset["name"] = image.filename();
+    imageAsset["digest"] = "sha256:" + QString(64, 'a');
     linuxAssets.append(imageAsset);
     linuxRow["assets"] = linuxAssets;
     const auto linuxPage = QJsonDocument(QJsonArray{linuxRow}).toJson();
-    CHECK(fromDeb.consider(linuxPage, false, "4.0.0") && fromDeb.filename().endsWith(".deb"));
-    CHECK(fromImage.consider(linuxPage, false, "4.0.0") && fromImage.filename().endsWith(".AppImage"));
+    CHECK(fromDeb.consider(linuxPage, false, "4.0.0") && fromDeb.version == "5.0.0" && fromDeb.filename().endsWith(".deb"));
+    CHECK(fromImage.consider(linuxPage, false, "4.0.0") && fromImage.version == "5.0.0" && fromImage.filename().endsWith(".AppImage"));
+    CHECK(fromImage.digest == QByteArray(32, char(0xaa)) && fromDeb.digest.size() == 32 && fromDeb.digest != fromImage.digest);
 
     // Only a copy running from inside the mount is the AppImage.
     const auto file = disk.filePath("Player.AppImage"), mounted = disk.filePath("mount/usr/bin");

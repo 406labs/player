@@ -29,7 +29,7 @@ public:
     bool leftover() const;
     bool offered() const;
     // Run on each normal launch. Follows an AppImage that moved and refreshes files after an
-    // update. Leaves another working copy registered. Clears a leftover whose file is gone.
+    // update. Leaves another working copy registered. Clears an unchanged leftover whose file is gone.
     void ensure();
     Q_INVOKABLE bool install();
     Q_INVOKABLE bool remove();
