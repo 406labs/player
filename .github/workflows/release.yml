@@ -159,8 +159,53 @@ jobs:
           compression-level: 0
           path: src/desktop/dist/*
 
+  appimage:
+    name: AppImage on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build on the oldest supported Ubuntu
+        run: |
+          docker run --rm -v "$PWD:/player" -w /player/src/desktop ubuntu:24.04 \
+            bash update/prepare-appimage.sh dist
+      - name: Check a clean Ubuntu 24.04
+        run: |
+          docker run --rm -v "$PWD:/player:ro" -w /player/src/desktop -e DEBIAN_FRONTEND=noninteractive \
+            ubuntu:24.04 bash -ec '
+              apt-get update
+              apt-get install -y --no-install-recommends \
+                xvfb xauth weston fonts-dejavu-core dbus-daemon gnome-keyring python3-gi \
+                libgl1-mesa-dri libgl1 libegl1 libgbm1 libasound2t64 libharfbuzz0b libfribidi0 libfontconfig1 \
+                libsm6 libx11-xcb1 libxcb-dri3-0 libwayland-client0
+              bash update/qualify-appimage.sh dist/*.AppImage
+            '
+      - name: Check the current Fedora, mounting the AppImage as a desktop does
+        run: |
+          docker run --rm -v "$PWD:/player:ro" -w /player/src/desktop \
+            --device /dev/fuse --cap-add SYS_ADMIN --security-opt apparmor=unconfined fedora:latest bash -ec '
+              dnf install -y --setopt=install_weak_deps=False \
+                xorg-x11-server-Xvfb xorg-x11-xauth weston dejavu-sans-fonts dbus-daemon gnome-keyring python3-gobject-base \
+                mesa-dri-drivers mesa-libGL mesa-libEGL mesa-libgbm alsa-lib harfbuzz fribidi fontconfig \
+                libSM libX11-xcb libwayland-client libxcb fuse3 findutils
+              bash update/qualify-appimage.sh dist/*.AppImage
+            '
+      - uses: actions/upload-artifact@v4
+        with:
+          name: player-AppImage-${{ runner.arch }}
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+          path: src/desktop/dist/*
+
   verify:
-    needs: preview
+    needs: [preview, appimage]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -214,9 +259,9 @@ jobs:
           else
             [[ $GITHUB_REF_TYPE == tag && $GITHUB_REF_NAME == "$tag" ]] || { echo "Stable drafts require a matching tag"; exit 1; }
             title="Player ${tag#v}"
-            notes="Unsigned build. On macOS open the DMG and drag Player to Applications. The in-app updater uses the ZIP. On Windows run the MSI, which installs for your account without an administrator, or use the portable ZIP. Ubuntu uses the DEB. The previous AppImage requires a manual transition."
+            notes="Unsigned build. On macOS open the DMG and drag Player to Applications. The in-app updater uses the ZIP. On Windows run the MSI, which installs for your account without an administrator, or use the portable ZIP. Ubuntu 26.04 uses the DEB. Other Linux distributions from 2024 or later use the AppImage: make it executable, then open it."
           fi
           notes="$changes"$'\n\n### Install\n\n'"$notes"
           shopt -s nullglob
           gh release create "$tag" --title "$title" --target "$GITHUB_SHA" --notes "$notes" \
-            "${flags[@]}" ./*.zip ./*.msi ./*.dmg ./*.deb ./*.sha256
+            "${flags[@]}" ./*.zip ./*.msi ./*.dmg ./*.deb ./*.AppImage ./*.sha256

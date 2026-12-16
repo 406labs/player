@@ -147,6 +147,14 @@ On Windows, [prepare-msi.ps1](update/prepare-msi.ps1) builds the MSI from the qu
 
 Each step checks the files, every registry value against the generated `Registration.wxs`, the Start menu shortcut and its AppUserModelID, and the Settings → Apps entry. After each uninstall it checks for leftovers.
 
+[prepare-appimage.sh](update/prepare-appimage.sh) builds the AppImage in an Ubuntu 24.04 container, whose glibc sets the oldest distribution it supports. It uses Qt's own binaries and builds mpv and libva from pinned sources, because 24.04's mpv is too old and its libva can't load newer distributions' video drivers. To build and check it locally from the repository root:
+
+```sh
+docker run --rm -v "$PWD:/player" -w /player/src/desktop ubuntu:24.04 bash update/prepare-appimage.sh dist
+```
+
+[qualify-appimage.sh](update/qualify-appimage.sh) then runs on clean Ubuntu 24.04 and current Fedora containers with no mpv, FFmpeg or Qt installed. The workflow lists the packages each needs. It runs the smoke test, then [plays a video](linux/test_desktop.py) on private X11 and Wayland displays to check MPRIS, display sleep and the keyring, and finally runs the updater's [replacement script](update/install-appimage.sh). Fedora mounts the image through FUSE and Ubuntu unpacks it. Check the native file dialogs in a desktop session, and hardware decoding on a physical machine. On December 16, 2026, the ARM64 AppImage passed playback, native dialog, display sleep, media control and keyring checks under GNOME 50 in the Ubuntu 26.04 VM. With the DEB removed, it also added itself to the menu, became the default player, followed a moved file and showed waveforms and badges in Files.
+
 For release candidates and stable builds, [prepare-dmg.sh](update/prepare-dmg.sh) creates a drag-to-Applications disk image from the verified Player.app updater ZIP. To package locally, activate a Python 3.11+ virtual environment and run `python3 -m pip install --require-hashes -r update/dmg-requirements.txt` from this directory. Then run `bash update/prepare-dmg.sh successor`.
 
 The script sets up the Finder window on a writable image without launching Finder. It remounts the compressed image read-only and checks the layout, background, Mono volume icon, Applications shortcut, bundle contents, signature and version before writing the checksum. To check a CI artifact, open the DMG on a Mac that hasn't mounted it before. In light and dark mode, check that the arrow points from Player to Applications and both labels are legible. Finder's “Show all filename extensions” setting controls whether you see `.app`.
@@ -161,7 +169,7 @@ The local ARM64 rehearsal used disposable copies of `0.1.0-beta.1` and a tempora
 
 The subsequent [unsigned beta.2 prerelease](https://github.com/406labs/player/releases/tag/qt-v0.1.0-beta.2) exercised the live feed on all three ARM64 platforms. Beta.1 offered it on Beta, skipped it on Stable and verified the downloaded packages. Upgrades used disposable installs and headless version checks. Production signatures, interactive authorization and normal desktop relaunch still need qualification.
 
-The [desktop workflow](../../.github/workflows/release.yml) runs on relevant pull requests, manual dispatch and release tags. Each runner builds, tests and stages a package, runs headless playback and a 90-second stress test, and uploads the package and SHA-256 file for seven days. A separate job [checks filenames and digests](update/verify-release.sh) for macOS ARM64, Linux ARM64 and x64, and Windows ARM64 and x64. Pull request jobs have read-only access.
+The [desktop workflow](../../.github/workflows/release.yml) runs on relevant pull requests, manual dispatch and release tags. Each runner builds, tests and stages a package, runs headless playback and a 90-second stress test, and uploads the package and SHA-256 file for seven days. A separate job [checks filenames and digests](update/verify-release.sh) for macOS ARM64, Linux ARM64 and x64 (DEB and AppImage), and Windows ARM64 and x64. Pull request jobs have read-only access.
 
 For 1.0, each runner [rehearses upgrades and rollback](update/rehearse.py) from disposable copies of beta.4 and RC1. The script verifies each published package against a pinned SHA-256 before running it. Linux runs the installer's validation checks and directs dpkg to a temporary root in place of the privileged install. Mac and Windows run their recovery scripts with a simulated GUI launch failure, verify the restored version, then retry successfully and check cleanup. Interactive authorization and desktop relaunch still need manual testing.
 
