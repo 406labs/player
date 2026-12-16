@@ -1,14 +1,28 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Match docker run's cache behavior. Docker also publishes its official images
-# on ECR Public, so a Docker Hub outage needn't block the Linux checks.
+# Hosted runners can hit shared registry limits. Try the same Docker Official
+# Image on Hub, Google's cache and ECR Public before waiting for a retry.
+pull_image() {
+    local image=$1 source delay
+    if docker image inspect "$image" >/dev/null 2>&1; then return 0; fi
+    for delay in 0 30; do
+        if ((delay)); then
+            echo "All sources failed for $image. Retrying in ${delay}s." >&2
+            sleep "$delay"
+        fi
+        for source in "$image" "mirror.gcr.io/library/$image" "public.ecr.aws/docker/library/$image"; do
+            echo "Pulling $source"
+            if docker pull "$source"; then
+                if [[ $source != "$image" ]]; then docker tag "$source" "$image"; fi
+                return 0
+            fi
+        done
+    done
+    echo "Failed to pull $image" >&2
+    return 1
+}
+
 for image in "$@"; do
-    if docker image inspect "$image" >/dev/null 2>&1 || docker pull "$image"; then
-        continue
-    fi
-    mirror="public.ecr.aws/docker/library/$image"
-    echo "Docker Hub pull failed. Trying $mirror" >&2
-    docker pull "$mirror"
-    docker tag "$mirror" "$image"
+    pull_image "$image"
 done
