@@ -124,6 +124,8 @@ Choose the visualizer's colors above the previews. **Original** keeps each scene
 
 **Equalizer** on the same page changes how music sounds. Choose **Flat** (the default), **Bass boost**, **Vocal clarity** or **Custom**. Custom adjusts bass, low mids, mids, presence and treble by up to 12 dB either way, and **Reset bands** returns them to zero. Changes apply to the playing track. Player limits the loudest peaks so a boost doesn’t distort. At full volume, that can make loud music quieter, so leave the volume a little lower for the strongest effect. Player remembers your choice and Custom levels. The equalizer applies to audio files only, and the visualizer keeps following the original sound.
 
+**Crossfade** on the same page blends the end of each track into the start of the next. Choose up to 12 seconds, or **Off** (the default). It works when **When a track finishes** is set to **Always load next**. The next track’s title appears as the blend starts, and the previous one counts as played. Pause, volume and the equalizer affect both tracks, and seeking stops the previous one. Short tracks blend for at most half their length. Above 89% volume, or while the equalizer raises a band, the sound dips slightly in the middle of a blend so that two loud tracks don’t distort. Videos never blend.
+
 Player shows the title, artist and embedded cover when available. Untagged files use the filename and a record icon. The visualizer responds to the selected track even when muted and stops when you pause. It analyzes short sections locally with FFmpeg. Video files keep their normal picture.
 
 ### Settings
