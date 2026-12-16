@@ -167,7 +167,8 @@
                 return audio && status && status->isVisible() && status->width() > 0 && audio->isVisible() &&
                     !audio->isEnabled() && !item("makeDefault") && !item("timelinePreviews") && !item("autoIntro") && !hasSharedControls() &&
                     item("audioCompletionChoice") && !item("videoCompletionChoice") &&
-                    visualizerGridFits() && item("visualizer_horizon")->property("chosen").toBool();
+                    visualizerGridFits() && item("visualizer_horizon")->property("chosen").toBool() &&
+                    item("visualizerIntensity") && item("visualizerIntensity")->property("current").toInt() == 1;
             }) || !shot("audio-settings")) return false;
             QMetaObject::invokeMethod(item("audioCompletionChoice"), "chosen", Q_ARG(int, 1));
             if (!until("audio autoplay changes without affecting video", [&] {
@@ -179,6 +180,12 @@
                 return QSettings().value("playbackSettings/audioView") == "mixtape" &&
                     item("visualizer_mixtape")->property("chosen").toBool() && !item("audioPresentation") && player.hasVideo;
             })) return false;
+            click(item("visualizerIntensity"), .9);
+            if (!until("Intense is saved without changing the visualizer", [&] {
+                return QSettings().value("playbackSettings/audioIntensity") == "intense" &&
+                    item("visualizerIntensity")->property("current").toInt() == 2 &&
+                    prefs->property("audioView") == "mixtape";
+            }) || !shot("audio-intensity")) return false;
             click(item("videoSettings"), .5);
             if (!until("Video restores the rendering controls", [&] {
                 return item("renderingChoiceInput") && item("renderingChoiceInput")->isVisible() && item("makeDefault") &&
@@ -235,7 +242,8 @@
                 return prefs->property("rememberVolume").toBool() && prefs->property("rememberTrackChoices").toBool() &&
                     prefs->property("previews").toBool() && player.videoPolicy() == "ask" && player.audioPolicy() == "ask" &&
                     !QSettings().value("segments/intro").toBool()
-                    && QSettings().value("playbackSettings/audioView") == "horizon";
+                    && QSettings().value("playbackSettings/audioView") == "horizon"
+                    && QSettings().value("playbackSettings/audioIntensity") == "normal";
             })) return false;
             click(item("subtitleSettings"), .5);
             if (!until("subtitle settings opens", [&] {

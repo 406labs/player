@@ -9,6 +9,7 @@ class AudioVisualizer : public QQuickPaintedItem {
     Q_OBJECT
     Q_PROPERTY(Playback *player READ player WRITE setPlayer)
     Q_PROPERTY(QString style MEMBER style NOTIFY styleChanged)
+    Q_PROPERTY(QString intensity MEMBER intensity NOTIFY intensityChanged)
     Q_PROPERTY(QString title MEMBER title NOTIFY titleChanged)
     Q_PROPERTY(bool running READ running WRITE setRunning NOTIFY runningChanged)
     Q_PROPERTY(float level READ level NOTIFY frameChanged)
@@ -23,6 +24,7 @@ public:
     void paint(QPainter *painter) override;
 signals:
     void styleChanged();
+    void intensityChanged();
     void titleChanged();
     void runningChanged();
     void frameChanged();
@@ -32,7 +34,7 @@ private:
     void requestSamples(double at);
 
     Playback *playback = nullptr;
-    QString style, title;
+    QString style, intensity, title;
     QTimer timer;
     QElapsedTimer positionClock;
     double position = -1, time = 0, progress = 0;

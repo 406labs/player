@@ -83,6 +83,30 @@
                     }
                 return blue > 200 && bell() == pausedBell;
             }) || !choose("horizon")) return false;
+            auto *prefs = qmlContext(&root)->contextProperty("prefs").value<QObject *>();
+            const int keptVolume = player.volume();
+            const double keptPosition = player.position;
+            // Crop above the playback controls. Nothing here moves while paused.
+            const auto artwork = [&](const char *intensity) {
+                prefs->setProperty("audioIntensity", intensity);
+                processSmokeEvents();
+                return capture().copy(0, 0, window.width(), window.height() * .7);
+            };
+            // Mixtape turns its meters off while paused, so check it during playback below.
+            for (const char *name : {"horizon", "orbit", "jellyfish"}) {
+                prefs->setProperty("audioView", name);
+                if (!until("intensity redraws each paused visualizer without changing playback", [&] {
+                    const auto normal = artwork("normal"), gentle = artwork("gentle"), intense = artwork("intense");
+                    if (!output.isEmpty()) {
+                        gentle.save(output + "." + name + "-gentle.png");
+                        intense.save(output + "." + name + "-intense.png");
+                    }
+                    return gentle != normal && intense != normal && gentle != intense && artwork("normal") == normal &&
+                        item("audioVisualizer")->property("style") == name && player.paused &&
+                        player.position == keptPosition && player.volume() == keptVolume;
+                })) return false;
+            }
+            prefs->setProperty("audioView", "horizon");
             click(timeline, .5);
             if (!until("seeking in audio keeps pause", [&] {
                 return player.paused && player.position > 6 && !item("audioVisualizer")->property("running").toBool();
@@ -96,7 +120,24 @@
             if (!until("seeking back to music restores the spectrum", [&] {
                 return player.position < 6 && item("audioVisualizer")->property("level").toFloat() > .1f;
             })) return false;
-            if (!choose("mixtape") || !choose("orbit") || !choose("jellyfish")) return false;
+            if (!choose("mixtape")) return false;
+            const auto lit = [&](const char *intensity) {
+                const auto image = artwork(intensity);
+                if (!output.isEmpty()) image.save(output + ".mixtape-" + intensity + ".png");
+                int count = 0;
+                for (int y = 0; y < image.height(); ++y)
+                    for (int x = 0; x < image.width(); ++x) {
+                        // The gradient behind the title dims these green segments.
+                        const auto color = image.pixelColor(x, y);
+                        count += color.green() > color.red() + 30 && color.green() > color.blue() + 30;
+                    }
+                return count;
+            };
+            if (!until("intensity changes the Mixtape meters during playback", [&] {
+                const int gentle = lit("gentle"), intense = lit("intense"), normal = lit("normal");
+                return gentle > 0 && gentle < intense && gentle < normal && intense != normal && !player.paused;
+            })) return false;
+            if (!choose("orbit") || !choose("jellyfish")) return false;
             const auto playingBell = bell();
             if (!until("Jellyfish moves as playback advances", [&] { return bell() != playingBell; })) return false;
             const auto full = window.size();
