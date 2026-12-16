@@ -33,6 +33,9 @@ class Playback : public QObject {
     friend class ClipExport;
     Q_OBJECT
     Q_PROPERTY(QString title MEMBER title NOTIFY changed)
+    Q_PROPERTY(QString audioTitle MEMBER audioTitle NOTIFY changed)
+    Q_PROPERTY(QString audioArtist MEMBER audioArtist NOTIFY changed)
+    Q_PROPERTY(QString audioCover MEMBER audioCover NOTIFY tracksChanged)
     Q_PROPERTY(bool loaded MEMBER loaded NOTIFY changed)
     Q_PROPERTY(bool hasVideo MEMBER hasVideo NOTIFY tracksChanged)
     Q_PROPERTY(double videoAspect MEMBER videoAspect NOTIFY changed)
@@ -133,6 +136,7 @@ signals:
 private:
     void resetMedia();
     void fileLoaded();
+    QString audioTitle, audioArtist, audioCover;
     void clearCompletion();
     void finishPlayback();
     void applyTiming(bool audio, const QString &key);

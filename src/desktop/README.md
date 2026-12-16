@@ -16,7 +16,7 @@ The MSI registers exactly what the portable copy does: [`msi-registration`](wind
 
 ## Default video and audio player
 
-Installing Player leaves your defaults alone. In **Settings → Playback**, choose **Make default** separately for video (MP4, MKV, MOV, WebM and AVI) and audio (MP3, M4A, FLAC, OGG and WAV). The offer on History applies only to video.
+Installing Player leaves your defaults alone. Under **Playback** in the Settings sidebar, choose **Video** or **Audio**, then **Make default**. Video covers MP4, MKV, MOV, WebM and AVI. Audio covers MP3, M4A, FLAC, OGG and WAV. The offer on History applies only to video.
 
 On macOS, put the release app in Applications and confirm any changes macOS requests. On Windows, choose Player for the video types you want in Default apps. Only the registered copy offers this option. On Ubuntu, the installed package uses `xdg-mime` from `xdg-utils`.
 
@@ -96,7 +96,13 @@ Comma and period pause playback and show a Previous frame or Next frame card. Wh
 
 Hover over the timeline during playback or while paused. The ≈ marks an approximate keyframe or a frame from an earlier pointer position. Let the pointer settle to get a larger, accurately sought frame. Click to seek. Play, pause, volume, seeks, track and timing changes, and previous or next file actions show brief feedback at the top left. Click outside **Episodes** to dismiss it. In PiP, drag the video to move the window or drag any edge or corner to resize it. Leaving PiP restores the previous window state.
 
-Hold and drag the timeline to pause temporarily. Releasing it restores the prior playback state. When a file ends, the default prompt offers the next file or a return to History. Change this under **Settings → Playback**. A file left within five seconds of its end is marked watched and restarts at zero. Removing history keeps media and playback records.
+Hold and drag the timeline to pause temporarily. Releasing it restores the prior playback state. When a file ends, the default prompt offers the next file or a return to History. Under **Settings → Playback → General**, choose **When a file finishes**. Here you can also choose whether Player remembers volume and track choices, or restore all playback defaults. A file left within five seconds of its end is marked watched and restarts at zero. Removing history keeps media and playback records.
+
+### Audio-only playback
+
+Open **Settings → Playback → Audio** and select a preview. **Horizon** (the default) shows a sunset reflected on water. **Mixtape** shows a cassette with moving reels and level meters. **Orbit** surrounds a spinning record with frequency bars. **Jellyfish** drifts underwater, pulsing with the bass as its tentacles sway and its bell shimmers. Your choice applies immediately and is saved for the next launch.
+
+Player shows the title, artist and embedded cover when available. Untagged files use the filename and a record icon. The visualizer responds to the selected track even when muted and stops when you pause. It analyzes short sections locally with FFmpeg. Video files keep their normal picture.
 
 ### Settings
 
@@ -104,7 +110,7 @@ Open **Settings** from History, press Command+, on macOS or Ctrl+, elsewhere, or
 
 The app icon stays white on black (Mono) on Windows and Linux. On macOS, the icon defaults to Mono. Enable **Match the app icon to the theme** in Appearance to use the active accent and background. On a writable Mac installation, Finder and the Dock keep these colors after quit. Turning the option off or resetting Appearance restores Mono.
 
-Controller previews the actual rail with a sample time. Playback includes the Swift rendering profiles. Automatic uses High Quality on AC or when power status is unknown, and Efficient on battery. When the power source switches profiles, a brief card appears over playing or paused media. Software video rendering stays on Efficient and preserves the selected profile for GPU rendering. macOS uses power notifications, with a ten-second polling fallback also used on Windows and Linux. Manual choices apply silently. The subtitle appearance controls update libmpv while playing.
+Controller previews the actual rail with a sample time. **Video** includes the rendering profiles. Automatic uses High Quality on AC or when power status is unknown, and Efficient on battery. When the power source switches profiles, a brief card appears over playing or paused media. Software video rendering stays on Efficient and preserves the selected profile for GPU rendering. macOS uses power notifications, with a ten-second polling fallback also used on Windows and Linux. Manual choices apply silently. The subtitle appearance controls update libmpv while playing.
 
 ### Integrations
 
@@ -138,7 +144,7 @@ The local cache holds fingerprints, file paths and track metadata. It contains n
 
 ### Optional fingerprint import
 
-Qt never reads the original Player library automatically. To reuse a private copy of the Mac library, quit Player and run this from `src/desktop`. Replace the first path with the copied `Library-v1` directory and use the cache limit from Playback settings.
+Qt never reads the original Player library automatically. To reuse a private copy of the Mac library, quit Player and run this from `src/desktop`. Replace the first path with the copied `Library-v1` directory and use the cache limit from **Settings → Playback → Video**.
 
 ```sh
 python3 import-fingerprints.py "/path/to/copy/Library-v1" \
@@ -210,13 +216,13 @@ bash src/desktop/smoke.sh "$build/player.exe" "$build/windows.png"
 
 Run `"$build/player.exe"` from the same shell to open a file. Keep `/clangarm64/bin` on PATH for Qt, libmpv and FFmpeg. This is a development build. It requires the MSYS2 runtime libraries and Qt modules installed above.
 
-For a separate two-window stress test on Windows, use a short video (10–30 seconds) in a folder with no other videos. The test creates an inactive desktop, maximizes the player, clicks through all six Settings pages, closes and reopens Settings, and checks both windows through the end of playback. Run directly in MSYS2. Its external `timeout` ended a run prematurely in the ARM64 VM.
+For a separate two-window stress test on Windows, use a short video (10–30 seconds) in a folder with no other videos. The test creates an inactive desktop, maximizes the player, clicks through eight Settings pages, closes and reopens Settings, and checks both windows through the end of playback. Run directly in MSYS2. Its external `timeout` ended a run prematurely in the ARM64 VM.
 
 ```bash
 "$build/player.exe" --headless --settings C:/PlayerQt/Sample.mp4
 ```
 
-For intermittent freezes, set `PLAYER_QT_STALL_LOG` to a writable local file before launch. A separate thread records startup, missed GUI heartbeats lasting at least two seconds, recovery and shutdown. The last sampled Settings page is -1 when closed, 0 for Appearance, 1 for Controller, 2 for Playback, 3 for Subtitles, 4 for Finder, 5 for OpenSubtitles and 6 for TVmaze. Samples contain no filenames, typed text or credentials. A gap can also occur when the VM is suspended. The log is off by default.
+For intermittent freezes, set `PLAYER_QT_STALL_LOG` to a writable local file before launch. A separate thread records startup, missed GUI heartbeats lasting at least two seconds, recovery and shutdown. The last sampled Settings page is -1 when closed, 0 for Appearance, 1 for Controller, 2 for Video, 3 for Subtitles, 4 for Finder, 5 for OpenSubtitles, 6 for TVmaze, 7 for Updates, 8 for Audio and 9 for General. Samples contain no filenames, typed text or credentials. A gap can also occur when the VM is suspended. The log is off by default.
 
 ## Verify
 
@@ -231,7 +237,7 @@ xvfb-run -a src/desktop/smoke.sh .build/qt-player/player /tmp/player-x11.png
 src/desktop/smoke-wayland.sh .build/qt-player/player /tmp/player-wayland.png
 ```
 
-The smoke scripts create two numbered H.264 files with chapters, two silent audio tracks, an SRT sidecar, a nested file and an audio-only clip. They pass `--headless` with temporary settings, null audio output and Qt's offscreen renderer. The suite checks decoded pixels, track menus and timing, transport, scrubbing, previews, PiP, fullscreen, navigation, settings, history and completion. CTest covers record import, persistence, track matching, clip formats, decoded audio fingerprints, OpenSubtitles data, TVmaze fixtures and, on macOS, tags on temporary files. Smoke tests use mock subtitle responses, temporary credentials and no Finder automation. The capture path is optional. The Wayland script runs a private compositor.
+The smoke scripts create two numbered H.264 files with chapters, two silent audio tracks, an SRT sidecar, a nested file, an untagged M4A and an MP3 with tags and cover art. They pass `--headless` with temporary settings, null audio output and Qt's offscreen renderer. The suite checks decoded pixels, track menus and timing, transport, scrubbing, previews, PiP, fullscreen, navigation, settings, history and completion. CTest covers record import, persistence, track matching, clip formats, decoded audio fingerprints, OpenSubtitles data, TVmaze fixtures and, on macOS, tags on temporary files. Smoke tests use mock subtitle responses, temporary credentials and no Finder automation. The capture path is optional. The Wayland script runs a private compositor.
 
 ## Checking each port against macOS
 
@@ -264,7 +270,7 @@ The offscreen test checks thumbnail pixels during playback and compares a frame 
 
 This is the earlier 195-check baseline. See the [beta results](BETA.md) for the expanded suite.
 
-The extended suite verifies clip export and cancellation, subtitle timing, mocked account recovery and downloads, plus authored intro detection, dismissal, automatic skipping and replay. It samples the first video frame at twelve widths during playback and while paused, and checks the Episodes title and controls down to 320 × 200. The Settings checks cover the six shared destinations, the macOS-only Finder page, arrow-key navigation across available integrations, light and dark palettes and a 660 × 360 window. They exercise theme draft cancellation, saved palettes, rail changes, rendering profile selection and subtitle settings. Wayland skips two position checks controlled by the compositor. The private Weston script also runs `--headless --settings` on its own display to exercise real buffer swaps in separate video and Settings windows. It verifies that playback progresses and file descriptors stay bounded while hovering the sidebar.
+The extended suite verifies clip export and cancellation, subtitle timing, mocked account recovery and downloads, plus authored intro detection, dismissal, automatic skipping and replay. It samples the first video frame at twelve widths during playback and while paused, and checks the Episodes title and controls down to 320 × 200. The Settings checks cover the shared destinations, the macOS-only Finder page, arrow-key navigation across available integrations, light and dark palettes and a 660 × 360 window. They exercise theme draft cancellation, saved palettes, rail changes, rendering profile selection, audio visualizers and subtitle settings. Wayland skips two position checks controlled by the compositor. The private Weston script also runs `--headless --settings` on its own display to exercise real buffer swaps in separate video and Settings windows. It verifies that playback progresses and file descriptors stay bounded while hovering the sidebar.
 
 | Platform | Measured path | Headless result |
 | --- | --- | --- |

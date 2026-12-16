@@ -109,8 +109,8 @@ inline bool runPlaybackSoak(QQuickWindow &window, QQuickItem &root, Playback &pl
             if (!orientedVideo()) return fail("resize");
         }
         if (!QMetaObject::invokeMethod(settings, "open")) return fail("open settings");
-        for (auto name : {"controllerSettings", "playbackSettings", "subtitleSettings",
-                          "onlineSettings", "tvmazeSettings", "appearanceSettings"}) {
+        for (auto name : {"controllerSettings", "generalSettings", "videoSettings", "audioSettings",
+                          "subtitleSettings", "onlineSettings", "tvmazeSettings", "appearanceSettings"}) {
             auto *item = root.findChild<QQuickItem *>(name);
             if (!item || !item->isVisible()) return fail(name);
             const auto point = item->mapToScene(item->boundingRect().center());

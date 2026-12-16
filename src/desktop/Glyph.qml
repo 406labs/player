@@ -77,6 +77,9 @@ Item {
             case "history":
                 c.beginPath(); c.arc(12,12,9,Math.PI,Math.PI*2.82); c.stroke()
                 line([1,7,3,12,8,10]); line([12,7,12,12,16,14]); break
+            case "video":
+                c.roundedRect(2,5,20,14,2,2); c.stroke()
+                line([10,8,16,12,10,16],true); break
             case "playCircle":
                 c.beginPath(); c.arc(12,12,9,0,Math.PI*2); c.stroke()
                 line([10,8,16,12,10,16],true); break

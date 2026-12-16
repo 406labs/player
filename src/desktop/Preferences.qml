@@ -42,6 +42,7 @@ Item {
         parent: headless ? settings : dialog.contentItem
         anchors.fill: parent
         visible: settings.visible
+        enabled: visible
         color: ui.background
         Shortcut { sequence: "Escape"; enabled: view.visible; onActivated: settings.close() }
         // Also handle Close when the focused control receives the key directly.
@@ -55,16 +56,17 @@ Item {
             Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: ui.border }
             Column {
                 id: sidebar
-                x: 10; y: 14; width: 148; spacing: 2
+                readonly property bool compact: parent.height < 440
+                x: 10; y: compact ? 8 : 14; width: 148; spacing: 2
                 // Keep page numbers stable for links into Settings.
-                readonly property var pages: [appearance, controller, play, subtitles, finder, online, tvmazeTab, updatesTab]
+                readonly property var pages: [appearance, controller, video, subtitles, finder, online, tvmazeTab, updatesTab, audio, general]
                 function select(index) {
                     if (!pages[index] || !pages[index].visible) return
                     settings.page = index
                     pages[index].forceActiveFocus()
                 }
                 function move(index, step) {
-                    const order = [0, 1, 2, 3, 7, 4, 5, 6]
+                    const order = [0, 1, 7, 9, 2, 8, 3, 4, 5, 6]
                     let position = order.indexOf(index)
                     do { index = order[position += step] } while (pages[index] && !pages[index].visible)
                     select(index)
@@ -74,7 +76,7 @@ Item {
                     required property int number
                     required property string symbol
                     readonly property bool chosen: settings.page === number
-                    width: 148; height: 32; padding: 8
+                    width: 148; height: sidebar.compact ? 26 : 32; padding: 8
                     Accessible.checked: chosen
                     onClicked: sidebar.select(number)
                     Keys.onUpPressed: sidebar.move(number, -1)
@@ -95,15 +97,19 @@ Item {
                         }
                     }
                 }
+                component GroupHeading: Text {
+                    topPadding: sidebar.compact ? 9 : 16; bottomPadding: 4; leftPadding: 8
+                    font.pixelSize: 11; font.bold: true; color: ui.muted
+                }
                 Destination { id: appearance; objectName: "appearanceSettings"; number: 0; text: qsTr("Appearance"); symbol: "palette" }
                 Destination { id: controller; objectName: "controllerSettings"; number: 1; text: qsTr("Controller"); symbol: "sliders" }
-                Destination { id: play; objectName: "playbackSettings"; number: 2; text: qsTr("Playback"); symbol: "playCircle" }
-                Destination { id: subtitles; objectName: "subtitleSettings"; number: 3; text: qsTr("Subtitles"); symbol: "cc" }
                 Destination { id: updatesTab; objectName: "updatesSettings"; number: 7; text: qsTr("Updates"); symbol: "refresh" }
-                Text {
-                    topPadding: 16; bottomPadding: 4; leftPadding: 8
-                    font.pixelSize: 11; font.bold: true; color: ui.muted; text: qsTr("Integrations")
-                }
+                GroupHeading { text: qsTr("Playback") }
+                Destination { id: general; objectName: "generalSettings"; number: 9; text: qsTr("General"); symbol: "playCircle" }
+                Destination { id: video; objectName: "videoSettings"; number: 2; text: qsTr("Video"); symbol: "video" }
+                Destination { id: audio; objectName: "audioSettings"; number: 8; text: qsTr("Audio"); symbol: "audio" }
+                Destination { id: subtitles; objectName: "subtitleSettings"; number: 3; text: qsTr("Subtitles"); symbol: "cc" }
+                GroupHeading { text: qsTr("Integrations") }
                 Destination {
                     id: finder; objectName: "finderSettings"; number: 4
                     visible: Qt.platform.os === "osx"
@@ -126,7 +132,7 @@ Item {
                 x: 20; y: 20; width: scroll.width - 40
                 active: view.visible
                 height: settings.page === 1 ? scroll.height - 20 : implicitHeight
-                sourceComponent: [gallery, layoutPage, playbackPage, subtitlePage, finderPage, onlinePage, seriesPage, updatePage][settings.page]
+                sourceComponent: [gallery, layoutPage, videoPage, subtitlePage, finderPage, onlinePage, seriesPage, updatePage, audioPage, generalPage][settings.page]
                 onLoaded: scroll.contentItem.contentY = 0
                 Connections {
                     target: settings
@@ -136,7 +142,9 @@ Item {
         }
         Component { id: gallery; AppearancePage {} }
         Component { id: layoutPage; ControllerPage {} }
-        Component { id: playbackPage; PlaybackPage {} }
+        Component { id: generalPage; PlaybackPage {} }
+        Component { id: videoPage; VideoPage {} }
+        Component { id: audioPage; AudioPage {} }
         Component { id: subtitlePage; SubtitlesPage { onDownloads: sidebar.select(5) } }
         Component { id: finderPage; FinderPage {} }
         Component { id: onlinePage; OpenSubtitlesPage { onStyling: sidebar.select(3) } }

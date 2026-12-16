@@ -44,8 +44,8 @@
 // competing swaps while the user switches Settings pages during playback.
 int runPresentationSmoke(QQuickWindow &window, QQuickItem &root, Playback &player) {
     auto *settings = root.findChild<QQuickItem *>("settingsWindow");
-    const char *pages[] = {"controllerSettings", "playbackSettings", "subtitleSettings",
-                           "onlineSettings", "tvmazeSettings", "appearanceSettings"};
+    const char *pages[] = {"controllerSettings", "generalSettings", "videoSettings", "audioSettings",
+                           "subtitleSettings", "onlineSettings", "tvmazeSettings", "appearanceSettings"};
     auto *first = root.findChild<QQuickItem *>(pages[0]);
     if (!settings || !first || !first->window() || first->window() == &window) return 2;
     auto *dialog = first->window();
@@ -1467,8 +1467,11 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         QMetaObject::invokeMethod(shell, "togglePip");
         player.requestPreview(2);
         if (!until("audio rejects PiP and preview", [&] { return !root.property("compact").toBool() && player.preview.isEmpty(); })) return false;
+#include "AudioChecks.inc"
         player.open(QFileInfo(originalFile).dir().filePath("Season 2/Episode 1.mkv"));
-        if (!until("play middle file before testing P", [&] { return player.loaded && player.episode == 1; })) return false;
+        if (!until("video replaces the audio scene and restores decoded pixels", [&] {
+            return player.loaded && player.episode == 1 && player.hasVideo && !item("audioPresentation") && orientedVideo();
+        })) return false;
         if (!finish() || !until("middle file prompts for the next episode", [&] {
             return player.nextFile == "Intro.mkv" && prompt->property("opened").toBool();
         })) return false;
@@ -1477,7 +1480,9 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         keyPress(Qt::Key_P);
         if (!until("P plays the previous file without remembering a decision", [&] {
             return player.title == "Audio only.m4a" && player.loaded && !player.paused && player.position > .1 &&
-                player.nextFile.isEmpty() && !prompt->property("visible").toBool() && player.policy() == "ask";
+                player.nextFile.isEmpty() && !prompt->property("visible").toBool() && player.policy() == "ask" &&
+                item("audioVisualizer") && item("audioVisualizer")->property("style") == "jellyfish" &&
+                item("audioTitle")->property("text") == "Audio only" && !item("audioCover")->isVisible();
         })) return false;
         player.setPolicy("history");
         if (!finish() || !until("history policy returns home on completion", [&] { return item("historyHome")->isVisible(); })) return false;

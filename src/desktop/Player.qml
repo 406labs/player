@@ -125,6 +125,13 @@ FocusScope {
             readonly property real aspect: playback.videoAspect > 0 ? playback.videoAspect : width / height
             scale: Math.min(viewport.width / aspect, viewport.height) / Math.min(width / aspect, height)
         }
+        Loader {
+            anchors.fill: parent
+            active: root.loaded && !playback.hasVideo && playback.audioTracks.length > 0
+            sourceComponent: AudioPresentation {
+                bottomInset: root.fullscreen ? rail.height * (1 - root.editProgress) : 0
+            }
+        }
         TapHandler {
             enabled: root.loaded && !root.compact
             onDoubleTapped: shell.toggleFullscreen()
@@ -427,7 +434,7 @@ FocusScope {
             }
             Text {
                 width: parent.width; visible: root.height >= 210
-                text: qsTr("You can change this in Settings → Playback → When a file finishes.")
+                text: qsTr("You can change this in Settings → Playback → General → When a file finishes.")
                 color: ui.muted; font.pixelSize: 13; wrapMode: Text.Wrap
             }
             Row {

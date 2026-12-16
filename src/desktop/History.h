@@ -9,6 +9,7 @@
 class HistoryStills final : public QQuickAsyncImageProvider {
 public:
     HistoryStills() { pool.setMaxThreadCount(1); }
+    static QString url(const QString &path, double seconds);
     // ffmpeg arguments that write one JPEG still of the first video stream, or cover art, to stdout.
     static QStringList arguments(const QString &path, double seconds);
     QQuickImageResponse *requestImageResponse(const QString &id, const QSize &) override;

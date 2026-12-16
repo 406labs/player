@@ -52,7 +52,7 @@ PLAYER_QT_STALL_LOG="$PWD/stalls.log" PLAYER_QT_SOAK_SECONDS=3600 \
   bash smoke.sh /absolute/path/to/player-qt
 ```
 
-Each cycle changes episode, seeks, checks a settled preview and four resize widths, selects all six shared Settings pages, then enters and leaves fullscreen and PiP. [PlaybackSoak.h](PlaybackSoak.h) checks playback advancement, image orientation, UI ticks and file descriptor or handle growth. Each line reports resident memory at the same point in the cycle. A tick of at least two seconds or more than 128 extra descriptors or handles after warm-up fails the run. Review memory values separately. A passing run does not prove absence of leaks.
+Each cycle changes episode, seeks, checks a settled preview and four resize widths, selects eight shared Settings pages, then enters and leaves fullscreen and PiP. [PlaybackSoak.h](PlaybackSoak.h) checks playback advancement, image orientation, UI ticks and file descriptor or handle growth. Each line reports resident memory at the same point in the cycle. A tick of at least two seconds or more than 128 extra descriptors or handles after warm-up fails the run. Review memory values separately. A passing run does not prove absence of leaks.
 
 The corrected one-hour runs all passed. These used the build immediately before the per-file save timer fix and performance instrumentation. The shorter tests below used the updated packaged executables.
 

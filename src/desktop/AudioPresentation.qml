@@ -1,0 +1,106 @@
+import QtQuick
+import QtQuick.Window
+import PlayerPrototype 1.0
+
+Item {
+    id: scene
+    objectName: "audioPresentation"
+    property real bottomInset: 0
+    readonly property real margin: Math.max(12, Math.min(32, width * .034, height * .06))
+    readonly property string stateLabel: playback.paused ? qsTr("Paused") : qsTr("Playing")
+    Accessible.role: Accessible.StaticText
+    Accessible.name: [playback.audioTitle, playback.audioArtist, stateLabel].filter(Boolean).join(", ")
+
+    AudioVisualizer {
+        objectName: "audioVisualizer"
+        // Keep the animated texture bounded on Retina and in fullscreen.
+        transformOrigin: Item.TopLeft
+        scale: Math.max(1, parent.width * Screen.devicePixelRatio / 1440, parent.height * Screen.devicePixelRatio / 900)
+        width: parent.width / scale; height: parent.height / scale
+        player: playback
+        style: prefs.audioView
+        title: playback.audioTitle
+        running: visible && playback.loaded && !playback.paused &&
+                 (headless || (scene.Window.window && scene.Window.window.visible &&
+                               scene.Window.window.visibility !== Window.Minimized))
+    }
+    Rectangle {
+        anchors.bottom: parent.bottom
+        width: parent.width
+        height: Math.min(parent.height, details.height * 2 + scene.bottomInset + 2 * scene.margin)
+        gradient: Gradient {
+            GradientStop { position: 0; color: "#00040912" }
+            GradientStop { position: 1; color: "#ee040912" }
+        }
+    }
+    Item {
+        id: details
+        anchors { left: parent.left; right: parent.right; bottom: parent.bottom
+                  margins: scene.margin; bottomMargin: scene.margin + scene.bottomInset }
+        height: Math.max(32, Math.min(64, scene.width * .075, scene.height * .17))
+        Item {
+            id: artwork
+            height: parent.height; width: height
+            visible: scene.height > 145
+            Rectangle {
+                anchors.fill: parent
+                visible: !cover.visible
+                radius: width / 2
+                color: "#111419"
+                border.color: "#5f646c"
+                Repeater {
+                    model: 3
+                    Rectangle {
+                        required property int index
+                        anchors.centerIn: parent
+                        width: parent.width * (.85 - .15 * index); height: width
+                        color: "transparent"; border.color: "#343940"; radius: width / 2
+                    }
+                }
+                Rectangle {
+                    anchors.centerIn: parent
+                    width: parent.width * .4; height: width; radius: width / 2
+                    color: ui.accent
+                    Rectangle { anchors.centerIn: parent; width: 4; height: 4; radius: 2; color: ui.accentInk }
+                }
+            }
+            Image {
+                id: cover
+                objectName: "audioCover"
+                anchors.fill: parent
+                source: playback.audioCover
+                visible: cover.status === Image.Ready && cover.sourceSize.width > 1
+                fillMode: Image.PreserveAspectFit
+                asynchronous: true; cache: false
+            }
+        }
+        Column {
+            x: artwork.visible ? artwork.width + 12 : 0
+            width: Math.max(0, playbackState.x - x - 12)
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 3
+            Text {
+                objectName: "audioTitle"
+                width: parent.width; color: "white"; elide: Text.ElideRight
+                text: playback.audioTitle; textFormat: Text.PlainText
+                font.pixelSize: Math.max(15, Math.min(24, scene.width * .03)); font.weight: Font.DemiBold
+            }
+            Text {
+                width: parent.width; color: "#c4ffffff"; elide: Text.ElideRight
+                visible: text.length > 0 && scene.height > 145
+                text: playback.audioArtist; textFormat: Text.PlainText
+                font.pixelSize: Math.max(12, Math.min(16, scene.width * .02))
+            }
+        }
+        Row {
+            id: playbackState
+            anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+            spacing: 4
+            Glyph {
+                width: 14; height: 14; anchors.verticalCenter: parent.verticalCenter
+                symbol: playback.paused ? "pause" : "play"; ink: "white"
+            }
+            Text { text: scene.stateLabel; color: "white"; font.pixelSize: 12 }
+        }
+    }
+}

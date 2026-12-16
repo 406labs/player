@@ -133,17 +133,43 @@
             if (!until("layout reset restores visible buttons", [&] {
                 return rail->height() == 48 && rail->findChild<QQuickItem *>("previous")->isVisible();
             })) return false;
-            click(item("playbackSettings"), .5);
-            if (!until("settings opens playback controls", [&] {
-                return item("timelinePreviews") && item("timelinePreviews")->isVisible();
+            const auto hasSharedControls = [&] {
+                return item("rememberVolume") || item("completionChoice") || item("rememberTrackChoices") || item("resetSettings");
+            };
+            click(item("videoSettings"), .5);
+            if (!until("Video contains only video settings", [&] {
+                auto *video = item("makeDefault"), *status = item("defaultPlayerStatus");
+                return video && status && status->isVisible() && status->width() > 0 &&
+                    video->isVisible() && !video->isEnabled() && !item("makeAudioDefault") &&
+                    item("timelinePreviews") && item("autoIntro") && !item("visualizer_horizon") && !hasSharedControls();
             }) || !shot("playback")) return false;
-            if (!until("Playback shows separate video and audio default player settings disabled in smoke runs", [&] {
-                auto *video = item("makeDefault"), *audio = item("makeAudioDefault");
-                auto *videoStatus = item("defaultPlayerStatus"), *audioStatus = item("defaultAudioPlayerStatus");
-                return video && audio && videoStatus && audioStatus && videoStatus->isVisible() && audioStatus->isVisible()
-                    && videoStatus->width() > 0 && audioStatus->width() > 0
-                    && video->isVisible() && !video->isEnabled() && audio->isVisible() && !audio->isEnabled()
-                    && audio->mapToScene({}).y() > video->mapToScene({0, video->height()}).y();
+            const auto visualizerGridFits = [&] {
+                auto *horizon = item("visualizer_horizon"), *mixtape = item("visualizer_mixtape");
+                auto *orbit = item("visualizer_orbit"), *jelly = item("visualizer_jellyfish");
+                for (auto *tile : {horizon, mixtape, orbit, jelly}) {
+                    if (!tile || !tile->isVisible() || tile->width() < 160 || tile->height() < 50) return false;
+                    const auto corner = tile->mapToScene({tile->width(), tile->height()});
+                    if (corner.x() > window.width() || corner.y() > window.height()) return false;
+                }
+                return horizon->x() == orbit->x() && mixtape->x() == jelly->x() &&
+                    horizon->y() == mixtape->y() && orbit->y() == jelly->y() &&
+                    horizon->x() + horizon->width() < mixtape->x() && horizon->y() + horizon->height() < orbit->y();
+            };
+            click(item("audioSettings"), .5);
+            if (!until("Audio defaults to Horizon in a two-by-two visualizer grid", [&] {
+                auto *audio = item("makeAudioDefault"), *status = item("defaultAudioPlayerStatus");
+                return audio && status && status->isVisible() && status->width() > 0 && audio->isVisible() &&
+                    !audio->isEnabled() && !item("makeDefault") && !item("timelinePreviews") && !item("autoIntro") && !hasSharedControls() &&
+                    visualizerGridFits() && item("visualizer_horizon")->property("chosen").toBool();
+            }) || !shot("audio-settings")) return false;
+            click(item("visualizer_mixtape"), .5);
+            if (!until("Mixtape is saved without changing the video", [&] {
+                return QSettings().value("playbackSettings/audioView") == "mixtape" &&
+                    item("visualizer_mixtape")->property("chosen").toBool() && !item("audioPresentation") && player.hasVideo;
+            })) return false;
+            click(item("videoSettings"), .5);
+            if (!until("Video restores the rendering controls", [&] {
+                return item("renderingChoiceInput") && item("renderingChoiceInput")->isVisible() && item("makeDefault");
             })) return false;
             auto *quality = item("renderingChoiceInput");
             if (!quality) return false;
@@ -174,17 +200,28 @@
             })) return false;
             click(item("timelinePreviews"), .5);
             if (!until("preview setting switches off", [&] { return !prefs->property("previews").toBool(); })) return false;
-            auto *flick = item("settingsScroll")->property("contentItem").value<QQuickItem *>();
-            if (!flick) return false;
-            flick->setProperty("contentY", flick->property("contentHeight").toReal() - flick->height());
-            frame();
             click(item("autoIntro"), .5);
             if (!until("intro preference is saved", [&] {
                 return QSettings().value("segments/intro").toBool();
             })) return false;
+            click(item("generalSettings"), .5);
+            if (!until("General contains the shared settings and playback reset", [&] {
+                return item("rememberVolume") && item("completionChoice") && item("rememberTrackChoices") &&
+                    item("resetSettings") && !item("makeDefault") && !item("makeAudioDefault") &&
+                    !item("visualizer_horizon") && !item("timelinePreviews") && !item("autoIntro");
+            }) || !shot("general")) return false;
+            click(item("rememberVolume"), .5);
+            click(item("rememberTrackChoices"), .5);
+            if (!until("General saves volume and track preferences", [&] {
+                QSettings settings;
+                return !settings.value("playbackSettings/rememberVolume", true).toBool() &&
+                    !settings.value("playbackSettings/rememberTrackChoices", true).toBool();
+            })) return false;
             click(item("resetSettings"), .5);
-            if (!until("playback reset restores previews and ask", [&] {
-                return prefs->property("previews").toBool() && player.policy() == "ask" && !QSettings().value("segments/intro").toBool();
+            if (!until("one reset restores General, Video and Audio defaults", [&] {
+                return prefs->property("rememberVolume").toBool() && prefs->property("rememberTrackChoices").toBool() &&
+                    prefs->property("previews").toBool() && player.policy() == "ask" && !QSettings().value("segments/intro").toBool()
+                    && QSettings().value("playbackSettings/audioView") == "horizon";
             })) return false;
             click(item("subtitleSettings"), .5);
             if (!until("subtitle settings opens", [&] {
@@ -226,15 +263,21 @@
             if (!until("Finder appears only on macOS", [&] {
                 return finder && finder->isVisible() == hasFinder;
             })) return false;
-            item("subtitleSettings")->forceActiveFocus();
-            if (!keyPress(Qt::Key_Down) || !until("Down selects Updates", [&] {
-                return popup->property("page").toInt() == 7;
+            item("updatesSettings")->forceActiveFocus();
+            if (!keyPress(Qt::Key_Down) || !until("Down enters Playback at General", [&] {
+                return popup->property("page").toInt() == 9;
+            })) return false;
+            if (!keyPress(Qt::Key_Down) || !until("Down selects Video", [&] {
+                return popup->property("page").toInt() == 2;
+            })) return false;
+            if (!keyPress(Qt::Key_Down) || !until("Down selects Audio", [&] {
+                return popup->property("page").toInt() == 8;
+            })) return false;
+            if (!keyPress(Qt::Key_Down) || !until("Down selects Subtitles", [&] {
+                return popup->property("page").toInt() == 3;
             })) return false;
             if (!keyPress(Qt::Key_Down) || !until("Down selects the first available integration", [&] {
                 return popup->property("page").toInt() == (hasFinder ? 4 : 5);
-            })) return false;
-            if (!keyPress(Qt::Key_Up) || !until("Up returns to Updates", [&] {
-                return popup->property("page").toInt() == 7;
             })) return false;
             if (!keyPress(Qt::Key_Up) || !until("Up returns to Subtitles", [&] {
                 return popup->property("page").toInt() == 3;
@@ -284,6 +327,11 @@
             if (!QMetaObject::invokeMethod(&root, "openSettings")) return false;
             window.resize(660, 360);
             prefs->setProperty("appearance", QVariantMap{{"mode", 1}});
+            click(item("audioSettings"), .5);
+            if (!until("compact settings fit both visualizer rows and the last integration", [&] {
+                auto *last = item("tvmazeSettings");
+                return last && last->mapToScene({0,last->height()}).y() <= window.height() && visualizerGridFits();
+            }) || !shot("audio-compact")) return false;
             click(item("onlineSettings"), .5);
             if (!until("compact settings show language picker", [&] { return item("languageChoiceInput"); })) return false;
             auto *language = item("languageChoiceInput");
