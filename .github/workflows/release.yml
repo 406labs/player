@@ -59,14 +59,12 @@ jobs:
           if [[ $RUNNER_NAME == blacksmith-* ]]; then brew update; fi
           brew install qtdeclarative qtsvg mpv ffmpeg chromaprint
           bash qualify.sh build preview
-      - name: Prepare Ubuntu image
-        if: runner.os == 'Linux'
-        run: bash src/desktop/update/pull-ci-images.sh ubuntu:26.04
       - name: Qualify Ubuntu DEB
         if: runner.os == 'Linux'
         working-directory: src/desktop
         # Match the VM's Qt and mpv packages. Xvfb uses software OpenGL.
         run: |
+          bash update/pull-ci-image.sh ubuntu:26.04
           docker run --rm -v "$PWD:/src" -w /src -e PLAYER_QT_SOAK_SECONDS -e RUNNER_ARCH \
             -e DEBIAN_FRONTEND=noninteractive ubuntu:26.04 bash -ec '
               apt-get update
@@ -174,10 +172,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Prepare Ubuntu and Fedora images
-        run: bash src/desktop/update/pull-ci-images.sh ubuntu:24.04 fedora:latest
       - name: Build on the oldest supported Ubuntu
         run: |
+          bash src/desktop/update/pull-ci-image.sh ubuntu:24.04
           docker run --rm -v "$PWD:/player" -w /player/src/desktop ubuntu:24.04 \
             bash update/prepare-appimage.sh dist
       - name: Check a clean Ubuntu 24.04
@@ -193,6 +190,7 @@ jobs:
             '
       - name: Check the current Fedora, mounting the AppImage as a desktop does
         run: |
+          bash src/desktop/update/pull-ci-image.sh fedora:latest
           docker run --rm -v "$PWD:/player:ro" -w /player/src/desktop \
             --device /dev/fuse --cap-add SYS_ADMIN --security-opt apparmor=unconfined fedora:latest bash -ec '
               dnf install -y --setopt=install_weak_deps=False \

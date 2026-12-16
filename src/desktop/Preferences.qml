@@ -127,6 +127,20 @@ Item {
             contentWidth: width
             contentHeight: pageLoader.height + (settings.page === 1 ? 20 : 40)
             ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+            // Keep a control reached with the keyboard in view.
+            readonly property Item focused: Window.activeFocusItem
+            onFocusedChanged: Qt.callLater(revealFocus)
+            function revealFocus() {
+                if (!focused || !focused.visualFocus) return
+                let parent = focused
+                while (parent && parent !== pageLoader) parent = parent.parent
+                if (!parent) return
+                const view = scroll.contentItem
+                const top = focused.mapToItem(view.contentItem, 0, 0).y - 12, bottom = top + focused.height + 24
+                if (top < view.contentY) view.contentY = Math.max(0, top)
+                else if (bottom > view.contentY + view.height)
+                    view.contentY = Math.min(bottom, view.contentHeight) - view.height
+            }
             Loader {
                 id: pageLoader
                 x: 20; y: 20; width: scroll.width - 40

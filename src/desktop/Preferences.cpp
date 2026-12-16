@@ -113,6 +113,9 @@ Preferences::Preferences(Playback &player) : player(player) {
     if (audioColors != "artwork" && audioColors != "theme") audioColors = "original";
     audioIntensity = settings.value("audioIntensity").toString();
     if (audioIntensity != "gentle" && audioIntensity != "intense") audioIntensity = "normal";
+    equalizer = settings.value("equalizer").toString();
+    if (equalizer != "bass" && equalizer != "vocal") equalizer = "flat";
+    player.setEqualizer(AudioEqualizer::preset(equalizer));
     rememberVolume = settings.value("rememberVolume", true).toBool();
     previews = settings.value("previews", true).toBool();
     rememberTrackChoices = settings.value("rememberTrackChoices", true).toBool();
@@ -135,6 +138,8 @@ Preferences::Preferences(Playback &player) : player(player) {
         settings.setValue("audioView", audioView);
         settings.setValue("audioColors", audioColors);
         settings.setValue("audioIntensity", audioIntensity);
+        settings.setValue("equalizer", equalizer);
+        this->player.setEqualizer(AudioEqualizer::preset(equalizer));
         settings.setValue("previews", previews);
         settings.setValue("rememberVolume", rememberVolume);
         settings.setValue("rememberTrackChoices", rememberTrackChoices);
@@ -207,6 +212,7 @@ void Preferences::resetPlayback() {
     audioView = "horizon";
     audioColors = "original";
     audioIntensity = "normal";
+    equalizer = "flat";
     quality = 0;
     emit qualityChanged();
     rememberVolume = previews = rememberTrackChoices = true;

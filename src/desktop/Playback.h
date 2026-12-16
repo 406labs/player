@@ -1,4 +1,5 @@
 #pragma once
+#include "AudioEqualizer.h"
 #include "PlaybackStore.h"
 #include "Navigation.h"
 #include <QObject>
@@ -109,6 +110,7 @@ public:
     Q_INVOKABLE void beginScrub();
     Q_INVOKABLE void scrub(double seconds);
     Q_INVOKABLE void endScrub();
+    void setEqualizer(const AudioEqualizer::Levels &levels) { equalizer->setLevels(levels); }
     Q_INVOKABLE void requestPreview(double seconds);
     Q_INVOKABLE void clearPreview();
     const QString &path() const { return file; }
@@ -186,6 +188,7 @@ private:
     void showPreview(qint64 usec, const QImage &image, bool draft = false);
     void command(const QStringList &arguments);
     std::unique_ptr<mpv_handle, decltype(&mpv_terminate_destroy)> client{nullptr, mpv_terminate_destroy};
+    std::unique_ptr<AudioEqualizer> equalizer;
     PreviewImages *images;
     QString file;
     bool ready = false;

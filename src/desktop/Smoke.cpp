@@ -1405,19 +1405,21 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
 #include "PreferencesChecks.inc"
 #include "OnlineChecks.inc"
         auto *menu = root.findChild<QObject *>("playbackMenu");
-        {
+        const auto rightClickViewport = [&] {
             const QPointF point = video->mapToScene({video->width() * .85, video->height() * .8});
             for (auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
                 QMouseEvent event(type, point, point, window.mapToGlobal(point), Qt::RightButton,
                                   type == QEvent::MouseButtonPress ? Qt::RightButton : Qt::NoButton, Qt::NoModifier);
                 QCoreApplication::sendEvent(&window, &event);
             }
-        }
+        };
+        rightClickViewport();
         if (!menu || !until("right click opens an undimmed playback menu inside the window", [&] {
             auto *bg = menu->property("background").value<QQuickItem *>();
             return menu->property("opened").toBool() && !menu->property("dim").toBool()
                 && bg && root.boundingRect().contains(bg->mapRectToScene(bg->boundingRect()))
                 && item("menuJump") && item("menuHelp")
+                && item("menuEqualizer") && !item("menuEqualizer")->isVisible() && !item("menuEqualizer")->isEnabled()
                 && !toggle->property("enabled").toBool();
         })) return false;
         pointer(item("menuJump"), .5, QEvent::MouseMove);
