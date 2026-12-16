@@ -1,0 +1,216 @@
+#include "AudioEqualizer.h"
+#include <QDebug>
+#include <QDir>
+#include <QElapsedTimer>
+#include <QFile>
+#include <QProcess>
+#include <QTemporaryDir>
+#include <QVector>
+#include <cmath>
+#include <functional>
+#include <mpv/client.h>
+#include <vector>
+
+#define CHECK(test, ...) do { if (!(test)) { qCritical() << __LINE__ << #test __VA_ARGS__; return 1; } } while (false)
+
+namespace {
+constexpr int rate = 48000;
+
+struct Track {
+    QVector<float> samples;
+    // Level of one frequency in dB, over a tenth of a second.
+    double tone(double at, double frequency) const {
+        const int from = int(at * rate), count = rate / 10;
+        if (from < 0 || from + count > samples.size()) return -999;
+        double a = 0, b = 0;
+        for (int i = 0; i < count; ++i) {
+            const double phase = 2 * M_PI * frequency * i / rate;
+            a += samples[from + i] * std::cos(phase);
+            b += samples[from + i] * std::sin(phase);
+        }
+        return 20 * std::log10(qMax(1e-9, 2 * std::hypot(a, b) / count));
+    }
+    double jump() const {
+        double most = 0;
+        for (qsizetype i = 1; i < samples.size(); ++i) most = qMax(most, std::abs(double(samples[i]) - samples[i - 1]));
+        return most;
+    }
+    double peak() const {
+        double most = 0;
+        for (float value : samples) most = qMax(most, std::abs(double(value)));
+        return most;
+    }
+};
+
+bool ffmpeg(const QStringList &args) {
+    return QProcess::execute("ffmpeg", QStringList{"-nostdin", "-v", "error", "-y"} + args) == 0;
+}
+
+// Plays a file through mpv at a steady pace and returns what reached the output.
+struct Player {
+    mpv_handle *mpv = mpv_create();
+    AudioEqualizer equalizer{mpv};
+    const QString path;
+    bool failed = false;
+    Player(const QString &path, bool floating) : path(path) {
+        for (const auto &[name, value] : {std::pair{"vo", "null"}, {"vid", "no"}, {"ao", "pcm"}, {"config", "no"}, {"af", "@pace:lavfi=[arealtime=speed=2]"}})
+            mpv_set_option_string(mpv, name, value);
+        mpv_set_option_string(mpv, "ao-pcm-file", QFile::encodeName(path).constData());
+        if (floating) mpv_set_option_string(mpv, "audio-format", "float");
+        failed = mpv_initialize(mpv) < 0;
+    }
+    ~Player() { mpv_terminate_destroy(mpv); }
+    double position() const {
+        double value = -1;
+        mpv_get_property(mpv, "time-pos", MPV_FORMAT_DOUBLE, &value);
+        return value;
+    }
+    void command(std::initializer_list<const char *> list) {
+        std::vector<const char *> args(list);
+        args.push_back(nullptr);
+        if (mpv_command(mpv, args.data()) < 0) { qCritical() << "mpv refused" << args[0]; failed = true; }
+    }
+    // Opens the file paused, as Player does, then runs each step at its position.
+    bool play(const QString &file, std::initializer_list<std::pair<double, std::function<void()>>> steps) {
+        command({"loadfile", QFile::encodeName(file).constData(), "replace", "-1", "pause=yes"});
+        auto step = steps.begin();
+        QElapsedTimer timeout;
+        timeout.start();
+        while (!failed && timeout.elapsed() < 60000) {
+            const auto *event = mpv_wait_event(mpv, .005);
+            if (event->event_id == MPV_EVENT_FILE_LOADED) {
+                if (equalizer.begin(true)) command({"seek", "0", "absolute+exact"});
+                mpv_set_property_string(mpv, "pause", "no");
+            }
+            if (event->event_id == MPV_EVENT_AUDIO_RECONFIG) equalizer.commit();
+            if (event->event_id == MPV_EVENT_END_FILE) return step == steps.end();
+            if (step != steps.end() && position() >= step->first) (step++)->second();
+        }
+        return false;
+    }
+};
+
+Track decode(const QString &file) {
+    const auto raw = file + ".f32";
+    Track track;
+    if (!ffmpeg({"-i", file, "-f", "f32le", "-ac", "1", "-ar", QString::number(rate), raw})) return track;
+    QFile data(raw);
+    if (!data.open(QIODevice::ReadOnly)) return track;
+    track.samples.resize(data.size() / qsizetype(sizeof(float)));
+    data.read(reinterpret_cast<char *>(track.samples.data()), track.samples.size() * qsizetype(sizeof(float)));
+    return track;
+}
+bool within(double a, double b, double tolerance = .5) { return std::abs(a - b) <= tolerance; }
+}
+
+int main() {
+    QTemporaryDir directory;
+    CHECK(directory.isValid());
+    const auto file = [&](const char *name) { return directory.filePath(name); };
+    const auto generate = [&](const char *expression, const char *name) {
+        return ffmpeg({"-f", "lavfi", "-i", QString("aevalsrc=%1:s=%2:d=6").arg(expression).arg(rate), "-c:a", "pcm_s16le", file(name)});
+    };
+    CHECK(generate("'0.1*sin(2*PI*60*t)+0.1*sin(2*PI*3500*t)'", "two.wav"));
+    CHECK(generate("'0.98*sin(2*PI*60*t)'", "loud.wav"));
+    // The tone after 4 s differs, so a check there can't read audio from before the seek.
+    CHECK(generate("'0.1*if(lt(t,4),sin(2*PI*60*t),sin(2*PI*80*t))'", "seek.wav"));
+    // Noise exposes rounding that a steady tone can hide.
+    CHECK(ffmpeg({"-f", "lavfi", "-i", "anoisesrc=d=6:c=pink:a=0.5:seed=3:r=" + QString::number(rate), "-c:a", "pcm_s16le", file("noise.wav")}));
+    const auto source = decode(file("two.wav"));
+    const double bass = source.tone(1, 60), presence = source.tone(1, 3500);
+
+    CHECK(AudioEqualizer::preset("unknown") == AudioEqualizer::Levels{});
+    {
+        Player player(file("live.wav"), false);
+        QByteArray before, after;
+        const auto output = [&] {
+            char *value = mpv_get_property_string(player.mpv, "audio-out-params");
+            const QByteArray text(value);
+            mpv_free(value);
+            return text;
+        };
+        // Starts flat with no filters, adds Bass boost, then changes one band.
+        CHECK(player.play(file("two.wav"), {{1.5, [&] { before = output(); player.equalizer.setLevels({6, 0, 0, 0, 0}); }},
+                                            {3.5, [&] { after = output(); player.equalizer.setLevels({-6, 0, 0, 0, 0}); }}}));
+        const auto result = decode(file("live.wav"));
+        CHECK(result.samples.size() == source.samples.size(), << result.samples.size() << source.samples.size());
+        CHECK(!before.isEmpty() && before == after, << before << after);
+        CHECK(within(result.tone(1, 60), bass) && within(result.tone(3, 60), bass + 6) && within(result.tone(5.5, 60), bass - 6),
+              << result.tone(1, 60) << result.tone(3, 60) << result.tone(5.5, 60) << bass);
+        CHECK(within(result.tone(3, 3500), presence) && within(result.tone(5.5, 3500), presence));
+        CHECK(result.jump() < source.jump() * 1.6, << result.jump() << source.jump());
+    }
+    {
+        Player player(file("flat.wav"), false);
+        CHECK(player.play(file("two.wav"), {}));
+        CHECK(decode(file("flat.wav")).samples == source.samples);
+    }
+    {
+        Player player(file("return.wav"), false);
+        player.equalizer.setLevels(AudioEqualizer::preset("bass"));
+        CHECK(player.play(file("noise.wav"), {{1.5, [&] { player.equalizer.setLevels({}); }}}));
+        const auto result = decode(file("return.wav")), noise = decode(file("noise.wav"));
+        CHECK(result.samples.size() == noise.samples.size(), << result.samples.size());
+        // The filters settle once the bands return to zero, and then change nothing.
+        CHECK(result.samples.mid(4 * rate) == noise.samples.mid(4 * rate));
+    }
+    {
+        Player player(file("loud-out.wav"), true);
+        player.equalizer.setLevels({12, 0, 0, 0, 0});
+        CHECK(player.play(file("loud.wav"), {}));
+        const double peak = decode(file("loud-out.wav")).peak();
+        CHECK(peak <= 1.0001 && peak > .89, << peak);
+    }
+    {
+        Player player(file("seek-out.wav"), false);
+        player.equalizer.setLevels({3, 0, 0, 0, 0});
+        CHECK(player.play(file("seek.wav"), {{1, [&] { player.equalizer.setLevels({-12, 0, 0, 0, 0}); }},
+                                             {2, [&] { player.equalizer.commit(); player.command({"seek", "4.5", "absolute+exact"}); }}}));
+        const auto result = decode(file("seek-out.wav")), original = decode(file("seek.wav"));
+        const double end = double(result.samples.size()) / rate;
+        CHECK(within(result.tone(0, 60), original.tone(0, 60) + 3, 1), << "equalized from the first sample" << result.tone(0, 60));
+        // The last 1.5 s follow the seek.
+        CHECK(within(result.tone(end - 1.4, 80) - original.tone(5, 80), result.tone(end - .3, 80) - original.tone(5, 80)) &&
+              result.tone(end - 1.4, 80) < original.tone(5, 80) - 9, << result.tone(end - 1.4, 80) << original.tone(5, 80));
+    }
+    {
+        // mpv refuses a level change until new filters have received audio. That takes
+        // a moment, so try until one change comes too soon and has to be written instead.
+        mpv_handle *mpv = mpv_create();
+        mpv_set_option_string(mpv, "ao", "null");
+        CHECK(mpv_initialize(mpv) >= 0);
+        const auto two = QFile::encodeName(file("two.wav"));
+        const char *load[] = {"loadfile", two.constData(), "replace", "-1", "pause=yes", nullptr};
+        CHECK(mpv_command(mpv, load) >= 0);
+        QElapsedTimer opening;
+        opening.start();
+        while (mpv_wait_event(mpv, .1)->event_id != MPV_EVENT_PLAYBACK_RESTART) CHECK(opening.elapsed() < 20000);
+        bool written = false;
+        for (int attempt = 0; attempt < 50 && !written; ++attempt) {
+            const char *remove[] = {"af", "set", "", nullptr};
+            CHECK(mpv_command(mpv, remove) >= 0);
+            AudioEqualizer equalizer(mpv);
+            equalizer.begin(true);
+            equalizer.setLevels({2, 0, 0, 0, 0});
+            equalizer.setLevels({4, 0, 0, 0, 0});
+            char *filters = mpv_get_property_string(mpv, "af");
+            written = QByteArray(filters).contains("f=60:t=o:w=2:g=4");
+            mpv_free(filters);
+            mpv_wait_event(mpv, .05);
+        }
+        mpv_terminate_destroy(mpv);
+        CHECK(written);
+    }
+    {
+        // pcm starts a new file when reloaded, so this one holds only what follows.
+        Player player(file("reload.wav"), false);
+        player.equalizer.setLevels({3, 0, 0, 0, 0});
+        CHECK(player.play(file("two.wav"), {{1, [&] { player.equalizer.setLevels({-6, 0, 0, 0, 0}); }},
+                                            {2, [&] { player.command({"ao-reload"}); }}}));
+        const auto result = decode(file("reload.wav"));
+        const double end = double(result.samples.size()) / rate;
+        CHECK(end > 1 && within(result.tone(end - .5, 60), bass - 6), << end << result.tone(end - .5, 60) << bass);
+    }
+    qInfo("Equalizer sound checks passed");
+    return 0;
+}

@@ -11,6 +11,7 @@ Item {
     property alias step: slider.stepSize
     property string unit: " pt"
     property int factor: 1
+    property bool showSign: false
     width: parent.width; height: 20
     opacity: enabled ? 1 : .5
     SettingsText { width: 148; anchors.verticalCenter: parent.verticalCenter; text: row.label }
@@ -18,6 +19,7 @@ Item {
         id: slider
         objectName: row.field + "Slider"
         Accessible.name: row.label
+        Accessible.description: row.showSign ? readout.text : ""
         x: row.controller ? 146 : 158
         width: parent.width - x - 68; height: 20; padding: 0
         stepSize: 1
@@ -45,8 +47,11 @@ Item {
         }
     }
     SettingsText {
+        id: readout
+        objectName: row.field + "Value"
         anchors { right: parent.right; verticalCenter: parent.verticalCenter }
         width: 64; horizontalAlignment: Text.AlignRight
-        text: Math.round(slider.value * row.factor * 10) / 10 + row.unit
+        readonly property real shown: Math.round(slider.value * row.factor * 10) / 10
+        text: (row.showSign ? (shown > 0 ? "+" : shown < 0 ? "−" : "") + Math.abs(shown) : shown) + row.unit
     }
 }

@@ -15,6 +15,12 @@ class Preferences final : public QObject {
     Q_PROPERTY(QString audioView MEMBER audioView NOTIFY playbackChanged)
     Q_PROPERTY(QString audioColors MEMBER audioColors NOTIFY playbackChanged)
     Q_PROPERTY(QString audioIntensity MEMBER audioIntensity NOTIFY playbackChanged)
+    Q_PROPERTY(QString equalizer MEMBER equalizer NOTIFY playbackChanged)
+    Q_PROPERTY(int equalizerBass MEMBER equalizerBass NOTIFY playbackChanged)
+    Q_PROPERTY(int equalizerLowMids MEMBER equalizerLowMids NOTIFY playbackChanged)
+    Q_PROPERTY(int equalizerMids MEMBER equalizerMids NOTIFY playbackChanged)
+    Q_PROPERTY(int equalizerPresence MEMBER equalizerPresence NOTIFY playbackChanged)
+    Q_PROPERTY(int equalizerTreble MEMBER equalizerTreble NOTIFY playbackChanged)
     Q_PROPERTY(bool softwareVideo MEMBER softwareVideo NOTIFY softwareVideoChanged)
     Q_PROPERTY(bool rememberVolume MEMBER rememberVolume NOTIFY playbackChanged)
     Q_PROPERTY(bool previews MEMBER previews NOTIFY playbackChanged)
@@ -33,6 +39,7 @@ public:
     void powerSourceChanged(bool battery);
     Q_INVOKABLE void resetSubtitles();
     Q_INVOKABLE void resetPlayback();
+    Q_INVOKABLE void resetEqualizerBands();
     Q_INVOKABLE QString trackSummary(bool audio) const;
     Q_INVOKABLE void clearTrackChoices();
 signals:
@@ -50,12 +57,16 @@ private:
     int quality = 0, activeProfile = -1;
     bool softwareVideo = false;
     void applyStyle();
+    void applyEqualizer();
     void applyPosition();
 
     Playback &player;
     QSettings settings;
     bool rememberVolume, previews, rememberTrackChoices;
     QString audioView, audioColors, audioIntensity;
+    // Custom keeps its own levels while a preset is in use.
+    QString equalizer;
+    int equalizerBass = 0, equalizerLowMids = 0, equalizerMids = 0, equalizerPresence = 0, equalizerTreble = 0;
     QString subtitleFont;
     double subtitleSize, subtitleOutline, subtitleBackground, subtitlePosition;
     bool overrideASS, supportsBackground;

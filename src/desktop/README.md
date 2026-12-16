@@ -121,6 +121,8 @@ Choose the visualizer's colors above the previews. **Original** keeps each scene
 
 **Visualizer intensity** sets how strongly every visualizer reacts to the music: **Gentle** for subtler motion, **Normal** (the default) or **Intense** for a stronger response. It does not change the volume. Mixtape’s meters are off while paused, so the change shows there when playback resumes.
 
+**Equalizer** on the same page changes how music sounds. Choose **Flat** (the default), **Bass boost**, **Vocal clarity** or **Custom**. Custom adjusts bass, low mids, mids, presence and treble by up to 12 dB either way, and **Reset bands** returns them to zero. Changes apply to the playing track. Player limits the loudest peaks so a boost doesn’t distort, and it remembers your choice and Custom levels. The equalizer applies to audio files only, and the visualizer keeps following the original sound.
+
 Player shows the title, artist and embedded cover when available. Untagged files use the filename and a record icon. The visualizer responds to the selected track even when muted and stops when you pause. It analyzes short sections locally with FFmpeg. Video files keep their normal picture.
 
 ### Settings
