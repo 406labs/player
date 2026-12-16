@@ -9,6 +9,7 @@ class LinuxIntegration final : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool available READ available NOTIFY changed)
     Q_PROPERTY(bool installed READ installed NOTIFY changed)
+    Q_PROPERTY(bool leftover READ leftover NOTIFY changed)
     Q_PROPERTY(bool offered READ offered NOTIFY changed)
 public:
     struct Locations {
@@ -17,15 +18,18 @@ public:
         QString data;      // Usually ~/.local/share
         QStringList system; // Data folders that packages install to
         QString defaults;  // Usually ~/.config/mimeapps.list
+        bool unpacked = false; // Started without FUSE, so the menu must do the same
     };
     static Locations userLocations();
     explicit LinuxIntegration(Locations locations) : where(std::move(locations)) {}
     // False when a package or the user already provides player.desktop.
     bool available() const;
     bool installed() const;
+    // An AppImage's launcher outranks the one from a package installed later.
+    bool leftover() const;
     bool offered() const;
     // Run on each normal launch. Follows an AppImage that moved and refreshes files after an
-    // update. Leaves another working copy registered.
+    // update. Leaves another working copy registered. Clears a leftover whose file is gone.
     void ensure();
     Q_INVOKABLE bool install();
     Q_INVOKABLE bool remove();
@@ -40,6 +44,10 @@ private:
     QString icon() const { return where.data + "/icons/hicolor/512x512/apps/player.png"; }
     QString extension() const { return where.data + "/nautilus-python/extensions/player_emblem.py"; }
     bool ours() const;
+    bool packaged() const;
+    bool unchanged(const QString &path) const;
+    bool put(const QString &path, const QByteArray &data);
+    bool discard();
     bool listedElsewhere() const;
     Locations where;
 };

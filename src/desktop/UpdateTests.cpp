@@ -1,10 +1,13 @@
 #include "Updates.h"
 #include <QCoreApplication>
+#include <QCryptographicHash>
+#include <QDir>
 #include <QElapsedTimer>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkReply>
+#include <QProcess>
 #include <QSettings>
 #include <QSysInfo>
 #include <QTemporaryDir>
@@ -246,6 +249,37 @@ int main(int argc, char **argv) {
     CHECK(currentInstallation(mounted) == Installation::AppImage);
     CHECK(appImageFile(perUser).isEmpty() && appImageFile(disk.filePath("mount2/usr/bin")).isEmpty());
     CHECK(QFile::remove(file) && appImageFile(mounted).isEmpty());
+    CHECK(!appImageUnpacked());
+    qputenv("APPDIR", "/tmp/appimage_extracted_0123");
+    CHECK(appImageUnpacked());
+
+    // The replacement script. A shell script stands in for each AppImage.
+    QFile replace(app.arguments().at(1));
+    CHECK(replace.open(QIODevice::ReadOnly));
+    const auto commands = QString::fromUtf8(replace.readAll());
+    const auto folder = disk.filePath("a \\ folder"), live = folder + "/Player.AppImage", next = folder + "/next";
+    const auto put = [](const QString &path, const QByteArray &data) {
+        QFile file(path);
+        return file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(data) == data.size();
+    };
+    const auto get = [](const QString &path) {
+        QFile file(path);
+        return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+    };
+    const QByteArray works = "#!/bin/sh\necho PlayerQt 5.0.0\n";
+    const auto run = [&](const QByteArray &candidate, const QString &stamp) {
+        if (!put(next, candidate)) return -1;
+        const auto sha = QString::fromLatin1(QCryptographicHash::hash(candidate, QCryptographicHash::Sha256).toHex());
+        return QProcess::execute("/bin/sh", {"-c", commands, "player-update", live, next, sha, "4.0.0", "5.0.0", "arm64", stamp});
+    };
+    CHECK(QDir().mkpath(folder) && put(live, "running"));
+    const auto stamp = fileStamp(live);
+    CHECK(run(works + "exit 42\n", stamp) > 0 && get(live) == "running");
+    CHECK(run("#!/bin/sh\necho PlayerQt 4.9.0\n", stamp) > 0 && get(live) == "running");
+    CHECK(put(live, "another file") && run(works, stamp) > 0 && get(live) == "another file");
+    CHECK(QFile::remove(live) && run(works, stamp) > 0 && !QFileInfo::exists(live));
+    CHECK(QDir().mkpath(live) && run(works, fileStamp(live)) > 0 && QDir(live).isEmpty() && QDir().rmdir(live));
+    CHECK(put(live, "running") && run(works, fileStamp(live)) == 0 && get(live) == works && !QFileInfo::exists(next));
 #endif
     return 0;
 }

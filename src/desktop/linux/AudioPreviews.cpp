@@ -6,6 +6,8 @@
 #include <QDateTime>
 #include <QDirIterator>
 #include <QFile>
+#include <QFileInfo>
+#include <QImage>
 #include <QSaveFile>
 #include <QtEndian>
 
@@ -60,7 +62,9 @@ void AudioPreviews::draw(const QString &path) const {
     // Keep a current preview from any thumbnailer.
     for (const auto *size : {"normal", "large", "x-large", "xx-large"}) {
         QFile existing(cache + "/thumbnails/" + size + "/" + name);
-        if (existing.open(QIODevice::ReadOnly) && existing.readAll().contains(textChunk("Thumb::MTime", modified))) return;
+        if (!QFileInfo(existing).isFile() || !existing.open(QIODevice::ReadOnly)) continue;
+        const auto data = existing.read(16 * 1024 * 1024);
+        if (data.contains(textChunk("Thumb::MTime", modified)) && !QImage::fromData(data, "PNG").isNull()) return;
     }
     QFile source(path);
     if (!source.open(QIODevice::ReadOnly)) return;
@@ -74,7 +78,10 @@ void AudioPreviews::draw(const QString &path) const {
     for (const auto &dir : {cache + "/thumbnails", folder})
         if (!QFileInfo::exists(dir) && QDir().mkpath(dir))
             QFile::setPermissions(dir, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
-    QSaveFile output(folder + "/" + name);
+    // QSaveFile writes through a link, which could lead to any file.
+    const auto file = folder + "/" + name;
+    if (QFileInfo(file).isSymLink() && !QFile::remove(file)) return;
+    QSaveFile output(file);
     if (output.open(QIODevice::WriteOnly) && output.setPermissions(QFile::ReadOwner | QFile::WriteOwner)
         && output.write(png) == png.size()) output.commit();
 }

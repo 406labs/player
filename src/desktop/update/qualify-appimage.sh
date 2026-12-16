@@ -19,6 +19,8 @@ mkdir -m 700 "$HOME" "$XDG_RUNTIME_DIR"
 (cd "$(dirname "$image")" && sha256sum --check "$(basename "$image").sha256")
 # Version checks run before any display exists.
 [[ $(QT_QPA_PLATFORM=offscreen "$image" --headless --version) == "PlayerQt $version" ]]
+# The way to start it without FUSE, from the README.
+[[ $(env -u APPIMAGE_EXTRACT_AND_RUN QT_QPA_PLATFORM=offscreen "$image" --appimage-extract-and-run --headless --version) == "PlayerQt $version" ]]
 (cd "$work" && "$image" --appimage-extract >/dev/null)
 tools=$work/squashfs-root/usr/bin
 missing=$(find "$work/squashfs-root" -type f \( -name '*.so*' -o -perm -u+x \) -exec ldd {} + 2>/dev/null | grep 'not found' | sort -u || true)
@@ -50,7 +52,7 @@ env -u DISPLAY WAYLAND_DISPLAY=player-appimage QT_QPA_PLATFORM=wayland "${deskto
 live=$work/Player.AppImage
 next=$work/next.AppImage
 digest=$(sha256sum "$image" | cut -c1-64)
-install() { QT_QPA_PLATFORM=offscreen /bin/sh -c "$(cat "$here/update/install-appimage.sh")" player-update "$live" "$next" "$1" 0.0.1 "$2"; }
+install() { QT_QPA_PLATFORM=offscreen /bin/sh -c "$(cat "$here/update/install-appimage.sh")" player-update "$live" "$next" "$1" 0.0.1 "$2" "$(uname -m)" "$(stat -c %s:%Y "$live")"; }
 echo previous > "$live"
 cp "$image" "$next"
 for arguments in "$(printf '0%.0s' {1..64}) $version" "$digest 999.0.0"; do

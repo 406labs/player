@@ -1,6 +1,7 @@
 #include "LinuxIntegration.h"
 #include "Installation.h"
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QDateTime>
 #include <QDirIterator>
 #include <QProcess>
@@ -12,6 +13,12 @@
 namespace {
 constexpr auto never = "appMenu/neverAsk";
 constexpr auto nextOffer = "appMenu/nextOffer";
+constexpr auto linked = "appMenu/linked";
+
+// What Player last wrote to this file, so a copy the user changed is left alone.
+QString record(const QString &path) { return "appMenu/files/" + QFileInfo(path).fileName(); }
+QByteArray digest(const QByteArray &data) { return QCryptographicHash::hash(data, QCryptographicHash::Sha256).toHex(); }
+bool present(const QString &path) { return QFileInfo::exists(path) || QFileInfo(path).isSymLink(); }
 
 QByteArray contents(const QString &path) {
     QFile file(path);
@@ -58,22 +65,56 @@ LinuxIntegration::Locations LinuxIntegration::userLocations() {
     const auto data = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
     system.removeAll(data);
     return {appImageFile(bin), QDir::cleanPath(bin + "/../share/player"), data, system,
-        QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + "/mimeapps.list"};
+        QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + "/mimeapps.list", appImageUnpacked()};
 }
 
 bool LinuxIntegration::ours() const {
     return contents(launcher()).contains("\nTryExec=" + escaped(link()).toUtf8() + "\n");
 }
 
-bool LinuxIntegration::available() const {
-    if (where.image.isEmpty() || (QFileInfo::exists(launcher()) && !ours())) return false;
+bool LinuxIntegration::packaged() const {
     for (const auto &dir : where.system)
-        if (QFileInfo::exists(dir + "/applications/player.desktop")) return false;
-    return true;
+        if (QFileInfo::exists(dir + "/applications/player.desktop")) return true;
+    return false;
+}
+
+bool LinuxIntegration::available() const {
+    // GLib looks for the program before it expands %%, so it can't run a path with a percent sign.
+    static const QRegularExpression unsupported(R"([%\x00-\x1f])");
+    return !where.image.isEmpty() && !packaged() && !unsupported.match(link()).hasMatch()
+        && (!present(launcher()) || ours());
 }
 
 bool LinuxIntegration::installed() const {
     return available() && ours() && QFileInfo(link()).symLinkTarget() == where.image;
+}
+
+bool LinuxIntegration::leftover() const { return packaged() && ours(); }
+
+bool LinuxIntegration::unchanged(const QString &path) const {
+    const auto written = QSettings().value(record(path)).toByteArray();
+    return !written.isEmpty() && written == digest(contents(path));
+}
+
+// Keeps a file that the user made or changed.
+bool LinuxIntegration::put(const QString &path, const QByteArray &data) {
+    if (present(path) && !unchanged(path)) return true;
+    if (!write(path, data)) return false;
+    QSettings().setValue(record(path), digest(data));
+    return true;
+}
+
+// Delete the icon and the Files extension, unless the user made or changed them.
+bool LinuxIntegration::discard() {
+    bool ok = true;
+    if (unchanged(icon())) ok = QFile::remove(icon());
+    if (unchanged(extension())) {
+        ok = QFile::remove(extension()) && ok;
+        // Files compiles the extension when it loads it.
+        QDirIterator compiled(QFileInfo(extension()).path() + "/__pycache__", {"player_emblem.*.pyc"}, QDir::Files);
+        while (compiled.hasNext()) ok = QFile::remove(compiled.next()) && ok;
+    }
+    return ok;
 }
 
 // Gear Lever and AppImageLauncher write launchers under their own names.
@@ -92,6 +133,7 @@ bool LinuxIntegration::offered() const {
 }
 
 void LinuxIntegration::ensure() {
+    if (leftover() && !QFileInfo::exists(link())) remove();
     if (available() && ours() && (installed() || !QFileInfo::exists(link()))) install();
 }
 
@@ -100,16 +142,23 @@ bool LinuxIntegration::install() {
     auto entry = QString::fromUtf8(contents(where.resources + "/player.desktop"));
     const QString original = "\nExec=player %f\n";
     if (!entry.contains(original)) return false;
-    entry.replace(original, "\nExec=" + command(link()) + " %f\nTryExec=" + escaped(link()) + "\n");
-    bool ok = installed();
+    entry.replace(original, "\nExec=" + command(link()) + (where.unpacked ? " --appimage-extract-and-run" : "")
+        + " %f\nTryExec=" + escaped(link()) + "\n");
+    const bool update = ours();
+    const QFileInfo previous(link());
+    const auto target = previous.symLinkTarget();
+    bool ok = previous.isSymLink() && target == where.image;
     if (!ok) {
-        const QFileInfo previous(link());
-        ok = QDir().mkpath(previous.path()) && (!previous.isSymLink() || QFile::remove(link()))
+        // Without the launcher, only replace a link that Player made or that leads nowhere.
+        const bool replace = update || !previous.exists() || target == QSettings().value(linked).toString();
+        ok = QDir().mkpath(previous.path()) && (!previous.isSymLink() || (replace && QFile::remove(link())))
             && QFile::link(where.image, link());
     }
-    ok = ok && write(icon(), contents(where.resources + "/player.png"))
-        && write(extension(), contents(where.resources + "/player_emblem.py"))
-        && write(launcher(), entry.toUtf8());
+    if (ok) QSettings().setValue(linked, where.image);
+    ok = ok && put(icon(), contents(where.resources + "/player.png"))
+        && put(extension(), contents(where.resources + "/player_emblem.py"))
+        && put(launcher(), entry.toUtf8());
+    if (!ok && !update) discard();
     // Optional. It lists Player under Open with for the types in its launcher.
     const auto database = QStandardPaths::findExecutable("update-desktop-database");
     if (ok && !database.isEmpty()) QProcess::startDetached(database, {"-q", QFileInfo(launcher()).path()});
@@ -118,15 +167,13 @@ bool LinuxIntegration::install() {
 }
 
 bool LinuxIntegration::remove() {
-    if (!available() || !ours()) return false;
-    bool ok = true;
-    for (const auto &path : {launcher(), extension(), icon(), link()})
-        if (QFileInfo::exists(path) || QFileInfo(path).isSymLink()) ok = QFile::remove(path) && ok;
+    if (!leftover() && (!available() || !ours())) return false;
+    bool ok = QFile::remove(launcher());
+    if (QFileInfo(link()).isSymLink()) ok = QFile::remove(link()) && ok;
     QDir().rmdir(QFileInfo(link()).path());
-    // Files compiles the extension when it loads it.
-    QDirIterator compiled(QFileInfo(extension()).path() + "/__pycache__", {"player_emblem.*.pyc"}, QDir::Files);
-    while (compiled.hasNext()) ok = QFile::remove(compiled.next()) && ok;
-    ok = forgetDefaults(where.defaults) && ok;
+    ok = discard() && ok;
+    // A package uses the same launcher name, so its defaults carry over.
+    if (!packaged()) ok = forgetDefaults(where.defaults) && ok;
     dismiss(true);
     return ok;
 }

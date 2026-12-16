@@ -43,7 +43,7 @@ if(BUILD_TESTING)
         set_target_properties(update-tests PROPERTIES OUTPUT_NAME "release-tests")
     endif()
     target_link_libraries(update-tests PRIVATE player-updates)
-    add_test(NAME updates COMMAND update-tests)
+    add_test(NAME updates COMMAND update-tests "${CMAKE_CURRENT_SOURCE_DIR}/update/install-appimage.sh")
     # Fails while VERSION.txt has no entry in RELEASES.md, so no release ships without notes.
     add_executable(release-notes-tests ReleaseNotesTests.cpp)
     target_link_libraries(release-notes-tests PRIVATE player-updates)

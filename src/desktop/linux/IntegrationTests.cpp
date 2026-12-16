@@ -78,7 +78,8 @@ int main(int argc, char **argv) {
     // Follow a moved file, but leave another working copy registered.
     const auto moved = dir.filePath("Apps/Player.AppImage");
     CHECK(put(moved, "image"));
-    LinuxIntegration other({moved, resources, data, {system}, defaults});
+    const LinuxIntegration::Locations other_places{moved, resources, data, {system}, defaults};
+    LinuxIntegration other(other_places);
     other.ensure();
     CHECK(!other.installed() && !other.offered() && menu.installed());
     CHECK(QFile::remove(image));
@@ -95,6 +96,46 @@ int main(int argc, char **argv) {
         CHECK(!QFileInfo::exists(path) && !QFileInfo(path).isSymLink());
     CHECK(QFileInfo(moved).isFile());
 
+    // Files the user made or changed stay, both on later launches and after removal.
+    settings.clear();
+    CHECK(put(icon, "my icon") && put(extension, "emblem") && QDir().mkpath(QFileInfo(link).path()));
+    const auto personal = dir.filePath("my-player");
+    CHECK(put(personal, "mine") && QFile::link(personal, link));
+    CHECK(!other.install() && QFileInfo(link).symLinkTarget() == personal && !QFileInfo::exists(launcher));
+    CHECK(QFile::remove(link) && other.install() && get(icon) == "my icon");
+    const auto edited = get(launcher) + "X-Mine=1\n";
+    CHECK(put(launcher, edited) && put(resources + "/player.png", "icon 2"));
+    other.ensure();
+    CHECK(get(launcher) == edited && get(icon) == "my icon");
+    CHECK(other.remove() && !QFileInfo::exists(launcher) && get(icon) == "my icon" && get(extension) == "emblem");
+    CHECK(QFile::remove(icon) && QFile::remove(extension) && get(personal) == "mine");
+    // Deleting only the launcher by hand doesn't block adding it again from another copy.
+    CHECK(put(image, "image") && menu.install() && QFile::remove(launcher) && other.install() && other.installed());
+
+    // Without FUSE, the launcher asks the runtime to unpack. The next mounted launch drops that.
+    auto unpacked = other_places;
+    unpacked.unpacked = true;
+    LinuxIntegration fuseless(unpacked);
+    fuseless.ensure();
+    CHECK(get(launcher).contains(("\nExec=" + link + " --appimage-extract-and-run %f\n").toUtf8()));
+    other.ensure();
+    CHECK(get(launcher) == entry);
+
+    // Installing the DEB later leaves a launcher that outranks it. Either copy can remove it.
+    LinuxIntegration deb({{}, resources, data, {system}, defaults});
+    const QByteArray chosen = "[Default Applications]\nvideo/mp4=player.desktop\n";
+    CHECK(!other.leftover() && put(system + "/applications/player.desktop", "package") && put(defaults, chosen));
+    CHECK(other.leftover() && deb.leftover() && !deb.available() && !other.offered());
+    deb.ensure();
+    CHECK(get(launcher) == entry && deb.remove() && !deb.leftover());
+    CHECK(!QFileInfo::exists(launcher) && !QFileInfo(link).isSymLink() && !QFileInfo::exists(icon) && get(defaults) == chosen);
+    // It goes away by itself once the AppImage is deleted.
+    CHECK(QFile::remove(system + "/applications/player.desktop") && other.install());
+    CHECK(put(system + "/applications/player.desktop", "package") && QFile::rename(moved, moved + ".away"));
+    deb.ensure();
+    CHECK(!QFileInfo::exists(launcher) && !QFileInfo(link).isSymLink());
+    CHECK(QFile::rename(moved + ".away", moved) && QFile::remove(system + "/applications/player.desktop"));
+
     // Other tools' launchers, a package and the user's own launcher all come first.
     settings.clear();
     CHECK(other.offered() && put(data + "/applications/gearlever_player.desktop", "Exec=" + moved.toUtf8() + "\n"));
@@ -106,11 +147,15 @@ int main(int argc, char **argv) {
     CHECK(QFile::remove(system + "/applications/player.desktop"));
 
     // A home folder with unusual characters still makes a valid launcher.
-    const auto odd = dir.filePath("my $home 100%\\");
+    const auto odd = dir.filePath("my $home\\");
     LinuxIntegration quoted({moved, resources, odd, {system}, defaults});
     CHECK(quoted.install() && quoted.installed());
-    auto expected = dir.filePath("my ") + R"(\\$home 100%%\\\\/player/player)";
+    auto expected = dir.filePath("my ") + R"(\\$home\\\\/player/player)";
     CHECK(get(odd + "/applications/player.desktop").contains(("\nExec=\"" + expected + "\" %f\n").toUtf8()));
+
+    // GLib can't start a program whose path has a percent sign, so Player doesn't offer to add one.
+    LinuxIntegration percent({moved, resources, dir.filePath("100%"), {system}, defaults});
+    CHECK(!percent.available() && !percent.offered() && !percent.install() && !QFileInfo::exists(dir.filePath("100%")));
 
     // Values from g_filename_to_uri.
     CHECK(AudioPreviews::uri("/M/a b;c&d=e(f)'g'!#1%[x]~é.mp3") == "file:///M/a%20b%3Bc&d=e(f)'g'!%231%25%5Bx%5D~%C3%A9.mp3");
@@ -137,5 +182,15 @@ int main(int argc, char **argv) {
     changed.close();
     draw();
     CHECK(QFileInfo::exists(thumbnail) && stamp() == QFileInfo(track).lastModified().toSecsSinceEpoch());
+    // A damaged preview is drawn again.
+    const auto whole = get(thumbnail);
+    CHECK(put(thumbnail, whole.left(whole.indexOf("IDAT"))));
+    draw();
+    CHECK(get(thumbnail) == whole);
+    // A link in the cache is replaced, and the file it leads to stays as it was.
+    const auto unrelated = dir.filePath("unrelated");
+    CHECK(put(unrelated, "keep") && QFile::remove(thumbnail) && QFile::link(unrelated, thumbnail));
+    draw();
+    CHECK(get(unrelated) == "keep" && !QFileInfo(thumbnail).isSymLink() && get(thumbnail) == whole);
     return 0;
 }

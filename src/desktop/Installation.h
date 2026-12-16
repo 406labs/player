@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
 #include <QString>
@@ -50,6 +51,18 @@ inline QString appImageFile(const QString &applicationDir) {
     Q_UNUSED(applicationDir);
 #endif
     return {};
+}
+
+// Without FUSE, the runtime unpacks the AppImage here instead of mounting it. The next launch
+// must ask for that again.
+inline bool appImageUnpacked() {
+    return QFileInfo(qEnvironmentVariable("APPDIR")).fileName().startsWith("appimage_extracted_");
+}
+
+// Tells a file apart from another at the same path. Matches stat -c %s:%Y.
+inline QString fileStamp(const QString &path) {
+    const QFileInfo file(path);
+    return QString("%1:%2").arg(file.size()).arg(file.lastModified().toSecsSinceEpoch());
 }
 
 inline Installation currentInstallation(const QString &applicationDir) {

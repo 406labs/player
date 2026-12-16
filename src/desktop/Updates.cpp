@@ -95,6 +95,7 @@ QString Updates::version() { return QStringLiteral(PLAYER_QT_VERSION); }
 
 Updates::Updates(QNetworkAccessManager &network, bool headless)
     : network(network), offline(headless), installed(currentInstallation(QCoreApplication::applicationDirPath())) {
+    UpdateInstall::rememberImage();
     QSettings prefs;
     includeBeta = prefs.value("updates/beta", version().contains('-')).toBool();
     autoCheck = prefs.value("updates/automatic", true).toBool();

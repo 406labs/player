@@ -26,10 +26,10 @@ chmod +x Player-*.AppImage
 Player runs without a sandbox, so media keys, display sleep, the system keyring and files on any drive work as they do with the DEB. Open and save dialogs come from your desktop through its portal.
 
 - **Updates** replace the file you opened and keep its name. Rename it to `Player.AppImage` if you don't want an old version number in the name. The folder must be writable.
-- **Add to menu** on History, or in **Settings → Updates**, adds Player to your app menu for your account. You can then pick it for your files, and **Make default** works as it does with the DEB. If you move the AppImage, open it once and the menu follows. **Remove from menu** in Settings undoes it. Player doesn't ask when the DEB, [Gear Lever](https://flathub.org/apps/it.mijorus.gearlever) or AppImageLauncher already lists it.
+- **Add to menu** on History, or in **Settings → Updates**, adds Player to your app menu for your account. You can then pick it for your files, and **Make default** works as it does with the DEB. If you move the AppImage, open it once and the menu follows. **Remove from menu** in Settings undoes it. An icon, launcher or extension that you changed stays as you left it. If you install the DEB later, the menu keeps opening the AppImage until you remove it there or delete the file. Player doesn't ask when the DEB, [Gear Lever](https://flathub.org/apps/it.mijorus.gearlever) or AppImageLauncher already lists it.
 - **File previews** appear once Player is in the menu. When you open a track, Player adds covers and waveforms for its folder to the thumbnail cache that file managers share. GNOME doesn't let an AppImage draw previews on demand, so folders you haven't opened in Player keep their usual icons.
 - **Player badges** in GNOME Files need `python3-nautilus` (`nautilus-python` on Fedora) from your distribution. Files only loads extension support installed by the system, so the AppImage can't include it. Player adds its own part with the menu entry. Restart Files to see the badges.
-- **Without FUSE**, run it with `--appimage-extract-and-run`.
+- **Without FUSE**, run it with `--appimage-extract-and-run`. Updates and the app menu then do the same. The AppImage runtime doesn’t clean up after itself, so each version leaves about 320 MB in `/tmp/appimage_extracted_*`. Delete it after you quit Player.
 
 ## Default video and audio player
 
