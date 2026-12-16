@@ -171,12 +171,23 @@
             press(6.);
             move(5.5, Qt::AltModifier);
             player.togglePause();
-            const double heldAt = player.position;
+            // mpv can report one more frame after it accepts a pause.
+            double heldAt = -1;
+            QElapsedTimer still;
+            const auto steady = [&] {
+                if (player.position != heldAt) { heldAt = player.position; still.start(); }
+                return still.elapsed() > 250;
+            };
+            if (!until("dragging holds the picture", steady)) return false;
+            const double before = heldAt;
             player.navigation.frame(1);
-            if (!until("a drag ignores frame stepping", [&] {
-                return panel->property("gesture").toBool() && std::abs(player.position - heldAt) < .001 &&
-                    feedback->property("symbol").toString() != "next";
-            })) return false;
+            still.start();
+            if (!until("a drag waits out frame stepping", steady)) return false;
+            if (heldAt != before || !panel->property("gesture").toBool() || feedback->property("symbol").toString() == "next") {
+                qCritical() << "FAIL a drag ignores frame stepping" << before << heldAt << panel->property("gesture") << feedback->property("symbol");
+                return false;
+            }
+            qInfo("PASS a drag ignores frame stepping");
             if (!until("dragging pauses playback and ignores play", [&] { return enginePaused() && player.paused; })) return false;
             release(5.5);
             if (!until("releasing resumes playback", [&] { return !enginePaused() && !player.paused && player.audioDelay < -.4; })) return false;
