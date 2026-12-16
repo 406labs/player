@@ -191,7 +191,7 @@ int main(int argc, char **argv) {
 
     // An installed copy updates from the package; a portable one keeps its archive.
     QtRelease portable, packaged;
-    packaged.installer = true;
+    packaged.package = Installation::User;
     portable.version = packaged.version = "5.0.0";
 #ifdef Q_OS_WIN
     CHECK(packaged.filename() == "Player-5.0.0-Windows-" + QSysInfo::buildCpuArchitecture() + ".msi");
@@ -205,17 +205,47 @@ int main(int argc, char **argv) {
     both["assets"] = assets;
     const auto page = QJsonDocument(QJsonArray{both}).toJson();
     QtRelease fromZip, fromPackage;
-    fromPackage.installer = true;
+    fromPackage.package = Installation::User;
     CHECK(fromZip.consider(page, false, "4.0.0") && fromZip.filename().endsWith(".zip"));
-    CHECK(fromPackage.consider(page, false, "4.0.0") && fromPackage.version == "5.0.0" && fromPackage.installer);
+    CHECK(fromPackage.consider(page, false, "4.0.0") && fromPackage.version == "5.0.0" && fromPackage.package == Installation::User);
     CHECK(fromPackage.filename().endsWith(".msi") && fromPackage.digest == QByteArray(32, char(0xaa)));
     CHECK(fromZip.digest != fromPackage.digest);
     // A release without a package is not offered to an installed copy.
     QtRelease missing;
-    missing.installer = true;
+    missing.package = Installation::User;
     CHECK(missing.consider(QJsonDocument(QJsonArray{row("5.0.0")}).toJson(), false, "4.0.0") && missing.version.isEmpty());
 #else
     CHECK(packaged.filename() == portable.filename() && portable.filename().startsWith("Player-5.0.0-"));
+#endif
+#ifdef Q_OS_LINUX
+    // An AppImage updates with the next AppImage, never the DEB beside it in the release.
+    QtRelease image;
+    image.package = Installation::AppImage;
+    image.version = "5.0.0";
+    CHECK(image.filename() == "Player-5.0.0-Linux-" + QSysInfo::buildCpuArchitecture() + ".AppImage");
+    auto linuxRow = row("5.0.0");
+    QtRelease fromDeb, fromImage, unpublished;
+    fromImage.package = unpublished.package = Installation::AppImage;
+    CHECK(unpublished.consider(QJsonDocument(QJsonArray{linuxRow}).toJson(), false, "4.0.0") && unpublished.version.isEmpty());
+    auto linuxAssets = linuxRow["assets"].toArray();
+    auto imageAsset = linuxAssets.first().toObject();
+    imageAsset["name"] = image.filename();
+    linuxAssets.append(imageAsset);
+    linuxRow["assets"] = linuxAssets;
+    const auto linuxPage = QJsonDocument(QJsonArray{linuxRow}).toJson();
+    CHECK(fromDeb.consider(linuxPage, false, "4.0.0") && fromDeb.filename().endsWith(".deb"));
+    CHECK(fromImage.consider(linuxPage, false, "4.0.0") && fromImage.filename().endsWith(".AppImage"));
+
+    // Only a copy running from inside the mount is the AppImage.
+    const auto file = disk.filePath("Player.AppImage"), mounted = disk.filePath("mount/usr/bin");
+    CHECK(QFile(file).open(QIODevice::WriteOnly) && QDir().mkpath(mounted));
+    CHECK(appImageFile(mounted).isEmpty());
+    qputenv("APPIMAGE", QFile::encodeName(file));
+    qputenv("APPDIR", QFile::encodeName(disk.filePath("mount")));
+    CHECK(appImageFile(mounted) == QFileInfo(file).canonicalFilePath());
+    CHECK(currentInstallation(mounted) == Installation::AppImage);
+    CHECK(appImageFile(perUser).isEmpty() && appImageFile(disk.filePath("mount2/usr/bin")).isEmpty());
+    CHECK(QFile::remove(file) && appImageFile(mounted).isEmpty());
 #endif
     return 0;
 }

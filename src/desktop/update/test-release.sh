@@ -36,7 +36,8 @@ for version in 0.1.0-beta.4 1.0.0-rc.1 1.0.0; do
     bash update/prepare-release.sh "mac-$version" macOS ARM64 "mac-out-$version"
     [[ -z $(ls -A "mac-out-$version") ]]
     cd "$version"
-    for suffix in Linux-x86_64.deb Windows-x86_64.zip Windows-x86_64.msi macOS-arm64.zip; do
+    # prepare-appimage.sh names its own packages.
+    for suffix in Linux-x86_64.deb Linux-arm64.AppImage Linux-x86_64.AppImage Windows-x86_64.zip Windows-x86_64.msi macOS-arm64.zip; do
         asset "Player-$version-$suffix"
     done
     reject bash ../update/verify-release.sh .

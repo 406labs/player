@@ -20,6 +20,9 @@ namespace {
 QString target() {
 #ifdef Q_OS_MACOS
     return QDir::cleanPath(QCoreApplication::applicationDirPath() + "/../..");
+#elif defined(Q_OS_LINUX)
+    const auto image = appImageFile(QCoreApplication::applicationDirPath());
+    return image.isEmpty() ? QCoreApplication::applicationDirPath() : image;
 #else
     return QCoreApplication::applicationDirPath();
 #endif
@@ -62,6 +65,9 @@ QString UpdateInstall::directoryTemplate() {
     // Keep replacements and rollback copies on the same filesystem.
     return QFileInfo(target()).absolutePath() + "/.player-qt-update-XXXXXX";
 #else
+    // An AppImage is replaced by renaming, which needs the same filesystem.
+    if (currentInstallation(QCoreApplication::applicationDirPath()) == Installation::AppImage)
+        return QFileInfo(target()).absolutePath() + "/.player-qt-update-XXXXXX";
     return QDir::tempPath() + "/player-qt-update-XXXXXX";
 #endif
 }
@@ -111,7 +117,8 @@ void UpdateInstall::start(QObject *owner, QTemporaryDir &stage, const QString &a
     const auto bundle = QStringLiteral("Player.app");
     const auto prepare = script("stage-mac.sh");
 #else
-    const auto prepare = script("install-deb.sh");
+    const bool image = release.package == Installation::AppImage;
+    const auto prepare = script(image ? "install-appimage.sh" : "install-deb.sh");
 #endif
     if (prepare.isEmpty()) { done(QObject::tr("The installer is missing. Reinstall Player.")); return; }
     QStringList arguments{"-c", prepare, "player-update", live, archive, digest,
@@ -140,9 +147,16 @@ void UpdateInstall::start(QObject *owner, QTemporaryDir &stage, const QString &a
         job->setProcessEnvironment(restartEnv);
         const bool launched = job->startDetached();
 #else
-        const bool launched = QProcess::startDetached("/bin/sh", {"-c",
-            "while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; exec /usr/bin/player",
-            "player-relaunch", pid}, QDir::homePath());
+        QProcess relaunch;
+        relaunch.setProgram("/bin/sh");
+        relaunch.setArguments({"-c", "while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; exec \"$2\"",
+            "player-relaunch", pid, image ? live : "/usr/bin/player"});
+        relaunch.setWorkingDirectory(QDir::homePath());
+#if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
+        // The AppImage stays mounted while any process holds its runtime's pipe open.
+        relaunch.setUnixProcessParameters(QProcess::UnixProcessFlag::CloseFileDescriptors);
+#endif
+        const bool launched = relaunch.startDetached();
         QFile::remove(archive);
         QDir().rmdir(dir);
 #endif
