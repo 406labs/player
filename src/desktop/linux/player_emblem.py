@@ -1,7 +1,25 @@
-"""The thumbnail belongs to Files. Only the emblem follows the default app."""
+"""Manage the audio thumbnailer preference and Player badges in Files."""
 from functools import cache
+from pathlib import Path
 
 from gi.repository import Gio, GLib, GObject, Nautilus
+
+
+def _audio_priority(enabled, entry=Path("/usr/share/thumbnailers/player-audio.thumbnailer")):
+    # GNOME chooses the first thumbnailer it finds for a MIME type. Directory
+    # order can put gst-audio-thumbnailer first, even when it has no cover to
+    # return. User entries have priority over both system entries.
+    link = Path(GLib.get_user_data_dir()) / "thumbnailers" / entry.name
+    try:
+        if enabled and entry.is_file():
+            link.parent.mkdir(exist_ok=True, parents=True)
+            if not link.is_symlink() and not link.exists():
+                link.symlink_to(entry)
+        elif link.is_symlink() and link.readlink() == entry:
+            link.unlink()
+    except OSError:
+        # A read-only profile still has the system thumbnailer.
+        pass
 
 
 def _badge_transform(x, y, width, height, size):
@@ -107,6 +125,7 @@ class PlayerEmblem(GObject.GObject, Nautilus.InfoProvider):
         self.files = {}
         self.monitor = Gio.AppInfoMonitor.get()
         self.monitor.connect("changed", self.defaults_changed)
+        _audio_priority(self.opens("audio/mpeg"))
 
     def opens(self, mime):
         if mime not in self.defaults:
@@ -129,6 +148,8 @@ class PlayerEmblem(GObject.GObject, Nautilus.InfoProvider):
     def defaults_changed(self, monitor):
         previous, self.defaults = self.defaults, {}
         changed = {mime for mime, opened in previous.items() if self.opens(mime) != opened}
+        if "audio/mpeg" in changed:
+            _audio_priority(self.opens("audio/mpeg"))
         if changed:
             for ref in list(self.files.values()):
                 file = ref()

@@ -73,6 +73,11 @@ int main() {
     CHECK(write(classes + "\\.mp4", {}, "Other.mp4") && write(classes + "\\.mp4\\OpenWithProgids", "Other.mp4", {}));
     const QString progId = WindowsIntegration::progId;
     const auto type = classes + "\\" + progId;
+    const QString audioId = WindowsIntegration::audioProgId;
+    const auto audio = classes + "\\" + audioId;
+    const auto provider = classes + "\\CLSID\\" + WindowsIntegration::thumbnailClass;
+    const auto slot = WindowsIntegration::thumbnailSlot;
+    CHECK(write(classes + "\\.wav" + slot, {}, "Existing provider"));
 
     const auto registeredTo = [&] { return value(app + "\\shell\\open\\command"); };
     const auto commandFor = [](const QString &exe) { return "\"" + QDir::toNativeSeparators(exe) + "\" \"%1\""; };
@@ -97,7 +102,15 @@ int main() {
     for (const auto &ext : {".mp4", ".mkv", ".mov", ".webm", ".avi"})
         CHECK(value(capabilities + "\\FileAssociations", ext) == progId);
     for (const auto &ext : {".mp3", ".m4a", ".flac", ".ogg", ".wav"})
-        CHECK(value(capabilities + "\\FileAssociations", ext) == progId);
+        CHECK(value(capabilities + "\\FileAssociations", ext) == audioId);
+    CHECK(value(audio + slot) == WindowsIntegration::thumbnailClass);
+    CHECK(!exists(type + slot) && !exists(classes + "\\.mp3" + slot));
+    CHECK(value(classes + "\\.wav" + slot) == "Existing provider");
+    CHECK(value(audio + "\\shell\\open\\command") == commandFor(first));
+    CHECK(value(audio, "TypeOverlay") == value(type, "TypeOverlay"));
+    CHECK(value(provider + "\\InprocServer32") ==
+          QDir::toNativeSeparators(dir.filePath("Portable Player/player-audio-thumbnail.dll")));
+    CHECK(value(provider + "\\InprocServer32", "ThreadingModel") == "Apartment");
     CHECK(!hasValue(capabilities + "\\FileAssociations", ".ts"));
     // The shell's answer must be independent of stale Explorer values. Change
     // only the scratch key, leaving the actual desktop's defaults untouched.
@@ -115,8 +128,10 @@ int main() {
     // Windows 11 builds its Open with menu from OpenWithProgids.
     CHECK(value(type + "\\shell\\open\\command") == commandFor(first));
     CHECK(value(type + "\\shell\\open", "FriendlyAppName") == "Player");
-    for (const auto &suffix : {"mkv", "mp4", "mp3", "m2ts"})
+    for (const auto &suffix : {"mkv", "mp4", "m2ts"})
         CHECK(hasValue(classes + "\\." + suffix + "\\OpenWithProgids", progId));
+    for (const auto &suffix : {"mp3", "m4a", "aac", "flac", "ogg", "wav", "opus", "aiff"})
+        CHECK(hasValue(classes + "\\." + suffix + "\\OpenWithProgids", audioId));
     CHECK(!exists(classes + "\\.ts"));
     // Never become the default: leave each suffix's default value alone.
     CHECK(value(classes + "\\.mkv").isEmpty() && value(classes + "\\.mp4") == "Other.mp4");
@@ -188,6 +203,8 @@ int main() {
     CHECK(!hasValue(apps, "Player") && !exists(capabilities) && hasValue(apps, "Other"));
     CHECK(value(choice, "ProgId") == progId);
     CHECK(!exists(app) && !exists(type) && !QFile::exists(menu + "/Player.lnk"));
+    CHECK(!exists(audio) && !exists(provider));
+    CHECK(value(classes + "\\.wav" + slot) == "Existing provider");
     // Keys Player created are gone. Other apps' entries stay.
     CHECK(!exists(classes + "\\.mkv") && !exists(classes + "\\.mp3"));
     CHECK(value(classes + "\\.mp4") == "Other.mp4" && hasValue(classes + "\\.mp4\\OpenWithProgids", "Other.mp4"));

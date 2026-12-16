@@ -17,6 +17,13 @@
 #endif
 
 namespace {
+// Keep the old Media ProgID working for existing defaults. Scope the new
+// thumbnail handler to Player's audio associations, never shared suffix keys.
+QString association(const QString &suffix) {
+    static const auto audio = QStringLiteral("mp3 m4a aac flac wav aiff ogg opus").split(' ');
+    return audio.contains(suffix) ? WindowsIntegration::audioProgId : WindowsIntegration::progId;
+}
+
 #ifdef Q_OS_WIN
 std::wstring wide(const QString &text) { return QDir::toNativeSeparators(text).toStdWString(); }
 
@@ -195,7 +202,9 @@ std::optional<bool> WindowsIntegration::chosenFor(const QString &extension) {
     if (result == HRESULT_FROM_WIN32(ERROR_NO_ASSOCIATION)
             || result == HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND)) return false;
     if (result != S_OK) return std::nullopt;
-    return QString::fromWCharArray(id).compare(progId, Qt::CaseInsensitive) == 0;
+    const auto chosen = QString::fromWCharArray(id);
+    return chosen.compare(progId, Qt::CaseInsensitive) == 0 ||
+           chosen.compare(association(extension.mid(1)), Qt::CaseInsensitive) == 0;
 #else
     Q_UNUSED(extension);
     return std::nullopt;
@@ -210,7 +219,7 @@ QString WindowsIntegration::settingsUrl() const {
     if (readString(key, {}, root).compare(command(), Qt::CaseInsensitive) != 0
             || readString(registeredApps(), "Player", root) != capabilities()) return {};
     for (const auto &extension : videoDefaults() + audioDefaults())
-        if (readString(capabilities() + "\\FileAssociations", extension, root) != progId) return {};
+        if (readString(capabilities() + "\\FileAssociations", extension, root) != association(extension.mid(1))) return {};
     return root == HKEY_LOCAL_MACHINE ? "ms-settings:defaultapps?registeredAppMachine=Player"
                                       : "ms-settings:defaultapps?registeredAppUser=Player";
 #else
@@ -221,13 +230,16 @@ QString WindowsIntegration::settingsUrl() const {
 bool WindowsIntegration::remove() {
 #ifdef Q_OS_WIN
     bool ok = deleteKey(applicationKey()) && deleteKey(legacyApplicationKey()) && deleteKey(progIdKey());
+    ok = deleteKey(classes() + "\\" + audioProgId) && ok;
+    ok = deleteKey(classes() + "\\CLSID\\" + thumbnailClass) && ok;
     if (readString(registeredApps(), "Player") == capabilities())
         ok = deleteValue(registeredApps(), "Player") && ok;
     ok = deleteKey(capabilities()) && ok;
     // Cover every suffix any version registered. Keep other apps' entries and defaults.
     for (const auto &suffix : mediaSuffixes()) {
         const auto key = openWithKey(suffix);
-        ok = deleteValue(key, progId) && deleteIfEmpty(key) && deleteIfEmpty(classes() + "\\." + suffix) && ok;
+        ok = deleteValue(key, progId) && deleteValue(key, audioProgId) &&
+             deleteIfEmpty(key) && deleteIfEmpty(classes() + "\\." + suffix) && ok;
     }
     ok = (!QFile::exists(shortcut()) || QFile::remove(shortcut())) && ok;
     announce();
@@ -239,27 +251,34 @@ bool WindowsIntegration::remove() {
 
 QList<WindowsIntegration::RegistryValue> WindowsIntegration::registryValues() const {
     const auto key = applicationKey(), type = progIdKey();
+    const auto audio = classes() + "\\" + audioProgId;
+    const auto server = classes() + "\\CLSID\\" + thumbnailClass + "\\InprocServer32";
+    const auto dll = QFileInfo(where.executable).path() + "/player-audio-thumbnail.dll";
     const auto icon = "\"" + QDir::toNativeSeparators(where.executable) + "\",0";
     QList<RegistryValue> values{
         {key, "FriendlyAppName", "Player"},
         {key + "\\DefaultIcon", {}, icon},
         {key + "\\shell\\open\\command", {}, command()},
-        // Windows 11 lists only OpenWithProgids entries in the Open with menu.
-        {type, {}, "Player media file"},
-        {type + "\\DefaultIcon", {}, icon},
-        // Explorer composites this once, only for the active ProgID. Resource 1 is player.ico.
-        {type, "TypeOverlay", "\"" + QDir::toNativeSeparators(where.executable) + "\",-1"},
-        {type + "\\shell\\open", "FriendlyAppName", "Player"},
-        {type + "\\shell\\open\\command", {}, command()},
+        {server, {}, QDir::toNativeSeparators(dll)},
+        {server, "ThreadingModel", "Apartment"},
+        {audio + thumbnailSlot, {}, thumbnailClass},
         {capabilities(), "ApplicationName", "Player"},
         {capabilities(), "ApplicationDescription", "Play local video and audio files"},
         {capabilities(), "ApplicationIcon", icon}};
+    for (const auto &id : {type, audio}) {
+        values.append({id, {}, id == audio ? "Player audio file" : "Player media file"});
+        values.append({id + "\\DefaultIcon", {}, icon});
+        // Explorer composites the active ProgID's badge. Resource 1 is player.ico.
+        values.append({id, "TypeOverlay", "\"" + QDir::toNativeSeparators(where.executable) + "\",-1"});
+        values.append({id + "\\shell\\open", "FriendlyAppName", "Player"});
+        values.append({id + "\\shell\\open\\command", {}, command()});
+    }
     for (const auto &extension : videoDefaults() + audioDefaults())
-        values.append({capabilities() + "\\FileAssociations", extension, progId});
+        values.append({capabilities() + "\\FileAssociations", extension, association(extension.mid(1))});
     values.append({registeredApps(), "Player", capabilities()});
     for (const auto &suffix : shellSuffixes()) {
         values.append({key + "\\SupportedTypes", "." + suffix, {}});
-        values.append({openWithKey(suffix), progId, {}});
+        values.append({openWithKey(suffix), association(suffix), {}});
     }
     // Last, so a partial registration is retried on the next launch.
     values.append({key, "PlayerRevision", revision});

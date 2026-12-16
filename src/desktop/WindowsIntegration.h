@@ -21,11 +21,14 @@ public:
     static QStringList audioDefaults() { return {".mp3", ".m4a", ".flac", ".ogg", ".wav"}; }
     // Listed under each suffix's OpenWithProgids. Only the user can choose a default.
     static constexpr const char *progId = "406labs.Player.Media";
+    static constexpr const char *audioProgId = "406labs.Player.Audio";
+    static constexpr const char *thumbnailClass = "{AB17FB1D-CD56-441A-8252-7A4735EF87D9}";
+    static constexpr const char *thumbnailSlot = "\\ShellEx\\{E357FCCD-A995-4576-B01F-234630154E96}";
     // Names Player's windows and media session. The Start menu shortcut carries the same ID,
     // which is how the shell finds Player's name and icon.
     static constexpr const char *appUserModelId = "406labs.Player";
     // Raise when install() writes something new, so existing registrations are rewritten.
-    static constexpr const char *revision = "5";
+    static constexpr const char *revision = "6";
 
     explicit WindowsIntegration(Locations locations);
     static bool supported();

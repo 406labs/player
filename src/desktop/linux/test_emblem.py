@@ -39,7 +39,19 @@ with tempfile.TemporaryDirectory() as temp:
     for name in ("player", "other"):
         (apps / (name + ".desktop")).write_text(desktop)
     sys.path.insert(0, sys.argv[2])
-    from player_emblem import PlayerEmblem, _badge_transform
+    from player_emblem import PlayerEmblem, _audio_priority, _badge_transform
+
+    entry = Path(temp) / "test.thumbnailer"
+    entry.touch()
+    link = Path(temp) / "thumbnailers" / entry.name
+    _audio_priority(True, entry)
+    assert link.is_symlink() and link.readlink() == entry
+    _audio_priority(False, entry)
+    assert not link.is_symlink()
+    link.write_text("custom")
+    _audio_priority(True, entry)
+    _audio_priority(False, entry)
+    assert link.read_text() == "custom"
 
     # Bounds are relative to the emblem column, including letterboxing.
     for x, y, width, height, side in [
