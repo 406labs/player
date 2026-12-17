@@ -1,6 +1,7 @@
 #include "TVmaze.h"
 #include <QCoreApplication>
 #include <QCryptographicHash>
+#include <QDateTime>
 #include <QEventLoop>
 #include <QFile>
 #include <QNetworkAccessManager>
@@ -150,6 +151,24 @@ int main(int argc, char **argv) {
         CHECK(relaunched.metadata(twins, {}, {})["id"] == 21);
         app.processEvents();
         CHECK(network.urls.isEmpty());
+    }
+    {
+        // After a day the saved miss still answers at once, and is checked again in the background.
+        auto hash = QCryptographicHash::hash("https://api.tvmaze.com/shows/22/episodebynumber?season=3&number=4", QCryptographicHash::Sha256).toHex();
+        QFile miss(cache + "/" + QString::fromLatin1(hash) + ".body");
+        CHECK(miss.open(QIODevice::ReadWrite) && miss.readAll() == "[]");
+        CHECK(miss.setFileTime(QDateTime::currentDateTimeUtc().addDays(-2), QFile::FileModificationTime));
+        miss.close();
+        TVmaze later(cache, &network);
+        later.request(twins);
+        CHECK(later.metadata(twins, {}, {})["id"] == 21);
+        QEventLoop waiting;
+        QObject::connect(&later, &TVmaze::changed, &waiting, &QEventLoop::quit);
+        QTimer::singleShot(3000, &waiting, &QEventLoop::quit);
+        waiting.exec();
+        CHECK(network.urls.size() == 1 && network.urls.first().path() == "/shows/22/episodebynumber");
+        CHECK(later.metadata(twins, {}, {})["id"] == 21);
+        network.urls.clear();
     }
     const QString secret = "/private/Movies/Safe.Name.S02E03.private.mkv";
     service.request(secret);
