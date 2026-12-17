@@ -547,11 +547,19 @@
             QMetaObject::invokeMethod(popup, "close");
             if (!until("closing Settings keeps PiP", [&] { return !popup->isVisible() && root.property("compact").toBool(); })) return false;
             if (!QMetaObject::invokeMethod(&root, "openSettings")) return false;
+            popup->setProperty("page", 0);
+            if (!until("the Settings window shows a page", [&] { return item("editTheme") != nullptr; })) return false;
+            const QPointer<QQuickItem> edited = item("editTheme");
             QMetaObject::invokeMethod(&root, "toggleFullscreen");
             if (!until("going fullscreen moves the Settings window into the player", [&] {
                 return root.property("fullscreen").toBool() && dialog->property("opened").toBool() &&
                     !popup->property("windowed").toBool() && closer->window() == &window && onScreen(closer);
             })) return false;
+            if (!edited || edited->window() != &window || edited != item("editTheme")) {
+                qCritical("FAIL moving Settings into the player keeps the open page and its unsaved changes");
+                return false;
+            }
+            qInfo("PASS moving Settings into the player keeps the open page and its unsaved changes");
             keyPress(Qt::Key_Escape);
             if (!until("Settings closes after moving into the player", [&] { return !popup->isVisible(); })) return false;
             QMetaObject::invokeMethod(&root, "toggleFullscreen");

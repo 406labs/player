@@ -11,6 +11,7 @@
 #include "ReleaseNotes.h"
 #include <QFileInfo>
 #include <QAnimationDriver>
+#include <QPointer>
 #include <QCoreApplication>
 #include <QDir>
 #include <QElapsedTimer>

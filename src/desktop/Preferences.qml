@@ -13,12 +13,15 @@ Item {
     property bool windowed: false
     property bool floatingOpen: false
     readonly property bool embedded: !windowed && dialog.visible
+    // Both windows count as active while either has focus, so shortcuts go by where the keys land.
+    readonly property bool focused: floatingOpen && floating.activeFocusItem !== null
 
     function open() { present(shell.compact) }
     function present(separate) {
-        windowed = separate
-        floatingOpen = separate
+        // Show the new place before leaving the old one, so the open page keeps its unsaved changes.
         if (separate) {
+            floatingOpen = true
+            windowed = true
             dialog.close()
             // The smoke renderer never maps a second window.
             if (!headless) {
@@ -28,8 +31,10 @@ Item {
                 floating.requestActivate()
             }
         } else {
-            floating.hide()
             dialog.open()
+            windowed = false
+            floatingOpen = false
+            floating.hide()
         }
         sidebar.select(page)
     }
@@ -78,7 +83,7 @@ Item {
             parent: settings.windowed ? floating.contentItem : dialog.contentItem
             anchors.fill: parent
             focus: true
-            Shortcut { sequence: "Escape"; enabled: settings.floatingOpen; onActivated: settings.close() }
+            Shortcut { sequence: "Escape"; enabled: settings.focused; onActivated: settings.close() }
             Accessible.role: Accessible.Dialog
             Accessible.name: qsTr("Settings")
             // Also handle Close when the focused control receives the key directly.

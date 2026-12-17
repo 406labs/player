@@ -172,11 +172,13 @@ DesktopMenus::DesktopMenus(QQuickWindow &window, QQuickItem &root, Playback &pla
         full->setEnabled(active && !compact);
     });
     auto *help = menu(tr("&Help"));
-    auto *about = help->addAction(tr("About Player"), [&root] {
-        if (root.property("canOpenMenu").toBool()) QMetaObject::invokeMethod(&root, "openAbout");
+    // Both commands open a Settings page, so they also work while Settings is the dialog in the way.
+    const auto available = [&root] { return root.property("canOpenMenu").toBool() || root.property("settingsOpen").toBool(); };
+    auto *about = help->addAction(tr("About Player"), [&root, available] {
+        if (available()) QMetaObject::invokeMethod(&root, "openAbout");
     });
-    auto *updates = help->addAction(tr("Check for Updates…"), [&root] {
-        if (root.property("canOpenMenu").toBool()) QMetaObject::invokeMethod(&root, "checkUpdates");
+    auto *updates = help->addAction(tr("Check for Updates…"), [&root, available] {
+        if (available()) QMetaObject::invokeMethod(&root, "checkUpdates");
     });
 #ifdef Q_OS_MACOS
     about->setMenuRole(QAction::AboutRole);
