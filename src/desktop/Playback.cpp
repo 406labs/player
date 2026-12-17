@@ -27,11 +27,11 @@ QImage PreviewImages::requestImage(const QString &, QSize *size, const QSize &) 
 
 static constexpr uint64_t editReply = 1;
 
-Playback::Deck &Playback::addDeck() {
+Playback::Deck *Playback::addDeck() {
     const bool first = decks.empty();
     auto &deck = *decks.emplace_back(std::make_unique<Deck>());
     auto *mpv = deck.client.get();
-    if (!mpv) qFatal("Cannot create libmpv");
+    if (!mpv) { decks.pop_back(); return nullptr; }
     deck.equalizer = std::make_unique<AudioEqualizer>(mpv);
     // Integer output would clip a boost before mpv applies the volume.
     mpv_set_option_string(mpv, "audio-format", "float");
@@ -44,7 +44,7 @@ Playback::Deck &Playback::addDeck() {
     mpv_set_option_string(mpv, "volume", QByteArray::number(level).constData());
     deck.equalizer->setVolume(level);
     deck.equalizer->setLevels(levels);
-    if (mpv_initialize(mpv) < 0) qFatal("Cannot initialize libmpv");
+    if (mpv_initialize(mpv) < 0) { decks.pop_back(); return nullptr; }
     mpv_observe_property(mpv, 0, "time-pos", MPV_FORMAT_DOUBLE);
     mpv_observe_property(mpv, 0, "duration", MPV_FORMAT_DOUBLE);
     mpv_observe_property(mpv, 0, "video-out-params/aspect", MPV_FORMAT_DOUBLE);
@@ -58,7 +58,7 @@ Playback::Deck &Playback::addDeck() {
         auto *self = static_cast<Playback *>(ctx);
         QMetaObject::invokeMethod(self, &Playback::drain, Qt::QueuedConnection);
     }, this);
-    return deck;
+    return &deck;
 }
 QList<mpv_handle *> Playback::handles() const {
     QList<mpv_handle *> all;
@@ -91,7 +91,8 @@ Playback::Playback(PreviewImages *provider, History &recent, bool headless) : hi
     if (settings.value("playbackSettings/rememberVolume", true).toBool())
         level = qBound(0, settings.value("volume", 80).toInt(), 100);
     unmuted = level ? level : qBound(1, settings.value("unmuted", 80).toInt(), 100);
-    active = &addDeck();
+    active = addDeck();
+    if (!active) qFatal("Cannot start libmpv");
     seekTimeout.setSingleShot(true);
     seekTimeout.setInterval(3000);
     connect(&seekTimeout, &QTimer::timeout, this, [this] {
@@ -265,7 +266,8 @@ bool Playback::selectTrack(bool audio, int id) {
     const auto value = id ? QByteArray::number(id) : QByteArray("no");
     if (audio) {
         endBlend();
-        uncueNext();
+        // The next track may follow this choice, so prepare it again.
+        dropNext();
         active->equalizer->commit();
     }
     if (mpv_set_property_string(handle(), audio ? "aid" : "sid", value.constData()) < 0) return false;
@@ -413,6 +415,7 @@ void Playback::updateOrder() {
 void Playback::scanFolder(int direction) {
     const QFileInfo current(file);
     const unsigned request = ++scanId;
+    stepping = direction != 0;
     auto *scan = new QFutureWatcher<QStringList>(this);
     connect(scan, &QFutureWatcherBase::finished, this, [this, current, scan, request, direction] {
         scan->deleteLater();
@@ -422,6 +425,7 @@ void Playback::scanFolder(int direction) {
         updateOrder();
         emit folderChanged();
         const bool finding = std::exchange(findingNext, false);
+        stepping = false;
         if (direction) { openAdjacent(direction); return; }
         if ((!completed && !finding) || clipEditing || episode < 0) return;
         // Manual navigation spans the folder. Autoplay follows the same media groups as History.
@@ -635,7 +639,7 @@ void Playback::resetMedia() {
     restoreDecoder();
     holding = false;
     emit mediaChanging();
-    findingNext = noBlend = false;
+    findingNext = noBlend = stepping = false;
     cancelScrubAndSeek();
     clearCompletion();
     clearPreview();
@@ -828,7 +832,8 @@ void Playback::prepareNext(const QString &path) {
     for (const auto &deck : decks)
         if (deck.get() != active && deck.get() != outgoing) silent = deck.get();
     // Short tracks need a third player, while two are still heard.
-    if (!silent) silent = &addDeck();
+    if (!silent) silent = addDeck();
+    if (!silent) { noBlend = true; return; }
     next = Next{silent, info.canonicalFilePath()};
     loadInto(*silent, next->path, ",vid=no");
 }
@@ -858,8 +863,8 @@ void Playback::nextLoaded() {
     next->loaded = true;
 }
 void Playback::cueNext(double left) {
-    // The seek below takes a moment, and some of the current track has already left for the output.
-    const double length = Crossfade::length(crossfade, duration - startedAt, next->duration - next->start, left - .6);
+    uncueNext();
+    const double length = Crossfade::length(crossfade, duration - startedAt, next->duration - next->start, left - next->margin);
     next->length = length;
     next->ending = duration;
     next->setting = crossfade;
@@ -869,19 +874,17 @@ void Playback::cueNext(double left) {
     const char *seek[] = {"seek", time.constData(), "absolute+exact", nullptr};
     if (length > 0) next->deck->equalizer->commit();
     if (length <= 0 || !filter(*next->deck, "add", Crossfade::fadeIn(next->start, length, next->linear)) ||
-        !filter(*active, "add", Crossfade::fadeOut(duration - length, length, next->linear)) ||
         mpv_command(next->deck->client.get(), seek) < 0) {
         dropNext();
         noBlend = true;
         return;
     }
     next->cueing = true;
-    next->cued = false;
 }
 void Playback::uncueNext() {
     if (!next) return;
-    if (next->cueing || next->cued) filter(*active, "remove", "@fadeout");
-    next->cueing = next->cued = false;
+    if (next->fading) filter(*active, "remove", "@fadeout");
+    next->cueing = next->cued = next->fading = false;
 }
 void Playback::dropNext() {
     if (!next) return;
@@ -895,7 +898,8 @@ void Playback::updateBlend() {
     // then would also skip the end of the fade in, which clicks.
     if (outgoing && !seekInProgress() && position >= blendEnd) endBlend();
     if (!crossfade || audioCompletion != "always" || clipEditing) { dropNext(); return; }
-    if (paused || scrubbing || holding || seekInProgress() || duration <= 0) return;
+    // Previous and Next wait for the folder. Don't start another track meanwhile.
+    if (stepping || paused || scrubbing || holding || seekInProgress() || duration <= 0) return;
     constexpr double lead = 10;
     const double left = duration - position;
     const double longest = qMin(double(crossfade), (duration - startedAt) / 2);
@@ -912,6 +916,18 @@ void Playback::updateBlend() {
     // A correction to the duration or a late start needs other fades.
     if (!next->cued || next->setting != crossfade || std::abs(next->ending - duration) > .1 || left < next->length - .5) {
         cueNext(left);
+        return;
+    }
+    if (!next->fading) {
+        // Fade out only once something can replace this track. Part of it has already left
+        // for the output, so a fade that starts too soon would jump.
+        if (left < next->length + .4) {
+            next->margin *= 2;
+            cueNext(left);
+            return;
+        }
+        next->fading = filter(*active, "add", Crossfade::fadeOut(duration - next->length, next->length, next->linear));
+        if (!next->fading) { dropNext(); noBlend = true; }
         return;
     }
     if (left > next->length) return;

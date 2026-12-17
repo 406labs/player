@@ -173,14 +173,19 @@ private:
         double ending = 0;
         int setting = 0;
         bool linear = false;
+        // Seconds kept free before the blend for the seek that cues this track.
+        double margin = .6;
         bool loaded = false, cueing = false, cued = false;
+        // Whether the current track has its fade out.
+        bool fading = false;
     };
     struct Tracks {
         QVariantList audio, subtitles;
         QString audioKey, subtitleKey;
         bool video = false, cover = false, rendered = false;
     };
-    Deck &addDeck();
+    // Null when mpv can't start another player.
+    Deck *addDeck();
     void loadInto(Deck &deck, const QString &path, const QByteArray &options);
     void silence(Deck &deck);
     void handleOther(Deck &deck, const mpv_event &event);
@@ -254,6 +259,8 @@ private:
     // The position by which the previous track has faded out.
     double blendEnd = 0;
     bool findingNext = false, noBlend = false;
+    // Whether Previous or Next is waiting for the folder.
+    bool stepping = false;
     PreviewImages *images;
     QString file;
     bool ready = false;

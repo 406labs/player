@@ -152,6 +152,21 @@
                     return player.position > 5 && player.title == "1.flac" && sounding() == 1 && !text(player.handle(), "af").contains("fade");
                 })) return false;
             }
+            if (!play("Languages/1.m4a", 0)) return false;
+            const auto language = [&] {
+                for (const auto &track : std::as_const(player.audioTracks))
+                    if (track.toMap()["selected"].toBool()) return track.toMap()["lang"].toString();
+                return QString();
+            };
+            player.chooseTrack(true, player.audioTracks.first().toMap()["trackId"].toInt());
+            if (!until("the next track waits in the first language", [&] { return text(player.handle(), "af").contains("fadeout"); })) return false;
+            player.chooseTrack(true, player.audioTracks.last().toMap()["trackId"].toInt());
+            const auto chosen = language();
+            if (!blends("2.m4a") || language() != chosen || chosen.isEmpty()) {
+                qCritical() << "FAIL a language chosen before a blend carries into it" << chosen << language();
+                return false;
+            }
+            qInfo("PASS a language chosen before a blend carries into it");
             if (!play("Gone/1.flac", 0) || !until("the track after it waits", [&] { return text(player.handle(), "af").contains("fadeout"); })) return false;
             // Windows keeps an open file from being removed.
             if (QFile::remove(music.filePath("Gone/2.flac")) && !until("a track keeps playing when the next one disappears", [&] {

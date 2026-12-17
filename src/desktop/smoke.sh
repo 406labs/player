@@ -119,6 +119,12 @@ cp "$tmp/Blend/Broken/1.flac" "$tmp/Blend/Cut/1.flac"
 head -c 9000 "$tmp/Blend/Broken/1.flac" > "$tmp/Blend/Cut/2.flac"
 cp "$tmp/Blend/Broken/1.flac" "$tmp/Blend/Gone/1.flac"
 cp "$tmp/Blend/Short/2.flac" "$tmp/Blend/Gone/2.flac"
+# Two languages in each track.
+mkdir "$tmp/Blend/Languages"
+for number in 1 2; do
+  ffmpeg -nostdin -loglevel error -f lavfi -i 'sine=frequency=400:duration=12' -f lavfi -i 'sine=frequency=610:duration=12' -map 0 -map 1 \
+    -metadata:s:a:0 language=eng -metadata:s:a:1 language=spa -c:a aac "$tmp/Blend/Languages/$number.m4a"
+done
 # A video behind an audio suffix.
 ffmpeg -nostdin -loglevel error -i "$tmp/Episode 2.mkv" -map 0:v -map 0:a:0 -c copy -f mp4 "$tmp/Blend/Hidden/2.m4a"
 if [ -n "${PLAYER_QT_SOAK_SECONDS:-}" ]; then
