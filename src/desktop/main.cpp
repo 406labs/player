@@ -60,9 +60,14 @@
 
 class Shell : public QObject {
     Q_OBJECT
+    enum class Mode { Normal, Pip, MiniPlayer };
+    Mode mode = Mode::Normal;
+    Q_PROPERTY(bool compact READ compact NOTIFY modeChanged)
+    Q_PROPERTY(bool miniPlayer READ miniPlayer NOTIFY modeChanged)
     Q_PROPERTY(bool fullscreen READ fullscreen NOTIFY fullscreenChanged)
     Q_PROPERTY(bool shiftHeld READ shiftHeld NOTIFY shiftHeldChanged)
 signals:
+    void modeChanged();
     void pointerActivity(bool inside);
     void fullscreenChanged();
     void shiftHeldChanged();
@@ -71,16 +76,20 @@ public:
         window.installEventFilter(this);
         connect(&window, &QWindow::windowStateChanged, this, &Shell::fullscreenChanged);
         connect(&player, &Playback::restoreWindow, this, [this] {
-            if (ui && ui->property("compact").toBool()) togglePip();
+            if (compact()) restore();
         });
         connect(&player, &Playback::mediaReady, this, [this] {
-            if (ui && ui->property("compact").toBool()) fitPip(this->window.screen(), this->window.width());
+            // Track lists are empty between files. Decide once the new file is ready.
+            if (!compact()) return;
+            if (mode != mediaMode()) restore();
+            else if (mode == Mode::Pip) fitPip(this->window.screen(), this->window.width());
         });
         connect(qApp, &QCoreApplication::aboutToQuit, this, [this] {
-            if (ui && ui->property("compact").toBool()) savePip();
+            if (compact()) saveFloatingPosition();
         });
     }
-    QQuickItem *ui = nullptr;
+    bool compact() const { return mode != Mode::Normal; }
+    bool miniPlayer() const { return mode == Mode::MiniPlayer; }
     bool fullscreen() const { return window.windowState() == Qt::WindowFullScreen; }
     bool shiftHeld() const { return shiftDown; }
     Q_INVOKABLE QString pickColor(QColor initial) {
@@ -119,7 +128,7 @@ public:
             // Always use the unsnapped drag origin. The pointer can pull the
             // window through the magnetic zone in either direction.
             rect.translate(delta);
-            const QPoint target = snappedPipPosition(rect);
+            const QPoint target = snappedPosition(rect);
             if (target != window.position()) window.setPosition(target);
             return;
         }
@@ -139,49 +148,62 @@ public:
         if (dragEdges & Qt::TopEdge) rect.moveBottom(dragRect.bottom());
         window.setGeometry(rect);
     }
-    Q_INVOKABLE void togglePip() {
-        if (!ui) return;
-        const bool entering = !ui->property("compact").toBool();
-        if (entering) {
-            if (!player.loaded || !player.hasVideo) return;
+    Q_INVOKABLE void toggleCompact() {
+        if (!compact()) {
+            const auto target = mediaMode();
+            if (!player.loaded || target == Mode::Normal) return;
+            mode = target;
             previousState = window.windowState();
             if (previousState != Qt::WindowNoState) window.setWindowState(Qt::WindowNoState);
             previous = window.geometry();
             previousFlags = window.flags();
             window.setFlags(previousFlags | Qt::WindowStaysOnTopHint | Qt::FramelessWindowHint);
             QSettings settings;
+            settings.beginGroup(positionGroup());
             auto *screen = window.screen();
-            const auto name = settings.value("pip/screen").toString();
+            const auto name = settings.value("screen").toString();
             for (auto *candidate : QGuiApplication::screens())
                 if (!name.isEmpty() && candidate->name() == name) screen = candidate;
-            fitPip(screen, settings.value("pip/width", 400).toInt());
+            if (miniPlayer()) {
+                const QSize size(360, 112);
+                window.setMinimumSize(size);
+                window.setMaximumSize(size);
+                window.resize(size);
+            } else {
+                fitPip(screen, settings.value("width", 400).toInt());
+            }
             if (!wayland && screen) {
                 const auto area = screen->availableGeometry();
                 const int dx = area.width() - window.width(), dy = area.height() - window.height();
-                const auto x = settings.value("pip/x", 1.).toDouble(), y = settings.value("pip/y", 0.).toDouble();
+                const auto x = settings.value("x", 1.).toDouble(), y = settings.value("y", 0.).toDouble();
                 window.setPosition(area.topLeft() + QPoint(qRound(dx * qBound(0., x, 1.)),
                                                            qRound(dy * qBound(0., y, 1.))));
             }
         } else {
-            savePip();
-            window.setFlags(previousFlags);
+            saveFloatingPosition();
             window.setMaximumSize({16777215, 16777215});
             window.setMinimumSize({320, 200});
+            window.setFlags(previousFlags);
             window.setGeometry(previous);
+            mode = Mode::Normal;
         }
-        ui->setProperty("compact", entering);
-        if (!entering && previousState != Qt::WindowNoState) window.setWindowState(previousState);
+        emit modeChanged();
+        if (!compact() && previousState != Qt::WindowNoState) window.setWindowState(previousState);
         if (!hidden) window.show();
     }
     Q_INVOKABLE void toggleFullscreen() {
-        if (ui->property("compact").toBool()) togglePip();
+        if (compact()) toggleCompact();
         window.setWindowState(window.windowState() == Qt::WindowFullScreen ? Qt::WindowNoState : Qt::WindowFullScreen);
     }
     Q_INVOKABLE void restore() {
-        if (ui->property("compact").toBool()) togglePip();
+        if (compact()) toggleCompact();
         else if (window.windowState() == Qt::WindowFullScreen) toggleFullscreen();
     }
 private:
+    Mode mediaMode() const {
+        if (player.hasVideo) return Mode::Pip;
+        return player.audioOnly() ? Mode::MiniPlayer : Mode::Normal;
+    }
     QColor iconBackground, iconAccent;
     bool shiftDown = false;
     void setShiftHeld(bool held) {
@@ -229,7 +251,7 @@ private:
         }
         return QObject::eventFilter(object, event);
     }
-    QPoint snappedPipPosition(const QRect &frame) const {
+    QPoint snappedPosition(const QRect &frame) const {
         if (wayland) return frame.topLeft();
         auto *screen = QGuiApplication::screenAt(frame.center());
         if (!screen) screen = window.screen();
@@ -259,14 +281,16 @@ private:
         window.setMaximumSize({maximum, qRound(maximum / ratio)});
         window.resize(pipSize(width));
     }
-    void savePip() {
+    QString positionGroup() const { return miniPlayer() ? "miniPlayer" : "pip"; }
+    void saveFloatingPosition() {
         QSettings settings;
-        settings.setValue("pip/width", window.width());
+        settings.beginGroup(positionGroup());
+        if (!miniPlayer()) settings.setValue("width", window.width());
         if (wayland || !window.screen()) return;
         const auto area = window.screen()->availableGeometry();
-        settings.setValue("pip/screen", window.screen()->name());
-        settings.setValue("pip/x", double(window.x() - area.x()) / qMax(1, area.width() - window.width()));
-        settings.setValue("pip/y", double(window.y() - area.y()) / qMax(1, area.height() - window.height()));
+        settings.setValue("screen", window.screen()->name());
+        settings.setValue("x", double(window.x() - area.x()) / qMax(1, area.width() - window.width()));
+        settings.setValue("y", double(window.y() - area.y()) / qMax(1, area.height() - window.height()));
     }
     const bool wayland = QGuiApplication::platformName().startsWith("wayland");
     double ratio = 16. / 9.;
@@ -562,28 +586,28 @@ int main(int argc, char **argv) {
     engine.rootContext()->setContextProperty("ui", interfaceStyle.get());
     QQmlComponent component(&engine, QUrl("qrc:/Player.qml"));
     std::unique_ptr<QObject> object(component.create());
-    shell.ui = qobject_cast<QQuickItem *>(object.get());
-    if (!shell.ui) { qCritical().noquote() << component.errorString(); return 2; }
-    shell.ui->setParentItem(window->contentItem());
-    shell.ui->setSize(window->size());
-    QObject::connect(window.get(), &QWindow::widthChanged, shell.ui, &QQuickItem::setWidth);
-    QObject::connect(window.get(), &QWindow::heightChanged, shell.ui, &QQuickItem::setHeight);
+    auto *ui = qobject_cast<QQuickItem *>(object.get());
+    if (!ui) { qCritical().noquote() << component.errorString(); return 2; }
+    ui->setParentItem(window->contentItem());
+    ui->setSize(window->size());
+    QObject::connect(window.get(), &QWindow::widthChanged, ui, &QQuickItem::setWidth);
+    QObject::connect(window.get(), &QWindow::heightChanged, ui, &QQuickItem::setHeight);
     DesktopMedia desktopMedia(player, *window, !smoke);
     std::unique_ptr<DesktopMenus> menus;
     if (!smoke) {
-        menus = std::make_unique<DesktopMenus>(*window, *shell.ui, player);
+        menus = std::make_unique<DesktopMenus>(*window, *ui, player);
         app.attach(player, *window);
     }
     if (!media.isEmpty()) player.open(media);
     std::unique_ptr<UiWatchdog> watchdog;
     const auto stallLog = qEnvironmentVariable("PLAYER_QT_STALL_LOG");
     if (!stallLog.isEmpty())
-        watchdog = std::make_unique<UiWatchdog>(stallLog, shell.ui->findChild<QQuickItem *>("settingsWindow"));
-    if (offscreen) return runSmoke(context, surface, *control, *window, *shell.ui, player, args.value("capture"), soakSeconds, benchmark);
+        watchdog = std::make_unique<UiWatchdog>(stallLog, ui->findChild<QQuickItem *>("settingsWindow"));
+    if (offscreen) return runSmoke(context, surface, *control, *window, *ui, player, args.value("capture"), soakSeconds, benchmark);
     QObject::connect(&app, &QCoreApplication::aboutToQuit, &player, &Playback::save);
     window->show();
-    if (args.isSet("settings")) QMetaObject::invokeMethod(shell.ui, "openSettings");
-    if (presentationTest) return runPresentationSmoke(*window, *shell.ui, player);
+    if (args.isSet("settings")) QMetaObject::invokeMethod(ui, "openSettings");
+    if (presentationTest) return runPresentationSmoke(*window, *ui, player);
     return app.exec();
 }
 #include "main.moc"

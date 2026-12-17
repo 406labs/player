@@ -90,6 +90,7 @@ Rectangle {
     }
     Canvas {
         id: graph
+        objectName: "waveformGraph"
         width: parent.width; height: Math.max(1, Math.min(plot.waveLimit, plot.waveBottom - 22))
         y: Math.round((plot.waveBottom + 20 - height) / 2)
         property color ink: ui.muted
@@ -98,10 +99,13 @@ Rectangle {
             const ctx = getContext("2d")
             ctx.clearRect(0, 0, width, height)
             const points = plot.source.peaks(plot.origin - plot.shift, plot.span, Math.floor(width/2))
+            // Very wide timelines get fewer bars than one every two pixels.
+            const step = width / points.length
+            const bar = Math.max(1, Math.floor(step / 2))
             ctx.fillStyle = ink
             for (let i = 0; i < points.length; ++i) {
                 const h = Math.max(1, height * Math.sqrt(points[i]))
-                ctx.fillRect(2*i, (height - h) / 2, 1, h)
+                ctx.fillRect(Math.round(i * step), (height - h) / 2, bar, h)
             }
         }
     }

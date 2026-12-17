@@ -86,6 +86,13 @@
             const auto audioSync = [&] { return toggle("toggleAudioSync", "Ctrl+Shift+S"); };
             const auto escape = [&] { return toggle("escape", "Escape"); };
 
+            // A closing menu gives focus back only once it has faded out.
+            const auto focusStays = [&](const char *name) {
+                QElapsedTimer settled;
+                settled.start();
+                return until(name, [&] { return settled.elapsed() > 400 && window.activeFocusItem() == plot; });
+            };
+
             player.setDelay(false, .5);
             const auto fullSize = video->size();
             if (!audioSync() || !waitForSlide("audio sync slides in over a stable video surface", [&] {
@@ -96,6 +103,46 @@
                     soundAt(*audioWave, 2.4) && soundAt(*audioWave, 6.4) && soundAt(*audioWave, 9.4);
             })) return false;
             if (!output.isEmpty()) capture().save(output + ".audio-sync.png");
+
+            // Before any click, so nothing but opening the panel gives the timeline focus.
+            if (window.activeFocusItem() != plot || !keyPress(Qt::Key_Right) || !offsetIs(.1) || std::abs(player.position - 6.) > .01) {
+                qCritical() << "FAIL arrow keys adjust audio as soon as the panel opens" << window.activeFocusItem() << player.audioDelay << player.position;
+                return false;
+            }
+            qInfo("PASS arrow keys adjust audio as soon as the panel opens");
+            player.setDelay(true, 0);
+
+            {
+                // Wider than 4000 pixels, where the number of peaks reaches its limit.
+                auto *graph = plot->findChild<QQuickItem *>("waveformGraph");
+                const double normal = plot->width(), wide = 5120;
+                plot->setWidth(wide);
+                const double expected = plot->mapToScene({}).x() +
+                    (2.45 - panel->property("origin").toDouble()) * wide / panel->property("span").toDouble();
+                const double high = graph->mapToScene({0, graph->height() / 4}).y();
+                double found = -1;
+                const bool aligned = until("a very wide waveform stays aligned with the time ruler", [&] {
+                    const auto image = capture();
+                    const double scale = double(image.width()) / window.width();
+                    const auto pixel = [&](double x) { return image.pixelColor(qRound(x * scale), qRound(high * scale)); };
+                    // Only a tone reaches this high. Average the columns it fills near 2.4 s.
+                    const int empty = pixel(expected - 60).lightness();
+                    double sum = 0;
+                    int columns = 0;
+                    for (int x = qRound(expected) - 60; x <= expected + 60; ++x) {
+                        if (std::abs(pixel(x).lightness() - empty) < 40) continue;
+                        sum += x;
+                        ++columns;
+                    }
+                    found = columns ? sum / columns : -1;
+                    return columns && std::abs(found - expected) < 8;
+                });
+                plot->setWidth(normal);
+                if (!aligned) {
+                    qCritical() << "wide waveform: tone at" << found << "expected" << expected;
+                    return false;
+                }
+            }
 
             // Match the sound at 6.4 s to the picture at 6 s.
             const int picture = frameCode(video);
@@ -273,11 +320,11 @@
             })) return false;
             if (!escape() || !until("the next Escape leaves fullscreen", [&] { return !root.property("fullscreen").toBool(); })) return false;
             if (!audioSync() || !until("audio sync reopens in a window", [&] { return panel->opacity() == 1; })) return false;
-            QMetaObject::invokeMethod(shellObject, "togglePip");
+            QMetaObject::invokeMethod(shellObject, "toggleCompact");
             if (!until("picture in picture closes audio sync", [&] {
                 return root.property("compact").toBool() && !panel->isVisible() && !root.property("canSyncAudio").toBool();
             })) return false;
-            QMetaObject::invokeMethod(shellObject, "togglePip");
+            QMetaObject::invokeMethod(shellObject, "toggleCompact");
             if (!until("leaving picture in picture allows audio sync", [&] { return root.property("canSyncAudio").toBool(); })) return false;
             if (!audioSync() || !until("audio sync opens after picture in picture", [&] { return panel->opacity() == 1; })) return false;
             if (!escape() || !until("Escape closes audio sync", [&] { return !panel->isVisible() && window.activeFocusItem() == video; })) return false;
@@ -291,11 +338,27 @@
             if (!until("the context menu offers audio sync", [&] { return item("menuAudioSync") && item("menuAudioSync")->isEnabled(); })) return false;
             click(item("menuAudioSync"), .5);
             if (!until("the context menu opens audio sync", [&] { return panel->opacity() == 1 && root.property("audioSyncOpen").toBool(); })) return false;
+            if (!focusStays("the timeline keeps focus after the context menu closes")) return false;
             if (!escape() || !until("audio sync closes again", [&] { return !panel->isVisible(); })) return false;
             click(item("audioButton"), .5);
             if (!until("the audio menu offers audio sync", [&] { return item("openAudioSync") && item("openAudioSync")->isVisible(); })) return false;
             click(item("openAudioSync"), .5);
             if (!until("the audio menu opens audio sync", [&] { return panel->opacity() == 1; })) return false;
+            if (!focusStays("the timeline keeps focus after the audio menu closes")) return false;
+            player.open(QFileInfo(originalFile).dir().filePath("Sync/Late.mkv"));
+            if (!until("file with late audio opens", [&] { return player.loaded && player.title == "Late.mkv" && player.audioTracks.size() == 1; })) return false;
+            if (!player.paused) player.togglePause();
+            player.seek(6.);
+            if (!audioSync() || !until("audio that starts late is drawn where it plays", [&] {
+                return panel->opacity() == 1 && std::abs(player.position - 6.) < .01 && soundAt(*audioWave, 6.4) && !soundAt(*audioWave, 6.);
+            })) return false;
+            press(6.4);
+            move(6.2);
+            move(5.95);
+            release(5.95);
+            if (!until("a late sound snaps to the picture it belongs to", [&] { return offsetIs(-.4) && soundAt(*audioWave, 6.); })) return false;
+            player.open(QFileInfo(originalFile).dir().filePath("Sync/Bursts.mkv"));
+            if (!until("the first file returns", [&] { return player.loaded && player.title == "Bursts.mkv" && player.audioTracks.size() == 2; })) return false;
             player.setDelay(true, -.4);
             player.open(QFileInfo(originalFile).dir().filePath("Sync/Silent.mkv"));
             if (!until("another file closes audio sync", [&] { return player.loaded && player.title == "Silent.mkv" && !panel->isVisible(); })) return false;

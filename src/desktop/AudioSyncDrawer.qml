@@ -35,6 +35,7 @@ Rectangle {
         else { cancelDrag(); audioWave.stop() }
     }
     function resume() { if (enabled) plot.resume() }
+    function focusTimeline() { plot.forceActiveFocus() }
     Connections {
         target: playback
         function onTracksChanged() { panel.cancelDrag() }

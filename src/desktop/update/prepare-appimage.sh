@@ -29,18 +29,29 @@ case "$(uname -m)" in
 esac
 
 export DEBIAN_FRONTEND=noninteractive
-apt-get update
+bash "$here/update/apt-update.sh"
 # mpv's codecs and outputs, the XCB libraries Qt's binaries expect, then the test tools.
-apt-get install -y --no-install-recommends \
-    build-essential ca-certificates cmake curl file meson patchelf pkg-config python3-venv squashfs-tools \
-    ffmpeg libavcodec-dev libavdevice-dev libavfilter-dev libavformat-dev libswresample-dev libswscale-dev \
-    libass-dev libplacebo-dev libchromaprint-dev libsecret-tools libssl3t64 \
-    libasound2-dev libpulse-dev libdisplay-info-dev libdrm-dev libegl-dev libffmpeg-nvenc-dev libgbm-dev \
-    libgl-dev liblcms2-dev libuchardet-dev libwayland-dev libx11-dev libx11-xcb-dev libxcb-dri3-dev libxext-dev libxfixes-dev libxkbcommon-dev \
-    libxpresent-dev libxrandr-dev libxss-dev wayland-protocols \
-    libdbus-1-3 libfontconfig1 libglib2.0-0t64 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
-    libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 libxkbcommon-x11-0 \
+dependencies=(
+    build-essential ca-certificates cmake curl file meson patchelf pkg-config python3-venv squashfs-tools
+    ffmpeg libavcodec-dev libavdevice-dev libavfilter-dev libavformat-dev libswresample-dev libswscale-dev
+    libass-dev libplacebo-dev libchromaprint-dev libsecret-tools libssl3t64
+    libasound2-dev libpulse-dev libdisplay-info-dev libdrm-dev libegl-dev libffmpeg-nvenc-dev libgbm-dev
+    libgl-dev liblcms2-dev libuchardet-dev libwayland-dev libx11-dev libx11-xcb-dev libxcb-dri3-dev libxext-dev libxfixes-dev libxkbcommon-dev
+    libxpresent-dev libxrandr-dev libxss-dev wayland-protocols
+    libdbus-1-3 libfontconfig1 libglib2.0-0t64 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1
+    libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 libxkbcommon-x11-0
     dbus-daemon fonts-dejavu-core libgl1-mesa-dri xauth xvfb
+)
+# A signed index can list packages that security.ubuntu.com still returns 404 for.
+# Retry downloads only, keeping noble-security and Ubuntu's signing keys intact.
+sources=/etc/apt/sources.list.d/ubuntu.sources
+if [[ -f /.dockerenv && -f $sources ]] && grep -Fq '://security.ubuntu.com/' "$sources" &&
+   ! apt-get install -y --no-install-recommends --download-only "${dependencies[@]}"; then
+    echo "::warning::AppImage dependency download failed. Retrying with Ubuntu's Azure mirror."
+    sed -i 's|://security\.ubuntu\.com/|://azure.archive.ubuntu.com/|g' "$sources"
+    apt-get update --error-on=any
+fi
+apt-get install -y --no-install-recommends "${dependencies[@]}"
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT

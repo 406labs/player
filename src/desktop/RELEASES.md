@@ -4,6 +4,26 @@ Player shows these notes in **Settings → Updates → What’s New** and **Help
 
 Give each version a `## X.Y.Z (YYYY-MM-DD)` heading, newest first, with the planned release date. Inside it, use `###` headings, paragraphs and single-level `-` lists with bold, code and links. Leave downloads and install steps to the GitHub release. Player also reads that page to preview an available update, skipping sections whose heading starts with Install, Upgrading or Download.
 
+## 1.3.1-beta.1 (2026-12-17)
+
+Player opens faster when History contains videos from many folders. As Player checks those folders, it updates the list in batches so you can resume a video while slower folders are still loading.
+
+## 1.3.0 (2026-12-16)
+
+### Listening to music
+
+- Choose **View → Mini Player** to keep the cover, track details and playback controls in a small floating window. It stays open between tracks. Press **Escape** to return to the full window without losing your place.
+- Right-click the visualizer and choose **Equalizer** to try **Bass boost** or **Vocal clarity**. Select **Flat** to turn off the effect. Player remembers your choice for audio files and leaves video playback unchanged.
+- In **Settings → Playback → Audio**, match the visualizer colors to the album artwork or app theme, or keep the original palette. Choose **Gentle**, **Normal** or **Intense** to change how much the visualizer moves with the music.
+
+### Linux
+
+Player now comes as an AppImage for x64 and ARM64 distributions with glibc 2.39 or newer, including Ubuntu 24.04, Debian 13 and Fedora 40. You can add Player to your app menu and update the AppImage from within Player.
+
+### Release notes
+
+Open **Help → What’s New in Player** to read past release notes. **Settings → Updates** also shows what’s changing before you install an available update.
+
 ## 1.2.0 (2026-12-16)
 
 Player 1.2.0 adds a dedicated audio view in History, four visualizers and separate autoplay settings for music and video.

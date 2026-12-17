@@ -67,7 +67,7 @@ jobs:
           bash update/pull-ci-image.sh ubuntu:26.04
           docker run --rm -v "$PWD:/src" -w /src -e PLAYER_QT_SOAK_SECONDS -e RUNNER_ARCH \
             -e DEBIAN_FRONTEND=noninteractive ubuntu:26.04 bash -ec '
-              apt-get update
+              bash update/apt-update.sh
               apt-get install -y --no-install-recommends \
                 ca-certificates curl python3 cmake build-essential qt6-declarative-dev libqt6opengl6-dev \
                 libmpv-dev libchromaprint-dev ffmpeg libavformat-dev libavcodec-dev libswscale-dev libswresample-dev qt6-qpa-plugins \
@@ -83,7 +83,7 @@ jobs:
         run: |
           docker run --rm -v "$PWD:/src:ro" -w /src -e DEBIAN_FRONTEND=noninteractive \
             ubuntu:26.04 bash -ec '
-              apt-get update
+              bash update/apt-update.sh
               apt-get install -y --no-install-recommends /src/preview/*.deb \
                 xvfb xauth fonts-dejavu-core desktop-file-utils python3-nautilus gir1.2-gdkpixbuf-2.0
               desktop-file-validate /usr/share/applications/player.desktop
@@ -181,7 +181,7 @@ jobs:
         run: |
           docker run --rm -v "$PWD:/player:ro" -w /player/src/desktop -e DEBIAN_FRONTEND=noninteractive \
             ubuntu:24.04 bash -ec '
-              apt-get update
+              bash update/apt-update.sh
               apt-get install -y --no-install-recommends \
                 xvfb xauth weston fonts-dejavu-core dbus-daemon gnome-keyring python3-gi \
                 libgl1-mesa-dri libgl1 libegl1 libgbm1 libasound2t64 libharfbuzz0b libfribidi0 libfontconfig1 \

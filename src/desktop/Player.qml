@@ -7,7 +7,9 @@ FocusScope {
     id: root
     focus: true
     Rectangle { anchors.fill: parent; color: ui.background }
-    property bool compact: false
+    readonly property bool compact: shell.compact
+    readonly property bool miniPlayer: shell.miniPlayer
+    readonly property bool pip: compact && !miniPlayer
     property bool showEpisodes: false
     onShowEpisodesChanged: {
         if (showEpisodes) {
@@ -17,33 +19,36 @@ FocusScope {
         else if (loaded) video.forceActiveFocus()
     }
     readonly property bool loaded: playback.loaded
-    readonly property bool audioOnly: loaded && !playback.hasVideo && playback.audioTracks.length > 0
+    readonly property bool audioOnly: loaded && playback.audioOnly
     // An invisible search field can still accept Space and horizontal arrows.
     onLoadedChanged: if (loaded) video.forceActiveFocus()
     readonly property bool modalOpen: home.modalOpen || downloads.visible || navigation.visible || (headless && settings.visible) || actions.visible || help.visible || whatsNew.visible
+    // Full-size panels need the regular window. The track prompt fits either size.
+    onModalOpenChanged: if (modalOpen && miniPlayer) shell.restore()
     readonly property bool canControl: loaded && !episodes.editing && !syncPane.editing && !wave.editing && !clipDrawer.editingText && !modalOpen && !next.visible
     readonly property bool canStep: canControl || next.visible
     readonly property color accent: ui.accent
     readonly property bool fullscreen: !compact && shell.fullscreen
-    readonly property bool autoHide: loaded && (fullscreen || compact) && !rail.dragging &&
+    readonly property bool autoHide: loaded && (fullscreen || pip) && !rail.dragging &&
                                      !editingMedia && !showEpisodes && !toolPopup.visible && !modalOpen && !next.visible
     property bool controlsIdle: false
     property bool pipPointerOutside: false
     function updateControls() {
-        controlsIdle = autoHide && compact && pipPointerOutside
+        controlsIdle = autoHide && pip && pipPointerOutside
         if (autoHide && !controlsIdle) idle.restart()
         else idle.stop()
     }
     onAutoHideChanged: updateControls()
     Connections {
         target: shell
-        enabled: root.compact || root.autoHide
+        enabled: root.pip || root.autoHide
         function onPointerActivity(inside) {
-            if (!inside && !root.compact) return
+            if (!inside && !root.pip) return
             root.pipPointerOutside = !inside
             root.updateControls()
         }
     }
+    onMiniPlayerChanged: if (miniPlayer) feedback.dismiss()
     onCompactChanged: {
         pipPointerOutside = false
         showEpisodes = false
@@ -103,7 +108,8 @@ FocusScope {
         if (clips.editing) clips.toggle()
         feedback.dismiss()
         audioMotion.opened = opening
-        if (loaded) video.forceActiveFocus()
+        if (opening) audioSync.focusTimeline()
+        else if (loaded) video.forceActiveFocus()
     }
     function openSync(visual) {
         if (!visual && !transcriptEnabled) return
@@ -121,8 +127,8 @@ FocusScope {
         objectName: "videoViewport"
         clip: true; color: "black"
         x: rail.x; width: rail.width
-        height: Math.max(1, root.height - root.drawerInset -
-                         rail.height * (root.fullscreen || root.compact ? root.editProgress : 1))
+        height: root.miniPlayer ? root.height : Math.max(1, root.height - root.drawerInset -
+                         rail.height * (root.fullscreen || root.pip ? root.editProgress : 1))
         VideoSurface {
             id: video; objectName: "video"; player: playback
             anchors.centerIn: parent
@@ -140,8 +146,9 @@ FocusScope {
         }
         Loader {
             anchors.fill: parent
-            active: root.audioOnly
+            active: root.miniPlayer || root.audioOnly
             sourceComponent: AudioPresentation {
+                miniPlayer: root.miniPlayer
                 bottomInset: root.fullscreen ? rail.height * (1 - root.editProgress) : 0
             }
         }
@@ -271,12 +278,12 @@ FocusScope {
         objectName: "rail"
         host: root
         tools: toolPopup
-        readonly property bool floating: root.fullscreen || root.compact
+        readonly property bool floating: root.fullscreen || root.pip
         readonly property bool expanded: !floating || controlMotion.opened
         readonly property real reveal: floating ? controlMotion.progress : 1
         opacity: reveal
-        visible: root.loaded && reveal > 0
-        enabled: root.loaded && expanded
+        visible: root.loaded && !root.miniPlayer && reveal > 0
+        enabled: root.loaded && !root.miniPlayer && expanded
         // Dock each sidebar when the controller still has room. On narrow
         // windows the left panel slides over the video like the right one.
         readonly property real rightInset: parent.width >= 620 ? syncPane.width * side.progress : 0
@@ -301,7 +308,7 @@ FocusScope {
     }
     PipHandles {
         anchors.fill: parent
-        visible: root.compact
+        visible: root.pip
         videoHeight: rail.y
     }
     Menu {
@@ -448,7 +455,7 @@ FocusScope {
     function jumpToTime() { navigation.show() }
     function toggleVisualSync() { openSync(true) }
     function toggleClipEditor() { clips.toggle() }
-    function togglePip() { shell.togglePip() }
+    function toggleCompact() { shell.toggleCompact() }
     function toggleFullscreen() { shell.toggleFullscreen() }
     readonly property bool canOpenMenu: !modalOpen && !next.visible && !toolPopup.visible
     readonly property bool canEditClip: canControl && !compact && (clips.canExport || clips.editing)
@@ -474,7 +481,7 @@ FocusScope {
         anchors.centerIn: parent
         readonly property bool tight: root.height < 270 || root.width < 400
         width: Math.min(root.width - 16, 400)
-        padding: tight ? 12 : 24
+        padding: root.miniPlayer ? 10 : tight ? 12 : 24
         modal: true; focus: true
         closePolicy: Popup.NoAutoClose
         background: Rectangle { radius: 15; color: ui.surface(.055); border.color: ui.border }
@@ -497,14 +504,16 @@ FocusScope {
                 if (!event.isAutoRepeat) playback.stepEpisode(previous ? -1 : 1)
             }
             Text {
+                visible: !root.miniPlayer
                 text: playback.hasVideo ? qsTr("Load the next video?") : qsTr("Load the next track?")
                 font.pixelSize: 13; font.bold: true; color: ui.text
             }
             Text {
                 width: parent.width
-                text: qsTr("Playback has finished. Load and play %1?").arg(playback.nextFile)
+                text: root.miniPlayer ? qsTr("Load and play %1?").arg(playback.nextFile)
+                                      : qsTr("Playback has finished. Load and play %1?").arg(playback.nextFile)
                 color: ui.text; textFormat: Text.PlainText; font.pixelSize: 13
-                wrapMode: Text.Wrap; maximumLineCount: next.tight ? 2 : 4; elide: Text.ElideRight
+                wrapMode: Text.Wrap; maximumLineCount: root.miniPlayer ? 1 : next.tight ? 2 : 4; elide: Text.ElideRight
             }
             SettingsCheck {
                 id: remember; objectName: "rememberNextFile"
@@ -538,7 +547,7 @@ FocusScope {
         id: skipSegment
         objectName: "skipSegment"
         anchors { right: parent.right; bottom: rail.top; margins: root.compact ? 12 : 24 }
-        visible: root.loaded && !root.editingMedia && segments.active !== 0 && !root.modalOpen && !toolPopup.visible && !next.visible
+        visible: root.loaded && !root.miniPlayer && !root.editingMedia && segments.active !== 0 && !root.modalOpen && !toolPopup.visible && !next.visible
         height: 32; horizontalPadding: 12; verticalPadding: 0
         text: segments.active === 1 ? qsTr("Skip Intro") : qsTr("Skip Outro")
         ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: text + " (I)"
@@ -577,9 +586,10 @@ FocusScope {
                 root.closeSync()
             }
             function onIndicatorRequested(symbol, text, progress) {
-                feedback.show(symbol, text, progress)
+                if (!root.miniPlayer) feedback.show(symbol, text, progress)
             }
             function onSeekRequested(target, forward) {
+                if (root.miniPlayer) return
                 feedback.show(forward ? "skipForward" : "skipBack",
                               rail.clock(target) + " / " + rail.clock(playback.duration),
                               target / playback.duration, nav.chapterTitle(target))
@@ -674,7 +684,11 @@ FocusScope {
     Shortcut { sequence: "]"; enabled: root.canControl; onActivated: playback.setDelay(false, playback.subtitleDelay + 0.1) }
     Shortcut { sequence: "Shift+["; enabled: root.canControl; onActivated: playback.setDelay(true, playback.audioDelay - 0.1) }
     Shortcut { sequence: "Shift+]"; enabled: root.canControl; onActivated: playback.setDelay(true, playback.audioDelay + 0.1) }
-    Shortcut { sequence: "Ctrl+Alt+P"; enabled: root.canControl && playback.hasVideo; onActivated: shell.togglePip() }
+    Shortcut {
+        objectName: "toggleCompactShortcut"; sequence: "Ctrl+Alt+P"; autoRepeat: false
+        enabled: root.canControl && (playback.hasVideo || playback.audioOnly)
+        onActivated: shell.toggleCompact()
+    }
     Shortcut { sequences: ["F", "Meta+Ctrl+F"]; enabled: root.canControl; onActivated: shell.toggleFullscreen() }
     Shortcut {
         sequence: "Ctrl+F"; enabled: root.canControl || (wave.editing && !root.modalOpen && !next.visible)

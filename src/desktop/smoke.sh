@@ -90,6 +90,9 @@ tones() {
 ffmpeg -nostdin -loglevel error -f lavfi -i 'color=red:size=640x360:rate=24:duration=12' -f lavfi -i "$(tones 2.4 6.4 9.4)" -f lavfi -i "$(tones 3.1 8.1)" \
   -map 0:v -map 1:a -map 2:a -metadata:s:a:0 title=Doors -metadata:s:a:1 title=Steps -vf "$filter" -c:v libx264 -preset ultrafast -pix_fmt yuv420p -c:a flac "$tmp/Sync/Bursts.mkv"
 ffmpeg -nostdin -loglevel error -i "$tmp/Sync/Bursts.mkv" -map 0:v -c copy "$tmp/Sync/Silent.mkv"
+# The audio stream starts 0.4 s after the video, so its tone at 6 s plays at 6.4 s.
+ffmpeg -nostdin -loglevel error -i "$tmp/Sync/Silent.mkv" -itsoffset 0.4 -f lavfi -i "$(tones 6 | sed 's/d=12$/d=11.5/')" \
+  -map 0:v -map 1:a -c:v copy -c:a flac "$tmp/Sync/Late.mkv"
 # Longer than one decoded buffer, with a single tone before the part being viewed.
 ffmpeg -nostdin -loglevel error -f lavfi -i 'color=red:size=64x36:rate=1:duration=240' -f lavfi -i "$(tones 100 | sed 's/d=12$/d=240/')" \
   -c:v libx264 -preset ultrafast -pix_fmt yuv420p -c:a flac "$tmp/Sync/Long.mkv"

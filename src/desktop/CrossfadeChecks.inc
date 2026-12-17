@@ -133,6 +133,14 @@
             if (!until("a video stops both tracks and draws in the first player", [&] {
                 return player.loaded && player.hasVideo && player.handle() == player.videoHandle() && sounding() == 1 && orientedVideo();
             })) return false;
+            auto *shell = qmlContext(&root)->contextProperty("shell").value<QObject *>();
+            if (!play("1 First.flac", 12)) return false;
+            QMetaObject::invokeMethod(shell, "toggleCompact");
+            if (!blends("2 Second.flac") || !until("the mini player stays open through a blend and shows the new track", [&] {
+                return player.audibleHandles().size() == 1 && shell->property("miniPlayer").toBool() && item("miniPlay")->isVisible() &&
+                    item("audioTitle")->property("text") == "2 Second";
+            })) return false;
+            QMetaObject::invokeMethod(shell, "toggleCompact");
             if (!play("1 First.flac", 12) || !blends("2 Second.flac")) return false;
             player.showHistory();
             if (!until("History stops both tracks", [&] { return everywhere(player.handles(), "idle-active", "yes"); })) return false;
