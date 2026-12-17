@@ -99,7 +99,9 @@ void AudioWaveform::decode() {
     message = tr("Reading audio…");
     emit changed();
     extract(this, process, QStringList{"-ss", QString::number(range.start, 'f', 3)} + args +
-            QStringList{"-t", QString::number(range.length), "-vn", "-ac", "1", "-ar", "8000", "-f", "s16le", "pipe:1"},
+            // Raw samples carry no times. Fill a late start or gap with silence so that
+            // each sample's place gives its time.
+            QStringList{"-t", QString::number(range.length), "-vn", "-af", "aresample=async=1:first_pts=0", "-ac", "1", "-ar", "8000", "-f", "s16le", "pipe:1"},
             [this, range](const QByteArray &data) {
         pending.reset();
         Buffer buffer{range, {}, {}};

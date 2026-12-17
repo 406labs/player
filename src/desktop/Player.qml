@@ -108,7 +108,8 @@ FocusScope {
         if (clips.editing) clips.toggle()
         feedback.dismiss()
         audioMotion.opened = opening
-        if (loaded) video.forceActiveFocus()
+        if (opening) audioSync.focusTimeline()
+        else if (loaded) video.forceActiveFocus()
     }
     function openSync(visual) {
         if (!visual && !transcriptEnabled) return
