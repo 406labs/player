@@ -12,9 +12,9 @@
                 return item("episodeList")->property("count") == 2 && item("episodeList")->property("currentIndex") == 1;
             })) return false;
             click(item("episodesHistory"), .5);
-            if (!until("History never offers to change defaults in a headless run", [&] {
-                auto *offer = item("defaultPlayerOffer");
-                return item("historyHome")->isVisible() && offer && !offer->isVisible();
+            if (!until("History never offers to change the desktop in a headless run", [&] {
+                auto *offer = item("defaultPlayerOffer"), *menu = item("appMenuOffer");
+                return item("historyHome")->isVisible() && offer && !offer->isVisible() && menu && !menu->isVisible();
             })) return false;
             if (!until("history groups both plays by folder", [&] {
                 const auto groups = history.groups();

@@ -3,6 +3,7 @@
 #include "AudioVisualizer.h"
 #include "DesktopMedia.h"
 #include "DefaultPlayer.h"
+#include "LinuxIntegration.h"
 #include "DesktopMenus.h"
 #include "History.h"
 #include "Navigation.h"
@@ -23,6 +24,8 @@
 #include "SingleInstance.h"
 #ifdef Q_OS_LINUX
 #include "LinuxAppearance.h"
+#include "linux/AudioPreviews.h"
+#include "MediaTypes.h"
 #endif
 #if defined(Q_OS_MACOS) || defined(Q_OS_LINUX)
 #include "SwiftPreferences.h"
@@ -309,7 +312,20 @@ int main(int argc, char **argv) {
     format.setStencilBufferSize(8);
     QSurfaceFormat::setDefaultFormat(format);
     QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
+#ifdef Q_OS_LINUX
+    // The AppImage has no desktop theme plugin, so ask the desktop portal for file dialogs.
+    // Qt keeps its own dialog when there is no portal.
+    const bool portal = qEnvironmentVariableIsSet("APPIMAGE") && !arguments.contains("--headless") && !qEnvironmentVariableIsSet("QT_QPA_PLATFORMTHEME");
+    if (portal) qputenv("QT_QPA_PLATFORMTHEME", "xdgdesktopportal");
+#endif
     PlayerApplication app(argc, argv);
+#ifdef Q_OS_LINUX
+    // Programs that Player opens choose their own theme.
+    if (portal) qunsetenv("QT_QPA_PLATFORMTHEME");
+    // Use the AppImage's FFmpeg tools ahead of any on the system.
+    if (!appImageFile(QCoreApplication::applicationDirPath()).isEmpty())
+        qputenv("PATH", QFile::encodeName(QCoreApplication::applicationDirPath()) + ":" + qgetenv("PATH"));
+#endif
 #ifdef Q_OS_MACOS
     // A staged bundle must also work on a Mac without Homebrew.
     const auto helpers = QCoreApplication::applicationDirPath() + "/../Helpers";
@@ -479,6 +495,18 @@ int main(int argc, char **argv) {
     };
     DefaultPlayer defaultPlayer(defaultsFor(DefaultPlayer::Kind::Video));
     DefaultPlayer defaultAudioPlayer(defaultsFor(DefaultPlayer::Kind::Audio));
+    LinuxIntegration appMenu(desktop ? LinuxIntegration::userLocations() : LinuxIntegration::Locations{});
+    appMenu.ensure();
+    // Making Player the default also adds it to the menu.
+    for (auto *defaults : {&defaultPlayer, &defaultAudioPlayer})
+        QObject::connect(defaults, &DefaultPlayer::changed, &appMenu, &LinuxIntegration::changed);
+#ifdef Q_OS_LINUX
+    AudioPreviews previews(QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation));
+    QObject::connect(&player, &Playback::mediaReady, &appMenu, [&] {
+        const QFileInfo file(player.mediaPath());
+        if (appMenu.installed() && audioSuffixes().contains(file.suffix().toLower())) previews.add(file.absolutePath());
+    });
+#endif
     QQmlEngine engine;
 #ifdef Q_OS_LINUX
     engine.rootContext()->setContextProperty("linuxAppearance", &linuxAppearance);
@@ -512,6 +540,7 @@ int main(int argc, char **argv) {
     QFile notes(":/RELEASES.md");
     if (!notes.open(QIODevice::ReadOnly)) qWarning("Missing release notes");
     engine.rootContext()->setContextProperty("releaseNotes", ReleaseNote::rows(ReleaseNote::parse(notes.readAll())));
+    engine.rootContext()->setContextProperty("appMenu", &appMenu);
     engine.rootContext()->setContextProperty("defaultPlayer", &defaultPlayer);
     engine.rootContext()->setContextProperty("defaultAudioPlayer", &defaultAudioPlayer);
     engine.rootContext()->setContextProperty("onlineSubs", &onlineSubs);

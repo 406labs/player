@@ -116,14 +116,8 @@ Preferences::Preferences(Playback &player) : player(player) {
     crossfade = qBound(0, settings.value("crossfade").toInt(), 12);
     player.setCrossfade(crossfade);
     equalizer = settings.value("equalizer").toString();
-    if (equalizer != "bass" && equalizer != "vocal" && equalizer != "custom") equalizer = "flat";
-    const auto band = [this](const char *name) { return qBound(-12, settings.value(name).toInt(), 12); };
-    equalizerBass = band("equalizerBass");
-    equalizerLowMids = band("equalizerLowMids");
-    equalizerMids = band("equalizerMids");
-    equalizerPresence = band("equalizerPresence");
-    equalizerTreble = band("equalizerTreble");
-    applyEqualizer();
+    if (equalizer != "bass" && equalizer != "vocal") equalizer = "flat";
+    player.setEqualizer(AudioEqualizer::preset(equalizer));
     rememberVolume = settings.value("rememberVolume", true).toBool();
     previews = settings.value("previews", true).toBool();
     rememberTrackChoices = settings.value("rememberTrackChoices", true).toBool();
@@ -149,12 +143,7 @@ Preferences::Preferences(Playback &player) : player(player) {
         settings.setValue("crossfade", crossfade);
         this->player.setCrossfade(crossfade);
         settings.setValue("equalizer", equalizer);
-        settings.setValue("equalizerBass", equalizerBass);
-        settings.setValue("equalizerLowMids", equalizerLowMids);
-        settings.setValue("equalizerMids", equalizerMids);
-        settings.setValue("equalizerPresence", equalizerPresence);
-        settings.setValue("equalizerTreble", equalizerTreble);
-        applyEqualizer();
+        this->player.setEqualizer(AudioEqualizer::preset(equalizer));
         settings.setValue("previews", previews);
         settings.setValue("rememberVolume", rememberVolume);
         settings.setValue("rememberTrackChoices", rememberTrackChoices);
@@ -172,17 +161,6 @@ Preferences::Preferences(Playback &player) : player(player) {
     connect(this, &Preferences::floatingControlsChanged, this, &Preferences::applyPosition);
     connect(this, &Preferences::clearanceChanged, this, &Preferences::applyPosition);
     applyStyle();
-}
-
-void Preferences::applyEqualizer() {
-    player.setEqualizer(equalizer == "custom"
-        ? AudioEqualizer::Levels{equalizerBass, equalizerLowMids, equalizerMids, equalizerPresence, equalizerTreble}
-        : AudioEqualizer::preset(equalizer));
-}
-
-void Preferences::resetEqualizerBands() {
-    equalizerBass = equalizerLowMids = equalizerMids = equalizerPresence = equalizerTreble = 0;
-    emit playbackChanged();
 }
 
 void Preferences::applyStyle() {
@@ -240,7 +218,6 @@ void Preferences::resetPlayback() {
     audioIntensity = "normal";
     crossfade = 0;
     equalizer = "flat";
-    equalizerBass = equalizerLowMids = equalizerMids = equalizerPresence = equalizerTreble = 0;
     quality = 0;
     emit qualityChanged();
     rememberVolume = previews = rememberTrackChoices = true;

@@ -11,7 +11,6 @@ Item {
     property alias step: slider.stepSize
     property string unit: " pt"
     property int factor: 1
-    property bool showSign: false
     // Replaces the number at zero, for settings that zero turns off.
     property string zeroText
     width: parent.width; height: 20
@@ -21,7 +20,7 @@ Item {
         id: slider
         objectName: row.field + "Slider"
         Accessible.name: row.label
-        Accessible.description: row.showSign || row.zeroText ? readout.text : ""
+        Accessible.description: row.zeroText ? readout.text : ""
         x: row.controller ? 146 : 158
         width: parent.width - x - 68; height: 20; padding: 0
         stepSize: 1
@@ -54,6 +53,6 @@ Item {
         anchors { right: parent.right; verticalCenter: parent.verticalCenter }
         width: 64; horizontalAlignment: Text.AlignRight
         readonly property real shown: Math.round(slider.value * row.factor * 10) / 10
-        text: row.zeroText && shown === 0 ? row.zeroText : (row.showSign ? (shown > 0 ? "+" : shown < 0 ? "−" : "") + Math.abs(shown) : shown) + row.unit
+        text: row.zeroText && shown === 0 ? row.zeroText : shown + row.unit
     }
 }

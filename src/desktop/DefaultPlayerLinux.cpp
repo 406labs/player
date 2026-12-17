@@ -1,4 +1,5 @@
 #include "DefaultPlayer.h"
+#include "LinuxIntegration.h"
 #include <QCoreApplication>
 #include <QFile>
 #include <QProcess>
@@ -22,9 +23,20 @@ std::optional<QString> xdg(const QString &program, const QStringList &arguments)
 }
 
 DefaultPlayer::System DefaultPlayer::platform(Kind kind) {
+    const auto tool = QStandardPaths::findExecutable("xdg-mime");
+    const auto places = LinuxIntegration::userLocations();
+    if (LinuxIntegration(places).available()) {
+        auto system = xdgSystem(kind, tool, places.resources + "/player.desktop");
+        // The desktop only accepts a default that is in the app menu.
+        system.request = [places, request = system.request](const QStringList &missing, Completion done) {
+            if (LinuxIntegration(places).install()) request(missing, std::move(done));
+            else done(false);
+        };
+        return tool.isEmpty() ? System{} : system;
+    }
     if (QCoreApplication::applicationFilePath() != "/usr/bin/player") return {};
     if (kind == Kind::Audio) syncAudioThumbnails();
-    return xdgSystem(kind, QStandardPaths::findExecutable("xdg-mime"), "/usr/share/applications/player.desktop");
+    return xdgSystem(kind, tool, "/usr/share/applications/player.desktop");
 }
 
 DefaultPlayer::System DefaultPlayer::xdgSystem(Kind kind, const QString &program, const QString &desktopFile) {

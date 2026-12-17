@@ -106,6 +106,27 @@ Column {
         }
     }
     SettingsCard {
+        id: menuCard
+        property bool failed: false
+        objectName: "appMenuCard"
+        visible: appMenu.available || appMenu.leftover
+        SettingsText { heading: true; text: qsTr("App menu") }
+        SettingsText {
+            secondary: true
+            text: menuCard.failed ? qsTr("Couldn’t change the app menu. Check that your home folder is writable.")
+                : appMenu.leftover ? qsTr("Your app menu still opens the AppImage you added earlier. Remove it to open the installed version.")
+                : appMenu.installed ? qsTr("Player is in your app menu. If you move the AppImage, open it once to update the menu.")
+                : qsTr("Add Player to your app menu to open it like any other app and choose it for your files.")
+        }
+        SettingsButton {
+            objectName: "changeAppMenu"
+            height: 28
+            readonly property bool removes: appMenu.installed || appMenu.leftover
+            text: removes ? qsTr("Remove from menu") : qsTr("Add to menu")
+            onClicked: menuCard.failed = !(removes ? appMenu.remove() : appMenu.install())
+        }
+    }
+    SettingsCard {
         SettingsText { heading: true; text: qsTr("About Player") }
         SettingsText { text: qsTr("Developed by 406 Labs and contributors.") }
         SettingsText {

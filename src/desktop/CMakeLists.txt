@@ -43,7 +43,7 @@ if(BUILD_TESTING)
         set_target_properties(update-tests PROPERTIES OUTPUT_NAME "release-tests")
     endif()
     target_link_libraries(update-tests PRIVATE player-updates)
-    add_test(NAME updates COMMAND update-tests)
+    add_test(NAME updates COMMAND update-tests "${CMAKE_CURRENT_SOURCE_DIR}/update/install-appimage.sh")
     # Fails while VERSION.txt has no entry in RELEASES.md, so no release ships without notes.
     add_executable(release-notes-tests ReleaseNotesTests.cpp)
     target_link_libraries(release-notes-tests PRIVATE player-updates)
@@ -68,7 +68,7 @@ if(BUILD_TESTING)
     add_test(NAME desktop-media COMMAND desktop-media-tests)
     add_executable(default-player-tests DefaultPlayerTests.cpp DefaultPlayer.cpp DefaultPlayer.h)
     if(UNIX)
-        target_sources(default-player-tests PRIVATE DefaultPlayerLinux.cpp)
+        target_sources(default-player-tests PRIVATE DefaultPlayerLinux.cpp LinuxIntegration.cpp LinuxIntegration.h)
     endif()
     target_link_libraries(default-player-tests PRIVATE Qt6::Concurrent)
     add_test(NAME default-player COMMAND default-player-tests "${CMAKE_CURRENT_SOURCE_DIR}/player.desktop")
@@ -101,10 +101,10 @@ add_executable(player-qt main.cpp AppIcon.cpp Playback.cpp Playback.h PlaybackEr
     TVmaze.cpp TVmaze.h OpenSubtitles.cpp OpenSubtitles.h OpenSubtitlesStore.cpp OpenSubtitlesStore.h
     OpenSubtitlesData.cpp OpenSubtitlesData.h
     FinderTracking.cpp FinderTracking.h Preferences.cpp Preferences.h VideoSurface.cpp VideoSurface.h Smoke.cpp Smoke.h
-    MediaTypes.h WindowsIntegration.cpp WindowsIntegration.h DefaultPlayer.cpp DefaultPlayer.h)
+    MediaTypes.h WindowsIntegration.cpp WindowsIntegration.h DefaultPlayer.cpp DefaultPlayer.h LinuxIntegration.cpp LinuxIntegration.h)
 target_link_libraries(player-qt PRIVATE player-updates)
 qt_add_resources(player-qt ui PREFIX "/" FILES Player.qml AudioPresentation.qml IconButton.qml Glyph.qml FeedbackCard.qml
-    update/stage-mac.sh update/relaunch-mac.sh update/windows.ps1 update/windows-msi.ps1 update/install-deb.sh
+    update/stage-mac.sh update/relaunch-mac.sh update/windows.ps1 update/windows-msi.ps1 update/install-deb.sh update/install-appimage.sh
     ClipDrawer.qml SubtitleSyncPanel.qml VisualSubtitleDrawer.qml AudioSyncDrawer.qml WaveTimeline.qml WaveControls.qml SyncButton.qml CueRow.qml PanelPopup.qml
     Timeline.qml Tools.qml Episodes.qml PipHandles.qml History.qml Navigation.qml Preferences.qml Shortcuts.qml UpdatesPage.qml
     WhatsNew.qml RELEASES.md
@@ -170,7 +170,7 @@ if(WIN32)
 endif()
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     find_package(Qt6 REQUIRED COMPONENTS DBus)
-    target_sources(player-qt PRIVATE DesktopMediaLinux.cpp DefaultPlayerLinux.cpp LinuxAppearance.cpp LinuxAppearance.h)
+    target_sources(player-qt PRIVATE DesktopMediaLinux.cpp DefaultPlayerLinux.cpp LinuxAppearance.cpp LinuxAppearance.h linux/AudioPreviews.cpp)
     target_link_libraries(player-qt PRIVATE Qt6::DBus)
     add_executable(player-audio-thumbnailer linux/AudioThumbnailer.cpp)
     target_link_libraries(player-audio-thumbnailer PRIVATE audio-thumbnail)
@@ -187,6 +187,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_dependencies(player-qt linux-icon)
     install(FILES "${CMAKE_CURRENT_BINARY_DIR}/player.png" DESTINATION share/icons/hicolor/512x512/apps)
     if(BUILD_TESTING)
+        add_executable(linux-integration-tests linux/IntegrationTests.cpp LinuxIntegration.cpp LinuxIntegration.h linux/AudioPreviews.cpp)
+        target_link_libraries(linux-integration-tests PRIVATE audio-thumbnail)
+        add_test(NAME linux-integration COMMAND linux-integration-tests "${CMAKE_CURRENT_SOURCE_DIR}")
         # The sysfs reader only runs on Linux, and its fixtures use Linux names.
         add_executable(power-supply-tests PowerSupplyTests.cpp)
         target_link_libraries(power-supply-tests PRIVATE Qt6::Core)
