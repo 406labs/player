@@ -45,7 +45,8 @@ QString QtRelease::filename() const {
     const QString platform = "Linux";
 #endif
     const auto arch = QSysInfo::buildCpuArchitecture();
-    const auto suffix = platform == "Linux" ? ".deb" : installer && platform == "Windows" ? ".msi" : ".zip";
+    const auto suffix = platform == "Linux" ? (package == Installation::AppImage ? ".AppImage" : ".deb")
+        : package == Installation::User && platform == "Windows" ? ".msi" : ".zip";
     return "Player-" + version + "-" + platform + "-" + arch + suffix;
 }
 
@@ -61,7 +62,7 @@ bool QtRelease::newer(const QString &next, const QString &current) {
 bool QtRelease::consider(const QByteArray &page, bool beta, const QString &current) {
     const auto document = QJsonDocument::fromJson(page);
     if (!document.isArray()) return false;
-    const bool package = installer;
+    const auto installed = package;
     for (const auto entry : document.array()) {
         const auto row = entry.toObject();
         if (row["draft"].toBool(true)) continue;
@@ -70,7 +71,7 @@ bool QtRelease::consider(const QByteArray &page, bool beta, const QString &curre
         const auto tag = row["tag_name"].toString();
         if (!tag.startsWith("v")) continue;
         QtRelease candidate;
-        candidate.installer = package;
+        candidate.package = installed;
         candidate.version = tag.mid(1);
         const bool preview = candidate.version.contains('-');
         if ((preview && !beta) || !row["prerelease"].isBool() || row["prerelease"].toBool() != preview ||
@@ -94,6 +95,7 @@ QString Updates::version() { return QStringLiteral(PLAYER_QT_VERSION); }
 
 Updates::Updates(QNetworkAccessManager &network, bool headless)
     : network(network), offline(headless), installed(currentInstallation(QCoreApplication::applicationDirPath())) {
+    UpdateInstall::rememberImage();
     QSettings prefs;
     includeBeta = prefs.value("updates/beta", version().contains('-')).toBool();
     autoCheck = prefs.value("updates/automatic", true).toBool();
@@ -181,7 +183,7 @@ void Updates::check() {
     release = {};
     published.clear();
     offered.clear();
-    release.installer = installed == Installation::User;
+    release.package = installed;
     if (offline) {
         show("idle", tr("Online checks are disabled during headless tests."));
         return;

@@ -1,4 +1,5 @@
 #pragma once
+#include "AudioEqualizer.h"
 #include "PlaybackStore.h"
 #include "Navigation.h"
 #include <QObject>
@@ -40,6 +41,7 @@ class Playback : public QObject {
     Q_PROPERTY(QString path READ path NOTIFY tracksChanged)
     Q_PROPERTY(bool loaded MEMBER loaded NOTIFY changed)
     Q_PROPERTY(bool hasVideo MEMBER hasVideo NOTIFY tracksChanged)
+    Q_PROPERTY(bool audioOnly READ audioOnly NOTIFY tracksChanged)
     Q_PROPERTY(double videoAspect MEMBER videoAspect NOTIFY changed)
     Q_PROPERTY(QString nextFile MEMBER nextFile NOTIFY completionChanged)
     Q_PROPERTY(QString videoPolicy READ videoPolicy WRITE setVideoPolicy NOTIFY policyChanged)
@@ -67,6 +69,7 @@ public:
     Q_PROPERTY(bool hasNext READ hasNext NOTIFY folderChanged)
     bool hasPrevious() const { return previousIndex >= 0; }
     bool hasNext() const { return nextIndex >= 0; }
+    bool audioOnly() const { return !hasVideo && !audioTracks.isEmpty(); }
     Navigation navigation{*this};
     const QString &mediaPath() const { return file; }
     SubtitleTiming timing() const { return record.subtitleTiming(subtitleKey); }
@@ -111,6 +114,7 @@ public:
     // Pause on the current frame during a timing drag, then restore playback without seeking.
     Q_INVOKABLE void holdFrame();
     Q_INVOKABLE void releaseFrame();
+    void setEqualizer(const AudioEqualizer::Levels &levels) { equalizer->setLevels(levels); }
     Q_INVOKABLE void requestPreview(double seconds);
     Q_INVOKABLE void clearPreview();
     const QString &path() const { return file; }
@@ -189,6 +193,7 @@ private:
     void showPreview(qint64 usec, const QImage &image, bool draft = false);
     void command(const QStringList &arguments);
     std::unique_ptr<mpv_handle, decltype(&mpv_terminate_destroy)> client{nullptr, mpv_terminate_destroy};
+    std::unique_ptr<AudioEqualizer> equalizer;
     PreviewImages *images;
     QString file;
     bool ready = false;

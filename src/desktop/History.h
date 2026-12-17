@@ -74,6 +74,7 @@ private:
         unsigned revision = 0;
     };
     QHash<QString, Folder> folders;
+    bool scanUpdatePending = false;
     bool needsProgress = false;
     QVariantList entries;
     unsigned revision = 0, episodeRevision = 0;

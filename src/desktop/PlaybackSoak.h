@@ -126,8 +126,8 @@ inline bool runPlaybackSoak(QQuickWindow &window, QQuickItem &root, Playback &pl
         if (!QMetaObject::invokeMethod(settings, "close")) return fail("close settings");
         if (!toggle("toggleFullscreen", "fullscreen", true) || !advance(3.2)
             || !toggle("toggleFullscreen", "fullscreen", false)
-            || !toggle("togglePip", "compact", true) || !advance(1.)
-            || !toggle("togglePip", "compact", false)) return false;
+            || !toggle("toggleCompact", "compact", true) || !advance(1.)
+            || !toggle("toggleCompact", "compact", false)) return false;
         const SoakSample sample;
         ++cycles;
         qInfo() << "SOAK elapsed_ms" << clock.elapsed() << "cycles" << cycles << "switches" << switches

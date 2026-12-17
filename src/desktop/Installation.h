@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
 #include <QString>
@@ -8,9 +9,9 @@
 #include <shlobj.h>
 #endif
 
-// How this copy of Player reached the disk. Only Windows has an installer package;
-// every other platform reports Portable and keeps its own updater.
-enum class Installation { Portable, User, Machine };
+// How this copy of Player reached the disk. User and Machine are the Windows Installer
+// package, and AppImage is the Linux one. Everything else reports Portable.
+enum class Installation { Portable, User, Machine, AppImage };
 
 // The Windows Installer package puts this file beside player.exe. The portable ZIP never has it.
 inline constexpr const char *installedMarker = "Player.installed";
@@ -38,6 +39,33 @@ inline QString userProgramsFolder() {
 #endif
 }
 
+// The .AppImage file this copy runs from, or empty. Its runtime sets both variables, and
+// programs started from another AppImage inherit them, so Player must be inside that mount.
+inline QString appImageFile(const QString &applicationDir) {
+#ifdef Q_OS_LINUX
+    const auto mount = QFileInfo(qEnvironmentVariable("APPDIR")).canonicalFilePath();
+    const QFileInfo image(qEnvironmentVariable("APPIMAGE"));
+    if (!mount.isEmpty() && image.isFile()
+            && QFileInfo(applicationDir).canonicalFilePath().startsWith(mount + "/")) return image.canonicalFilePath();
+#else
+    Q_UNUSED(applicationDir);
+#endif
+    return {};
+}
+
+// Without FUSE, the runtime unpacks the AppImage here instead of mounting it. The next launch
+// must ask for that again.
+inline bool appImageUnpacked() {
+    return QFileInfo(qEnvironmentVariable("APPDIR")).fileName().startsWith("appimage_extracted_");
+}
+
+// Tells a file apart from another at the same path. Matches stat -c %s:%Y.
+inline QString fileStamp(const QString &path) {
+    const QFileInfo file(path);
+    return QString("%1:%2").arg(file.size()).arg(file.lastModified().toSecsSinceEpoch());
+}
+
 inline Installation currentInstallation(const QString &applicationDir) {
+    if (!appImageFile(applicationDir).isEmpty()) return Installation::AppImage;
     return installation(applicationDir, userProgramsFolder());
 }

@@ -273,11 +273,11 @@
             })) return false;
             if (!escape() || !until("the next Escape leaves fullscreen", [&] { return !root.property("fullscreen").toBool(); })) return false;
             if (!audioSync() || !until("audio sync reopens in a window", [&] { return panel->opacity() == 1; })) return false;
-            QMetaObject::invokeMethod(shellObject, "togglePip");
+            QMetaObject::invokeMethod(shellObject, "toggleCompact");
             if (!until("picture in picture closes audio sync", [&] {
                 return root.property("compact").toBool() && !panel->isVisible() && !root.property("canSyncAudio").toBool();
             })) return false;
-            QMetaObject::invokeMethod(shellObject, "togglePip");
+            QMetaObject::invokeMethod(shellObject, "toggleCompact");
             if (!until("leaving picture in picture allows audio sync", [&] { return root.property("canSyncAudio").toBool(); })) return false;
             if (!audioSync() || !until("audio sync opens after picture in picture", [&] { return panel->opacity() == 1; })) return false;
             if (!escape() || !until("Escape closes audio sync", [&] { return !panel->isVisible() && window.activeFocusItem() == video; })) return false;

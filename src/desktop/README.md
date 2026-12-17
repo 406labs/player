@@ -14,11 +14,28 @@ Each Windows release has an MSI (`Player-X.Y.Z-Windows-<arch>.msi`) and a portab
 
 The MSI registers exactly what the portable copy does: [`msi-registration`](windows/MsiRegistration.cpp) generates the package's registry entries and shortcut from `WindowsIntegration`. An installed copy leaves registration to its package, and clears a per-user registration whose portable folder is gone.
 
+## AppImage on Linux
+
+Ubuntu 26.04 has a DEB. Everywhere else, use `Player-X.Y.Z-Linux-<arch>.AppImage`. It needs glibc 2.39 or newer (Ubuntu 24.04, Debian 13, Fedora 40) and a desktop with working OpenGL. Qt, mpv, FFmpeg and `secret-tool` are inside, so there is nothing else to install.
+
+```sh
+chmod +x Player-*.AppImage
+./Player-*.AppImage
+```
+
+Player runs without a sandbox, so media keys, display sleep, the system keyring and files on any drive work as they do with the DEB. Open and save dialogs come from your desktop through its portal.
+
+- **Updates** replace the file you opened and keep its name. Rename it to `Player.AppImage` if you don't want an old version number in the name. The folder must be writable.
+- **Add to menu** on History, or in **Settings → Updates**, adds Player to your app menu for your account. You can then pick it for your files, and **Make default** works as it does with the DEB. If you move the AppImage, open it once and the menu follows. **Remove from menu** in Settings undoes it. Updates keep any changes you make to the launcher, icon or extension. Removing Player from the menu deletes the launcher but keeps an icon or extension you changed. If you install the DEB later, the menu keeps opening the AppImage until you remove it there or delete the file. Player doesn't ask when the DEB, [Gear Lever](https://flathub.org/apps/it.mijorus.gearlever) or AppImageLauncher already lists it.
+- **File previews** appear once Player is in the menu. When you open a track, Player adds covers and waveforms for its folder to the thumbnail cache that file managers share. GNOME doesn't let an AppImage draw previews on demand, so folders you haven't opened in Player keep their usual icons.
+- **Player badges** in GNOME Files need `python3-nautilus` (`nautilus-python` on Fedora) from your distribution. Files only loads extension support installed by the system, so the AppImage can't include it. Player adds its own part with the menu entry. Restart Files to see the badges.
+- **Without FUSE**, run it with `--appimage-extract-and-run`. Updates and the app menu then do the same. The AppImage runtime doesn’t clean up after itself, so each version leaves about 320 MB in `/tmp/appimage_extracted_*`. Delete it after you quit Player.
+
 ## Default video and audio player
 
 Installing Player leaves your defaults alone. Under **Playback** in the Settings sidebar, choose **Video** or **Audio**, then **Make default**. Video covers MP4, MKV, MOV, WebM and AVI. Audio covers MP3, M4A, FLAC, OGG and WAV. The offer on History applies only to video.
 
-On macOS, put the release app in Applications and confirm any changes macOS requests. On Windows, choose Player for the video types you want in Default apps. Only the registered copy offers this option. On Ubuntu, the installed package uses `xdg-mime` from `xdg-utils`.
+On macOS, put the release app in Applications and confirm any changes macOS requests. On Windows, choose Player for the video types you want in Default apps. Only the registered copy offers this option. On Linux, the DEB and the AppImage use `xdg-mime` from `xdg-utils`.
 
 **Not now** hides the offer for 14 days. **Don’t ask again** hides it permanently. You can still change the default in Settings.
 
@@ -47,9 +64,9 @@ Stable follows final releases. Beta includes betas and release candidates. The f
 
 The [update feed](Updates.cpp) accepts published `vX.Y.Z` releases and `vX.Y.Z-beta.N` or `vX.Y.Z-rc.N` prereleases with a matching OS and processor. It verifies size and SHA-256 against the GitHub release asset metadata. This trusts GitHub and the release account. A checksum alone cannot establish publisher identity.
 
-Each release carries `Player-X.Y.Z-<platform>-<arch>` packages: a ZIP and an MSI for Windows, a DEB for Ubuntu, and Player.app as a ZIP and a DMG for macOS. Releases from before the rename, with `qt-v` tags and `Player-Qt-…` packages, are never offered. Copies installed from them don't see newer releases, so reinstall those from the release page. On macOS only Player.app updates itself. A locally built bundle says so in Settings → Updates. See the [transition rehearsal](BETA.md#6-transition) for the move from Swift.
+Each release carries `Player-X.Y.Z-<platform>-<arch>` packages: a ZIP and an MSI for Windows, a DEB for Ubuntu, an AppImage for other Linux distributions, and Player.app as a ZIP and a DMG for macOS. Releases from before the rename, with `qt-v` tags and `Player-Qt-…` packages, are never offered. Copies installed from them don't see newer releases, so reinstall those from the release page. On macOS only Player.app updates itself. A locally built bundle says so in Settings → Updates. See the [transition rehearsal](BETA.md#6-transition) for the move from Swift.
 
-Use a writable macOS application folder, an extracted Windows portable package with its version marker, a Windows MSI installed for your account, or an installed Ubuntu DEB. macOS checks the bundle identity, architecture, version and signature before exchanging bundles. Windows checks the portable package version and preserves the previous folder in a sibling staging directory. An MSI installed for your account downloads the release's MSI, checks its SHA-256, and installs it silently after Player quits. Windows Installer rolls back a failed upgrade, and Player reopens either way. An MSI installed for all users doesn't update itself. Settings → Updates says the administrator manages it. Signed builds also check the Mac team or Windows publisher. Ubuntu requires system approval through PolicyKit and currently supports upgrades with dependencies already installed.
+Use a writable macOS application folder, an extracted Windows portable package with its version marker, a Windows MSI installed for your account, an installed Ubuntu DEB, or an AppImage in a folder you can write to. macOS checks the bundle identity, architecture, version and signature before exchanging bundles. Windows checks the portable package version and preserves the previous folder in a sibling staging directory. An MSI installed for your account downloads the release's MSI, checks its SHA-256, and installs it silently after Player quits. Windows Installer rolls back a failed upgrade, and Player reopens either way. An MSI installed for all users doesn't update itself. Settings → Updates says the administrator manages it. Signed builds also check the Mac team or Windows publisher. Ubuntu requires system approval through PolicyKit and currently supports upgrades with dependencies already installed. An AppImage downloads the next AppImage beside itself, checks its SHA-256, makes sure it starts, then replaces the old file and reopens.
 
 See [release qualification](BETA.md#packaging-updates) for packaging. The default tests use local responses. For a read-only public feed check with temporary preferences, run `./update-tests --live` from the build directory on macOS or Linux, or `.\release-tests.exe --live` on Windows.
 
@@ -100,7 +117,7 @@ Open a local file, drop it into the window, or pass its path on the command line
 | Cycle audio / subtitles including Off | A / S |
 | Adjust subtitle / audio timing by 0.1 seconds | [ and ] / Shift with [ and ] |
 | Fullscreen / restore | F / Escape |
-| Picture in picture | Ctrl+Alt+P (Command+Option+P on macOS) |
+| Picture in picture for video / Mini player for audio | Ctrl+Alt+P (Command+Option+P on macOS) |
 
 The left sidebar slides in beside the video and playback controls. For files with chapters, select **Chapters** to search by title or jump to a chapter. **Current chapter** clears the filter and returns to the playing chapter. On narrow windows the panel can cover part of the video to leave room for the controls.
 
@@ -116,11 +133,19 @@ Under **Settings → Playback**, choose **Audio → When a track finishes** and 
 
 ### Audio-only playback
 
+Choose **View → Mini Player** or click the picture-in-picture button on the playback bar. On narrow windows, look under **More**. The mini player stays above other windows and shows the cover, title, artist and time remaining. Use Previous, Play/Pause and Next or your media keys. Drag the cover or title to move the window.
+
+Press **Escape**, double-click the cover or click **Restore window** to switch back. Switching views keeps your position and play/pause state. The mini player stays open between audio tracks. Opening a video or returning to History restores the full window. On Wayland, the compositor controls placement and whether a window stays on top.
+
 Open **Settings → Playback → Audio** and select a preview. **Horizon** (the default) shows a sunset reflected on water. **Mixtape** shows a cassette with moving reels and level meters. **Orbit** surrounds a spinning record with frequency bars. **Jellyfish** drifts underwater, pulsing with the bass as its tentacles sway and its bell shimmers. Your choice applies immediately and is saved for the next launch.
 
 Choose the visualizer's colors above the previews. **Original** keeps each scene's own palette. **Album artwork** takes one or two prominent colors from the embedded cover and follows track changes. Tracks with a missing or unreadable cover use the original colors. **App theme** uses the active theme's background and accent, including in light themes. Changing colors leaves playback and the selected visualizer alone.
 
 **Visualizer intensity** sets how strongly every visualizer reacts to the music: **Gentle** for subtler motion, **Normal** (the default) or **Intense** for a stronger response. It does not change the volume. Mixtape’s meters are off while paused, so the change shows there when playback resumes.
+
+Right-click the visualizer and open **Equalizer** to switch between **Flat** (the default), **Bass boost** and **Vocal clarity**. A checkmark shows the current choice. Changes apply immediately without opening Settings.
+
+You can also select a preset in **Settings → Playback → Audio**. Player limits the loudest peaks so a boost doesn’t distort. At full volume, that can make loud music quieter, so leave the volume a little lower for the strongest effect. Player remembers your choice. The equalizer applies to audio files only, and the visualizer keeps following the original sound.
 
 Player shows the title, artist and embedded cover when available. Untagged files use the filename and a record icon. The visualizer responds to the selected track even when muted and stops when you pause. It analyzes short sections locally with FFmpeg. Video files keep their normal picture.
 
@@ -139,7 +164,7 @@ Controller previews the actual rail with a sample time. **Video** includes the r
 
 Choose **Save key** or press Return to verify the key with OpenSubtitles. The check sends no information about your media and uses no download allowance. If verification fails, edit the masked key or try again later. Cancelling or failing the check leaves your previous key and sign-in intact.
 
-On Linux, saving OpenSubtitles credentials requires a desktop keyring that provides Secret Service. APT installs the recommended `libsecret-tools` package by default on new installs. The in-app updater skips recommended packages. If Player reports that `secret-tool` is missing, run `sudo apt install libsecret-tools` and reopen **Settings → OpenSubtitles**. Player will try to save your current API key and sign-in session without a restart.
+On Linux, saving OpenSubtitles credentials requires a desktop keyring that provides Secret Service. APT installs the recommended `libsecret-tools` package by default on new installs. The in-app updater skips recommended packages. The AppImage includes `secret-tool`. If Player reports that it is missing, run `sudo apt install libsecret-tools` and reopen **Settings → OpenSubtitles**. Player will try to save your current API key and sign-in session without a restart.
 
 **Remember password** is off by default. Select it when signing in, or open **Settings → OpenSubtitles → Remember password…** if you’re already signed in. Player saves the password in the same system credential store after a successful login. If OpenSubtitles rejects your session, Player signs in once and retries the interrupted search or download. A rejected login or a second rejection returns you to the password prompt. You can also choose **Continue without account** to sign out and use the anonymous allowance.
 

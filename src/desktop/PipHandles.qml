@@ -6,29 +6,15 @@ Item {
     readonly property int edge: 7
     readonly property int corner: 12
 
-    component Grip: MouseArea {
-        required property int edges
-        property bool manual: false
-        preventStealing: true
-        onPressed: mouse => {
-            manual = !shell.startDrag(edges, mapToGlobal(mouse.x, mouse.y))
-        }
-        onPositionChanged: mouse => {
-            if (pressed && manual) shell.dragTo(mapToGlobal(mouse.x, mouse.y))
-        }
-    }
-    Grip {
+    WindowGrip {
         objectName: "pipMove"
-        onDoubleClicked: shell.togglePip()
-        edges: 0
         width: parent.width; height: handles.videoHeight
-        cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
     }
     Repeater {
         model: [Qt.LeftEdge, Qt.RightEdge, Qt.TopEdge, Qt.BottomEdge,
                 Qt.LeftEdge | Qt.TopEdge, Qt.RightEdge | Qt.TopEdge,
                 Qt.LeftEdge | Qt.BottomEdge, Qt.RightEdge | Qt.BottomEdge]
-        Grip {
+        WindowGrip {
             required property int modelData
             edges: modelData
             objectName: "pipEdge" + edges

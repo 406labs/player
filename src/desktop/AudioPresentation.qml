@@ -5,18 +5,35 @@ import PlayerPrototype 1.0
 Item {
     id: scene
     objectName: "audioPresentation"
+    required property bool miniPlayer
     property real bottomInset: 0
     readonly property real margin: Math.max(12, Math.min(32, width * .034, height * .06))
     // Theme colors can make the scene light, so the details follow the theme too.
-    readonly property bool themed: audioPalette.active === "theme"
+    readonly property bool themed: miniPlayer || audioPalette.active === "theme"
     readonly property color backdrop: themed ? ui.background : "#040912"
     readonly property color ink: themed ? ui.ink : "white"
     readonly property string stateLabel: playback.paused ? qsTr("Paused") : qsTr("Playing")
-    Accessible.role: Accessible.StaticText
+    Accessible.role: miniPlayer ? Accessible.Grouping : Accessible.StaticText
     Accessible.name: [playback.audioTitle, playback.audioArtist, stateLabel].filter(Boolean).join(", ")
 
+    Rectangle {
+        anchors.fill: parent
+        visible: scene.miniPlayer
+        color: ui.background
+        border.color: ui.border
+        WindowGrip { anchors.fill: parent }
+        Rectangle {
+            anchors.bottom: parent.bottom
+            width: parent.width; height: 3; color: ui.border
+            Rectangle {
+                height: parent.height; color: ui.accent
+                width: playback.duration > 0 ? parent.width * Math.min(1, playback.position / playback.duration) : 0
+            }
+        }
+    }
     AudioVisualizer {
         objectName: "audioVisualizer"
+        visible: !scene.miniPlayer
         // Keep the animated texture bounded on Retina and in fullscreen.
         transformOrigin: Item.TopLeft
         scale: Math.max(1, parent.width * Screen.devicePixelRatio / 1440, parent.height * Screen.devicePixelRatio / 900)
@@ -31,6 +48,7 @@ Item {
                                scene.Window.window.visibility !== Window.Minimized))
     }
     Rectangle {
+        visible: !scene.miniPlayer
         anchors.bottom: parent.bottom
         width: parent.width
         height: Math.min(parent.height, details.height * 2 + scene.bottomInset + 2 * scene.margin)
@@ -43,12 +61,14 @@ Item {
         id: details
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom
                   margins: scene.margin; bottomMargin: scene.margin + scene.bottomInset }
-        height: Math.max(32, Math.min(64, scene.width * .075, scene.height * .17))
+        height: scene.miniPlayer ? scene.height - 2 * scene.margin
+                                 : Math.max(32, Math.min(64, scene.width * .075, scene.height * .17))
         Item {
             id: artwork
             height: parent.height; width: height
-            visible: scene.height > 145
+            visible: scene.miniPlayer || scene.height > 145
             Rectangle {
+                objectName: "audioRecord"
                 anchors.fill: parent
                 visible: !cover.visible
                 radius: width / 2
@@ -81,9 +101,11 @@ Item {
             }
         }
         Column {
+            id: metadata
             x: artwork.visible ? artwork.width + 12 : 0
-            width: Math.max(0, playbackState.x - x - 12)
+            width: Math.max(0, parent.width - x - (scene.miniPlayer ? mini.restoreWidth : playbackState.width) - 12)
             anchors.verticalCenter: parent.verticalCenter
+            anchors.verticalCenterOffset: scene.miniPlayer ? -(mini.transportHeight + 8) / 2 : 0
             spacing: 3
             Text {
                 objectName: "audioTitle"
@@ -94,13 +116,14 @@ Item {
             Text {
                 objectName: "audioArtist"
                 width: parent.width; color: Qt.alpha(scene.ink, .77); elide: Text.ElideRight
-                visible: text.length > 0 && scene.height > 145
+                visible: text.length > 0 && artwork.visible
                 text: playback.audioArtist; textFormat: Text.PlainText
                 font.pixelSize: Math.max(12, Math.min(16, scene.width * .02))
             }
         }
         Row {
             id: playbackState
+            visible: !scene.miniPlayer
             anchors { right: parent.right; verticalCenter: parent.verticalCenter }
             spacing: 4
             Glyph {
@@ -108,6 +131,11 @@ Item {
                 symbol: playback.paused ? "pause" : "play"; ink: scene.ink
             }
             Text { objectName: "audioState"; text: scene.stateLabel; color: scene.ink; font.pixelSize: 12 }
+        }
+        MiniPlayerControls {
+            id: mini
+            anchors { fill: parent; leftMargin: metadata.x }
+            visible: scene.miniPlayer
         }
     }
 }

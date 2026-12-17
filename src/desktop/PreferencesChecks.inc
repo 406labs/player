@@ -204,6 +204,78 @@
                     item("visualizerIntensity")->property("current").toInt() == 2 &&
                     prefs->property("audioView") == "mixtape";
             }) || !shot("audio-intensity")) return false;
+            {
+                auto *scroll = item("settingsScroll");
+                const auto inView = [&](QQuickItem *control) {
+                    const auto box = control->mapRectToItem(scroll, control->boundingRect());
+                    return control->isVisible() && box.top() >= 0 && box.bottom() <= scroll->height() && box.right() <= scroll->width();
+                };
+                const auto sound = [&](const char *name) -> QQuickItem * {
+                    for (auto *segment : item("equalizerSounds")->childItems()) if (segment->objectName() == name) return segment;
+                    return nullptr;
+                };
+                const auto filters = [&] {
+                    char *value = mpv_get_property_string(player.handle(), "af");
+                    const QByteArray text(value);
+                    mpv_free(value);
+                    return text;
+                };
+                sound("segmentVocal clarity")->forceActiveFocus(Qt::TabFocusReason);
+                if (!until("the equalizer starts flat and offers three presets", [&] {
+                    return inView(sound("segmentVocal clarity")) && sound("segmentFlat")->property("active").toBool() &&
+                        !sound("segmentCustom") && prefs->property("equalizer") == "flat";
+                }) || !shot("equalizer-flat")) return false;
+                click(sound("segmentBass boost"), .5);
+                if (!until("the selected preset leaves the open video alone", [&] {
+                    return prefs->property("equalizer") == "bass" && player.hasVideo && filters().isEmpty();
+                })) return false;
+                {
+                    PreviewImages images;
+                    Playback spare(&images, history, true);
+                    Preferences reopened(spare);
+                    if (reopened.property("equalizer") != "bass") {
+                        qCritical("FAIL the equalizer loads the saved preset");
+                        return false;
+                    }
+                    QSettings saved;
+                    saved.setValue("playbackSettings/equalizer", "custom");
+                    Preferences repaired(spare);
+                    if (repaired.property("equalizer") != "flat") {
+                        qCritical("FAIL unsupported equalizer choices fall back to Flat");
+                        return false;
+                    }
+                    qInfo("PASS the equalizer loads saved presets and falls back to Flat for Custom");
+                }
+                const auto size = window.size();
+                window.resize(660, 360);
+                item("audioSettings")->forceActiveFocus(Qt::TabFocusReason);
+                bool reached = false;
+                // macOS otherwise moves Tab only between text fields and lists.
+                auto *hints = QGuiApplication::styleHints();
+                const auto tabs = hints->tabFocusBehavior();
+                hints->setTabFocusBehavior(Qt::TabFocusAllControls);
+                for (int i = 0; i < 60 && !reached; ++i) {
+                    keyPress(Qt::Key_Tab);
+                    processSmokeEvents();
+                    auto *focused = window.activeFocusItem();
+                    if (!focused) continue;
+                    const auto hidden = [&] { return scroll->isAncestorOf(focused) && focused->property("visualFocus").toBool() && !inView(focused); };
+                    // The layout settles over a few frames after a resize.
+                    QElapsedTimer settling;
+                    settling.start();
+                    while (hidden() && settling.elapsed() < 3000) { processSmokeEvents(); frame(); }
+                    if (hidden()) {
+                        qCritical() << "FAIL Tab keeps the focused control in view" << focused;
+                        if (!output.isEmpty()) capture().save(output + ".failed.png");
+                        return false;
+                    }
+                    reached = focused == sound("segmentVocal clarity");
+                }
+                hints->setTabFocusBehavior(tabs);
+                if (!until("Tab reaches every equalizer control in a small window", [&] { return reached; }) ||
+                    !shot("equalizer-small")) return false;
+                window.resize(size);
+            }
             click(item("videoSettings"), .5);
             if (!until("Video restores the rendering controls", [&] {
                 return item("renderingChoiceInput") && item("renderingChoiceInput")->isVisible() && item("makeDefault") &&
@@ -262,7 +334,8 @@
                     !QSettings().value("segments/intro").toBool()
                     && QSettings().value("playbackSettings/audioView") == "horizon"
                     && QSettings().value("playbackSettings/audioColors") == "original"
-                    && QSettings().value("playbackSettings/audioIntensity") == "normal";
+                    && QSettings().value("playbackSettings/audioIntensity") == "normal"
+                    && QSettings().value("playbackSettings/equalizer") == "flat";
             })) return false;
             click(item("subtitleSettings"), .5);
             if (!until("subtitle settings opens", [&] {

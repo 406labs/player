@@ -56,7 +56,12 @@ PanelPopup {
                 ActionRow { visible: ui.layout.volume; text: qsTr("Volume…"); onClicked: tools.show("volume") }
                 ActionRow { visible: ui.layout.audio; text: qsTr("Audio tracks…"); enabled: playback.audioTracks.length > 0; onClicked: tools.show("audio") }
                 ActionRow { visible: ui.layout.cc; text: qsTr("Subtitles…"); onClicked: tools.show("cc") }
-                ActionRow { visible: ui.layout.pip; text: qsTr("Picture in picture"); enabled: playback.hasVideo; onClicked: { tools.close(); shell.togglePip() } }
+                ActionRow {
+                    objectName: "compactAction"
+                    visible: ui.layout.pip; enabled: playback.hasVideo || playback.audioOnly
+                    text: playback.audioOnly ? qsTr("Mini player") : qsTr("Picture in picture")
+                    onClicked: { tools.close(); shell.toggleCompact() }
+                }
                 ActionRow { visible: ui.layout.full; text: qsTr("Full screen"); onClicked: { tools.close(); shell.toggleFullscreen() } }
             }
             Column {

@@ -1405,19 +1405,21 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
 #include "PreferencesChecks.inc"
 #include "OnlineChecks.inc"
         auto *menu = root.findChild<QObject *>("playbackMenu");
-        {
+        const auto rightClickViewport = [&] {
             const QPointF point = video->mapToScene({video->width() * .85, video->height() * .8});
             for (auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
                 QMouseEvent event(type, point, point, window.mapToGlobal(point), Qt::RightButton,
                                   type == QEvent::MouseButtonPress ? Qt::RightButton : Qt::NoButton, Qt::NoModifier);
                 QCoreApplication::sendEvent(&window, &event);
             }
-        }
+        };
+        rightClickViewport();
         if (!menu || !until("right click opens an undimmed playback menu inside the window", [&] {
             auto *bg = menu->property("background").value<QQuickItem *>();
             return menu->property("opened").toBool() && !menu->property("dim").toBool()
                 && bg && root.boundingRect().contains(bg->mapRectToScene(bg->boundingRect()))
                 && item("menuJump") && item("menuHelp")
+                && item("menuEqualizer") && !item("menuEqualizer")->isVisible() && !item("menuEqualizer")->isEnabled()
                 && !toggle->property("enabled").toBool();
         })) return false;
         pointer(item("menuJump"), .5, QEvent::MouseMove);
@@ -1464,14 +1466,12 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         click(pip, .5);
         if (!until("enter PiP before audio", [&] { return root.property("compact").toBool(); })) return false;
         player.open(QFileInfo(originalFile).dir().filePath("Season 2/Audio only.m4a"));
-        if (!until("audio exits PiP and disables video actions", [&] {
-            return player.loaded && !player.hasVideo && !pip->isEnabled() && !root.property("compact").toBool() &&
-                player.position > .1 && window.size() == QSize(800,546);
+        if (!until("audio exits video PiP and offers the mini player", [&] {
+            return player.loaded && player.audioOnly() && pip->isEnabled() && pip->property("label") == "Mini player" &&
+                !root.property("compact").toBool() && player.position > .1 && window.size() == QSize(800,546);
         })) return false;
-        auto *shell = qmlContext(&root)->contextProperty("shell").value<QObject *>();
-        QMetaObject::invokeMethod(shell, "togglePip");
         player.requestPreview(2);
-        if (!until("audio rejects PiP and preview", [&] { return !root.property("compact").toBool() && player.preview.isEmpty(); })) return false;
+        if (!until("audio rejects video preview", [&] { return player.preview.isEmpty(); })) return false;
 #include "AudioChecks.inc"
         player.open(QFileInfo(originalFile).dir().filePath("Season 2/Episode 1.mkv"));
         if (!until("video replaces the audio scene and restores decoded pixels", [&] {
@@ -1491,12 +1491,19 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
                 item("audioTitle")->property("text") == "Audio only" && !item("audioCover")->isVisible();
         })) return false;
         player.setAudioPolicy("history");
-        if (!finish() || !until("history policy returns home on completion", [&] { return item("historyHome")->isVisible(); })) return false;
+        const auto audioSize = window.size();
+        click(pip, .5);
+        if (!until("enter mini player before returning to History", [&] { return root.property("miniPlayer").toBool(); }) ||
+            !finish() || !until("history policy restores the full window on completion", [&] {
+                return item("historyHome")->isVisible() && !root.property("compact").toBool() &&
+                    window.size() == audioSize && !window.flags().testFlag(Qt::WindowStaysOnTopHint);
+            })) return false;
 #include "AudioHistoryChecks.inc"
         qualityPrefs->powerSourceChanged(true);
         qualityPrefs->powerSourceChanged(false);
         if (feedback->isVisible() || scale() != highScale) return false;
         qInfo("PASS automatic power changes apply silently in History");
+#include "MiniPlayerChecks.inc"
         player.setAudioPolicy("never");
         player.open(originalFile);
         if (!until("video keeps asking while audio stops", [&] {

@@ -14,8 +14,8 @@ struct QtRelease {
     QString version;
     QByteArray digest;
     qint64 size = 0;
-    // A Windows copy installed from the package updates with the next package.
-    bool installer = false;
+    // A copy updates with the kind of package it came from.
+    Installation package = Installation::Portable;
     QString filename() const;
     QUrl url() const;
     static bool newer(const QString &next, const QString &current);
