@@ -15,12 +15,37 @@
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
 #include <psapi.h>
+#include <QMap>
+#include <QStringList>
 #elif defined(Q_OS_MACOS)
 #include <libproc.h>
 #include <unistd.h>
 #include <mach/mach.h>
 #elif defined(Q_OS_LINUX)
 #include <unistd.h>
+#endif
+
+#ifdef Q_OS_WIN
+// Temporary diagnostic: count this process's handles by kernel object type.
+inline QString soakHandleTypes() {
+    struct Name { USHORT length, capacity; wchar_t *text; };
+    using Query = LONG (WINAPI *)(HANDLE, int, void *, ULONG, ULONG *);
+    const auto query = reinterpret_cast<Query>(reinterpret_cast<void *>(
+        GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtQueryObject")));
+    if (!query) return {};
+    QMap<QString, int> counts;
+    alignas(16) char buffer[2048];
+    for (quintptr value = 4; value < 0x20000; value += 4) {
+        ULONG size = 0;
+        // 2 is ObjectTypeInformation, which starts with the type's name.
+        if (query(reinterpret_cast<HANDLE>(value), 2, buffer, sizeof(buffer), &size) < 0) continue;
+        const auto *name = reinterpret_cast<const Name *>(buffer);
+        ++counts[QString::fromWCharArray(name->text, name->length / int(sizeof(wchar_t)))];
+    }
+    QStringList parts;
+    for (auto it = counts.cbegin(); it != counts.cend(); ++it) parts << it.key() + "=" + QString::number(it.value());
+    return parts.join(' ');
+}
 #endif
 
 // Sample at the same point in each iteration, outside Settings and PiP.
@@ -132,6 +157,10 @@ inline bool runPlaybackSoak(QQuickWindow &window, QQuickItem &root, Playback &pl
         ++cycles;
         qInfo() << "SOAK elapsed_ms" << clock.elapsed() << "cycles" << cycles << "switches" << switches
                 << "rss_kib" << sample.rssKiB << "fds_or_handles" << sample.resources << "max_tick_ms" << worst;
+#ifdef Q_OS_WIN
+        qInfo().noquote() << "SOAK handles" << soakHandleTypes() << "gdi" << GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS)
+                          << "user" << GetGuiResources(GetCurrentProcess(), GR_USEROBJECTS);
+#endif
         if (cycles == 4) baseline = sample.resources;
         if (baseline >= 0 && sample.resources > baseline + 128) return fail("resource growth");
         if (cycles >= 2 && clock.elapsed() >= seconds * 1000LL) break;
