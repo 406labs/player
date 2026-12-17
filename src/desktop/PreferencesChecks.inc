@@ -540,11 +540,22 @@
             QMetaObject::invokeMethod(&root, "toggleCompact");
             if (!until("PiP before opening Settings", [&] { return root.property("compact").toBool(); })) return false;
             if (!QMetaObject::invokeMethod(&root, "openSettings")) return false;
-            if (!until("Settings restores the full window from PiP", [&] {
-                return dialog->property("opened").toBool() && !root.property("compact").toBool();
+            if (!until("Settings opens in its own window and leaves PiP alone", [&] {
+                return popup->isVisible() && popup->property("windowed").toBool() && closer->window() != &window &&
+                    !dialog->property("visible").toBool() && root.property("compact").toBool() && !root.property("modalOpen").toBool();
             })) return false;
             QMetaObject::invokeMethod(popup, "close");
-            if (!until("Settings closes after PiP", [&] { return !popup->isVisible(); })) return false;
+            if (!until("closing Settings keeps PiP", [&] { return !popup->isVisible() && root.property("compact").toBool(); })) return false;
+            if (!QMetaObject::invokeMethod(&root, "openSettings")) return false;
+            QMetaObject::invokeMethod(&root, "toggleFullscreen");
+            if (!until("going fullscreen moves the Settings window into the player", [&] {
+                return root.property("fullscreen").toBool() && dialog->property("opened").toBool() &&
+                    !popup->property("windowed").toBool() && closer->window() == &window && onScreen(closer);
+            })) return false;
+            keyPress(Qt::Key_Escape);
+            if (!until("Settings closes after moving into the player", [&] { return !popup->isVisible(); })) return false;
+            QMetaObject::invokeMethod(&root, "toggleFullscreen");
+            if (!until("fullscreen ends after the moved Settings", [&] { return !root.property("fullscreen").toBool(); })) return false;
             window.resize(previousSize);
             frame();
         }

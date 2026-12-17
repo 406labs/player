@@ -1,21 +1,59 @@
 import QtQuick
+import QtQuick.Window
 import QtQuick.Controls.Basic
 
 Item {
     id: settings
     objectName: "settingsWindow"
     anchors.fill: parent
-    visible: dialog.visible
+    visible: windowed ? floatingOpen : dialog.visible
     property int page: 0
+    // Picture in picture and the mini player are too small to hold Settings, and
+    // opening it shouldn't end them. There it gets a window of its own.
+    property bool windowed: false
+    property bool floatingOpen: false
+    readonly property bool embedded: !windowed && dialog.visible
 
-    function open() {
-        // Picture in picture and the mini player are too small for Settings.
-        if (shell.compact) shell.restore()
-        dialog.open()
+    function open() { present(shell.compact) }
+    function present(separate) {
+        windowed = separate
+        floatingOpen = separate
+        if (separate) {
+            dialog.close()
+            // The smoke renderer never maps a second window.
+            if (!headless) {
+                if (floating.visibility === Window.Minimized) floating.showNormal()
+                else floating.show()
+                floating.raise()
+                floating.requestActivate()
+            }
+        } else {
+            floating.hide()
+            dialog.open()
+        }
         sidebar.select(page)
     }
-    function close() { dialog.close() }
+    function close() {
+        floatingOpen = false
+        floating.hide()
+        dialog.close()
+    }
+    Connections {
+        target: shell
+        // A separate window would be left behind in another space on macOS.
+        function onFullscreenChanged() { if (shell.fullscreen && settings.floatingOpen) settings.present(false) }
+    }
 
+    Window {
+        id: floating
+        title: qsTr("Settings")
+        width: Math.min(880, Screen.desktopAvailableWidth - 24)
+        height: Math.min(780, Screen.desktopAvailableHeight - 64)
+        minimumWidth: 660; minimumHeight: 360
+        color: ui.background
+        transientParent: settings.Window.window
+        onClosing: settings.floatingOpen = false
+    }
     PanelPopup {
         id: dialog
         objectName: "settingsDialog"
@@ -32,10 +70,15 @@ Item {
         // A stray click outside must not discard an unsaved theme or sign-in.
         closePolicy: Popup.CloseOnEscape
         background: Rectangle { radius: dialog.filled ? 0 : 15; color: ui.background }
-        contentItem: FocusScope {
+        contentItem: Item {}
+        FocusScope {
             id: view
             readonly property bool narrow: width < 620
+            readonly property bool framed: !settings.windowed && !dialog.filled
+            parent: settings.windowed ? floating.contentItem : dialog.contentItem
+            anchors.fill: parent
             focus: true
+            Shortcut { sequence: "Escape"; enabled: settings.floatingOpen; onActivated: settings.close() }
             Accessible.role: Accessible.Dialog
             Accessible.name: qsTr("Settings")
             // Also handle Close when the focused control receives the key directly.
@@ -47,7 +90,7 @@ Item {
             Rectangle {
                 id: side
                 width: view.narrow ? 53 : 169; height: parent.height
-                radius: dialog.background.radius; color: ui.panel
+                radius: view.framed ? dialog.background.radius : 0; color: ui.panel
                 // Round only the dialog's own corners.
                 Rectangle { anchors.right: parent.right; width: parent.radius; height: parent.height; color: parent.color }
                 Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: ui.border }
@@ -139,12 +182,13 @@ Item {
                 anchors { top: parent.top; right: parent.right; topMargin: sidebar.compact ? 2 : 8; rightMargin: sidebar.compact ? 2 : 8 }
                 width: sidebar.compact ? 24 : 28; height: width
                 symbol: "close"; label: qsTr("Close")
+                visible: !settings.windowed
                 onClicked: settings.close()
             }
             ScrollView {
                 id: scroll
                 objectName: "settingsScroll"
-                x: side.width; y: closeButton.y + closeButton.height
+                x: side.width; y: settings.windowed ? 0 : closeButton.y + closeButton.height
                 width: parent.width - x; height: parent.height - y
                 clip: true
                 contentWidth: width
@@ -166,8 +210,8 @@ Item {
                 }
                 Loader {
                     id: pageLoader
-                    x: 20; y: sidebar.compact ? 0 : 4; width: scroll.width - 40
-                    active: dialog.visible
+                    x: 20; y: settings.windowed ? 20 : sidebar.compact ? 0 : 4; width: scroll.width - 40
+                    active: settings.visible
                     height: settings.page === 1 ? scroll.height - y : implicitHeight
                     sourceComponent: [gallery, layoutPage, videoPage, subtitlePage, finderPage, onlinePage, seriesPage, updatePage, audioPage, generalPage][settings.page]
                     onLoaded: scroll.contentItem.contentY = 0
@@ -180,7 +224,7 @@ Item {
             // Drawn last so the edge shows over the sidebar, including against a black video.
             Rectangle {
                 anchors.fill: parent
-                visible: !dialog.filled
+                visible: view.framed
                 radius: dialog.background.radius; color: "transparent"; border.color: ui.border
             }
             Component { id: gallery; AppearancePage {} }
