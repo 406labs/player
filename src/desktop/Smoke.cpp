@@ -1634,10 +1634,13 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         if (sync->exportTo(styled.fileName(), true) || !sync->exportTo(adjusted.fileName(), true)
             || !adjusted.open(QIODevice::ReadOnly)) return false;
         const auto data = adjusted.readAll();
-        return until("standalone ASS scales effect times and preserves coordinates, tags and plain dialogue", [&] {
+        if (!until("standalone ASS scales effect times and preserves coordinates, tags and plain dialogue", [&] {
             return data.contains("0:00:02.00,0:00:03.50") && data.contains("{\\i1\\k15\\fad(150,300)}Styled, text{\\i0}")
                 && data.contains("{\\move(5,6,7,8,30,60)}Literal \\k10");
-        });
+        })) return false;
+        sync->setActive(false);
+#include "AudioSyncChecks.inc"
+        return true;
     };
     VideoSurface::Counters counters;
     bool success;

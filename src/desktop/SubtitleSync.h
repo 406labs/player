@@ -1,10 +1,10 @@
 #pragma once
 
+#include "AudioWaveform.h"
 #include "PlaybackStore.h"
 #include <QObject>
 #include <QProcess>
 #include <QTemporaryDir>
-#include <QTimer>
 #include <optional>
 
 class Playback;
@@ -45,7 +45,7 @@ public:
     int selected() const { return selection; }
     int current() const { return activeCue; }
     double currentStart() const { return latestStart; }
-    QString waveformStatus() const { return waveMessage; }
+    QString waveformStatus() const { return wave.status(); }
     void setQuery(const QString &value);
     Q_INVOKABLE void setActive(bool active);
     Q_INVOKABLE void select(int id);
@@ -57,8 +57,8 @@ public:
     Q_INVOKABLE void exportFile(bool preserveStyle);
     bool exportTo(const QString &path, bool preserveStyle) const;
     Q_INVOKABLE void waveform(double start, double span);
-    Q_INVOKABLE void stopWaveform();
-    Q_INVOKABLE QVariantList peaks(double start, double span, int bins) const;
+    Q_INVOKABLE void stopWaveform() { wave.stop(); }
+    Q_INVOKABLE QVariantList peaks(double start, double span, int bins) const { return wave.peaks(start, span, bins); }
     Q_INVOKABLE QVariantList range(double start, double span) const;
     Q_INVOKABLE double snap(double delta, double tolerance) const;
 signals:
@@ -73,7 +73,6 @@ private:
     void rebuild();
     void positionChanged();
     void decode();
-    void decodeWave();
     bool commit(const SubtitleTiming &value, bool undoing = false);
     bool render(const SubtitleTiming &value);
     void removeRendered(bool restore);
@@ -95,22 +94,6 @@ private:
     QStringList searchText;
     QVariantList visibleRows;
     QMultiMap<double,int> starts;
-    QProcess *extractor = nullptr, *audio = nullptr;
-    QTimer debounce;
-    QString audioKey, waveMessage;
-    struct WaveRange {
-        double sourceStart, length;
-        bool covers(double start, double end) const {
-            return (sourceStart == 0 || start >= sourceStart) && end <= sourceStart + length;
-        }
-    };
-    struct WaveBuffer {
-        WaveRange range;
-        QList<double> bins, onsets;
-    };
-    QList<WaveBuffer> waveCache;
-    std::optional<WaveRange> pendingWave;
-    double delay = 0;
-    double desiredStart = 0, desiredSpan = 0;
-    void cancelWaveRequest();
+    QProcess *extractor = nullptr;
+    AudioWaveform wave;
 };

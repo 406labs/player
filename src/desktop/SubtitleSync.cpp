@@ -8,7 +8,6 @@
 #include <QStringTokenizer>
 #include <utility>
 #include <QUuid>
-#include <QtEndian>
 #include <algorithm>
 #include <cmath>
 
@@ -100,7 +99,8 @@ QByteArray styledSource(const QByteArray &ass, const SubtitleTiming *timing) {
 }
 }
 
-SubtitleSync::SubtitleSync(Playback &player) : player(player) {
+SubtitleSync::SubtitleSync(Playback &player) : player(player), wave(player, .25) {
+    connect(&wave, &AudioWaveform::changed, this, &SubtitleSync::waveformChanged);
     connect(&player, &Playback::mediaChanging, this, &SubtitleSync::clear);
     connect(&player, &Playback::mediaReady, this, &SubtitleSync::refresh);
     connect(&player, &Playback::tracksChanged, this, &SubtitleSync::refresh);
@@ -115,40 +115,25 @@ SubtitleSync::SubtitleSync(Playback &player) : player(player) {
         if (!timing.shifts.isEmpty() && !cues.isEmpty()) render(timing);
         rebuild();
     });
-    debounce.setSingleShot(true);
-    connect(&debounce, &QTimer::timeout, this, &SubtitleSync::decodeWave);
 }
 
 SubtitleSync::~SubtitleSync() {
     stop(extractor);
-    stop(audio);
 }
 
 void SubtitleSync::setActive(bool value) {
     active = value;
-    if (!active) stopWaveform();
+    if (!active) wave.stop();
     else { refresh(); positionChanged(); }
-}
-
-void SubtitleSync::stopWaveform() {
-    desiredSpan = 0;
-    cancelWaveRequest();
-}
-
-void SubtitleSync::cancelWaveRequest() {
-    debounce.stop();
-    stop(audio);
-    pendingWave.reset();
 }
 
 void SubtitleSync::clear() {
     stop(extractor);
-    stopWaveform();
+    wave.clear();
     removeRendered(false);
     cues.clear(); source.clear(); ass.clear();
     key.clear(); label.clear(); search.clear(); message.clear();
     history.clear(); searchText.clear(); anchor.reset();
-    waveCache.clear(); audioKey.clear(); waveMessage.clear();
     selection = originalId = -1;
     timing = {};
     requested = false;
@@ -182,7 +167,6 @@ void SubtitleSync::refresh() {
         originalId = track.value("trackId", -1).toInt();
         emit rowsChanged();
     }
-    if (active && audioKey != player.audioKey && desiredSpan > 0) waveform(desiredStart, desiredSpan);
     // Saved scoped shifts require a corrected track even when the panel is closed.
     if (!key.isEmpty() && !requested && (active || !timing.shifts.isEmpty())) decode();
 }
@@ -275,7 +259,6 @@ QVariantList SubtitleSync::findLines(const QString &text) const {
 
 void SubtitleSync::positionChanged() {
     if (!active) return;
-    if (delay != player.audioDelay && desiredSpan > 0) waveform(desiredStart, desiredSpan);
     const auto it = starts.upperBound(player.position);
     const int current = it == starts.cbegin() ? -1 : *std::prev(it);
     const double at = current < 0 ? -1 : std::prev(it).key();
@@ -424,110 +407,7 @@ bool SubtitleSync::exportTo(const QString &path, bool preserveStyle) const {
 }
 
 void SubtitleSync::waveform(double start, double span) {
-    if (!active || !std::isfinite(start) || !std::isfinite(span) || span <= 0 || !std::isfinite(player.audioDelay)) return;
-    desiredStart = qMax(0., start);
-    desiredSpan = std::clamp(span, 2., 120.);
-    if (audioKey != player.audioKey || delay != player.audioDelay) {
-        cancelWaveRequest();
-        audioKey = player.audioKey;
-        delay = player.audioDelay;
-        waveCache.clear();
-        waveMessage.clear();
-        emit waveformChanged();
-    }
-    if (audioKey.isEmpty()) {
-        waveMessage = tr("Choose an audio track to see a waveform.");
-        emit waveformChanged();
-        return;
-    }
-    // Keep the most recently used buffer visible while fetching the next one.
-    const double from = desiredStart - delay, to = from + desiredSpan;
-    const double margin = desiredSpan / 4;
-    for (auto i = waveCache.size(); i > 0; --i) {
-        const auto range = waveCache.at(i - 1).range;
-        if (!range.covers(from, to)) continue;
-        const bool changed = i != waveCache.size();
-        if (changed) waveCache.move(i - 1, waveCache.size() - 1);
-        if (range.covers(from - margin, to + margin)) {
-            cancelWaveRequest();
-            const bool notify = changed || !waveMessage.isEmpty();
-            waveMessage.clear();
-            if (notify) emit waveformChanged();
-            return;
-        }
-        if (changed) emit waveformChanged();
-        break;
-    }
-    if (pendingWave && pendingWave->covers(from, to)) return;
-    cancelWaveRequest();
-    pendingWave = WaveRange{std::floor(qMax(0., from - desiredSpan) / 15.) * 15.,
-                            std::clamp(desiredSpan * 3 + 15, 60., 390.)};
-    debounce.start(120);
-}
-
-void SubtitleSync::decodeWave() {
-    if (!pendingWave) return;
-    const auto args = input(player.mediaPath(), selectedTrack(player.audioTracks), true);
-    if (args.isEmpty()) {
-        pendingWave.reset();
-        waveMessage = tr("Select a local audio track.");
-        emit waveformChanged();
-        return;
-    }
-    const auto range = *pendingWave;
-    waveMessage = tr("Reading audio…");
-    emit waveformChanged();
-    extract(this, audio, QStringList{"-ss", QString::number(range.sourceStart, 'f', 3)} + args +
-            QStringList{"-t", QString::number(range.length), "-vn", "-ac", "1", "-ar", "8000", "-f", "s16le", "pipe:1"},
-            [this, range](const QByteArray &data) {
-        pendingWave.reset();
-        WaveBuffer buffer{range, {}, {}};
-        auto &bins = buffer.bins;
-        bins.reserve(data.size() / 160);
-        // One absolute peak per 10 ms. Keep only these and the loud edges for snapping.
-        double peak = 0;
-        for (qsizetype offset = 0; offset + 160 <= data.size(); offset += 160) {
-            double value = 0;
-            for (int j = 0; j < 160; j += 2)
-                value = qMax(value, std::abs(int(qFromLittleEndian<qint16>(data.constData() + offset + j))) / 32768.);
-            bins.append(value);
-            peak = qMax(peak, value);
-        }
-        int quiet = 5;
-        for (int i = 0; i < bins.size(); ++i) {
-            if (bins.at(i) < qMax(.025, peak * .18)) ++quiet;
-            else {
-                if (quiet >= 5) buffer.onsets.append(range.sourceStart + delay + .01 * i);
-                quiet = 0;
-            }
-        }
-        if (bins.isEmpty()) {
-            waveMessage = tr("No audio waveform in this range. Try another section or audio track.");
-        } else {
-            waveCache.append(std::move(buffer));
-            if (waveCache.size() > 4) waveCache.removeFirst();
-            waveMessage.clear();
-        }
-        emit waveformChanged();
-    }, 10000);
-}
-
-QVariantList SubtitleSync::peaks(double start, double span, int count) const {
-    QVariantList result;
-    if (waveCache.isEmpty() || !std::isfinite(start) || !std::isfinite(span) || span <= 0) return result;
-    const auto &buffer = waveCache.constLast();
-    const auto &bins = buffer.bins;
-    count = std::clamp(count, 1, 2000);
-    const double step = span * 100 / count;
-    const double begin = (start - buffer.range.sourceStart - delay) * 100;
-    for (int i = 0; i < count; ++i) {
-        double peak = 0;
-        const auto from = int(std::clamp(std::floor(begin + i * step), 0., double(bins.size())));
-        const auto to = int(std::clamp(std::ceil(begin + (i + 1) * step), 0., double(bins.size())));
-        for (int j = from; j < to; ++j) peak = qMax(peak, bins.at(j));
-        result.append(peak);
-    }
-    return result;
+    if (active) wave.waveform(start, span);
 }
 
 QVariantList SubtitleSync::range(double start, double span) const {
@@ -555,11 +435,7 @@ double SubtitleSync::snap(double delta, double tolerance) const {
             }
         };
         consider(player.position);
-        if (waveCache.isEmpty()) continue;
-        const auto &onsets = waveCache.constLast().onsets;
-        const auto it = std::lower_bound(onsets.cbegin(), onsets.cend(), at);
-        if (it != onsets.cend()) consider(*it);
-        if (it != onsets.cbegin()) consider(*std::prev(it));
+        for (const double sound : wave.soundsAround(at)) consider(sound);
     }
     return delta + adjustment;
 }
