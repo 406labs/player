@@ -22,7 +22,7 @@ FocusScope {
     readonly property bool audioOnly: loaded && playback.audioOnly
     // An invisible search field can still accept Space and horizontal arrows.
     onLoadedChanged: if (loaded) video.forceActiveFocus()
-    readonly property bool modalOpen: home.modalOpen || downloads.visible || navigation.visible || (headless && settings.visible) || actions.visible || help.visible || whatsNew.visible
+    readonly property bool modalOpen: home.modalOpen || downloads.visible || navigation.visible || settings.visible || actions.visible || help.visible || whatsNew.visible
     // Full-size panels need the regular window. The track prompt fits either size.
     onModalOpenChanged: if (modalOpen && miniPlayer) shell.restore()
     readonly property bool canControl: loaded && !episodes.editing && !syncPane.editing && !wave.editing && !clipDrawer.editingText && !modalOpen && !next.visible
@@ -440,7 +440,9 @@ FocusScope {
     Shortcuts { id: help; accent: root.accent; transcriptEnabled: root.transcriptEnabled }
     WhatsNew { id: whatsNew; objectName: "whatsNew"; releases: releaseNotes }
     Navigation { id: navigation; shortcutsEnabled: root.canControl; accent: root.accent }
+    readonly property bool settingsOpen: settings.visible
     function openSettings() { settings.open() }
+    function closeSettings() { settings.close() }
     function openAbout() {
         settings.page = 7
         settings.open()

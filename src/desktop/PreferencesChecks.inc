@@ -7,7 +7,7 @@
                 return style && style->property("selected").toInt() == 0 && style->property("mode").toInt() == 0;
             })) return false;
             const auto previousSize = window.size();
-            window.resize(880, 780);
+            window.resize(960, 860);
             prefs->setProperty("appearance", QVariantMap{{"mode", 2}});
             if (!QMetaObject::invokeMethod(popup, "open")) return false;
             auto shot = [&](const char *name) {
@@ -16,8 +16,10 @@
                 processSmokeEvents();
                 return output.isEmpty() || capture().save(output + "." + name + ".png");
             };
+            auto *dialog = root.findChild<QObject *>("settingsDialog");
+            if (!dialog) return false;
             if (!until("settings opens to appearance", [&] {
-                return popup->isVisible() && item("editTheme") && item("editTheme")->isVisible();
+                return popup->isVisible() && dialog->property("opened").toBool() && item("editTheme") && item("editTheme")->isVisible();
             }) || !shot("appearance")) return false;
             auto mono = [&](Qt::GlobalColor background, Qt::GlobalColor accent) {
                 return style && style->property("selected").toInt() == 0 &&
@@ -502,7 +504,47 @@
             prefs->setProperty("appearance", QVariantMap{{"mode", 2}});
             click(item("appearanceSettings"), .5);
             if (!shot("compact")) return false;
+            auto *closer = item("closeSettings");
+            const auto onScreen = [&](QQuickItem *control) {
+                const auto box = control->mapRectToScene(control->boundingRect());
+                return control->isVisible() && box.left() >= 0 && box.top() >= 0 &&
+                    box.right() <= window.width() && box.bottom() <= window.height();
+            };
+            for (const QSize size : {QSize(480, 300), QSize(320, 200)}) {
+                window.resize(size);
+                click(item("appearanceSettings"), .5);
+                for (int i = 0; i < 12 && !item("tvmazeSettings")->property("chosen").toBool(); ++i) keyPress(Qt::Key_Down);
+                if (!until("small windows reach every Settings page and the close button", [&] {
+                    return item("tvmazeSettings")->property("chosen").toBool() && onScreen(item("tvmazeSettings")) && onScreen(closer);
+                }) || !shot(size.width() == 320 ? "settings-smallest" : "settings-small")) return false;
+            }
+            window.resize(previousSize);
+            frame();
+            click(closer, .5);
+            if (!until("the close button returns focus to the video", [&] {
+                return !popup->isVisible() && video->hasActiveFocus();
+            })) return false;
+            QMetaObject::invokeMethod(&root, "toggleFullscreen");
+            if (!until("fullscreen before opening Settings", [&] { return root.property("fullscreen").toBool(); })) return false;
+            if (!QMetaObject::invokeMethod(&root, "openSettings")) return false;
+            if (!until("Settings opens inside the fullscreen player", [&] {
+                return dialog->property("opened").toBool() && closer->window() == &window && onScreen(closer) &&
+                    root.property("fullscreen").toBool() && root.property("modalOpen").toBool();
+            }) || !shot("settings-fullscreen")) return false;
+            keyPress(Qt::Key_Escape);
+            if (!until("Escape closes Settings and stays in fullscreen", [&] {
+                return !popup->isVisible() && root.property("fullscreen").toBool();
+            })) return false;
+            QMetaObject::invokeMethod(&root, "toggleFullscreen");
+            if (!until("fullscreen ends after Settings", [&] { return !root.property("fullscreen").toBool(); })) return false;
+            QMetaObject::invokeMethod(&root, "toggleCompact");
+            if (!until("PiP before opening Settings", [&] { return root.property("compact").toBool(); })) return false;
+            if (!QMetaObject::invokeMethod(&root, "openSettings")) return false;
+            if (!until("Settings restores the full window from PiP", [&] {
+                return dialog->property("opened").toBool() && !root.property("compact").toBool();
+            })) return false;
             QMetaObject::invokeMethod(popup, "close");
+            if (!until("Settings closes after PiP", [&] { return !popup->isVisible(); })) return false;
             window.resize(previousSize);
             frame();
         }

@@ -89,6 +89,10 @@ DesktopMenus::DesktopMenus(QQuickWindow &window, QQuickItem &root, Playback &pla
         // The F10 popup temporarily owns focus on other desktops.
         if (!focused) focused = &window;
 #endif
+        if (focused == &window && root.property("settingsOpen").toBool()) {
+            QMetaObject::invokeMethod(&root, "closeSettings");
+            return;
+        }
         if (!focused || (focused == &window && root.property("modalOpen").toBool())) return;
         focused->close();
     });
