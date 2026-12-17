@@ -371,8 +371,10 @@ struct TVmaze::State {
             entry.expires = now + 60; // Stale data remains usable offline.
             if (status == 404) {
                 entry = {QJsonDocument(QJsonArray()), {}, now + day};
-                QFile::remove(path);
                 QFile::remove(path + ".etag");
+                // Remember the miss on disk. Telling apart shows that share a name would
+                // otherwise ask about every remake again before a card loads on each launch.
+                if (image || !cache.mkpath(".") || !write(path, "[]")) QFile::remove(path);
             } else if (status == 304) {
                 QFile existing(path);
                 if (existing.open(QIODevice::ReadWrite)) existing.setFileTime(QDateTime::currentDateTimeUtc(), QFile::FileModificationTime);

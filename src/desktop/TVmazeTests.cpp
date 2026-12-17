@@ -1,6 +1,7 @@
 #include "TVmaze.h"
 #include <QCoreApplication>
 #include <QCryptographicHash>
+#include <QEventLoop>
 #include <QFile>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
@@ -14,10 +15,11 @@ namespace {
 class Reply : public QNetworkReply {
     QByteArray bytes = R"([{"show":{"id":7,"name":"Safe Name"}}])";
 public:
-    explicit Reply(QObject *parent) : QNetworkReply(parent) {
+    Reply(QObject *parent, int status) : QNetworkReply(parent) {
+        if (status != 200) bytes.clear();
         open(QIODevice::ReadOnly);
-        QTimer::singleShot(0, this, [this] {
-            setAttribute(QNetworkRequest::HttpStatusCodeAttribute, 200);
+        QTimer::singleShot(0, this, [this, status] {
+            setAttribute(QNetworkRequest::HttpStatusCodeAttribute, status);
             setFinished(true);
             emit finished();
         });
@@ -38,7 +40,8 @@ public:
     QList<QUrl> urls;
     QNetworkReply *createRequest(Operation, const QNetworkRequest &request, QIODevice *) override {
         urls << request.url();
-        return new Reply(this);
+        // TVmaze answers 404 when a show has no episode with that number.
+        return new Reply(this, request.url().path().endsWith("/episodebynumber") ? 404 : 200);
     }
 };
 }
@@ -124,6 +127,30 @@ int main(int argc, char **argv) {
     CHECK(service.metadata(alias, {}, {})["name"] == "Sample");
     app.processEvents();
     CHECK(network.urls.isEmpty());
+    // Two shows share a name and only one has this episode. The other answers 404.
+    CHECK(seed("https://api.tvmaze.com/search/shows?q=Twins",
+               R"([{"show":{"id":21,"name":"Twins"}},{"show":{"id":22,"name":"Twins"}}])"));
+    CHECK(seed("https://api.tvmaze.com/shows/21/episodebynumber?season=3&number=4", R"({"id":9,"season":3,"number":4})"));
+    const QString twins = "/private/Movies/Twins S03/Twins S03E04.mkv";
+    service.request(twins);
+    CHECK(service.metadata(twins, {}, {}).isEmpty());
+    {
+        QEventLoop waiting;
+        QObject::connect(&service, &TVmaze::changed, &waiting, &QEventLoop::quit);
+        QTimer::singleShot(3000, &waiting, &QEventLoop::quit);
+        waiting.exec();
+    }
+    CHECK(network.urls.size() == 1 && network.urls.first().path() == "/shows/22/episodebynumber");
+    CHECK(service.metadata(twins, {}, {})["id"] == 21);
+    network.urls.clear();
+    {
+        // The next launch reuses the saved miss, so the card loads without waiting for TVmaze.
+        TVmaze relaunched(cache, &network);
+        relaunched.request(twins);
+        CHECK(relaunched.metadata(twins, {}, {})["id"] == 21);
+        app.processEvents();
+        CHECK(network.urls.isEmpty());
+    }
     const QString secret = "/private/Movies/Safe.Name.S02E03.private.mkv";
     service.request(secret);
     service.request(secret);
