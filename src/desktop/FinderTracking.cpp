@@ -1,5 +1,6 @@
 #include "FinderTracking.h"
 #include "Playback.h"
+#include <QElapsedTimer>
 #include <QFile>
 #include <QSettings>
 #ifdef Q_OS_MACOS
@@ -25,6 +26,7 @@ FinderTracking::FinderTracking(Playback &player, bool headless) : player(player)
     });
     connect(this, &FinderTracking::commentsChanged, this, [this] {
         ++commentGeneration;
+        pending.reset();
         QSettings().setValue("finder/comments", comments);
         report(false, {});
         if (comments && this->player.loaded) this->player.save();
@@ -33,16 +35,21 @@ FinderTracking::FinderTracking(Playback &player, bool headless) : player(player)
     connect(&player, &Playback::progressSaved, this, &FinderTracking::progress);
 }
 
-FinderTracking::~FinderTracking() { queue.waitForDone(); }
+FinderTracking::~FinderTracking() {
+    quitting = true;
+    queue.waitForDone();
+}
 
-void FinderTracking::report(bool tagError, QString message) {
-    (tagError ? tagWarning : commentWarning) = message;
+void FinderTracking::report(bool tagError, QString message, bool overlay) {
+    auto &current = tagError ? tagWarning : commentWarning;
+    const bool fresh = current != message;
+    current = message;
     const auto latest = commentWarning.isEmpty() ? tagWarning : commentWarning;
     if (latest != warning) {
         warning = latest;
         emit warningChanged();
-        if (!warning.isEmpty()) emit player.indicatorRequested("folder", warning, -1);
     }
+    if (overlay && fresh && !message.isEmpty()) emit player.indicatorRequested("folder", message, -1);
 }
 
 void FinderTracking::mark() {
@@ -62,8 +69,17 @@ void FinderTracking::mark() {
 
 void FinderTracking::progress(const QString &path, int percent) {
     if (!comments || percent < 1) return;
+    if (!pending || pending->path != path) {
+        pending = std::make_shared<PendingComment>();
+        pending->path = path;
+    }
+    pending->percent = percent;
+    // A waiting write picks up the newest percentage, so a slow Finder can't build a backlog.
+    if (pending->queued.exchange(true)) return;
     const auto generation = commentGeneration.load();
-    queue.start([this, path, generation, percent] {
+    queue.start([this, path, generation, comment = pending] {
+        comment->queued = false;
+        const int percent = comment->percent;
         if (commentGeneration != generation) return;
         if (lastGeneration != generation) {
             lastGeneration = generation;
@@ -75,15 +91,24 @@ void FinderTracking::progress(const QString &path, int percent) {
         QProcess writer;
         if (script.open(QFile::ReadOnly))
             writer.start("/usr/bin/osascript", {"-e", QString::fromUtf8(script.readAll()), path, QString::number(percent) + "%"});
-        bool ok = writer.waitForFinished(8000) && writer.exitStatus() == QProcess::NormalExit && writer.exitCode() == 0;
+        const bool started = writer.waitForStarted();
+        // Finder can take most of a minute to answer on a busy Mac. Don't hold up quitting for that long.
+        QElapsedTimer elapsed;
+        elapsed.start();
+        while (writer.state() != QProcess::NotRunning && elapsed.elapsed() < (quitting ? 8000 : 90000))
+            writer.waitForFinished(250);
+        const bool finished = started && writer.state() == QProcess::NotRunning;
         if (writer.state() != QProcess::NotRunning) { writer.kill(); writer.waitForFinished(500); }
+        const bool ok = finished && writer.exitStatus() == QProcess::NormalExit && writer.exitCode() == 0;
         const bool blocked = writer.readAllStandardError().contains("-1743");
         if (blocked) denied = true;
         if (ok) { lastPath = path; lastPercent = percent; }
         QMetaObject::invokeMethod(this, [this, generation, ok, blocked] {
             if (commentGeneration != generation) return;
+            // Only a missing permission needs the viewer. Other failures retry at
+            // the next checkpoint, so they stay in Settings instead of over the video.
             report(false, ok ? QString() : blocked ? tr("Allow Player to control Finder in Automation settings.")
-                                                    : tr("Could not save the Finder comment. Playback progress is saved locally."));
+                                                    : tr("Could not save the Finder comment. Playback progress is saved locally."), blocked);
         });
     });
 }

@@ -181,6 +181,8 @@ How it works:
 
 macOS asks permission for Player to control Finder when it first writes a comment. If denied, in-app resume and subtitle saves continue. Use **Open Automation Settings…** under **Integrations → Finder**, enable Player’s Finder permission, then turn progress comments off and on to retry (or restart Player). Tagging does not require Finder automation.
 
+If Finder is too busy to save a comment, Player tries again at the next progress save and shows the problem under **Integrations → Finder**, not over the video.
+
 Player's bundle identifier changed from `com.carlos.player` to `com.406labs.player`. On the first launch after updating:
 - Player copies your settings from the old identifier and then removes the old copy.
 - Player sets itself as the default app again for every file type that opened in the old Player. If that doesn't work, use Finder's **Get Info → Open with → Change All…**.
