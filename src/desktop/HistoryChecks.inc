@@ -141,4 +141,41 @@
             if (!until("history removal keeps files and progress", [&] {
                 return History().groups().isEmpty() && QFileInfo::exists(path) && PlaybackStore().load(first).percent() > 0;
             })) return false;
+
+            // Simulate startup with several local folders. Hold the GUI event
+            // loop until all three scan completions are ready to deliver.
+            const auto mediaDir = QFileInfo(originalFile).dir();
+            for (const auto &file : {originalFile, mediaDir.filePath("Season 2/Episode 1.mkv"),
+                                     mediaDir.filePath("Music/Scene.mkv")}) {
+                history.opened(file, 12, 0, {}, false, {}, {});
+                history.updateProgress(file, 3, 12);
+            }
+            history.refresh();
+            int updates = 0;
+            QObject observer;
+            QObject::connect(&history, &History::changed, &observer, [&] { ++updates; });
+            if (!QThreadPool::globalInstance()->waitForDone(5000)) {
+                qCritical("FAIL waiting for History folder scans");
+                return false;
+            }
+            if (!until("completed History scans restore all three files and their progress", [&] {
+                if (!updates || entries->property("count") != 3) return false;
+                for (const auto &entry : history.groups()) {
+                    const auto group = entry.toMap();
+                    if (!group["available"].toBool() || group["percent"].toInt() != 25) return false;
+                }
+                return true;
+            })) return false;
+            if (updates != 1) {
+                qCritical() << "FAIL expected one History update, got" << updates;
+                return false;
+            }
+            if (!until("refreshed History allows resume and shows a thumbnail", [&] {
+                auto *row = firstCard();
+                if (!row) return false;
+                auto *resume = row->findChild<QQuickItem *>("continueWatching");
+                auto *still = row->findChild<QQuickItem *>("historyStill");
+                return resume && resume->isEnabled() && still && still->isVisible();
+            })) return false;
+            history.clear();
         }

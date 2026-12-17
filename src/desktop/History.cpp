@@ -414,7 +414,14 @@ void History::scan(const QString &folder) {
         result.video.expanded = it->video.expanded;
         result.audio.expanded = it->audio.expanded;
         it.value() = std::move(result);
-        emit changed();
+        // Each notification rebuilds every History card. Publish scans that
+        // finish together in one update without waiting for slower folders.
+        if (scanUpdatePending) return;
+        scanUpdatePending = true;
+        QMetaObject::invokeMethod(this, [this] {
+            scanUpdatePending = false;
+            emit changed();
+        }, Qt::QueuedConnection);
     });
     QStringList bookmarked;
     const auto knownAudio = folderTypes(folder, &bookmarked);
