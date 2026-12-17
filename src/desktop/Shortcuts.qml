@@ -154,6 +154,7 @@ PanelPopup {
                     Entry { action: qsTr("Find subtitles online"); keys: panel.primaryShift + "D" }
                     Entry { visible: panel.transcriptEnabled; action: qsTr("Subtitle timing panel"); keys: panel.primaryAlt + "S" }
                     Entry { action: qsTr("Visual subtitle sync"); keys: panel.primary + "S" }
+                    Entry { action: qsTr("Audio sync"); keys: panel.primaryShift + "S" }
                     Entry { action: qsTr("Subtitles earlier / later"); keys: "[ / ]" }
                     Entry { action: qsTr("Audio earlier / later"); keys: panel.shift + "[ / ]" }
                     Entry { action: qsTr("Find a line in visual sync"); keys: panel.primary + "F" }

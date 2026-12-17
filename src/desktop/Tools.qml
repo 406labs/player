@@ -7,6 +7,7 @@ PanelPopup {
     required property bool transcriptEnabled
     signal downloadRequested()
     signal syncRequested(bool visual)
+    signal audioSyncRequested()
     property string page: ""
     readonly property bool audio: page === "audio"
     readonly property bool tracks: audio || page === "cc"
@@ -146,6 +147,12 @@ PanelPopup {
                     visible: !tools.audio
                     text: qsTr("Visual sync…")
                     onClicked: { tools.close(); tools.syncRequested(true) }
+                }
+                ActionRow {
+                    objectName: "openAudioSync"
+                    visible: tools.audio; enabled: playback.hasVideo
+                    text: qsTr("Audio sync…")
+                    onClicked: { tools.close(); tools.audioSyncRequested() }
                 }
                 Rectangle { width: content.width; height: 1; color: ui.border }
                 ActionRow {
