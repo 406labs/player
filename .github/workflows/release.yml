@@ -101,14 +101,33 @@ jobs:
               test ! -e /usr/share/applications/player.desktop
               test ! -e /usr/share/nautilus-python/extensions/player_emblem.py
             '
+      # Setting up MSYS2 syncs pacman's databases. The sync sometimes fails for reasons
+      # unrelated to the change: a mirror stalls, or on windows-11-arm the first start
+      # imports MSYS2's signing keys but stops before it trusts them. Retry once from a
+      # fresh installation, which runs the first start again. Reusing the folder keeps
+      # the package cache, whose key includes the path.
       - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
+        id: msys2
         if: runner.os == 'Windows'
-        with:
+        continue-on-error: true
+        with: &msys2
           msystem: ${{ runner.arch == 'ARM64' && 'CLANGARM64' || 'CLANG64' }}
           update: true
           pacboy: >-
             clang:p llvm:p cmake:p ninja:p qt6-declarative:p qt6-svg:p
             mpv:p ffmpeg:p chromaprint:p mesa:p
+      - name: Remove the failed MSYS2 installation
+        if: steps.msys2.outcome == 'failure'
+        shell: pwsh
+        run: |
+          "::warning::MSYS2 setup failed. Retrying from a fresh installation in 60 seconds."
+          $root = Join-Path $env:RUNNER_TEMP msys64
+          Get-Process | Where-Object { $_.Path -like "$root\*" } | Stop-Process -Force
+          if (Test-Path $root) { Remove-Item -Recurse -Force $root }
+          Start-Sleep -Seconds 60
+      - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
+        if: steps.msys2.outcome == 'failure'
+        with: *msys2
       - name: Qualify Windows ZIP
         if: runner.os == 'Windows'
         shell: msys2 {0}
