@@ -1,0 +1,84 @@
+name: CodeQL
+
+# Advanced setup, because the C++ analysis needs a real build against Qt, mpv
+# and FFmpeg. Default setup must stay off: GitHub rejects advanced results
+# while it is on.
+#
+# Swift is not analyzed. The only Swift file is the DMG background generator,
+# which runs at packaging time and never ships in Player.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  interpreted:
+    name: Analyze ${{ matrix.language }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [actions, python]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: /language:${{ matrix.language }}
+
+  cpp:
+    name: Analyze c-cpp
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      security-events: write
+    # The same Ubuntu, Qt and mpv as the DEB build in release.yml. CodeQL has to
+    # watch the compiler, so the build runs in a job container instead of
+    # docker run. Google's Docker Hub cache avoids Docker Hub's pull limits.
+    container: mirror.gcr.io/library/ubuntu:26.04
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - name: Install build dependencies
+        run: |
+          # Checkout needs git, and update/apt-update.sh isn't checked out yet.
+          for attempt in 1 2 3; do apt-get update && break; sleep 30; done
+          apt-get install -y --no-install-recommends \
+            ca-certificates git cmake build-essential qt6-declarative-dev libqt6opengl6-dev \
+            libmpv-dev libchromaprint-dev libavformat-dev libavcodec-dev libswscale-dev libswresample-dev \
+            qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts \
+            qml6-module-qtquick-templates qml6-module-qtquick-window qml6-module-qtqml-workerscript
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: c-cpp
+          build-mode: manual
+      - name: Build Player
+        run: |
+          cmake -S src/desktop -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+          cmake --build build --parallel "$(nproc)"
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: /language:c-cpp

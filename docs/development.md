@@ -6,6 +6,8 @@ Use the [root CMake build](../README.md#build-from-source) for Qt on macOS, Linu
 
 The [desktop release workflow](../.github/workflows/release.yml) tests all five OS and CPU combinations. A matching `vX.Y.Z-beta.N` or `vX.Y.Z-rc.N` tag prepares a prerelease draft, and `vX.Y.Z` prepares a stable one. An ordinary push to main runs verification only. Publication is manual. See [release qualification](../src/desktop/BETA.md#packaging-updates).
 
+[CodeQL](../.github/workflows/codeql.yml) scans the workflows, the Python scripts and the C++ on every pull request, on main and weekly. The C++ scan builds Player in the same `ubuntu:26.04` image as the DEB. [Dependabot](../.github/dependabot.yml) opens one grouped pull request a month for the workflow actions and one for the hash-pinned packaging tools. Workflow actions are pinned to commit SHAs, with the version in a comment after each one.
+
 ## Reproducing the original Swift apps
 
 The [v1.0.0 source snapshot](https://github.com/406labs/player/tree/v1.0.0) preserves the SwiftUI and GTK projects, their tests and build scripts. To reproduce either app, check out that tag in a separate directory and follow its [build and test instructions](https://github.com/406labs/player/blob/v1.0.0/docs/development.md#reproducing-the-original-swift-apps). The [original 0.4.0 packages](https://github.com/406labs/player/releases/tag/v0.4.0) remain available for rollback.

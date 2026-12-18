@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions and ideas
+    url: https://github.com/406labs/player/discussions
+    about: Ask how something works, or talk through an idea before requesting it.
+  - name: Security vulnerability
+    url: https://github.com/406labs/player/security/advisories/new
+    about: Report it privately. Never in a public issue.

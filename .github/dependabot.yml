@@ -1,0 +1,39 @@
+# Every pull request that touches release.yml or src/desktop runs the full
+# five-platform build, so each ecosystem gets one grouped pull request a month.
+# Security updates still open as soon as an advisory is published.
+version: 2
+updates:
+  # Workflow actions are pinned to commit SHAs. Dependabot updates the SHA
+  # and the version comment after it together.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: Actions
+    groups:
+      actions:
+        applies-to: version-updates
+        patterns: ["*"]
+      actions-security:
+        applies-to: security-updates
+        patterns: ["*"]
+
+  # Hash-pinned build tools: aqtinstall for the AppImage and ds-store for the DMG.
+  - package-ecosystem: pip
+    directory: /src/desktop/update
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: Packaging
+    groups:
+      packaging-tools:
+        applies-to: version-updates
+        patterns: ["*"]
+      packaging-tools-security:
+        applies-to: security-updates
+        patterns: ["*"]

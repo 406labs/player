@@ -22,10 +22,12 @@ FocusScope {
     readonly property bool audioOnly: loaded && playback.audioOnly
     // An invisible search field can still accept Space and horizontal arrows.
     onLoadedChanged: if (loaded) video.forceActiveFocus()
-    readonly property bool modalOpen: home.modalOpen || downloads.visible || navigation.visible || (headless && settings.visible) || actions.visible || help.visible || whatsNew.visible
+    // The Settings window takes the keys while it has focus. Otherwise the player's shortcuts would fire there too.
+    readonly property bool keysBlocked: modalOpen || settings.focused
+    readonly property bool modalOpen: home.modalOpen || downloads.visible || navigation.visible || settings.embedded || actions.visible || help.visible || whatsNew.visible
     // Full-size panels need the regular window. The track prompt fits either size.
     onModalOpenChanged: if (modalOpen && miniPlayer) shell.restore()
-    readonly property bool canControl: loaded && !episodes.editing && !syncPane.editing && !wave.editing && !clipDrawer.editingText && !modalOpen && !next.visible
+    readonly property bool canControl: loaded && !episodes.editing && !syncPane.editing && !wave.editing && !clipDrawer.editingText && !keysBlocked && !next.visible
     readonly property bool canStep: canControl || next.visible
     readonly property color accent: ui.accent
     readonly property bool fullscreen: !compact && shell.fullscreen
@@ -440,7 +442,9 @@ FocusScope {
     Shortcuts { id: help; accent: root.accent; transcriptEnabled: root.transcriptEnabled }
     WhatsNew { id: whatsNew; objectName: "whatsNew"; releases: releaseNotes }
     Navigation { id: navigation; shortcutsEnabled: root.canControl; accent: root.accent }
+    readonly property bool settingsOpen: settings.embedded
     function openSettings() { settings.open() }
+    function closeSettings() { settings.close() }
     function openAbout() {
         settings.page = 7
         settings.open()
@@ -607,7 +611,7 @@ FocusScope {
                ? (rail.height + 8) * rail.reveal * (1 - root.editProgress) * 100 / root.height : 0
     }
     Shortcut {
-        objectName: "escape"; sequence: "Escape"; enabled: !next.visible && !toolPopup.visible && !root.modalOpen && !home.editing && !wave.editing && !clipDrawer.editingText
+        objectName: "escape"; sequence: "Escape"; enabled: !next.visible && !toolPopup.visible && !root.keysBlocked && !home.editing && !wave.editing && !clipDrawer.editingText
         onActivated: {
             if (wave.gesture) wave.cancelDrag()
             else if (audioSync.gesture) audioSync.cancelDrag()
@@ -619,8 +623,8 @@ FocusScope {
             else shell.restore()
         }
     }
-    Shortcut { sequences: [StandardKey.Open]; enabled: !root.modalOpen && !next.visible; onActivated: playback.chooseFile() }
-    readonly property bool canToggleSync: loaded && !compact && !modalOpen && !next.visible
+    Shortcut { sequences: [StandardKey.Open]; enabled: !root.keysBlocked && !next.visible; onActivated: playback.chooseFile() }
+    readonly property bool canToggleSync: loaded && !compact && !keysBlocked && !next.visible
     // An audio-only file has no picture to match.
     readonly property bool canSyncAudio: canToggleSync && playback.hasVideo
     Shortcut {
@@ -643,15 +647,15 @@ FocusScope {
     Shortcut { sequence: "Ctrl+Shift+O"; enabled: root.canControl; onActivated: playback.chooseSubtitles() }
     Shortcut { sequence: "Ctrl+Shift+H"; enabled: root.canControl; onActivated: playback.showHistory() }
     Shortcut { sequence: "Ctrl+R"; enabled: root.canControl; onActivated: playback.reveal() }
-    Shortcut { sequence: "Ctrl+,"; enabled: !root.modalOpen && !next.visible; onActivated: settings.open() }
-    Shortcut { sequence: "Ctrl+/"; enabled: !root.modalOpen && !next.visible; onActivated: help.open() }
+    Shortcut { sequence: "Ctrl+,"; enabled: !root.keysBlocked && !next.visible; onActivated: settings.open() }
+    Shortcut { sequence: "Ctrl+/"; enabled: !root.keysBlocked && !next.visible; onActivated: help.open() }
     Shortcut {
         sequence: "Ctrl+W"; autoRepeat: false
-        enabled: Qt.platform.os !== "osx" && !root.modalOpen
+        enabled: Qt.platform.os !== "osx" && !root.keysBlocked
         onActivated: root.Window.window.close()
     }
     Shortcut { sequence: "Ctrl+Q"; onActivated: Qt.quit() }
-    Shortcut { sequence: "Ctrl+E"; enabled: root.loaded && !root.compact && !root.modalOpen && !next.visible; onActivated: root.showEpisodes = !root.showEpisodes }
+    Shortcut { sequence: "Ctrl+E"; enabled: root.loaded && !root.compact && !root.keysBlocked && !next.visible; onActivated: root.showEpisodes = !root.showEpisodes }
     Shortcut { objectName: "togglePlayback"; sequence: "F8"; autoRepeat: false; enabled: root.canControl; onActivated: playback.togglePause() }
     Keys.onPressed: event => {
         if (!root.modalOpen && event.matches(StandardKey.Close)) {
@@ -691,7 +695,7 @@ FocusScope {
     }
     Shortcut { sequences: ["F", "Meta+Ctrl+F"]; enabled: root.canControl; onActivated: shell.toggleFullscreen() }
     Shortcut {
-        sequence: "Ctrl+F"; enabled: root.canControl || (wave.editing && !root.modalOpen && !next.visible)
+        sequence: "Ctrl+F"; enabled: root.canControl || (wave.editing && !root.keysBlocked && !next.visible)
         onActivated: if (bottom.opened) wave.focusSearch(); else shell.toggleFullscreen()
     }
     Shortcut {

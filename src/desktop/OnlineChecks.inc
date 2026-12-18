@@ -9,6 +9,7 @@
             window.resize(880, 780);
             settings->setProperty("page", 5);
             fixture.storeAvailable = false;
+            if (!until("Settings finishes closing before it opens to OpenSubtitles", [&] { return !settings->isVisible(); })) return false;
             QMetaObject::invokeMethod(settings, "open");
             if (!until("online settings starts without credentials", [&] {
                 return item("openSubtitlesKey") && item("openSubtitlesKey")->isVisible() && !service->configured();
