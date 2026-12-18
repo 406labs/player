@@ -32,13 +32,19 @@ QVector<float> play(const QString &file, const QString &output, double start, co
     const char *load[] = {"loadfile", path.constData(), "replace", "-1", "pause=yes", nullptr};
     const char *add[] = {"af", "add", filter.constData(), nullptr};
     const char *seek[] = {"seek", position.constData(), "absolute+exact", nullptr};
-    bool good = mpv_initialize(mpv) >= 0 && mpv_command(mpv, load) >= 0;
+    bool good = mpv_initialize(mpv) >= 0 && mpv_command(mpv, load) >= 0, sent = false, sought = false, cued = false;
     while (good) {
         const auto *event = mpv_wait_event(mpv, 20);
         if (event->event_id == MPV_EVENT_FILE_LOADED) {
             equalizer.begin(true);
-            good = mpv_command(mpv, add) >= 0 && mpv_command(mpv, seek) >= 0 && mpv_set_property_string(mpv, "pause", "no") >= 0;
+            good = sent = mpv_command(mpv, add) >= 0 && mpv_command(mpv, seek) >= 0;
         }
+        // Resume only once the seek is done. Sound buffered before it would otherwise reach
+        // the output, from the wrong place and without the fade. The load's own restart
+        // can come after the seek was sent, so wait for the seek to begin first.
+        if (event->event_id == MPV_EVENT_SEEK && sent) sought = true;
+        if (event->event_id == MPV_EVENT_PLAYBACK_RESTART && sought && !cued)
+            good = cued = mpv_set_property_string(mpv, "pause", "no") >= 0;
         if (event->event_id == MPV_EVENT_NONE) good = false;
         if (event->event_id == MPV_EVENT_END_FILE) break;
     }
