@@ -228,6 +228,25 @@
                     mpv_free(value);
                     return text;
                 };
+                const auto shows = [&](const char *band, const QString &text) { return item(band)->property("text") == text; };
+                item("crossfadeSlider")->forceActiveFocus(Qt::TabFocusReason);
+                if (!until("crossfade starts off and scrolls into view", [&] {
+                    return inView(item("crossfadeSlider")) && item("crossfadeHint")->isVisible() && shows("crossfadeValue", "Off");
+                })) return false;
+                for (int i = 0; i < 14; ++i) keyPress(Qt::Key_Right);
+                if (!until("crossfade stops at twelve seconds", [&] { return shows("crossfadeValue", "12 s"); })) return false;
+                for (int i = 0; i < 7; ++i) keyPress(Qt::Key_Left);
+                if (!until("arrow keys change crossfade by one second", [&] {
+                    return shows("crossfadeValue", "5 s") && QSettings().value("playbackSettings/crossfade") == 5 &&
+                        item("crossfadeHint")->property("text").toString().startsWith("Blends");
+                }) || !shot("crossfade")) return false;
+                for (const char *policy : {"ask", "history", "never"}) {
+                    player.setAudioPolicy(policy);
+                    if (!until("crossfade names the setting it needs", [&] {
+                        return item("crossfadeHint")->property("text").toString().contains("Always load next") && item("crossfadeSlider")->isEnabled();
+                    })) return false;
+                }
+                player.setAudioPolicy("always");
                 sound("segmentVocal clarity")->forceActiveFocus(Qt::TabFocusReason);
                 if (!until("the equalizer starts flat and offers three presets", [&] {
                     return inView(sound("segmentVocal clarity")) && sound("segmentFlat")->property("active").toBool() &&
@@ -241,15 +260,16 @@
                     PreviewImages images;
                     Playback spare(&images, history, true);
                     Preferences reopened(spare);
-                    if (reopened.property("equalizer") != "bass") {
-                        qCritical("FAIL the equalizer loads the saved preset");
+                    if (reopened.property("crossfade") != 5 || reopened.property("equalizer") != "bass") {
+                        qCritical("FAIL crossfade and the equalizer load their saved values");
                         return false;
                     }
                     QSettings saved;
+                    saved.setValue("playbackSettings/crossfade", 40);
                     saved.setValue("playbackSettings/equalizer", "custom");
                     Preferences repaired(spare);
-                    if (repaired.property("equalizer") != "flat") {
-                        qCritical("FAIL unsupported equalizer choices fall back to Flat");
+                    if (repaired.property("crossfade") != 12 || repaired.property("equalizer") != "flat") {
+                        qCritical("FAIL unsupported crossfade and equalizer values load as valid ones");
                         return false;
                     }
                     qInfo("PASS the equalizer loads saved presets and falls back to Flat for Custom");
@@ -348,7 +368,7 @@
                     && QSettings().value("playbackSettings/audioView") == "horizon"
                     && QSettings().value("playbackSettings/audioColors") == "original"
                     && QSettings().value("playbackSettings/audioIntensity") == "normal"
-                    && QSettings().value("playbackSettings/equalizer") == "flat";
+                    && QSettings().value("playbackSettings/crossfade") == 0 && QSettings().value("playbackSettings/equalizer") == "flat";
             })) return false;
             click(item("subtitleSettings"), .5);
             if (!until("subtitle settings opens", [&] {

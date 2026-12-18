@@ -90,19 +90,19 @@ private:
         // mpv's software ASS blitter assumes every glyph fits the current
         // frame. The RGBA blitter clips to the destination on resize. Reset
         // the option when a new GL context reuses the same mpv handle.
-        const int osd = mpv_set_option_string(player->handle(), "force-rgba-osd-rendering",
+        const int osd = mpv_set_option_string(player->videoHandle(), "force-rgba-osd-rendering",
                                               softwareSurface ? "yes" : "no");
         if (osd < 0) qWarning("Cannot configure subtitle rendering: %s", mpv_error_string(osd));
         if (softwareSurface) {
             // These virtual and software renderers do not supply a video decoder.
             // Configure before context creation, which otherwise probes interop drivers.
-            mpv_set_option_string(player->handle(), "gpu-hwdec-interop", "no");
-            mpv_set_option_string(player->handle(), "hwdec", "no");
+            mpv_set_option_string(player->videoHandle(), "gpu-hwdec-interop", "no");
+            mpv_set_option_string(player->videoHandle(), "hwdec", "no");
             qInfo("Using software video rendering on %s", renderer.constData());
             params[0].data = const_cast<char *>(MPV_RENDER_API_TYPE_SW);
             params[1] = {MPV_RENDER_PARAM_INVALID, nullptr};
         }
-        int result = mpv_render_context_create(&context, player->handle(), params);
+        int result = mpv_render_context_create(&context, player->videoHandle(), params);
         if (result < 0) {
             QMetaObject::invokeMethod(player, [p = player, result] { p->fail(mpv_error_string(result)); }, Qt::QueuedConnection);
             return;
