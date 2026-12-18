@@ -193,7 +193,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm]
+        # Each builds on the oldest Ubuntu it supports. Qt's ARM64 binaries need glibc 2.38.
+        include:
+          - os: ubuntu-24.04
+            oldest: ubuntu:22.04
+          - os: ubuntu-24.04-arm
+            oldest: ubuntu:24.04
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
@@ -201,12 +206,27 @@ jobs:
         with:
           persist-credentials: false
       - name: Build on the oldest supported Ubuntu
+        env:
+          IMAGE: ${{ matrix.oldest }}
         run: |
-          bash src/desktop/update/pull-ci-image.sh ubuntu:24.04
-          docker run --rm -v "$PWD:/player" -w /player/src/desktop ubuntu:24.04 \
+          bash src/desktop/update/pull-ci-image.sh "$IMAGE"
+          docker run --rm -v "$PWD:/player" -w /player/src/desktop "$IMAGE" \
             bash update/prepare-appimage.sh dist -DPLAYER_DEV_BUILD=OFF
+      - name: Check a clean Ubuntu 22.04
+        if: matrix.oldest == 'ubuntu:22.04'
+        run: |
+          docker run --rm -v "$PWD:/player:ro" -w /player/src/desktop -e DEBIAN_FRONTEND=noninteractive \
+            ubuntu:22.04 bash -ec '
+              bash update/apt-update.sh
+              apt-get install -y --no-install-recommends \
+                xvfb xauth weston fonts-dejavu-core dbus gnome-keyring python3-gi \
+                libgl1-mesa-dri libgl1 libegl1 libgbm1 libasound2 libharfbuzz0b libfribidi0 libfontconfig1 \
+                libsm6 libx11-xcb1 libxcb-dri3-0 libwayland-client0
+              bash update/qualify-appimage.sh dist/*.AppImage
+            '
       - name: Check a clean Ubuntu 24.04
         run: |
+          bash src/desktop/update/pull-ci-image.sh ubuntu:24.04
           docker run --rm -v "$PWD:/player:ro" -w /player/src/desktop -e DEBIAN_FRONTEND=noninteractive \
             ubuntu:24.04 bash -ec '
               bash update/apt-update.sh
@@ -293,7 +313,7 @@ jobs:
           else
             [[ $GITHUB_REF_TYPE == tag && $GITHUB_REF_NAME == "$tag" ]] || { echo "Stable drafts require a matching tag"; exit 1; }
             title="Player ${tag#v}"
-            notes="Unsigned build. On macOS open the DMG and drag Player to Applications. The in-app updater uses the ZIP. On Windows run the MSI, which installs for your account without an administrator, or use the portable ZIP. Ubuntu 26.04 uses the DEB. Other Linux distributions from 2024 or later use the AppImage: make it executable, then open it."
+            notes="Unsigned build. On macOS open the DMG and drag Player to Applications. The in-app updater uses the ZIP. On Windows run the MSI, which installs for your account without an administrator, or use the portable ZIP. Ubuntu 26.04 uses the DEB. Other Linux distributions from 2022 or later (2024 or later on ARM64) use the AppImage: make it executable, then open it."
           fi
           notes="$changes"$'\n\n### Install\n\n'"$notes"
           shopt -s nullglob

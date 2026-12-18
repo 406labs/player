@@ -16,7 +16,7 @@ The MSI registers exactly what the portable copy does: [`msi-registration`](wind
 
 ## AppImage on Linux
 
-Ubuntu 26.04 has a DEB. Everywhere else, use `Player-X.Y.Z-Linux-<arch>.AppImage`. It needs glibc 2.39 or newer (Ubuntu 24.04, Debian 13, Fedora 40) and a desktop with working OpenGL. Qt, mpv, FFmpeg and `secret-tool` are inside, so there is nothing else to install.
+Ubuntu 26.04 has a DEB. Everywhere else, use `Player-X.Y.Z-Linux-<arch>.AppImage`. The x64 AppImage needs glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36). The ARM64 one needs glibc 2.39 or newer (Ubuntu 24.04, Debian 13, Fedora 40), because Qt's ARM64 libraries do. Both need a desktop with working OpenGL. Qt, mpv, FFmpeg and `secret-tool` are inside, so there is nothing else to install.
 
 ```sh
 chmod +x Player-*.AppImage

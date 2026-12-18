@@ -28,8 +28,11 @@ check_version "$image"
 check_version env -u APPIMAGE_EXTRACT_AND_RUN "$image" --appimage-extract-and-run
 (cd "$work" && "$image" --appimage-extract >/dev/null)
 tools=$work/squashfs-root/usr/bin
-missing=$(find "$work/squashfs-root" -type f \( -name '*.so*' -o -perm -u+x \) -exec ldd {} + 2>/dev/null | grep 'not found' | sort -u || true)
-[[ -z $missing ]] || { echo "Libraries missing on this system:" >&2; echo "$missing" >&2; exit 1; }
+# The system's libwayland-client and libstdc++ stand in for bundled copies, so check every
+# function the AppImage calls, not just every library.
+missing=$(find "$work/squashfs-root" -type f \( -name '*.so*' -o -perm -u+x \) -exec ldd -r {} + 2>/dev/null |
+    grep -E 'not found|undefined symbol' | sort -u || true)
+[[ -z $missing ]] || { echo "Libraries or functions missing on this system:" >&2; echo "$missing" >&2; exit 1; }
 
 # The smoke test counts bright subtitle pixels, and thinner default fonts fall short.
 mkdir "$work/fonts"
@@ -47,7 +50,12 @@ desktop=(dbus-run-session -- python3 -B "$here/linux/test_desktop.py" "$image" "
 echo "Testing X11"
 xvfb-run -a "${desktop[@]}"
 echo "Testing Wayland"
-weston --backend=headless --renderer=pixman --socket=player-appimage --idle-time=0 --log="$work/weston.log" &
+# Weston 11 and older (Ubuntu 22.04 has 9) name backends by module and have no --renderer.
+headless=(--backend=headless --renderer=pixman)
+if [[ $(weston --version) =~ ([0-9]+)\. ]] && ((BASH_REMATCH[1] < 12)); then
+    headless=(--backend=headless-backend.so --use-pixman)
+fi
+weston "${headless[@]}" --socket=player-appimage --idle-time=0 --log="$work/weston.log" &
 compositor=$!
 trap 'kill "$compositor" 2>/dev/null || true; rm -rf "$work"' EXIT
 for ((i = 0; i < 100; i++)); do [[ -S $XDG_RUNTIME_DIR/player-appimage ]] && break; sleep 0.1; done
