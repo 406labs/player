@@ -1160,12 +1160,20 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             QEnterEvent enter(point, point, window.mapToGlobal(point));
             QCoreApplication::sendEvent(&window, &enter);
         };
+        // The idle timer also hides the controls, three seconds later. Check before
+        // any events run, so slow frames can't make the slide miss a deadline.
+        const auto hidesAtOnce = [&](const char *name) {
+            const bool idle = root.property("controlsIdle").toBool();
+            if (idle) qInfo("PASS %s", name);
+            else qCritical("FAIL %s", name);
+            return idle;
+        };
         pointer(video, .4, QEvent::MouseMove);
         QElapsedTimer idleTime;
-        idleTime.start();
         leaveWindow();
-        if (!waitForSlide("leaving PiP immediately slides controls and subtitles down", [&] {
-            return idleTime.elapsed() < 1000 && !rail->isEnabled() && sliding();
+        if (!hidesAtOnce("leaving PiP hides the controls without waiting for the idle timer")) return false;
+        if (!waitForSlide("leaving PiP slides controls and subtitles down", [&] {
+            return !rail->isEnabled() && sliding();
         })) return false;
         if (!until("PiP exit lowers paused subtitles", [&] {
             return hiddenControls() && captionBottom() > raised + rail->height() / 2;
@@ -1204,12 +1212,10 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         if (!until("PiP keeps controls visible during a scrub outside", [&] {
             return rail->property("dragging").toBool() && shownControls();
         })) return false;
-        idleTime.restart();
         mouse({timeline->mapToScene({timeline->width() / 2, 0}).x(), root.height() + 10},
               QEvent::MouseButtonRelease, Qt::NoButton);
-        if (!until("releasing the scrub outside PiP hides the controls", [&] {
-            return idleTime.elapsed() < 1000 && hiddenControls();
-        })) return false;
+        if (!hidesAtOnce("releasing the scrub outside PiP hides the controls without waiting for the idle timer")) return false;
+        if (!until("PiP controls finish hiding after the scrub", hiddenControls)) return false;
         enterWindow();
         if (!until("PiP reopens after the scrub", shownControls)) return false;
         const auto drag = [&](QPointF start, QPointF delta) {
