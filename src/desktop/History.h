@@ -3,8 +3,10 @@
 #include <QCache>
 #include <QQuickImageProvider>
 #include <QThreadPool>
+#include <QTimer>
 #include <QObject>
 #include <QVariant>
+#include <functional>
 
 class HistoryStills final : public QQuickAsyncImageProvider {
 public:
@@ -24,6 +26,7 @@ private:
 class History final : public QObject {
     Q_OBJECT
     Q_PROPERTY(QVariantList groups READ groups NOTIFY changed)
+    Q_PROPERTY(QString removedName READ removedName NOTIFY removalChanged)
     Q_PROPERTY(QString folderName READ folderName NOTIFY folderChanged)
     Q_PROPERTY(QVariantMap records READ records NOTIFY folderChanged)
     Q_PROPERTY(QString folderStatus MEMBER status NOTIFY folderChanged)
@@ -37,6 +40,7 @@ public:
     void updateProgress(const QString &path, double position, double duration, int bookmarkCount = 0,
                         const QString &chapter = {});
     QVariantList groups() const;
+    QString removedName() const { return removalName; }
     QString folderName() const { return activeFolder.isEmpty() ? QString() : QDir(activeFolder).dirName(); }
     QVariantMap records() const { return episodeRecords; }
 
@@ -47,6 +51,7 @@ public:
     Q_INVOKABLE void expand(const QString &folder, bool audio, bool expanded);
     Q_INVOKABLE void removeFile(const QString &path);
     Q_INVOKABLE void removeFolder(const QString &folder, bool audio);
+    Q_INVOKABLE void undoRemoval();
     Q_INVOKABLE void clear();
     Q_INVOKABLE void clearType(bool audio);
     Q_INVOKABLE bool reveal(const QString &folder) const;
@@ -56,10 +61,13 @@ public:
     Q_INVOKABLE QVariantMap progress(double position, double duration) const;
 signals:
     void changed();
+    void removalChanged();
     void folderChanged();
     void revealFailed();
 private:
     void persist();
+    void removeMatching(const QString &name, const std::function<bool(const QVariantMap &)> &matches);
+    void forgetRemoval();
     void scan(const QString &folder);
     QHash<QString, bool> folderTypes(const QString &folder, QStringList *bookmarked = nullptr) const;
     struct Section {
@@ -77,6 +85,9 @@ private:
     bool scanUpdatePending = false;
     bool needsProgress = false;
     QVariantList entries;
+    QList<QPair<int, QVariant>> removed;
+    QString removalName;
+    QTimer removalTimer;
     unsigned revision = 0, episodeRevision = 0;
     QString activeFolder, status;
     QVariantMap episodeRecords;

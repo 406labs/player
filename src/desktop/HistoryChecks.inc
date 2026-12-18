@@ -77,6 +77,25 @@
             const auto latest = history.groups().first().toMap();
             const auto dir = latest["folder"].toString();
             const auto path = latest["path"].toString();
+            history.updateProgress(path, 4, 12, 3, "Middle");
+            const auto savedHistory = [] { return QSettings().value("history/recent").toByteArray(); };
+            const auto beforeCard = savedHistory();
+            auto *undo = item("historyUndo");
+            if (!until("the folder card offers removal", [&] {
+                return undo && !undo->isVisible() && firstCard() && firstCard()->findChild<QQuickItem *>("historyRemoveCard");
+            })) return false;
+            click(firstCard()->findChild<QQuickItem *>("historyRemoveCard"), .5);
+            window.resize(320, 200);
+            if (!until("Undo stays visible after removing the last card in a small window", [&] {
+                return History().groups().isEmpty() && undo->isVisible() && history.removedName() == QDir(dir).dirName()
+                    && root.boundingRect().contains(undo->mapRectToScene(undo->boundingRect()));
+            })) return false;
+            if (!output.isEmpty()) capture().save(output + ".history-undo.png");
+            click(undo, .5);
+            if (!until("Undo restores both saved rows in order with their dates, progress and bookmarks", [&] {
+                return !undo->isVisible() && savedHistory() == beforeCard && entries->property("count") == 1;
+            })) return false;
+            window.resize(savedSize);
             history.removeFile(path);
             history.expand(dir, false, true);
             if (!until("See Files includes media outside history in natural order", [&] {
@@ -115,6 +134,20 @@
             click(cancel,.5);
             if (!until("Cancel closes file actions without removing history", [&] {
                 return !item("historyHome")->property("modalOpen").toBool() && history.groups().size()==1;
+            })) return false;
+            const auto beforeFile = savedHistory();
+            if (!QMetaObject::invokeMethod(item("historyHome"), "showOptions", Q_ARG(QVariant, QVariant(entry)))) return false;
+            if (!until("file actions reopen", [&] {
+                return root.findChild<QObject *>("historyOptions")->property("opened").toBool();
+            })) return false;
+            click(remove, .5);
+            if (!until("removing a file offers Undo by filename", [&] {
+                return History().groups().isEmpty() && undo->isVisible() && history.removedName() == entry["name"].toString()
+                    && !item("historyHome")->property("modalOpen").toBool();
+            })) return false;
+            click(undo, .5);
+            if (!until("Undo restores only the last file removal", [&] {
+                return !undo->isVisible() && savedHistory() == beforeFile && firstCard();
             })) return false;
             window.resize(800, 400);
             frame();

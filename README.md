@@ -44,6 +44,7 @@ On a fresh Mac or Linux profile, quit the original app and choose **Import from 
 ## Watching a series
 
 - **Resume by folder.** History groups episodes together. Continue where you stopped or open **See Files** to choose another episode, including one you haven’t played yet.
+- **Undo a removal.** After removing a folder card or a single file from History, select **Undo** within five seconds to restore the last removal. Your files, playback positions and bookmarks stay intact.
 - **Skip intros and outros.** Player checks chapters and compares audio fingerprints across nearby episodes. Press **I** during a marked section to skip it. Automatic skipping is optional.
 - **Fix subtitle timing.** Press **⌘S** on macOS or **Ctrl+S** elsewhere. Search for a line, drag it against the audio waveform and export a synced SRT or styled ASS file.
 - **Keep a scene.** Bookmark a moment with **B** or mark a range and export a clip with FFmpeg.
