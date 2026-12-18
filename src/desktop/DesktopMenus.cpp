@@ -148,6 +148,11 @@ DesktopMenus::DesktopMenus(QQuickWindow &window, QQuickItem &root, Playback &pla
     });
 
     auto *view = menu(tr("&View"));
+    auto *ratios = view->addMenu(tr("Aspect Ratio"));
+    for (int i = 0; i < player.aspectRatios.size(); ++i) {
+        auto *action = ratios->addAction(player.aspectRatios[i], [&player, i] { player.chooseAspect(i); });
+        action->setCheckable(true);
+    }
     auto *episodes = view->addAction(tr("Episodes"), [&root] {
         root.setProperty("showEpisodes", !root.property("showEpisodes").toBool());
     });
@@ -159,6 +164,9 @@ DesktopMenus::DesktopMenus(QQuickWindow &window, QQuickItem &root, Playback &pla
     connect(view, &QMenu::aboutToShow, this, [=, &root, &player] {
         const bool active = root.property("canControl").toBool();
         const bool compact = root.property("compact").toBool();
+        ratios->setEnabled(active && player.hasVideo);
+        const auto choices = ratios->actions();
+        for (int i = 0; i < choices.size(); ++i) choices[i]->setChecked(i == player.aspectIndex);
         episodes->setChecked(root.property("showEpisodes").toBool());
         episodes->setEnabled(active && !compact);
         sync->setChecked(root.property("visualSyncOpen").toBool());

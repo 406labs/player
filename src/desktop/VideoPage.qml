@@ -27,6 +27,11 @@ Column {
                 : qsTr("Applies immediately, including during playback.")
         }
         SettingsCheck {
+            objectName: "rememberAspect"
+            text: qsTr("Remember aspect ratio for each video")
+            checked: prefs.rememberAspect; onToggled: prefs.rememberAspect = checked
+        }
+        SettingsCheck {
             objectName: "timelinePreviews"
             text: qsTr("Show timeline thumbnails on hover")
             checked: prefs.previews; onToggled: prefs.previews = checked

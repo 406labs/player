@@ -316,6 +316,10 @@
                 return scale() == highScale && QSettings().value("playbackSettings/quality").toInt() == 2 &&
                     status && status->property("text").toString().contains("Software rendering") == softwareVideo;
             })) return false;
+            click(item("rememberAspect"), .5);
+            if (!until("Video can remember each file's aspect ratio", [&] {
+                return QSettings().value("playbackSettings/rememberAspect").toBool();
+            })) return false;
             click(item("timelinePreviews"), .5);
             if (!until("preview setting switches off", [&] { return !prefs->property("previews").toBool(); })) return false;
             click(item("autoIntro"), .5);
@@ -338,7 +342,8 @@
             click(item("resetSettings"), .5);
             if (!until("one reset restores General, Video and Audio defaults", [&] {
                 return prefs->property("rememberVolume").toBool() && prefs->property("rememberTrackChoices").toBool() &&
-                    prefs->property("previews").toBool() && player.videoPolicy() == "ask" && player.audioPolicy() == "ask" &&
+                    prefs->property("previews").toBool() && !prefs->property("rememberAspect").toBool() &&
+                    player.videoPolicy() == "ask" && player.audioPolicy() == "ask" &&
                     !QSettings().value("segments/intro").toBool()
                     && QSettings().value("playbackSettings/audioView") == "horizon"
                     && QSettings().value("playbackSettings/audioColors") == "original"

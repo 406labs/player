@@ -77,6 +77,7 @@ int main(int argc, char **argv) {
     CHECK(record.audioKey == QStringLiteral("embedded:4:aac:Main \u00b7 en"));
     CHECK(PlaybackStore::trackKey(false, 3, -1, "srt", {}, {}) == "embedded:3:srt:Subtitle 3");
     record.subtitleKey = "off";
+    record.aspectRatio = "1.85:1";
     record.setDelay(true, record.audioKey, .2);
     record.setDelay(true, "Spanish", -.1);
     record.setDelay(false, "English", 2);
@@ -96,6 +97,8 @@ int main(int argc, char **argv) {
     auto restored = store.load(moved);
     CHECK(restored.watched() && restored.resumePosition() == 0 && restored.duration == 100);
     CHECK(restored.audioKey == record.audioKey && restored.subtitleKey == "off");
+    CHECK(restored.aspectRatio == "1.85:1" && store.load(other).aspectRatio.isEmpty());
+    restored.aspectRatio.clear();
     CHECK(restored.delay(true, record.audioKey) == .2 && restored.delay(true, "Spanish") == -.1);
     CHECK(restored.delay(false, "English") == 2 && restored.subtitleRate("English") == 1.001);
     auto timing = restored.subtitleTiming("English");
@@ -109,6 +112,7 @@ int main(int argc, char **argv) {
     CHECK(timing.rate == 1.01 && timing.videoTime(110, 110) == 115);
     restored.setSubtitleTiming("Spanish", timing);
     CHECK(store.save(moved, restored));
+    CHECK(store.load(moved).aspectRatio.isEmpty());
     CHECK(store.load(moved).subtitleTiming("Spanish").videoTime(110, 110) == 115);
     CHECK(store.load(moved).subtitleTiming("English").shift(90) == -1);
     const QByteArray raw = "1\r\n00:00:01,000 --> 00:00:05,000\r\n<i>First</i>\r\n\r\n"
