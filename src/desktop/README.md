@@ -152,9 +152,11 @@ Choose the visualizer's colors above the previews. **Original** keeps each scene
 
 **Visualizer intensity** sets how strongly every visualizer reacts to the music: **Gentle** for subtler motion, **Normal** (the default) or **Intense** for a stronger response. It does not change the volume. Mixtape’s meters are off while paused, so the change shows there when playback resumes.
 
-Right-click the visualizer and open **Equalizer** to switch between **Flat** (the default), **Bass boost** and **Vocal clarity**. A checkmark shows the current choice. Changes apply immediately without opening Settings.
+Right-click the visualizer and open **Equalizer** to switch between **Flat** (the default), **Bass boost**, **Vocal clarity** and your saved **Custom** sound. A checkmark shows the current choice. Changes apply immediately without opening Settings.
 
-You can also select a preset in **Settings → Playback → Audio**. Player limits the loudest peaks so a boost doesn’t distort. At full volume, that can make loud music quieter, so leave the volume a little lower for the strongest effect. Player remembers your choice. The equalizer applies to audio files only, and the visualizer keeps following the original sound.
+You can also choose a sound in **Settings → Playback → Audio**. Open **Advanced** there to tune bass (60 Hz), low mids (250 Hz), mids (1 kHz), presence (3.5 kHz) and treble (10 kHz) by up to 12 dB either way. Drag a band, or focus it and use the arrow keys to move it 1 dB at a time. The curve behind the bands shows how they add up. Moving a band switches to **Custom**, and the playing track changes without restarting. **Reset bands** returns every band to 0 dB.
+
+Choosing a preset keeps your Custom levels for later. Player limits the loudest peaks so a boost doesn’t distort. At full volume, that can make loud music quieter, so leave the volume a little lower for the strongest effect. Player remembers your choice and Custom levels. The equalizer applies to audio files only, and the visualizer keeps following the original sound.
 
 Player shows the title, artist and embedded cover when available. Untagged files use the filename and a record icon. The visualizer responds to the selected track even when muted and stops when you pause. It analyzes short sections locally with FFmpeg. Video files keep their normal picture.
 

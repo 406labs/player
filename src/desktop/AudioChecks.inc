@@ -56,12 +56,12 @@
                 openSubmenu(item("menuEqualizer"));
                 auto *preset = item((QByteArray("menuPreset_") + name).constData());
                 if (!until("the submenu marks the current sound and fits inside Player", [&] {
-                    for (const char *key : {"flat", "bass", "vocal"}) {
+                    for (const char *key : {"flat", "bass", "vocal", "custom"}) {
                         auto *row = item((QByteArray("menuPreset_") + key).constData());
                         if (!row || !row->isVisible() || !root.boundingRect().contains(row->mapRectToScene(row->boundingRect())) ||
                             row->property("checked").toBool() != (QSettings().value("playbackSettings/equalizer", "flat") == key)) return false;
                     }
-                    return !item("menuPreset_custom");
+                    return true;
                 })) return false;
                 click(preset, .5);
                 return until("the preset applies without opening Settings or changing playback state", [&] {
@@ -69,7 +69,7 @@
                         player.paused == paused && QSettings().value("playbackSettings/equalizer") == name;
                 });
             };
-            if (!choosePreset("bass") || !choosePreset("flat")) return false;
+            if (!choosePreset("bass") || !choosePreset("custom") || !choosePreset("flat")) return false;
             const auto choose = [&](const QString &name) {
                 const bool paused = player.paused;
                 const double before = player.position;
@@ -259,6 +259,18 @@
                 player.seek(3.);
                 if (!filters().contains("f=3500:t=o:w=2:g=4")) { qCritical() << "FAIL a seek keeps the current levels" << filters(); return false; }
                 if (!until("seeking keeps playing with the equalizer", [&] { return player.position > 3.2 && !player.paused; })) return false;
+                // Custom keeps its levels while a preset plays, and the submenu brings them back.
+                QMetaObject::invokeMethod(colorPrefs, "setCustomBand", Q_ARG(int, 0), Q_ARG(int, 5));
+                const double moved = player.position;
+                if (!until("moving a band applies Custom without restarting the track", [&] {
+                    return colorPrefs->property("equalizer") == "custom" && player.position > moved + .3 && !player.paused;
+                }) || !choosePreset("bass") || !choosePreset("custom")) return false;
+                player.seek(4.);
+                if (!filters().contains("f=60:t=o:w=2:g=5") || !filters().contains("f=3500:t=o:w=2:g=0")) {
+                    qCritical() << "FAIL the submenu reapplies the saved Custom levels" << filters();
+                    return false;
+                }
+                if (!choosePreset("vocal")) return false;
                 const int usual = player.volume();
                 char *format = mpv_get_property_string(player.handle(), "audio-format");
                 const bool floating = QByteArray(format) == "float";

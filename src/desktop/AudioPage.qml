@@ -6,6 +6,14 @@ import PlayerPrototype 1.0
 Column {
     id: page
     readonly property bool compact: Window.height < 600
+    function showAdvanced() {
+        advanced.expanded = true
+        // The card grows before the next layout pass.
+        equalizer.column.forceLayout()
+        page.forceLayout()
+        revealAdvanced(tuning)
+    }
+    signal revealAdvanced(Item section)
     spacing: compact ? 8 : 20
     SettingsText { title: true; text: qsTr("Audio") }
     DefaultPlayerCard { forAudio: true }
@@ -103,6 +111,7 @@ Column {
         }
     }
     SettingsCard {
+        id: equalizer
         spacing: page.compact ? 8 : 12
         Item {
             // The segments move below the heading when they don't fit beside it.
@@ -117,18 +126,71 @@ Column {
             SettingsSegments {
                 id: sounds
                 objectName: "equalizerSounds"
-                readonly property var keys: ["flat", "bass", "vocal"]
+                readonly property var keys: ["flat", "bass", "vocal", "custom"]
                 x: parent.stacked ? 0 : parent.width - width
                 y: parent.stacked ? heading.height + 8 : 0
                 label: qsTr("Equalizer")
-                options: [qsTr("Flat"), qsTr("Bass boost"), qsTr("Vocal clarity")]
+                options: [qsTr("Flat"), qsTr("Bass boost"), qsTr("Vocal clarity"), qsTr("Custom")]
                 current: keys.indexOf(prefs.equalizer)
-                onChosen: index => prefs.equalizer = keys[index]
+                onChosen: index => {
+                    prefs.equalizer = keys[index]
+                    if (prefs.equalizer === "custom" && !advanced.expanded) page.showAdvanced()
+                }
             }
         }
         SettingsText {
             secondary: true
             text: qsTr("Applies to audio files. Videos keep their original sound.")
+        }
+        Button {
+            id: advanced
+            objectName: "equalizerAdvanced"
+            property bool expanded: false
+            Component.onCompleted: expanded = prefs.equalizer === "custom"
+            text: qsTr("Advanced")
+            height: 24; padding: 4; leftPadding: 0
+            Accessible.checkable: true
+            Accessible.checked: expanded
+            onClicked: expanded ? expanded = false : page.showAdvanced()
+            background: Rectangle {
+                x: -4; width: parent.width + 4; radius: 5
+                color: advanced.hovered ? ui.field : "transparent"
+                border.color: advanced.visualFocus ? ui.ink : "transparent"
+            }
+            contentItem: Row {
+                spacing: 6
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: advanced.text; color: ui.text; font.pixelSize: 13; font.weight: Font.Medium
+                }
+                HistoryGlyph {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 12; height: 12
+                    symbol: advanced.expanded ? "up" : "down"
+                }
+            }
+        }
+        Column {
+            id: tuning
+            visible: advanced.expanded
+            width: parent.width; spacing: page.compact ? 8 : 12
+            SettingsText {
+                visible: prefs.equalizer !== "custom"
+                secondary: true
+                text: qsTr("These are your Custom levels. Moving a band switches to Custom.")
+            }
+            EqualizerBands {
+                width: parent.width
+                compact: page.compact
+                levels: prefs.customBands
+                active: prefs.equalizer === "custom"
+                onMoved: (band, gain) => prefs.setCustomBand(band, gain)
+            }
+            SettingsButton {
+                objectName: "resetEqualizer"
+                text: qsTr("Reset bands")
+                onClicked: prefs.resetCustomBands()
+            }
         }
     }
 }

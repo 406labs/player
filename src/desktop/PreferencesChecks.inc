@@ -228,36 +228,90 @@
                     mpv_free(value);
                     return text;
                 };
-                sound("segmentVocal clarity")->forceActiveFocus(Qt::TabFocusReason);
-                if (!until("the equalizer starts flat and offers three presets", [&] {
-                    return inView(sound("segmentVocal clarity")) && sound("segmentFlat")->property("active").toBool() &&
-                        !sound("segmentCustom") && prefs->property("equalizer") == "flat";
+                // The bands come from a Repeater, so they are only in the visual tree.
+                const auto band = [&](const char *key, const char *part = "Slider") {
+                    return visualChild(window.contentItem(), (QByteArray("equalizer") + key + part).constData());
+                };
+                const auto shows = [&](const char *key, const QString &text) {
+                    auto *value = band(key, "Value");
+                    return value && value->property("text") == text;
+                };
+                const auto bandsShow = [&](const QStringList &texts) {
+                    const char *keys[] = {"Bass", "LowMids", "Mids", "Presence", "Treble"};
+                    for (int i = 0; i < 5; ++i) if (!shows(keys[i], texts[i])) return false;
+                    return true;
+                };
+                const QStringList zero(5, "0 dB");
+                auto *advanced = item("equalizerAdvanced");
+                // Settings scrolls to a control reached with the keyboard.
+                sound("segmentCustom")->forceActiveFocus(Qt::TabFocusReason);
+                if (!until("the equalizer starts flat with Advanced closed", [&] {
+                    return inView(sound("segmentCustom")) && sound("segmentFlat")->property("active").toBool() &&
+                        advanced && advanced->isVisible() && !advanced->property("expanded").toBool() &&
+                        band("Bass") && !band("Bass")->isVisible() && prefs->property("equalizer") == "flat";
                 }) || !shot("equalizer-flat")) return false;
-                click(sound("segmentBass boost"), .5);
-                if (!until("the selected preset leaves the open video alone", [&] {
-                    return prefs->property("equalizer") == "bass" && player.hasVideo && filters().isEmpty();
+                advanced->forceActiveFocus(Qt::TabFocusReason);
+                if (!until("Advanced scrolls into view", [&] { return inView(advanced); })) return false;
+                click(advanced, .5);
+                if (!until("Advanced shows five Custom bands at zero without changing the sound", [&] {
+                    return advanced->property("expanded").toBool() && band("Bass")->isVisible() && band("Treble")->isVisible() &&
+                        inView(band("Treble")) && bandsShow(zero) && prefs->property("equalizer") == "flat";
                 })) return false;
                 {
+                    // Drag the bass handle from 0 dB to +6 dB.
+                    auto *bass = band("Bass");
+                    const auto at = [&](double gain) {
+                        return bass->mapToScene({bass->width() / 2, 8 + (12 - gain) / 24 * (bass->height() - 16)});
+                    };
+                    mouse(at(0), QEvent::MouseButtonPress, Qt::LeftButton);
+                    for (double gain = .5; gain <= 6; gain += .5) mouse(at(gain), QEvent::MouseMove, Qt::LeftButton);
+                    mouse(at(6), QEvent::MouseButtonRelease, Qt::NoButton);
+                }
+                if (!until("dragging a band shows its gain and switches to Custom", [&] {
+                    return shows("Bass", "+6 dB") && prefs->property("equalizer") == "custom" &&
+                        sound("segmentCustom")->property("active").toBool() &&
+                        QSettings().value("playbackSettings/equalizerBass") == 6;
+                })) return false;
+                band("Treble")->forceActiveFocus(Qt::TabFocusReason);
+                for (const auto key : {Qt::Key_Down, Qt::Key_Down, Qt::Key_Down, Qt::Key_Down, Qt::Key_Right, Qt::Key_Up, Qt::Key_Left})
+                    keyPress(key);
+                if (!until("arrow keys move a band by one decibel and the value shows its sign", [&] {
+                    return shows("Treble", QStringLiteral("−3 dB")) && QSettings().value("playbackSettings/equalizerTreble") == -3 &&
+                        band("Treble")->property("value").toInt() == -3;
+                }) || !shot("equalizer-custom")) return false;
+                click(sound("segmentBass boost"), .5);
+                if (!until("a preset keeps the Custom levels and leaves the open video alone", [&] {
+                    return prefs->property("equalizer") == "bass" && band("Bass")->isVisible() &&
+                        bandsShow({"+6 dB", "0 dB", "0 dB", "0 dB", QStringLiteral("−3 dB")}) &&
+                        player.hasVideo && filters().isEmpty();
+                }) || !shot("equalizer-preset")) return false;
+                {
+                    // Preferences changes its player's rendering, so load these with another one.
                     PreviewImages images;
                     Playback spare(&images, history, true);
                     Preferences reopened(spare);
-                    if (reopened.property("equalizer") != "bass") {
-                        qCritical("FAIL the equalizer loads the saved preset");
+                    if (reopened.property("equalizer") != "bass" ||
+                        reopened.property("customBands") != QVariantList{6, 0, 0, 0, -3}) {
+                        qCritical() << "FAIL the equalizer loads its saved choice and Custom levels" << reopened.property("customBands");
                         return false;
                     }
                     QSettings saved;
-                    saved.setValue("playbackSettings/equalizer", "custom");
+                    saved.setValue("playbackSettings/equalizer", "louder");
+                    saved.setValue("playbackSettings/equalizerBass", 99);
+                    saved.setValue("playbackSettings/equalizerTreble", "high");
                     Preferences repaired(spare);
-                    if (repaired.property("equalizer") != "flat") {
-                        qCritical("FAIL unsupported equalizer choices fall back to Flat");
+                    if (repaired.property("equalizer") != "flat" ||
+                        repaired.property("customBands") != QVariantList{12, 0, 0, 0, 0}) {
+                        qCritical() << "FAIL invalid equalizer settings load as valid ones" << repaired.property("customBands");
                         return false;
                     }
-                    qInfo("PASS the equalizer loads saved presets and falls back to Flat for Custom");
+                    qInfo("PASS the equalizer loads saved levels and repairs invalid ones");
                 }
                 const auto size = window.size();
                 window.resize(660, 360);
                 item("audioSettings")->forceActiveFocus(Qt::TabFocusReason);
                 bool reached = false;
+                QSet<QQuickItem *> bands;
                 // macOS otherwise moves Tab only between text fields and lists.
                 auto *hints = QGuiApplication::styleHints();
                 const auto tabs = hints->tabFocusBehavior();
@@ -277,11 +331,21 @@
                         if (!output.isEmpty()) capture().save(output + ".failed.png");
                         return false;
                     }
-                    reached = focused == sound("segmentVocal clarity");
+                    if (focused->objectName().startsWith("equalizer") && focused->objectName().endsWith("Slider")) bands.insert(focused);
+                    reached = focused == item("resetEqualizer");
                 }
                 hints->setTabFocusBehavior(tabs);
-                if (!until("Tab reaches every equalizer control in a small window", [&] { return reached; }) ||
+                if (!until("Tab reaches every band and Reset bands in a small window", [&] { return reached && bands.size() == 5; }) ||
                     !shot("equalizer-small")) return false;
+                click(item("resetEqualizer"), .5);
+                if (!until("Reset bands returns the levels to zero and keeps the chosen sound", [&] {
+                    return bandsShow(zero) && prefs->property("equalizer") == "bass" &&
+                        QSettings().value("playbackSettings/equalizerBass") == 0;
+                })) return false;
+                QMetaObject::invokeMethod(prefs, "setCustomBand", Q_ARG(int, 2), Q_ARG(int, 4));
+                if (!until("setting a band from code selects Custom", [&] {
+                    return prefs->property("equalizer") == "custom" && shows("Mids", "+4 dB");
+                })) return false;
                 window.resize(size);
             }
             click(item("videoSettings"), .5);
@@ -348,7 +412,7 @@
                     && QSettings().value("playbackSettings/audioView") == "horizon"
                     && QSettings().value("playbackSettings/audioColors") == "original"
                     && QSettings().value("playbackSettings/audioIntensity") == "normal"
-                    && QSettings().value("playbackSettings/equalizer") == "flat";
+                    && QSettings().value("playbackSettings/equalizer") == "flat" && QSettings().value("playbackSettings/equalizerMids") == 0;
             })) return false;
             click(item("subtitleSettings"), .5);
             if (!until("subtitle settings opens", [&] {
