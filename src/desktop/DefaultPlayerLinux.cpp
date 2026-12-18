@@ -2,6 +2,7 @@
 #include "LinuxIntegration.h"
 #include <QCoreApplication>
 #include <QFile>
+#include <QFileInfo>
 #include <QProcess>
 #include <QStandardPaths>
 #include <QtConcurrentRun>
@@ -26,7 +27,7 @@ DefaultPlayer::System DefaultPlayer::platform(Kind kind) {
     const auto tool = QStandardPaths::findExecutable("xdg-mime");
     const auto places = LinuxIntegration::userLocations();
     if (LinuxIntegration(places).available()) {
-        auto system = xdgSystem(kind, tool, places.resources + "/player.desktop");
+        auto system = xdgSystem(kind, tool, places.resources + "/" + LinuxIntegration::desktopId() + ".desktop");
         // The desktop only accepts a default that is in the app menu.
         system.request = [places, request = system.request](const QStringList &missing, Completion done) {
             if (LinuxIntegration(places).install()) request(missing, std::move(done));
@@ -36,7 +37,7 @@ DefaultPlayer::System DefaultPlayer::platform(Kind kind) {
     }
     if (QCoreApplication::applicationFilePath() != "/usr/bin/player") return {};
     if (kind == Kind::Audio) syncAudioThumbnails();
-    return xdgSystem(kind, tool, "/usr/share/applications/player.desktop");
+    return xdgSystem(kind, tool, "/usr/share/applications/" + LinuxIntegration::desktopId() + ".desktop");
 }
 
 DefaultPlayer::System DefaultPlayer::xdgSystem(Kind kind, const QString &program, const QString &desktopFile) {
@@ -51,13 +52,14 @@ DefaultPlayer::System DefaultPlayer::xdgSystem(Kind kind, const QString &program
             if (type.startsWith(prefix)) types << type;
         break;
     }
-    return {kind, types, [program](const QString &type) -> std::optional<bool> {
+    const auto entry = QFileInfo(desktopFile).fileName();
+    return {kind, types, [program, entry](const QString &type) -> std::optional<bool> {
         const auto app = xdg(program, {"query", "default", type});
         if (!app) return std::nullopt;
-        return *app == "player.desktop";
-    }, [program, kind](const QStringList &missing, Completion done) {
-        QtConcurrent::run([program, missing] {
-            return xdg(program, QStringList{"default", "player.desktop"} + missing).has_value();
+        return *app == entry;
+    }, [program, kind, entry](const QStringList &missing, Completion done) {
+        QtConcurrent::run([program, missing, entry] {
+            return xdg(program, QStringList{"default", entry} + missing).has_value();
         }).then(qApp, [kind, done = std::move(done)](bool success) {
             if (success && kind == Kind::Audio && QCoreApplication::applicationFilePath() == "/usr/bin/player")
                 syncAudioThumbnails();

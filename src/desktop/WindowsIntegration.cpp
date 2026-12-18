@@ -117,10 +117,12 @@ QStringList WindowsIntegration::shellSuffixes() {
 
 WindowsIntegration::WindowsIntegration(Locations locations) : where(std::move(locations)) {}
 
-void WindowsIntegration::identifyProcess() {
+void WindowsIntegration::identifyProcess(bool dev) {
 #ifdef Q_OS_WIN
-    if (FAILED(SetCurrentProcessExplicitAppUserModelID(wide(appUserModelId).c_str())))
+    if (FAILED(SetCurrentProcessExplicitAppUserModelID(wide(dev ? "406labs.Player.Dev" : appUserModelId).c_str())))
         qWarning("Could not set Player's AppUserModelID");
+#else
+    Q_UNUSED(dev)
 #endif
 }
 

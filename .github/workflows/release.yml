@@ -74,7 +74,7 @@ jobs:
                 qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts \
                 qml6-module-qtquick-templates qml6-module-qtquick-window qml6-module-qtqml-workerscript \
                 libgl1-mesa-dri libxcb-cursor0 xvfb xauth fonts-dejavu-core dbus-daemon dpkg-dev file
-              bash qualify.sh build preview
+              bash qualify.sh build preview -DPLAYER_DEV_BUILD=OFF
               python3 update/rehearse.py preview Linux "$RUNNER_ARCH"
             '
       - name: Install and remove the DEB in a clean Ubuntu container
@@ -87,6 +87,8 @@ jobs:
               apt-get install -y --no-install-recommends /src/preview/*.deb \
                 xvfb xauth fonts-dejavu-core desktop-file-utils python3-nautilus gir1.2-gdkpixbuf-2.0
               desktop-file-validate /usr/share/applications/player.desktop
+              # A release installs the launcher as checked in. A build made from source says Player Dev.
+              cmp /usr/share/applications/player.desktop player.desktop
               test -s /usr/share/icons/hicolor/512x512/apps/player.png
               test -x /usr/bin/player-audio-thumbnailer
               test -s /usr/share/thumbnailers/player-audio.thumbnailer
@@ -111,7 +113,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: msys2 {0}
         working-directory: src/desktop
-        run: bash qualify.sh build preview
+        run: bash qualify.sh build preview -DPLAYER_DEV_BUILD=OFF
       - name: Rehearse Windows portable upgrade and recovery
         if: runner.os == 'Windows'
         shell: pwsh
@@ -138,16 +140,23 @@ jobs:
       - name: Verify and name update package
         shell: bash
         working-directory: src/desktop
-        run: bash update/prepare-release.sh preview "$RUNNER_OS" "$RUNNER_ARCH" dist
+        # Windows and Linux builds are Player Dev unless configured as a release. The Mac
+        # bundle is always Player Dev, and packaging Player.app below checks what it removes.
+        run: |
+          if [[ $RUNNER_OS != macOS ]]; then grep -q '^PLAYER_DEV_BUILD:BOOL=OFF' build/CMakeCache.txt; fi
+          bash update/prepare-release.sh preview "$RUNNER_OS" "$RUNNER_ARCH" dist
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         if: runner.os == 'macOS'
         with:
           python-version: "3.13"
       - name: Package Player.app, the macOS release
         if: runner.os == 'macOS'
+        # Packaging checks the bundled libraries again, as strictly as qualification did.
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "15.0"
         working-directory: src/desktop
         run: |
-          bash update/prepare-successor-mac.sh "preview/Player Qt.app" successor
+          bash update/prepare-successor-mac.sh "preview/Player Dev.app" successor
           python3 update/rehearse.py successor macOS "$RUNNER_ARCH" --successor
           python3 -m pip install --require-hashes -r update/dmg-requirements.txt
           bash update/prepare-dmg.sh successor
@@ -176,7 +185,7 @@ jobs:
         run: |
           bash src/desktop/update/pull-ci-image.sh ubuntu:24.04
           docker run --rm -v "$PWD:/player" -w /player/src/desktop ubuntu:24.04 \
-            bash update/prepare-appimage.sh dist
+            bash update/prepare-appimage.sh dist -DPLAYER_DEV_BUILD=OFF
       - name: Check a clean Ubuntu 24.04
         run: |
           docker run --rm -v "$PWD:/player:ro" -w /player/src/desktop -e DEBIAN_FRONTEND=noninteractive \
@@ -187,6 +196,9 @@ jobs:
                 libgl1-mesa-dri libgl1 libegl1 libgbm1 libasound2t64 libharfbuzz0b libfribidi0 libfontconfig1 \
                 libsm6 libx11-xcb1 libxcb-dri3-0 libwayland-client0
               bash update/qualify-appimage.sh dist/*.AppImage
+              # A release carries the launcher as checked in. A build made from source says Player Dev.
+              image=$(realpath dist/*.AppImage)
+              (cd "$(mktemp -d)" && "$image" --appimage-extract >/dev/null && cmp squashfs-root/player.desktop /player/src/desktop/player.desktop)
             '
       - name: Check the current Fedora, mounting the AppImage as a desktop does
         run: |

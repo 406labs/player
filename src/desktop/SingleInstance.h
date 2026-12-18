@@ -12,9 +12,9 @@ class QLocalServer;
 class SingleInstance final : public QObject {
 public:
     // The name identifies the session; tests pass their own.
-    explicit SingleInstance(QString name = userName());
+    explicit SingleInstance(QString name);
     ~SingleInstance() override;
-    static QString userName();
+    static QString userName(bool dev);
 
     // Returns true when another Player accepted the file (an empty path only raises
     // its window). Returns false when this process should start Player itself.

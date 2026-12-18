@@ -33,8 +33,8 @@ public:
 
     explicit WindowsIntegration(Locations locations);
     static bool supported();
-    // Run before the first window opens.
-    static void identifyProcess();
+    // Use a separate taskbar group for development windows. Leave installed shortcuts alone.
+    static void identifyProcess(bool dev);
     // The AppUserModelID stored in a shortcut, or empty.
     static QString shortcutAppUserModelId(const QString &path);
     bool registered() const;

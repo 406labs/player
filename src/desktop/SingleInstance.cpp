@@ -27,9 +27,9 @@ SingleInstance::~SingleInstance() {
 #endif
 }
 
-QString SingleInstance::userName() {
+QString SingleInstance::userName(bool dev) {
     const auto user = QCryptographicHash::hash(QDir::homePath().toUtf8(), QCryptographicHash::Sha256).toHex().left(16);
-    return QStringLiteral("406labs-player-") + QString::fromLatin1(user);
+    return (dev ? QStringLiteral("406labs-player-dev-") : QStringLiteral("406labs-player-")) + QString::fromLatin1(user);
 }
 
 // The operating system releases the lock when the process exits, so a crash never leaves it held.

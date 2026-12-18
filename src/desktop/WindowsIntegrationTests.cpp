@@ -7,6 +7,7 @@
 #include <QTemporaryDir>
 #include <QUuid>
 #include <qt_windows.h>
+#include <shobjidl.h>
 #include <string>
 #define CHECK(test) do { if (!(test)) { qCritical() << __LINE__ << #test; return 1; } } while (false)
 
@@ -62,6 +63,14 @@ int main() {
     Cleanup cleanup;
     QTemporaryDir dir;
     CHECK(dir.isValid() && WindowsIntegration::supported());
+    for (bool dev : {true, false}) {
+        WindowsIntegration::identifyProcess(dev);
+        PWSTR id = nullptr;
+        CHECK(SUCCEEDED(GetCurrentProcessExplicitAppUserModelID(&id)));
+        const auto actual = QString::fromWCharArray(id);
+        CoTaskMemFree(id);
+        CHECK(actual == (dev ? "406labs.Player.Dev" : "406labs.Player"));
+    }
     const auto classes = root + "\\Classes";
     const auto app = classes + "\\Applications\\player.exe";
     const auto legacy = classes + "\\Applications\\player-qt.exe";

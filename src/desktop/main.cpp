@@ -98,14 +98,16 @@ public:
         return color.isValid() ? color.name() : QString();
     }
     Q_INVOKABLE void themeIcon(QColor background, QColor accent) {
-        if (hidden || !background.isValid() || !accent.isValid()) return;
+        if (!background.isValid() || !accent.isValid()) return;
         if (background == iconBackground && accent == iconAccent) return;
-        const auto icon = AppIcon::render(background, accent);
+        // A build made from source keeps its badge in every theme, here and in Finder.
+        const auto icon = AppIcon::themed(background, accent);
+        // The smoke test reads this icon back. Its process has no window, taskbar or Dock entry.
         QApplication::setWindowIcon(QIcon(QPixmap::fromImage(icon)));
 #ifdef Q_OS_MACOS
         const bool monoDark = background == QColor(Qt::black) && accent == QColor(Qt::white);
-        // Leave a user's own Finder override alone on an ordinary Mono launch.
-        if (!monoDark || iconBackground.isValid())
+        // Leave a user's own Finder override alone on an ordinary Mono launch, and always in a test.
+        if (!hidden && (!monoDark || iconBackground.isValid()))
             AppIcon::persist(monoDark ? QImage() : icon);
 #endif
         iconBackground = background;
@@ -362,9 +364,11 @@ int main(int argc, char **argv) {
     // Keep the existing Qt profile across the change in display name.
     app.setOrganizationName("PlayerPrototype");
     app.setApplicationName("PlayerQt");
-    app.setApplicationDisplayName("Player");
+    // A build made from source names itself apart from the installed Player.
+    const bool dev = AppIcon::devBuild();
+    app.setApplicationDisplayName(dev ? "Player Dev" : "Player");
 #ifdef Q_OS_LINUX
-    app.setDesktopFileName("player");
+    app.setDesktopFileName(LinuxIntegration::desktopId());
 #endif
     app.setApplicationVersion(Updates::version());
     QCommandLineParser args;
@@ -417,10 +421,10 @@ int main(int argc, char **argv) {
         return migrateProfile(args.value("import-profile"), rollback);
     }
 #endif
-    // Desktop launches share one window. Headless runs stay independent.
+    // Each edition hands files to its own window. Headless runs stay independent.
     std::unique_ptr<SingleInstance> instance;
     if (!smoke) {
-        instance = std::make_unique<SingleInstance>();
+        instance = std::make_unique<SingleInstance>(SingleInstance::userName(dev));
         if (instance->forward(media, qEnvironmentVariable("XDG_ACTIVATION_TOKEN"))) return 0;
         instance->listen([&app](const QString &path, const QString &activation) {
             app.open(path.isEmpty() ? QUrl() : QUrl::fromLocalFile(path), activation);
@@ -510,7 +514,7 @@ int main(int argc, char **argv) {
     // Headless runs never register with the desktop or query file associations.
     const bool desktop = !smoke && app.platformName() != "offscreen" && app.platformName() != "minimal";
     if (desktop && WindowsIntegration::supported()) {
-        WindowsIntegration::identifyProcess();
+        WindowsIntegration::identifyProcess(dev);
         if (QFileInfo(app.applicationDirPath() + "/Player.version").isFile())
             WindowsIntegration(WindowsIntegration::userLocations()).ensure();
     }
@@ -541,9 +545,9 @@ int main(int argc, char **argv) {
     std::unique_ptr<QQuickWindow> window(offscreen ? new QQuickWindow(control.get()) : new QQuickWindow);
     window->setFormat(format);
     if (offscreen) window->setGraphicsDevice(QQuickGraphicsDevice::fromOpenGLContext(&context));
-    window->setTitle("Player");
+    window->setTitle(app.applicationDisplayName());
     QObject::connect(&player, &Playback::changed, window.get(), [&] {
-        const QString title = player.title.isEmpty() ? "Player" : player.title;
+        const QString title = player.title.isEmpty() ? app.applicationDisplayName() : player.title;
         if (window->title() != title) window->setTitle(title);
     });
     window->setMinimumSize({320, 200});

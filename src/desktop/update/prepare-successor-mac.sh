@@ -2,7 +2,7 @@
 # Build the macOS release: Player.app from the qualified bundle, as the in-app updater expects.
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
-source_app=${1:?provide the qualified Player Qt.app}
+source_app=${1:?provide the qualified Player Dev.app}
 out=${2:?provide a fresh output directory}
 version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$source_app/Contents/Info.plist")
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-(beta|rc)\.[1-9][0-9]*)?$ ]] || { echo "Unsupported version." >&2; exit 1; }
@@ -11,7 +11,7 @@ codesign --verify --deep --strict "$source_app"
 mkdir "$out"
 app="$out/Player.app"
 ditto "$source_app" "$app"
-mv "$app/Contents/MacOS/Player Qt" "$app/Contents/MacOS/Player"
+mv "$app/Contents/MacOS/Player Dev" "$app/Contents/MacOS/Player"
 /usr/bin/lipo "$app/Contents/MacOS/Player" -verify_arch arm64
 python3 - "$app/Contents" "$here/macos/PlayerIdentity.plist" <<'PY'
 from pathlib import Path
@@ -24,6 +24,11 @@ info = plistlib.loads(path.read_bytes())
 original = plistlib.loads(Path(sys.argv[2]).read_bytes())
 for key in ("CFBundleName", "CFBundleIdentifier", "CFBundleExecutable", "CFBundleDocumentTypes"):
     info[key] = original[key]
+# Player.app is no development build: drop the marker and the badged icon it selects.
+del info["PlayerDevBuild"]
+if info["CFBundleIconFile"] == "PlayerDev.icns":
+    info["CFBundleIconFile"] = "Player.icns"
+    (contents / "Resources/PlayerDev.icns").unlink()
 
 path.write_bytes(plistlib.dumps(info))
 extension = contents / "PlugIns/PlayerThumbnails.appex/Contents/Info.plist"
@@ -41,3 +46,15 @@ ditto -x -k "$out/$asset" "$out/extracted"
 installed="$out/extracted/Player.app"
 codesign --verify --deep --strict "$installed"
 [[ "$("$installed/Contents/MacOS/Player" --headless --version)" == "PlayerQt $version" ]]
+# Nothing of the development bundle may reach a release: its name, marker or badged icon.
+value() { /usr/libexec/PlistBuddy -c "Print :$1" "$installed/Contents/Info.plist"; }
+[[ $(value CFBundleName) == Player && $(value CFBundleExecutable) == Player && $(value CFBundleIdentifier) == com.406labs.player ]]
+if value PlayerDevBuild >/dev/null 2>&1; then echo "Player.app is marked as a development build." >&2; exit 1; fi
+# The clean icon the build generated is the only one left, and the one Finder shows.
+resources="$installed/Contents/Resources"
+[[ $(value CFBundleIconFile) == Player.icns && $(find "$resources" -maxdepth 1 -name '*.icns') == "$resources/Player.icns" ]]
+cmp "$source_app/Contents/Resources/Player.icns" "$resources/Player.icns"
+if [[ -n $(find "$installed" \( -name 'Player Dev*' -o -name 'PlayerDev*' \) -print -quit) ]]; then
+    echo "Player.app contains development files." >&2
+    exit 1
+fi
