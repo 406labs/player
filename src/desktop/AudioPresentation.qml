@@ -103,7 +103,7 @@ Item {
         Column {
             id: metadata
             x: artwork.visible ? artwork.width + 12 : 0
-            width: Math.max(0, parent.width - x - (scene.miniPlayer ? mini.restoreWidth : playbackState.width) - 12)
+            width: Math.max(0, parent.width - x - (scene.miniPlayer ? mini.restoreWidth + 12 : 0))
             anchors.verticalCenter: parent.verticalCenter
             anchors.verticalCenterOffset: scene.miniPlayer ? -(mini.transportHeight + 8) / 2 : 0
             spacing: 3
@@ -120,17 +120,6 @@ Item {
                 text: playback.audioArtist; textFormat: Text.PlainText
                 font.pixelSize: Math.max(12, Math.min(16, scene.width * .02))
             }
-        }
-        Row {
-            id: playbackState
-            visible: !scene.miniPlayer
-            anchors { right: parent.right; verticalCenter: parent.verticalCenter }
-            spacing: 4
-            Glyph {
-                width: 14; height: 14; anchors.verticalCenter: parent.verticalCenter
-                symbol: playback.paused ? "pause" : "play"; ink: scene.ink
-            }
-            Text { objectName: "audioState"; text: scene.stateLabel; color: scene.ink; font.pixelSize: 12 }
         }
         MiniPlayerControls {
             id: mini

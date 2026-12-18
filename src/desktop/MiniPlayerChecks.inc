@@ -30,6 +30,17 @@
                     item("miniPlay")->property("symbol") == "play";
             })) return false;
             if (!output.isEmpty()) capture().save(output + ".mini-player.png");
+            {
+                // The mini player is too small for the Custom bands, so they get a window of their own.
+                auto *bands = item("equalizerWindow");
+                if (!bands || !QMetaObject::invokeMethod(bands, "open")) return false;
+                if (!until("the Custom equalizer opens in its own window and keeps the mini player", [&] {
+                    return bands->isVisible() && bands->property("windowed").toBool() && !root.findChild<QObject *>("equalizerDialog")->property("visible").toBool() &&
+                        mini() && !root.property("modalOpen").toBool();
+                })) return false;
+                QMetaObject::invokeMethod(bands, "close");
+                if (!until("closing the equalizer window keeps the mini player", [&] { return !bands->isVisible() && mini(); })) return false;
+            }
             const auto appearance = qualityPrefs->property("appearance");
             qualityPrefs->setProperty("appearance", QVariantMap{{"mode", 1}, {"selected", -1}});
             if (!until("mini player follows light mode and keeps the embedded cover", [&] {

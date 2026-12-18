@@ -64,9 +64,36 @@
                     return true;
                 })) return false;
                 click(preset, .5);
-                return until("the preset applies without opening Settings or changing playback state", [&] {
+                if (!until("the preset applies without opening Settings or changing playback state", [&] {
                     return !menu->property("visible").toBool() && !preset->isVisible() && !item("settingsWindow")->isVisible() &&
                         player.paused == paused && QSettings().value("playbackSettings/equalizer") == name;
+                })) return false;
+                // A Popup is not an item.
+                auto *dialog = root.findChild<QObject *>("equalizerDialog");
+                if (!dialog) return false;
+                if (QByteArray(name) != "custom")
+                    return until("a preset opens no equalizer dialog", [&] { return !dialog->property("visible").toBool(); });
+                auto *bands = visualChild(window.contentItem(), "dialogBands");
+                if (!until("Custom opens its bands in a dialog inside the player", [&] {
+                    return dialog->property("opened").toBool() && bands && bands->isVisible() &&
+                        !item("equalizerWindow")->property("windowed").toBool() && root.property("modalOpen").toBool();
+                })) return false;
+                if (!output.isEmpty()) capture().save(output + ".equalizer-dialog.png");
+                // The dialog's bands change the sound like the ones in Settings.
+                auto *bass = visualChild(bands, "equalizerBassSlider");
+                auto *levels = qmlContext(&root)->contextProperty("prefs").value<QObject *>();
+                const int before = levels->property("customBands").toList().value(0).toInt();
+                bass->forceActiveFocus(Qt::TabFocusReason);
+                keyPress(Qt::Key_Up);
+                keyPress(Qt::Key_Up);
+                if (!until("a band in the dialog moves the saved Custom level", [&] {
+                    return levels->property("customBands").toList().value(0).toInt() == qMin(12, before + 2) &&
+                        visualChild(bands, "equalizerBassValue")->property("text").toString().endsWith(QString::number(qMin(12, before + 2)) + " dB");
+                })) return false;
+                keyPress(Qt::Key_Escape);
+                return until("Escape closes the equalizer dialog and keeps playback state", [&] {
+                    return !dialog->property("visible").toBool() && !item("equalizerWindow")->isVisible() &&
+                        !root.property("modalOpen").toBool() && player.paused == paused;
                 });
             };
             if (!choosePreset("bass") || !choosePreset("custom") || !choosePreset("flat")) return false;
@@ -109,7 +136,7 @@
                 };
                 const auto image = capture();
                 double contrast = 21;
-                for (const char *name : {"audioTitle", "audioArtist", "audioState"}) {
+                for (const char *name : {"audioTitle", "audioArtist"}) {
                     auto *text = item(name);
                     const auto ink = text->property("color").value<QColor>();
                     const QRectF area(text->mapToScene({}), QSizeF(text->property("contentWidth").toReal(), text->height()));
@@ -266,7 +293,8 @@
                     return colorPrefs->property("equalizer") == "custom" && player.position > moved + .3 && !player.paused;
                 }) || !choosePreset("bass") || !choosePreset("custom")) return false;
                 player.seek(4.);
-                if (!filters().contains("f=60:t=o:w=2:g=5") || !filters().contains("f=3500:t=o:w=2:g=0")) {
+                // The dialog that Custom opens has raised bass by 2 dB.
+                if (!filters().contains("f=60:t=o:w=2:g=7") || !filters().contains("f=3500:t=o:w=2:g=0")) {
                     qCritical() << "FAIL the submenu reapplies the saved Custom levels" << filters();
                     return false;
                 }

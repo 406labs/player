@@ -1,18 +1,16 @@
 import QtQuick
 import QtQuick.Controls.Basic
 
-// Five bands to drag over the curve they add up to.
+// Five bands to drag, joined by a curve.
 Item {
     id: editor
     // Gains in dB, bass first.
     property var levels: [0, 0, 0, 0, 0]
     property bool compact: false
-    // False while a preset plays, so the curve doesn't look like what the listener hears.
-    property bool active: true
     signal moved(int band, int gain)
     readonly property var names: [qsTr("Bass"), qsTr("Low mids"), qsTr("Mids"), qsTr("Presence"), qsTr("Treble")]
     readonly property var keys: ["Bass", "LowMids", "Mids", "Presence", "Treble"]
-    // AudioEqualizer's bands, each two octaves wide.
+    // AudioEqualizer's band centers.
     readonly property var centers: [60, 250, 1000, 3500, 10000]
     readonly property int range: 12
     readonly property real knob: 16
@@ -20,7 +18,6 @@ Item {
     readonly property real column: (width - gutter) / centers.length
     implicitHeight: plot.height + 6 + labels.height
     onLevelsChanged: curve.requestPaint()
-    onActiveChanged: curve.requestPaint()
 
     function frequency(hz) { return hz < 1000 ? qsTr("%1 Hz").arg(hz) : qsTr("%1 kHz").arg(hz / 1000) }
     function decibels(gain) { return qsTr("%1 dB").arg((gain > 0 ? "+" : gain < 0 ? "−" : "") + Math.abs(gain)) }
@@ -52,33 +49,33 @@ Item {
             onPaint: {
                 const c = getContext("2d")
                 c.reset()
-                const centers = editor.centers
-                // The columns are evenly spaced, so frequencies follow a log scale between their centers.
-                function hz(x) {
-                    const t = x / editor.column - .5
-                    const i = Math.max(0, Math.min(centers.length - 2, Math.floor(t)))
-                    const a = Math.log2(centers[i]), b = Math.log2(centers[i + 1])
-                    return Math.pow(2, a + (t - i) * (b - a))
+                // Through each handle, easing back to 0 dB at the edges. Monotone cubic
+                // interpolation never overshoots, so every peak and dip sits on a handle.
+                const zero = plot.level(0), xs = [0], ys = [zero]
+                for (let i = 0; i < editor.levels.length; ++i) {
+                    xs.push((i + .5) * editor.column)
+                    ys.push(plot.level(editor.levels[i]))
                 }
-                // FFmpeg's equalizer filter, as AudioEqualizer sets it up.
-                function response(f) {
-                    const rate = 48000, w = 2 * Math.PI * f / rate
-                    const power = (x0, x1, x2) => {
-                        const re = x0 + x1 * Math.cos(w) + x2 * Math.cos(2 * w), im = x1 * Math.sin(w) + x2 * Math.sin(2 * w)
-                        return re * re + im * im
-                    }
-                    let total = 0
-                    for (let i = 0; i < centers.length; ++i) {
-                        const gain = editor.levels[i]
-                        if (!gain) continue
-                        const w0 = 2 * Math.PI * centers[i] / rate, s = Math.sin(w0), k = -2 * Math.cos(w0)
-                        const alpha = s * Math.sinh(Math.LN2 / 2 * 2 * w0 / s), A = Math.pow(10, gain / 40)
-                        total += 10 * Math.log10(power(1 + alpha * A, k, 1 - alpha * A) / power(1 + alpha / A, k, 1 - alpha / A))
-                    }
-                    return total
+                xs.push(width); ys.push(zero)
+                const n = xs.length, slopes = [], tangents = []
+                for (let i = 0; i < n - 1; ++i) slopes.push((ys[i + 1] - ys[i]) / (xs[i + 1] - xs[i]))
+                for (let i = 0; i < n; ++i) {
+                    if (i === 0 || i === n - 1) { tangents.push(0); continue }
+                    const a = slopes[i - 1], b = slopes[i]
+                    // Flat at a peak, a dip or a plateau.
+                    tangents.push(a * b <= 0 ? 0 : 3 * (xs[i + 1] - xs[i - 1]) /
+                        ((2 * xs[i + 1] - xs[i] - xs[i - 1]) / a + (xs[i + 1] + xs[i] - 2 * xs[i - 1]) / b))
                 }
-                const zero = plot.level(0), points = []
-                for (let x = 0; x <= width; x += 2) points.push([x, plot.level(response(hz(x)))])
+                const points = []
+                for (let i = 0; i < n - 1; ++i) {
+                    const h = xs[i + 1] - xs[i]
+                    for (let step = 0; step < 24; ++step) {
+                        const t = step / 24, t2 = t * t, t3 = t2 * t
+                        points.push([xs[i] + t * h, (2 * t3 - 3 * t2 + 1) * ys[i] + (t3 - 2 * t2 + t) * h * tangents[i] +
+                                     (3 * t2 - 2 * t3) * ys[i + 1] + (t3 - t2) * h * tangents[i + 1]])
+                    }
+                }
+                points.push([xs[n - 1], ys[n - 1]])
                 c.beginPath()
                 c.rect(1, 1, width - 2, height - 2)
                 c.clip()
@@ -88,13 +85,13 @@ Item {
                 for (const p of points) c.lineTo(p[0], p[1])
                 c.lineTo(width, zero)
                 c.closePath()
-                c.fillStyle = Qt.rgba(accent.r, accent.g, accent.b, editor.active ? .22 : .1)
+                c.fillStyle = Qt.rgba(accent.r, accent.g, accent.b, .22)
                 c.fill()
                 c.beginPath()
                 c.moveTo(points[0][0], points[0][1])
                 for (const p of points) c.lineTo(p[0], p[1])
                 c.lineWidth = 2; c.lineJoin = "round"
-                c.strokeStyle = editor.active ? accent : ui.muted
+                c.strokeStyle = accent
                 c.stroke()
             }
         }
@@ -124,7 +121,7 @@ Item {
                     x: Math.round((band.width - width) / 2)
                     y: band.visualPosition * (band.height - height)
                     width: editor.knob; height: width; radius: width / 2
-                    color: editor.active ? ui.accent : ui.muted
+                    color: ui.accent
                     border.width: 2
                     border.color: band.visualFocus ? ui.ink : ui.panel
                     scale: band.pressed ? 1.15 : 1
