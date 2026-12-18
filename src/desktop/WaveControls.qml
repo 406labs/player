@@ -1,6 +1,6 @@
 import QtQuick
 
-// Navigation and snapping controls shared by the sync drawers.
+// Navigation and snapping for both lanes.
 Row {
     id: controls
     required property WaveTimeline timeline

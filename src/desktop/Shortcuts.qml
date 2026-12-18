@@ -153,13 +153,13 @@ PanelPopup {
                     Entry { action: qsTr("Open subtitle file"); keys: panel.primaryShift + "O" }
                     Entry { action: qsTr("Find subtitles online"); keys: panel.primaryShift + "D" }
                     Entry { visible: panel.transcriptEnabled; action: qsTr("Subtitle timing panel"); keys: panel.primaryAlt + "S" }
-                    Entry { action: qsTr("Visual subtitle sync"); keys: panel.primary + "S" }
-                    Entry { action: qsTr("Audio sync"); keys: panel.primaryShift + "S" }
+                    Entry { action: qsTr("Audio and subtitle sync"); keys: panel.primary + "S" }
                     Entry { action: qsTr("Subtitles earlier / later"); keys: "[ / ]" }
                     Entry { action: qsTr("Audio earlier / later"); keys: panel.shift + "[ / ]" }
                     Entry { action: qsTr("Find a line in visual sync"); keys: panel.primary + "F" }
-                    Entry { action: qsTr("Undo subtitle shift"); keys: panel.primary + "Z" }
+                    Entry { action: qsTr("Undo audio or subtitle shift"); keys: panel.primary + "Z" }
                     Entry { action: qsTr("Shift 0.1s / 0.01s in sync"); keys: "← / → · " + panel.shift + "← / →" }
+                    Entry { action: qsTr("Move audio and subtitles together"); keys: panel.shift + qsTr("Drag") }
                     Entry { action: qsTr("Shift from selected line"); keys: panel.primary + "← / →" }
 
                     Section { text: qsTr("Clip export") }

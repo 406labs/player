@@ -109,13 +109,13 @@ Open a local file, drop it into the window, or pass its path on the command line
 | Bookmark now / bookmark a typed time / remove nearest | B / Ctrl+B / Shift+B |
 | Previous / next bookmark | Shift+P / Shift+N |
 | Open subtitle file / find subtitles online | Ctrl+Shift+O / Ctrl+Shift+D |
-| Visual subtitle sync | Ctrl+S |
-| Audio sync | Ctrl+Shift+S |
+| Toggle audio and subtitle sync | Ctrl+S |
+| Move audio and subtitles together | Shift-drag either the waveform or a subtitle block |
 | Mark clip start / end | Alt+[ / Alt+] |
 | Open or close clip editor | Ctrl+Alt+E |
 | Adjust a focused trim handle by one frame or one second | Left or Right / Shift with Left or Right |
-| Adjust a focused waveform by 0.1 or 0.01 seconds | Left or Right / Shift with Left or Right |
-| Apply the waveform adjustment from the selected subtitle onward | Hold Ctrl (Command on macOS) with the arrows |
+| Adjust the selected sync track by 0.1 or 0.01 seconds | Left or Right / Shift with Left or Right |
+| Shift subtitles from the selected line onward | Hold Ctrl (Command on macOS) with the arrows |
 | Skip detected intro or outro | I |
 | Settings / keyboard shortcuts | Ctrl+, / Ctrl+/ |
 | Skip 10 seconds / 5 seconds | Left or Right / Shift with Left or Right |
@@ -186,13 +186,18 @@ The folder’s History card shows the poster and details for the last video you 
 
 ### Timing, clips and episode skipping
 
-With Visual Subtitle Sync open, press **⌘F** on Mac or **Ctrl+F** elsewhere to find a line. Type words in any order. Search ignores accents and tolerates small typos. Press Return or Shift+Return to center the next or previous match without seeking. Escape clears the search. Drag a line to shift the track, or hold ⌘ or Ctrl to shift from that line onward. **Undo shift** steps back through changes until you switch files or subtitle tracks. **Export…** saves synced SRT or preserves ASS styling for styled subtitles. Use an `.srt` filename to save a plain copy of a styled track.
+Press **Ctrl+S** (Command+S on macOS) to open or close the sync timeline below the video. The **Audio Sync** and **Visual Subtitle Sync** menu commands open the same panel with the corresponding track selected. Click either offset to switch tracks without moving the picture or losing your zoom and scroll position.
 
-**Command+S** on macOS or **Ctrl+S** on Windows and Linux toggles the full-width **Visual Subtitle Sync** drawer below the playback controls.
+- **Audio** — Pause on a moment you can hear, such as a door closing. Drag the sound in the waveform to the playhead. Playback pauses during the drag. Clicking the waveform seeks. Each file and audio track keeps its own offset. Audio Sync works without subtitles and requires a video.
+- **Subtitles** — Drag a block to shift the subtitle track. Hold Ctrl as you start dragging to shift that line and all later lines. You can still adjust subtitles on a silent video. Picture-based subtitles have no editable blocks.
 
-**Audio Sync** corrects sound that plays too early or too late. Open it from the audio menu or with **Command+Shift+S** on macOS and **Ctrl+Shift+S** on Windows and Linux. Pause on a moment you can hear, such as a door closing, then drag its sound in the waveform to the line. The start of a loud sound snaps to the line. Hold Alt (Option on macOS) or turn off **Snap** to place it freely. The buttons and Left or Right move the audio by 0.1 or 0.01 seconds, **Reset** returns it to zero, and clicking the waveform seeks. Playback pauses while you drag, and Escape cancels. Each file and audio track keeps its own offset, and subtitle timing doesn’t change. Audio Sync needs a video, so it is unavailable for audio-only files.
+With the timeline focused, use Left and Right to adjust the selected track. Each press moves timing by 0.1 seconds, or 0.01 seconds with Shift.
 
-Scroll horizontally or vertically in the drawer to pan. Command-scroll to zoom around the pointer. If the whole file fits in the timeline, zoom in first. Select **Center on cursor** to resume following playback. Drag any cue to preview the whole track moving together. Hold Command when starting a drag to move only that cue and later cues. Hold Option to bypass snapping. Release to apply the shift as one edit or press Escape to cancel. Use Ctrl and Alt for these modifiers outside macOS. Corrections are stored per track. Picture-based subtitles have no editable cues.
+Hold **Shift** when you start dragging the waveform or a subtitle block to move both tracks together. Their relative timing stays the same. One Undo restores both offsets. **Reset** clears the selected track’s timing corrections. **Undo shift** (Ctrl+Z) reverses audio and subtitle changes in the order you made them, starting with the most recent. Switching tracks clears the edits you can undo for that track. Opening another file clears the whole undo history.
+
+Scroll to pan or hold Ctrl while scrolling to zoom around the pointer. **Center on cursor** resumes following playback. Hold Alt (Option on macOS) to bypass snapping or press Escape to cancel a drag.
+
+Press **Ctrl+F** to find a subtitle line. Type words in any order. Search ignores accents and tolerates small typos. Press Return or Shift+Return to center the next or previous match without seeking. Escape clears the search. **Export…** saves synced SRT or preserves ASS styling for styled subtitles. Use an `.srt` filename to save a plain copy of a styled track.
 
 Right-click video for **Export clip** or set a range with two bookmarks. Drag to trim, preview the selection and choose an output folder. FFmpeg writes supported video and audio together or separately and can include a cropped text subtitle sidecar. The clip appears in the destination after successful export. Cancelling discards staged files.
 

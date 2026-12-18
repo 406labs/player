@@ -512,8 +512,8 @@ int main(int argc, char **argv) {
     Preferences preferences(player);
     FinderTracking finder(player, smoke);
     Segments segments(player, smoke);
-    SubtitleSync subtitleSync(player);
-    AudioWaveform audioWave(player, 1.);
+    AudioWaveform audioWave(player);
+    SubtitleSync subtitleSync(player, audioWave);
     ClipExport exporter(player);
     QNetworkAccessManager updateNetwork;
     Updates updater(updateNetwork, smoke);
