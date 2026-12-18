@@ -1,6 +1,5 @@
 name: Task
 description: A specific piece of work, such as maintenance, CI or documentation.
-type: Task
 body:
   - type: textarea
     id: context
