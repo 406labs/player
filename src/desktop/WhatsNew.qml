@@ -5,13 +5,13 @@ PanelPopup {
     id: panel
     property var releases: []
     readonly property bool wide: width >= 560
-    readonly property int gap: parent.height < 360 ? 8 : 20
+    readonly property int gap: parent && parent.height < 360 ? 8 : 20
     modal: true
     focus: true
     anchors.centerIn: parent
     padding: wide ? 28 : 16
-    width: Math.min(parent.width - 16, 640)
-    height: Math.min(parent.height - 16, 720, notes.height + 2 * padding + heading.height + footer.height + 2 * gap)
+    width: parent ? Math.min(parent.width - 16, 640) : 0
+    height: !parent ? 0 : Math.min(parent.height - 16, 720, notes.height + 2 * padding + heading.height + footer.height + 2 * gap)
     background: Rectangle { color: ui.background; border.color: ui.border; radius: 15 }
     onOpened: {
         list.contentY = 0

@@ -379,7 +379,7 @@ int main(int argc, char **argv) {
 #endif
     args.addOption({"soak", "Repeat the headless playback stress test for at least this many seconds.", "seconds"});
     args.addOption({"benchmark", "Measure event-driven headless playback after a four-second warmup.", "seconds"});
-    args.addOption({"settings", "Open the Settings window."});
+    args.addOption({"settings", "Open Settings at launch."});
     args.addOption({"capture", "Save a smoke-test frame to this path.", "png"});
     args.addPositionalArgument("media", "Local media file.", "[media]");
     args.process(app);

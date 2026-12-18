@@ -11,6 +11,7 @@
 #include "ReleaseNotes.h"
 #include <QFileInfo>
 #include <QAnimationDriver>
+#include <QPointer>
 #include <QCoreApplication>
 #include <QDir>
 #include <QElapsedTimer>
@@ -44,36 +45,34 @@
 #include <QEventLoop>
 #include <QTimer>
 
-// An offscreen render control can't exercise native window destruction or
-// competing swaps while the user switches Settings pages during playback.
+// An offscreen render control can't exercise native swaps while the user
+// switches Settings pages over the playing video.
 int runPresentationSmoke(QQuickWindow &window, QQuickItem &root, Playback &player) {
     auto *settings = root.findChild<QQuickItem *>("settingsWindow");
     const char *pages[] = {"controllerSettings", "generalSettings", "videoSettings", "audioSettings",
                            "subtitleSettings", "onlineSettings", "tvmazeSettings", "appearanceSettings"};
     auto *first = root.findChild<QQuickItem *>(pages[0]);
-    if (!settings || !first || !first->window() || first->window() == &window) return 2;
-    auto *dialog = first->window();
+    if (!settings || !first || first->window() != &window) return 2;
     window.showMaximized();
-    int swaps = 0, paints = 0, clicks = 0, reopens = 0;
+    int swaps = 0, clicks = 0, reopens = 0;
     qint64 last = 0, worst = 0;
     QElapsedTimer clock;
     clock.start();
     QEventLoop loop;
     QObject::connect(&window, &QQuickWindow::frameSwapped, &loop, [&] { ++swaps; }, Qt::QueuedConnection);
-    QObject::connect(dialog, &QQuickWindow::frameSwapped, &loop, [&] { ++paints; }, Qt::QueuedConnection);
     QTimer step;
     QObject::connect(&step, &QTimer::timeout, &loop, [&] {
         if (!player.error.isEmpty() || clock.elapsed() > 48000) return loop.exit(2);
-        if (!dialog->isVisible()) {
+        if (!settings->isVisible()) {
             ++reopens;
             QMetaObject::invokeMethod(settings, "open");
             return;
         }
-        if (!dialog->isExposed() || player.position < .2) return;
+        if (!window.isExposed() || player.position < .2) return;
         const auto now = clock.elapsed();
         if (last) worst = qMax(worst, now - last);
         last = now;
-        if (clicks >= 120 && reopens >= 4 && paints >= 60 && swaps >= 60 && player.position > 5
+        if (clicks >= 120 && reopens >= 4 && swaps >= 60 && player.position > 5
             && player.paused && player.position >= player.duration - .1 && clicks % 24 == 12) {
             return loop.exit(worst < 1500 ? 0 : 2);
         }
@@ -81,17 +80,17 @@ int runPresentationSmoke(QQuickWindow &window, QQuickItem &root, Playback &playe
         if (!item || !item->isVisible()) return loop.exit(2);
         const auto point = item->mapToScene(item->boundingRect().center());
         for (auto type : {QEvent::MouseMove, QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
-            QMouseEvent event(type, point, point, dialog->mapToGlobal(point),
+            QMouseEvent event(type, point, point, window.mapToGlobal(point),
                               type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
                               type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, Qt::NoModifier);
-            QCoreApplication::sendEvent(dialog, &event);
+            QCoreApplication::sendEvent(&window, &event);
         }
         if (!item->property("chosen").toBool()) return loop.exit(2);
         if (++clicks % 24 == 0) {
             DWORD handles = 0;
             GetProcessHandleCount(GetCurrentProcess(), &handles);
-            qInfo() << clicks << "switches," << paints << "settings swaps," << swaps << "video swaps," << player.position << "time," << worst << "max gap," << handles << "handles";
-            dialog->close();
+            qInfo() << clicks << "switches," << swaps << "swaps," << player.position << "time," << worst << "max gap," << handles << "handles";
+            QMetaObject::invokeMethod(settings, "close");
         }
     });
     step.start(50);
@@ -103,14 +102,13 @@ int runPresentationSmoke(QQuickWindow &window, QQuickItem &root, Playback &playe
 }
 #else
 
-// Offscreen FBO tests never swap Wayland buffers. Drive both native windows on
+// Offscreen FBO tests never swap Wayland buffers. Drive the native window on
 // a private compositor and check that descriptors stay bounded across swaps.
 int runPresentationSmoke(QQuickWindow &window, QQuickItem &root, Playback &player) {
     auto *settings = root.findChild<QQuickItem *>("settingsWindow");
     auto *subtitles = root.findChild<QQuickItem *>("subtitleSettings");
     auto *controller = root.findChild<QQuickItem *>("controllerSettings");
-    if (!settings || !subtitles || !controller || !subtitles->window() || subtitles->window() == &window)
-        return 2;
+    if (!settings || !subtitles || !controller || subtitles->window() != &window) return 2;
     settings->setProperty("page", 2);
     QDir descriptors("/proc/self/fd");
     if (!descriptors.exists()) return 2;
@@ -123,12 +121,11 @@ int runPresentationSmoke(QQuickWindow &window, QQuickItem &root, Playback &playe
     while (timer.elapsed() < 15000 && player.error.isEmpty()) {
         QCoreApplication::processEvents();
         auto *item = hovers % 2 ? controller : subtitles;
-        auto *dialog = item->window();
-        if (dialog->isExposed() && player.position > 0.5) {
+        if (window.isExposed() && player.position > 0.5) {
             const auto point = item->mapToScene(item->boundingRect().center());
-            QMouseEvent move(QEvent::MouseMove, point, point, dialog->mapToGlobal(point),
+            QMouseEvent move(QEvent::MouseMove, point, point, window.mapToGlobal(point),
                              Qt::NoButton, Qt::NoButton, Qt::NoModifier);
-            QCoreApplication::sendEvent(dialog, &move);
+            QCoreApplication::sendEvent(&window, &move);
             if (item->property("hovered").toBool()) ++hovers;
             if (baseline < 0) baseline = descriptors.entryList().size();
             if (player.position > 5 && swaps >= 60 && hovers >= 40) {
