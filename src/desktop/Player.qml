@@ -23,8 +23,8 @@ FocusScope {
     // An invisible search field can still accept Space and horizontal arrows.
     onLoadedChanged: if (loaded) video.forceActiveFocus()
     // The Settings window takes the keys while it has focus. Otherwise the player's shortcuts would fire there too.
-    readonly property bool keysBlocked: modalOpen || settings.focused
-    readonly property bool modalOpen: home.modalOpen || downloads.visible || navigation.visible || settings.embedded || actions.visible || help.visible || whatsNew.visible
+    readonly property bool keysBlocked: modalOpen || settings.focused || equalizerDialog.focused
+    readonly property bool modalOpen: home.modalOpen || downloads.visible || navigation.visible || settings.embedded || equalizerDialog.embedded || actions.visible || help.visible || whatsNew.visible
     // Full-size panels need the regular window. The track prompt fits either size.
     onModalOpenChanged: if (modalOpen && miniPlayer) shell.restore()
     readonly property bool canControl: loaded && !episodes.editing && !syncPane.editing && !wave.editing && !clipDrawer.editingText && !keysBlocked && !next.visible
@@ -415,11 +415,15 @@ FocusScope {
                 glyph: "tick"; indicator: null
                 checkable: true; autoExclusive: true
                 checked: prefs.equalizer === preset
-                onTriggered: prefs.equalizer = preset
+                onTriggered: {
+                    prefs.equalizer = preset
+                    if (preset === "custom") equalizerDialog.open()
+                }
             }
             Preset { preset: "flat"; text: qsTr("Flat") }
             Preset { preset: "bass"; text: qsTr("Bass boost") }
             Preset { preset: "vocal"; text: qsTr("Vocal clarity") }
+            Preset { preset: "custom"; text: qsTr("Custom…") }
         }
         Divider {}
         Command {
@@ -503,6 +507,11 @@ FocusScope {
         }
     }
     Preferences { id: settings }
+    EqualizerDialog {
+        id: equalizerDialog
+        // It opens from a menu that has closed by now, so the keys would have nowhere to go.
+        onEmbeddedChanged: if (!embedded && root.loaded) video.forceActiveFocus()
+    }
     PanelPopup {
         id: next
         objectName: "nextPrompt"

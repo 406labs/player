@@ -13,6 +13,9 @@
 #include "PowerSupply.h"
 #endif
 
+// Saved by name so the settings file stays readable.
+static const char *const bandKeys[] = {"equalizerBass", "equalizerLowMids", "equalizerMids", "equalizerPresence", "equalizerTreble"};
+
 static bool onBattery() {
 #ifdef Q_OS_MACOS
     auto info = IOPSCopyPowerSourcesInfo();
@@ -114,8 +117,9 @@ Preferences::Preferences(Playback &player) : player(player) {
     audioIntensity = settings.value("audioIntensity").toString();
     if (audioIntensity != "gentle" && audioIntensity != "intense") audioIntensity = "normal";
     equalizer = settings.value("equalizer").toString();
-    if (equalizer != "bass" && equalizer != "vocal") equalizer = "flat";
-    player.setEqualizer(AudioEqualizer::preset(equalizer));
+    if (equalizer != "bass" && equalizer != "vocal" && equalizer != "custom") equalizer = "flat";
+    for (size_t i = 0; i < custom.size(); ++i) custom[i] = qBound(-12, settings.value(bandKeys[i]).toInt(), 12);
+    applyEqualizer();
     rememberVolume = settings.value("rememberVolume", true).toBool();
     previews = settings.value("previews", true).toBool();
     rememberAspect = settings.value("rememberAspect", false).toBool();
@@ -141,7 +145,8 @@ Preferences::Preferences(Playback &player) : player(player) {
         settings.setValue("audioColors", audioColors);
         settings.setValue("audioIntensity", audioIntensity);
         settings.setValue("equalizer", equalizer);
-        this->player.setEqualizer(AudioEqualizer::preset(equalizer));
+        for (size_t i = 0; i < custom.size(); ++i) settings.setValue(bandKeys[i], custom[i]);
+        applyEqualizer();
         settings.setValue("previews", previews);
         settings.setValue("rememberAspect", rememberAspect);
         this->player.setRememberAspect(rememberAspect);
@@ -161,6 +166,30 @@ Preferences::Preferences(Playback &player) : player(player) {
     connect(this, &Preferences::floatingControlsChanged, this, &Preferences::applyPosition);
     connect(this, &Preferences::clearanceChanged, this, &Preferences::applyPosition);
     applyStyle();
+}
+
+QVariantList Preferences::customBands() const {
+    QVariantList bands;
+    for (const int gain : custom) bands.append(gain);
+    return bands;
+}
+
+void Preferences::applyEqualizer() {
+    player.setEqualizer(equalizer == "custom" ? custom : AudioEqualizer::preset(equalizer));
+}
+
+void Preferences::setCustomBand(int band, int gain) {
+    if (band < 0 || band >= int(custom.size())) return;
+    gain = qBound(-12, gain, 12);
+    if (custom[band] == gain && equalizer == "custom") return;
+    custom[band] = gain;
+    equalizer = "custom";
+    emit playbackChanged();
+}
+
+void Preferences::resetCustomBands() {
+    custom = {};
+    emit playbackChanged();
 }
 
 void Preferences::applyStyle() {
@@ -217,6 +246,7 @@ void Preferences::resetPlayback() {
     audioColors = "original";
     audioIntensity = "normal";
     equalizer = "flat";
+    custom = {};
     quality = 0;
     emit qualityChanged();
     rememberVolume = previews = rememberTrackChoices = true;
