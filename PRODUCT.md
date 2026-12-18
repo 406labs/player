@@ -28,7 +28,7 @@ Visitors are on a desktop or laptop deciding whether to install, or on a phone f
 
 ## Capabilities and Constraints
 
-- Packages per release: macOS ARM64 DMG (and ZIP for the updater); Windows x64 and ARM64 MSI and portable ZIP; Linux x64 and ARM64 DEB (Ubuntu 26.04) and AppImage (glibc 2.39+, e.g. Ubuntu 24.04, Debian 13, Fedora 40). Each has a `.sha256`.
+- Packages per release: macOS ARM64 DMG (and ZIP for the updater); Windows x64 and ARM64 MSI and portable ZIP; Linux x64 and ARM64 DEB (Ubuntu 26.04) and AppImage (x64: glibc 2.35+, e.g. Ubuntu 22.04, Debian 12, Fedora 36; ARM64: glibc 2.39+, e.g. Ubuntu 24.04, Debian 13, Fedora 40). Each has a `.sha256`.
 - Asset names: `Player-<version>-<OS>-<arch>.<ext>`, with OS `macOS` / `Windows` / `Linux` and arch `arm64` / `x86_64`.
 - Requirements: macOS 15 or later (Apple silicon only); Windows 11 (x64 or ARM64); Linux as above. No Intel Mac build.
 - Packages have no publisher signature. The Mac app is ad hoc signed and unnotarized; macOS and Windows warn on first launch. The page must say how to get past it.
