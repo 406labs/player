@@ -261,7 +261,11 @@ struct TVmaze::State {
         return std::any_of(cardOptions.begin(), cardOptions.end(), [this](const auto &name) { return on(name); });
     }
     QString scope(const QString &file) const {
-        return key(normalized(owner->suggestedTitle(file)) + "@" + QFileInfo(file).absolutePath());
+        const auto episode = TVmaze::parse(file);
+        const QFileInfo info(file);
+        // A folder title alone can't tell us which loose video a manual match belongs to.
+        if (episode.isEmpty()) return key("file:" + info.absoluteFilePath());
+        return key(normalized(episode.value("name").toString()) + "@" + info.absolutePath());
     }
     void cancel() {
         if (active) {
