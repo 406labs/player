@@ -1488,6 +1488,9 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         auto *aspectMenu = item("menuAspect");
         if (!aspectMenu || !aspectMenu->isVisible() || !aspectMenu->isEnabled()) return false;
         for (int index : {2, 0}) {
+            // Qt can close the submenu on the next hover update if the last
+            // mouse move still points to a different row of the parent menu.
+            pointer(aspectMenu, .5, QEvent::MouseMove);
             click(aspectMenu, .5);
             QQuickItem *choice = nullptr;
             if (!until("aspect submenu marks the current ratio", [&] {
