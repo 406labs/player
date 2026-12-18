@@ -10,7 +10,11 @@
   else if (/Mac/i.test(platform)) os = navigator.maxTouchPoints > 1 ? "mobile" : "mac"; // iPadOS reports a Mac
   else if (/Linux|X11|CrOS/i.test(platform + ua)) os = "linux";
 
-  const apply = (arch) => {
+  // Only Chromium-based browsers report the real CPU. Firefox and Safari report
+  // x64 on every Windows and Linux machine, so an Arm user there could get a
+  // package that won't run. When the architecture is a guess, keep the common x64
+  // package and put the ARM64 one right under it.
+  const apply = (arch, sure) => {
     const primary = document.getElementById("primary");
     const label = document.getElementById("primary-label");
     const meta = document.getElementById("primary-meta");
@@ -30,16 +34,25 @@
     meta.textContent = link.dataset.meta;
     systems.dataset.detected = os;
     link.closest(".system").dataset.detected = "";
+    const arm = !sure && arch !== "arm64" && document.querySelector(`.system [data-pick~="${os}-arm64"]`);
+    if (arm) {
+      const other = document.createElement("a");
+      other.href = arm.href;
+      other.textContent = os === "windows" ? "the ARM64 installer" : "the ARM64 AppImage";
+      meta.append(document.createElement("br"), "On an Arm computer, get ", other, " instead.");
+    }
   };
 
   const fallback = /aarch64|arm64/i.test(ua) ? "arm64" : "x86_64";
   const ready = (fn) => document.readyState === "loading" ? document.addEventListener("DOMContentLoaded", fn) : fn();
-  if (os === "mac") return ready(() => apply("arm64"));
+  if (os === "mac") return ready(() => apply("arm64", true));
   if (data && data.getHighEntropyValues && (os === "windows" || os === "linux")) {
     data.getHighEntropyValues(["architecture"])
-      .then((v) => ready(() => apply(v.architecture === "arm" ? "arm64" : "x86_64")))
-      .catch(() => ready(() => apply(fallback)));
+      .then((v) => ready(() => v.architecture
+        ? apply(v.architecture === "arm" ? "arm64" : "x86_64", true)
+        : apply(fallback, false)))
+      .catch(() => ready(() => apply(fallback, false)));
   } else {
-    ready(() => apply(fallback));
+    ready(() => apply(fallback, false));
   }
 })();
