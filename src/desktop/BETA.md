@@ -89,7 +89,7 @@ Build the [archived Swift reference](https://github.com/406labs/player/blob/v1.0
 ffmpeg -nostdin -loglevel error -f lavfi -i 'testsrc2=size=1280x720:rate=24:duration=70' \
   -c:v libx264 -threads 3 -preset veryfast -pix_fmt yuv420p fixture.mp4
 python3 compare-macos.py "$SWIFT_PLAYER" \
-  'build/Player Qt.app/Contents/MacOS/Player Qt' fixture.mp4
+  'build/Player Dev.app/Contents/MacOS/Player Dev' fixture.mp4
 ```
 
 The script alternates the launch order over three pairs. It checks VideoToolbox decoding and a 2240 × 1440 video surface, uses Efficient settings and samples process CPU time for 20 seconds after warm-up. Memory is resident size at the end of each sample. Swift counts frames between periodic snapshots. Qt counts for an extra two seconds so the last CPU sample precedes exit. Both use libmpv new-frame flags and drop counters.
@@ -105,7 +105,7 @@ On 13 December, a 3840 × 2160 fixture and an episode ran for 15 seconds each us
 On macOS or Linux, supply a private directory containing copies named `Preferences.plist`, `History.json` and `Playback/`. Never put those copies in source control. The check uses a temporary Qt profile, bypasses the player and reports counts without media names.
 
 ```sh
-'build/Player Qt.app/Contents/MacOS/Player Qt' --headless --check-migration "$copies"
+'build/Player Dev.app/Contents/MacOS/Player Dev' --headless --check-migration "$copies"
 ```
 
 The beta.3 Mac rehearsal decoded and re-encoded 1,324 playback records without semantic differences. All eight recent files passed the Qt save and reload check. Two custom themes were read. Import and rollback in a temporary profile restored the preexisting settings. Source checksums were unchanged.
@@ -121,6 +121,8 @@ On macOS, beta.4 resolves Finder bookmarks without prompting or mounting volumes
 ```sh
 bash qualify.sh build preview
 ```
+
+What this builds is [Player Dev](README.md#try-it), with the badged icon. Further arguments go to CMake, and the workflow adds `-DPLAYER_DEV_BUILD=OFF` on Windows and Linux so that its packages are Player. On macOS the staged bundle is always Player Dev.app, and [prepare-successor-mac.sh](update/prepare-successor-mac.sh) makes Player.app from it.
 
 - macOS needs Homebrew Qt including QtSvg, macdeployqt, FFmpeg with development headers and Python 3.9+. The [staging script](stage-macos.sh) bundles FFmpeg and FFprobe, checks linked libraries inside the bundle, signs the sandboxed Quick Look extension and the app, and creates a ZIP. The preview is for local testing. Developer ID signing and notarization remain open.
 - Ubuntu needs `dpkg-dev`, `file`, Xvfb and xauth. CPack uses `file` to identify binaries before scanning their shared library dependencies for the DEB. The test extracts the package and runs it under Xvfb. A simulated install resolved dependencies in the Ubuntu test VM. Set `PLAYER_QT_TEST_WAYLAND=1` with Weston and an accessible render node for the separate Wayland run. The workflow also installs the DEB with its declared dependencies in a clean Ubuntu container, validates the desktop entry, runs headless playback under Xvfb and removes the package.
@@ -152,6 +154,8 @@ Each step checks the files, every registry value against the generated `Registra
 ```sh
 docker run --rm -v "$PWD:/player" -w /player/src/desktop ubuntu:24.04 bash update/prepare-appimage.sh dist
 ```
+
+That AppImage is Player Dev. The workflow appends `-DPLAYER_DEV_BUILD=OFF`, and then checks that the released AppImage and DEB carry the launcher exactly as checked in.
 
 [qualify-appimage.sh](update/qualify-appimage.sh) then runs on clean Ubuntu 24.04 and current Fedora containers with no mpv, FFmpeg or Qt installed. The workflow lists the packages each needs. It runs the smoke test, then [plays a video](linux/test_desktop.py) on private X11 and Wayland displays to check MPRIS, display sleep and the keyring, and finally runs the updater's [replacement script](update/install-appimage.sh). Fedora mounts the image through FUSE and Ubuntu unpacks it. Check the native file dialogs in a desktop session, and hardware decoding on a physical machine. On December 16, 2026, the ARM64 AppImage passed playback, native dialog, display sleep, media control and keyring checks under GNOME 50 in the Ubuntu 26.04 VM. With the DEB removed, it also added itself to the menu, became the default player, followed a moved file and showed waveforms and badges in Files.
 
@@ -192,11 +196,11 @@ Beta.3 keeps the shipping Swift updater and default downloads unchanged. Its two
 Use an Apple silicon Mac and a fresh output directory.
 
 ```sh
-bash update/prepare-successor-mac.sh "preview/Player Qt.app" successor
+bash update/prepare-successor-mac.sh "preview/Player Dev.app" successor
 python3 update/rehearse.py successor macOS ARM64 --successor
 ```
 
-The workflow runs this step for release candidates and final versions. It creates a second Qt ZIP with the name, executable, identifier and media types expected by the Swift updater. Both bundles record the minimum OS required by their bundled libraries. The release check requires both ZIPs for RC and stable and rejects the successor ZIP on beta. A matching `vX.Y.Z` tag prepares an unpublished stable draft after all five builds pass. Check the version against the last published Player, verify signatures and review the extracted apps before publishing manually. No Swift or GTK app is built by this workflow.
+The workflow runs this step for release candidates and final versions. It creates a second Qt ZIP with the name, executable, identifier and media types expected by the Swift updater. Both bundles declare macOS 15.0 as their minimum, and packaging fails when a bundled library needs a newer one. The release check requires both ZIPs for RC and stable and rejects the successor ZIP on beta. A matching `vX.Y.Z` tag prepares an unpublished stable draft after all five builds pass. Check the version against the last published Player, verify signatures and review the extracted apps before publishing manually. No Swift or GTK app is built by this workflow.
 
 The additional Player.app rehearsal starts from the original 0.4.0 and the RC1 replacement bundle. It checks document associations, swaps the two bundles, verifies the new version headlessly and compares the restored executable with its original digest. The original updater skips prereleases.
 

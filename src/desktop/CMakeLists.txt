@@ -1,4 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
+include(macos/DeploymentTarget.cmake)
 project(PlayerDesktop LANGUAGES CXX)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/VERSION.txt")
 file(READ "VERSION.txt" PLAYER_QT_VERSION)
@@ -10,6 +11,18 @@ endif()
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
+option(PLAYER_DEV_BUILD "Mark a Windows or Linux build as made from source: it is named Player Dev and its icon carries a <> badge. Releases turn this off. It changes nothing on macOS, where every bundle is Player Dev until update/prepare-successor-mac.sh packages Player.app" ON)
+if(PLAYER_DEV_BUILD)
+    set(dev_mode dev)
+    set(dev_icon_flag --dev)
+else()
+    set(dev_mode release)
+    set(dev_icon_flag)
+endif()
+if(NOT APPLE)
+    # One code path for both modes. Only this value differs.
+    set_source_files_properties(AppIcon.cpp PROPERTIES COMPILE_DEFINITIONS "PLAYER_DEV_BUILD=$<BOOL:${PLAYER_DEV_BUILD}>")
+endif()
 find_package(Qt6 6.4 REQUIRED COMPONENTS Quick OpenGL Widgets Concurrent Network)
 add_library(player-updates STATIC Updates.cpp UpdateInstall.cpp ReleaseNotes.cpp)
 target_link_libraries(player-updates PUBLIC Qt6::Network)
@@ -67,7 +80,8 @@ if(BUILD_TESTING)
         target_sources(default-player-tests PRIVATE DefaultPlayerLinux.cpp LinuxIntegration.cpp LinuxIntegration.h)
     endif()
     target_link_libraries(default-player-tests PRIVATE Qt6::Concurrent)
-    add_test(NAME default-player COMMAND default-player-tests "${CMAKE_CURRENT_SOURCE_DIR}/player.desktop")
+    # Linux installs the launcher that the build generates.
+    add_test(NAME default-player COMMAND default-player-tests "$<IF:$<PLATFORM_ID:Linux>,${CMAKE_CURRENT_BINARY_DIR}/launcher,${CMAKE_CURRENT_SOURCE_DIR}>/player.desktop")
     add_executable(clip-format-tests ClipFormatTests.cpp ClipFormat.cpp)
     target_link_libraries(clip-format-tests PRIVATE Qt6::Core)
     add_test(NAME clip-format COMMAND clip-format-tests)
@@ -86,6 +100,18 @@ if(BUILD_TESTING)
     add_executable(track-preferences-tests TrackPreferencesTests.cpp)
     target_link_libraries(track-preferences-tests PRIVATE playback-store)
     add_test(NAME track-preferences COMMAND track-preferences-tests)
+    # The badge at every size, then the icon this build embeds or installs against its mode.
+    add_executable(app-icon-tests AppIconTests.cpp AppIconChecks.h AppIcon.cpp)
+    target_link_libraries(app-icon-tests PRIVATE Qt6::Gui)
+    if(WIN32)
+        add_dependencies(app-icon-tests player-qt)
+        add_test(NAME app-icon COMMAND app-icon-tests ${dev_mode} "${CMAKE_CURRENT_BINARY_DIR}/player.ico")
+    elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        add_dependencies(app-icon-tests linux-icon)
+        add_test(NAME app-icon COMMAND app-icon-tests ${dev_mode} "${CMAKE_CURRENT_BINARY_DIR}/player.png")
+    else()
+        add_test(NAME app-icon COMMAND app-icon-tests)
+    endif()
 endif()
 add_executable(player-qt main.cpp AppIcon.cpp Playback.cpp Playback.h PlaybackErrors.cpp PlaybackErrors.h History.cpp History.h Navigation.cpp Navigation.h
     DesktopMedia.cpp DesktopMedia.h DesktopMenus.cpp DesktopMenus.h SingleInstance.cpp SingleInstance.h
@@ -112,9 +138,9 @@ qt_add_resources(player-qt ui PREFIX "/" FILES Player.qml AudioPresentation.qml 
     SettingsCheck.qml SettingsChoice.qml SettingsSegments.qml SettingsSlider.qml SettingsField.qml)
 target_include_directories(player-qt PRIVATE "${MPV_INCLUDE_DIR}")
 target_link_libraries(player-qt PRIVATE playback-store episode-audio Qt6::Quick Qt6::OpenGL Qt6::Widgets Qt6::Concurrent Qt6::Network "${MPV_LIBRARY}")
-# Users only ever see "Player". The Mac bundle is renamed when Player.app is packaged.
+# The program is always called player. The Mac bundle is renamed when Player.app is packaged.
 set_target_properties(player-qt PROPERTIES OUTPUT_NAME player)
-option(PLAYER_QT_MAC_BUNDLE "Build a local Player Qt.app for Finder" OFF)
+option(PLAYER_QT_MAC_BUNDLE "Build a local Player Dev.app for Finder" OFF)
 if(WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux" OR (APPLE AND PLAYER_QT_MAC_BUNDLE AND NOT PLAYER_QT_ICON))
     add_executable(player-icon CreateIcon.cpp AppIcon.cpp)
     target_link_libraries(player-icon PRIVATE Qt6::Gui)
@@ -143,7 +169,7 @@ if(WIN32)
         add_dependencies(audio-thumbnail-tests player-audio-thumbnail)
         add_test(NAME audio-thumbnail COMMAND audio-thumbnail-tests $<TARGET_FILE:player-audio-thumbnail>)
     endif()
-    add_custom_command(OUTPUT player.ico COMMAND player-icon player.ico DEPENDS player-icon VERBATIM)
+    add_custom_command(OUTPUT player.ico COMMAND player-icon ${dev_icon_flag} player.ico DEPENDS player-icon VERBATIM)
     file(CONFIGURE OUTPUT player.rc CONTENT "1 ICON \"${CMAKE_CURRENT_BINARY_DIR}/player.ico\"\n")
     set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/player.rc"
         PROPERTIES OBJECT_DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/player.ico")
@@ -177,16 +203,24 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     endif()
     install(TARGETS player-qt player-audio-thumbnailer RUNTIME DESTINATION bin)
     install(FILES linux/player-audio.thumbnailer DESTINATION share/thumbnailers)
-    install(FILES player.desktop DESTINATION share/applications)
+    # A build made from source is Player Dev in the app menu. A release installs the launcher as it is.
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/player.desktop")
+    file(READ player.desktop launcher)
+    if(PLAYER_DEV_BUILD)
+        string(REPLACE "\nName=Player\n" "\nName=Player Dev\n" launcher "${launcher}")
+    endif()
+    # In its own folder, so configuring inside the source folder can't overwrite the checked-in file.
+    file(CONFIGURE OUTPUT launcher/player.desktop CONTENT "${launcher}" @ONLY)
+    install(FILES "${CMAKE_CURRENT_BINARY_DIR}/launcher/player.desktop" DESTINATION share/applications)
     install(FILES linux/player_emblem.py DESTINATION share/nautilus-python/extensions)
-    add_custom_command(OUTPUT player.png COMMAND player-icon player.png DEPENDS player-icon VERBATIM)
+    add_custom_command(OUTPUT player.png COMMAND player-icon ${dev_icon_flag} player.png DEPENDS player-icon VERBATIM)
     add_custom_target(linux-icon DEPENDS player.png)
     add_dependencies(player-qt linux-icon)
     install(FILES "${CMAKE_CURRENT_BINARY_DIR}/player.png" DESTINATION share/icons/hicolor/512x512/apps)
     if(BUILD_TESTING)
         add_executable(linux-integration-tests linux/IntegrationTests.cpp LinuxIntegration.cpp LinuxIntegration.h linux/AudioPreviews.cpp)
         target_link_libraries(linux-integration-tests PRIVATE audio-thumbnail)
-        add_test(NAME linux-integration COMMAND linux-integration-tests "${CMAKE_CURRENT_SOURCE_DIR}")
+        add_test(NAME linux-integration COMMAND linux-integration-tests "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/launcher/player.desktop" ${dev_mode})
         # The sysfs reader only runs on Linux, and its fixtures use Linux names.
         add_executable(power-supply-tests PowerSupplyTests.cpp)
         target_link_libraries(power-supply-tests PRIVATE Qt6::Core)
@@ -250,7 +284,7 @@ if(APPLE)
         add_executable(PlayerThumbnails MACOSX_BUNDLE macos/ThumbnailProvider.mm)
         set_target_properties(PlayerThumbnails PROPERTIES AUTOMOC OFF OBJCXX_STANDARD 17 BUNDLE_EXTENSION appex
             MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/macos/Thumbnails.plist.in"
-            RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/Player Qt.app/Contents/PlugIns")
+            RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/Player Dev.app/Contents/PlugIns")
         target_compile_options(PlayerThumbnails PRIVATE -fobjc-arc -fapplication-extension)
         target_link_options(PlayerThumbnails PRIVATE -Wl,-e,_NSExtensionMain -fapplication-extension)
         add_library(thumbnail-codec STATIC macos/Thumbnail.mm)
@@ -269,21 +303,37 @@ if(APPLE)
             add_test(NAME thumbnails COMMAND thumbnail-tests)
         endif()
         add_dependencies(player-qt PlayerThumbnails)
-        set_target_properties(player-qt PROPERTIES MACOSX_BUNDLE TRUE MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/MacInfo.plist.in" OUTPUT_NAME "Player Qt"
+        # macos/DeploymentTarget.cmake names one for every build directory, old or new, so only
+        # a project that includes this one can have emptied it.
+        if(NOT CMAKE_OSX_DEPLOYMENT_TARGET)
+            message(FATAL_ERROR "The Mac bundle declares CMAKE_OSX_DEPLOYMENT_TARGET as its minimum macOS, and it is empty. Set a version such as 15.0.")
+        endif()
+        # Named apart from the installed Player. MacInfo.plist.in also marks the bundle as a
+        # development build, and packaging Player.app removes both.
+        set_target_properties(player-qt PROPERTIES MACOSX_BUNDLE TRUE MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/MacInfo.plist.in" OUTPUT_NAME "Player Dev"
             MACOSX_BUNDLE_GUI_IDENTIFIER "com.406labs.player.qt-prototype"
-            MACOSX_BUNDLE_BUNDLE_NAME "Player Qt"
+            MACOSX_BUNDLE_BUNDLE_NAME "Player Dev"
             MACOSX_BUNDLE_BUNDLE_VERSION "1" MACOSX_BUNDLE_SHORT_VERSION_STRING "${PLAYER_QT_VERSION}")
         if(NOT PLAYER_QT_ICON)
             set(PLAYER_QT_ICON "${CMAKE_CURRENT_BINARY_DIR}/Player.icns")
-            add_custom_command(OUTPUT "${PLAYER_QT_ICON}"
+            # The bundle shows the badged icon and also carries the clean one, which Player.app keeps.
+            set(dev_icon "${CMAKE_CURRENT_BINARY_DIR}/PlayerDev.icns")
+            add_custom_command(OUTPUT "${PLAYER_QT_ICON}" "${dev_icon}"
                 COMMAND player-icon Player.iconset
                 COMMAND iconutil -c icns Player.iconset -o "${PLAYER_QT_ICON}"
+                COMMAND player-icon --dev PlayerDev.iconset
+                COMMAND iconutil -c icns PlayerDev.iconset -o "${dev_icon}"
                 DEPENDS player-icon VERBATIM)
+            target_sources(player-qt PRIVATE "${dev_icon}")
+            set_source_files_properties("${dev_icon}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+        else()
+            set(dev_icon "${PLAYER_QT_ICON}")
         endif()
         target_sources(player-qt PRIVATE "${PLAYER_QT_ICON}")
         set_source_files_properties("${PLAYER_QT_ICON}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
         get_filename_component(icon_name "${PLAYER_QT_ICON}" NAME)
-        set_target_properties(player-qt PROPERTIES MACOSX_BUNDLE_ICON_FILE "${icon_name}")
+        get_filename_component(dev_icon_name "${dev_icon}" NAME)
+        set_target_properties(player-qt PROPERTIES MACOSX_BUNDLE_ICON_FILE "${dev_icon_name}")
         if(BUILD_TESTING AND TARGET player-icon)
             add_executable(finder-icon-tests MACOSX_BUNDLE macos/FinderIconTests.mm macos/FinderIcon.mm AppIcon.cpp)
             set_target_properties(finder-icon-tests PROPERTIES OBJCXX_STANDARD 17
@@ -291,7 +341,8 @@ if(APPLE)
             target_link_libraries(finder-icon-tests PRIVATE Qt6::Gui "-framework AppKit")
             add_dependencies(finder-icon-tests player-qt)
             target_sources(finder-icon-tests PRIVATE "${PLAYER_QT_ICON}")
-            add_test(NAME finder-icon COMMAND finder-icon-tests)
+            # Also checks the development bundle's name, marker and icons.
+            add_test(NAME finder-icon COMMAND finder-icon-tests $<TARGET_BUNDLE_DIR:player-qt>)
         endif()
     endif()
 endif()

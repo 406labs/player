@@ -80,6 +80,10 @@ cmake --build .build/qt-player --parallel
 .build/qt-player/player
 ```
 
+A build made from source calls itself **Player Dev**, so it is never mistaken for the installed Player. Its icon carries a `<>` badge in the bottom right corner, in the window, the taskbar or Dock, and the app menu. The name shows in the idle window's title and, on Linux, in the launcher that `cmake --install` or a locally built DEB or AppImage adds. Everything else keeps its name: the program is still `player`, the package and launcher are still `player`, and settings, file associations and updates work as in a release. On Windows the shell registration still reads Player, with the badged icon.
+
+On Windows and Linux the CMake option `PLAYER_DEV_BUILD` decides this. It is on by default. Pass `-DPLAYER_DEV_BUILD=OFF` for a build that is Player in every respect. The [release workflow](../../.github/workflows/release.yml) does, for every Windows and Linux package it makes, pull requests included. [qualify.sh](qualify.sh) and [prepare-appimage.sh](update/prepare-appimage.sh) pass further arguments to CMake. On macOS the option changes nothing: the [local bundle](#macos-development-app) is always Player Dev, and packaging Player.app removes the name, the marker and the badged icon.
+
 The window opens at 1120 × 740 when space allows. On **History**, the heading, search field, cards and expanded files scroll together beneath the fixed toolbar. Use Command+F on macOS or Ctrl+F elsewhere to return to search.
 
 When History contains both videos and audio, choose **All**, **Videos** or **Audio**. Search works within the selected view. History groups files by folder, with separate cards for audio and video. Removing a folder’s audio keeps its videos in History, and vice versa.
@@ -213,7 +217,7 @@ On macOS, the source is `~/Library/Application Support/Player` and `~/Library/Pr
 On macOS or Linux, quit Player and prepare a private directory containing copies of `Preferences.plist`, `History.json` and `Playback/`. Run the [temporary migration check](BETA.md#4-data-migration) before importing. Keep the originals and the copies outside the repository.
 
 ```sh
-player='build/Player Qt.app/Contents/MacOS/Player Qt'
+player='build/Player Dev.app/Contents/MacOS/Player Dev'
 copies='/path/to/private/profile-copy'
 "$player" --headless --check-migration "$copies" && "$player" --import-profile "$copies"
 ```
@@ -232,17 +236,17 @@ On macOS the build dependencies are available with `brew install cmake qtdeclara
 
 ### macOS development app
 
-For a Finder-launchable local build, use a separate build directory. The app has its own bundle identifier and uses the Mac's installed Qt, libmpv and FFmpeg. CMake generates the Mono icon by default. The optional `PLAYER_QT_ICON` variable accepts an absolute path to an alternate ICNS file.
+For a Finder-launchable local build, use a separate build directory. The bundle is called Player Dev, so it is never mistaken for the installed Player. It has its own bundle identifier and uses the Mac's installed Qt, libmpv and FFmpeg. CMake generates the Mono icon with a `<>` badge inside its bottom right corner, and the app keeps that badge in every theme. The badge stays within the icon's tile, because macOS draws an icon with any other outline shrunk on a grey plate. The bundle also holds the clean icon, which Player.app ships. The optional `PLAYER_QT_ICON` variable accepts an absolute path to an alternate ICNS file, which is used as it is.
 
-Release builds target macOS 15.0. Packaging checks the minimum OS of every bundled executable and library against `MACOSX_DEPLOYMENT_TARGET` when set. Local Homebrew dependencies can require a newer OS even if the Player executable targets 15.0.
+Player supports macOS 15.0 and later. Every Mac build compiles Player's own code for 15.0 unless `CMAKE_OSX_DEPLOYMENT_TARGET` or `MACOSX_DEPLOYMENT_TARGET` names another version, and the bundle declares that version as its minimum. A build directory configured before this default existed picks it up the next time CMake runs. Staging checks every bundled executable and library against it. Release builds set `MACOSX_DEPLOYMENT_TARGET`, and staging then fails if anything in the bundle needs a newer macOS. Without it, staging only warns, because Homebrew builds its libraries for the Mac they are installed on. Such a local bundle opens on this Mac but is verified nowhere else, so don't distribute it.
 
 Finder custom icons add metadata that `codesign --verify --strict` rejects. Verify release builds before opening them. The staging script copies only the bundle's Contents directory so local theme metadata stays out of the signed package.
 
 ```sh
 cmake -S src/desktop -B .build/qt-macos -DCMAKE_BUILD_TYPE=Release -DPLAYER_QT_MAC_BUNDLE=ON
 cmake --build .build/qt-macos --parallel
-codesign --force --sign - ".build/qt-macos/Player Qt.app"
-open ".build/qt-macos/Player Qt.app"
+codesign --force --sign - ".build/qt-macos/Player Dev.app"
+open ".build/qt-macos/Player Dev.app"
 ```
 
 ### Windows 11 ARM64 in UTM
@@ -261,7 +265,7 @@ export QT_OPENGL=software GALLIUM_DRIVER=llvmpipe QT_FORCE_STDERR_LOGGING=1
 bash src/desktop/smoke.sh "$build/player.exe" "$build/windows.png"
 ```
 
-Run `"$build/player.exe"` from the same shell to open a file. Keep `/clangarm64/bin` on PATH for Qt, libmpv and FFmpeg. This is a development build. It requires the MSYS2 runtime libraries and Qt modules installed above.
+Run `"$build/player.exe"` from the same shell to open a file. Keep `/clangarm64/bin` on PATH for Qt, libmpv and FFmpeg. This is a development build, named Player Dev with the badged icon in `player.exe`. It requires the MSYS2 runtime libraries and Qt modules installed above.
 
 For a separate two-window stress test on Windows, use a short video (10–30 seconds) in a folder with no other videos. The test creates an inactive desktop, maximizes the player, clicks through eight Settings pages, closes and reopens Settings, and checks both windows through the end of playback. Run directly in MSYS2. Its external `timeout` ended a run prematurely in the ARM64 VM.
 

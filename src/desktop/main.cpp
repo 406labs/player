@@ -98,14 +98,16 @@ public:
         return color.isValid() ? color.name() : QString();
     }
     Q_INVOKABLE void themeIcon(QColor background, QColor accent) {
-        if (hidden || !background.isValid() || !accent.isValid()) return;
+        if (!background.isValid() || !accent.isValid()) return;
         if (background == iconBackground && accent == iconAccent) return;
-        const auto icon = AppIcon::render(background, accent);
+        // A build made from source keeps its badge in every theme, here and in Finder.
+        const auto icon = AppIcon::themed(background, accent);
+        // The smoke test reads this icon back. Its process has no window, taskbar or Dock entry.
         QApplication::setWindowIcon(QIcon(QPixmap::fromImage(icon)));
 #ifdef Q_OS_MACOS
         const bool monoDark = background == QColor(Qt::black) && accent == QColor(Qt::white);
-        // Leave a user's own Finder override alone on an ordinary Mono launch.
-        if (!monoDark || iconBackground.isValid())
+        // Leave a user's own Finder override alone on an ordinary Mono launch, and always in a test.
+        if (!hidden && (!monoDark || iconBackground.isValid()))
             AppIcon::persist(monoDark ? QImage() : icon);
 #endif
         iconBackground = background;
@@ -362,7 +364,8 @@ int main(int argc, char **argv) {
     // Keep the existing Qt profile across the change in display name.
     app.setOrganizationName("PlayerPrototype");
     app.setApplicationName("PlayerQt");
-    app.setApplicationDisplayName("Player");
+    // A build made from source names itself apart from the installed Player.
+    app.setApplicationDisplayName(AppIcon::devBuild() ? "Player Dev" : "Player");
 #ifdef Q_OS_LINUX
     app.setDesktopFileName("player");
 #endif
@@ -541,9 +544,9 @@ int main(int argc, char **argv) {
     std::unique_ptr<QQuickWindow> window(offscreen ? new QQuickWindow(control.get()) : new QQuickWindow);
     window->setFormat(format);
     if (offscreen) window->setGraphicsDevice(QQuickGraphicsDevice::fromOpenGLContext(&context));
-    window->setTitle("Player");
+    window->setTitle(app.applicationDisplayName());
     QObject::connect(&player, &Playback::changed, window.get(), [&] {
-        const QString title = player.title.isEmpty() ? "Player" : player.title;
+        const QString title = player.title.isEmpty() ? app.applicationDisplayName() : player.title;
         if (window->title() != title) window->setTitle(title);
     });
     window->setMinimumSize({320, 200});

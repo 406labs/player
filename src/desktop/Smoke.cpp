@@ -1,4 +1,5 @@
 #include "Smoke.h"
+#include "AppIcon.h"
 #include "OpenSubtitlesChecks.h"
 #include "ClipExport.h"
 #include "Segments.h"
@@ -16,6 +17,7 @@
 #include <QElapsedTimer>
 #include <QEnterEvent>
 #include <QGuiApplication>
+#include <QIcon>
 #include <QJSValue>
 #include <QOffscreenSurface>
 #include <QMouseEvent>
@@ -1461,6 +1463,11 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         })) return false;
 #include "HistoryChecks.inc"
 #include "WhatsNewChecks.inc"
+        // A build made from source says so, and only such a build does.
+        const QString appName = AppIcon::devBuild() ? "Player Dev" : "Player";
+        if (!until("an idle window carries the app's name", [&] {
+            return !player.loaded && window.title() == appName && QGuiApplication::applicationDisplayName() == appName;
+        })) return false;
         player.open(originalFile);
         if (!until("video from home", [&] { return player.loaded && player.hasVideo && player.episode == 0; })) return false;
         click(pip, .5);

@@ -6,16 +6,21 @@
 #include <QFile>
 
 namespace {
+QImage draw(int size, double inset, bool dev) {
+    const auto icon = AppIcon::render(Qt::black, Qt::white, size, inset);
+    return dev ? AppIcon::devBadge(icon, Qt::black, Qt::white, inset) : icon;
+}
+
 // Windows picks the closest size for each place it shows the icon. Draw every
 // common size from the vector artwork instead of letting it shrink one image.
-bool writeIco(const QString &path) {
+bool writeIco(const QString &path, bool dev) {
     const QList<int> sizes{16, 20, 24, 32, 40, 48, 64, 256};
     QList<QByteArray> images;
     for (int size : sizes) {
         QByteArray png;
         QBuffer buffer(&png);
         if (!buffer.open(QIODevice::WriteOnly)
-            || !AppIcon::render(Qt::black, Qt::white, size, AppIcon::windowsPadding).save(&buffer, "PNG"))
+            || !draw(size, AppIcon::windowsPadding, dev).save(&buffer, "PNG"))
             return false;
         images << png;
     }
@@ -38,16 +43,18 @@ bool writeIco(const QString &path) {
 
 int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
-    if (argc != 2) return 1;
-    const QString path = app.arguments().at(1);
-    if (path.endsWith(".ico")) return writeIco(path) ? 0 : 1;
-    if (path.endsWith(".png")) return AppIcon::render(Qt::black, Qt::white, 512).save(path) ? 0 : 1;
+    // --dev adds the badge of a build made from source.
+    const bool dev = argc == 3 && app.arguments().at(1) == "--dev";
+    if (argc != 2 && !dev) return 1;
+    const QString path = app.arguments().constLast();
+    if (path.endsWith(".ico")) return writeIco(path, dev) ? 0 : 1;
+    if (path.endsWith(".png")) return draw(512, AppIcon::padding, dev).save(path) ? 0 : 1;
     const QDir output(path);
     if (!output.mkpath(".")) return 1;
     for (int size : {16, 32, 128, 256, 512}) {
         for (int scale : {1, 2}) {
             const auto name = QString("icon_%1x%1%2.png").arg(size).arg(scale == 2 ? "@2x" : "");
-            if (!AppIcon::render(Qt::black, Qt::white, size * scale, AppIcon::macPadding).save(output.filePath(name))) return 1;
+            if (!draw(size * scale, AppIcon::macPadding, dev).save(output.filePath(name))) return 1;
         }
     }
 }

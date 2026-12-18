@@ -1,4 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
+include(src/desktop/macos/DeploymentTarget.cmake)
 project(Player LANGUAGES CXX)
 include(CTest)
 add_subdirectory(src/desktop)

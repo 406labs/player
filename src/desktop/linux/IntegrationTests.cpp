@@ -50,7 +50,12 @@ int main(int argc, char **argv) {
     const auto extension = data + "/nautilus-python/extensions/player_emblem.py";
     const auto resources = dir.filePath("resources");
     CHECK(put(image, "image") && put(resources + "/player.png", "icon") && put(resources + "/player_emblem.py", "emblem"));
-    CHECK(QFile::copy(source + "/player.desktop", resources + "/player.desktop"));
+    // The launcher this build installs: the checked-in one, renamed only in a build made from source.
+    const auto shipped = get(app.arguments().at(2)), checkedIn = get(source + "/player.desktop");
+    const bool dev = app.arguments().at(3) == "dev";
+    CHECK(shipped.contains(dev ? "\nName=Player Dev\n" : "\nName=Player\n"));
+    CHECK(dev ? QByteArray(shipped).replace("\nName=Player Dev\n", "\nName=Player\n") == checkedIn : shipped == checkedIn);
+    CHECK(put(resources + "/player.desktop", shipped));
     const auto defaults = dir.filePath("config/mimeapps.list");
     const LinuxIntegration::Locations here{image, resources, data, {system}, defaults};
 

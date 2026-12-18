@@ -44,8 +44,14 @@
                 return style->property("iconBackground").value<QColor>() == tile &&
                     style->property("iconAccent").value<QColor>() == play;
             };
+            // What the window, taskbar and Dock show: badged only in a build made from source.
+            auto iconShows = [&](QColor tile, QColor play) {
+                const auto shown = QGuiApplication::windowIcon().pixmap(QSize(512, 512), 1.).toImage()
+                    .convertToFormat(QImage::Format_ARGB32_Premultiplied);
+                return shown == AppIcon::themed(tile, play) && (shown != AppIcon::render(tile, play)) == AppIcon::devBuild();
+            };
             if (!until("existing themes leave the app icon Mono by default", [&] {
-                return iconMatches(Qt::black, Qt::white);
+                return iconMatches(Qt::black, Qt::white) && iconShows(Qt::black, Qt::white);
             })) return false;
 #ifdef Q_OS_MACOS
             if (!until("Appearance offers icon matching on macOS, initially off", [&] {
@@ -54,7 +60,7 @@
             click(iconToggle, .5);
             if (!until("app icon opt-in is saved and uses both theme colors", [&] {
                 return QSettings().value("playbackSettings/appearance").toMap().value("themeAppIcon").toBool()
-                    && iconMatches(QColor("#0f0f11"), Qt::red);
+                    && iconMatches(QColor("#0f0f11"), Qt::red) && iconShows(QColor("#0f0f11"), Qt::red);
             })) return false;
 #else
             prefs->setProperty("appearance", QVariantMap{{"mode", 2}, {"selected", 3}, {"themeAppIcon", true}});

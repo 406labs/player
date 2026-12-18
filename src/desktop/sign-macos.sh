@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Sign only the staged preview, working from its nested code outwards.
 set -euo pipefail
-app=${1:?provide the staged Player Qt.app}
+app=${1:?provide the staged Player Dev.app or Player.app}
 executable=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$app/Contents/Info.plist")
 [[ -x "$app/Contents/MacOS/$executable" && -x "$app/Contents/Helpers/ffprobe" ]] || exit 2
 identity=${PLAYER_QT_MAC_SIGN_IDENTITY:--}

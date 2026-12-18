@@ -3,9 +3,11 @@
 # Run as root in a disposable ubuntu:24.04 container. Its glibc, 2.39, is the oldest
 # the AppImage supports. From the repository root:
 #   docker run --rm -v "$PWD:/player" -w /player/src/desktop ubuntu:24.04 bash update/prepare-appimage.sh appimage
+# Further arguments go to CMake. Without -DPLAYER_DEV_BUILD=OFF the AppImage is Player Dev.
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
-out=${1:?usage: prepare-appimage.sh fresh-output-directory}
+out=${1:?usage: prepare-appimage.sh fresh-output-directory [cmake options...]}
+shift
 if [[ -e "$out" ]]; then echo "Output directory already exists" >&2; exit 2; fi
 . /etc/os-release
 [[ "$ID $VERSION_ID" == "ubuntu 24.04" ]] || { echo "Build in an ubuntu:24.04 container" >&2; exit 2; }
@@ -98,16 +100,17 @@ meson setup "$work/build-mpv" "$work/mpv-$mpv" --prefix "$deps" --libdir lib --b
 meson install -C "$work/build-mpv"
 
 build=$work/build
-cmake -S "$here" -B "$build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON "-DCMAKE_PREFIX_PATH=$qtdir;$deps"
+cmake -S "$here" -B "$build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON "-DCMAKE_PREFIX_PATH=$qtdir;$deps" "$@"
 cmake --build "$build" --parallel "$(nproc)"
 ctest --test-dir "$build" --output-on-failure
 
 app=$work/AppDir
 mkdir -p "$app/usr/bin" "$app/usr/plugins" "$app/usr/qml" "$app/usr/share/player"
 cp "$build/player" "$(command -v ffmpeg)" "$(command -v ffprobe)" "$(command -v secret-tool)" "$app/usr/bin/"
-cp "$here/player.desktop" "$build/player.png" "$app/"
+# The build generates the launcher, which names a build made from source Player Dev.
+cp "$build/launcher/player.desktop" "$build/player.png" "$app/"
 # Player copies these into the user's app menu.
-cp "$here/player.desktop" "$build/player.png" "$here/linux/player_emblem.py" "$app/usr/share/player/"
+cp "$build/launcher/player.desktop" "$build/player.png" "$here/linux/player_emblem.py" "$app/usr/share/player/"
 ln -s player.png "$app/.DirIcon"
 ln -s usr/bin/player "$app/AppRun"
 printf '[Paths]\nPrefix=..\n' > "$app/usr/bin/qt.conf"
