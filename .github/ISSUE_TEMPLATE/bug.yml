@@ -1,6 +1,5 @@
 name: Bug report
 description: Something in Player doesn't work as it should.
-type: Bug
 labels: [triage]
 body:
   - type: markdown
