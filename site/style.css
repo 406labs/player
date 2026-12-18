@@ -251,6 +251,7 @@ code { background: color-mix(in srgb, currentColor 10%, transparent); padding: .
 .hero .slab:hover::before, .hero .slab:focus-visible::before { background: var(--bone); }
 .hero .slab:focus-visible { box-shadow: none; outline: 3px solid var(--bone); outline-offset: 6px; }
 .get-meta { margin-top: 1.1rem; font-weight: 600; font-size: .98rem; }
+.get-meta a { font-weight: 700; }
 .get-other { margin-top: .35rem; font-size: .98rem; }
 .get-other a { font-weight: 600; }
 
