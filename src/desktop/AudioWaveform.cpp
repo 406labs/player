@@ -7,7 +7,7 @@
 
 using namespace MediaExtraction;
 
-AudioWaveform::AudioWaveform(Playback &player, double reach) : player(player), reach(reach) {
+AudioWaveform::AudioWaveform(Playback &player) : player(player) {
     connect(&player, &Playback::mediaChanging, this, &AudioWaveform::clear);
     connect(&player, &Playback::tracksChanged, this, &AudioWaveform::refresh);
     connect(&player, &Playback::changed, this, &AudioWaveform::refresh);
@@ -62,13 +62,12 @@ void AudioWaveform::waveform(double start, double span) {
     }
     // Keep the most recently used buffer visible while fetching the next one.
     const double from = desiredStart - delay, to = from + desiredSpan;
-    const double margin = desiredSpan * reach;
     for (auto i = cache.size(); i > 0; --i) {
         const auto range = cache.at(i - 1).range;
         if (!range.covers(from, to)) continue;
         const bool reused = i != cache.size();
         if (reused) cache.move(i - 1, cache.size() - 1);
-        if (range.covers(from - margin, to + margin)) {
+        if (range.covers(from - desiredSpan, to + desiredSpan)) {
             cancel();
             const bool notify = reused || !message.isEmpty();
             message.clear();

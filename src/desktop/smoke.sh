@@ -105,6 +105,7 @@ Before the doors
 00:00:06,100 --> 00:00:06,250
 The second door
 SUBTITLES
+cp "$tmp/Sync/Bursts.srt" "$tmp/Sync/Silent.srt"
 if [ -n "${PLAYER_QT_SOAK_SECONDS:-}" ]; then
     "$binary" --headless --soak "$PLAYER_QT_SOAK_SECONDS" "$tmp/Episode 2.mkv"
 elif [ "$#" -ge 2 ]; then

@@ -137,6 +137,7 @@ signals:
     void rendererConfigured(bool software);
     void videoAspectChanged();
     void subtitleTimingChanged();
+    void audioDelayEdited(double previous);
     void changed();
     void previewChanged();
     void frameRequested();

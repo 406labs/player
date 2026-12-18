@@ -23,29 +23,36 @@
                 return shortcut && shortcut->property("enabled").toBool() && shortcut->property("sequence").toString() == keys
                     && QMetaObject::invokeMethod(shortcut, "activated");
             };
-            auto *subtitles = item("visualSync");
+            auto *panel = item("visualSync");
+            auto *plot = item("syncTimeline");
+            auto *lane = item("audioDrag");
+            auto *audioWave = qobject_cast<AudioWaveform *>(qmlContext(&root)->contextProperty("audioWave").value<QObject *>());
+            if (!audioWave || !panel || !plot || !lane) return false;
             if (!toggle("toggleVisualSync", "Ctrl+S") || !until("visual subtitle sync draws each sound where it plays", [&] {
-                return subtitles->opacity() == 1 && sync->rows().size() == 2 && std::abs(player.position - 6.) < .01 &&
-                    soundAt(*sync, 2.4) && soundAt(*sync, 6.4) && soundAt(*sync, 9.4);
+                return panel->opacity() == 1 && sync->rows().size() == 2 && std::abs(player.position - 6.) < .01 &&
+                    soundAt(*audioWave, 2.4) && soundAt(*audioWave, 6.4) && soundAt(*audioWave, 9.4);
             })) return false;
             player.setDelay(true, .2);
-            if (!soundAt(*sync, 2.6) || !soundAt(*sync, 6.6) || soundAt(*sync, 6.4) || !sync->waveformStatus().isEmpty()) {
+            if (!soundAt(*audioWave, 2.6) || !soundAt(*audioWave, 6.6) || soundAt(*audioWave, 6.4) || !audioWave->status().isEmpty()) {
                 qCritical("FAIL subtitle waveform moves with the audio offset without decoding again");
                 return false;
             }
             qInfo("PASS subtitle waveform moves with the audio offset without decoding again");
-            player.setDelay(true, 0);
-            auto *lines = item("subtitleTimeline");
+            auto *undoShift = item("syncUndo");
+            const auto undoKey = [&] { return toggle("undoSyncShift", "Ctrl+Z"); };
+            if (!undoShift || !undoShift->isEnabled() || !undoKey() || !until("Undo restores an audio offset without creating another edit", [&] {
+                return player.audioDelay == 0 && !sync->canUndo() && !undoShift->isEnabled();
+            })) return false;
             const auto secondLine = [&]() -> QQuickItem * {
-                for (auto *child : lines->childItems())
+                for (auto *child : plot->childItems())
                     if (child->objectName() == "waveformCue" && child->property("modelData").toMap()["index"].toInt() == 1) return child;
                 return nullptr;
             };
-            if (!until("subtitle waveform returns with the offset", [&] { return soundAt(*sync, 6.4) && secondLine(); })) return false;
+            if (!until("subtitle waveform returns with the offset", [&] { return soundAt(*audioWave, 6.4) && secondLine(); })) return false;
             {
                 auto *line = secondLine();
                 const auto from = line->mapToScene(line->boundingRect().center());
-                const auto to = from + QPointF(.25 * lines->width() / subtitles->property("span").toDouble(), 0);
+                const auto to = from + QPointF(.25 * plot->width() / panel->property("span").toDouble(), 0);
                 mouse(from, QEvent::MouseButtonPress, Qt::LeftButton);
                 mouse(to, QEvent::MouseMove, Qt::LeftButton);
                 mouse(to, QEvent::MouseButtonRelease, Qt::NoButton);
@@ -54,12 +61,8 @@
                 return std::abs(player.timing().offset - .3) < .011;
             })) return false;
             sync->undo();
-            if (!toggle("toggleVisualSync", "Ctrl+S") || !until("visual subtitle sync closes", [&] { return !subtitles->isVisible(); })) return false;
+            if (!toggle("toggleVisualSync", "Ctrl+S") || !until("visual subtitle sync closes", [&] { return !panel->isVisible(); })) return false;
 
-            auto *audioWave = qobject_cast<AudioWaveform *>(qmlContext(&root)->contextProperty("audioWave").value<QObject *>());
-            auto *panel = item("audioSync");
-            auto *plot = item("audioTimeline");
-            if (!audioWave || !panel || !plot) return false;
             const auto engineDelay = [&] {
                 double value = 99;
                 mpv_get_property(player.handle(), "audio-delay", MPV_FORMAT_DOUBLE, &value);
@@ -67,7 +70,7 @@
             };
             const auto offsetIs = [&](double value) {
                 return std::abs(player.audioDelay - value) < .001 && std::abs(engineDelay() - value) < .001 &&
-                    std::abs(panel->property("offset").toDouble() - value) < .001 && !panel->property("gesture").toBool();
+                    std::abs(lane->property("offset").toDouble() - value) < .001 && !panel->property("gesture").toBool();
             };
             const auto enginePaused = [&] {
                 int paused = 0;
@@ -76,14 +79,20 @@
             };
             const auto at = [&](double time) {
                 return plot->mapToScene({(time - panel->property("origin").toDouble()) * plot->width() /
-                                         panel->property("span").toDouble(), plot->height() / 2});
+                                         panel->property("span").toDouble(), lane->y() + lane->height() / 2});
             };
-            const auto press = [&](double time) { mouse(at(time), QEvent::MouseButtonPress, Qt::LeftButton); };
+            const auto press = [&](double time, Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
+                mouse(at(time), QEvent::MouseButtonPress, Qt::LeftButton, modifiers);
+            };
             const auto move = [&](double time, Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
                 mouse(at(time), QEvent::MouseMove, Qt::LeftButton, modifiers);
             };
             const auto release = [&](double time) { mouse(at(time), QEvent::MouseButtonRelease, Qt::NoButton); };
-            const auto audioSync = [&] { return toggle("toggleAudioSync", "Ctrl+Shift+S"); };
+            const auto audioSync = [&] { return QMetaObject::invokeMethod(&root, "toggleAudioSync"); };
+            if (root.findChild<QObject *>("toggleAudioSync") || item("syncEarlierFine") || item("syncLaterFine")) {
+                qCritical("FAIL obsolete audio shortcut or timing buttons still present");
+                return false;
+            }
             const auto escape = [&] { return toggle("escape", "Escape"); };
 
             // A closing menu gives focus back only once it has faded out.
@@ -146,11 +155,13 @@
 
             // Match the sound at 6.4 s to the picture at 6 s.
             const int picture = frameCode(video);
+            if (!secondLine()) return false;
+            const auto cuePosition = secondLine()->position();
             press(6.4);
             move(6.2);
             move(5.95);
-            if (!panel->property("gesture").toBool() || std::abs(panel->property("offset").toDouble() + .4) > .001 || engineDelay() != 0) {
-                qCritical() << "FAIL dragging previews the snapped offset without applying it" << panel->property("offset");
+            if (!secondLine() || secondLine()->position() != cuePosition || !panel->property("gesture").toBool() || std::abs(lane->property("offset").toDouble() + .4) > .001 || engineDelay() != 0) {
+                qCritical() << "FAIL dragging previews the snapped offset without applying it" << lane->property("offset");
                 return false;
             }
             if (!output.isEmpty()) capture().save(output + ".audio-sync-drag.png");
@@ -161,9 +172,82 @@
                     && frameCode(video) == picture && std::abs(player.position - 6.) < .01;
             })) return false;
             if (!until("moving the audio leaves subtitle timing alone", [&] {
-                return std::abs(player.timing().offset - .5) < .001;
+                return secondLine() && secondLine()->position() == cuePosition && std::abs(player.timing().offset - .5) < .001;
             })) return false;
 
+            // Whichever lane starts a Shift-drag, the same delta previews on both.
+            for (bool sound : {true, false}) {
+                const auto start = sound ? at(6.) : secondLine()->mapToScene(secondLine()->boundingRect().center());
+                const double dx = (sound ? .3 : -.3) * plot->width() / panel->property("span").toDouble();
+                const auto end = start + QPointF(dx, 0);
+                const auto delta = sound ? .3 : -.3;
+                mouse(start, QEvent::MouseButtonPress, Qt::LeftButton, Qt::ShiftModifier);
+                mouse(end, QEvent::MouseMove, Qt::LeftButton, Qt::ShiftModifier);
+                if (!until(sound ? "Shift-dragging audio previews both lanes" : "Shift-dragging subtitles previews both lanes", [&] {
+                    return secondLine() && std::abs(secondLine()->x() - cuePosition.x() - dx) < .01 &&
+                        std::abs(plot->property("shift").toDouble() - delta) < .001 &&
+                        std::abs(engineDelay() + .4) < .001 && std::abs(player.timing().offset - .5) < .001;
+                })) return false;
+                mouse(end, QEvent::MouseButtonRelease, Qt::NoButton);
+                if (!until("releasing moves both offsets equally and keeps the picture", [&] {
+                    return offsetIs(-.4 + delta) && std::abs(player.timing().offset - .5 - delta) < .001 &&
+                        soundAt(*audioWave, 6. + delta) && frameCode(video) == picture;
+                })) return false;
+                if (!undoKey() || !until("one Undo restores both offsets and earlier edits", [&] {
+                    return offsetIs(-.4) && std::abs(player.timing().offset - .5) < .001 &&
+                        secondLine() && secondLine()->position() == cuePosition;
+                })) return false;
+            }
+            press(6., Qt::ShiftModifier);
+            move(6.6, Qt::ShiftModifier);
+            if (!escape()) return false;
+            release(6.6);
+            if (!until("Escape cancels both previews", [&] {
+                return offsetIs(-.4) && std::abs(player.timing().offset - .5) < .001 && secondLine()->position() == cuePosition;
+            })) return false;
+
+            const auto dragSubtitle = [&] {
+                auto *line = secondLine();
+                const auto from = line->mapToScene(line->boundingRect().center());
+                const auto to = from + QPointF(.2 * plot->width() / panel->property("span").toDouble(), 0);
+                mouse(from, QEvent::MouseButtonPress, Qt::LeftButton);
+                mouse(to, QEvent::MouseMove, Qt::LeftButton, Qt::AltModifier);
+                mouse(to, QEvent::MouseButtonRelease, Qt::NoButton);
+            };
+            dragSubtitle();
+            if (!until("dragging a cue in Audio Sync selects subtitles and leaves sound and frame in place", [&] {
+                return root.property("visualSyncOpen").toBool() && offsetIs(-.4) && soundAt(*audioWave, 6.) &&
+                    std::abs(player.timing().offset - .7) < .001 && frameCode(video) == picture;
+            })) return false;
+            if (!keyPress(Qt::Key_Right, Qt::ShiftModifier) || !until("the fine step only changes subtitle timing", [&] {
+                return offsetIs(-.4) && std::abs(player.timing().offset - .71) < .001;
+            })) return false;
+            click(item("syncReset"), .5);
+            if (!until("resetting subtitles keeps the audio correction", [&] {
+                return offsetIs(-.4) && !sync->adjusted() && !player.timing().offset;
+            })) return false;
+            click(item("audioSyncOffset"), .5);
+            if (!keyPress(Qt::Key_Right) || !until("the audio offset button directs arrow keys back to audio", [&] {
+                return offsetIs(-.3) && !sync->adjusted() && frameCode(video) == picture;
+            })) return false;
+            click(item("syncReset"), .5);
+            click(undoShift, .5);
+            if (!until("Undo shift restores audio after Reset", [&] { return offsetIs(-.3) && !sync->adjusted(); })) return false;
+            if (!undoKey() || !until("Undo reverses the last audio nudge", [&] {
+                return offsetIs(-.4) && !sync->adjusted();
+            })) return false;
+            click(undoShift, .5);
+            if (!until("Undo reaches the preceding subtitle reset with audio still selected", [&] {
+                return offsetIs(-.4) && std::abs(player.timing().offset - .71) < .001;
+            })) return false;
+            if (!undoKey() || !undoKey() || !until("Undo reverses the subtitle step and drag independently of audio", [&] {
+                return offsetIs(-.4) && std::abs(player.timing().offset - .5) < .001;
+            })) return false;
+            click(undoShift, .5);
+            if (!until("Undo restores the waveform before the drag and keeps the frame", [&] {
+                return offsetIs(0) && soundAt(*audioWave, 6.4) && frameCode(video) == picture &&
+                    std::abs(player.timing().offset - .5) < .001;
+            })) return false;
             player.setDelay(true, .2);
             if (!until("another control updates the open panel", [&] { return offsetIs(.2) && soundAt(*audioWave, 6.6); })) return false;
             press(5.);
@@ -208,9 +292,7 @@
                 qCritical() << "FAIL arrow keys adjust audio by 0.1 and 0.01 seconds" << player.audioDelay;
                 return false;
             }
-            click(item("audioSyncLaterFine"), .5);
-            if (!until("the fine step moves audio by 0.01 seconds", [&] { return offsetIs(-.08); })) return false;
-            click(item("audioSyncReset"), .5);
+            click(item("syncReset"), .5);
             if (!until("Reset returns the audio offset to zero", [&] { return offsetIs(0); })) return false;
 
             player.togglePause();
@@ -257,11 +339,25 @@
             if (!audioSync() || !until("audio sync returns after the clip editor", [&] { return panel->opacity() == 1; })) return false;
             if (player.paused) player.togglePause();
             player.togglePause();
-            player.setDelay(true, -.4);
+            player.setDelay(true, -.7);
+            press(5., Qt::ShiftModifier);
+            move(5.3, Qt::ShiftModifier | Qt::AltModifier);
+            release(5.3);
+            if (!until("a paired edit precedes a track change", [&] {
+                return offsetIs(-.4) && std::abs(player.timing().offset - .8) < .001;
+            })) return false;
 
             player.chooseTrack(true, player.audioTracks.last().toMap()["trackId"].toInt());
             if (!until("another track shows its own sounds and offset", [&] {
                 return offsetIs(0) && soundAt(*audioWave, 3.1) && soundAt(*audioWave, 8.1) && !soundAt(*audioWave, 6.4);
+            })) return false;
+            click(undoShift, .5);
+            if (!until("the subtitle half of a paired edit survives switching audio tracks", [&] {
+                return offsetIs(0) && std::abs(player.timing().offset - .5) < .001;
+            })) return false;
+            click(undoShift, .5);
+            if (!until("switching audio tracks discards only the old audio edits", [&] {
+                return offsetIs(0) && !sync->adjusted();
             })) return false;
             player.chooseTrack(true, player.audioTracks.first().toMap()["trackId"].toInt());
             if (!until("the first track returns with its offset", [&] { return offsetIs(-.4) && soundAt(*audioWave, 6.); })) return false;
@@ -288,24 +384,30 @@
 
             for (const QSize &size : {QSize(1120, 330), QSize(420, 600), QSize(320, 200)}) {
                 window.resize(size);
-                if (!until("the offset, steps and Reset fit a small window", [&] {
-                    for (const char *name : {"audioSyncEarlier", "audioSyncLaterFine", "audioSyncReset"}) {
+                if (!until("both offsets and Reset fit a small window", [&] {
+                    for (const char *name : {"audioSyncOffset", "subtitleSyncOffset", "syncReset"}) {
                         auto *control = item(name);
                         if (!control->isVisible() || control->mapToScene({control->width(), 0}).x() > window.width()) return false;
                     }
-                    const bool low = panel->height() < 165;
-                    auto *value = item(low ? "audioSyncShortOffset" : "audioSyncOffset");
-                    return panel->opacity() == 1 && value->isVisible() && value->mapToScene({0, 0}).x() >= 0;
+                    return panel->opacity() == 1 && undoShift->isVisible() && item("audioSyncOffset")->isVisible() && item("subtitleSyncOffset")->isVisible()
+                        && (!item("syncOpenSearch")->isVisible() || item("syncReset")->mapToScene({item("syncReset")->width(), 0}).x()
+                            < item("syncOpenSearch")->mapToScene({}).x());
                 })) return false;
                 if (!output.isEmpty()) capture().save(output + QString(".audio-sync-%1x%2.png").arg(size.width()).arg(size.height()));
             }
             window.resize(1120, 740);
 
-            if (!toggle("toggleVisualSync", "Ctrl+S") || !until("visual subtitle sync replaces audio sync", [&] {
-                return subtitles->opacity() == 1 && !panel->isVisible() && !root.property("audioSyncOpen").toBool();
+            const auto pausedAt = player.position;
+            const auto sameView = [&] {
+                return panel->opacity() == 1 && window.activeFocusItem() == plot &&
+                    panel->property("span").toDouble() == span && panel->property("origin").toDouble() == origin &&
+                    std::abs(player.position - pausedAt) < .01;
+            };
+            if (!QMetaObject::invokeMethod(&root, "toggleVisualSync") || !until("subtitle command keeps the frame and zoomed audio timeline", [&] {
+                return sameView() && root.property("visualSyncOpen").toBool();
             })) return false;
-            if (!audioSync() || !until("audio sync replaces visual subtitle sync", [&] {
-                return panel->opacity() == 1 && !subtitles->isVisible();
+            if (!audioSync() || !until("audio command keeps the frame and zoomed subtitle timeline", [&] {
+                return sameView() && root.property("audioSyncOpen").toBool();
             })) return false;
             clipEditor->toggle();
             if (!until("clip export replaces audio sync", [&] { return clipEditor->isEditing() && !panel->isVisible(); })) return false;
@@ -327,7 +429,7 @@
             QMetaObject::invokeMethod(shellObject, "toggleCompact");
             if (!until("leaving picture in picture allows audio sync", [&] { return root.property("canSyncAudio").toBool(); })) return false;
             if (!audioSync() || !until("audio sync opens after picture in picture", [&] { return panel->opacity() == 1; })) return false;
-            if (!escape() || !until("Escape closes audio sync", [&] { return !panel->isVisible() && window.activeFocusItem() == video; })) return false;
+            if (!toggle("toggleVisualSync", "Ctrl+S") || !until("the shared shortcut closes sync with audio selected", [&] { return !panel->isVisible() && window.activeFocusItem() == video; })) return false;
 
             for (auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
                 const auto point = video->mapToScene(video->boundingRect().center());
@@ -357,14 +459,23 @@
             move(5.95);
             release(5.95);
             if (!until("a late sound snaps to the picture it belongs to", [&] { return offsetIs(-.4) && soundAt(*audioWave, 6.); })) return false;
+            if (!undoKey() || !until("Undo works without subtitles and stops at the file boundary", [&] {
+                return offsetIs(0) && !sync->canUndo();
+            })) return false;
             player.open(QFileInfo(originalFile).dir().filePath("Sync/Bursts.mkv"));
             if (!until("the first file returns", [&] { return player.loaded && player.title == "Bursts.mkv" && player.audioTracks.size() == 2; })) return false;
             player.setDelay(true, -.4);
             player.open(QFileInfo(originalFile).dir().filePath("Sync/Silent.mkv"));
-            if (!until("another file closes audio sync", [&] { return player.loaded && player.title == "Silent.mkv" && !panel->isVisible(); })) return false;
-            if (!audioSync() || !until("a video without audio explains why nothing can move", [&] {
+            if (!until("another file closes audio sync", [&] { return player.loaded && player.title == "Silent.mkv" && !panel->isVisible() && !player.subtitleTracks.isEmpty(); })) return false;
+            if (!player.paused) player.togglePause();
+            player.chooseTrack(false, player.subtitleTracks.first().toMap()["trackId"].toInt());
+            if (!audioSync() || !until("a silent video shows subtitles and disables audio adjustments", [&] {
                 return panel->opacity() == 1 && item("audioSyncStatus")->isVisible() && audioWave->status().startsWith("Choose an audio track") &&
-                    !item("audioSyncEarlier")->isEnabled() && !item("audioSyncReset")->isEnabled();
+                    !item("audioSyncOffset")->isEnabled() && !item("syncReset")->isEnabled() && secondLine();
+            })) return false;
+            dragSubtitle();
+            if (!until("a cue can be dragged without an audio track", [&] {
+                return std::abs(player.timing().offset - .2) < .001 && item("syncReset")->isEnabled();
             })) return false;
             if (!output.isEmpty()) capture().save(output + ".audio-sync-none.png");
             player.open(QFileInfo(originalFile).dir().filePath("Season 2/Audio only.m4a"));

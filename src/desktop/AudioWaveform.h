@@ -15,8 +15,7 @@ class AudioWaveform final : public QObject {
     Q_PROPERTY(QString status READ status NOTIFY changed)
     Q_PROPERTY(bool ready READ ready NOTIFY changed)
 public:
-    // reach is how much audio to keep ready beyond each edge, in visible ranges.
-    AudioWaveform(Playback &player, double reach);
+    explicit AudioWaveform(Playback &player);
     ~AudioWaveform() override;
     QString status() const { return message; }
     bool ready() const { return !cache.isEmpty(); }
@@ -46,7 +45,6 @@ private:
         QList<double> bins, onsets;
     };
     Playback &player;
-    const double reach;
     QProcess *process = nullptr;
     QTimer debounce;
     QString key, message;

@@ -13,7 +13,19 @@ Rectangle {
     property Item dragging: null
     property bool following: false
     property real dragTime: 0
+    property bool together: false
+    property real dragFrom: 0
     readonly property bool gesture: dragging !== null
+    readonly property bool movingAudio: gesture && (dragging === audioDrag || together)
+    readonly property bool movingCues: gesture && (dragging !== audioDrag || together)
+    readonly property bool hasAudio: playback.hasVideo && playback.audioTracks.some(t => t.selected)
+    property bool audioSelected: false
+    function selectTrack(audio) {
+        cancelDrag()
+        searchExpanded = false
+        audioSelected = audio
+        plot.forceActiveFocus()
+    }
     readonly property bool editing: enabled && search.activeFocus
     property bool searchExpanded: false
     function focusSearch() {
@@ -36,20 +48,63 @@ Rectangle {
         return (track.title || qsTr("Audio %1").arg(track.trackId)) +
                 (track.codec ? " · " + track.codec.toUpperCase() : "")
     }
+    function beginDrag(item, modifiers) {
+        together = !!(modifiers & Qt.ShiftModifier) && hasAudio && subtitleSync.hasTrack
+        following = !together && item !== audioDrag && !!(modifiers & Qt.ControlModifier)
+        dragFrom = playback.audioDelay
+        dragging = item
+        if (movingAudio) playback.holdFrame()
+    }
+    function previewDrag(px, modifiers) {
+        if (Math.abs(px) < 3) { dragTime = 0; return }
+        let delta = px * span / plot.width
+        // The waveform cache covers one visible range beyond each edge.
+        if (movingAudio) delta = Math.max(-span, Math.min(span, delta))
+        if (controls.snap && !(modifiers & Qt.AltModifier)) {
+            const tolerance = span * 8 / plot.width
+            delta = dragging === audioDrag ? audioWave.snap(delta, tolerance)
+                                          : subtitleSync.snap(delta, tolerance, !together)
+        }
+        dragTime = delta
+    }
     function cancelDrag() {
+        const held = movingAudio
         dragTime = 0
         dragging = null
+        together = false
+        if (held) playback.releaseFrame()
     }
     function finishDrag() {
-        // Keep the preview in place through the commit. rowsChanged replaces
-        // it with the saved positions, unless the shift was a no-op.
+        if (movingAudio) {
+            const delta = audioDrag.offset - dragFrom
+            const paired = together
+            dragging = null
+            together = false
+            dragTime = 0
+            if (delta !== 0) {
+                if (paired) subtitleSync.shiftBoth(delta)
+                else playback.setDelay(true, dragFrom + delta)
+            }
+            playback.releaseFrame()
+            return
+        }
+        // Keep the preview in place until rowsChanged supplies the saved cues.
         if (dragTime !== 0) subtitleSync.shift(dragTime, following)
         if (gesture) cancelDrag()
+    }
+    Connections {
+        target: playback
+        function onTracksChanged() { if (wave.movingAudio) wave.cancelDrag() }
+        function onMediaChanging() { wave.cancelDrag() }
+        function onSeekRequested() { if (wave.movingAudio) wave.cancelDrag() }
+        function onChanged() {
+            if (wave.movingAudio && playback.audioDelay !== wave.dragFrom) wave.cancelDrag()
+        }
     }
     function affected(cue) {
         // Scoped shifts use original cue times, even after earlier edits
         // have changed the order in which lines appear on screen.
-        return gesture && (!following || cue.sourceStart >= dragging.modelData.sourceStart)
+        return movingCues && (!following || cue.sourceStart >= dragging.modelData.sourceStart)
     }
     readonly property var layout: {
         const visible = []
@@ -61,7 +116,7 @@ Rectangle {
             if (cue.end + delta > origin && cue.start + delta < origin + span)
                 visible.push({ index: i, start: cue.start + delta, end: cue.end + delta })
         }
-        if (gesture && following) visible.sort((a, b) => a.start - b.start)
+        if (dragging && following) visible.sort((a, b) => a.start - b.start)
         let count = 1
         for (const cue of visible) {
             let lane = 0
@@ -91,38 +146,33 @@ Rectangle {
     }
     onEnabledChanged: {
         if (enabled) Qt.callLater(resume)
-        else { search.clear(); searchExpanded = false; cancelDrag(); subtitleSync.stopWaveform() }
+        else { search.clear(); searchExpanded = false; cancelDrag(); audioWave.stop() }
     }
     Connections {
         target: subtitleSync
         function onSourceChanged() { search.clear() }
         function onRowsChanged() {
             if (search.text) search.updateResults(!search.results.length)
-            if (wave.gesture) wave.cancelDrag()
+            if (wave.movingCues) wave.cancelDrag()
             // Deferring this by one event turn paints the old positions on release.
             if (wave.enabled) wave.refresh()
         }
         function onSelectionChanged() {
             if (search.results.length)
                 search.current = search.results.findIndex(row => row.index === subtitleSync.selected)
-            if (wave.gesture && wave.dragging.modelData.index !== subtitleSync.selected) wave.cancelDrag()
+            if (wave.dragging && wave.dragging !== audioDrag && wave.dragging.modelData.index !== subtitleSync.selected) wave.cancelDrag()
         }
-        function onWaveformChanged() { if (wave.enabled) plot.repaint() }
     }
     Rectangle { width: parent.width; height: 1; color: ui.border }
-    Row {
-        x: wave.inset; y: 12; spacing: 8; height: 28
-        visible: !wave.shortDrawer && searchBox.x > title.width + 48
-        Glyph { width: 16; height: 16; symbol: "audio"; ink: ui.text; anchors.verticalCenter: parent.verticalCenter }
-        SettingsText {
-            id: title; width: implicitWidth; heading: true; text: qsTr("Visual Subtitle Sync")
-            anchors.verticalCenter: parent.verticalCenter
-        }
-        SettingsText {
-            width: Math.max(0, searchBox.x - title.width - 60); secondary: true; font.pixelSize: 11
-            anchors.verticalCenter: parent.verticalCenter; maximumLineCount: 1; elide: Text.ElideRight
-            text: "—   " + wave.audioLabel
-        }
+    WaveControls {
+        id: controls
+        timeline: plot
+        readonly property real room: searchBox.x - wave.inset - 8
+        narrow: room < 420
+        sections: room >= 260
+        visible: !wave.shortDrawer && room >= 180
+        x: wave.inset; y: close.y; spacing: 6
+        enabled: !wave.gesture
     }
     SyncButton {
         id: openSearch; objectName: "syncOpenSearch"
@@ -161,6 +211,7 @@ Rectangle {
                 current = results.findIndex(row => row.index === subtitleSync.selected)
                 if (reveal && results.length) visit(0)
             }
+            onActiveFocusChanged: if (activeFocus) wave.audioSelected = false
             onTextChanged: updateResults(true)
             Keys.onPressed: event => {
                 if (event.key === Qt.Key_Down || event.key === Qt.Key_Up ||
@@ -208,13 +259,14 @@ Rectangle {
     }
     SyncButton {
         id: undo; objectName: "syncUndo"
-        anchors.right: save.left; anchors.rightMargin: wave.shortDrawer ? 4 : 8; y: close.y
+        anchors.right: save.visible ? save.left : close.left; anchors.rightMargin: wave.shortDrawer ? 4 : 8; y: close.y
         enabled: subtitleSync.canUndo && !wave.gesture; symbol: "undo"
         text: wave.width < 580 || wave.shortDrawer ? "" : qsTr("Undo shift"); Accessible.name: qsTr("Undo shift")
         onClicked: subtitleSync.undo()
     }
     SyncButton {
         id: save; objectName: "syncExport"
+        visible: !wave.shortDrawer || wave.searchExpanded || wave.width >= 480
         anchors.right: close.left; anchors.rightMargin: wave.shortDrawer ? 4 : 8; y: close.y
         enabled: subtitleSync.hasCues && !wave.gesture
         symbol: "export"; text: wave.width < 470 || wave.shortDrawer ? "" : qsTr("Export…")
@@ -223,40 +275,90 @@ Rectangle {
     }
     SyncButton {
         id: close; x: parent.width - width - wave.inset; y: wave.shortDrawer ? 4 : 12
-        symbol: "close"; Accessible.name: qsTr("Close visual subtitle sync"); onClicked: wave.closeRequested()
+        symbol: "close"; Accessible.name: qsTr("Close sync panel"); onClicked: wave.closeRequested()
     }
-    WaveControls {
-        id: controls
-        timeline: plot; narrow: wave.narrow
-        sections: !wave.shortDrawer || wave.width >= 410
+    SyncAdjustments {
+        id: tools
+        x: wave.inset; y: wave.shortDrawer ? 4 : 48
+        room: (wave.shortDrawer ? openSearch.x - 4 : wave.width - wave.inset) - x
         visible: !wave.shortDrawer || !wave.searchExpanded
-        x: wave.inset; y: wave.shortDrawer ? 4 : 48; spacing: wave.width < 400 ? 4 : 8
         enabled: !wave.gesture
+        audio: wave.audioSelected
+        hasAudio: wave.hasAudio
+        audioOffset: audioDrag.offset
+        subtitleOffset: playback.subtitleDelay + (wave.movingCues && !wave.following ? wave.dragTime : 0)
+        onSelected: audio => wave.selectTrack(audio)
     }
     SettingsText {
-        y: 54; anchors.right: parent.right; anchors.rightMargin: wave.inset
-        font.pixelSize: 11; secondary: true; width: implicitWidth
-        visible: !wave.shortDrawer && x > controls.x + controls.width + 6
-        text: wave.span.toFixed(1) + " s" + (wave.width < 760 ? "" : wave.mac ? qsTr("   ⌘ scroll to zoom") : qsTr("   Ctrl scroll to zoom"))
+        x: tools.x + tools.width + 12; y: tools.y + 6
+        width: Math.max(0, wave.width - x - wave.inset)
+        visible: !wave.shortDrawer && width > 90
+        font.pixelSize: 11; secondary: true; maximumLineCount: 1; elide: Text.ElideRight
+        horizontalAlignment: Text.AlignRight
+        text: (width >= 420 && wave.hasAudio && subtitleSync.hasTrack ?
+               qsTr("Shift-drag to move both") + "   ·   " : "") +
+              wave.audioLabel + "  ·  " + wave.span.toFixed(1) + " s" +
+              (width < 280 ? "" : wave.mac ? qsTr("   ⌘ scroll to zoom") : qsTr("   Ctrl scroll to zoom"))
     }
     WaveTimeline {
         id: plot
-        objectName: "subtitleTimeline"
-        source: subtitleSync; held: wave.gesture; waveBottom: cueTop
+        objectName: "syncTimeline"
+        held: wave.gesture; waveBottom: cueTop
+        shift: wave.movingAudio ? wave.dragTime : 0
         onMoved: wave.refresh(false)
-        x: wave.inset; y: controls.y + 36; width: parent.width - 2*x
+        x: wave.inset; y: tools.y + 36; width: parent.width - 2*x
         height: Math.max(1, parent.height - y - (wave.shortDrawer ? 4 : 32))
-        Accessible.name: qsTr("Subtitle timeline")
+        Accessible.name: qsTr("Audio and subtitle timeline")
         Keys.onPressed: event => {
             if (!visible || (event.key !== Qt.Key_Left && event.key !== Qt.Key_Right)
                 || event.modifiers & (Qt.AltModifier | Qt.MetaModifier)) return
             event.accepted = true
-            if (subtitleSync.selected < 0 || wave.gesture) return
+            if (wave.gesture) return
             const step = event.modifiers & Qt.ShiftModifier ? .01 : .1
-            subtitleSync.shift(event.key === Qt.Key_Left ? -step : step, !!(event.modifiers & Qt.ControlModifier))
+            const delta = event.key === Qt.Key_Left ? -step : step
+            tools.adjust(delta, !!(event.modifiers & Qt.ControlModifier))
         }
-        // Match the Swift timeline's three lanes at 92, 115 and 138 pt.
-        readonly property real cueTop: Math.round(Math.min(92, height * 92 / 174))
+        readonly property real cueTop: subtitleSync.hasCues ?
+            Math.round(20 + (height - 20) * .55) : height
+        MouseArea {
+            id: audioDrag; objectName: "audioDrag"
+            enabled: wave.hasAudio
+            y: 20; width: parent.width; height: plot.cueTop - y
+            cursorShape: audioWave.ready ? Qt.SizeHorCursor : Qt.ArrowCursor
+            readonly property real offset: Math.round((playback.audioDelay + plot.shift) * 100) / 100
+            property real startX
+            property int startModifiers
+            property bool clicked
+            onPressed: mouse => {
+                wave.selectTrack(true)
+                startX = mouse.x
+                startModifiers = mouse.modifiers
+                clicked = true
+            }
+            onPositionChanged: mouse => {
+                const px = mouse.x - startX
+                if (clicked) {
+                    if (Math.abs(px) < 3) return
+                    clicked = false
+                    if (!audioWave.ready) return
+                    wave.beginDrag(audioDrag, startModifiers)
+                }
+                if (wave.dragging === audioDrag) wave.previewDrag(px, mouse.modifiers)
+            }
+            onCanceled: if (wave.dragging === audioDrag) wave.cancelDrag()
+            onReleased: mouse => {
+                if (wave.dragging === audioDrag) wave.finishDrag()
+                else if (clicked) plot.seekTo(mouse.x)
+            }
+        }
+        SettingsText {
+            objectName: "audioSyncStatus"
+            anchors.centerIn: audioDrag; width: parent.width - 24
+            horizontalAlignment: Text.AlignHCenter
+            visible: !!text; secondary: true; font.pixelSize: 11
+            maximumLineCount: 1; elide: Text.ElideRight
+            text: audioWave.status
+        }
         readonly property int laneCount: wave.layout.count
         readonly property real cueHeight: Math.min(21, Math.floor((height - cueTop - 2 * (laneCount - 1)) / laneCount))
         Repeater {
@@ -286,18 +388,14 @@ Rectangle {
                     anchors.fill: parent; cursorShape: Qt.SizeHorCursor
                     property real startX
                     onPressed: mouse => {
-                        plot.forceActiveFocus()
-                        wave.following = !!(mouse.modifiers & Qt.ControlModifier)
-                        wave.dragging = block
+                        wave.selectTrack(false)
+                        wave.beginDrag(block, mouse.modifiers)
                         startX = mapToItem(plot, mouse.x, mouse.y).x
                         subtitleSync.select(block.modelData.index)
                     }
                     onPositionChanged: mouse => {
                         if (wave.dragging !== block) return
-                        let px = mapToItem(plot, mouse.x, mouse.y).x - startX
-                        let raw = px * wave.span / plot.width
-                        const snap = controls.snap && !(mouse.modifiers & Qt.AltModifier)
-                        wave.dragTime = Math.abs(px) < 3 ? 0 : snap ? subtitleSync.snap(raw, wave.span * 8 / plot.width) : raw
+                        wave.previewDrag(mapToItem(plot, mouse.x, mouse.y).x - startX, mouse.modifiers)
                     }
                     onCanceled: if (wave.dragging === block) wave.cancelDrag()
                     onReleased: if (wave.dragging === block) wave.finishDrag()
@@ -315,25 +413,19 @@ Rectangle {
     }
     SettingsText {
         visible: !wave.shortDrawer
-        x: wave.inset; y: parent.height - 24; width: Math.max(0, delay.x - x - 8)
+        x: wave.inset; y: parent.height - 24; width: Math.max(0, hint.x - x - 8)
         maximumLineCount: 1; elide: Text.ElideRight; secondary: true; font.pixelSize: 11
         textFormat: Text.PlainText
         text: subtitleSync.status || (search.current >= 0 && search.current < search.results.length ?
-              search.results[search.current].text : subtitleSync.waveformStatus || (!subtitleSync.hasTrack ?
+              search.results[search.current].text : wave.audioSelected ?
+              qsTr("Pause on a moment you can hear, then drag its sound to the line.") : !subtitleSync.hasTrack ?
               qsTr("Choose a subtitle track or open a subtitle file.") :
-              qsTr("Drag a line to shift timing. %1 drag to shift from that line onward.").arg(wave.mac ? "⌘" : "Ctrl")))
-    }
-    SettingsText {
-        id: delay; width: implicitWidth; y: parent.height - 24; visible: !wave.shortDrawer
-        anchors.right: hint.left; anchors.rightMargin: 8
-        font.pixelSize: 11; color: ui.accent
-        readonly property real preview: playback.subtitleDelay + (wave.following ? 0 : wave.dragTime)
-        text: qsTr("Delay %1 s").arg((preview >= 0 ? "+" : "") + preview.toFixed(2)) +
-              (subtitleSync.rate === 1 ? "" : " · " + subtitleSync.rate.toFixed(4) + "×")
+              qsTr("Drag a line to shift timing. %1 drag to shift from that line onward.").arg(wave.mac ? "⌘" : "Ctrl"))
     }
     SettingsText {
         id: hint; width: implicitWidth; y: parent.height - 24; visible: !wave.shortDrawer
         anchors.right: parent.right; anchors.rightMargin: wave.inset; secondary: true; font.pixelSize: 11
-        text: wave.narrow ? "" : qsTr("%1 bypass snap · Esc cancel").arg(wave.mac ? "⌥" : "Alt")
+        text: (subtitleSync.rate === 1 ? "" : subtitleSync.rate.toFixed(4) + "×   ") +
+              (wave.narrow ? "" : qsTr("%1 bypass snap · Esc cancel").arg(wave.mac ? "⌥" : "Alt"))
     }
 }
