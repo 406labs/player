@@ -1,0 +1,23 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "low-contrast",
+        "value": "*",
+        "files": [
+          "site/index.html"
+        ],
+        "createdAt": "2026-12-18T14:47:19.534Z",
+        "reason": "Bone #efe6d2 on cardinal #dc5721 (3.1:1) is used only for display headings 38-152px, which pass the 3:1 large-text bar; the hero download label sits on an ink ::before slab the static check cannot see. Body text on cardinal is ink at 4.75:1. Verified in the browser."
+      },
+      {
+        "rule": "design-system-font",
+        "value": "sf mono",
+        "createdAt": "2026-12-18T14:49:48.124Z",
+        "reason": "Fallback in the system monospace stack for shell commands; DESIGN.md Typography documents it as the Code stack."
+      }
+    ]
+  }
+}

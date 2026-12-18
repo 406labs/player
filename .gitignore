@@ -17,3 +17,10 @@ dist/
 /src/desktop/build/
 /src/desktop/preview/
 /src/desktop/successor/
+
+# Website build output and browser-check leftovers
+/_site/
+/.playwright-mcp/
+/.impeccable/reference/
+/.impeccable/hook.cache.json
+/.impeccable/config.local.json

@@ -1,0 +1,61 @@
+name: Website
+
+# Publishes site/ to GitHub Pages with the latest stable release's downloads.
+# Publishing a stable release (or promoting a prerelease to one) rebuilds it,
+# so the page never needs an edit per version. Betas and drafts don't.
+on:
+  release:
+    types: [released]
+  push:
+    branches: [main]
+    paths:
+      - "site/**"
+      - ".github/workflows/site.yml"
+  pull_request:
+    paths:
+      - "site/**"
+      - ".github/workflows/site.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          # A release event checks out its tag. Build the page from main so a
+          # release made from an older commit doesn't bring back an older page.
+          ref: ${{ github.event_name == 'release' && github.event.repository.default_branch || '' }}
+      - name: Build the page for the latest stable release
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          # A GoatCounter site code turns on the page's cookieless visit counter
+          # and its note about it. Unset, the page counts nothing.
+          GOATCOUNTER: ${{ vars.GOATCOUNTER }}
+        run: python3 site/build.py --out _site
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: _site
+
+  deploy:
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
