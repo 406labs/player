@@ -313,7 +313,7 @@ jobs:
           else
             [[ $GITHUB_REF_TYPE == tag && $GITHUB_REF_NAME == "$tag" ]] || { echo "Stable drafts require a matching tag"; exit 1; }
             title="Player ${tag#v}"
-            notes="Unsigned build. On macOS open the DMG and drag Player to Applications. The in-app updater uses the ZIP. On Windows run the MSI, which installs for your account without an administrator, or use the portable ZIP. Ubuntu 26.04 uses the DEB. Other Linux distributions from 2022 or later (2024 or later on ARM64) use the AppImage: make it executable, then open it."
+            notes="Unsigned build. On macOS open the DMG and drag Player to Applications. The in-app updater uses the ZIP. On Windows run the MSI, which installs for your account without an administrator, or use the portable ZIP. Ubuntu 26.04 uses the DEB. Other Linux distributions with glibc 2.35 or newer (2.39 or newer on ARM64) use the AppImage: make it executable, then open it."
           fi
           notes="$changes"$'\n\n### Install\n\n'"$notes"
           shopt -s nullglob

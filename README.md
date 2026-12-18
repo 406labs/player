@@ -35,7 +35,7 @@ Open a file and start watching. There's no library to scan, no server to set up 
 | Mac | DMG | macOS 15 or later on Apple silicon. Intel Macs aren't supported. |
 | Windows | MSI installer or portable ZIP, x64 or ARM64 | Windows 11 |
 | Ubuntu | DEB, x64 or ARM64 | Ubuntu 26.04 |
-| Other Linux | AppImage, x64 or ARM64 | x64: glibc 2.35 or newer, such as Ubuntu 22.04, Debian 12 or Fedora 36. ARM64: glibc 2.39 or newer, such as Ubuntu 24.04, Debian 13 or Fedora 40 |
+| Other Linux | AppImage, x64 or ARM64 | glibc 2.39 or newer, such as Ubuntu 24.04, Debian 13 or Fedora 40 |
 
 Player updates itself from **Settings → Updates**. To get previews before they're released, switch the update channel there to **Beta**. Betas can have bugs.
 
