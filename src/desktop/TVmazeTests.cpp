@@ -118,6 +118,40 @@ int main(int argc, char **argv) {
     }
     service.selection(path, 0);
     CHECK(service.metadata(path, {}, {})["name"] == "Sample");
+    const QString unnumbered = "/private/Movies/Sample/Season 1/A Pilot Again.mkv";
+    service.request(unnumbered);
+    CHECK(service.metadata(unnumbered, {}, {})["episodeTitle"] == "A Pilot Again");
+
+    // One History card can alternate between unrelated files in the same folder.
+    const QString first = "/private/Movies/First.mp4";
+    const QString second = "/private/Movies/Second.mp4";
+    CHECK(seed("https://api.tvmaze.com/search/shows?q=Movies", "[]"));
+    CHECK(seed("https://api.tvmaze.com/shows/13", show));
+    service.request(first);
+    service.request(second);
+    service.selection(first, 13);
+    CHECK(service.metadata(first, {}, {})["poster"] == card["poster"]);
+    CHECK(service.metadata(second, {}, {}).isEmpty());
+
+    // A bare episode tag still uses the folder's series match, the old key for loose files.
+    service.selection("/private/Movies/S01E01.mkv", 14);
+    const QString episode = "/private/Movies/S01E02.mkv";
+    service.request(episode);
+    CHECK(service.metadata(episode, {}, {})["name"] == "Remake");
+    CHECK(service.metadata(second, {}, {}).isEmpty());
+
+    service.selection(second, 14);
+    {
+        TVmaze reloaded(cache, &network);
+        reloaded.request(first);
+        reloaded.request(second);
+        CHECK(reloaded.metadata(first, {}, {})["name"] == "Sample");
+        CHECK(reloaded.metadata(second, {}, {})["name"] == "Remake");
+        reloaded.selection(second, 0);
+        CHECK(reloaded.metadata(second, {}, {}).isEmpty());
+        CHECK(reloaded.metadata(first, {}, {})["name"] == "Sample");
+    }
+
     service.disable();
     service.setOption("details", true);
     service.setOption("aliases", true);

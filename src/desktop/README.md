@@ -177,6 +177,8 @@ On Linux, saving OpenSubtitles credentials requires a desktop keyring that provi
 **Forget password** removes the saved password and keeps the current session active. Signing out, changing the API key or removing it also removes the saved password. If secure storage is unavailable, Player leaves the password unsaved and displays a warning.
 - **TVmaze** features start off. Choose posters, episode details, missing episode warnings, season progress, series details, cast or episode order individually. When enabled, lookups can send a series name and episode identifiers to TVmaze. History uses a local frame when no remote image is available. **See Files** includes videos in the folder that have never been opened.
 
+The folder’s History card shows the poster and details for the last video you played. **Choose Show…** applies to episodes of the same series in that folder when Player recognizes an episode tag such as `S01E02` or `1x02`. For a video without a recognized tag, the choice applies only to that file. You may need to choose the show again for previously matched untagged videos.
+
 ### Timing, clips and episode skipping
 
 With Visual Subtitle Sync open, press **⌘F** on Mac or **Ctrl+F** elsewhere to find a line. Type words in any order. Search ignores accents and tolerates small typos. Press Return or Shift+Return to center the next or previous match without seeking. Escape clears the search. Drag a line to shift the track, or hold ⌘ or Ctrl to shift from that line onward. **Undo shift** steps back through changes until you switch files or subtitle tracks. **Export…** saves synced SRT or preserves ASS styling for styled subtitles. Use an `.srt` filename to save a plain copy of a styled track.
