@@ -365,9 +365,10 @@ int main(int argc, char **argv) {
     app.setOrganizationName("PlayerPrototype");
     app.setApplicationName("PlayerQt");
     // A build made from source names itself apart from the installed Player.
-    app.setApplicationDisplayName(AppIcon::devBuild() ? "Player Dev" : "Player");
+    const bool dev = AppIcon::devBuild();
+    app.setApplicationDisplayName(dev ? "Player Dev" : "Player");
 #ifdef Q_OS_LINUX
-    app.setDesktopFileName("player");
+    app.setDesktopFileName(LinuxIntegration::desktopId());
 #endif
     app.setApplicationVersion(Updates::version());
     QCommandLineParser args;
@@ -420,10 +421,10 @@ int main(int argc, char **argv) {
         return migrateProfile(args.value("import-profile"), rollback);
     }
 #endif
-    // Desktop launches share one window. Headless runs stay independent.
+    // Each edition hands files to its own window. Headless runs stay independent.
     std::unique_ptr<SingleInstance> instance;
     if (!smoke) {
-        instance = std::make_unique<SingleInstance>();
+        instance = std::make_unique<SingleInstance>(SingleInstance::userName(dev));
         if (instance->forward(media, qEnvironmentVariable("XDG_ACTIVATION_TOKEN"))) return 0;
         instance->listen([&app](const QString &path, const QString &activation) {
             app.open(path.isEmpty() ? QUrl() : QUrl::fromLocalFile(path), activation);
@@ -513,7 +514,7 @@ int main(int argc, char **argv) {
     // Headless runs never register with the desktop or query file associations.
     const bool desktop = !smoke && app.platformName() != "offscreen" && app.platformName() != "minimal";
     if (desktop && WindowsIntegration::supported()) {
-        WindowsIntegration::identifyProcess();
+        WindowsIntegration::identifyProcess(dev);
         if (QFileInfo(app.applicationDirPath() + "/Player.version").isFile())
             WindowsIntegration(WindowsIntegration::userLocations()).ensure();
     }

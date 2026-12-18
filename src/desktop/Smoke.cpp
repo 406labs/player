@@ -1468,6 +1468,11 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
 #include "WhatsNewChecks.inc"
         // A build made from source says so, and only such a build does.
         const QString appName = AppIcon::devBuild() ? "Player Dev" : "Player";
+#ifdef Q_OS_LINUX
+        if (!until("the window uses this build's Linux launcher", [&] {
+            return QGuiApplication::desktopFileName() == (AppIcon::devBuild() ? "player-dev" : "player");
+        })) return false;
+#endif
         if (!until("an idle window carries the app's name", [&] {
             return !player.loaded && window.title() == appName && QGuiApplication::applicationDisplayName() == appName;
         })) return false;

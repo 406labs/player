@@ -36,12 +36,13 @@ bool write(const QString &path, const QByteArray &data) {
 // Drop Player from the user's default apps. Other apps and everything else stay as they were.
 bool forgetDefaults(const QString &path) {
     const auto original = contents(path);
-    if (!original.contains("player.desktop")) return true;
+    const auto entry = LinuxIntegration::desktopId().toUtf8() + ".desktop";
+    if (!original.contains(entry)) return true;
     QByteArrayList kept;
     for (const auto &line : original.split('\n')) {
         const auto equals = line.indexOf('=');
         auto apps = line.mid(equals + 1).split(';');
-        if (equals < 0 || !apps.removeAll("player.desktop")) kept << line;
+        if (equals < 0 || !apps.removeAll(entry)) kept << line;
         else if (!apps.join().isEmpty()) kept << line.left(equals + 1) + apps.join(';');
     }
     return write(path, kept.join('\n'));
@@ -59,6 +60,8 @@ QString command(QString path) {
 }
 }
 
+QString LinuxIntegration::desktopId() { return QStringLiteral(PLAYER_DESKTOP_ID); }
+
 LinuxIntegration::Locations LinuxIntegration::userLocations() {
     const auto bin = QCoreApplication::applicationDirPath();
     auto system = QStandardPaths::standardLocations(QStandardPaths::GenericDataLocation);
@@ -74,7 +77,7 @@ bool LinuxIntegration::ours() const {
 
 bool LinuxIntegration::packaged() const {
     for (const auto &dir : where.system)
-        if (QFileInfo::exists(dir + "/applications/player.desktop")) return true;
+        if (QFileInfo::exists(dir + "/applications/" + desktopId() + ".desktop")) return true;
     return false;
 }
 
@@ -108,7 +111,9 @@ bool LinuxIntegration::put(const QString &path, const QByteArray &data) {
 bool LinuxIntegration::discard() {
     bool ok = true;
     if (unchanged(icon())) ok = QFile::remove(icon());
-    if (unchanged(extension())) {
+    // Both AppImages share the Files extension. The last launcher to go removes it.
+    const auto other = desktopId() == "player" ? "/applications/player-dev.desktop" : "/applications/player.desktop";
+    if (!present(where.data + other) && unchanged(extension())) {
         ok = QFile::remove(extension()) && ok;
         // Files compiles the extension when it loads it.
         QDirIterator compiled(QFileInfo(extension()).path() + "/__pycache__", {"player_emblem.*.pyc"}, QDir::Files);
@@ -139,7 +144,7 @@ void LinuxIntegration::ensure() {
 
 bool LinuxIntegration::install() {
     if (!available()) return false;
-    auto entry = QString::fromUtf8(contents(where.resources + "/player.desktop"));
+    auto entry = QString::fromUtf8(contents(where.resources + "/" + desktopId() + ".desktop"));
     const QString original = "\nExec=player %f\n";
     if (!entry.contains(original)) return false;
     entry.replace(original, "\nExec=" + command(link()) + (where.unpacked ? " --appimage-extract-and-run" : "")

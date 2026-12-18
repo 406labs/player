@@ -80,7 +80,9 @@ cmake --build .build/qt-player --parallel
 .build/qt-player/player
 ```
 
-A build made from source calls itself **Player Dev**, so it is never mistaken for the installed Player. Its icon carries a `<>` badge in the bottom right corner, in the window, the taskbar or Dock, and the app menu. The name shows in the idle window's title and, on Linux, in the launcher that `cmake --install` or a locally built DEB or AppImage adds. Everything else keeps its name: the program is still `player`, the package and launcher are still `player`, and settings, file associations and updates work as in a release. On Windows the shell registration still reads Player, with the badged icon.
+A build made from source calls itself **Player Dev** and carries a `<>` badge in the bottom right corner of its icon. Player Dev and Player can run side by side. Opening another file with either one sends it to that edition's window. Both still use the same settings and history by default.
+
+Player Dev uses the Mac bundle ID `com.406labs.player.qt-prototype`, the Windows taskbar ID `406labs.Player.Dev` and the Linux desktop entry `player-dev.desktop`. Player keeps `com.406labs.player`, `406labs.Player` and `player.desktop`. The Windows installer and Linux DEB still use the same package names and installation paths as a release. To test alongside an installed copy, run the build directly.
 
 On Windows and Linux the CMake option `PLAYER_DEV_BUILD` decides this. It is on by default. Pass `-DPLAYER_DEV_BUILD=OFF` for a build that is Player in every respect. The [release workflow](../../.github/workflows/release.yml) does, for every Windows and Linux package it makes, pull requests included. [qualify.sh](qualify.sh) and [prepare-appimage.sh](update/prepare-appimage.sh) pass further arguments to CMake. On macOS the option changes nothing: the [local bundle](#macos-development-app) is always Player Dev, and packaging Player.app removes the name, the marker and the badged icon.
 

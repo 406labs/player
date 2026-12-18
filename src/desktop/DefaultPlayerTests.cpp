@@ -5,6 +5,7 @@
 #include <QDebug>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QFileInfo>
 #include <QSettings>
 #include <QTemporaryDir>
 #include <QThread>
@@ -116,7 +117,7 @@ int main(int argc, char **argv) {
     settings.clear();
     QFile tool(dir.filePath("xdg-mime"));
     CHECK(tool.open(QIODevice::WriteOnly));
-    tool.write(R"(#!/bin/sh
+    tool.write(QByteArray(R"(#!/bin/sh
 case "$*" in
     "query default video/mp4"|"query default video/webm")
         if test -f "$0.applied"; then echo player.desktop; else echo other.desktop; fi ;;
@@ -127,7 +128,7 @@ case "$*" in
     "default player.desktop audio/mpeg audio/flac audio/ogg audio/mp4 audio/x-wav") touch "$0.audio" ;;
     *) exit 1 ;;
 esac
-)");
+)").replace("player.desktop", QFileInfo(app.arguments().at(1)).fileName().toUtf8()));
     tool.close();
     CHECK(tool.setPermissions(QFile::ReadOwner | QFile::ExeOwner));
     auto xdg = DefaultPlayer::xdgSystem(DefaultPlayer::Kind::Video, tool.fileName(), app.arguments().at(1));

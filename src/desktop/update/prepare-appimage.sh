@@ -108,10 +108,14 @@ app=$work/AppDir
 mkdir -p "$app/usr/bin" "$app/usr/plugins" "$app/usr/qml" "$app/usr/share/player"
 cp "$build/player" "$(command -v ffmpeg)" "$(command -v ffprobe)" "$(command -v secret-tool)" "$app/usr/bin/"
 # The build generates the launcher, which names a build made from source Player Dev.
-cp "$build/launcher/player.desktop" "$build/player.png" "$app/"
+entry=("$build"/launcher/*.desktop)
+[[ ${#entry[@]} == 1 ]]
+id=$(basename "${entry[0]}" .desktop)
+cp "${entry[0]}" "$app/"
+cp "$build/player.png" "$app/$id.png"
 # Player copies these into the user's app menu.
-cp "$build/launcher/player.desktop" "$build/player.png" "$here/linux/player_emblem.py" "$app/usr/share/player/"
-ln -s player.png "$app/.DirIcon"
+cp "${entry[0]}" "$build/player.png" "$here/linux/player_emblem.py" "$app/usr/share/player/"
+ln -s "$id.png" "$app/.DirIcon"
 ln -s usr/bin/player "$app/AppRun"
 printf '[Paths]\nPrefix=..\n' > "$app/usr/bin/qt.conf"
 for plugin in imageformats platforminputcontexts tls xcbglintegrations \
