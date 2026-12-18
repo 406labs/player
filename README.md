@@ -52,10 +52,10 @@ Player's packages aren't signed by a registered publisher, so macOS and Windows 
 
 - **Pick up where you stopped.** History groups episodes by folder. **Continue Watching** opens the last one at the second you left it, and **See Files** lists every episode, including the ones you haven't played yet. Removed a card by mistake? Select **Undo** within five seconds.
 - **Skip the intro.** Player reads chapter markers and compares the audio of nearby episodes to find opening and closing titles. Press **I** to skip one, or let Player skip them on its own.
-- **Drag subtitles into time.** Press **⌘S** on a Mac or **Ctrl+S** on Windows and Linux. Find a line, drag it against the audio waveform until the words land on the voice, then export a synced SRT or styled ASS file.
+- **Drag subtitles into time.** Press **⌘S** on a Mac or **Ctrl+S** on Windows and Linux. Find a line, drag it against the audio waveform until the words land on the voice, then export a synced SRT or styled ASS file. If the sound is out of step with the picture, drag the audio on the same timeline.
 - **Keep a scene.** Bookmark a moment with **B**, or mark a range and export a clip with FFmpeg.
 
-![Visual Subtitle Sync: subtitle lines placed on the audio waveform below a scene from Tears of Steel](site/media/subtitle-sync.webp)
+![The sync timeline: subtitle lines placed on the audio waveform below a scene from Tears of Steel, with Audio and Subtitles offsets](site/media/subtitle-sync.webp)
 
 ## Listening to music
 
@@ -67,7 +67,7 @@ Player's packages aren't signed by a registered publisher, so macOS and Windows 
 - **Find a track.** Filter History by **Audio** and search by title or artist. Tracks without cover art show their waveform. Player never changes your files or their tags.
 - **Use the mini player.** Choose **View → Mini Player** to keep the track and its controls in a small floating window. Press **Escape** to switch back.
 - **Pick a visualizer.** Horizon, Mixtape, Orbit or Jellyfish, in their own colors or matched to the album artwork or your theme, under **Settings → Playback → Audio**.
-- **Shape the sound.** Right-click the visualizer and choose **Equalizer** for Flat, Bass boost or Vocal clarity.
+- **Shape the sound.** Right-click the visualizer and choose **Equalizer** for Flat, Bass boost, Vocal clarity or Custom, where you set five bands yourself.
 - **Keep the music going.** Set audio to **Always load next** and video to **Ask every time**. Player skips videos between tracks in the same folder.
 
 The [guide](src/desktop/README.md) covers the rest: Picture in Picture, themes, audio tracks, Audio Sync, OpenSubtitles, TVmaze, Finder integration and every keyboard shortcut.
