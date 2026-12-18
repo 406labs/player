@@ -25,6 +25,11 @@ Item {
             dialog.close()
             // The smoke renderer never maps a second window.
             if (!headless) {
+                // Centering on the small player in a screen corner would put Settings partly off screen.
+                if (!floating.visible && floating.visibility !== Window.Minimized) {
+                    floating.x = settings.Screen.virtualX + Math.max(0, (settings.Screen.width - floating.width) / 2)
+                    floating.y = settings.Screen.virtualY + Math.max(0, (settings.Screen.height - floating.height) / 2)
+                }
                 if (floating.visibility === Window.Minimized) floating.showNormal()
                 else floating.show()
                 floating.raise()
@@ -36,6 +41,8 @@ Item {
             floatingOpen = false
             floating.hide()
         }
+        // Keys must reach Settings even when no page takes the focus.
+        view.forceActiveFocus()
         sidebar.select(page)
     }
     function close() {
