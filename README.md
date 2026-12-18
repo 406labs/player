@@ -55,7 +55,7 @@ Player's packages aren't signed by a registered publisher, so macOS and Windows 
 - **Drag subtitles into time.** Press **⌘S** on a Mac or **Ctrl+S** on Windows and Linux. Find a line, drag it against the audio waveform until the words land on the voice, then export a synced SRT or styled ASS file. If the sound is out of step with the picture, drag the audio on the same timeline.
 - **Keep a scene.** Bookmark a moment with **B**, or mark a range and export a clip with FFmpeg.
 
-![Visual Subtitle Sync: subtitle lines placed on the audio waveform below a scene from Tears of Steel](site/media/subtitle-sync.webp)
+![The sync timeline: subtitle lines placed on the audio waveform below a scene from Tears of Steel, with Audio and Subtitles offsets](site/media/subtitle-sync.webp)
 
 ## Listening to music
 
