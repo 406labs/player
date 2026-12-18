@@ -18,7 +18,6 @@
 
 <p align="center">
   <a href="https://github.com/406labs/player/releases/latest"><img src="https://img.shields.io/github/v/release/406labs/player?label=latest&color=dc5721" alt="Latest release"></a>
-  <a href="https://github.com/406labs/player/releases"><img src="https://img.shields.io/github/downloads/406labs/player/total?label=downloads&color=c98226" alt="Downloads from GitHub releases"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/406labs/player?color=2b495c" alt="License: GPL-3.0-or-later"></a>
   <a href="https://406labs.github.io/player/"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2F406labs-player.goatcounter.com%2Fcounter%2FTOTAL.json&query=%24.count&label=website%20visits&color=8a8a6a&cacheSeconds=3600" alt="Website visits, counted by GoatCounter"></a>
 </p>
