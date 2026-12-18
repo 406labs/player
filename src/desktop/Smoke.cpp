@@ -1468,6 +1468,12 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
 #include "PreferencesChecks.inc"
 #include "OnlineChecks.inc"
         auto *menu = root.findChild<QObject *>("playbackMenu");
+        const auto openSubmenu = [&](QQuickItem *row) {
+            // Qt can close the submenu on the next hover update if the last
+            // mouse move still points to a different row of the parent menu.
+            pointer(row, .5, QEvent::MouseMove);
+            click(row, .5);
+        };
         const auto rightClickViewport = [&] {
             const QPointF point = video->mapToScene({video->width() * .85, video->height() * .8});
             for (auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
@@ -1488,10 +1494,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         auto *aspectMenu = item("menuAspect");
         if (!aspectMenu || !aspectMenu->isVisible() || !aspectMenu->isEnabled()) return false;
         for (int index : {2, 0}) {
-            // Qt can close the submenu on the next hover update if the last
-            // mouse move still points to a different row of the parent menu.
-            pointer(aspectMenu, .5, QEvent::MouseMove);
-            click(aspectMenu, .5);
+            openSubmenu(aspectMenu);
             QQuickItem *choice = nullptr;
             if (!until("aspect submenu marks the current ratio", [&] {
                 auto *original = visualChild(content, "menuAspect_0");
