@@ -84,6 +84,9 @@ public:
             if (mode != mediaMode()) restore();
             else if (mode == Mode::Pip) fitPip(this->window.screen(), this->window.width());
         });
+        connect(&player, &Playback::videoAspectChanged, this, [this] {
+            if (mode == Mode::Pip) fitPip(this->window.screen(), this->window.width());
+        });
         connect(qApp, &QCoreApplication::aboutToQuit, this, [this] {
             if (compact()) saveFloatingPosition();
         });
@@ -272,16 +275,19 @@ private:
         return {w, qRound(w / ratio)};
     }
     void fitPip(QScreen *screen, int width) {
-        int64_t w = 0, h = 0;
-        mpv_get_property(player.handle(), "dwidth", MPV_FORMAT_INT64, &w);
-        mpv_get_property(player.handle(), "dheight", MPV_FORMAT_INT64, &h);
-        ratio = w > 0 && h > 0 ? qBound(.25, double(w) / h, 4.) : 16. / 9.;
+        ratio = player.videoAspect > 0 ? qBound(.25, player.videoAspect, 4.) : 16. / 9.;
         const auto area = screen ? screen->availableSize() : QSize(1280, 800);
         const int maximum = qRound(qMin(qMin(900., area.width() * .8), qMin(600., area.height() * .8) * ratio));
         const int minimum = qMin(maximum, qMax(240, qRound(156 * ratio)));
         window.setMinimumSize({minimum, qRound(minimum / ratio)});
         window.setMaximumSize({maximum, qRound(maximum / ratio)});
         window.resize(pipSize(width));
+        // A taller ratio can push a bottom-corner PiP below the screen.
+        if (!wayland && screen) {
+            const auto bounds = screen->availableGeometry();
+            window.setPosition(qBound(bounds.x(), window.x(), bounds.right() + 1 - window.width()),
+                               qBound(bounds.y(), window.y(), bounds.bottom() + 1 - window.height()));
+        }
     }
     QString positionGroup() const { return miniPlayer() ? "miniPlayer" : "pip"; }
     void saveFloatingPosition() {

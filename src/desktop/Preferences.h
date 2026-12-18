@@ -19,6 +19,7 @@ class Preferences final : public QObject {
     Q_PROPERTY(bool softwareVideo MEMBER softwareVideo NOTIFY softwareVideoChanged)
     Q_PROPERTY(bool rememberVolume MEMBER rememberVolume NOTIFY playbackChanged)
     Q_PROPERTY(bool previews MEMBER previews NOTIFY playbackChanged)
+    Q_PROPERTY(bool rememberAspect MEMBER rememberAspect NOTIFY playbackChanged)
     Q_PROPERTY(bool rememberTrackChoices MEMBER rememberTrackChoices NOTIFY playbackChanged)
     Q_PROPERTY(QString subtitleFont MEMBER subtitleFont NOTIFY styleChanged)
     Q_PROPERTY(double subtitleSize MEMBER subtitleSize NOTIFY styleChanged)
@@ -55,7 +56,7 @@ private:
 
     Playback &player;
     QSettings settings;
-    bool rememberVolume, previews, rememberTrackChoices;
+    bool rememberVolume, previews, rememberTrackChoices, rememberAspect;
     QString audioView, audioColors, audioIntensity;
     QString equalizer;
     QString subtitleFont;

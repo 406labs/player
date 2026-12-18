@@ -396,6 +396,7 @@ void PlaybackStore::populate(PlaybackRecord &record, const QJsonObject &data) {
     record.duration = data.value("duration").toDouble();
     record.audioKey = data.value("audioKey").toString();
     record.subtitleKey = data.value("subtitleKey").toString();
+    record.aspectRatio = data.value("aspectRatio").toString();
     for (const auto &value : data.value("externalSubtitles").toArray())
         record.externalSubtitles << value.toString();
     record.bookmarks = orderedBookmarks(data.value("bookmarks").toArray());
@@ -410,6 +411,7 @@ QByteArray PlaybackStore::encode(const PlaybackRecord &record) {
     else data.remove("legacyResume");
     data.insert("audioKey", record.audioKey.isEmpty() ? QJsonValue::Undefined : QJsonValue(record.audioKey));
     data.insert("subtitleKey", record.subtitleKey.isEmpty() ? QJsonValue::Undefined : QJsonValue(record.subtitleKey));
+    data.insert("aspectRatio", record.aspectRatio.isEmpty() ? QJsonValue::Undefined : QJsonValue(record.aspectRatio));
     data.insert("externalSubtitles", QJsonArray::fromStringList(record.externalSubtitles));
     data.insert("bookmarks", QJsonArray::fromVariantList(record.bookmarks));
     if (!data.contains("syncByTrack")) data.insert("syncByTrack", QJsonObject{});

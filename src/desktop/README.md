@@ -121,9 +121,12 @@ Open a local file, drop it into the window, or pass its path on the command line
 | Skip 10 seconds / 5 seconds | Left or Right / Shift with Left or Right |
 | Adjust volume / mute and restore | Up or Down / M |
 | Cycle audio / subtitles including Off | A / S |
+| Cycle video aspect ratio | R |
 | Adjust subtitle / audio timing by 0.1 seconds | [ and ] / Shift with [ and ] |
 | Fullscreen / restore | F / Escape |
 | Picture in picture for video / Mini player for audio | Ctrl+Alt+P (Command+Option+P on macOS) |
+
+If a video looks stretched or squashed, choose **View → Aspect Ratio** or right-click the video and choose **Aspect ratio**. Press **R** to cycle through Default, 16:9, 4:3, 16:10, 1.85:1, 2.35:1 and 1:1. **Default** uses the file’s own ratio. To keep a correction when you reopen a video, turn on **Settings → Video → Remember aspect ratio for each video**. It’s off by default.
 
 The left sidebar slides in beside the video and playback controls. For files with chapters, select **Chapters** to search by title or jump to a chapter. **Current chapter** clears the filter and returns to the playing chapter. On narrow windows the panel can cover part of the video to leave room for the controls.
 

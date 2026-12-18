@@ -168,6 +168,7 @@ PanelPopup {
                     Entry { action: qsTr("Trim by frame / second"); keys: "← / → · " + panel.shift + "← / →" }
 
                     Section { text: qsTr("Window & app") }
+                    Entry { action: qsTr("Cycle aspect ratio"); keys: "R" }
                     Entry { action: qsTr("Picture in picture / Mini player"); keys: panel.primaryAlt + "P" }
                     Entry { action: qsTr("Toggle fullscreen"); keys: panel.primary + "F / F" }
                     Entry { action: qsTr("Exit fullscreen, PiP or Mini player"); keys: "Esc" }

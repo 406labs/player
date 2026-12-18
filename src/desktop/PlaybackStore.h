@@ -25,7 +25,7 @@ struct SubtitleTiming {
 struct PlaybackRecord {
     double position = 0;
     double duration = 0;
-    QString audioKey, subtitleKey;
+    QString audioKey, subtitleKey, aspectRatio;
     QStringList externalSubtitles;
     QVariantList bookmarks;
 

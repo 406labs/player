@@ -201,6 +201,37 @@ void Playback::setDelay(bool audio, double seconds) {
     emit indicatorRequested(audio ? "audio" : "cc",
         (audio ? tr("Audio %1 s") : tr("Subtitles %1 s")).arg(signedValue), -1);
 }
+void Playback::setRememberAspect(bool enabled) {
+    if (rememberAspect == enabled) return;
+    rememberAspect = enabled;
+    if (enabled && loaded && hasVideo && aspectIndex) {
+        record.aspectRatio = aspectRatios[aspectIndex];
+        save();
+    }
+}
+bool Playback::applyAspect(int index) {
+    // Let mpv fit the picture before it draws subtitles. File-local options
+    // automatically expire on replacement, including autoplay and audio files.
+    const auto value = index ? aspectRatios[index].toLatin1() : QByteArray("no");
+    const int result = mpv_set_property_string(handle(), "file-local-options/video-aspect-override", value.constData());
+    if (result < 0) { fail(mpv_error_string(result)); return false; }
+    // ASS normally inherits the video's pixel aspect. Keep glyphs square
+    // during a correction, then restore the file's authored behavior.
+    if (mpv_set_property_string(handle(), "file-local-options/sub-ass-video-aspect-override", index ? "1" : "no") < 0)
+        mpv_set_property_string(handle(), "file-local-options/sub-ass-use-video-data", index ? "none" : "all");
+    aspectIndex = index;
+    return true;
+}
+void Playback::chooseAspect(int index) {
+    if (!loaded || !hasVideo || index < 0 || index >= aspectRatios.size()) return;
+    if (index != aspectIndex && !applyAspect(index)) return;
+    if (rememberAspect) {
+        record.aspectRatio = index ? aspectRatios[index] : QString();
+        save();
+    }
+    emit changed();
+    emit indicatorRequested("video", tr("Aspect ratio: %1").arg(aspectRatios[index]), -1);
+}
 void Playback::cycleTrack(bool audio) {
     if (!loaded) return;
     const auto &tracks = audio ? audioTracks : subtitleTracks;
@@ -591,6 +622,7 @@ void Playback::resetMedia() {
     ++scanId;
     loaded = hasVideo = paused = false;
     videoAspect = 0;
+    aspectIndex = 0;
     subtitles = true;
     position = duration = audioDelay = subtitleDelay = 0;
     file.clear();
@@ -653,6 +685,10 @@ void Playback::fileLoaded() {
     demuxerStart = 0;
     mpv_get_property(handle(), "demuxer-start-time", MPV_FORMAT_DOUBLE, &demuxerStart);
     restoreTracks();
+    if (hasVideo && rememberAspect) {
+        const int index = aspectRatios.indexOf(record.aspectRatio);
+        if (index > 0) applyAspect(index);
+    }
     const bool equalized = equalizer->begin(!hasVideo);
     if (!hasVideo) {
         // File tags are distinct from stream names and the filename used for navigation.
@@ -760,7 +796,10 @@ void Playback::drain() {
                 if (settling && !seekInProgress() && paused) save();
             }
             if (name == "duration") duration = *static_cast<double *>(p->data);
-            if (name == "video-out-params/aspect") videoAspect = *static_cast<double *>(p->data);
+            if (name == "video-out-params/aspect") {
+                videoAspect = *static_cast<double *>(p->data);
+                emit videoAspectChanged();
+            }
             if (name == "pause") paused = completed || scrubbing || *static_cast<int *>(p->data);
             if (name == "sub-visibility") subtitles = *static_cast<int *>(p->data);
             dirty = true;

@@ -374,9 +374,33 @@ FocusScope {
         }
         // Menu creates the parent row for each nested menu using this delegate.
         delegate: Command {
-            objectName: "menuEqualizer"; glyph: "sliders"
-            visible: root.audioOnly; enabled: visible; height: visible ? implicitHeight : 0
+            readonly property bool aspect: subMenu === aspectMenu
+            objectName: aspect ? "menuAspect" : "menuEqualizer"
+            glyph: aspect ? "video" : "sliders"
+            visible: aspect ? playback.hasVideo : root.audioOnly
+            enabled: visible; height: visible ? implicitHeight : 0
             palette.windowText: active ? ui.accentInk : ui.text
+        }
+        Menu {
+            id: aspectMenu
+            title: qsTr("Aspect ratio")
+            enabled: playback.hasVideo
+            margins: 6; padding: 6; dim: false
+            width: Math.min(root.width - 2 * margins, 150)
+            height: Math.min(implicitHeight, root.height - 2 * margins)
+            background: MenuPanel {}
+            Repeater {
+                model: playback.aspectRatios
+                Command {
+                    required property int index
+                    required property string modelData
+                    objectName: "menuAspect_" + index
+                    text: modelData; glyph: "tick"; indicator: null
+                    checkable: true; autoExclusive: true
+                    checked: playback.aspectIndex === index
+                    onTriggered: playback.chooseAspect(index)
+                }
+            }
         }
         Menu {
             title: qsTr("Equalizer")
@@ -683,6 +707,11 @@ FocusScope {
     Shortcut { sequences: ["P", "F7"]; autoRepeat: false; enabled: root.canControl; onActivated: playback.stepEpisode(-1) }
     Shortcut { sequences: ["N", "F9"]; autoRepeat: false; enabled: root.canControl; onActivated: playback.stepEpisode(1) }
     Shortcut { sequence: "A"; enabled: root.canControl; onActivated: playback.cycleTrack(true) }
+    Shortcut {
+        objectName: "cycleAspect"; sequence: "R"; autoRepeat: false
+        enabled: root.canControl && playback.hasVideo
+        onActivated: playback.chooseAspect((playback.aspectIndex + 1) % playback.aspectRatios.length)
+    }
     Shortcut { sequence: "S"; enabled: root.canControl; onActivated: playback.cycleTrack(false) }
     Shortcut { sequence: "["; enabled: root.canControl; onActivated: playback.setDelay(false, playback.subtitleDelay - 0.1) }
     Shortcut { sequence: "]"; enabled: root.canControl; onActivated: playback.setDelay(false, playback.subtitleDelay + 0.1) }

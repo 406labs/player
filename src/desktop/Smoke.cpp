@@ -157,6 +157,16 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
     QObject::connect(&window, &QWindow::widthChanged, content, &QQuickItem::setWidth);
     QObject::connect(&window, &QWindow::heightChanged, content, &QQuickItem::setHeight);
     auto item = [&](const char *name) { return root.findChild<QQuickItem *>(name); };
+    // ListView and Repeater delegates belong to the visual tree.
+    const auto visualChild = [](QQuickItem *parent, const char *name) -> QQuickItem * {
+        auto pending = parent->childItems();
+        while (!pending.isEmpty()) {
+            auto *child = pending.takeLast();
+            if (child->objectName() == name) return child;
+            pending.append(child->childItems());
+        }
+        return nullptr;
+    };
     auto *video = item("video");
     auto *rail = item("rail");
     if (!video || !rail) return 2;
@@ -407,7 +417,43 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         if (!until("exact seek with feedback", [&] {
             return std::abs(player.position - 4.) < .2 && card("skipForward", "0:04 / 0:12", true);
         })) return false;
-        if (!until("visible subtitle glyphs", [&] { return whitePixels() > 70; })) return false;
+        if (!until("visible subtitle glyphs after the seek settles", [&] {
+            int seeking = 1;
+            return mpv_get_property(player.handle(), "seeking", MPV_FORMAT_FLAG, &seeking) >= 0 &&
+                !seeking && whitePixels() > 70;
+        })) return false;
+        auto *cycleAspect = root.findChild<QObject *>("cycleAspect");
+        if (!cycleAspect || cycleAspect->property("sequence") != "R" || qualityPrefs->property("rememberAspect").toBool()) return false;
+        // Measure the fixture's blue band below the feedback card and above the subtitles.
+        const auto pictureFits = [&](double ratio) {
+            const auto image = capture();
+            auto *area = item("videoViewport");
+            const int y = qRound(area->height() * .6);
+            int width = 0;
+            for (int x = int(area->x()); x < area->x() + area->width(); ++x) {
+                const auto pixel = image.pixelColor(x, y);
+                if (pixel.blue() > pixel.red() + 80) ++width;
+            }
+            return std::abs(player.videoAspect - ratio) < .005 &&
+                std::abs(width - qMin(area->width(), area->height() * ratio)) < 4;
+        };
+        const double aspectTime = player.position;
+        int subtitlePixels = 0;
+        for (double ratio : {16./9, 4./3, 1.6, 1.85, 2.35, 1., 16./9}) {
+            if (!cycleAspect->property("enabled").toBool() || !QMetaObject::invokeMethod(cycleAspect, "activated") ||
+                !until("R changes the paused picture and keeps the current subtitle and frame", [&] {
+                    return player.paused && std::abs(player.position - aspectTime) < .02 && pictureFits(ratio) &&
+                        card("video", "Aspect ratio: " + player.aspectRatios[player.aspectIndex]) && whitePixels() > 70;
+                })) return false;
+            if (!output.isEmpty()) capture().save(output + ".ratio-" + QString::number(player.aspectIndex) + ".png");
+            // At 4:3 and 16:10 the picture fills the same height.
+            if (player.aspectIndex == 2) subtitlePixels = whitePixels();
+            if (player.aspectIndex == 3 && std::abs(whitePixels() - subtitlePixels) > subtitlePixels / 10) {
+                qCritical() << "FAIL subtitle glyphs changed with picture width" << subtitlePixels << whitePixels();
+                return false;
+            }
+        }
+        if (player.aspectIndex != 0 || !PlaybackStore().load(originalFile).aspectRatio.isEmpty()) return false;
         if (softwareVideo) {
             // Keep the two-line cue paused while both dimensions change.
             // Check the first frame so a later redraw can't mask missing text.
@@ -758,16 +804,6 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
                     return side->opacity() == 1 && side->height() == bottom->y() && side->x() == rail->width()
                         && video->width() == rail->width() && bottom->width() == root.width() && sync->selected() == 0;
                 })) return false;
-                // ListView and Repeater delegates belong to the visual tree.
-                const auto visualChild = [](QQuickItem *parent, const char *name) -> QQuickItem * {
-                    auto pending = parent->childItems();
-                    while (!pending.isEmpty()) {
-                        auto *child = pending.takeLast();
-                        if (child->objectName() == name) return child;
-                        pending.append(child->childItems());
-                    }
-                    return nullptr;
-                };
                 if (!until("subtitle sidecar hides format, aligns time above dialogue and uses slim cues", [&] {
                     const auto *stamp = visualChild(side, "cueTimestamp");
                     const auto *text = visualChild(side, "cueDialogue");
@@ -964,6 +1000,8 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         const auto beforeSidebar = video->size();
         auto *left = item("leftPanel");
         auto *pictureArea = item("videoViewport");
+        player.chooseAspect(6);
+        if (!until("square picture before sidebar", [&] { return pictureFits(1); })) return false;
         click(item("episodesButton"), .5);
         if (!waitForSlide("left sidebar moves video and controls together with a stable backing", [&] {
             return left && left->opacity() > 0 && left->opacity() < 1 && pictureArea->x() > 0
@@ -973,8 +1011,9 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             return left->opacity() == 1 && left->height() == root.height() && left->width() == 281
                 && rail->x() == left->width() && rail->width() + rail->x() == root.width()
                 && video->width() == rail->width() && video->height() == rail->y()
-                && item("episodeList")->isVisible() && !feedback->isVisible();
+                && item("episodeList")->isVisible() && !feedback->isVisible() && pictureFits(1);
         })) return false;
+        player.chooseAspect(0);
         for (const auto size : {QSize(320,200), QSize(398,255), QSize(800,546)}) {
             window.resize(size);
             if (!until("episode header fits beside its actions and a row stays visible", [&] {
@@ -1053,6 +1092,12 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
                 window.flags().testFlag(Qt::FramelessWindowHint) &&
                 window.flags().testFlag(Qt::WindowStaysOnTopHint) && orientedVideo();
         })) return false;
+        player.chooseAspect(2);
+        if (!until("PiP refits to 4:3 while paused", [&] {
+            return window.size() == QSize(400,300) && player.paused && pictureFits(4./3);
+        })) return false;
+        player.chooseAspect(0);
+        if (!until("PiP returns to file dimensions", [&] { return window.size() == QSize(400,225); })) return false;
         click(item("play"), .5);
         if (!until("PiP play uses compact card", [&] {
             return !player.paused && card("play", "Playing") && feedback->position() == QPointF(10,48)
@@ -1287,6 +1332,12 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         if (!space() || !until("indicatorAvailableInFullscreen", [&] {
             return !player.paused && card("play", "Playing") && feedback->position() == QPointF(28,28);
         })) return false;
+        const auto beforeAspect = player.position;
+        player.chooseAspect(2);
+        if (!until("fullscreen ratio change keeps playing", [&] {
+            return !player.paused && player.position > beforeAspect && pictureFits(4./3);
+        })) return false;
+        player.chooseAspect(0);
         leaveWindow();
         if (root.property("controlsIdle").toBool()) return false;
         enterWindow();
@@ -1317,22 +1368,29 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         player.seek(6);
         if (!until("seek before episode switch", [&] { return std::abs(player.position - 6.) < .2; })) return false;
 #include "NavigationChecks.inc"
+        qualityPrefs->setProperty("rememberAspect", true);
+        player.chooseAspect(2);
         click(item("next"), .5);
         if (!until("nextFileIndicator", [&] { return card("next", "2/2 · Episode 10.mkv"); })) return false;
         if (!until("next episode advances after paused switch and clears timing", [&] {
             return player.episode == 1 && player.position > .08 && !player.paused && player.audioDelay == 0 && player.subtitleDelay == 0
-                && item("previous")->isEnabled() && !item("next")->isEnabled() && orientedVideo();
+                && item("previous")->isEnabled() && !item("next")->isEnabled() && orientedVideo()
+                && player.aspectIndex == 0 && pictureFits(16./9);
         })) return false;
         player.stepEpisode(1);
         if (!until("last file boundary", [&] { return card("next", "Last file in this folder"); })) return false;
         click(item("previous"), .5);
         if (!until("previousFileIndicator", [&] { return card("previous", "1/2 · Episode 2.mkv"); })) return false;
         if (!until("reopen restores position, bookmarks, audio, timing and captions off", [&] {
-            return player.duration > 5 && std::abs(player.position-player.duration*.5) < .4
+            return player.aspectIndex == 2 && pictureFits(4./3)
+                && player.duration > 5 && std::abs(player.position-player.duration*.5) < .4
                 && player.navigation.bookmarks().size() == 2 && player.audioTracks.size() == 2
                 && player.audioTracks.last().toMap()["selected"].toBool() && timing("audio-delay", .1)
                 && !player.subtitleTracks.isEmpty() && !player.subtitleTracks.first().toMap()["selected"].toBool();
         })) return false;
+        player.chooseAspect(0);
+        if (!PlaybackStore().load(originalFile).aspectRatio.isEmpty()) return false;
+        qualityPrefs->setProperty("rememberAspect", false);
         player.chooseTrack(false, player.subtitleTracks.first().toMap()["trackId"].toInt());
         if (!until("subtitle timing retained while off across files", [&] { return timing("sub-delay", -.2); })) return false;
         player.togglePause();
@@ -1410,6 +1468,12 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
 #include "PreferencesChecks.inc"
 #include "OnlineChecks.inc"
         auto *menu = root.findChild<QObject *>("playbackMenu");
+        const auto openSubmenu = [&](QQuickItem *row) {
+            // Qt can close the submenu on the next hover update if the last
+            // mouse move still points to a different row of the parent menu.
+            pointer(row, .5, QEvent::MouseMove);
+            click(row, .5);
+        };
         const auto rightClickViewport = [&] {
             const QPointF point = video->mapToScene({video->width() * .85, video->height() * .8});
             for (auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
@@ -1427,6 +1491,27 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
                 && item("menuEqualizer") && !item("menuEqualizer")->isVisible() && !item("menuEqualizer")->isEnabled()
                 && !toggle->property("enabled").toBool();
         })) return false;
+        auto *aspectMenu = item("menuAspect");
+        if (!aspectMenu || !aspectMenu->isVisible() || !aspectMenu->isEnabled()) return false;
+        for (int index : {2, 0}) {
+            openSubmenu(aspectMenu);
+            QQuickItem *choice = nullptr;
+            if (!until("aspect submenu marks the current ratio", [&] {
+                auto *original = visualChild(content, "menuAspect_0");
+                auto *standard = visualChild(content, "menuAspect_2");
+                choice = index ? standard : original;
+                return original && standard && choice->isVisible() && standard->property("text") == "4:3" &&
+                    original->property("checked").toBool() == (index == 2) &&
+                    standard->property("checked").toBool() == (index == 0);
+            })) return false;
+            if (!output.isEmpty() && index) capture().save(output + ".aspect.png");
+            click(choice, .5);
+            if (!until("context menu applies 4:3 and restores Default", [&] {
+                return !menu->property("visible").toBool() && player.aspectIndex == index && pictureFits(index ? 4./3 : 16./9);
+            })) return false;
+            rightClickViewport();
+            if (!until("reopen playback menu", [&] { return menu->property("opened").toBool(); })) return false;
+        }
         pointer(item("menuJump"), .5, QEvent::MouseMove);
         if (!until("playback menu highlights navigation on hover", [&] {
             return item("menuJump")->property("highlighted").toBool();
@@ -1483,6 +1568,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         player.open(QFileInfo(originalFile).dir().filePath("Season 2/Audio only.m4a"));
         if (!until("audio exits video PiP and offers the mini player", [&] {
             return player.loaded && player.audioOnly() && pip->isEnabled() && pip->property("label") == "Mini player" &&
+                !cycleAspect->property("enabled").toBool() && !aspectMenu->isEnabled() &&
                 !root.property("compact").toBool() && player.position > .1 && window.size() == QSize(800,546);
         })) return false;
         player.requestPreview(2);
@@ -1635,6 +1721,17 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         if (!sync || !player.addSubtitles(styled.fileName())) return false;
         sync->setActive(true);
         player.togglePause();
+        player.seek(1.5);
+        player.chooseAspect(3);
+        if (!until("styled ASS cue visible at 16:10", [&] {
+            return player.paused && pictureFits(1.6) && whitePixels() > 70;
+        })) return false;
+        const int styledPixels = whitePixels();
+        player.chooseAspect(6);
+        if (!until("1:1 keeps ASS lettering unstretched", [&] {
+            return pictureFits(1) && std::abs(whitePixels() - styledPixels) < styledPixels / 10;
+        })) return false;
+        player.chooseAspect(0);
         player.seek(2);
         if (!until("ASS source enables style-preserving export", [&] {
             return player.paused && std::abs(player.position - 2.) < .005 && sync->rows().size() == 2 && sync->styled();
