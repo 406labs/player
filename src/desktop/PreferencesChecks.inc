@@ -242,6 +242,8 @@
                     return true;
                 };
                 const QStringList zero(5, "0 dB");
+                // The bands grow open, and the smoke renderer advances animations only as it draws.
+                const auto opened = [&] { return item("equalizerTuning")->property("progress").toDouble() == 1; };
                 // Settings scrolls to a control reached with the keyboard, so tests scroll before they click.
                 const auto choose = [&](const char *segment) {
                     sound(segment)->forceActiveFocus(Qt::TabFocusReason);
@@ -256,7 +258,7 @@
                 }) || !shot("equalizer-flat")) return false;
                 if (!choose("segmentCustom") || !until("Custom shows five bands at zero and scrolls them into view", [&] {
                     return prefs->property("equalizer") == "custom" && band("Bass")->isVisible() && band("Treble")->isVisible() &&
-                        inView(band("Treble")) && inView(item("resetEqualizer")) && bandsShow(zero);
+                        opened() && inView(band("Treble")) && inView(item("resetEqualizer")) && bandsShow(zero);
                 })) return false;
                 {
                     // Drag the bass handle from 0 dB to +6 dB.
@@ -306,7 +308,7 @@
                     qInfo("PASS the equalizer loads saved levels and repairs invalid ones");
                 }
                 if (!choose("segmentCustom") || !until("Custom returns with its own levels", [&] {
-                    return band("Bass")->isVisible() && bandsShow({"+6 dB", "0 dB", "0 dB", "0 dB", QStringLiteral("−3 dB")});
+                    return opened() && band("Bass")->isVisible() && bandsShow({"+6 dB", "0 dB", "0 dB", "0 dB", QStringLiteral("−3 dB")});
                 })) return false;
                 const auto size = window.size();
                 window.resize(660, 360);
