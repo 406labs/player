@@ -89,6 +89,10 @@ DesktopMenus::DesktopMenus(QQuickWindow &window, QQuickItem &root, Playback &pla
         // The F10 popup temporarily owns focus on other desktops.
         if (!focused) focused = &window;
 #endif
+        if (focused == &window && root.property("settingsOpen").toBool()) {
+            QMetaObject::invokeMethod(&root, "closeSettings");
+            return;
+        }
         if (!focused || (focused == &window && root.property("modalOpen").toBool())) return;
         focused->close();
     });
@@ -144,6 +148,11 @@ DesktopMenus::DesktopMenus(QQuickWindow &window, QQuickItem &root, Playback &pla
     });
 
     auto *view = menu(tr("&View"));
+    auto *ratios = view->addMenu(tr("Aspect Ratio"));
+    for (int i = 0; i < player.aspectRatios.size(); ++i) {
+        auto *action = ratios->addAction(player.aspectRatios[i], [&player, i] { player.chooseAspect(i); });
+        action->setCheckable(true);
+    }
     auto *episodes = view->addAction(tr("Episodes"), [&root] {
         root.setProperty("showEpisodes", !root.property("showEpisodes").toBool());
     });
@@ -155,6 +164,9 @@ DesktopMenus::DesktopMenus(QQuickWindow &window, QQuickItem &root, Playback &pla
     connect(view, &QMenu::aboutToShow, this, [=, &root, &player] {
         const bool active = root.property("canControl").toBool();
         const bool compact = root.property("compact").toBool();
+        ratios->setEnabled(active && player.hasVideo);
+        const auto choices = ratios->actions();
+        for (int i = 0; i < choices.size(); ++i) choices[i]->setChecked(i == player.aspectIndex);
         episodes->setChecked(root.property("showEpisodes").toBool());
         episodes->setEnabled(active && !compact);
         sync->setChecked(root.property("visualSyncOpen").toBool());
@@ -168,11 +180,13 @@ DesktopMenus::DesktopMenus(QQuickWindow &window, QQuickItem &root, Playback &pla
         full->setEnabled(active && !compact);
     });
     auto *help = menu(tr("&Help"));
-    auto *about = help->addAction(tr("About Player"), [&root] {
-        if (root.property("canOpenMenu").toBool()) QMetaObject::invokeMethod(&root, "openAbout");
+    // Both commands open a Settings page, so they also work while Settings is the dialog in the way.
+    const auto available = [&root] { return root.property("canOpenMenu").toBool() || root.property("settingsOpen").toBool(); };
+    auto *about = help->addAction(tr("About Player"), [&root, available] {
+        if (available()) QMetaObject::invokeMethod(&root, "openAbout");
     });
-    auto *updates = help->addAction(tr("Check for Updates…"), [&root] {
-        if (root.property("canOpenMenu").toBool()) QMetaObject::invokeMethod(&root, "checkUpdates");
+    auto *updates = help->addAction(tr("Check for Updates…"), [&root, available] {
+        if (available()) QMetaObject::invokeMethod(&root, "checkUpdates");
     });
 #ifdef Q_OS_MACOS
     about->setMenuRole(QAction::AboutRole);

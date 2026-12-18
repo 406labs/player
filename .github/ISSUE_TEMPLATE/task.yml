@@ -1,0 +1,24 @@
+name: Task
+description: A specific piece of work, such as maintenance, CI or documentation.
+body:
+  - type: textarea
+    id: context
+    attributes:
+      label: Context
+      description: Why this work is needed, and the current state.
+    validations:
+      required: true
+  - type: textarea
+    id: todo
+    attributes:
+      label: To do
+      placeholder: |
+        - [ ] First step
+        - [ ] Second step
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: Done when
+      description: How to tell the work is finished.

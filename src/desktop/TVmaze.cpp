@@ -261,7 +261,11 @@ struct TVmaze::State {
         return std::any_of(cardOptions.begin(), cardOptions.end(), [this](const auto &name) { return on(name); });
     }
     QString scope(const QString &file) const {
-        return key(normalized(owner->suggestedTitle(file)) + "@" + QFileInfo(file).absolutePath());
+        const auto episode = TVmaze::parse(file);
+        const QFileInfo info(file);
+        // A folder title alone can't tell us which loose video a manual match belongs to.
+        if (episode.isEmpty()) return key("file:" + info.absoluteFilePath());
+        return key(normalized(episode.value("name").toString()) + "@" + info.absolutePath());
     }
     void cancel() {
         if (active) {
@@ -288,6 +292,8 @@ struct TVmaze::State {
         emit owner->changed();
     }
     QString body(const QString &url) const { return cache.filePath(key(url) + ".body"); }
+    // The only lookup where "not found" is an answer worth keeping.
+    static bool missing(const QString &url) { return url.contains("/episodebynumber?"); }
     void prune(bool all) {
         auto files = cache.entryInfoList({"*.body"}, QDir::Files | QDir::NoSymLinks, QDir::Time);
         qint64 total = 0;
@@ -309,7 +315,10 @@ struct TVmaze::State {
             if (disk.size() > 0 && disk.size() <= maxBody && disk.open(QIODevice::ReadOnly)) {
                 if (image) entry.image = QUrl::fromLocalFile(disk.fileName()).toString();
                 else entry.data = QJsonDocument::fromJson(disk.readAll());
-                if (image || !entry.data.isNull()) entry.expires = disk.fileTime(QFile::FileModificationTime).toSecsSinceEpoch() + ttl;
+                // A saved miss is checked again after a day, as it is while Player stays open.
+                // It still answers at once, so the card doesn't wait for that check.
+                const int life = missing(url) && entry.data.isArray() ? std::min(ttl, day) : ttl;
+                if (image || !entry.data.isNull()) entry.expires = disk.fileTime(QFile::FileModificationTime).toSecsSinceEpoch() + life;
             }
             it = responses.insert(url, entry);
         }
@@ -371,8 +380,10 @@ struct TVmaze::State {
             entry.expires = now + 60; // Stale data remains usable offline.
             if (status == 404) {
                 entry = {QJsonDocument(QJsonArray()), {}, now + day};
-                QFile::remove(path);
                 QFile::remove(path + ".etag");
+                // Remember on disk that a show lacks this episode. Telling apart shows that share
+                // a name would otherwise ask every one of them again before a card loads on each launch.
+                if (!missing(url) || !cache.mkpath(".") || !write(path, "[]")) QFile::remove(path);
             } else if (status == 304) {
                 QFile existing(path);
                 if (existing.open(QIODevice::ReadWrite)) existing.setFileTime(QDateTime::currentDateTimeUtc(), QFile::FileModificationTime);

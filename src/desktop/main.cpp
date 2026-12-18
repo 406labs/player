@@ -84,6 +84,9 @@ public:
             if (mode != mediaMode()) restore();
             else if (mode == Mode::Pip) fitPip(this->window.screen(), this->window.width());
         });
+        connect(&player, &Playback::videoAspectChanged, this, [this] {
+            if (mode == Mode::Pip) fitPip(this->window.screen(), this->window.width());
+        });
         connect(qApp, &QCoreApplication::aboutToQuit, this, [this] {
             if (compact()) saveFloatingPosition();
         });
@@ -98,14 +101,16 @@ public:
         return color.isValid() ? color.name() : QString();
     }
     Q_INVOKABLE void themeIcon(QColor background, QColor accent) {
-        if (hidden || !background.isValid() || !accent.isValid()) return;
+        if (!background.isValid() || !accent.isValid()) return;
         if (background == iconBackground && accent == iconAccent) return;
-        const auto icon = AppIcon::render(background, accent);
+        // A build made from source keeps its badge in every theme, here and in Finder.
+        const auto icon = AppIcon::themed(background, accent);
+        // The smoke test reads this icon back. Its process has no window, taskbar or Dock entry.
         QApplication::setWindowIcon(QIcon(QPixmap::fromImage(icon)));
 #ifdef Q_OS_MACOS
         const bool monoDark = background == QColor(Qt::black) && accent == QColor(Qt::white);
-        // Leave a user's own Finder override alone on an ordinary Mono launch.
-        if (!monoDark || iconBackground.isValid())
+        // Leave a user's own Finder override alone on an ordinary Mono launch, and always in a test.
+        if (!hidden && (!monoDark || iconBackground.isValid()))
             AppIcon::persist(monoDark ? QImage() : icon);
 #endif
         iconBackground = background;
@@ -270,16 +275,19 @@ private:
         return {w, qRound(w / ratio)};
     }
     void fitPip(QScreen *screen, int width) {
-        int64_t w = 0, h = 0;
-        mpv_get_property(player.handle(), "dwidth", MPV_FORMAT_INT64, &w);
-        mpv_get_property(player.handle(), "dheight", MPV_FORMAT_INT64, &h);
-        ratio = w > 0 && h > 0 ? qBound(.25, double(w) / h, 4.) : 16. / 9.;
+        ratio = player.videoAspect > 0 ? qBound(.25, player.videoAspect, 4.) : 16. / 9.;
         const auto area = screen ? screen->availableSize() : QSize(1280, 800);
         const int maximum = qRound(qMin(qMin(900., area.width() * .8), qMin(600., area.height() * .8) * ratio));
         const int minimum = qMin(maximum, qMax(240, qRound(156 * ratio)));
         window.setMinimumSize({minimum, qRound(minimum / ratio)});
         window.setMaximumSize({maximum, qRound(maximum / ratio)});
         window.resize(pipSize(width));
+        // A taller ratio can push a bottom-corner PiP below the screen.
+        if (!wayland && screen) {
+            const auto bounds = screen->availableGeometry();
+            window.setPosition(qBound(bounds.x(), window.x(), bounds.right() + 1 - window.width()),
+                               qBound(bounds.y(), window.y(), bounds.bottom() + 1 - window.height()));
+        }
     }
     QString positionGroup() const { return miniPlayer() ? "miniPlayer" : "pip"; }
     void saveFloatingPosition() {
@@ -362,9 +370,11 @@ int main(int argc, char **argv) {
     // Keep the existing Qt profile across the change in display name.
     app.setOrganizationName("PlayerPrototype");
     app.setApplicationName("PlayerQt");
-    app.setApplicationDisplayName("Player");
+    // A build made from source names itself apart from the installed Player.
+    const bool dev = AppIcon::devBuild();
+    app.setApplicationDisplayName(dev ? "Player Dev" : "Player");
 #ifdef Q_OS_LINUX
-    app.setDesktopFileName("player");
+    app.setDesktopFileName(LinuxIntegration::desktopId());
 #endif
     app.setApplicationVersion(Updates::version());
     QCommandLineParser args;
@@ -379,7 +389,7 @@ int main(int argc, char **argv) {
 #endif
     args.addOption({"soak", "Repeat the headless playback stress test for at least this many seconds.", "seconds"});
     args.addOption({"benchmark", "Measure event-driven headless playback after a four-second warmup.", "seconds"});
-    args.addOption({"settings", "Open the Settings window."});
+    args.addOption({"settings", "Open Settings at launch."});
     args.addOption({"capture", "Save a smoke-test frame to this path.", "png"});
     args.addPositionalArgument("media", "Local media file.", "[media]");
     args.process(app);
@@ -417,10 +427,10 @@ int main(int argc, char **argv) {
         return migrateProfile(args.value("import-profile"), rollback);
     }
 #endif
-    // Desktop launches share one window. Headless runs stay independent.
+    // Each edition hands files to its own window. Headless runs stay independent.
     std::unique_ptr<SingleInstance> instance;
     if (!smoke) {
-        instance = std::make_unique<SingleInstance>();
+        instance = std::make_unique<SingleInstance>(SingleInstance::userName(dev));
         if (instance->forward(media, qEnvironmentVariable("XDG_ACTIVATION_TOKEN"))) return 0;
         instance->listen([&app](const QString &path, const QString &activation) {
             app.open(path.isEmpty() ? QUrl() : QUrl::fromLocalFile(path), activation);
@@ -510,7 +520,7 @@ int main(int argc, char **argv) {
     // Headless runs never register with the desktop or query file associations.
     const bool desktop = !smoke && app.platformName() != "offscreen" && app.platformName() != "minimal";
     if (desktop && WindowsIntegration::supported()) {
-        WindowsIntegration::identifyProcess();
+        WindowsIntegration::identifyProcess(dev);
         if (QFileInfo(app.applicationDirPath() + "/Player.version").isFile())
             WindowsIntegration(WindowsIntegration::userLocations()).ensure();
     }
@@ -541,9 +551,9 @@ int main(int argc, char **argv) {
     std::unique_ptr<QQuickWindow> window(offscreen ? new QQuickWindow(control.get()) : new QQuickWindow);
     window->setFormat(format);
     if (offscreen) window->setGraphicsDevice(QQuickGraphicsDevice::fromOpenGLContext(&context));
-    window->setTitle("Player");
+    window->setTitle(app.applicationDisplayName());
     QObject::connect(&player, &Playback::changed, window.get(), [&] {
-        const QString title = player.title.isEmpty() ? "Player" : player.title;
+        const QString title = player.title.isEmpty() ? app.applicationDisplayName() : player.title;
         if (window->title() != title) window->setTitle(title);
     });
     window->setMinimumSize({320, 200});

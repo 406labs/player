@@ -45,12 +45,20 @@ int main(int argc, char **argv) {
     QSettings settings;
 
     const auto image = dir.filePath("Player (1).AppImage"), data = dir.filePath("home/share"), system = dir.filePath("usr/share");
-    const auto launcher = data + "/applications/player.desktop", link = data + "/player/player";
-    const auto icon = data + "/icons/hicolor/512x512/apps/player.png";
+    const bool dev = app.arguments().at(3) == "dev";
+    const QString id = dev ? "player-dev" : "player";
+    const auto entryPath = "/applications/" + id + ".desktop";
+    const auto launcher = data + entryPath, link = data + "/" + id + "/player";
+    const auto icon = data + "/icons/hicolor/512x512/apps/" + id + ".png";
     const auto extension = data + "/nautilus-python/extensions/player_emblem.py";
     const auto resources = dir.filePath("resources");
     CHECK(put(image, "image") && put(resources + "/player.png", "icon") && put(resources + "/player_emblem.py", "emblem"));
-    CHECK(QFile::copy(source + "/player.desktop", resources + "/player.desktop"));
+    // The launcher this build installs: the checked-in one, renamed only in a build made from source.
+    const auto shipped = get(app.arguments().at(2)), checkedIn = get(source + "/player.desktop");
+    CHECK(LinuxIntegration::desktopId() == id && QFileInfo(app.arguments().at(2)).fileName() == id + ".desktop");
+    auto expectedEntry = checkedIn;
+    if (dev) expectedEntry.replace("\nName=Player\n", "\nName=Player Dev\n").replace("\nIcon=player\n", "\nIcon=player-dev\n");
+    CHECK(shipped == expectedEntry && put(resources + "/" + id + ".desktop", shipped));
     const auto defaults = dir.filePath("config/mimeapps.list");
     const LinuxIntegration::Locations here{image, resources, data, {system}, defaults};
 
@@ -87,14 +95,22 @@ int main(int argc, char **argv) {
     CHECK(other.installed() && QFileInfo(link).symLinkTarget() == moved && get(launcher) == entry);
 
     const auto compiled = QFileInfo(extension).path() + "/__pycache__/player_emblem.cpython-314.pyc";
-    CHECK(put(compiled, "compiled") && put(defaults, "[Default Applications]\nvideo/mp4=player.desktop\n"
-        "audio/mpeg=player.desktop;other.desktop;\ntext/html=player.desktop.other\n\n[Added Associations]\nvideo/mp4=player.desktop;\n"));
+    const auto desktop = id.toUtf8() + ".desktop";
+    const QByteArray otherEntry = dev ? "player.desktop" : "player-dev.desktop";
+    CHECK(put(compiled, "compiled") && put(defaults, "[Default Applications]\nvideo/mp4=" + desktop + "\n"
+        "audio/mpeg=" + desktop + ";" + otherEntry + ";\ntext/html=player.desktop.other\n\n[Added Associations]\nvideo/mp4=" + desktop + ";\n"));
     CHECK(other.remove() && !other.installed() && !other.offered());
-    CHECK(!QFileInfo::exists(compiled) && get(defaults) == "[Default Applications]\naudio/mpeg=other.desktop;\n"
+    CHECK(!QFileInfo::exists(compiled) && get(defaults) == "[Default Applications]\naudio/mpeg=" + otherEntry + ";\n"
         "text/html=player.desktop.other\n\n[Added Associations]\n");
     for (const auto &path : {launcher, icon, extension, link, QFileInfo(link).path()})
         CHECK(!QFileInfo::exists(path) && !QFileInfo(path).isSymLink());
     CHECK(QFileInfo(moved).isFile());
+
+    // The two AppImages share one Files extension, but own different launchers and icons.
+    const auto sibling = data + "/applications/" + QString::fromUtf8(otherEntry);
+    CHECK(put(sibling, "sibling") && other.install() && other.remove());
+    CHECK(get(sibling) == "sibling" && get(extension) == "newer" && !QFileInfo::exists(icon));
+    CHECK(QFile::remove(sibling) && QFile::remove(extension));
 
     // Files the user made or changed stay, both on later launches and after removal.
     settings.clear();
@@ -123,22 +139,22 @@ int main(int argc, char **argv) {
 
     // Installing the DEB later leaves a launcher that outranks it. Either copy can remove it.
     LinuxIntegration deb({{}, resources, data, {system}, defaults});
-    const QByteArray chosen = "[Default Applications]\nvideo/mp4=player.desktop\n";
-    CHECK(!other.leftover() && put(system + "/applications/player.desktop", "package") && put(defaults, chosen));
+    const QByteArray chosen = "[Default Applications]\nvideo/mp4=" + desktop + "\n";
+    CHECK(!other.leftover() && put(system + entryPath, "package") && put(defaults, chosen));
     CHECK(other.leftover() && deb.leftover() && !deb.available() && !other.offered());
     deb.ensure();
     CHECK(get(launcher) == entry && deb.remove() && !deb.leftover());
     CHECK(!QFileInfo::exists(launcher) && !QFileInfo(link).isSymLink() && !QFileInfo::exists(icon) && get(defaults) == chosen);
     // It goes away by itself once the AppImage is deleted.
-    CHECK(QFile::remove(system + "/applications/player.desktop") && other.install());
-    CHECK(put(system + "/applications/player.desktop", "package") && QFile::rename(moved, moved + ".away"));
+    CHECK(QFile::remove(system + entryPath) && other.install());
+    CHECK(put(system + entryPath, "package") && QFile::rename(moved, moved + ".away"));
     // A launcher the user changed waits for them to remove it.
     CHECK(put(launcher, entry + "X-Mine=1\n"));
     deb.ensure();
     CHECK(get(launcher) == entry + "X-Mine=1\n" && deb.leftover() && put(launcher, entry));
     deb.ensure();
     CHECK(!QFileInfo::exists(launcher) && !QFileInfo(link).isSymLink());
-    CHECK(QFile::rename(moved + ".away", moved) && QFile::remove(system + "/applications/player.desktop"));
+    CHECK(QFile::rename(moved + ".away", moved) && QFile::remove(system + entryPath));
 
     // Other tools' launchers, a package and the user's own launcher all come first.
     settings.clear();
@@ -146,16 +162,16 @@ int main(int argc, char **argv) {
     CHECK(!other.offered() && other.available());
     CHECK(put(launcher, "[Desktop Entry]\nExec=mine\n"));
     CHECK(!other.available() && !other.install() && !other.remove() && get(launcher).contains("mine"));
-    CHECK(QFile::remove(launcher) && put(system + "/applications/player.desktop", "package"));
+    CHECK(QFile::remove(launcher) && put(system + entryPath, "package"));
     CHECK(!other.available() && !other.install());
-    CHECK(QFile::remove(system + "/applications/player.desktop"));
+    CHECK(QFile::remove(system + entryPath));
 
     // A home folder with unusual characters still makes a valid launcher.
     const auto odd = dir.filePath("my $home\\");
     LinuxIntegration quoted({moved, resources, odd, {system}, defaults});
     CHECK(quoted.install() && quoted.installed());
-    auto expected = dir.filePath("my ") + R"(\\$home\\\\/player/player)";
-    CHECK(get(odd + "/applications/player.desktop").contains(("\nExec=\"" + expected + "\" %f\n").toUtf8()));
+    auto expected = dir.filePath("my ") + R"(\\$home\\\\/)" + id + "/player";
+    CHECK(get(odd + entryPath).contains(("\nExec=\"" + expected + "\" %f\n").toUtf8()));
 
     // GLib can't start a program whose path has a percent sign, so Player doesn't offer to add one.
     LinuxIntegration percent({moved, resources, dir.filePath("100%"), {system}, defaults});

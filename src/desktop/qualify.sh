@@ -25,7 +25,7 @@ ctest --test-dir "$build" --output-on-failure
 test_command=(bash "$here/smoke.sh" "$out/test-player")
 case "$platform" in
     Darwin)
-        bash "$here/stage-macos.sh" "$build/Player Qt.app" "$out"
+        bash "$here/stage-macos.sh" "$build/Player Dev.app" "$out"
         (cd "$out" && shasum -a 256 -c SHA256SUMS) ;;
     Linux)
         mkdir "$out"

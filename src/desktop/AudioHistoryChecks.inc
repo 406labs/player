@@ -18,6 +18,19 @@
                     && !video["audio"].toBool() && video["folder"] == track["folder"]
                     && video["filenames"].toStringList() == QStringList{"Episode 1.mkv", "Intro.mkv"};
             })) return false;
+            const auto mixedHistory = QSettings().value("history/recent").toByteArray();
+            const auto sharedFolder = history.groups().first().toMap()["folder"];
+            click(child(0, "historyRemoveCard"), .5);
+            if (!until("removing audio keeps the video card in the same folder", [&] {
+                const auto groups = History().groups();
+                return groups.size() == 3 && !groups.first().toMap()["audio"].toBool()
+                    && groups.first().toMap()["folder"] == sharedFolder
+                    && item("historyUndo")->isVisible();
+            })) return false;
+            click(item("historyUndo"), .5);
+            if (!until("Undo restores audio in the original mixed playback order", [&] {
+                return cards->property("count") == 4 && QSettings().value("history/recent").toByteArray() == mixedHistory;
+            })) return false;
             click(child(0, "seeFiles"), .5);
             if (!until("expanding audio leaves videos in the same folder collapsed", [&] {
                 const auto groups = history.groups();

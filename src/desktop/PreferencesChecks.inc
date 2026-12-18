@@ -7,7 +7,7 @@
                 return style && style->property("selected").toInt() == 0 && style->property("mode").toInt() == 0;
             })) return false;
             const auto previousSize = window.size();
-            window.resize(880, 780);
+            window.resize(960, 860);
             prefs->setProperty("appearance", QVariantMap{{"mode", 2}});
             if (!QMetaObject::invokeMethod(popup, "open")) return false;
             auto shot = [&](const char *name) {
@@ -16,8 +16,10 @@
                 processSmokeEvents();
                 return output.isEmpty() || capture().save(output + "." + name + ".png");
             };
+            auto *dialog = root.findChild<QObject *>("settingsDialog");
+            if (!dialog) return false;
             if (!until("settings opens to appearance", [&] {
-                return popup->isVisible() && item("editTheme") && item("editTheme")->isVisible();
+                return popup->isVisible() && dialog->property("opened").toBool() && item("editTheme") && item("editTheme")->isVisible();
             }) || !shot("appearance")) return false;
             auto mono = [&](Qt::GlobalColor background, Qt::GlobalColor accent) {
                 return style && style->property("selected").toInt() == 0 &&
@@ -44,8 +46,14 @@
                 return style->property("iconBackground").value<QColor>() == tile &&
                     style->property("iconAccent").value<QColor>() == play;
             };
+            // What the window, taskbar and Dock show: badged only in a build made from source.
+            auto iconShows = [&](QColor tile, QColor play) {
+                const auto shown = QGuiApplication::windowIcon().pixmap(QSize(512, 512), 1.).toImage()
+                    .convertToFormat(QImage::Format_ARGB32_Premultiplied);
+                return shown == AppIcon::themed(tile, play) && (shown != AppIcon::render(tile, play)) == AppIcon::devBuild();
+            };
             if (!until("existing themes leave the app icon Mono by default", [&] {
-                return iconMatches(Qt::black, Qt::white);
+                return iconMatches(Qt::black, Qt::white) && iconShows(Qt::black, Qt::white);
             })) return false;
 #ifdef Q_OS_MACOS
             if (!until("Appearance offers icon matching on macOS, initially off", [&] {
@@ -54,7 +62,7 @@
             click(iconToggle, .5);
             if (!until("app icon opt-in is saved and uses both theme colors", [&] {
                 return QSettings().value("playbackSettings/appearance").toMap().value("themeAppIcon").toBool()
-                    && iconMatches(QColor("#0f0f11"), Qt::red);
+                    && iconMatches(QColor("#0f0f11"), Qt::red) && iconShows(QColor("#0f0f11"), Qt::red);
             })) return false;
 #else
             prefs->setProperty("appearance", QVariantMap{{"mode", 2}, {"selected", 3}, {"themeAppIcon", true}});
@@ -328,6 +336,10 @@
                 return scale() == highScale && QSettings().value("playbackSettings/quality").toInt() == 2 &&
                     status && status->property("text").toString().contains("Software rendering") == softwareVideo;
             })) return false;
+            click(item("rememberAspect"), .5);
+            if (!until("Video can remember each file's aspect ratio", [&] {
+                return QSettings().value("playbackSettings/rememberAspect").toBool();
+            })) return false;
             click(item("timelinePreviews"), .5);
             if (!until("preview setting switches off", [&] { return !prefs->property("previews").toBool(); })) return false;
             click(item("autoIntro"), .5);
@@ -350,7 +362,8 @@
             click(item("resetSettings"), .5);
             if (!until("one reset restores General, Video and Audio defaults", [&] {
                 return prefs->property("rememberVolume").toBool() && prefs->property("rememberTrackChoices").toBool() &&
-                    prefs->property("previews").toBool() && player.videoPolicy() == "ask" && player.audioPolicy() == "ask" &&
+                    prefs->property("previews").toBool() && !prefs->property("rememberAspect").toBool() &&
+                    player.videoPolicy() == "ask" && player.audioPolicy() == "ask" &&
                     !QSettings().value("segments/intro").toBool()
                     && QSettings().value("playbackSettings/audioView") == "horizon"
                     && QSettings().value("playbackSettings/audioColors") == "original"
@@ -522,7 +535,66 @@
             prefs->setProperty("appearance", QVariantMap{{"mode", 2}});
             click(item("appearanceSettings"), .5);
             if (!shot("compact")) return false;
+            auto *closer = item("closeSettings");
+            const auto onScreen = [&](QQuickItem *control) {
+                const auto box = control->mapRectToScene(control->boundingRect());
+                return control->isVisible() && box.left() >= 0 && box.top() >= 0 &&
+                    box.right() <= window.width() && box.bottom() <= window.height();
+            };
+            for (const QSize size : {QSize(480, 300), QSize(320, 200)}) {
+                window.resize(size);
+                click(item("appearanceSettings"), .5);
+                for (int i = 0; i < 12 && !item("tvmazeSettings")->property("chosen").toBool(); ++i) keyPress(Qt::Key_Down);
+                if (!until("small windows reach every Settings page and the close button", [&] {
+                    return item("tvmazeSettings")->property("chosen").toBool() && onScreen(item("tvmazeSettings")) && onScreen(closer);
+                }) || !shot(size.width() == 320 ? "settings-smallest" : "settings-small")) return false;
+            }
+            window.resize(previousSize);
+            frame();
+            click(closer, .5);
+            if (!until("the close button returns focus to the video", [&] {
+                return !popup->isVisible() && video->hasActiveFocus();
+            })) return false;
+            QMetaObject::invokeMethod(&root, "toggleFullscreen");
+            if (!until("fullscreen before opening Settings", [&] { return root.property("fullscreen").toBool(); })) return false;
+            if (!QMetaObject::invokeMethod(&root, "openSettings")) return false;
+            if (!until("Settings opens inside the fullscreen player", [&] {
+                return dialog->property("opened").toBool() && closer->window() == &window && onScreen(closer) &&
+                    root.property("fullscreen").toBool() && root.property("modalOpen").toBool();
+            }) || !shot("settings-fullscreen")) return false;
+            keyPress(Qt::Key_Escape);
+            if (!until("Escape closes Settings and stays in fullscreen", [&] {
+                return !popup->isVisible() && root.property("fullscreen").toBool();
+            })) return false;
+            QMetaObject::invokeMethod(&root, "toggleFullscreen");
+            if (!until("fullscreen ends after Settings", [&] { return !root.property("fullscreen").toBool(); })) return false;
+            QMetaObject::invokeMethod(&root, "toggleCompact");
+            if (!until("PiP before opening Settings", [&] { return root.property("compact").toBool(); })) return false;
+            if (!QMetaObject::invokeMethod(&root, "openSettings")) return false;
+            if (!until("Settings opens in its own window and leaves PiP alone", [&] {
+                return popup->isVisible() && popup->property("windowed").toBool() && closer->window() != &window &&
+                    !dialog->property("visible").toBool() && root.property("compact").toBool() && !root.property("modalOpen").toBool();
+            })) return false;
             QMetaObject::invokeMethod(popup, "close");
+            if (!until("closing Settings keeps PiP", [&] { return !popup->isVisible() && root.property("compact").toBool(); })) return false;
+            if (!QMetaObject::invokeMethod(&root, "openSettings")) return false;
+            popup->setProperty("page", 0);
+            if (!until("the Settings window shows a page", [&] { return item("editTheme") != nullptr; })) return false;
+            const QPointer<QQuickItem> edited = item("editTheme");
+            QMetaObject::invokeMethod(&root, "toggleFullscreen");
+            if (!until("going fullscreen moves the Settings window into the player", [&] {
+                return root.property("fullscreen").toBool() && dialog->property("opened").toBool() &&
+                    !popup->property("windowed").toBool() && closer->window() == &window && onScreen(closer);
+            })) return false;
+            if (!edited || edited->window() != &window || edited != item("editTheme")) {
+                qCritical("FAIL moving Settings into the player keeps the open page and its unsaved changes");
+                return false;
+            }
+            qInfo("PASS moving Settings into the player keeps the open page and its unsaved changes");
+            keyPress(Qt::Key_Escape);
+            if (!until("Settings closes after moving into the player", [&] { return !popup->isVisible(); })) return false;
+            QMetaObject::invokeMethod(&root, "toggleFullscreen");
+            if (!until("fullscreen ends after the moved Settings", [&] { return !root.property("fullscreen").toBool(); })) return false;
             window.resize(previousSize);
             frame();
         }

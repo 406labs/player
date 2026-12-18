@@ -30,6 +30,8 @@ bool launch(const QString &name, const QString &media, const QString &activation
 
 int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
+    CHECK(SingleInstance::userName(false).startsWith("406labs-player-"));
+    CHECK(SingleInstance::userName(true) != SingleInstance::userName(false));
     // Never collide with a Player the developer has open.
     const auto name = "player-instance-test-" + QUuid::createUuid().toString(QUuid::Id128).left(12);
     QStringList received;

@@ -1,5 +1,6 @@
 #include "DesktopMedia.h"
 #include <QCoreApplication>
+#include <QGuiApplication>
 #include <QDBusAbstractAdaptor>
 #include <QDBusConnection>
 #include <QDBusMessage>
@@ -28,8 +29,8 @@ public:
     RootAdaptor(QObject *parent, QWindow &window) : QDBusAbstractAdaptor(parent), window(window) {}
     bool yes() const { return true; }
     bool no() const { return false; }
-    QString identity() const { return "Player"; }
-    QString desktopEntry() const { return "player"; }
+    QString identity() const { return QGuiApplication::applicationDisplayName(); }
+    QString desktopEntry() const { return QGuiApplication::desktopFileName(); }
     QStringList empty() const { return {}; }
 public slots:
     void Quit() { QMetaObject::invokeMethod(qApp, "quit", Qt::QueuedConnection); }

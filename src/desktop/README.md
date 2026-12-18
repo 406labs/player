@@ -80,6 +80,12 @@ cmake --build .build/qt-player --parallel
 .build/qt-player/player
 ```
 
+A build made from source calls itself **Player Dev** and carries a `<>` badge in the bottom right corner of its icon. Player Dev and Player can run side by side. Opening another file with either one sends it to that edition's window. Both still use the same settings and history by default.
+
+Player Dev uses the Mac bundle ID `com.406labs.player.qt-prototype`, the Windows taskbar ID `406labs.Player.Dev` and the Linux desktop entry `player-dev.desktop`. Player keeps `com.406labs.player`, `406labs.Player` and `player.desktop`. The Windows installer and Linux DEB still use the same package names and installation paths as a release. To test alongside an installed copy, run the build directly.
+
+On Windows and Linux the CMake option `PLAYER_DEV_BUILD` decides this. It is on by default. Pass `-DPLAYER_DEV_BUILD=OFF` for a build that is Player in every respect. The [release workflow](../../.github/workflows/release.yml) does, for every Windows and Linux package it makes, pull requests included. [qualify.sh](qualify.sh) and [prepare-appimage.sh](update/prepare-appimage.sh) pass further arguments to CMake. On macOS the option changes nothing: the [local bundle](#macos-development-app) is always Player Dev, and packaging Player.app removes the name, the marker and the badged icon.
+
 The window opens at 1120 × 740 when space allows. On **History**, the heading, search field, cards and expanded files scroll together beneath the fixed toolbar. Use Command+F on macOS or Ctrl+F elsewhere to return to search.
 
 When History contains both videos and audio, choose **All**, **Videos** or **Audio**. Search works within the selected view. History groups files by folder, with separate cards for audio and video. Removing a folder’s audio keeps its videos in History, and vice versa.
@@ -115,9 +121,12 @@ Open a local file, drop it into the window, or pass its path on the command line
 | Skip 10 seconds / 5 seconds | Left or Right / Shift with Left or Right |
 | Adjust volume / mute and restore | Up or Down / M |
 | Cycle audio / subtitles including Off | A / S |
+| Cycle video aspect ratio | R |
 | Adjust subtitle / audio timing by 0.1 seconds | [ and ] / Shift with [ and ] |
 | Fullscreen / restore | F / Escape |
 | Picture in picture for video / Mini player for audio | Ctrl+Alt+P (Command+Option+P on macOS) |
+
+If a video looks stretched or squashed, choose **View → Aspect Ratio** or right-click the video and choose **Aspect ratio**. Press **R** to cycle through Default, 16:9, 4:3, 16:10, 1.85:1, 2.35:1 and 1:1. **Default** uses the file’s own ratio. To keep a correction when you reopen a video, turn on **Settings → Video → Remember aspect ratio for each video**. It’s off by default.
 
 The left sidebar slides in beside the video and playback controls. For files with chapters, select **Chapters** to search by title or jump to a chapter. **Current chapter** clears the filter and returns to the playing chapter. On narrow windows the panel can cover part of the video to leave room for the controls.
 
@@ -173,6 +182,8 @@ On Linux, saving OpenSubtitles credentials requires a desktop keyring that provi
 **Forget password** removes the saved password and keeps the current session active. Signing out, changing the API key or removing it also removes the saved password. If secure storage is unavailable, Player leaves the password unsaved and displays a warning.
 - **TVmaze** features start off. Choose posters, episode details, missing episode warnings, season progress, series details, cast or episode order individually. When enabled, lookups can send a series name and episode identifiers to TVmaze. History uses a local frame when no remote image is available. **See Files** includes videos in the folder that have never been opened.
 
+The folder’s History card shows the poster and details for the last video you played. **Choose Show…** applies to episodes of the same series in that folder when Player recognizes an episode tag such as `S01E02` or `1x02`. For a video without a recognized tag, the choice applies only to that file. You may need to choose the show again for previously matched untagged videos.
+
 ### Timing, clips and episode skipping
 
 With Visual Subtitle Sync open, press **⌘F** on Mac or **Ctrl+F** elsewhere to find a line. Type words in any order. Search ignores accents and tolerates small typos. Press Return or Shift+Return to center the next or previous match without seeking. Escape clears the search. Drag a line to shift the track, or hold ⌘ or Ctrl to shift from that line onward. **Undo shift** steps back through changes until you switch files or subtitle tracks. **Export…** saves synced SRT or preserves ASS styling for styled subtitles. Use an `.srt` filename to save a plain copy of a styled track.
@@ -215,7 +226,7 @@ On macOS, the source is `~/Library/Application Support/Player` and `~/Library/Pr
 On macOS or Linux, quit Player and prepare a private directory containing copies of `Preferences.plist`, `History.json` and `Playback/`. Run the [temporary migration check](BETA.md#4-data-migration) before importing. Keep the originals and the copies outside the repository.
 
 ```sh
-player='build/Player Qt.app/Contents/MacOS/Player Qt'
+player='build/Player Dev.app/Contents/MacOS/Player Dev'
 copies='/path/to/private/profile-copy'
 "$player" --headless --check-migration "$copies" && "$player" --import-profile "$copies"
 ```
@@ -234,17 +245,17 @@ On macOS the build dependencies are available with `brew install cmake qtdeclara
 
 ### macOS development app
 
-For a Finder-launchable local build, use a separate build directory. The app has its own bundle identifier and uses the Mac's installed Qt, libmpv and FFmpeg. CMake generates the Mono icon by default. The optional `PLAYER_QT_ICON` variable accepts an absolute path to an alternate ICNS file.
+For a Finder-launchable local build, use a separate build directory. The bundle is called Player Dev, so it is never mistaken for the installed Player. It has its own bundle identifier and uses the Mac's installed Qt, libmpv and FFmpeg. CMake generates the Mono icon with a `<>` badge inside its bottom right corner, and the app keeps that badge in every theme. The badge stays within the icon's tile, because macOS draws an icon with any other outline shrunk on a grey plate. The bundle also holds the clean icon, which Player.app ships. The optional `PLAYER_QT_ICON` variable accepts an absolute path to an alternate ICNS file, which is used as it is.
 
-Release builds target macOS 15.0. Packaging checks the minimum OS of every bundled executable and library against `MACOSX_DEPLOYMENT_TARGET` when set. Local Homebrew dependencies can require a newer OS even if the Player executable targets 15.0.
+Player supports macOS 15.0 and later. Every Mac build compiles Player's own code for 15.0 unless `CMAKE_OSX_DEPLOYMENT_TARGET` or `MACOSX_DEPLOYMENT_TARGET` names another version, and the bundle declares that version as its minimum. A build directory configured before this default existed picks it up the next time CMake runs. Staging checks every bundled executable and library against it. Release builds set `MACOSX_DEPLOYMENT_TARGET`, and staging then fails if anything in the bundle needs a newer macOS. Without it, staging only warns, because Homebrew builds its libraries for the Mac they are installed on. Such a local bundle opens on this Mac but is verified nowhere else, so don't distribute it.
 
 Finder custom icons add metadata that `codesign --verify --strict` rejects. Verify release builds before opening them. The staging script copies only the bundle's Contents directory so local theme metadata stays out of the signed package.
 
 ```sh
 cmake -S src/desktop -B .build/qt-macos -DCMAKE_BUILD_TYPE=Release -DPLAYER_QT_MAC_BUNDLE=ON
 cmake --build .build/qt-macos --parallel
-codesign --force --sign - ".build/qt-macos/Player Qt.app"
-open ".build/qt-macos/Player Qt.app"
+codesign --force --sign - ".build/qt-macos/Player Dev.app"
+open ".build/qt-macos/Player Dev.app"
 ```
 
 ### Windows 11 ARM64 in UTM
@@ -263,7 +274,7 @@ export QT_OPENGL=software GALLIUM_DRIVER=llvmpipe QT_FORCE_STDERR_LOGGING=1
 bash src/desktop/smoke.sh "$build/player.exe" "$build/windows.png"
 ```
 
-Run `"$build/player.exe"` from the same shell to open a file. Keep `/clangarm64/bin` on PATH for Qt, libmpv and FFmpeg. This is a development build. It requires the MSYS2 runtime libraries and Qt modules installed above.
+Run `"$build/player.exe"` from the same shell to open a file. Keep `/clangarm64/bin` on PATH for Qt, libmpv and FFmpeg. This is a development build, named Player Dev with the badged icon in `player.exe`. It requires the MSYS2 runtime libraries and Qt modules installed above.
 
 For a separate two-window stress test on Windows, use a short video (10–30 seconds) in a folder with no other videos. The test creates an inactive desktop, maximizes the player, clicks through eight Settings pages, closes and reopens Settings, and checks both windows through the end of playback. Run directly in MSYS2. Its external `timeout` ended a run prematurely in the ARM64 VM.
 
@@ -319,7 +330,7 @@ The offscreen test checks thumbnail pixels during playback and compares a frame 
 
 This is the earlier 195-check baseline. See the [beta results](BETA.md) for the expanded suite.
 
-The extended suite verifies clip export and cancellation, subtitle timing, mocked account recovery and downloads, plus authored intro detection, dismissal, automatic skipping and replay. It samples the first video frame at twelve widths during playback and while paused, and checks the Episodes title and controls down to 320 × 200. The Settings checks cover the shared destinations, the macOS-only Finder page, arrow-key navigation across available integrations, light and dark palettes and a 660 × 360 window. They exercise theme draft cancellation, saved palettes, rail changes, rendering profile selection, audio visualizers and subtitle settings. Wayland skips two position checks controlled by the compositor. The private Weston script also runs `--headless --settings` on its own display to exercise real buffer swaps in separate video and Settings windows. It verifies that playback progresses and file descriptors stay bounded while hovering the sidebar.
+The extended suite verifies clip export and cancellation, subtitle timing, mocked account recovery and downloads, plus authored intro detection, dismissal, automatic skipping and replay. It samples the first video frame at twelve widths during playback and while paused, and checks the Episodes title and controls down to 320 × 200. The Settings checks cover the shared destinations, the macOS-only Finder page, arrow-key navigation across available integrations, light and dark palettes, and windows from 660 × 360 down to 320 × 200. They also open Settings from fullscreen, and from picture in picture where it gets its own window. They exercise theme draft cancellation, saved palettes, rail changes, rendering profile selection, audio visualizers and subtitle settings. Wayland skips two position checks controlled by the compositor. The private Weston script also runs `--headless --settings` on its own display to exercise real buffer swaps with Settings open over the video. It verifies that playback progresses and file descriptors stay bounded while hovering the sidebar.
 
 | Platform | Measured path | Headless result |
 | --- | --- | --- |

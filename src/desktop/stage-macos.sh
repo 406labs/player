@@ -1,11 +1,11 @@
 #!/bin/bash
 # Local qualification. Ad hoc unless a Developer ID is explicitly configured.
 set -euo pipefail
-source_app=${1:?usage: stage-macos.sh path/to/Player\ Qt.app empty-output-directory}
+source_app=${1:?usage: stage-macos.sh path/to/Player\ Dev.app empty-output-directory}
 out=${2:?provide a fresh output directory}
 here=$(cd "$(dirname "$0")" && pwd)
 mkdir "$out"
-app="$out/Player Qt.app"
+app="$out/Player Dev.app"
 # A locally opened build can have a Finder icon on the bundle directory.
 # Only package the clean contents, never the developer's theme metadata.
 mkdir "$app"
@@ -16,7 +16,7 @@ for tool in ffmpeg ffprobe; do
     cp -L "$(command -v "$tool")" "$helpers/$tool"
     chmod u+w "$helpers/$tool"
 done
-install_name_tool -add_rpath "$(brew --prefix qtsvg)/lib" "$app/Contents/MacOS/Player Qt"
+install_name_tool -add_rpath "$(brew --prefix qtsvg)/lib" "$app/Contents/MacOS/Player Dev"
 macdeployqt "$app" -qmldir="$here" -no-strip -no-codesign -libpath="$(brew --prefix)/lib" \
     -executable="$helpers/ffmpeg" -executable="$helpers/ffprobe" \
     -executable="$app/Contents/PlugIns/PlayerThumbnails.appex/Contents/MacOS/PlayerThumbnails"
@@ -30,9 +30,9 @@ cat >"$out/test-player" <<'RUN'
 #!/bin/bash
 cd "$(dirname "$0")"
 export PATH=/usr/bin:/bin
-exec "./Player Qt.app/Contents/MacOS/Player Qt" "$@"
+exec "./Player Dev.app/Contents/MacOS/Player Dev" "$@"
 RUN
 chmod +x "$out/test-player"
 bash "$here/smoke.sh" "$out/test-player"
-ditto -c -k --keepParent "$app" "$out/Player-Qt-local.zip"
-(cd "$out" && shasum -a 256 Player-Qt-local.zip > SHA256SUMS)
+ditto -c -k --keepParent "$app" "$out/Player-Dev-local.zip"
+(cd "$out" && shasum -a 256 Player-Dev-local.zip > SHA256SUMS)

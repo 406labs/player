@@ -120,6 +120,8 @@ Preferences::Preferences(Playback &player) : player(player) {
     player.setEqualizer(AudioEqualizer::preset(equalizer));
     rememberVolume = settings.value("rememberVolume", true).toBool();
     previews = settings.value("previews", true).toBool();
+    rememberAspect = settings.value("rememberAspect", false).toBool();
+    player.setRememberAspect(rememberAspect);
     rememberTrackChoices = settings.value("rememberTrackChoices", true).toBool();
     subtitleFont = settings.value("subtitleFont", "sans-serif").toString();
     auto number = [this](const char *name, double value, double minimum, double maximum) {
@@ -145,6 +147,8 @@ Preferences::Preferences(Playback &player) : player(player) {
         settings.setValue("equalizer", equalizer);
         this->player.setEqualizer(AudioEqualizer::preset(equalizer));
         settings.setValue("previews", previews);
+        settings.setValue("rememberAspect", rememberAspect);
+        this->player.setRememberAspect(rememberAspect);
         settings.setValue("rememberVolume", rememberVolume);
         settings.setValue("rememberTrackChoices", rememberTrackChoices);
         if (!previews) this->player.clearPreview();
@@ -221,6 +225,7 @@ void Preferences::resetPlayback() {
     quality = 0;
     emit qualityChanged();
     rememberVolume = previews = rememberTrackChoices = true;
+    rememberAspect = false;
     clearTrackChoices();
     // Restore launch defaults without changing the volume of the current session.
     QSettings defaults;

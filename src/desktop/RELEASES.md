@@ -4,6 +4,16 @@ Player shows these notes in **Settings → Updates → What’s New** and **Help
 
 Give each version a `## X.Y.Z (YYYY-MM-DD)` heading, newest first, with the planned release date. Inside it, use `###` headings, paragraphs and single-level `-` lists with bold, code and links. Leave downloads and install steps to the GitHub release. Player also reads that page to preview an available update, skipping sections whose heading starts with Install, Upgrading or Download.
 
+## 1.3.1-beta.3 (2026-12-17)
+
+### Settings
+
+Settings now opens over the player instead of in a separate window, so it stays in the same space when the player is full screen on macOS. In small windows it fills the player. From picture in picture or the Mini Player, Settings opens in its own window and moves into the player if you then go full screen. Unsaved changes, such as a theme you are editing or credentials you are typing, stay in place when Settings moves. Keyboard shortcuts go to whichever window has focus.
+
+### History
+
+History cards for shows that share a name with other TVmaze shows load their poster and episode details right away. Player remembers which shows lack the episode you are watching and checks again after a day.
+
 ## 1.3.1-beta.2 (2026-12-17)
 
 ### Audio sync

@@ -45,6 +45,8 @@ class Playback : public QObject {
     Q_PROPERTY(bool hasVideo MEMBER hasVideo NOTIFY tracksChanged)
     Q_PROPERTY(bool audioOnly READ audioOnly NOTIFY tracksChanged)
     Q_PROPERTY(double videoAspect MEMBER videoAspect NOTIFY changed)
+    Q_PROPERTY(QStringList aspectRatios MEMBER aspectRatios CONSTANT)
+    Q_PROPERTY(int aspectIndex MEMBER aspectIndex NOTIFY changed)
     Q_PROPERTY(QString nextFile MEMBER nextFile NOTIFY completionChanged)
     Q_PROPERTY(QString videoPolicy READ videoPolicy WRITE setVideoPolicy NOTIFY policyChanged)
     Q_PROPERTY(QString audioPolicy READ audioPolicy WRITE setAudioPolicy NOTIFY policyChanged)
@@ -81,6 +83,10 @@ public:
     void setAudioPolicy(const QString &value) { setPolicy(true, value); }
     bool hasVideo = false, loaded = false;
     double videoAspect = 0;
+    const QStringList aspectRatios{tr("Default"), "16:9", "4:3", "16:10", "1.85:1", "2.35:1", "1:1"};
+    int aspectIndex = 0;
+    void setRememberAspect(bool enabled);
+    Q_INVOKABLE void chooseAspect(int index);
     QString nextFile;
     ~Playback() override;
     // The player of the open file. Crossfade moves audio files between players.
@@ -139,6 +145,7 @@ public:
     bool paused = false, subtitles = true;
 signals:
     void rendererConfigured(bool software);
+    void videoAspectChanged();
     void subtitleTimingChanged();
     void changed();
     void previewChanged();
@@ -202,6 +209,8 @@ private:
     void useFirstDeck();
     void beginFile(const QString &path);
     void resetMedia();
+    bool rememberAspect = false;
+    bool applyAspect(int index);
     void fileLoaded(std::optional<double> blendStart = {});
     QString audioTitle, audioArtist, audioCover;
     void clearCompletion();

@@ -53,7 +53,7 @@
                     auto *command = item("menuEqualizer");
                     return menu->property("opened").toBool() && command && command->isVisible() && command->isEnabled();
                 })) return false;
-                click(item("menuEqualizer"), .5);
+                openSubmenu(item("menuEqualizer"));
                 auto *preset = item((QByteArray("menuPreset_") + name).constData());
                 if (!until("the submenu marks the current sound and fits inside Player", [&] {
                     for (const char *key : {"flat", "bass", "vocal"}) {
