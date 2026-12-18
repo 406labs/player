@@ -2,7 +2,7 @@
 
 Player plays local video and audio on **macOS, Windows and Linux**. The same Qt Quick interface and mpv engine power all three versions. Open a file and start watching without scanning a library or setting up a server.
 
-[Downloads](https://github.com/406labs/player/releases) · [Desktop guide and shortcuts](src/desktop/README.md) · [Report a bug](https://github.com/406labs/player/issues/new)
+[Website](https://406labs.github.io/player/) · [Downloads](https://github.com/406labs/player/releases) · [Desktop guide and shortcuts](src/desktop/README.md) · [Report a bug](https://github.com/406labs/player/issues/new)
 
 ## Install Player
 

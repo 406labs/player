@@ -1,0 +1,416 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-18T14:49:25+00:00",
+  "title": "Design System: Player landing page",
+  "extensions": {
+    "colorMeta": {
+      "cardinal": {
+        "role": "primary",
+        "displayName": "Cardinal",
+        "canonical": "oklch(62.4% 0.178 40.0)",
+        "tonalRamp": [
+          "oklch(15% 0.071 40.0)",
+          "oklch(25% 0.125 40.0)",
+          "oklch(35% 0.16 40.0)",
+          "oklch(45% 0.178 40.0)",
+          "oklch(55% 0.178 40.0)",
+          "oklch(70% 0.151 40.0)",
+          "oklch(85% 0.098 40.0)",
+          "oklch(95% 0.053 40.0)"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "oklch(19.3% 0.005 67.5)",
+        "tonalRamp": [
+          "oklch(15% 0.002 67.5)",
+          "oklch(25% 0.003 67.5)",
+          "oklch(35% 0.005 67.5)",
+          "oklch(45% 0.005 67.5)",
+          "oklch(55% 0.005 67.5)",
+          "oklch(70% 0.004 67.5)",
+          "oklch(85% 0.003 67.5)",
+          "oklch(95% 0.002 67.5)"
+        ]
+      },
+      "bone": {
+        "role": "neutral",
+        "displayName": "Bone",
+        "canonical": "oklch(92.7% 0.028 86.6)",
+        "tonalRamp": [
+          "oklch(15% 0.011 86.6)",
+          "oklch(25% 0.02 86.6)",
+          "oklch(35% 0.025 86.6)",
+          "oklch(45% 0.028 86.6)",
+          "oklch(55% 0.028 86.6)",
+          "oklch(70% 0.024 86.6)",
+          "oklch(85% 0.015 86.6)",
+          "oklch(95% 0.008 86.6)"
+        ]
+      },
+      "olive": {
+        "role": "field",
+        "displayName": "Olive",
+        "canonical": "oklch(62.5% 0.046 107.7)",
+        "tonalRamp": [
+          "oklch(15% 0.018 107.7)",
+          "oklch(25% 0.032 107.7)",
+          "oklch(35% 0.041 107.7)",
+          "oklch(45% 0.046 107.7)",
+          "oklch(55% 0.046 107.7)",
+          "oklch(70% 0.039 107.7)",
+          "oklch(85% 0.025 107.7)",
+          "oklch(95% 0.014 107.7)"
+        ]
+      },
+      "midnight": {
+        "role": "field",
+        "displayName": "Midnight",
+        "canonical": "oklch(39.0% 0.048 237.6)",
+        "tonalRamp": [
+          "oklch(15% 0.019 237.6)",
+          "oklch(25% 0.034 237.6)",
+          "oklch(35% 0.043 237.6)",
+          "oklch(45% 0.048 237.6)",
+          "oklch(55% 0.048 237.6)",
+          "oklch(70% 0.041 237.6)",
+          "oklch(85% 0.026 237.6)",
+          "oklch(95% 0.014 237.6)"
+        ]
+      },
+      "ochre": {
+        "role": "field",
+        "displayName": "Ochre",
+        "canonical": "oklch(66.6% 0.133 67.6)",
+        "tonalRamp": [
+          "oklch(15% 0.053 67.6)",
+          "oklch(25% 0.093 67.6)",
+          "oklch(35% 0.12 67.6)",
+          "oklch(45% 0.133 67.6)",
+          "oklch(55% 0.133 67.6)",
+          "oklch(70% 0.113 67.6)",
+          "oklch(85% 0.073 67.6)",
+          "oklch(95% 0.04 67.6)"
+        ]
+      },
+      "ink-dark": {
+        "role": "neutral",
+        "displayName": "Ink (dark mode)",
+        "canonical": "oklch(16.5% 0.004 67.5)",
+        "tonalRamp": [
+          "oklch(15% 0.002 67.5)",
+          "oklch(25% 0.003 67.5)",
+          "oklch(35% 0.004 67.5)",
+          "oklch(45% 0.004 67.5)",
+          "oklch(55% 0.004 67.5)",
+          "oklch(70% 0.003 67.5)",
+          "oklch(85% 0.002 67.5)",
+          "oklch(95% 0.001 67.5)"
+        ]
+      },
+      "midnight-dark": {
+        "role": "field",
+        "displayName": "Midnight (dark mode)",
+        "canonical": "oklch(34.5% 0.045 237.6)",
+        "tonalRamp": [
+          "oklch(15% 0.018 237.6)",
+          "oklch(25% 0.032 237.6)",
+          "oklch(35% 0.041 237.6)",
+          "oklch(45% 0.045 237.6)",
+          "oklch(55% 0.045 237.6)",
+          "oklch(70% 0.038 237.6)",
+          "oklch(85% 0.025 237.6)",
+          "oklch(95% 0.013 237.6)"
+        ]
+      },
+      "timecode-rust": {
+        "role": "timecode",
+        "displayName": "Rust",
+        "canonical": "oklch(50.2% 0.152 37.2)",
+        "tonalRamp": [
+          "oklch(15% 0.061 37.2)",
+          "oklch(25% 0.106 37.2)",
+          "oklch(35% 0.137 37.2)",
+          "oklch(45% 0.152 37.2)",
+          "oklch(55% 0.152 37.2)",
+          "oklch(70% 0.129 37.2)",
+          "oklch(85% 0.084 37.2)",
+          "oklch(95% 0.046 37.2)"
+        ]
+      },
+      "timecode-ember": {
+        "role": "timecode",
+        "displayName": "Ember",
+        "canonical": "oklch(65.2% 0.167 38.5)",
+        "tonalRamp": [
+          "oklch(15% 0.067 38.5)",
+          "oklch(25% 0.117 38.5)",
+          "oklch(35% 0.15 38.5)",
+          "oklch(45% 0.167 38.5)",
+          "oklch(55% 0.167 38.5)",
+          "oklch(70% 0.142 38.5)",
+          "oklch(85% 0.092 38.5)",
+          "oklch(95% 0.05 38.5)"
+        ]
+      },
+      "timecode-peach": {
+        "role": "timecode",
+        "displayName": "Peach",
+        "canonical": "oklch(78.3% 0.104 45.8)",
+        "tonalRamp": [
+          "oklch(15% 0.042 45.8)",
+          "oklch(25% 0.073 45.8)",
+          "oklch(35% 0.094 45.8)",
+          "oklch(45% 0.104 45.8)",
+          "oklch(55% 0.104 45.8)",
+          "oklch(70% 0.088 45.8)",
+          "oklch(85% 0.057 45.8)",
+          "oklch(95% 0.031 45.8)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "Hero headline only, hand-set letter by letter."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "One heading per card, hand-set letter by letter."
+      },
+      "card-head": {
+        "displayName": "Card Head",
+        "purpose": "System names in the Download and First Launch grids."
+      },
+      "reel-title": {
+        "displayName": "Reel Title",
+        "purpose": "Act names in the hero's index strip."
+      },
+      "button": {
+        "displayName": "Button",
+        "purpose": "Slab labels."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Nav links, timecodes, list terms, footer links, stamps."
+      },
+      "lede": {
+        "displayName": "Lede",
+        "purpose": "The one sentence under the hero headline."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Running copy in every card."
+      },
+      "small": {
+        "displayName": "Small",
+        "purpose": "Download meta, requirement lines, fine print."
+      }
+    },
+    "shadows": [
+      {
+        "name": "slab-outline",
+        "value": "inset 0 0 0 2px var(--ink)",
+        "purpose": "Outline of a non-detected system's slab; a border, not depth."
+      },
+      {
+        "name": "slab-focus",
+        "value": "inset 0 0 0 3px var(--ink)",
+        "purpose": "Focus ring inside a slab."
+      }
+    ],
+    "texture": [
+      {
+        "name": "grain",
+        "value": "fixed SVG feTurbulence fractalNoise (baseFrequency .85, 3 octaves) over the page; opacity .15 multiply, dark mode .16 overlay",
+        "purpose": "Silk-screen grain over every field."
+      },
+      {
+        "name": "torn",
+        "value": "SVG filter: feTurbulence fractalNoise baseFrequency .035, feDisplacementMap scale 2.5",
+        "purpose": "Hand-cut edge on cut-paper shapes."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease-hover",
+        "value": "cubic-bezier(.2, .8, .2, 1)",
+        "purpose": "Hover and colour transitions, 0.18s (0.25s for the nav underline)."
+      },
+      {
+        "name": "cut-in",
+        "value": "0.72s steps(4, jump-end) 0.1s",
+        "purpose": "Hero play triangle cuts in from the right."
+      },
+      {
+        "name": "reach",
+        "value": "0.9s steps(5, jump-end) 0.55s",
+        "purpose": "Hero hand reaches into the triangle."
+      },
+      {
+        "name": "paste",
+        "value": "0.36s steps(2, jump-end) 1.15s",
+        "purpose": "Hero print pastes on."
+      },
+      {
+        "name": "pill",
+        "value": "0.3s cubic-bezier(.2, .8, .2, 1) 1.6s",
+        "purpose": "Skip Intro pill rises."
+      },
+      {
+        "name": "jitter",
+        "value": "0.48s steps(1, end) infinite",
+        "purpose": "The live-element jitter line under the hero slab."
+      },
+      {
+        "name": "cut-in-scroll",
+        "value": "steps(4, jump-end); animation-timeline: view(); range entry 5% cover 35%",
+        "purpose": "Each card's cut shape jumps in once on scroll, where supported."
+      },
+      {
+        "name": "reduced-motion",
+        "value": "prefers-reduced-motion: reduce disables all animation and smooth scroll",
+        "purpose": "Accessibility floor."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "narrow",
+        "value": "960px"
+      },
+      {
+        "name": "phone",
+        "value": "560px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Slab",
+      "kind": "button",
+      "refersTo": "slab",
+      "description": "The cut black slab, the page's only button.",
+      "html": "<div class=\"ds-field\" style=\"background:#dc5721;padding:24px\"><a class=\"ds-slab\" href=\"#\">Disk image (DMG)<span class=\"ds-size\">79 MB</span></a></div>",
+      "css": ":host{--cardinal:#dc5721;--ink:#161412;--bone:#efe6d2;--display:'Antonio','Arial Narrow',sans-serif;--text:'Archivo',system-ui,sans-serif;}.ds-slab{display:inline-flex;align-items:center;justify-content:space-between;gap:1.25rem;padding:.7em 1.1em .75em;background:var(--ink);color:var(--bone);font:500 1.55rem/1 var(--display);letter-spacing:.08em;text-transform:uppercase;text-decoration:none;clip-path:polygon(0 4%,100% 0,99.2% 100%,.6% 96%);transition:background-color .18s cubic-bezier(.2,.8,.2,1),color .18s cubic-bezier(.2,.8,.2,1);}.ds-slab:hover{background:var(--bone);color:var(--ink);}.ds-slab:focus-visible{outline:none;background:var(--bone);color:var(--ink);box-shadow:inset 0 0 0 3px var(--ink);}.ds-slab:active{background:var(--bone);color:var(--ink);}.ds-slab .ds-size{font:600 .9rem var(--text);letter-spacing:0;text-transform:none;opacity:.8;}"
+    },
+    {
+      "name": "Slab on dark field",
+      "kind": "button",
+      "refersTo": "slab-on-dark",
+      "description": "The slab on ink and midnight fields: bone with ink caps, cardinal on hover.",
+      "html": "<div style=\"background:#2b495c;padding:24px\"><a class=\"ds-slab ds-slab-dark\" href=\"#\">Download for Mac</a></div>",
+      "css": ":host{--cardinal:#dc5721;--ink:#161412;--bone:#efe6d2;--display:'Antonio','Arial Narrow',sans-serif;--text:'Archivo',system-ui,sans-serif;}.ds-slab{display:inline-flex;align-items:center;justify-content:space-between;gap:1.25rem;padding:.7em 1.1em .75em;background:var(--ink);color:var(--bone);font:500 1.55rem/1 var(--display);letter-spacing:.08em;text-transform:uppercase;text-decoration:none;clip-path:polygon(0 4%,100% 0,99.2% 100%,.6% 96%);transition:background-color .18s cubic-bezier(.2,.8,.2,1),color .18s cubic-bezier(.2,.8,.2,1);}.ds-slab:hover{background:var(--bone);color:var(--ink);}.ds-slab:focus-visible{outline:none;background:var(--bone);color:var(--ink);box-shadow:inset 0 0 0 3px var(--ink);}.ds-slab:active{background:var(--bone);color:var(--ink);}.ds-slab .ds-size{font:600 .9rem var(--text);letter-spacing:0;text-transform:none;opacity:.8;}.ds-slab-dark{background:var(--bone);color:var(--ink);}.ds-slab-dark:hover,.ds-slab-dark:active{background:var(--cardinal);color:var(--ink);}"
+    },
+    {
+      "name": "Outlined slab",
+      "kind": "button",
+      "refersTo": "slab-outline",
+      "description": "Slabs for systems other than the detected one.",
+      "html": "<div style=\"background:#dc5721;padding:24px\"><a class=\"ds-slab ds-slab-outline\" href=\"#\">Installer, x64<span class=\"ds-size\">136 MB</span></a></div>",
+      "css": ":host{--cardinal:#dc5721;--ink:#161412;--bone:#efe6d2;--display:'Antonio','Arial Narrow',sans-serif;--text:'Archivo',system-ui,sans-serif;}.ds-slab{display:inline-flex;align-items:center;justify-content:space-between;gap:1.25rem;padding:.7em 1.1em .75em;background:var(--ink);color:var(--bone);font:500 1.55rem/1 var(--display);letter-spacing:.08em;text-transform:uppercase;text-decoration:none;clip-path:polygon(0 4%,100% 0,99.2% 100%,.6% 96%);transition:background-color .18s cubic-bezier(.2,.8,.2,1),color .18s cubic-bezier(.2,.8,.2,1);}.ds-slab:hover{background:var(--bone);color:var(--ink);}.ds-slab:focus-visible{outline:none;background:var(--bone);color:var(--ink);box-shadow:inset 0 0 0 3px var(--ink);}.ds-slab:active{background:var(--bone);color:var(--ink);}.ds-slab .ds-size{font:600 .9rem var(--text);letter-spacing:0;text-transform:none;opacity:.8;}.ds-slab-outline{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 2px var(--ink);clip-path:none;}.ds-slab-outline:hover,.ds-slab-outline:active{background:var(--ink);color:var(--bone);}.ds-slab-outline:focus-visible{outline:3px solid var(--bone);outline-offset:4px;}"
+    },
+    {
+      "name": "Print",
+      "kind": "card",
+      "refersTo": "print",
+      "description": "A screenshot pasted on as a bone-bordered, slightly turned print.",
+      "html": "<div style=\"background:#161412;padding:40px\"><figure class=\"ds-print\"><svg viewBox=\"0 0 320 200\" width=\"320\" height=\"200\"><rect width=\"320\" height=\"200\" fill=\"#2b495c\"/><path d=\"M140 70v60l50-30z\" fill=\"#efe6d2\"/></svg></figure></div>",
+      "css": ".ds-print{margin:0;display:inline-block;background:#efe6d2;padding:clamp(6px,.7vw,11px);transform:rotate(-1.4deg);}.ds-print svg{display:block;max-width:100%;height:auto;}"
+    },
+    {
+      "name": "Reel cell",
+      "kind": "nav",
+      "refersTo": "reel-cell",
+      "description": "One act in the hero's index strip: timecode over title, on the act's own field.",
+      "html": "<ol class=\"ds-reel\"><li style=\"background:#efe6d2;color:#161412\"><a href=\"#\"><span class=\"ds-tc\" style=\"color:#a83a16\">00:12</span><span class=\"ds-rt\">Resume</span></a></li><li style=\"background:#161412;color:#efe6d2\"><a href=\"#\"><span class=\"ds-tc\" style=\"color:#e2643a\">00:24</span><span class=\"ds-rt\">Skip</span></a></li><li style=\"background:#2b495c;color:#efe6d2\"><a href=\"#\"><span class=\"ds-tc\" style=\"color:#f0a37f\">00:37</span><span class=\"ds-rt\">Sync</span></a></li></ol>",
+      "css": ".ds-reel{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,1fr);border-top:2px solid #161412;}.ds-reel li+li{border-left:2px solid #161412;}.ds-reel a{display:grid;gap:.35rem;padding:1rem 1.25rem 1.15rem;text-decoration:none;color:inherit;}.ds-tc{font:500 .9rem 'Antonio','Arial Narrow',sans-serif;letter-spacing:.14em;}.ds-rt{font:300 2rem/1 'Antonio','Arial Narrow',sans-serif;text-transform:uppercase;letter-spacing:.04em;}.ds-reel a:hover .ds-rt,.ds-reel a:focus-visible .ds-rt,.ds-reel a:active .ds-rt{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:.15em;}.ds-reel a:focus-visible{outline:3px solid currentColor;outline-offset:-6px;}"
+    },
+    {
+      "name": "Nav",
+      "kind": "nav",
+      "refersTo": "label",
+      "description": "Tile wordmark left, label-caps links right, underline drawn on hover.",
+      "html": "<nav class=\"ds-nav\"><a class=\"ds-mark\" href=\"#\"><svg viewBox=\"42 42 940 940\" width=\"34\" height=\"34\"><rect x=\"42\" y=\"42\" width=\"940\" height=\"940\" rx=\"215\" fill=\"#161412\"/><path fill=\"#efe6d2\" d=\"M410 724L735 524C750 514 750 504 735 494L410 294C395 284 380 294 380 312L380 706C380 724 395 734 410 724Z\"/></svg>Player</a><span><a class=\"ds-link\" href=\"#\">What it does</a><a class=\"ds-link\" href=\"#\">Download</a></span></nav>",
+      "css": ".ds-nav{display:flex;justify-content:space-between;align-items:center;gap:1.5rem;padding:1.4rem 32px;background:#dc5721;color:#161412;}.ds-mark{display:inline-flex;align-items:center;gap:.6rem;font:500 1.7rem 'Antonio','Arial Narrow',sans-serif;letter-spacing:.1em;text-transform:uppercase;text-decoration:none;color:inherit;}.ds-link{margin-left:2rem;font:500 1.05rem 'Antonio','Arial Narrow',sans-serif;letter-spacing:.14em;text-transform:uppercase;text-decoration:none;color:inherit;padding-block:.3rem;background:linear-gradient(currentColor,currentColor) 0 100%/0 2px no-repeat;transition:background-size .25s cubic-bezier(.2,.8,.2,1);}.ds-link:hover,.ds-link:active{background-size:100% 2px;}.ds-link:focus-visible,.ds-mark:focus-visible{outline:3px solid #efe6d2;outline-offset:4px;}"
+    },
+    {
+      "name": "Detected-system stamp",
+      "kind": "chip",
+      "refersTo": "label",
+      "description": "Rotated outlined stamp beside the visitor's system name.",
+      "html": "<div style=\"background:#dc5721;padding:24px\"><h3 class=\"ds-head\">Mac <span class=\"ds-stamp\">Your computer</span></h3></div>",
+      "css": ".ds-head{display:flex;align-items:baseline;justify-content:space-between;gap:1rem;margin:0;font:300 3rem/.95 'Antonio','Arial Narrow',sans-serif;text-transform:uppercase;letter-spacing:.02em;color:#efe6d2;}.ds-stamp{font:500 1rem 'Antonio','Arial Narrow',sans-serif;letter-spacing:.14em;color:#161412;border:2px solid #161412;padding:.2em .55em .25em;transform:rotate(-2deg);}"
+    },
+    {
+      "name": "Skip Intro pill (app quote)",
+      "kind": "custom",
+      "refersTo": "skip-intro-pill",
+      "description": "A copy of Player's own Skip Intro control; a quote, not a pattern for new controls.",
+      "html": "<div style=\"background:#dc5721;padding:24px\"><a class=\"ds-pill\" href=\"#\"><svg viewBox=\"0 0 16 16\" width=\"15\" height=\"15\"><path d=\"M3 2.5v11l8-5.5z\"/><rect x=\"11.5\" y=\"2.5\" width=\"2\" height=\"11\"/></svg>Skip Intro</a></div>",
+      "css": ".ds-pill{display:inline-flex;align-items:center;gap:.55rem;padding:.62rem 1rem .62rem .85rem;border-radius:8px;background:rgba(17,17,17,.9);border:1px solid rgba(255,255,255,.22);color:#fff;font:600 .95rem/1 'Archivo',system-ui,sans-serif;text-decoration:none;transition:background-color .18s cubic-bezier(.2,.8,.2,1);}.ds-pill svg{fill:currentColor;}.ds-pill:hover,.ds-pill:active{background:#000;}.ds-pill:focus-visible{outline:3px solid #fff;outline-offset:4px;}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Title Sequence",
+    "overview": "The page is the opening title sequence of a film. Each section is one card, one flat silk-screened colour field with one idea set in skinny condensed caps, the way a 1950s and 60s title designer would set a credit. Black cut-paper shapes (Player's play triangle, a reaching hand, a skip glyph, a waveform, a disc) slice into the fields with torn, slightly wobbly edges. Player's own interface is the proof, pasted on as bordered prints at a small tilt. A faint grain sits over everything, so the colour reads as ink on stock rather than pixels.\n\nThe page refuses the default product landing page: no dark hero with a floating app window, no row of three feature cards, no gradients, glass, drop shadows or rounded containers. Everything is flat, cut and stamped. Movement is staccato, a few frames at a time, like paper animated on a rostrum camera; nothing glides except small hover fades.",
+    "keyCharacteristics": [
+      "One flat field per card; the field sets its own inks through `f-*` classes.",
+      "Condensed light caps for display, set letter by letter slightly off the baseline.",
+      "Black cut-paper polygons with a torn-edge filter as the only illustration.",
+      "Screenshots as bone-bordered prints, rotated one to three degrees.",
+      "The cut black slab as the only button shape.",
+      "Faint grain over the whole page; no other texture or depth."
+    ],
+    "rules": [
+      {
+        "name": "The One Field Rule",
+        "body": "Each card owns exactly one flat field, assigned with one `f-*` class (`f-cardinal`, `f-bone`, `f-ink`, `f-midnight`, `f-ochre`, `f-olive`). That class sets every ink inside it: `--bg`, `--fg`, `--head`, `--cut`, `--tc`, `--rule`. Components read those variables and never hard-code a colour.",
+        "section": "colors"
+      },
+      {
+        "name": "The Field Inks Rule",
+        "body": "Running text is ink on light fields (cardinal, bone, ochre, olive) and bone on dark fields (ink, midnight). Display caps on cardinal are bone, and only at display sizes, where bone on cardinal clears the 3:1 large-text bar.",
+        "section": "colors"
+      },
+      {
+        "name": "The No Two Darks Rule",
+        "body": "In dark mode, bone fields take the olive stock, so two near-black fields never touch.",
+        "section": "colors"
+      },
+      {
+        "name": "The Hand-Set Caps Rule",
+        "body": "Every `h1.display` and `h2.title` is set letter by letter at build time (`handset()` in `site/build.py`): each letter becomes a `.ch` span nudged up to 0.022em off the baseline and rotated up to 1.1 degrees, in a 5n and 7n cycle. Write headings as plain words in the template; the build adds the spans and keeps the words as the accessible name. Never set the wobble by hand, and never apply it to body text.",
+        "section": "typography"
+      },
+      {
+        "name": "The Two Faces Rule",
+        "body": "Antonio is for anything that reads as a credit (headings, labels, buttons, timecodes); Archivo is for anything you read as a sentence. Labels are never set in Archivo caps, and sentences are never set in Antonio.",
+        "section": "typography"
+      },
+      {
+        "name": "The Paste-Up Rule",
+        "body": "Things sit on top of each other the way paper does on a paste-up board: overlapping and slightly turned, never floating. If an element needs to come forward, it overlaps or rotates; it never casts a shadow.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do give every new card exactly one `f-*` field class and read colours from its variables (`--bg`, `--fg`, `--head`, `--cut`, `--tc`, `--rule`).",
+      "Do set headings in Antonio 300 caps and let `build.py` hand-set them; set sentences in Archivo.",
+      "Do show Player's interface as a bone-bordered print, rotated no more than about 3 degrees.",
+      "Do cut new illustration as ink polygons that quote something in Player, filtered through `#torn`, one per card.",
+      "Do use the cut slab for every button, inverting on hover.",
+      "Do animate in hard steps and only when `prefers-reduced-motion` allows it.",
+      "Do keep bone-on-cardinal text at display size only."
+    ],
+    "donts": [
+      "Don't apply this system to the desktop app's QML, themes or icon; it is the landing page's world only.",
+      "Don't use gradient fills, glass or backdrop blur, or drop shadows.",
+      "Don't round cards, prints, slabs or images; radius is for keyboard keys, inline code and the quoted Skip Intro pill only.",
+      "Don't put a timecode or small caps label above a heading as an eyebrow. Timecodes belong to the reel's index cells and the step numerals.",
+      "Don't add icon glyphs or icon fonts; illustration is cut paper and the only small icons are Player's own (wordmark tile, Skip Intro glyph).",
+      "Don't put two near-black fields next to each other.",
+      "Don't add testimonials, counts or reviews to fill a card."
+    ]
+  }
+}
