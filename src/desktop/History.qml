@@ -581,6 +581,31 @@ Rectangle {
             Rectangle { anchors.fill: parent; radius: parent.radius; color: "transparent"; border.color: ui.surface(.13) }
         }
     }
+    Rectangle {
+        id: removal
+        visible: historyModel.removedName.length > 0
+        anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: home.compact ? 8 : 20 }
+        width: Math.min(home.width - 24, message.implicitWidth + undo.width + 36)
+        height: undo.height + 16
+        radius: 12; color: ui.panel; border.color: ui.track
+        MouseArea { anchors.fill: parent }
+        Text {
+            id: message
+            anchors { left: parent.left; leftMargin: 16; right: undo.left; rightMargin: 12; verticalCenter: parent.verticalCenter }
+            text: qsTr("Removed %1").arg(historyModel.removedName)
+            textFormat: Text.PlainText; elide: Text.ElideMiddle
+            color: ui.text; font.pixelSize: 13
+            Accessible.role: Accessible.AlertMessage
+            Accessible.name: text
+        }
+        Action {
+            id: undo
+            objectName: "historyUndo"
+            anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter }
+            primary: true; text: qsTr("Undo")
+            onClicked: historyModel.undoRemoval()
+        }
+    }
     HistoryDetails { id: details }
     PanelPopup {
         id: options

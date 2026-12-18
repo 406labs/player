@@ -182,6 +182,9 @@ QQuickImageResponse *HistoryStills::requestImageResponse(const QString &id, cons
 }
 
 History::History() {
+    removalTimer.setSingleShot(true);
+    removalTimer.setTimerType(Qt::PreciseTimer);
+    connect(&removalTimer, &QTimer::timeout, this, &History::forgetRemoval);
     QSettings settings;
     if (settings.contains(key)) {
         entries = QJsonDocument::fromJson(settings.value(key).toByteArray()).array().toVariantList();
@@ -222,6 +225,7 @@ void History::persist() {
 
 void History::opened(const QString &path, double duration, int bookmarkCount, const QString &chapter,
                      bool audio, const QString &trackTitle, const QString &artist) {
+    forgetRemoval();
     double position = 0;
     for (int i = 0; i < entries.size(); ++i)
         if (entries[i].toMap()["path"] == path) {
@@ -262,24 +266,53 @@ void History::updateProgress(const QString &path, double position, double durati
 }
 
 void History::removeFile(const QString &path) {
-    entries.removeIf([&](const QVariant &row) { return row.toMap()["path"] == path; });
-    persist();
+    removeMatching(QFileInfo(path).fileName(), [&](const QVariantMap &row) { return row["path"] == path; });
 }
 
 void History::removeFolder(const QString &folder, bool audio) {
-    entries.removeIf([&](const QVariant &entry) {
-        const auto row = entry.toMap();
+    const auto name = QDir(folder).dirName();
+    removeMatching(name.isEmpty() ? folder : name, [&](const QVariantMap &row) {
         return isAudio(row) == audio && QFileInfo(row["path"].toString()).absolutePath() == folder;
     });
+}
+
+void History::removeMatching(const QString &name, const std::function<bool(const QVariantMap &)> &matches) {
+    // Keep only removed rows so progress updates to other files survive Undo.
+    QList<QPair<int, QVariant>> rows;
+    for (int i = 0; i < entries.size(); ++i)
+        if (matches(entries.at(i).toMap())) rows.append({i, entries.at(i)});
+    if (rows.isEmpty()) return;
+    for (auto it = rows.crbegin(); it != rows.crend(); ++it) entries.removeAt(it->first);
+    removed = std::move(rows);
+    removalName = name;
+    removalTimer.start(5000);
+    emit removalChanged();
+    persist();
+}
+
+void History::forgetRemoval() {
+    if (removed.isEmpty()) return;
+    removalTimer.stop();
+    removed.clear();
+    removalName.clear();
+    emit removalChanged();
+}
+
+void History::undoRemoval() {
+    if (removed.isEmpty()) return;
+    for (const auto &[index, entry] : std::as_const(removed)) entries.insert(index, entry);
+    forgetRemoval();
     persist();
 }
 
 void History::clearType(bool audio) {
+    forgetRemoval();
     entries.removeIf([audio](const QVariant &entry) { return isAudio(entry.toMap()) == audio; });
     persist();
 }
 
 void History::clear() {
+    forgetRemoval();
     entries.clear();
     folders.clear();
     persist();
