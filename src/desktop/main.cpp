@@ -22,6 +22,7 @@
 #include "ReleaseNotes.h"
 #include "WindowsIntegration.h"
 #include "SingleInstance.h"
+#include "WindowPlacement.h"
 #ifdef Q_OS_LINUX
 #include "LinuxAppearance.h"
 #include "linux/AudioPreviews.h"
@@ -52,6 +53,7 @@
 #include <QScreen>
 #include <QSettings>
 #include <QTemporaryDir>
+#include <QTimer>
 #include <QStandardPaths>
 #include <clocale>
 #ifdef Q_OS_WIN
@@ -73,6 +75,15 @@ signals:
     void shiftHeldChanged();
 public:
     Shell(QQuickWindow &window, Playback &player, bool hidden) : window(window), player(player), hidden(hidden) {
+        if (!hidden) {
+            initialPosition = WindowPlacement::restore(window, wayland);
+            // Read the final geometry after Qt delivers this batch of move,
+            // resize and state changes, before the user's next action.
+            placementTimer.setSingleShot(true);
+            connect(&placementTimer, &QTimer::timeout, this, [this] {
+                if (this->window.isVisible()) rememberWindow();
+            });
+        }
         window.installEventFilter(this);
         connect(&window, &QWindow::windowStateChanged, this, &Shell::fullscreenChanged);
         connect(&player, &Playback::restoreWindow, this, [this] {
@@ -89,7 +100,17 @@ public:
         });
         connect(qApp, &QCoreApplication::aboutToQuit, this, [this] {
             if (compact()) saveFloatingPosition();
+            if (!this->hidden) {
+                if (this->window.isVisible()) rememberWindow();
+                placement.save(wayland);
+            }
         });
+    }
+    void showWindow() {
+        window.show();
+        // Some platforms apply the frame margins only when mapping the window.
+        if (initialPosition && window.framePosition() != *initialPosition)
+            window.setFramePosition(*initialPosition);
     }
     bool compact() const { return mode != Mode::Normal; }
     bool miniPlayer() const { return mode == Mode::MiniPlayer; }
@@ -157,6 +178,7 @@ public:
         if (!compact()) {
             const auto target = mediaMode();
             if (!player.loaded || target == Mode::Normal) return;
+            rememberWindow();
             mode = target;
             previousState = window.windowState();
             if (previousState != Qt::WindowNoState) window.setWindowState(Qt::WindowNoState);
@@ -198,6 +220,7 @@ public:
     }
     Q_INVOKABLE void toggleFullscreen() {
         if (compact()) toggleCompact();
+        rememberWindow();
         window.setWindowState(window.windowState() == Qt::WindowFullScreen ? Qt::WindowNoState : Qt::WindowFullScreen);
     }
     Q_INVOKABLE void restore() {
@@ -205,6 +228,9 @@ public:
         else if (window.windowState() == Qt::WindowFullScreen) toggleFullscreen();
     }
 private:
+    void rememberWindow() {
+        if (!hidden) placement.remember(window, compact());
+    }
     Mode mediaMode() const {
         if (player.hasVideo) return Mode::Pip;
         return player.audioOnly() ? Mode::MiniPlayer : Mode::Normal;
@@ -220,6 +246,14 @@ private:
     // Quick can resend hover events on a repaint under a stationary cursor.
     bool eventFilter(QObject *object, QEvent *event) override {
         switch (event->type()) {
+        case QEvent::Show:
+        case QEvent::Close:
+            rememberWindow();
+            break;
+        case QEvent::Move:
+        case QEvent::Resize:
+            if (!hidden && !compact() && !placementTimer.isActive()) placementTimer.start();
+            break;
         case QEvent::KeyPress:
         case QEvent::KeyRelease: {
             const auto *key = static_cast<QKeyEvent *>(event);
@@ -301,6 +335,9 @@ private:
         settings.setValue("y", double(window.y() - area.y()) / qMax(1, area.height() - window.height()));
     }
     const bool wayland = QGuiApplication::platformName().startsWith("wayland");
+    WindowPlacement placement;
+    std::optional<QPoint> initialPosition;
+    QTimer placementTimer;
     double ratio = 16. / 9.;
     Qt::WindowFlags previousFlags;
     QQuickWindow &window;
@@ -557,18 +594,7 @@ int main(int argc, char **argv) {
         if (window->title() != title) window->setTitle(title);
     });
     window->setMinimumSize({320, 200});
-    if (smoke) {
-        window->resize(800, 546);
-    } else {
-        // PlayerApp starts with a 1120 × 740 content rect. Leave space for window decorations.
-        const QRect area = window->screen()->availableGeometry();
-        window->resize(QSize(1120, 740).boundedTo(area.size() - QSize(32, 56)));
-#ifdef Q_OS_MACOS
-        window->create();
-        const auto space = area.size() - window->frameGeometry().size();
-        window->setFramePosition(area.topLeft() + QPoint(space.width() / 2, space.height() / 4));
-#endif
-    }
+    if (smoke) window->resize(800, 546);
     Shell shell(*window, player, smoke);
     engine.rootContext()->setContextProperty("updater", &updater);
     QFile notes(":/RELEASES.md");
@@ -615,7 +641,7 @@ int main(int argc, char **argv) {
         watchdog = std::make_unique<UiWatchdog>(stallLog, ui->findChild<QQuickItem *>("settingsWindow"));
     if (offscreen) return runSmoke(context, surface, *control, *window, *ui, player, args.value("capture"), soakSeconds, benchmark);
     QObject::connect(&app, &QCoreApplication::aboutToQuit, &player, &Playback::save);
-    window->show();
+    shell.showWindow();
     if (args.isSet("settings")) QMetaObject::invokeMethod(ui, "openSettings");
     if (presentationTest) return runPresentationSmoke(*window, *ui, player);
     return app.exec();

@@ -80,6 +80,9 @@ if(BUILD_TESTING)
     add_executable(desktop-media-tests DesktopMediaTests.cpp)
     target_link_libraries(desktop-media-tests PRIVATE Qt6::Gui)
     add_test(NAME desktop-media COMMAND desktop-media-tests)
+    add_executable(window-placement-tests WindowPlacementTests.cpp WindowPlacement.cpp)
+    target_link_libraries(window-placement-tests PRIVATE Qt6::Gui)
+    add_test(NAME window-placement COMMAND window-placement-tests)
     add_executable(default-player-tests DefaultPlayerTests.cpp DefaultPlayer.cpp DefaultPlayer.h)
     if(UNIX)
         target_sources(default-player-tests PRIVATE DefaultPlayerLinux.cpp LinuxIntegration.cpp LinuxIntegration.h)
@@ -120,6 +123,7 @@ if(BUILD_TESTING)
 endif()
 add_executable(player-qt main.cpp AppIcon.cpp Playback.cpp Playback.h PlaybackErrors.cpp PlaybackErrors.h History.cpp History.h Navigation.cpp Navigation.h
     DesktopMedia.cpp DesktopMedia.h DesktopMenus.cpp DesktopMenus.h SingleInstance.cpp SingleInstance.h
+    WindowPlacement.cpp WindowPlacement.h
     AudioWaveform.cpp AudioWaveform.h
     AudioEqualizer.cpp AudioEqualizer.h
     SubtitleSync.cpp SubtitleSync.h ClipExport.cpp ClipExport.h ClipFormat.cpp ClipFormat.h
