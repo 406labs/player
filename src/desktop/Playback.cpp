@@ -223,8 +223,10 @@ void Playback::setDelay(bool audio, double seconds) {
     const QString value = QString::number(seconds, 'f', 2);
     const auto &key = audio ? audioKey : subtitleKey;
     if (key.isEmpty()) return;
+    const double previous = audioDelay;
     record.setDelay(audio, key, value.toDouble());
     applyTiming(audio, key);
+    if (audio && audioDelay != previous) emit audioDelayEdited(previous);
     save();
     const QString signedValue = value.startsWith('-') ? value : "+" + value;
     emit indicatorRequested(audio ? "audio" : "cc",

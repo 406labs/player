@@ -4,6 +4,56 @@ Player shows these notes in **Settings → Updates → What’s New** and **Help
 
 Give each version a `## X.Y.Z (YYYY-MM-DD)` heading, newest first, with the planned release date. Inside it, use `###` headings, paragraphs and single-level `-` lists with bold, code and links. Leave downloads and install steps to the GitHub release. Player also reads that page to preview an available update, skipping sections whose heading starts with Install, Upgrading or Download.
 
+## 1.4.0 (2026-12-19)
+
+### Sync audio and subtitles
+
+Press **Ctrl+S** (**Command+S** on macOS) to see the audio waveform and subtitle lines on one timeline. Pause at a clear moment, like a door closing, and drag the sound into place. Click either offset to switch tracks, or hold **Shift** as you start dragging to move both together. Player remembers the timing for each file and track.
+
+### Picture and sound
+
+- If a video looks stretched, press **R** to cycle through aspect ratios or choose one under **View → Aspect Ratio**. Turn on **Remember aspect ratio for each video** in **Settings → Video** to keep the correction.
+- Right-click the music visualizer and choose **Equalizer → Custom…** to adjust five bands from bass to treble. You can try a preset and return to **Custom** without losing your adjustments.
+
+### Windows and settings
+
+- Player reopens at the last normal window size and position, even if you quit in fullscreen, maximized, picture in picture or the mini player. On Wayland, the desktop chooses the position.
+- Settings opens inside the main window and stays with you in fullscreen. In picture in picture and the mini player, Settings opens separately. Switching back keeps your edits.
+
+### History
+
+- Player starts faster when History contains many folders.
+- Removed a card or file by mistake? Choose **Undo** within five seconds to restore it with its progress and bookmarks.
+- TVmaze posters and episode details load sooner for shows that share a name. Choosing a show for a video without an episode number now affects only that video. You may need to repeat an earlier choice once.
+
+### macOS and Linux
+
+- A slow Finder comment save no longer interrupts the video with an error. You can check the save status in **Settings → Finder**.
+- The x64 AppImage now runs on Ubuntu 22.04 and other distributions with glibc 2.35 or newer. The ARM64 AppImage still requires glibc 2.39 or newer.
+
+## 1.3.1-beta.4 (2026-12-18)
+
+### Sync audio and subtitles together
+
+**Audio Sync** and **Visual Subtitle Sync** now open one timeline that shows the waveform and subtitle blocks together. Press **Ctrl+S** (**Command+S** on macOS) to open or close it, in place of the earlier audio shortcut. Click either offset to switch tracks without losing the picture, zoom or scroll position. Hold **Shift** as you start dragging either track to move both by the same amount, and a single Undo restores both.
+
+### Equalizer
+
+Choose **Custom** in **Settings → Playback → Audio → Equalizer** to tune five bands, from bass to treble, between −12 and +12 dB. Changes apply to the playing track right away, and Custom keeps its levels while you try a preset. **Equalizer → Custom…** in the visualizer’s context menu opens the same bands over the player.
+
+### Aspect ratio
+
+If a video looks stretched or squashed, choose a ratio from **View → Aspect Ratio** or the video’s context menu, or press **R** to cycle through them. **Default** uses the file’s own ratio. Turn on **Settings → Video → Remember aspect ratio for each video** to keep a correction when you reopen a video.
+
+### History
+
+- After removing a History card or a single file, choose **Undo** within five seconds to bring it back with its progress and bookmarks.
+- Choosing a TVmaze show for a video without an episode number no longer changes the poster and details of other videos in the same folder. A show you chose that way before may need to be chosen again.
+
+### Linux
+
+The x64 AppImage now runs on distributions with glibc 2.35 or newer, including Ubuntu 22.04, Debian 12 and Fedora 36. The ARM64 AppImage still needs glibc 2.39 or newer.
+
 ## 1.3.1-beta.3 (2026-12-17)
 
 ### Settings

@@ -1,31 +1,29 @@
 import QtQuick
 
-// The time ruler, audio waveform and position line shared by the sync drawers.
-// Children declared by a drawer sit above the waveform and below the position line.
+// Both lanes share the ruler, viewport and playhead.
 Rectangle {
     id: plot
-    required property var source
     property real span: 30
     property real origin: 0
     property bool follow: true
     // Set while a drawer drags something, so the view stays where it is.
     property bool held: false
-    property bool seekOnPress: true
     // Seconds to move the waveform while previewing a new audio offset.
     property real shift: 0
     property real waveBottom: height
-    property real waveLimit: 52
-    readonly property bool scrubbing: scrub.pressed
     signal moved()
 
     clip: true; radius: 6; color: ui.surface(.035)
     activeFocusOnTab: true
 
     function load() {
-        source.waveform(origin, span)
+        audioWave.waveform(origin, span)
         graph.requestPaint()
     }
-    function repaint() { graph.requestPaint() }
+    Connections {
+        target: audioWave
+        function onChanged() { if (plot.enabled) graph.requestPaint() }
+    }
     function center(t) {
         origin = Math.max(0, Math.min(t - span / 2, playback.duration - span))
         moved()
@@ -80,7 +78,7 @@ Rectangle {
             required property int index
             readonly property int second: (Math.ceil(plot.origin / plot.interval) + index) * plot.interval
             x: Math.round((second - plot.origin) * plot.width / plot.span)
-            y: 21; width: 1; height: Math.max(0, plot.height - y - 14); color: ui.border
+            y: 21; width: 1; height: Math.max(0, plot.height - y); color: ui.border
             Text {
                 y: -18; x: Math.max(-parent.x + 2, -width / 2); color: ui.muted; font.pixelSize: 10
                 visible: parent.x + x + width <= plot.width
@@ -91,14 +89,14 @@ Rectangle {
     Canvas {
         id: graph
         objectName: "waveformGraph"
-        width: parent.width; height: Math.max(1, Math.min(plot.waveLimit, plot.waveBottom - 22))
+        width: parent.width; height: Math.max(1, plot.waveBottom - 22)
         y: Math.round((plot.waveBottom + 20 - height) / 2)
         property color ink: ui.muted
         onInkChanged: requestPaint()
         onPaint: {
             const ctx = getContext("2d")
             ctx.clearRect(0, 0, width, height)
-            const points = plot.source.peaks(plot.origin - plot.shift, plot.span, Math.floor(width/2))
+            const points = audioWave.peaks(plot.origin - plot.shift, plot.span, Math.floor(width/2))
             // Very wide timelines get fewer bars than one every two pixels.
             const step = width / points.length
             const bar = Math.max(1, Math.floor(step / 2))
@@ -112,12 +110,11 @@ Rectangle {
     MouseArea {
         id: scrub
         anchors.fill: parent
-        enabled: plot.seekOnPress
         onPressed: mouse => { plot.forceActiveFocus(); plot.seekTo(mouse.x) }
         onPositionChanged: mouse => { if (pressed) plot.seekTo(mouse.x) }
     }
     Rectangle {
-        z: 4; y: 21; height: Math.max(0, parent.height - y - 14); width: 2; color: ui.accent
+        z: 4; y: 21; height: Math.max(0, parent.height - y); width: 2; color: ui.accent
         x: (playback.position - plot.origin) * plot.width / plot.span
     }
     Rectangle {

@@ -4,6 +4,7 @@
 #include <QObject>
 #include <QSettings>
 #include <QVariantMap>
+#include "AudioEqualizer.h"
 
 class Playback;
 
@@ -17,6 +18,8 @@ class Preferences final : public QObject {
     Q_PROPERTY(QString audioIntensity MEMBER audioIntensity NOTIFY playbackChanged)
     Q_PROPERTY(int crossfade MEMBER crossfade NOTIFY playbackChanged)
     Q_PROPERTY(QString equalizer MEMBER equalizer NOTIFY playbackChanged)
+    // Custom keeps its own levels while a preset is in use.
+    Q_PROPERTY(QVariantList customBands READ customBands NOTIFY playbackChanged)
     Q_PROPERTY(bool softwareVideo MEMBER softwareVideo NOTIFY softwareVideoChanged)
     Q_PROPERTY(bool rememberVolume MEMBER rememberVolume NOTIFY playbackChanged)
     Q_PROPERTY(bool previews MEMBER previews NOTIFY playbackChanged)
@@ -36,6 +39,9 @@ public:
     void powerSourceChanged(bool battery);
     Q_INVOKABLE void resetSubtitles();
     Q_INVOKABLE void resetPlayback();
+    // Moving a band switches to Custom, so the listener hears the change.
+    Q_INVOKABLE void setCustomBand(int band, int gain);
+    Q_INVOKABLE void resetCustomBands();
     Q_INVOKABLE QString trackSummary(bool audio) const;
     Q_INVOKABLE void clearTrackChoices();
 signals:
@@ -49,6 +55,8 @@ signals:
     void clearanceChanged();
 private:
     bool applyProfile(bool efficient);
+    QVariantList customBands() const;
+    void applyEqualizer();
     QVariantMap appearance, controller;
     int quality = 0, activeProfile = -1;
     bool softwareVideo = false;
@@ -61,6 +69,7 @@ private:
     QString audioView, audioColors, audioIntensity;
     int crossfade = 0;
     QString equalizer;
+    AudioEqualizer::Levels custom{};
     QString subtitleFont;
     double subtitleSize, subtitleOutline, subtitleBackground, subtitlePosition;
     bool overrideASS, supportsBackground;

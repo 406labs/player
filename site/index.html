@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Player: plays the video and music on your computer</title>
+<meta name="description" content="Player plays the series, films and music already on your Mac, Windows or Linux computer. It resumes each folder where you stopped, skips intros and lets you drag subtitles into time. Free and open source.">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#dc5721">
+<link rel="canonical" href="https://406labs.github.io/player/">
+<meta property="og:title" content="Player">
+<meta property="og:description" content="Plays the series and music already on your computer. Skips the intro. Free for macOS, Windows and Linux.">
+<meta property="og:image" content="https://406labs.github.io/player/media/skip-intro.webp">
+<meta property="og:url" content="https://406labs.github.io/player/">
+<link rel="icon" href="media/icon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/antonio-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script src="platform.js" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<svg class="defs" aria-hidden="true" focusable="false"><filter id="torn" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency=".035" numOctaves="1" seed="7"/><feDisplacementMap in="SourceGraphic" scale="2.5"/></filter></svg>
+
+<header class="hero" id="top">
+  <nav class="nav" aria-label="Main">
+    <a class="mark" href="#top" aria-label="Player, top of page">
+      <svg viewBox="42 42 940 940" aria-hidden="true"><rect x="42" y="42" width="940" height="940" rx="215" class="mark-tile"/><path class="mark-play" d="M410 724L735 524C750 514 750 504 735 494L410 294C395 284 380 294 380 312L380 706C380 724 395 734 410 724Z"/></svg>
+      <span>Player</span>
+    </a>
+    <ul>
+      <li><a href="#acts">What it does</a></li>
+      <li><a href="#download">Download</a></li>
+      <li><a href="https://github.com/406labs/player/blob/main/src/desktop/README.md">Guide</a></li>
+      <li><a href="https://github.com/406labs/player">Source</a></li>
+    </ul>
+  </nav>
+
+  <div class="hero-body" id="main">
+    <div class="hero-copy">
+      <h1 class="display" aria-label="Skip the intro."><span>Skip</span> <span>the</span> <span>intro.</span></h1>
+      <p class="lede">Player plays the series, films and music already on your computer. It remembers where you stopped in every folder, skips the opening titles and lets you drag subtitles back into time.</p>
+      <div class="get">
+        <a class="slab" id="primary" href="{{url:macOS-arm64.dmg}}">
+          <span id="primary-label">Download for Mac</span>
+          <svg class="jitter" viewBox="0 0 300 14" preserveAspectRatio="none" aria-hidden="true"><path d="M2 8 C40 3 70 12 110 7 S180 2 220 9 S280 5 298 7"/></svg>
+        </a>
+        <p class="get-meta" id="primary-meta">Player {{version}} · Apple silicon · macOS 15 or later · {{size:macOS-arm64.dmg}}</p>
+        <p class="get-other"><a href="#windows">Windows</a> · <a href="#linux">Linux</a> · <a href="#download">All downloads</a> · Free, no account</p>
+      </div>
+    </div>
+
+    <div class="hero-art" aria-hidden="true">
+      <svg class="cut cut-play" viewBox="0 0 1000 900" preserveAspectRatio="xMaxYMid meet">
+        <g transform="translate(-50 0)">
+        <path class="cut-tri" d="M96 150 L628 468 L620 500 L108 820 L128 486 Z"/>
+        <path class="cut-hand" transform="translate(624 486) rotate(-6) scale(1.22) translate(-32 -84)" d="M900 40 L420 57 L330 62 L300 50 L238 31 L210 35 L205 49 L228 60 L150 64 L72 70 L42 75 L32 84 L41 93 L82 96 L160 98 L204 103 L198 113 L217 121 L201 129 L219 139 L205 147 L225 158 L248 165 L302 161 L334 147 L420 151 L900 178 Z"/>
+        </g>
+      </svg>
+      <figure class="print print-hero">
+        <img src="media/skip-intro.webp" width="1600" height="1000" alt="">
+      </figure>
+    </div>
+
+    <a class="skip-intro" href="#download"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2.5v11l8-5.5z"/><rect x="11.5" y="2.5" width="2" height="11"/></svg>Skip Intro<span class="visually-hidden"> and go to downloads</span></a>
+  </div>
+
+  <ol class="reel" aria-label="On this page">
+    <li class="f-bone"><a href="#resume"><span class="tc">00:12</span><span class="rt">Resume</span></a></li>
+    <li class="f-ink"><a href="#skip"><span class="tc">00:24</span><span class="rt">Skip</span></a></li>
+    <li class="f-midnight"><a href="#sync"><span class="tc">00:37</span><span class="rt">Sync</span></a></li>
+    <li class="f-ochre"><a href="#listen"><span class="tc">00:54</span><span class="rt">Listen</span></a></li>
+    <li class="f-cardinal"><a href="#download"><span class="tc">01:08</span><span class="rt">Download</span></a></li>
+  </ol>
+</header>
+
+<main id="acts">
+  <section class="act f-bone" id="resume" aria-labelledby="resume-title">
+    <div class="act-copy">
+      <h2 class="title" id="resume-title"><span>Pick up</span> <span>where you</span> <span>stopped.</span></h2>
+      <p>History groups episodes by folder. <strong>Continue Watching</strong> opens the last one at the second you left it, and <strong>See Files</strong> lists every episode in the folder, including the ones you haven’t played yet.</p>
+      <p>No library to scan and no server to set up. Open a file, or drag one onto the window.</p>
+    </div>
+    <figure class="print print-r">
+      <img src="media/history.webp" width="1600" height="1200" alt="Player's History: Open Movie Anthology at season 1 episode 2, 19% watched; Tears of Steel in Blender Films; and a finished soundtrack track. Each card shows its folder, its progress and a Continue Watching or Play Next Track button." loading="lazy">
+    </figure>
+<svg class="cut cut-progress" viewBox="0 0 600 120" aria-hidden="true">
+      <path d="M4 70 L352 64 L366 84 L380 64 L596 61 L598 103 L380 106 L366 92 L352 106 L6 110 Z"/>
+      <path d="M340 6 L394 8 L368 44 Z"/>
+    </svg>
+  </section>
+
+  <section class="act f-ink" id="skip" aria-labelledby="skip-title">
+    <svg class="cut cut-skip" viewBox="0 0 420 360" aria-hidden="true">
+      <path d="M10 14 L300 176 L296 194 L14 348 L30 182 Z"/><path d="M316 12 L372 16 L368 350 L312 344 Z"/>
+    </svg>
+    <figure class="print print-l">
+      <img src="media/episodes.webp" width="1600" height="1000" alt="Episode 2 of a series paused during its intro on three cartoon rodents, one holding a chestnut, with the Episodes list beside it showing which episodes are started, and a Skip Intro button over the video." loading="lazy">
+    </figure>
+    <div class="act-copy">
+      <h2 class="title" id="skip-title"><span>The intro,</span> <span>skipped.</span></h2>
+      <p>Player reads chapter markers and compares the audio of nearby episodes to find the opening and closing titles. Press <kbd>I</kbd> when one starts, or let Player skip it on its own.</p>
+      <p>The <strong>Episodes</strong> list shows what you’ve watched, and <kbd>N</kbd> and <kbd>P</kbd> move to the next or previous file.</p>
+    </div>
+  </section>
+
+  <section class="act f-midnight" id="sync" aria-labelledby="sync-title">
+    <div class="act-copy">
+      <h2 class="title" id="sync-title"><span>Drag the</span> <span>subtitles</span> <span>into time.</span></h2>
+      <p>Subtitles a second late? Press <kbd>⌘S</kbd> on a Mac or <kbd>Ctrl+S</kbd> on Windows and Linux, find the line, and drag it against the audio waveform until the words land on the voice. Export a synced SRT or a styled ASS file.</p>
+      <p>Player can also search OpenSubtitles for you once you turn it on.</p>
+    </div>
+    <figure class="print print-wide">
+      <img src="media/subtitle-sync.webp" width="1600" height="1010" alt="The sync timeline: a man with a cyborg eyepiece leaning over a brain in Tears of Steel, with the subtitle “This is pretty freaky.” on screen, and below it the audio waveform with each subtitle line placed on it as a block you can drag, and separate Audio and Subtitles offsets." loading="lazy">
+    </figure>
+    <svg class="cut cut-wave" viewBox="0 0 520 200" aria-hidden="true">
+      <path d="M0 80h22v40H0z"/><path d="M34 40h20v120H34z"/><path d="M66 64h22v72H66z"/><path d="M100 18h20v164h-20z"/><path d="M132 52h22v96h-22z"/><path d="M166 86h20v28h-20z"/><path d="M198 30h22v140h-22z"/><path d="M232 60h20v80h-20z"/><path d="M264 8h22v184h-22z"/><path d="M298 48h20v104h-20z"/><path d="M330 74h22v52h-22z"/><path d="M364 36h20v128h-20z"/><path d="M396 66h22v68h-22z"/><path d="M430 26h20v148h-20z"/><path d="M462 58h22v84h-22z"/><path d="M496 82h22v36h-22z"/>
+    </svg>
+  </section>
+
+  <section class="act f-ochre" id="listen" aria-labelledby="listen-title">
+<div class="listen-prints">
+      <svg class="cut cut-disc" viewBox="0 0 400 400" aria-hidden="true">
+      <path fill-rule="evenodd" d="M200 10 C306 8 392 94 390 202 C388 306 304 392 198 390 C92 388 8 304 10 198 C12 94 96 12 200 10 Z M200 186 C192 186 186 193 186 201 C186 208 193 214 200 214 C208 214 214 207 214 200 C214 192 207 186 200 186 Z"/>
+      <g class="slits"><path d="M92 120 C120 80 170 62 214 64"/><path d="M302 296 C270 330 222 344 180 336"/><path d="M60 214 C60 258 82 296 116 320"/><path d="M330 150 C344 180 346 214 336 244"/><path d="M128 96 C150 84 176 78 204 80"/></g>
+      <path class="label" fill-rule="evenodd" d="M200 134 C238 134 266 164 266 201 C266 238 236 266 199 266 C162 266 134 236 134 199 C134 162 164 134 200 134 Z M200 188 C193 188 188 194 188 200 C188 207 194 212 200 212 C207 212 212 206 212 200 C212 193 206 188 200 188 Z"/>
+    </svg>
+      <figure class="print print-audio">
+        <img src="media/audio.webp" width="1600" height="1000" alt="Typewriter Dance by Jan Morgenstern playing in Player with the Horizon visualizer, a sunset over water that moves with the music." loading="lazy">
+      </figure>
+      <figure class="print print-mini">
+        <img src="media/mini-player.webp" width="720" height="224" alt="The mini player: Typewriter Dance by Jan Morgenstern with previous, pause and next buttons and the time left." loading="lazy">
+      </figure>
+    </div>
+    <div class="act-copy">
+      <h2 class="title" id="listen-title"><span>Keep the</span> <span>music</span> <span>playing.</span></h2>
+      <p>Filter History by audio and search by title or artist. <strong>View → Mini Player</strong> keeps the track and its controls in a small floating window while you work.</p>
+      <p>Pick a visualizer (Horizon, Mixtape, Orbit or Jellyfish) and an equalizer preset. Player never touches your files or their tags.</p>
+    </div>
+    <ul class="credits-list" aria-label="Also in Player">
+      <li><span>Bookmarks and clips</span><span><kbd>B</kbd> marks a moment; export a range with FFmpeg</span></li>
+      <li><span>Picture in Picture</span><span>The video in a small window you can move and resize</span></li>
+      <li><span>Themes</span><span>Mono, Mineral, Graphite and Paper, light and dark, or your own</span></li>
+      <li><span>TVmaze</span><span>Posters, episode titles and missing episodes, off until you turn it on</span></li>
+    </ul>
+  </section>
+
+  <section class="act act-download f-cardinal" id="download" aria-labelledby="download-title">
+    <div class="act-head">
+      <h2 class="title" id="download-title"><span>Get</span> <span>Player</span> <span>{{version}}</span></h2>
+      <p>Released <time datetime="{{date-iso}}">{{date}}</time> · <a href="{{notes}}">What’s new</a> · Free and open source</p>
+    </div>
+    <div class="systems">
+      <article class="system" id="mac" data-os="mac">
+        <h3>Mac</h3>
+        <p class="req">macOS 15 or later, Apple silicon. Intel Macs aren’t supported.</p>
+        <a class="slab" href="{{url:macOS-arm64.dmg}}" data-pick="mac-arm64 mac-x86_64" data-label="Download for Mac" data-meta="Player {{version}} · Apple silicon · macOS 15 or later · {{size:macOS-arm64.dmg}}">Disk image (DMG)<span class="size">{{size:macOS-arm64.dmg}}</span></a>
+      </article>
+      <article class="system" id="windows" data-os="windows">
+        <h3>Windows</h3>
+        <p class="req">Windows 11. Most PCs are x64; Snapdragon and other Arm laptops are ARM64.</p>
+        <a class="slab" href="{{url:Windows-x86_64.msi}}" data-pick="windows-x86_64" data-label="Download for Windows" data-meta="Player {{version}} · Windows 11 · x64 installer · {{size:Windows-x86_64.msi}}">Installer, x64<span class="size">{{size:Windows-x86_64.msi}}</span></a>
+        <a class="slab" href="{{url:Windows-arm64.msi}}" data-pick="windows-arm64" data-label="Download for Windows" data-meta="Player {{version}} · Windows 11 · ARM64 installer · {{size:Windows-arm64.msi}}">Installer, ARM64<span class="size">{{size:Windows-arm64.msi}}</span></a>
+        <p class="alt">Portable ZIP: <a href="{{url:Windows-x86_64.zip}}">x64</a> · <a href="{{url:Windows-arm64.zip}}">ARM64</a></p>
+      </article>
+      <article class="system" id="linux" data-os="linux">
+        <h3>Linux</h3>
+        <p class="req">The AppImage needs glibc {{glibc-x64}} or newer on x64 and 2.39 or newer on ARM64. Ubuntu 26.04 can also use the DEB.</p>
+        <a class="slab" href="{{url:Linux-x86_64.AppImage}}" data-pick="linux-x86_64" data-label="Download for Linux" data-meta="Player {{version}} · AppImage for x64 · {{size:Linux-x86_64.AppImage}}">AppImage, x64<span class="size">{{size:Linux-x86_64.AppImage}}</span></a>
+        <a class="slab" href="{{url:Linux-arm64.AppImage}}" data-pick="linux-arm64" data-label="Download for Linux" data-meta="Player {{version}} · AppImage for ARM64 · {{size:Linux-arm64.AppImage}}">AppImage, ARM64<span class="size">{{size:Linux-arm64.AppImage}}</span></a>
+        <p class="alt">Ubuntu 26.04 DEB: <a href="{{url:Linux-x86_64.deb}}">x64</a> · <a href="{{url:Linux-arm64.deb}}">ARM64</a></p>
+      </article>
+    </div>
+    <p class="fine">Every package has a matching <code>.sha256</code> checksum on the <a href="{{notes}}">release page</a>. Player updates itself from <strong>Settings → Updates</strong>. For early previews, switch the update channel there to <strong>Beta</strong>; betas can have bugs, and they’re listed under <a href="https://github.com/406labs/player/releases">all releases</a>.</p>
+  </section>
+
+  <section class="act act-launch f-bone" id="first-launch" aria-labelledby="launch-title">
+    <div class="act-head">
+      <h2 class="title" id="launch-title"><span>The first</span> <span>time you</span> <span>open it</span></h2>
+      <p>Player’s packages aren’t signed by a registered publisher, so macOS and Windows warn you the first time. Here’s how to get past it, once.</p>
+    </div>
+    <div class="systems">
+      <div class="step">
+        <h3>Mac</h3>
+        <ol>
+          <li>Open the DMG and drag <strong>Player</strong> to <strong>Applications</strong>.</li>
+          <li>Open Player. When macOS says it can’t verify Player, choose <strong>Done</strong>.</li>
+          <li>Open <strong>System Settings → Privacy &amp; Security</strong>, scroll down and click <strong>Open Anyway</strong> next to Player, then confirm with your password.</li>
+        </ol>
+      </div>
+      <div class="step">
+        <h3>Windows</h3>
+        <ol>
+          <li>Run the installer. It installs for your account, without an administrator prompt.</li>
+          <li>If <strong>Windows protected your PC</strong> appears, click <strong>More info</strong>, then <strong>Run anyway</strong>.</li>
+          <li>For the portable ZIP, extract the whole folder somewhere you can write to and run <code>player.exe</code>.</li>
+        </ol>
+      </div>
+      <div class="step">
+        <h3>Linux</h3>
+        <ol>
+          <li>Make the AppImage executable: <code>chmod +x Player-*.AppImage</code>, then open it.</li>
+          <li>Keep it in a folder you can write to, so Player can update it.</li>
+          <li>On Ubuntu 26.04, install the DEB with <code>sudo apt install ./Player-*.deb</code> from its folder.</li>
+        </ol>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="credits f-ink" aria-labelledby="credits-title">
+  <h2 class="title" id="credits-title">Requirements</h2>
+  <dl class="roll">
+    <div><dt>Mac</dt><dd>macOS 15 Sequoia or later, Apple silicon</dd></div>
+    <div><dt>Windows</dt><dd>Windows 11, x64 or ARM64</dd></div>
+    <div><dt>Ubuntu</dt><dd>26.04 (DEB)</dd></div>
+    <div><dt>Other Linux</dt><dd>AppImage with glibc {{glibc-x64}}+ on x64 or 2.39+ on ARM64</dd></div>
+    <div><dt>Account</dt><dd>None. Local playback works offline</dd></div>
+  </dl>
+  <dl class="roll roll-small">
+    <div><dt>Playback engine</dt><dd>mpv and FFmpeg</dd></div>
+    <div><dt>Original Linux port</dt><dd><a href="https://github.com/Piseis">Piseis</a></dd></div>
+    <div><dt>In the screenshots</dt><dd>Big Buck Bunny and Tears of Steel, © Blender Foundation, <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>. Elephants Dream soundtrack by Jan Morgenstern, © Blender Foundation, <a href="https://creativecommons.org/licenses/by/2.5/">CC BY 2.5</a></dd></div>
+    <div><dt>License</dt><dd><a href="https://github.com/406labs/player/blob/main/LICENSE">GPL-3.0-or-later</a></dd></div>
+  </dl>
+  <p class="the-end" aria-hidden="true">The End</p>
+  <ul class="links">
+    <li><a href="https://github.com/406labs/player/blob/main/src/desktop/README.md">Guide and shortcuts</a></li>
+    <li><a href="{{notes}}">Release notes</a></li>
+    <li><a href="https://github.com/406labs/player">Source code</a></li>
+    <li><a href="https://github.com/406labs/player/issues/new/choose">Report a bug</a></li>
+  </ul>
+  <!--privacy:on--><p class="privacy">Player collects nothing. This page counts visits with <a href="https://www.goatcounter.com/">GoatCounter</a>, without cookies or anything that identifies you.</p><!--/privacy:on-->
+  <!--privacy:off--><p class="privacy">Player collects nothing, and neither does this page.</p><!--/privacy:off-->
+</footer>
+<!-- analytics -->
+</body>
+</html>

@@ -16,7 +16,7 @@ The MSI registers exactly what the portable copy does: [`msi-registration`](wind
 
 ## AppImage on Linux
 
-Ubuntu 26.04 has a DEB. Everywhere else, use `Player-X.Y.Z-Linux-<arch>.AppImage`. It needs glibc 2.39 or newer (Ubuntu 24.04, Debian 13, Fedora 40) and a desktop with working OpenGL. Qt, mpv, FFmpeg and `secret-tool` are inside, so there is nothing else to install.
+Ubuntu 26.04 has a DEB. Everywhere else, use `Player-X.Y.Z-Linux-<arch>.AppImage`. The x64 AppImage needs glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36). The ARM64 one needs glibc 2.39 or newer (Ubuntu 24.04, Debian 13, Fedora 40), because Qt's ARM64 libraries do. Both need a desktop with working OpenGL. Qt, mpv, FFmpeg and `secret-tool` are inside, so there is nothing else to install.
 
 ```sh
 chmod +x Player-*.AppImage
@@ -86,7 +86,9 @@ Player Dev uses the Mac bundle ID `com.406labs.player.qt-prototype`, the Windows
 
 On Windows and Linux the CMake option `PLAYER_DEV_BUILD` decides this. It is on by default. Pass `-DPLAYER_DEV_BUILD=OFF` for a build that is Player in every respect. The [release workflow](../../.github/workflows/release.yml) does, for every Windows and Linux package it makes, pull requests included. [qualify.sh](qualify.sh) and [prepare-appimage.sh](update/prepare-appimage.sh) pass further arguments to CMake. On macOS the option changes nothing: the [local bundle](#macos-development-app) is always Player Dev, and packaging Player.app removes the name, the marker and the badged icon.
 
-The window opens at 1120 × 740 when space allows. On **History**, the heading, search field, cards and expanded files scroll together beneath the fixed toolbar. Use Command+F on macOS or Ctrl+F elsewhere to return to search.
+On first launch the window opens at 1120 × 740 when space allows. Player remembers its last normal size and position, even if you quit in fullscreen, maximized, PiP or the mini player. On Wayland the desktop chooses the position. If the saved display is gone or its layout changed, Player fits the window on the main display.
+
+On **History**, the heading, search field, cards and expanded files scroll together beneath the fixed toolbar. Use Command+F on macOS or Ctrl+F elsewhere to return to search.
 
 When History contains both videos and audio, choose **All**, **Videos** or **Audio**. Search works within the selected view. History groups files by folder, with separate cards for audio and video. Removing a folder’s audio keeps its videos in History, and vice versa.
 
@@ -109,13 +111,13 @@ Open a local file, drop it into the window, or pass its path on the command line
 | Bookmark now / bookmark a typed time / remove nearest | B / Ctrl+B / Shift+B |
 | Previous / next bookmark | Shift+P / Shift+N |
 | Open subtitle file / find subtitles online | Ctrl+Shift+O / Ctrl+Shift+D |
-| Visual subtitle sync | Ctrl+S |
-| Audio sync | Ctrl+Shift+S |
+| Toggle audio and subtitle sync | Ctrl+S |
+| Move audio and subtitles together | Shift-drag either the waveform or a subtitle block |
 | Mark clip start / end | Alt+[ / Alt+] |
 | Open or close clip editor | Ctrl+Alt+E |
 | Adjust a focused trim handle by one frame or one second | Left or Right / Shift with Left or Right |
-| Adjust a focused waveform by 0.1 or 0.01 seconds | Left or Right / Shift with Left or Right |
-| Apply the waveform adjustment from the selected subtitle onward | Hold Ctrl (Command on macOS) with the arrows |
+| Adjust the selected sync track by 0.1 or 0.01 seconds | Left or Right / Shift with Left or Right |
+| Shift subtitles from the selected line onward | Hold Ctrl (Command on macOS) with the arrows |
 | Skip detected intro or outro | I |
 | Settings / keyboard shortcuts | Ctrl+, / Ctrl+/ |
 | Skip 10 seconds / 5 seconds | Left or Right / Shift with Left or Right |
@@ -152,9 +154,11 @@ Choose the visualizer's colors above the previews. **Original** keeps each scene
 
 **Visualizer intensity** sets how strongly every visualizer reacts to the music: **Gentle** for subtler motion, **Normal** (the default) or **Intense** for a stronger response. It does not change the volume. Mixtape’s meters are off while paused, so the change shows there when playback resumes.
 
-Right-click the visualizer and open **Equalizer** to switch between **Flat** (the default), **Bass boost** and **Vocal clarity**. A checkmark shows the current choice. Changes apply immediately without opening Settings.
+Right-click the visualizer and open **Equalizer** to switch between **Flat** (the default), **Bass boost**, **Vocal clarity** and **Custom**. A checkmark shows the current choice. Changes apply immediately without opening Settings. **Custom** applies your saved levels and opens their bands in a dialog. From the mini player or picture in picture, the dialog opens in its own window.
 
-You can also select a preset in **Settings → Playback → Audio**. Player limits the loudest peaks so a boost doesn’t distort. At full volume, that can make loud music quieter, so leave the volume a little lower for the strongest effect. Player remembers your choice. The equalizer applies to audio files only, and the visualizer keeps following the original sound.
+You can also choose a sound in **Settings → Playback → Audio**, which shows the bands while **Custom** is selected. Tune bass (60 Hz), low mids (250 Hz), mids (1 kHz), presence (3.5 kHz) and treble (10 kHz) by up to 12 dB either way. Drag a band, or focus it and use the arrow keys to move it 1 dB at a time. The playing track changes without restarting. **Reset bands** returns every band to 0 dB.
+
+Choosing a preset keeps your Custom levels for later. Player limits the loudest peaks so a boost doesn’t distort. At full volume, that can make loud music quieter, so leave the volume a little lower for the strongest effect. Player remembers your choice and Custom levels. The equalizer applies to audio files only, and the visualizer keeps following the original sound.
 
 **Crossfade** on the same page blends the end of each track into the start of the next. Choose up to 12 seconds, or **Off** (the default). It works when **When a track finishes** is set to **Always load next**. The next track’s title appears as the blend starts, and the previous one counts as played. Pause, volume and the equalizer affect both tracks, and seeking stops the previous one. Short tracks blend for at most half their length. Above 89% volume, or while the equalizer raises a band, the sound dips slightly in the middle of a blend so that two loud tracks don’t distort. Videos never blend.
 
@@ -186,13 +190,18 @@ The folder’s History card shows the poster and details for the last video you 
 
 ### Timing, clips and episode skipping
 
-With Visual Subtitle Sync open, press **⌘F** on Mac or **Ctrl+F** elsewhere to find a line. Type words in any order. Search ignores accents and tolerates small typos. Press Return or Shift+Return to center the next or previous match without seeking. Escape clears the search. Drag a line to shift the track, or hold ⌘ or Ctrl to shift from that line onward. **Undo shift** steps back through changes until you switch files or subtitle tracks. **Export…** saves synced SRT or preserves ASS styling for styled subtitles. Use an `.srt` filename to save a plain copy of a styled track.
+Press **Ctrl+S** (Command+S on macOS) to open or close the sync timeline below the video. The **Audio Sync** and **Visual Subtitle Sync** menu commands open the same panel with the corresponding track selected. Click either offset to switch tracks without moving the picture or losing your zoom and scroll position.
 
-**Command+S** on macOS or **Ctrl+S** on Windows and Linux toggles the full-width **Visual Subtitle Sync** drawer below the playback controls.
+- **Audio** — Pause on a moment you can hear, such as a door closing. Drag the sound in the waveform to the playhead. Playback pauses during the drag. Clicking the waveform seeks. Each file and audio track keeps its own offset. Audio Sync works without subtitles and requires a video.
+- **Subtitles** — Drag a block to shift the subtitle track. Hold Ctrl as you start dragging to shift that line and all later lines. You can still adjust subtitles on a silent video. Picture-based subtitles have no editable blocks.
 
-**Audio Sync** corrects sound that plays too early or too late. Open it from the audio menu or with **Command+Shift+S** on macOS and **Ctrl+Shift+S** on Windows and Linux. Pause on a moment you can hear, such as a door closing, then drag its sound in the waveform to the line. The start of a loud sound snaps to the line. Hold Alt (Option on macOS) or turn off **Snap** to place it freely. The buttons and Left or Right move the audio by 0.1 or 0.01 seconds, **Reset** returns it to zero, and clicking the waveform seeks. Playback pauses while you drag, and Escape cancels. Each file and audio track keeps its own offset, and subtitle timing doesn’t change. Audio Sync needs a video, so it is unavailable for audio-only files.
+With the timeline focused, use Left and Right to adjust the selected track. Each press moves timing by 0.1 seconds, or 0.01 seconds with Shift.
 
-Scroll horizontally or vertically in the drawer to pan. Command-scroll to zoom around the pointer. If the whole file fits in the timeline, zoom in first. Select **Center on cursor** to resume following playback. Drag any cue to preview the whole track moving together. Hold Command when starting a drag to move only that cue and later cues. Hold Option to bypass snapping. Release to apply the shift as one edit or press Escape to cancel. Use Ctrl and Alt for these modifiers outside macOS. Corrections are stored per track. Picture-based subtitles have no editable cues.
+Hold **Shift** when you start dragging the waveform or a subtitle block to move both tracks together. Their relative timing stays the same. One Undo restores both offsets. **Reset** clears the selected track’s timing corrections. **Undo shift** (Ctrl+Z) reverses audio and subtitle changes in the order you made them, starting with the most recent. Switching tracks clears the edits you can undo for that track. Opening another file clears the whole undo history.
+
+Scroll to pan or hold Ctrl while scrolling to zoom around the pointer. **Center on cursor** resumes following playback. Hold Alt (Option on macOS) to bypass snapping or press Escape to cancel a drag.
+
+Press **Ctrl+F** to find a subtitle line. Type words in any order. Search ignores accents and tolerates small typos. Press Return or Shift+Return to center the next or previous match without seeking. Escape clears the search. **Export…** saves synced SRT or preserves ASS styling for styled subtitles. Use an `.srt` filename to save a plain copy of a styled track.
 
 Right-click video for **Export clip** or set a range with two bookmarks. Drag to trim, preview the selection and choose an output folder. FFmpeg writes supported video and audio together or separately and can include a cropped text subtitle sidecar. The clip appears in the destination after successful export. Cancelling discards staged files.
 

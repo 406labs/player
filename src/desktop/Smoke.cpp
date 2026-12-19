@@ -471,7 +471,8 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         if (!output.isEmpty() && !capture().save(output)) { qCritical("Could not save capture"); return false; }
         {
             auto *sync = qobject_cast<SubtitleSync *>(qmlContext(&root)->contextProperty("subtitleSync").value<QObject *>());
-            if (!sync) return false;
+            auto *audioWave = qobject_cast<AudioWaveform *>(qmlContext(&root)->contextProperty("audioWave").value<QObject *>());
+            if (!sync || !audioWave) return false;
             auto *side = item("syncPane");
             auto *bottom = item("visualSync");
             auto *viewport = item("videoViewport");
@@ -496,26 +497,26 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
                     && video->height() == rail->y();
             })) return false;
             if (!until("visual sync decodes the selected audio waveform", [&] {
-                return sync->peaks(0, 12, 120).size() == 120;
+                return audioWave->peaks(0, 12, 120).size() == 120;
             })) return false;
             // Scroll past our 12-second fixture. An empty decode must not discard
             // the audio we can still use when the user scrolls back.
-            const auto originalPeaks = sync->peaks(0, 12, 120);
-            sync->waveform(400, 10);
+            const auto originalPeaks = audioWave->peaks(0, 12, 120);
+            audioWave->waveform(400, 10);
             if (!until("an empty audio range keeps the previous waveform", [&] {
-                return sync->waveformStatus().startsWith("No audio waveform") &&
-                       sync->peaks(0, 12, 120) == originalPeaks;
+                return audioWave->status().startsWith("No audio waveform") &&
+                       audioWave->peaks(0, 12, 120) == originalPeaks;
             })) return false;
-            sync->waveform(800, 10);
-            sync->waveform(0, 12);
+            audioWave->waveform(800, 10);
+            audioWave->waveform(0, 12);
             QElapsedTimer returned;
             returned.start();
             if (!until("returning to buffered audio cancels a pending decode", [&] {
-                return returned.elapsed() > 250 && sync->waveformStatus().isEmpty() &&
-                       sync->peaks(0, 12, 120) == originalPeaks;
+                return returned.elapsed() > 250 && audioWave->status().isEmpty() &&
+                       audioWave->peaks(0, 12, 120) == originalPeaks;
             })) return false;
             sync->select(0);
-            auto *plot = item("subtitleTimeline");
+            auto *plot = item("syncTimeline");
             if (!plot) return false;
             const auto wheel = [&](int delta, Qt::KeyboardModifiers modifiers = Qt::ControlModifier) {
                 const auto point = plot->mapToScene(plot->boundingRect().center());

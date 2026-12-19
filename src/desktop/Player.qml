@@ -23,8 +23,8 @@ FocusScope {
     // An invisible search field can still accept Space and horizontal arrows.
     onLoadedChanged: if (loaded) video.forceActiveFocus()
     // The Settings window takes the keys while it has focus. Otherwise the player's shortcuts would fire there too.
-    readonly property bool keysBlocked: modalOpen || settings.focused
-    readonly property bool modalOpen: home.modalOpen || downloads.visible || navigation.visible || settings.embedded || actions.visible || help.visible || whatsNew.visible
+    readonly property bool keysBlocked: modalOpen || settings.focused || equalizerDialog.focused
+    readonly property bool modalOpen: home.modalOpen || downloads.visible || navigation.visible || settings.embedded || equalizerDialog.embedded || actions.visible || help.visible || whatsNew.visible
     // Full-size panels need the regular window. The track prompt fits either size.
     onModalOpenChanged: if (modalOpen && miniPlayer) shell.restore()
     readonly property bool canControl: loaded && !episodes.editing && !syncPane.editing && !wave.editing && !clipDrawer.editingText && !keysBlocked && !next.visible
@@ -87,41 +87,40 @@ FocusScope {
     readonly property bool transcriptEnabled: false
     PanelMotion { id: side }
     PanelMotion { id: bottom }
-    PanelMotion { id: audioMotion }
     PanelMotion { id: clipMotion; opened: clips.editing }
     PanelMotion { id: episodeMotion; opened: root.showEpisodes && !root.compact }
     // The floating rail slides over the video, never resizing its framebuffer.
     PanelMotion { id: controlMotion; opened: !root.controlsIdle }
-    readonly property bool movingPanels: side.moving || episodeMotion.moving || bottom.moving || audioMotion.moving || clipMotion.moving || railHeight.running
+    readonly property bool movingPanels: side.moving || episodeMotion.moving || bottom.moving || clipMotion.moving || railHeight.running
     readonly property bool syncOpen: side.opened || bottom.opened
-    readonly property bool editingMedia: syncOpen || audioMotion.opened || clips.editing
-    readonly property real drawerInset: Math.max(wave.height * bottom.progress, audioSync.height * audioMotion.progress, clipDrawer.height * clipMotion.progress)
-    readonly property real editProgress: Math.max(side.progress, bottom.progress, audioMotion.progress, clipMotion.progress)
+    readonly property bool editingMedia: syncOpen || clips.editing
+    readonly property real drawerInset: Math.max(wave.height * bottom.progress, clipDrawer.height * clipMotion.progress)
+    readonly property real editProgress: Math.max(side.progress, bottom.progress, clipMotion.progress)
     onSyncOpenChanged: subtitleSync.setActive(syncOpen)
     function closeSync() {
         side.opened = false
         bottom.opened = false
-        audioMotion.opened = false
     }
     function toggleAudioSync() {
-        if (!audioMotion.opened && !(loaded && !compact && playback.hasVideo)) return
-        const opening = !audioMotion.opened
-        closeSync()
-        if (clips.editing) clips.toggle()
-        feedback.dismiss()
-        audioMotion.opened = opening
-        if (opening) audioSync.focusTimeline()
-        else if (loaded) video.forceActiveFocus()
+        if (loaded && !compact && playback.hasVideo) openSync(true, true)
     }
-    function openSync(visual) {
+    function openSync(visual, audio = false) {
         if (!visual && !transcriptEnabled) return
         if (root.compact) shell.restore()
         if (clips.editing) clips.toggle()
-        if (!visual && !side.opened && width < 602) root.showEpisodes = false
         feedback.dismiss()
-        audioMotion.opened = false
-        if (visual) bottom.opened = !bottom.opened
-        else side.opened = !side.opened
+        if (visual) {
+            if (bottom.opened && wave.audioSelected === audio) {
+                bottom.opened = false
+            } else {
+                bottom.opened = true
+                wave.selectTrack(audio)
+                return
+            }
+        } else {
+            if (!side.opened && width < 602) root.showEpisodes = false
+            side.opened = !side.opened
+        }
         if (loaded) video.forceActiveFocus()
     }
     Rectangle {
@@ -180,22 +179,14 @@ FocusScope {
             onLineRequested: time => wave.showLine(time)
         }
     }
-    VisualSubtitleDrawer {
+    SyncDrawer {
         id: wave; objectName: "visualSync"
         enabled: bottom.opened; visible: opacity > 0; opacity: bottom.progress
         width: parent.width
         height: Math.min(291, Math.max(165, parent.height * .48), Math.max(96, parent.height - rail.height - 24))
         y: parent.height - height * bottom.progress
         z: 4
-        onCloseRequested: root.openSync(true)
-    }
-    AudioSyncDrawer {
-        id: audioSync; objectName: "audioSync"
-        enabled: audioMotion.opened; visible: opacity > 0; opacity: audioMotion.progress
-        width: parent.width; height: wave.height
-        y: parent.height - height * audioMotion.progress
-        z: 4
-        onCloseRequested: root.toggleAudioSync()
+        onCloseRequested: bottom.opened = false
     }
     ClipDrawer {
         id: clipDrawer; objectName: "clipDrawer"
@@ -415,11 +406,15 @@ FocusScope {
                 glyph: "tick"; indicator: null
                 checkable: true; autoExclusive: true
                 checked: prefs.equalizer === preset
-                onTriggered: prefs.equalizer = preset
+                onTriggered: {
+                    prefs.equalizer = preset
+                    if (preset === "custom") equalizerDialog.open()
+                }
             }
             Preset { preset: "flat"; text: qsTr("Flat") }
             Preset { preset: "bass"; text: qsTr("Bass boost") }
             Preset { preset: "vocal"; text: qsTr("Vocal clarity") }
+            Preset { preset: "custom"; text: qsTr("Custom…") }
         }
         Divider {}
         Command {
@@ -438,7 +433,7 @@ FocusScope {
         Command { glyph: "audio"; text: qsTr("Visual subtitle sync…"); keys: help.primary + "S"; onTriggered: root.openSync(true) }
         Command {
             objectName: "menuAudioSync"
-            glyph: "audio"; text: qsTr("Audio sync…"); keys: help.primaryShift + "S"
+            glyph: "audio"; text: qsTr("Audio sync…")
             enabled: !root.compact && playback.hasVideo; onTriggered: root.toggleAudioSync()
         }
         Command { glyph: "search"; text: qsTr("Find subtitles online…"); keys: help.primaryShift + "D"; onTriggered: downloads.open() }
@@ -488,8 +483,8 @@ FocusScope {
     readonly property bool canOpenMenu: !modalOpen && !next.visible && !toolPopup.visible
     readonly property bool canEditClip: canControl && !compact && (clips.canExport || clips.editing)
     readonly property bool clipEditing: clips.editing
-    readonly property bool visualSyncOpen: bottom.opened
-    readonly property bool audioSyncOpen: audioMotion.opened
+    readonly property bool visualSyncOpen: bottom.opened && !wave.audioSelected
+    readonly property bool audioSyncOpen: bottom.opened && wave.audioSelected
     AudioPalette {
         id: audioPalette
         objectName: "audioPalette"
@@ -503,6 +498,11 @@ FocusScope {
         }
     }
     Preferences { id: settings }
+    EqualizerDialog {
+        id: equalizerDialog
+        // It opens from a menu that has closed by now, so the keys would have nowhere to go.
+        onEmbeddedChanged: if (!embedded && root.loaded) video.forceActiveFocus()
+    }
     PanelPopup {
         id: next
         objectName: "nextPrompt"
@@ -638,10 +638,8 @@ FocusScope {
         objectName: "escape"; sequence: "Escape"; enabled: !next.visible && !toolPopup.visible && !root.keysBlocked && !home.editing && !wave.editing && !clipDrawer.editingText
         onActivated: {
             if (wave.gesture) wave.cancelDrag()
-            else if (audioSync.gesture) audioSync.cancelDrag()
             else if (root.showEpisodes) root.showEpisodes = false
-            else if (bottom.opened) root.openSync(true)
-            else if (audioMotion.opened) root.toggleAudioSync()
+            else if (bottom.opened) bottom.opened = false
             else if (side.opened) root.openSync(false)
             else if (clips.editing) clips.toggle()
             else shell.restore()
@@ -652,12 +650,11 @@ FocusScope {
     // An audio-only file has no picture to match.
     readonly property bool canSyncAudio: canToggleSync && playback.hasVideo
     Shortcut {
-        objectName: "toggleAudioSync"; sequence: "Ctrl+Shift+S"; enabled: root.canSyncAudio; autoRepeat: false
-        onActivated: root.toggleAudioSync()
-    }
-    Shortcut {
         objectName: "toggleVisualSync"; sequence: "Ctrl+S"; enabled: root.canToggleSync; autoRepeat: false
-        onActivated: root.openSync(true)
+        onActivated: {
+            if (bottom.opened) bottom.opened = false
+            else root.openSync(true, !subtitleSync.hasTrack && wave.hasAudio)
+        }
     }
     Shortcut {
         objectName: "toggleSubtitleTiming"; sequence: "Ctrl+Alt+S"; autoRepeat: false
@@ -728,7 +725,7 @@ FocusScope {
         onActivated: if (bottom.opened) wave.focusSearch(); else shell.toggleFullscreen()
     }
     Shortcut {
-        sequence: "Ctrl+Z"; enabled: root.canControl && bottom.opened && !wave.gesture && subtitleSync.canUndo
+        objectName: "undoSyncShift"; sequence: "Ctrl+Z"; enabled: root.canControl && bottom.opened && !wave.gesture && subtitleSync.canUndo
         onActivated: subtitleSync.undo()
     }
 }

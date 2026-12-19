@@ -105,6 +105,7 @@ Before the doors
 00:00:06,100 --> 00:00:06,250
 The second door
 SUBTITLES
+cp "$tmp/Sync/Bursts.srt" "$tmp/Sync/Silent.srt"
 # Steady tones for crossfade. Every file in a folder sounds different.
 mkdir -p "$tmp/Blend/Short" "$tmp/Blend/Broken" "$tmp/Blend/Hidden" "$tmp/Blend/Cut" "$tmp/Blend/Gone"
 tone() { ffmpeg -nostdin -loglevel error -f lavfi -i "aevalsrc=0.8*sin(2*PI*$1*t):s=48000:d=$2" "$3"; }

@@ -84,6 +84,9 @@ if(BUILD_TESTING)
     add_executable(desktop-media-tests DesktopMediaTests.cpp)
     target_link_libraries(desktop-media-tests PRIVATE Qt6::Gui)
     add_test(NAME desktop-media COMMAND desktop-media-tests)
+    add_executable(window-placement-tests WindowPlacementTests.cpp WindowPlacement.cpp)
+    target_link_libraries(window-placement-tests PRIVATE Qt6::Gui)
+    add_test(NAME window-placement COMMAND window-placement-tests)
     add_executable(default-player-tests DefaultPlayerTests.cpp DefaultPlayer.cpp DefaultPlayer.h)
     if(UNIX)
         target_sources(default-player-tests PRIVATE DefaultPlayerLinux.cpp LinuxIntegration.cpp LinuxIntegration.h)
@@ -124,6 +127,7 @@ if(BUILD_TESTING)
 endif()
 add_executable(player-qt main.cpp AppIcon.cpp Playback.cpp Playback.h PlaybackErrors.cpp PlaybackErrors.h History.cpp History.h Navigation.cpp Navigation.h
     DesktopMedia.cpp DesktopMedia.h DesktopMenus.cpp DesktopMenus.h SingleInstance.cpp SingleInstance.h
+    WindowPlacement.cpp WindowPlacement.h
     AudioWaveform.cpp AudioWaveform.h
     AudioEqualizer.cpp AudioEqualizer.h Crossfade.cpp Crossfade.h
     SubtitleSync.cpp SubtitleSync.h ClipExport.cpp ClipExport.h ClipFormat.cpp ClipFormat.h
@@ -137,11 +141,11 @@ target_link_libraries(player-qt PRIVATE player-updates)
 qt_add_resources(player-qt ui PREFIX "/" FILES Player.qml AudioPresentation.qml IconButton.qml Glyph.qml FeedbackCard.qml
     MiniPlayerControls.qml WindowGrip.qml
     update/stage-mac.sh update/relaunch-mac.sh update/windows.ps1 update/windows-msi.ps1 update/install-deb.sh update/install-appimage.sh
-    ClipDrawer.qml SubtitleSyncPanel.qml VisualSubtitleDrawer.qml AudioSyncDrawer.qml WaveTimeline.qml WaveControls.qml SyncButton.qml CueRow.qml PanelPopup.qml
+    ClipDrawer.qml SubtitleSyncPanel.qml SyncDrawer.qml SyncAdjustments.qml WaveTimeline.qml WaveControls.qml SyncButton.qml CueRow.qml PanelPopup.qml
     Timeline.qml Tools.qml Episodes.qml PipHandles.qml History.qml Navigation.qml Preferences.qml Shortcuts.qml UpdatesPage.qml
     WhatsNew.qml RELEASES.md
     InterfaceStyle.qml ControllerRail.qml AppearancePage.qml ControllerPage.qml PlaybackPage.qml
-    VideoPage.qml AudioPage.qml DefaultPlayerCard.qml
+    VideoPage.qml AudioPage.qml EqualizerBands.qml EqualizerDialog.qml DefaultPlayerCard.qml
     SubtitlesPage.qml FinderPage.qml TVmazePage.qml OpenSubtitlesPage.qml OpenSubtitlesPanel.qml OpenSubtitlesAlert.qml
     HistoryGlyph.qml HistoryDetails.qml HistoryFiles.qml SettingsCard.qml SettingsText.qml SettingsButton.qml
     SettingsCheck.qml SettingsChoice.qml SettingsSegments.qml SettingsSlider.qml SettingsField.qml)

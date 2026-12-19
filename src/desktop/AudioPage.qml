@@ -6,6 +6,7 @@ import PlayerPrototype 1.0
 Column {
     id: page
     readonly property bool compact: Window.height < 600
+    signal revealBands(Item section)
     spacing: compact ? 8 : 20
     SettingsText { title: true; text: qsTr("Audio") }
     DefaultPlayerCard { forAudio: true }
@@ -103,6 +104,7 @@ Column {
         }
     }
     SettingsCard {
+        id: equalizer
         spacing: page.compact ? 8 : 12
         SettingsSlider {
             label: qsTr("Crossfade"); field: "crossfade"
@@ -131,18 +133,71 @@ Column {
             SettingsSegments {
                 id: sounds
                 objectName: "equalizerSounds"
-                readonly property var keys: ["flat", "bass", "vocal"]
+                readonly property var keys: ["flat", "bass", "vocal", "custom"]
                 x: parent.stacked ? 0 : parent.width - width
                 y: parent.stacked ? heading.height + 8 : 0
                 label: qsTr("Equalizer")
-                options: [qsTr("Flat"), qsTr("Bass boost"), qsTr("Vocal clarity")]
+                options: [qsTr("Flat"), qsTr("Bass boost"), qsTr("Vocal clarity"), qsTr("Custom")]
                 current: keys.indexOf(prefs.equalizer)
-                onChosen: index => prefs.equalizer = keys[index]
+                onChosen: index => {
+                    // Scroll along while the bands grow, so they end up in view.
+                    tuning.following = keys[index] === "custom" && !tuning.shown
+                    prefs.equalizer = keys[index]
+                }
             }
         }
-        SettingsText {
-            secondary: true
-            text: qsTr("Applies to audio files. Videos keep their original sound.")
+        // No spacing here, so the card's own spacing doesn't jump when the bands appear.
+        Column {
+            id: details
+            width: parent.width
+            SettingsText {
+                secondary: true
+                text: qsTr("Applies to audio files. Videos keep their original sound.")
+            }
+            Item {
+                id: tuning
+                objectName: "equalizerTuning"
+                readonly property bool shown: prefs.equalizer === "custom"
+                property bool following: false
+                width: parent.width
+                // Hidden bands must not take Tab focus.
+                visible: height > 0
+                // Only showing and hiding animate. A new window size applies at once.
+                property real progress: shown ? 1 : 0
+                // Unrounded, so the last step of the animation always changes the height.
+                height: progress * (bands.y + bands.implicitHeight)
+                onShownChanged: if (!shown) following = false
+                clip: true
+                Behavior on progress { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
+                onHeightChanged: {
+                    if (!following) return
+                    // Lay the page out now, so Settings scrolls to where the card ends this frame.
+                    details.forceLayout()
+                    equalizer.column.forceLayout()
+                    page.forceLayout()
+                    page.revealBands(tuning)
+                    // A Behavior's animation doesn't report when it stops, so finish here.
+                    if (progress === 1) following = false
+                }
+                Column {
+                    id: bands
+                    y: page.compact ? 8 : 12
+                    width: parent.width; spacing: page.compact ? 8 : 12
+                    opacity: tuning.shown ? 1 : 0
+                    Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+                    EqualizerBands {
+                        width: parent.width
+                        compact: page.compact
+                        levels: prefs.customBands
+                        onMoved: (band, gain) => prefs.setCustomBand(band, gain)
+                    }
+                    SettingsButton {
+                        objectName: "resetEqualizer"
+                        text: qsTr("Reset bands")
+                        onClicked: prefs.resetCustomBands()
+                    }
+                }
+            }
         }
     }
 }

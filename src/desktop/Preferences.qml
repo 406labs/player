@@ -214,9 +214,13 @@ Item {
                     let parent = focused
                     while (parent && parent !== pageLoader) parent = parent.parent
                     if (!parent) return
+                    reveal(focused)
+                }
+                function reveal(item) {
                     const view = scroll.contentItem
-                    const top = focused.mapToItem(view.contentItem, 0, 0).y - 12, bottom = top + focused.height + 24
-                    if (top < view.contentY) view.contentY = Math.max(0, top)
+                    const top = item.mapToItem(view.contentItem, 0, 0).y - 12, bottom = top + item.height + 24
+                    // Something taller than the view shows its top.
+                    if (top < view.contentY || bottom - top > view.height) view.contentY = Math.max(0, top)
                     else if (bottom > view.contentY + view.height)
                         view.contentY = Math.min(bottom, view.contentHeight) - view.height
                 }
@@ -243,7 +247,7 @@ Item {
             Component { id: layoutPage; ControllerPage {} }
             Component { id: generalPage; PlaybackPage {} }
             Component { id: videoPage; VideoPage {} }
-            Component { id: audioPage; AudioPage {} }
+            Component { id: audioPage; AudioPage { onRevealBands: item => scroll.reveal(item) } }
             Component { id: subtitlePage; SubtitlesPage { onDownloads: sidebar.select(5) } }
             Component { id: finderPage; FinderPage {} }
             Component { id: onlinePage; OpenSubtitlesPage { onStyling: sidebar.select(3) } }

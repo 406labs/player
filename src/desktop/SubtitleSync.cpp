@@ -99,9 +99,16 @@ QByteArray styledSource(const QByteArray &ass, const SubtitleTiming *timing) {
 }
 }
 
-SubtitleSync::SubtitleSync(Playback &player) : player(player), wave(player, .25) {
-    connect(&wave, &AudioWaveform::changed, this, &SubtitleSync::waveformChanged);
-    connect(&player, &Playback::mediaChanging, this, &SubtitleSync::clear);
+SubtitleSync::SubtitleSync(Playback &player, const AudioWaveform &wave) : player(player), wave(wave) {
+    connect(&player, &Playback::mediaChanging, this, [this] {
+        history.clear();
+        audioKey.clear();
+        clear();
+    });
+    connect(&player, &Playback::audioDelayEdited, this, [this](double previous) {
+        history.append(Shift{{}, previous});
+        emit historyChanged();
+    });
     connect(&player, &Playback::mediaReady, this, &SubtitleSync::refresh);
     connect(&player, &Playback::tracksChanged, this, &SubtitleSync::refresh);
     connect(&player, &Playback::changed, this, &SubtitleSync::positionChanged);
@@ -109,7 +116,8 @@ SubtitleSync::SubtitleSync(Playback &player) : player(player), wave(player, .25)
         if (committing || key.isEmpty() || key != this->player.subtitleKey) return;
         const auto next = this->player.timing();
         if (next.offset == timing.offset && next.rate == timing.rate && next.shifts == timing.shifts) return;
-        history.append(timing);
+        history.append(Shift{timing, {}});
+        emit historyChanged();
         timing = next;
         anchor.reset();
         if (!timing.shifts.isEmpty() && !cues.isEmpty()) render(timing);
@@ -123,28 +131,30 @@ SubtitleSync::~SubtitleSync() {
 
 void SubtitleSync::setActive(bool value) {
     active = value;
-    if (!active) wave.stop();
-    else { refresh(); positionChanged(); }
+    if (active) { refresh(); positionChanged(); }
 }
 
 void SubtitleSync::clear() {
     stop(extractor);
-    wave.clear();
     removeRendered(false);
     cues.clear(); source.clear(); ass.clear();
     key.clear(); label.clear(); search.clear(); message.clear();
-    history.clear(); searchText.clear(); anchor.reset();
+    forgetShifts(false);
+    searchText.clear(); anchor.reset();
     selection = originalId = -1;
     timing = {};
     requested = false;
     rebuild();
     emit selectionChanged();
-    emit waveformChanged();
     emit sourceChanged();
 }
 
 void SubtitleSync::refresh() {
     if (!player.loaded || committing) return;
+    if (audioKey != player.audioKey) {
+        audioKey = player.audioKey;
+        forgetShifts(true);
+    }
     if (key != player.subtitleKey) {
         clear();
         key = player.subtitleKey;
@@ -284,6 +294,14 @@ void SubtitleSync::shift(double delta, bool following) {
     commit(next);
 }
 
+void SubtitleSync::shiftBoth(double delta) {
+    if (!player.hasVideo || audioKey.isEmpty() || audioKey != player.audioKey ||
+        !std::isfinite(delta) || qAbs(delta) < .000001) return;
+    auto next = timing;
+    next.offset += delta;
+    commit(next, false, player.audioDelay + delta);
+}
+
 void SubtitleSync::match(bool second) {
     if (selection < 0) return;
     auto next = timing;
@@ -304,13 +322,36 @@ void SubtitleSync::match(bool second) {
 }
 
 void SubtitleSync::reset() { commit({}); }
-void SubtitleSync::undo() {
-    if (!canUndo()) return;
-    const auto target = history.constLast();
-    commit(target, true);
+void SubtitleSync::forgetShifts(bool audio) {
+    // When just one track changes, paired edits remain undoable on the other.
+    for (auto &shift : history) {
+        if (audio) shift.audio.reset();
+        else shift.subtitles.reset();
+    }
+    history.removeIf([](const Shift &shift) { return !shift.audio && !shift.subtitles; });
+    emit historyChanged();
 }
 
-bool SubtitleSync::commit(const SubtitleTiming &value, bool undoing) {
+void SubtitleSync::applyAudio(double delay) {
+    player.record.setDelay(true, audioKey, delay);
+    player.applyTiming(true, audioKey);
+}
+
+void SubtitleSync::undo() {
+    if (!canUndo() || !player.loaded) return;
+    const auto target = history.constLast();
+    if (target.audio && (audioKey.isEmpty() || audioKey != player.audioKey)) return;
+    if (target.subtitles) {
+        commit(*target.subtitles, true, target.audio);
+        return;
+    }
+    history.removeLast();
+    applyAudio(*target.audio);
+    player.save();
+    emit historyChanged();
+}
+
+bool SubtitleSync::commit(const SubtitleTiming &value, bool undoing, std::optional<double> audio) {
     if (key.isEmpty() || player.subtitleKey != key || !player.loaded || !std::isfinite(value.offset)) return false;
     if (timing.offset == value.offset && timing.rate == value.rate && timing.shifts == value.shifts) {
         anchor.reset();
@@ -324,11 +365,13 @@ bool SubtitleSync::commit(const SubtitleTiming &value, bool undoing) {
     }
     // Pop only after the renderer accepts the replacement. A failed edit is retryable.
     if (undoing) history.removeLast();
-    else history.append(timing);
+    else history.append(Shift{timing, audio ? std::optional(player.audioDelay) : std::nullopt});
+    emit historyChanged();
     timing = value;
     anchor.reset();
     player.record.setSubtitleTiming(key, timing);
     committing = true;
+    if (audio) applyAudio(*audio);
     if (timing.shifts.isEmpty()) player.applyTiming(false, key);
     else {
         player.subtitleDelay = timing.offset;
@@ -406,10 +449,6 @@ bool SubtitleSync::exportTo(const QString &path, bool preserveStyle) const {
     return !data.isEmpty() && out.open(QIODevice::WriteOnly) && out.write(data) == data.size() && out.commit();
 }
 
-void SubtitleSync::waveform(double start, double span) {
-    if (active) wave.waveform(start, span);
-}
-
 QVariantList SubtitleSync::range(double start, double span) const {
     QVariantList result;
     for (auto it = starts.cbegin(); it != starts.cend() && it.key() < start + span; ++it) {
@@ -422,7 +461,7 @@ QVariantList SubtitleSync::range(double start, double span) const {
     return result;
 }
 
-double SubtitleSync::snap(double delta, double tolerance) const {
+double SubtitleSync::snap(double delta, double tolerance, bool snapToAudio) const {
     if (selection < 0 || selection >= cues.size()) return delta;
     const auto &cue = cues.at(selection);
     double adjustment = 0;
@@ -435,7 +474,8 @@ double SubtitleSync::snap(double delta, double tolerance) const {
             }
         };
         consider(player.position);
-        for (const double sound : wave.soundsAround(at)) consider(sound);
+        // When both tracks move, the waveform is no longer a fixed target.
+        if (snapToAudio) for (const double sound : wave.soundsAround(at)) consider(sound);
     }
     return delta + adjustment;
 }
