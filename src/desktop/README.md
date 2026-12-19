@@ -86,7 +86,9 @@ Player Dev uses the Mac bundle ID `com.406labs.player.qt-prototype`, the Windows
 
 On Windows and Linux the CMake option `PLAYER_DEV_BUILD` decides this. It is on by default. Pass `-DPLAYER_DEV_BUILD=OFF` for a build that is Player in every respect. The [release workflow](../../.github/workflows/release.yml) does, for every Windows and Linux package it makes, pull requests included. [qualify.sh](qualify.sh) and [prepare-appimage.sh](update/prepare-appimage.sh) pass further arguments to CMake. On macOS the option changes nothing: the [local bundle](#macos-development-app) is always Player Dev, and packaging Player.app removes the name, the marker and the badged icon.
 
-The window opens at 1120 × 740 when space allows. On **History**, the heading, search field, cards and expanded files scroll together beneath the fixed toolbar. Use Command+F on macOS or Ctrl+F elsewhere to return to search.
+On first launch the window opens at 1120 × 740 when space allows. Player remembers its last normal size and position, even if you quit in fullscreen, maximized, PiP or the mini player. On Wayland the desktop chooses the position. If the saved display is gone or its layout changed, Player fits the window on the main display.
+
+On **History**, the heading, search field, cards and expanded files scroll together beneath the fixed toolbar. Use Command+F on macOS or Ctrl+F elsewhere to return to search.
 
 When History contains both videos and audio, choose **All**, **Videos** or **Audio**. Search works within the selected view. History groups files by folder, with separate cards for audio and video. Removing a folder’s audio keeps its videos in History, and vice versa.
 
