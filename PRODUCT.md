@@ -46,7 +46,7 @@ Visitors are on a desktop or laptop deciding whether to install, or on a phone f
 
 ## Evidence on Hand
 
-- `site/media/`: captures of the current Mac app (a build of `main` after #142, ahead of Player 1.3.1, in the default Mono dark theme, 2026-12-18): skip-intro, episodes, subtitle-sync, history, audio (Horizon visualizer) and mini-player. A demo library built from Blender open movies: "Open Movie Anthology" episodes with an "Intro" chapter, Tears of Steel with its English subtitles, and the Elephants Dream soundtrack.
+- `site/media/`: captures of the current Mac app (a build of `main` after #142, ahead of Player 1.4.0, in the default Mono dark theme, 2026-12-18): skip-intro, episodes, subtitle-sync, history, audio (Horizon visualizer) and mini-player. A demo library built from Blender open movies: "Open Movie Anthology" episodes with an "Intro" chapter, Tears of Steel with its English subtitles, and the Elephants Dream soundtrack.
 - `docs/screenshots/`: the pre-1.0 Mac interface, kept for the README's "Earlier versions" section.
 - Screenshot media credits: Big Buck Bunny and Tears of Steel, © Blender Foundation, CC BY 3.0; Elephants Dream soundtrack by Jan Morgenstern, © Blender Foundation, CC BY 2.5. Credit required.
 - No testimonials, download counts, press or reviews exist. Do not invent any.

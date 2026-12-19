@@ -4,7 +4,7 @@ Player shows these notes in **Settings → Updates → What’s New** and **Help
 
 Give each version a `## X.Y.Z (YYYY-MM-DD)` heading, newest first, with the planned release date. Inside it, use `###` headings, paragraphs and single-level `-` lists with bold, code and links. Leave downloads and install steps to the GitHub release. Player also reads that page to preview an available update, skipping sections whose heading starts with Install, Upgrading or Download.
 
-## 1.3.1 (2026-12-18)
+## 1.4.0 (2026-12-19)
 
 ### Sync audio and subtitles
 
