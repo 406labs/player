@@ -55,7 +55,7 @@ def fields(release):
     values = {
         "version": version,
         # The site can deploy before the new stable packages are published.
-        "glibc-x64": "2.35" if tuple(map(int, version.split("."))) >= (1, 3, 1) else "2.39",
+        "glibc-x64": "2.35" if tuple(map(int, version.split("."))) >= (1, 4, 0) else "2.39",
         "tag": tag,
         "notes": release["html_url"],
         "date": f"{published:%B} {published.day}, {published.year}",
