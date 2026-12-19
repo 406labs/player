@@ -54,6 +54,8 @@ def fields(release):
     published = datetime.date.fromisoformat(release["published_at"][:10])
     values = {
         "version": version,
+        # The site can deploy before the new stable packages are published.
+        "glibc-x64": "2.35" if tuple(map(int, version.split("."))) >= (1, 3, 1) else "2.39",
         "tag": tag,
         "notes": release["html_url"],
         "date": f"{published:%B} {published.day}, {published.year}",

@@ -4,6 +4,33 @@ Player shows these notes in **Settings → Updates → What’s New** and **Help
 
 Give each version a `## X.Y.Z (YYYY-MM-DD)` heading, newest first, with the planned release date. Inside it, use `###` headings, paragraphs and single-level `-` lists with bold, code and links. Leave downloads and install steps to the GitHub release. Player also reads that page to preview an available update, skipping sections whose heading starts with Install, Upgrading or Download.
 
+## 1.3.1 (2026-12-18)
+
+### Sync audio and subtitles
+
+Press **Ctrl+S** (**Command+S** on macOS) to see the audio waveform and subtitle lines on one timeline. Pause at a clear moment, like a door closing, and drag the sound into place. Click either offset to switch tracks, or hold **Shift** as you start dragging to move both together. Player remembers the timing for each file and track.
+
+### Picture and sound
+
+- If a video looks stretched, press **R** to cycle through aspect ratios or choose one under **View → Aspect Ratio**. Turn on **Remember aspect ratio for each video** in **Settings → Video** to keep the correction.
+- Right-click the music visualizer and choose **Equalizer → Custom…** to adjust five bands from bass to treble. You can try a preset and return to **Custom** without losing your adjustments.
+
+### Windows and settings
+
+- Player reopens at the last normal window size and position, even if you quit in fullscreen, maximized, picture in picture or the mini player. On Wayland, the desktop chooses the position.
+- Settings opens inside the main window and stays with you in fullscreen. In picture in picture and the mini player, Settings opens separately. Switching back keeps your edits.
+
+### History
+
+- Player starts faster when History contains many folders.
+- Removed a card or file by mistake? Choose **Undo** within five seconds to restore it with its progress and bookmarks.
+- TVmaze posters and episode details load sooner for shows that share a name. Choosing a show for a video without an episode number now affects only that video. You may need to repeat an earlier choice once.
+
+### macOS and Linux
+
+- A slow Finder comment save no longer interrupts the video with an error. You can check the save status in **Settings → Finder**.
+- The x64 AppImage now runs on Ubuntu 22.04 and other distributions with glibc 2.35 or newer. The ARM64 AppImage still requires glibc 2.39 or newer.
+
 ## 1.3.1-beta.4 (2026-12-18)
 
 ### Sync audio and subtitles together
