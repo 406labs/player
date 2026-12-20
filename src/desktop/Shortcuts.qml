@@ -158,9 +158,8 @@ PanelPopup {
                     Entry { action: qsTr("Audio earlier / later"); keys: panel.shift + "[ / ]" }
                     Entry { action: qsTr("Find a line in visual sync"); keys: panel.primary + "F" }
                     Entry { action: qsTr("Undo audio or subtitle shift"); keys: panel.primary + "Z" }
-                    Entry { action: qsTr("Shift 0.1s / 0.01s in sync"); keys: "← / → · " + panel.shift + "← / →" }
                     Entry { action: qsTr("Move audio and subtitles together"); keys: panel.shift + qsTr("Drag") }
-                    Entry { action: qsTr("Shift from selected line"); keys: panel.primary + "← / →" }
+                    Entry { action: qsTr("Shift from selected line 0.1s / 0.01s"); keys: panel.primary + "← / → · " + panel.primaryShift + "← / →" }
 
                     Section { text: qsTr("Clip export") }
                     Entry { action: qsTr("Mark clip start / end"); keys: panel.alt + "[ / " + panel.alt + "]" }

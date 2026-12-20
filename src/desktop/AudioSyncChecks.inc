@@ -114,11 +114,24 @@
             if (!output.isEmpty()) capture().save(output + ".audio-sync.png");
 
             // Before any click, so nothing but opening the panel gives the timeline focus.
-            if (window.activeFocusItem() != plot || !keyPress(Qt::Key_Right) || !offsetIs(.1) || std::abs(player.position - 6.) > .01) {
-                qCritical() << "FAIL arrow keys adjust audio as soon as the panel opens" << window.activeFocusItem() << player.audioDelay << player.position;
+            if (window.activeFocusItem() != plot) {
+                qCritical() << "FAIL opening the panel focuses the timeline" << window.activeFocusItem();
                 return false;
             }
-            qInfo("PASS arrow keys adjust audio as soon as the panel opens");
+            // Plain and Shift arrows seek as everywhere else, without moving either track.
+            struct Seek { Qt::Key key; Qt::KeyboardModifiers modifiers; double target; };
+            for (const Seek &seek : {Seek{Qt::Key_Left, Qt::ShiftModifier, 1.}, Seek{Qt::Key_Right, Qt::NoModifier, 11.},
+                                     Seek{Qt::Key_Left, Qt::NoModifier, 1.}, Seek{Qt::Key_Right, Qt::ShiftModifier, 6.}}) {
+                if (!keyPress(seek.key, seek.modifiers) || !until("arrow keys seek in the sync timeline and leave timing alone", [&] {
+                    return std::abs(player.position - seek.target) < .01 && offsetIs(0) && std::abs(player.timing().offset - .5) < .001
+                        && window.activeFocusItem() == plot;
+                })) return false;
+            }
+            if (!keyPress(Qt::Key_Right, Qt::ControlModifier) || !offsetIs(.1) || std::abs(player.position - 6.) > .01) {
+                qCritical() << "FAIL Ctrl+arrow adjusts audio as soon as the panel opens" << player.audioDelay << player.position;
+                return false;
+            }
+            qInfo("PASS Ctrl+arrow adjusts audio as soon as the panel opens");
             player.setDelay(true, 0);
 
             {
@@ -219,15 +232,20 @@
                 return root.property("visualSyncOpen").toBool() && offsetIs(-.4) && soundAt(*audioWave, 6.) &&
                     std::abs(player.timing().offset - .7) < .001 && frameCode(video) == picture;
             })) return false;
-            if (!keyPress(Qt::Key_Right, Qt::ShiftModifier) || !until("the fine step only changes subtitle timing", [&] {
-                return offsetIs(-.4) && std::abs(player.timing().offset - .71) < .001;
+            // The dragged second line (6.1 s) stays selected, so the fine step starts there.
+            const auto fineStep = [&] {
+                return std::abs(player.timing().offset - .7) < .001 && !player.timing().shift(1.) &&
+                    std::abs(player.timing().shift(6.1) - .01) < .001;
+            };
+            if (!keyPress(Qt::Key_Right, Qt::ControlModifier | Qt::ShiftModifier) || !until("the fine step only changes subtitle timing", [&] {
+                return offsetIs(-.4) && fineStep();
             })) return false;
             click(item("syncReset"), .5);
             if (!until("resetting subtitles keeps the audio correction", [&] {
                 return offsetIs(-.4) && !sync->adjusted() && !player.timing().offset;
             })) return false;
             click(item("audioSyncOffset"), .5);
-            if (!keyPress(Qt::Key_Right) || !until("the audio offset button directs arrow keys back to audio", [&] {
+            if (!keyPress(Qt::Key_Right, Qt::ControlModifier) || !until("the audio offset button directs arrow keys back to audio", [&] {
                 return offsetIs(-.3) && !sync->adjusted() && frameCode(video) == picture;
             })) return false;
             click(item("syncReset"), .5);
@@ -238,7 +256,7 @@
             })) return false;
             click(undoShift, .5);
             if (!until("Undo reaches the preceding subtitle reset with audio still selected", [&] {
-                return offsetIs(-.4) && std::abs(player.timing().offset - .71) < .001;
+                return offsetIs(-.4) && fineStep();
             })) return false;
             if (!undoKey() || !undoKey() || !until("Undo reverses the subtitle step and drag independently of audio", [&] {
                 return offsetIs(-.4) && std::abs(player.timing().offset - .5) < .001;
@@ -288,8 +306,9 @@
             release(3.);
             if (!until("a click seeks without changing the offset", [&] { return std::abs(player.position - 3.) < .05 && offsetIs(0); })) return false;
 
-            if (!keyPress(Qt::Key_Left) || !offsetIs(-.1) || !keyPress(Qt::Key_Right, Qt::ShiftModifier) || !offsetIs(-.09)) {
-                qCritical() << "FAIL arrow keys adjust audio by 0.1 and 0.01 seconds" << player.audioDelay;
+            if (!keyPress(Qt::Key_Left, Qt::ControlModifier) || !offsetIs(-.1) ||
+                !keyPress(Qt::Key_Right, Qt::ControlModifier | Qt::ShiftModifier) || !offsetIs(-.09) || std::abs(player.position - 3.) > .05) {
+                qCritical() << "FAIL Ctrl+arrow keys adjust audio by 0.1 and 0.01 seconds" << player.audioDelay << player.position;
                 return false;
             }
             click(item("syncReset"), .5);

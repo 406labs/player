@@ -116,8 +116,7 @@ Open a local file, drop it into the window, or pass its path on the command line
 | Mark clip start / end | Alt+[ / Alt+] |
 | Open or close clip editor | Ctrl+Alt+E |
 | Adjust a focused trim handle by one frame or one second | Left or Right / Shift with Left or Right |
-| Adjust the selected sync track by 0.1 or 0.01 seconds | Left or Right / Shift with Left or Right |
-| Shift subtitles from the selected line onward | Hold Ctrl (Command on macOS) with the arrows |
+| Shift subtitles from the selected line onward by 0.1 or 0.01 seconds | Ctrl with Left or Right / Ctrl+Shift with Left or Right (Command on macOS) |
 | Skip detected intro or outro | I |
 | Settings / keyboard shortcuts | Ctrl+, / Ctrl+/ |
 | Skip 10 seconds / 5 seconds | Left or Right / Shift with Left or Right |
@@ -195,7 +194,7 @@ Press **Ctrl+S** (Command+S on macOS) to open or close the sync timeline below t
 - **Audio** — Pause on a moment you can hear, such as a door closing. Drag the sound in the waveform to the playhead. Playback pauses during the drag. Clicking the waveform seeks. Each file and audio track keeps its own offset. Audio Sync works without subtitles and requires a video.
 - **Subtitles** — Drag a block to shift the subtitle track. Hold Ctrl as you start dragging to shift that line and all later lines. You can still adjust subtitles on a silent video. Picture-based subtitles have no editable blocks.
 
-With the timeline focused, use Left and Right to adjust the selected track. Each press moves timing by 0.1 seconds, or 0.01 seconds with Shift.
+Left and Right still skip 10 seconds, or 5 seconds with Shift, while the timeline is open. Use [ and ] to move subtitles and Shift with [ and ] to move audio, 0.1 seconds per press. With the timeline focused, Ctrl (Command on macOS) with Left or Right shifts subtitles from the selected line onward by 0.1 seconds, or 0.01 seconds with Shift as well. With audio selected, the same keys move the audio.
 
 Hold **Shift** when you start dragging the waveform or a subtitle block to move both tracks together. Their relative timing stays the same. One Undo restores both offsets. **Reset** clears the selected track’s timing corrections. **Undo shift** (Ctrl+Z) reverses audio and subtitle changes in the order you made them, starting with the most recent. Switching tracks clears the edits you can undo for that track. Opening another file clears the whole undo history.
 

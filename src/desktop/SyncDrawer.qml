@@ -309,14 +309,16 @@ Rectangle {
         x: wave.inset; y: tools.y + 36; width: parent.width - 2*x
         height: Math.max(1, parent.height - y - (wave.shortDrawer ? 4 : 32))
         Accessible.name: qsTr("Audio and subtitle timeline")
+        // Plain and Shift arrows fall through and seek, as everywhere else in Player.
+        // Ctrl (Command on macOS) nudges from the selected line onward; Shift makes the step finer.
         Keys.onPressed: event => {
             if (!visible || (event.key !== Qt.Key_Left && event.key !== Qt.Key_Right)
+                || !(event.modifiers & Qt.ControlModifier)
                 || event.modifiers & (Qt.AltModifier | Qt.MetaModifier)) return
             event.accepted = true
             if (wave.gesture) return
             const step = event.modifiers & Qt.ShiftModifier ? .01 : .1
-            const delta = event.key === Qt.Key_Left ? -step : step
-            tools.adjust(delta, !!(event.modifiers & Qt.ControlModifier))
+            tools.adjust(event.key === Qt.Key_Left ? -step : step, true)
         }
         readonly property real cueTop: subtitleSync.hasCues ?
             Math.round(20 + (height - 20) * .55) : height

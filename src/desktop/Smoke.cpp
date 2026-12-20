@@ -674,11 +674,17 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             sync->undo();
             sync->select(0);
             plot->forceActiveFocus();
+            // Shift with an arrow seeks five seconds there and back, inside the 12-second fixture.
             const auto before = player.position;
-            if (!keyPress(Qt::Key_Right) || !until("focused waveform adjusts the whole track without seeking", [&] {
-                return std::abs(player.timing().offset - .1) < .001 && std::abs(player.position - before) < .1;
-            })) return false;
-            sync->undo();
+            const bool back = before >= 5;
+            struct Seek { Qt::Key key; double target; };
+            for (const Seek &seek : {Seek{back ? Qt::Key_Left : Qt::Key_Right, before + (back ? -5 : 5)},
+                                     Seek{back ? Qt::Key_Right : Qt::Key_Left, before}}) {
+                if (!keyPress(seek.key, Qt::ShiftModifier) || !until("focused waveform seeks with the arrows and leaves timing alone", [&] {
+                    return std::abs(player.position - seek.target) < .05 && std::abs(player.timing().offset) < .001 &&
+                        !player.timing().shift(7) && window.activeFocusItem() == plot;
+                })) return false;
+            }
             if (!keyPress(Qt::Key_Left, Qt::ControlModifier | Qt::ShiftModifier)
                 || !until("fine adjustment from selected subtitle leaves global timing unchanged", [&] {
                     return std::abs(player.timing().shift(.1) + .01) < .001 && std::abs(player.timing().offset) < .001;
