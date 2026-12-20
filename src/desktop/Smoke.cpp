@@ -1109,6 +1109,20 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         click(item("play"), .5);
         if (!until("PiP pause uses compact card", [&] { return player.paused && card("pause", "Paused"); })) return false;
         {
+            auto *track = item("progressTrack");
+            if (!track) return false;
+            const auto saved = qualityPrefs->property("controller");
+            for (const int thickness : {14, 2}) {
+                auto changed = saved.toMap();
+                changed["thickness"] = thickness;
+                qualityPrefs->setProperty("controller", changed);
+                if (!until("PiP timeline follows the progress height setting", [&] {
+                    return track->height() == thickness;
+                })) return false;
+            }
+            qualityPrefs->setProperty("controller", saved);
+        }
+        {
             auto *style = qmlContext(&root)->contextProperty("ui").value<QObject *>();
             auto *bubble = picture->parentItem();
             auto *time = item("previewTime");
