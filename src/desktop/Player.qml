@@ -24,12 +24,8 @@ FocusScope {
     // An invisible search field can still accept Space and horizontal arrows. A file
     // that starts on its own, such as the next one, leaves alone a field in use.
     onLoadedChanged: if (loaded && !keysInUse) video.forceActiveFocus()
-    // A modal, a popup, a panel or a text field is using the keyboard.
     readonly property bool keysInUse: keysBlocked || next.visible || toolPopup.visible || episodes.editing ||
                                       syncPane.editing || wave.editing || clipDrawer.editingText
-    // Space and the arrows reach the player only through its own items. When focus
-    // lands anywhere else, such as on the window itself or on a hidden item, only
-    // the window's shortcuts still work, so give the keys back to the video.
     LoggingCategory { id: focusLog; name: "player.focus" }
     readonly property Item focusItem: Window.activeFocusItem
     // The window's root item loses focus when another window takes the keyboard.
@@ -38,6 +34,9 @@ FocusScope {
     onWindowFocusedChanged: Qt.callLater(keepFocus)
     // A popup fading out still counts as in use, and may leave focus behind it.
     onKeysInUseChanged: Qt.callLater(keepFocus)
+    // Space and the arrows reach the player only through its own items. When focus
+    // lands anywhere else, such as on the window itself or on a hidden item, only
+    // the window's shortcuts still work, so give the keys back to the video.
     function keepFocus() {
         if (!windowFocused || !loaded || keysInUse) return
         const item = Window.activeFocusItem

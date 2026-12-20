@@ -227,11 +227,14 @@ public:
         if (compact()) toggleCompact();
         else if (window.windowState() == Qt::WindowFullScreen) toggleFullscreen();
     }
-    // A wheel step over the picture changes the volume, which shows its own card.
-    // Revealing the controls then could slide them under the pointer mid-scroll.
+    // A wheel step over the picture changes the volume. Revealing the controls
+    // then could slide them under the pointer mid-scroll.
     Q_INVOKABLE void wheelUsedForVolume() { volumeWheel = true; }
 private:
     bool volumeWheel = false;
+    bool insideWindow(QPointF pos) const {
+        return pos.x() >= 0 && pos.x() < window.width() && pos.y() >= 0 && pos.y() < window.height();
+    }
     void rememberWindow() {
         if (!hidden) placement.remember(window, compact());
     }
@@ -279,26 +282,23 @@ private:
         case QEvent::MouseMove:
         case QEvent::MouseButtonPress:
         case QEvent::MouseButtonDblClick:
-        case QEvent::Wheel: {
-            const auto *wheel = static_cast<QWheelEvent *>(event);
-            setShiftHeld(wheel->modifiers().testFlag(Qt::ShiftModifier));
-            const auto pos = wheel->position();
-            const bool inside = pos.x() >= 0 && pos.x() < window.width() && pos.y() >= 0 && pos.y() < window.height();
-            // This filter runs before the scene delivers the event, so decide once it has.
-            volumeWheel = false;
-            QMetaObject::invokeMethod(this, [this, inside] {
-                if (!std::exchange(volumeWheel, false)) emit pointerActivity(inside);
-            }, Qt::QueuedConnection);
-            break;
-        }
         case QEvent::MouseButtonRelease: {
             // PiP can receive a click while another window has keyboard focus.
             const auto *pointer = static_cast<QSinglePointEvent *>(event);
             setShiftHeld(pointer->modifiers().testFlag(Qt::ShiftModifier));
             // A grabbed slider still receives moves and releases outside the window.
-            const auto pos = pointer->position();
-            emit pointerActivity(pos.x() >= 0 && pos.x() < window.width() &&
-                                 pos.y() >= 0 && pos.y() < window.height());
+            emit pointerActivity(insideWindow(pointer->position()));
+            break;
+        }
+        case QEvent::Wheel: {
+            const auto *wheel = static_cast<QWheelEvent *>(event);
+            setShiftHeld(wheel->modifiers().testFlag(Qt::ShiftModifier));
+            const bool inside = insideWindow(wheel->position());
+            // This filter runs before the scene delivers the event, so decide once it has.
+            volumeWheel = false;
+            QMetaObject::invokeMethod(this, [this, inside] {
+                if (!std::exchange(volumeWheel, false)) emit pointerActivity(inside);
+            }, Qt::QueuedConnection);
             break;
         }
         default: break;
