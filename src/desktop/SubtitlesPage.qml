@@ -35,6 +35,24 @@ Column {
             text: qsTr("Styled subtitles keep their original appearance unless overridden. Image subtitles cannot be restyled.")
         }
     }
+    SettingsCard {
+        SettingsText { heading: true; text: qsTr("Subtitle timing") }
+        SettingsCheck {
+            objectName: "suggestSubtitleFixes"
+            text: qsTr("Suggest timing fixes")
+            checked: subtitleSync.suggestFixes; onToggled: subtitleSync.suggestFixes = checked
+        }
+        SettingsCheck {
+            objectName: "autoSubtitleFixes"
+            enabled: subtitleSync.suggestFixes
+            text: qsTr("Apply them automatically")
+            checked: subtitleSync.autoFix; onToggled: subtitleSync.autoFix = checked
+        }
+        SettingsText {
+            secondary: true
+            text: qsTr("When a video opens with subtitles you haven't adjusted, Player listens to its audio. If the subtitles drift or are out of sync, it offers Fix Subtitles. Undo or dismiss it, and Player won't offer it again for that video.")
+        }
+    }
     SettingsText {
         secondary: true; textFormat: Text.StyledText; linkColor: ui.accent
         text: qsTr("Set up subtitle downloads in <a href='online'>OpenSubtitles settings</a>.")
@@ -42,6 +60,6 @@ Column {
     }
     SettingsButton {
         objectName: "resetSubtitles"; text: qsTr("Restore subtitle defaults")
-        onClicked: prefs.resetSubtitles()
+        onClicked: { prefs.resetSubtitles(); subtitleSync.resetOptions() }
     }
 }

@@ -1824,6 +1824,49 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         })) return false;
         auto *segments = qobject_cast<Segments *>(qmlContext(&root)->contextProperty("segments").value<QObject *>());
         if (!segments) return false;
+        {
+            // Drifting subtitles are offered a fix found in the background, like Skip Intro.
+            auto *subtitles = qobject_cast<SubtitleSync *>(qmlContext(&root)->contextProperty("subtitleSync").value<QObject *>());
+            auto *fix = item("fixSubtitles");
+            auto *dismiss = item("dismissSubtitleFix");
+            if (!subtitles || !fix || !dismiss) return false;
+            const auto drift = QFileInfo(originalFile).dir().filePath("Sync/Drift.mkv");
+            player.open(drift);
+            if (!until("drifting subtitles offer a fix without opening sync", [&] {
+                return player.loaded && subtitles->property("fixState").toInt() == 1 && fix->isVisible() && dismiss->isVisible()
+                    && fix->property("text") == "Fix Subtitles" && subtitles->fixSummary().contains("drift")
+                    && player.timing().rate == 1 && !subtitles->detecting();
+            })) return false;
+            if (!output.isEmpty()) capture().save(output + ".fix-subtitles.png");
+            click(fix, .5);
+            if (!until("Fix Subtitles applies the detected drift and offers Undo", [&] {
+                const auto t = player.timing();
+                return t.rate > .972 && t.rate < .977 && std::abs(t.videoTime(100, 100) - 96.5) < .4
+                    && subtitles->property("fixState").toInt() == 2 && fix->property("text") == "Undo Fix" && !dismiss->isVisible();
+            })) return false;
+            click(fix, .5);
+            if (!until("Undo Fix restores the original timing and hides the offer", [&] {
+                const auto t = player.timing();
+                return t.rate == 1 && t.offset == 0 && t.shifts.isEmpty() && subtitles->property("fixState").toInt() == 0 && !fix->isVisible();
+            })) return false;
+            player.open(QFileInfo(originalFile).dir().filePath("Episode 2.mkv"));
+            if (!until("another file clears the drift video", [&] { return player.loaded && !player.mediaPath().contains("Drift"); })) return false;
+            player.open(drift);
+            QElapsedTimer quiet;
+            quiet.start();
+            if (!until("an undone fix isn't offered again for that video", [&] {
+                // A dismissed video isn't even read again.
+                return player.loaded && player.mediaPath() == drift && quiet.elapsed() > 2500
+                    && subtitles->property("fixState").toInt() == 0 && !subtitles->hasCues();
+            })) return false;
+            subtitles->setAutoFix(true);
+            player.open(QFileInfo(originalFile).dir().filePath("Sync/Drift again.mkv"));
+            if (!until("automatic fixes apply on their own and still offer Undo", [&] {
+                const auto t = player.timing();
+                return player.loaded && t.rate > .972 && t.rate < .977 && subtitles->property("fixState").toInt() == 2 && fix->isVisible();
+            })) return false;
+            subtitles->setAutoFix(false);
+        }
         player.open(QFileInfo(originalFile).dir().filePath("Season 2/Intro.mkv"));
         if (!until("authored opening offers a skip button", [&] {
             auto *skip = item("skipSegment");

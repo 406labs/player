@@ -31,6 +31,11 @@ class SubtitleSync final : public QObject {
     Q_PROPERTY(double pinTime READ pinTime NOTIFY pinChanged)
     Q_PROPERTY(QString pinText READ pinText NOTIFY pinChanged)
     Q_PROPERTY(bool detecting READ detecting NOTIFY detectingChanged)
+    // Offers a timing fix found in the background, like Skip Intro: 0 none, 1 offered, 2 just applied.
+    Q_PROPERTY(int fixState READ fixStateValue NOTIFY fixChanged)
+    Q_PROPERTY(QString fixSummary READ fixSummary NOTIFY fixChanged)
+    Q_PROPERTY(bool suggestFixes READ suggestsFixes WRITE setSuggestFixes NOTIFY optionsChanged)
+    Q_PROPERTY(bool autoFix READ autoFixes WRITE setAutoFix NOTIFY optionsChanged)
 public:
     SubtitleSync(Playback &player, const AudioWaveform &wave);
     ~SubtitleSync() override;
@@ -53,6 +58,12 @@ public:
     double pinTime() const { return pin ? pin->videoTime : -1; }
     QString pinText() const;
     bool detecting() const { return detectingDrift; }
+    int fixStateValue() const { return fixState; }
+    QString fixSummary() const { return fixSummaryText; }
+    bool suggestsFixes() const { return suggestFixes; }
+    bool autoFixes() const { return autoFix; }
+    void setSuggestFixes(bool value);
+    void setAutoFix(bool value);
     void setQuery(const QString &value);
     Q_INVOKABLE void setActive(bool active);
     Q_INVOKABLE void select(int id);
@@ -74,6 +85,10 @@ public:
     // Reads the whole audio track and fits speed and offset, through the pin if there is one.
     Q_INVOKABLE void detectDrift();
     Q_INVOKABLE void cancelDetection();
+    Q_INVOKABLE void applyFix();
+    Q_INVOKABLE void undoFix();
+    Q_INVOKABLE void dismissFix();
+    Q_INVOKABLE void resetOptions();
 signals:
     void rowsChanged();
     void historyChanged();
@@ -82,6 +97,8 @@ signals:
     void sourceChanged();
     void pinChanged();
     void detectingChanged();
+    void fixChanged();
+    void optionsChanged();
 private:
     void refresh();
     void clear();
@@ -111,12 +128,23 @@ private:
     struct MatchPoint { int line; double videoTime; };
     std::optional<MatchPoint> anchor, pin;
     std::optional<SubtitleTiming> stretchedTiming(int id, double videoTime) const;
+    bool listen();
     void fitDrift(const QList<float> &decibels, unsigned request);
-    void applyDrift(const DriftDetect::Result &result, bool pinned);
+    std::optional<SubtitleTiming> proposal(const DriftDetect::Result &result, bool pinned, QString &summary) const;
     void setDetecting(bool value);
+    QString dismissalKey() const;
+    bool wantsSuggestion() const;
+    void suggest();
+    void offerFix(const SubtitleTiming &next, const QString &summary);
+    void clearFix();
     QProcess *listener = nullptr;
     unsigned detection = 0;
-    bool detectingDrift = false;
+    // listening: any detection is running. interactive: the drawer asked and shows it.
+    bool detectingDrift = false, listening = false, interactive = false, fixing = false;
+    enum { FixNone, FixOffered, FixApplied } fixState = FixNone;
+    std::optional<SubtitleTiming> suggested;
+    QString suggestedMessage, fixSummaryText;
+    bool suggestFixes = true, autoFix = false;
     SubtitleTiming timing;
     QTemporaryDir directory;
     QByteArray source, ass;
