@@ -1,3 +1,4 @@
+import QtQml
 import QtQuick
 import QtQuick.Window
 import QtQuick.Controls.Basic
@@ -20,8 +21,35 @@ FocusScope {
     }
     readonly property bool loaded: playback.loaded
     readonly property bool audioOnly: loaded && playback.audioOnly
-    // An invisible search field can still accept Space and horizontal arrows.
-    onLoadedChanged: if (loaded) video.forceActiveFocus()
+    // An invisible search field can still accept Space and horizontal arrows. A file
+    // that starts on its own, such as the next one, leaves alone a field in use.
+    onLoadedChanged: if (loaded && !keysInUse) video.forceActiveFocus()
+    // A modal, a popup, a panel or a text field is using the keyboard.
+    readonly property bool keysInUse: keysBlocked || next.visible || toolPopup.visible || episodes.editing ||
+                                      syncPane.editing || wave.editing || clipDrawer.editingText
+    // Space and the arrows reach the player only through its own items. When focus
+    // lands anywhere else, such as on the window itself or on a hidden item, only
+    // the window's shortcuts still work, so give the keys back to the video.
+    LoggingCategory { id: focusLog; name: "player.focus" }
+    readonly property Item focusItem: Window.activeFocusItem
+    // The window's root item loses focus when another window takes the keyboard.
+    readonly property bool windowFocused: Window.contentItem !== null && Window.contentItem.activeFocus
+    onFocusItemChanged: Qt.callLater(keepFocus)
+    onWindowFocusedChanged: Qt.callLater(keepFocus)
+    // A popup fading out still counts as in use, and may leave focus behind it.
+    onKeysInUseChanged: Qt.callLater(keepFocus)
+    function keepFocus() {
+        if (!windowFocused || !loaded || keysInUse) return
+        const item = Window.activeFocusItem
+        // Closed panels and screens are disabled. One still sliding in is invisible
+        // for a moment but already enabled, so its focus stays.
+        if (item && (item.visible || item.enabled)) {
+            for (let parent = item; parent; parent = parent.parent)
+                if (parent === root) return
+        }
+        console.info(focusLog, "Returning the keys to the video from", item)
+        video.forceActiveFocus()
+    }
     // The Settings window takes the keys while it has focus. Otherwise the player's shortcuts would fire there too.
     readonly property bool keysBlocked: modalOpen || settings.focused || equalizerDialog.focused
     readonly property bool modalOpen: home.modalOpen || downloads.visible || navigation.visible || settings.embedded || equalizerDialog.embedded || actions.visible || help.visible || whatsNew.visible
@@ -157,6 +185,13 @@ FocusScope {
             enabled: root.loaded && !root.compact
             onDoubleTapped: shell.toggleFullscreen()
         }
+        // A press on the picture gives the keys back to the player. It takes no grab,
+        // so the double click and the click that closes the episode panel still work.
+        PointHandler {
+            enabled: root.loaded && !root.compact
+            acceptedButtons: Qt.LeftButton
+            onActiveChanged: if (active) video.forceActiveFocus()
+        }
         TapHandler {
             enabled: root.loaded && !root.compact
             acceptedButtons: Qt.RightButton
@@ -207,6 +242,7 @@ FocusScope {
         id: home
         anchors.fill: parent
         visible: !root.loaded && playback.title.length === 0
+        enabled: visible
         accent: root.accent
         onPlayFile: path => playback.open(path)
         onSettingsRequested: settings.open()
@@ -557,8 +593,9 @@ FocusScope {
             Row {
                 spacing: 8
                 anchors.right: parent.right
-                SettingsButton { text: qsTr("Back to history"); onClicked: playback.respondToNext(false, remember.checked) }
-                SettingsButton { text: qsTr("Load next"); primary: true; onClicked: playback.respondToNext(true, remember.checked) }
+                // The prompt closes on a click, and a button that kept focus would keep the keys.
+                SettingsButton { text: qsTr("Back to history"); focusPolicy: Qt.TabFocus; onClicked: playback.respondToNext(false, remember.checked) }
+                SettingsButton { text: qsTr("Load next"); primary: true; focusPolicy: Qt.TabFocus; onClicked: playback.respondToNext(true, remember.checked) }
             }
         }
         Connections {
@@ -574,6 +611,8 @@ FocusScope {
     Button {
         id: skipSegment
         objectName: "skipSegment"
+        // A mouse press would otherwise keep the keys here after the button hides.
+        focusPolicy: Qt.TabFocus
         anchors { right: parent.right; bottom: rail.top; margins: root.compact ? 12 : 24 }
         visible: root.loaded && !root.miniPlayer && !root.editingMedia && segments.active !== 0 && !root.modalOpen && !toolPopup.visible && !next.visible
         height: 32; horizontalPadding: 12; verticalPadding: 0
