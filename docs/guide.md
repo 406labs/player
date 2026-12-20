@@ -16,7 +16,7 @@ Every theme contains light and dark palettes, each with an accent and background
 
 Select a gallery card to apply a theme immediately. **Customize…** makes a copy of a built-in; **Edit theme…** changes a saved theme. The editor previews both palettes locally, and **Save theme** applies and stores them together. **Cancel** leaves the application unchanged. Custom themes can be renamed, duplicated, or deleted. **Reset appearance** restores Mineral Dark while retaining saved themes and controller layout; **Reset layout** restores the controller settings. Existing custom skins keep their original colors and gain a generated counterpart. Pending legacy color edits are preserved as an additional custom theme. In the macOS Colors window, drag the large color swatch into an empty slot to save an individual color.
 
-The compact Rail controls keep back/play/forward on the left, the timeline in the middle, and volume, audio, subtitles, and fullscreen on the right. Click the speaker for the volume slider and mute button; the arrow-key volume and M shortcuts also work. During playback, the filename, folder, and folder position share the native window title bar. Fullscreen hides the playback chrome.
+The compact Rail controls keep back/play/forward on the left, the timeline in the middle, and volume, audio, subtitles, and fullscreen on the right. Click the speaker for the volume slider and mute button; the arrow-key volume and M shortcuts also work. Scrolling the mouse wheel or touchpad over the picture raises or lowers the volume in the same steps, also in Picture in Picture and the mini player. During playback, the filename, folder, and folder position share the native window title bar. Fullscreen hides the playback chrome.
 
 ### Episode sidebar
 
@@ -213,7 +213,7 @@ To remove the old Finder permission entry, run `tccutil reset AppleEvents com.ca
 | Play / pause | Space or F8 / media play-pause key |
 | Seek 10 seconds | ← / → |
 | Seek 5 seconds | ⇧← / ⇧→ |
-| Volume | ↑ / ↓ |
+| Volume | ↑ / ↓, or the mouse wheel over the picture |
 | Mute | M |
 | Next audio track | A |
 | Next subtitle track (including Off) | S |
@@ -250,7 +250,7 @@ The Linux app plays a file with play/pause, seeking, volume and mute, audio and 
 
 ### Keyboard and menus
 
-The macOS shortcuts work with **Ctrl** in place of **⌘**. **Space** plays or pauses, **←/→** seek 10 seconds and **Shift+←/→** 5 seconds, **↑/↓** change the volume, **M** mutes, **F** or **F11** toggles fullscreen, **Esc** leaves fullscreen, **I** skips an intro or outro, and **Ctrl+Shift+H** returns to the history. **Alt+←/→** move between chapters. Press **F1** or **Ctrl+?** for the full list. The menu button in the header bar and a right-click on the video carry the same commands. The media keys and the GNOME media controls (MPRIS) control playback.
+The macOS shortcuts work with **Ctrl** in place of **⌘**. **Space** plays or pauses, **←/→** seek 10 seconds and **Shift+←/→** 5 seconds, **↑/↓** or the mouse wheel over the picture change the volume, **M** mutes, **F** or **F11** toggles fullscreen, **Esc** leaves fullscreen, **I** skips an intro or outro, and **Ctrl+Shift+H** returns to the history. **Alt+←/→** move between chapters. Press **F1** or **Ctrl+?** for the full list. The menu button in the header bar and a right-click on the video carry the same commands. The media keys and the GNOME media controls (MPRIS) control playback.
 
 ### Episode sidebar
 
