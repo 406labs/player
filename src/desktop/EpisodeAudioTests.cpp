@@ -213,6 +213,14 @@ int main(int argc,char **argv) {
     CHECK(check(test(3,{},cache),3));
     CHECK(check(test(3,{},cache),3));
     CHECK(Library(cache,false).themes.first().members.size()>=3);
+    // A release sped up by 2% with its pitch kept still meets the learned theme.
+    const auto faster=dir.filePath("Series S01E05.wav");
+    CHECK(QProcess::execute("ffmpeg",{"-nostdin","-loglevel","error","-i",dir.filePath(names[3]),
+        "-af","atempo=1.02","-c:a","pcm_s16le",faster})==0);
+    const auto sped=analyze(faster,{0,0,1,""},220/1.02,{},cache,generation,1);
+    qInfo() << "Faster" << sped.opening << sped.ending;
+    CHECK(qAbs(sped.opening.first-45.5/1.02)<2 && qAbs(sped.opening.second-77.3/1.02)<2);
+    CHECK(qAbs(sped.ending.first-163.5/1.02)<2 && qAbs(sped.ending.second-211.1/1.02)<2);
     CHECK(trim(cache,1000000)>0);
     CHECK(!trim(cache,0) && Library(cache,false).themes.isEmpty());
     generation = 2;
