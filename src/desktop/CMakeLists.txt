@@ -238,7 +238,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         target_link_libraries(power-supply-tests PRIVATE Qt6::Core)
         add_test(NAME power-supply COMMAND power-supply-tests)
         add_executable(finder-tags-tests FinderTagsLinuxTests.cpp FinderTagsLinux.cpp)
-        target_link_libraries(finder-tags-tests PRIVATE Qt6::Core)
+        target_link_libraries(finder-tags-tests PRIVATE Qt6::Core ${CMAKE_DL_LIBS})
         add_test(NAME finder-tags COMMAND finder-tags-tests)
         # Exits 77 where the temporary folder refuses user extended attributes.
         set_tests_properties(finder-tags PROPERTIES SKIP_RETURN_CODE 77)

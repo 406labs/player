@@ -2,6 +2,7 @@
 
 #include <QObject>
 #include <QThreadPool>
+#include <QTimer>
 #include <atomic>
 #include <memory>
 class Playback;
@@ -44,5 +45,8 @@ private:
     bool denied = false;
     QString lastPath;
     int lastPercent = -1;
+    // Refreshes Dolphin's last-seen view after a tag moves (Linux only).
+    QTimer refresh;
+    int refreshes = 0;
     QThreadPool queue;
 };

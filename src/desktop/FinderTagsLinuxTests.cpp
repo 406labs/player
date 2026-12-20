@@ -3,7 +3,21 @@
 #include <QFile>
 #include <cerrno>
 #include <cstdio>
+#include <dlfcn.h>
 #include <sys/xattr.h>
+
+// Stands in for libc's lsetxattr, so a write can fail with EPERM as on an immutable
+// file, which only root could make.
+static QByteArray denied;
+extern "C" int lsetxattr(const char *path, const char *name, const void *value, size_t size, int flags) noexcept {
+    if (!denied.isEmpty() && denied == path) {
+        errno = EPERM;
+        return -1;
+    }
+    using Real = int (*)(const char *, const char *, const void *, size_t, int);
+    static const auto real = reinterpret_cast<Real>(dlsym(RTLD_NEXT, "lsetxattr"));
+    return real(path, name, value, size, flags);
+}
 
 static QByteArray attribute(const QString &path, const char *key) {
     char value[256];
@@ -41,5 +55,19 @@ int main() {
     if (setxattr(QFile::encodeName(b), "user.xdg.comment", notes.constData(), notes.size(), 0)) return 13;
     if (!FinderTags::comment(b, 57) || attribute(b, "user.xdg.comment") != "57%\nGreat episode\n\n100% fun") return 14;
     if (!FinderTags::comment(b, 100) || attribute(b, "user.xdg.comment") != "100%\nGreat episode\n\n100% fun") return 15;
+
+    // Notes below the percentage stay as written, even lines that look like progress.
+    const QByteArray personal = "Sound mix\n50%\nlast-seen: at the cinema";
+    if (setxattr(QFile::encodeName(c), "user.xdg.comment", personal.constData(), personal.size(), 0)) return 16;
+    for (int percent : {30, 31, 30})
+        if (!FinderTags::comment(c, percent) || attribute(c, "user.xdg.comment") != QString("%1%\n").arg(percent).toUtf8() + personal) return 17;
+
+    // A file that refuses the tag keeps the folder's last-seen where it was.
+    if (!FinderTags::mark(a, 0) || attribute(a, "user.xdg.tags") != "Keep,last-seen") return 18;
+    denied = QFile::encodeName(b);
+    if (FinderTags::mark(b, 0)) return 19;
+    if (attribute(a, "user.xdg.tags") != "Keep,last-seen" || attribute(b, "user.xdg.tags") != "Other,Blue") return 20;
+    if (FinderTags::comment(b, 10) || attribute(b, "user.xdg.comment") != "100%\nGreat episode\n\n100% fun") return 21;
+    denied.clear();
     return 0;
 }

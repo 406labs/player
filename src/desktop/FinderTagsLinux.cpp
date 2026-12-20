@@ -13,7 +13,8 @@ static constexpr char commentAttribute[] = "user.xdg.comment";
 static constexpr char tag[] = "last-seen";
 
 // A filesystem without user attributes has nowhere to show a tag, so it isn't a failure.
-static bool unsupported() { return errno == ENOTSUP || errno == EPERM; }
+// EPERM is a real failure: an immutable or append-only file never got the tag, so mark() must not move it.
+static bool unsupported() { return errno == ENOTSUP; }
 
 static bool get(const QByteArray &name, const char *key, QByteArray &value) {
     value.clear();
@@ -66,15 +67,22 @@ bool mark(const QString &path, int) {
     return ok;
 }
 
-// Matches the macOS comment: the percentage on the first line, other lines kept.
-bool comment(const QString &path, int percent) {
+static bool progressLine(const QString &line) {
     static const QRegularExpression progress("^(last-seen: .*|[0-9]{1,3}%)$");
+    return progress.match(line).hasMatch();
+}
+
+// The percentage goes on the first line. Only Player's own lines at the top are replaced,
+// so the user's notes below stay as written, even lines that look like progress.
+bool comment(const QString &path, int percent) {
     const auto name = QFile::encodeName(path);
     QByteArray value;
     if (!get(name, commentAttribute, value)) return false;
-    QStringList lines{QString("%1%").arg(percent)};
-    for (const auto &line : QString::fromUtf8(value).split('\n'))
-        if (!progress.match(line).hasMatch() && (lines.size() > 1 || !line.isEmpty())) lines.append(line);
+    auto lines = QString::fromUtf8(value).split('\n');
+    qsizetype header = 0;
+    while (header < lines.size() && (lines[header].isEmpty() || progressLine(lines[header]))) ++header;
+    lines.remove(0, header);
+    lines.prepend(QString("%1%").arg(percent));
     return set(name, commentAttribute, lines.join('\n').toUtf8());
 }
 }

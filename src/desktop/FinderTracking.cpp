@@ -3,8 +3,13 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QSettings>
+#include <iterator>
 #if defined(Q_OS_MACOS) || defined(Q_OS_LINUX)
 #include "FinderTags.h"
+#endif
+#ifdef Q_OS_LINUX
+#include <QDBusConnection>
+#include <QDBusMessage>
 #endif
 
 // Messages name Finder only where Finder is the file manager.
@@ -25,9 +30,27 @@ bool FinderTracking::offered() {
 #endif
 }
 
+// Dolphin doesn't watch an open tags:/ view, so it keeps listing the old file after the
+// tag moves. KDirNotify makes it list again. Baloo indexes the move a moment later, so the
+// view is refreshed now and twice more, in case the first listing still read the old index.
+static constexpr int refreshDelays[] = {3000, 10000};
+
+static void refreshTagView() {
+#ifdef Q_OS_LINUX
+    auto signal = QDBusMessage::createSignal("/", "org.kde.KDirNotify", "FilesAdded");
+    signal << QString("tags:/last-seen");
+    QDBusConnection::sessionBus().send(signal);
+#endif
+}
+
 FinderTracking::FinderTracking(Playback &player, bool headless) : player(player) {
     supported = !headless && offered();
     if (!supported) return;
+    refresh.setSingleShot(true);
+    connect(&refresh, &QTimer::timeout, this, [this] {
+        refreshTagView();
+        if (++refreshes < int(std::size(refreshDelays))) refresh.start(refreshDelays[refreshes]);
+    });
     queue.setMaxThreadCount(1);
     QSettings settings;
     tags = settings.value("finder/tags", false).toBool();
@@ -76,9 +99,14 @@ void FinderTracking::mark() {
         if (tagGeneration != generation) return;
         const bool ok = FinderTags::mark(path, selected);
         QMetaObject::invokeMethod(this, [this, generation, ok] {
-            if (tagGeneration == generation)
-                report(true, ok ? QString() : finder ? tr("Could not update all Finder tags in this folder.")
-                                                       : tr("Could not update all file tags in this folder."));
+            if (tagGeneration != generation) return;
+            report(true, ok ? QString() : finder ? tr("Could not update all Finder tags in this folder.")
+                                                   : tr("Could not update all file tags in this folder."));
+            if (!ok || finder) return;
+            // Restarting the timer folds quick N and P presses into one round of refreshes.
+            refreshTagView();
+            refreshes = 0;
+            refresh.start(refreshDelays[0]);
         });
     });
 #endif
