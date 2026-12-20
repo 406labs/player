@@ -206,7 +206,7 @@ void Playback::setVolume(int value) {
     // The shape of the fades depends on the volume. Replaced filters lose the cued sound,
     // but a limiter that changes in place keeps the scheduled fades.
     if (next && (rebuilt || next->linear != Crossfade::linear(level, levels))) uncueNext();
-    protectBlend();
+    protectBlend(false);
     QSettings settings;
     if (settings.value("playbackSettings/rememberVolume", true).toBool()) {
         settings.setValue("volume", level);
@@ -845,6 +845,11 @@ bool Playback::filter(Deck &deck, const char *action, const QByteArray &value) {
     if (mpv_get_property_async(deck.client.get(), editReply, "pause", MPV_FORMAT_FLAG) >= 0) ++deck.edits;
     return done;
 }
+bool Playback::fadeLast(Deck &deck, const char *label, const QByteArray &value) {
+    // mpv replaces a labelled filter where it stands, which can be before an equalizer added since.
+    filter(deck, "remove", label);
+    return filter(deck, "add", value);
+}
 void Playback::silence(Deck &deck) {
     const char *args[] = {"stop", nullptr};
     mpv_command(deck.client.get(), args);
@@ -862,7 +867,9 @@ void Playback::setEqualizer(const AudioEqualizer::Levels &value) {
     levels = value;
     for (const auto &deck : decks) deck->equalizer->setLevels(levels);
     uncueNext();
-    protectBlend();
+    // An equalizer installed now goes after the playing fades, where its limiter can't keep
+    // the two tracks together below full level.
+    protectBlend(true);
 }
 void Playback::setCrossfade(int seconds) {
     seconds = qBound(0, seconds, 12);
@@ -921,7 +928,7 @@ void Playback::cueNext(double left) {
     // Without this seek, sound that mpv buffered before the fade would play at full level.
     const char *seek[] = {"seek", time.constData(), "absolute+exact", nullptr};
     if (length > 0) next->deck->equalizer->commit();
-    if (length <= 0 || !filter(*next->deck, "add", Crossfade::fadeIn(next->start, length, next->linear)) ||
+    if (length <= 0 || !fadeLast(*next->deck, "@fadein", Crossfade::fadeIn(next->start, length, next->linear)) ||
         mpv_command(next->deck->client.get(), seek) < 0) {
         dropNext();
         noBlend = true;
@@ -976,7 +983,7 @@ void Playback::updateBlend() {
             cueNext(left);
             return;
         }
-        next->fading = filter(*active, "add", Crossfade::fadeOut(duration - next->length, next->length, next->linear));
+        next->fading = fadeLast(*active, "@fadeout", Crossfade::fadeOut(duration - next->length, next->length, next->linear));
         if (!next->fading) { dropNext(); noBlend = true; }
         return;
     }
@@ -1007,12 +1014,14 @@ void Playback::endBlend() {
     // A fade in would silence everything before its start after a seek.
     filter(*active, "remove", "@fadein");
 }
-void Playback::protectBlend() {
+void Playback::protectBlend(bool reorder) {
+    if (!outgoing || !blend) return;
     // Equal-power fades at a high volume or with a boost add up to more than full level.
-    if (!outgoing || !blend || blend->linear || !Crossfade::linear(level, levels)) return;
-    blend->linear = true;
-    filter(*outgoing, "add", Crossfade::fadeOut(blend->fadeOutStart, blend->length, true));
-    filter(*active, "add", Crossfade::fadeIn(blend->fadeInStart, blend->length, true));
+    const bool linear = blend->linear || Crossfade::linear(level, levels);
+    if (linear == blend->linear && !reorder) return;
+    blend->linear = linear;
+    fadeLast(*outgoing, "@fadeout", Crossfade::fadeOut(blend->fadeOutStart, blend->length, linear));
+    fadeLast(*active, "@fadein", Crossfade::fadeIn(blend->fadeInStart, blend->length, linear));
 }
 void Playback::handleOther(Deck &deck, const mpv_event &event) {
     const bool preparing = next && next->deck == &deck;

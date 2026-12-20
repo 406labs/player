@@ -120,6 +120,17 @@
                 if (!until("raising the volume during a blend makes both fades linear", [&] {
                     return everywhere(mixing, "af", "curve=tri");
                 })) return false;
+                // An equalizer installed mid-blend goes ahead of the fades, so each limiter keeps its track
+                // below full level before the two are added together.
+                prefs->setProperty("equalizer", "bass");
+                if (!until("an equalizer enabled during a blend sits before both fades", [&] {
+                    return std::all_of(mixing.begin(), mixing.end(), [&](mpv_handle *mpv) {
+                        const auto chain = text(mpv, "af");
+                        const auto eq = chain.indexOf("equalizer@band0"), fade = chain.indexOf("afade");
+                        return eq >= 0 && fade > eq && chain.contains("curve=tri");
+                    });
+                })) return false;
+                prefs->setProperty("equalizer", "flat");
                 player.setVolume(usual);
             }
             auto *clipEditor = qobject_cast<ClipExport *>(qmlContext(&root)->contextProperty("clips").value<QObject *>());

@@ -201,6 +201,8 @@ private:
     void handleOther(Deck &deck, const mpv_event &event);
     int setPaused(bool value);
     static bool filter(Deck &deck, const char *action, const QByteArray &value);
+    // Puts a fade at the end of the chain, after the equalizer and its limiter.
+    static bool fadeLast(Deck &deck, const char *label, const QByteArray &value);
     void prepareNext(const QString &path);
     void nextLoaded();
     void cueNext(double left);
@@ -209,7 +211,7 @@ private:
     void updateBlend();
     void startBlend();
     void endBlend();
-    void protectBlend();
+    void protectBlend(bool reorder);
     void useFirstDeck();
     void beginFile(const QString &path);
     void resetMedia();
