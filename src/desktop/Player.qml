@@ -477,13 +477,8 @@ FocusScope {
             glyph: "history"; text: qsTr("Subtitle timing…"); keys: help.primaryAlt + "S"; onTriggered: root.openSync(false)
         }
         Command {
-            objectName: "menuVisualSync"; glyph: "audio"; text: qsTr("Visual subtitle sync…"); keys: help.primary + "S"
+            objectName: "menuVisualSync"; glyph: "audio"; text: qsTr("Subtitle and audio sync…"); keys: help.primary + "S"
             enabled: !root.compact; onTriggered: root.openSync(true)
-        }
-        Command {
-            objectName: "menuAudioSync"
-            glyph: "audio"; text: qsTr("Audio sync…")
-            enabled: !root.compact && playback.hasVideo; onTriggered: root.toggleAudioSync()
         }
         Command { glyph: "search"; text: qsTr("Find subtitles online…"); keys: help.primaryShift + "D"; onTriggered: downloads.open() }
         Command { glyph: "cc"; text: qsTr("Open subtitle file…"); keys: help.primaryShift + "O"; onTriggered: playback.chooseSubtitles() }
