@@ -97,15 +97,86 @@ private:
 };
 }
 
-Result detect(const QList<float> &speech, const QList<Cue> &cues, std::optional<Pin> pin) {
+namespace {
+// Normalized rises in speech, so that a jump costs the same in any recording.
+QList<double> onsets(const QList<float> &speech) {
+    constexpr int reach = 2;
+    const auto n = speech.size();
+    QList<double> rise(n, 0);
+    double mean = 0;
+    for (qsizetype i = reach; i + reach < n; ++i) mean += rise[i] = std::max(0.f, speech.at(i + reach) - speech.at(i - reach));
+    mean /= std::max<qsizetype>(1, n);
+    double variance = 0;
+    for (auto &value : rise) variance += (value -= mean) * value;
+    const double deviation = std::sqrt(variance / std::max<qsizetype>(1, n));
+    if (deviation <= 0) return {};
+    QList<double> prefix{0};
+    prefix.reserve(n + 1);
+    for (const auto value : std::as_const(rise)) prefix.append(prefix.last() + value / deviation);
+    return prefix;
+}
+
+struct Segments {
+    double total = -INFINITY;
+    QList<int> steps;  // offset index for each line
+};
+constexpr double jumpReach = 10, jumpStep = .02, jumpPenalty = 150;
+constexpr int jumpCount = 2 * int(jumpReach / jumpStep + .5) + 1, centre = jumpCount / 2;
+
+// Choose an offset for each line, paying a penalty for every change, so that
+// line starts fall where speech starts. A single noisy line can't buy a jump.
+Segments segment(const QList<double> &prefix, const QList<Cue> &cues, double rate, double offset, int pinned) {
+    const auto frames = prefix.size() - 1;
+    const auto n = cues.size();
+    auto sum = [&](double from, double to) {
+        const auto a = std::clamp<qsizetype>(qsizetype(std::floor(from / frameSeconds)), 0, frames);
+        const auto b = std::clamp<qsizetype>(qsizetype(std::floor(to / frameSeconds)), 0, frames);
+        return prefix.at(b) - prefix.at(a);
+    };
+    std::vector<double> score(jumpCount), next(jumpCount);
+    std::vector<int> back(size_t(n) * jumpCount);
+    for (qsizetype i = 0; i < n; ++i) {
+        const double base = cues.at(i).start * rate + offset + cues.at(i).shift;
+        const int best = i ? int(std::max_element(score.begin(), score.end()) - score.begin()) : 0;
+        for (int d = 0; d < jumpCount; ++d) {
+            const double t = base + (d - centre) * jumpStep;
+            // Lines usually appear just before their first word.
+            double local = sum(t - .1, t + .3);
+            if (i == pinned && d != centre) local = -1e18;
+            int from = d;
+            double value = 0;
+            if (i) {
+                value = score[d];
+                if (score[best] - jumpPenalty > value) { value = score[best] - jumpPenalty; from = best; }
+            }
+            next[d] = value + local;
+            back[size_t(i) * jumpCount + d] = from;
+        }
+        std::swap(score, next);
+    }
+    Segments result;
+    int d = int(std::max_element(score.begin(), score.end()) - score.begin());
+    result.total = score[d];
+    result.steps.resize(n);
+    for (auto i = n; i-- > 0;) {
+        result.steps[i] = d;
+        d = back[size_t(i) * jumpCount + d];
+    }
+    return result;
+}
+}
+
+Result detect(const QList<float> &speech, const QList<Cue> &unordered, std::optional<Pin> pin) {
     Result result;
     // A few minutes of lines and audio are needed for a reliable answer.
-    if (cues.size() < 40 || speech.size() < int(120 / frameSeconds)) return result;
+    if (unordered.size() < 40 || speech.size() < int(120 / frameSeconds)) return result;
+    auto cues = unordered;
+    std::stable_sort(cues.begin(), cues.end(), [](const Cue &a, const Cue &b) { return a.start < b.start; });
     const Scorer scorer(speech, cues);
     Fit found;
     double runnerUp = -INFINITY;
+    const auto through = [&](double rate) { return pin->videoTime - pin->cueStart * rate - pin->shift; };
     if (pin) {
-        const auto through = [&](double rate) { return pin->videoTime - pin->cueStart * rate - pin->shift; };
         QList<Fit> fits;
         for (double rate = minRate; rate <= maxRate + 1e-9; rate += .0001)
             fits.append({rate, through(rate), scorer.score(rate, through(rate))});
@@ -135,16 +206,35 @@ Result detect(const QList<float> &speech, const QList<Cue> &cues, std::optional<
     result.offset = found.offset;
     result.score = found.score;
     result.runnerUp = runnerUp;
-    // Each half of the lines, fitted on its own, must agree on the middle.
-    // A cut that differs from the subtitles' release breaks this.
-    const auto half = cues.size() / 2;
-    const auto first = scorer.best(found.rate - .01, found.rate + .01, .0005, found.offset - 5, found.offset + 5, .05, 0, half);
-    const auto second = scorer.best(found.rate - .01, found.rate + .01, .0005, found.offset - 5, found.offset + 5, .05, half);
-    const double middle = cues.at(half).start;
-    result.disagreement = std::abs(middle * first.rate + first.offset - middle * second.rate - second.offset);
-    if (found.score <= 0 || found.score < 1.5 * std::max(0., runnerUp)) result.outcome = Outcome::Unclear;
-    else if (result.disagreement > 1.5) result.outcome = Outcome::Inconsistent;
-    else result.outcome = Outcome::Found;
+    if (found.score <= 0 || found.score < 1.5 * std::max(0., runnerUp)) return result;
+    result.outcome = Outcome::Found;
+
+    // Refine against speech onsets, choosing the speed together with the jumps
+    // so that a slightly wrong speed isn't patched with extra jumps.
+    const auto prefix = onsets(speech);
+    if (prefix.isEmpty()) return result;
+    int pinned = -1;
+    if (pin) {
+        double nearest = INFINITY;
+        for (int i = 0; i < cues.size(); ++i)
+            if (std::abs(cues.at(i).start - pin->cueStart) < nearest) { nearest = std::abs(cues.at(i).start - pin->cueStart); pinned = i; }
+    }
+    const double middle = cues.at(cues.size() / 2).start;
+    Segments chosen;
+    double chosenRate = found.rate, chosenOffset = found.offset;
+    for (int k = -10; k <= 10; ++k) {
+        const double rate = found.rate + k * .0001;
+        if (rate < minRate || rate > maxRate) continue;
+        // Turn the speed around the middle line, or around the pin.
+        const double offset = pin ? through(rate) : found.offset - (rate - found.rate) * middle;
+        auto candidate = segment(prefix, cues, rate, offset, pinned);
+        if (candidate.total > chosen.total) { chosen = std::move(candidate); chosenRate = rate; chosenOffset = offset; }
+    }
+    result.rate = chosenRate;
+    result.offset = chosenOffset + (chosen.steps.first() - centre) * jumpStep;
+    for (int i = 1; i < cues.size(); ++i)
+        if (chosen.steps.at(i) != chosen.steps.at(i - 1))
+            result.jumps.append({cues.at(i).start, (chosen.steps.at(i) - chosen.steps.at(i - 1)) * jumpStep});
     return result;
 }
 }

@@ -61,24 +61,36 @@ int main() {
     const auto cues = lines(random, 2550);
     const auto drifting = audio(random, cues, .975, -1, 2500);
     const auto found = detect(drifting, cues);
-    const auto error = [&](const Result &r) {
-        return std::max(std::abs(5 * r.rate + r.offset - (5 * .975 - 1)), std::abs(2500 * r.rate + r.offset - (2500 * .975 - 1)));
+    // Where the result puts a line, against where the audio has it.
+    const auto place = [](const Result &r, double start) {
+        double time = start * r.rate + r.offset;
+        for (const auto &jump : r.jumps) if (jump.cueStart <= start) time += jump.delta;
+        return time;
+    };
+    const auto error = [&](const Result &r, double jumpAfter = INFINITY, double jump = 0) {
+        double worst = 0;
+        for (const auto &cue : cues)
+            worst = std::max(worst, std::abs(place(r, cue.start) - (cue.start * .975 - 1 + (cue.start >= jumpAfter ? jump : 0))));
+        return worst;
     };
     ok &= check(found.outcome == Outcome::Found && error(found) < .3 && found.score > 2 * found.runnerUp,
                 "finds speed and offset across the whole track");
-    std::fprintf(stderr, "found %.4f %+.2f score %.2f runner-up %.2f halves %.2f\n",
-                 found.rate, found.offset, found.score, found.runnerUp, found.disagreement);
+    std::fprintf(stderr, "found %.4f %+.2f score %.2f runner-up %.2f jumps %d worst %.2f\n",
+                 found.rate, found.offset, found.score, found.runnerUp, int(found.jumps.size()), error(found));
+    ok &= check(found.jumps.isEmpty(), "a steady drift needs no jumps");
 
     const auto &line = cues.at(300);
     const auto pinned = detect(drifting, cues, Pin{line.start, line.start * .975 - 1});
-    ok &= check(pinned.outcome == Outcome::Found && std::abs(pinned.rate - .975) < .0005 && error(pinned) < .3,
-                "fits the speed through a pinned line");
+    ok &= check(pinned.outcome == Outcome::Found && std::abs(pinned.rate - .975) < .0005 && error(pinned) < .3
+                && std::abs(place(pinned, line.start) - (line.start * .975 - 1)) < 1e-6,
+                "fits the speed through a pinned line and keeps it in place");
 
     // Shifts from a line onward stay applied on top of the fitted timing.
     auto shifted = cues;
     for (auto &cue : shifted) if (cue.start >= 1000) cue.shift = 3;
     const auto withShift = detect(audio(random, cues, .975, -1, 2500, 1000, 3), shifted);
-    ok &= check(withShift.outcome == Outcome::Found && error(withShift) < .3, "keeps shifts from a line onward");
+    ok &= check(withShift.outcome == Outcome::Found && error(withShift) < .3 && withShift.jumps.isEmpty(),
+                "keeps shifts from a line onward");
 
     const auto steady = detect(audio(random, cues, 1, 2, 2600), cues);
     ok &= check(steady.outcome == Outcome::Found && std::abs(steady.rate - 1) < .0005 && std::abs(steady.offset - 2) < .3,
@@ -89,9 +101,19 @@ int main() {
     ok &= check(detect(audio(random, other, .975, -1, 2500), cues).outcome == Outcome::Unclear, "unrelated audio is unclear");
     ok &= check(detect(QList<float>(100000, 0), cues).outcome == Outcome::Unclear, "silence is unclear");
 
-    // A scene missing from this release moves the second half.
-    const auto cut = detect(audio(random, cues, .975, -1, 2500, 1300, 8), cues);
-    ok &= check(cut.outcome == Outcome::Inconsistent, "a different cut is reported, not fitted");
+    // This release was edited differently at two breaks: lines move from there on.
+    auto edited = audio(random, cues, .975, -1, 2500, 700, 1.5);
+    const auto later = audio(random, cues, .975, -1 + 1.5, 2500, 1800, -4);
+    for (auto i = qsizetype(1800 * .975 / frameSeconds); i < edited.size(); ++i) edited[i] = later.at(i);
+    const auto cut = detect(edited, cues);
+    double worst = 0;
+    for (const auto &cue : cues) {
+        const double truth = cue.start * .975 - 1 + (cue.start >= 700 ? 1.5 : 0) + (cue.start >= 1800 ? -4 : 0);
+        worst = std::max(worst, std::abs(place(cut, cue.start) - truth));
+    }
+    std::fprintf(stderr, "edited %.4f %+.2f jumps %d worst %.2f\n", cut.rate, cut.offset, int(cut.jumps.size()), worst);
+    ok &= check(cut.outcome == Outcome::Found && worst < .3 && cut.jumps.size() == 2,
+                "adds a jump where this release was edited differently");
 
     ok &= check(detect(drifting, cues.mid(0, 20)).outcome == Outcome::Unclear, "too few lines");
     return ok ? 0 : 1;

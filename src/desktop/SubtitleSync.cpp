@@ -431,23 +431,24 @@ void SubtitleSync::applyDrift(const DriftDetect::Result &result, bool pinned) {
     using DriftDetect::Outcome;
     if (result.outcome == Outcome::Unclear) {
         message = tr("Couldn't find a clear timing in the audio. Pin a line and match a second one instead.");
-    } else if (result.outcome == Outcome::Inconsistent) {
-#ifdef Q_OS_MACOS
-        const auto modifier = QStringLiteral("⌘");
-#else
-        const auto modifier = QStringLiteral("Ctrl");
-#endif
-        message = tr("The timing changes partway through, so these subtitles are probably for a different cut. "
-                     "%1-drag a line to shift from it onward.").arg(modifier);
+    } else if (std::abs(result.rate - timing.rate) < .0005 && std::abs(result.offset - timing.offset) < .3 &&
+               std::none_of(result.jumps.cbegin(), result.jumps.cend(), [](const auto &jump) { return std::abs(jump.delta) >= .2; })) {
+        // Within what onset matching can tell apart from the subtitle author's own timing.
+        message = tr("These subtitles already match the audio.");
     } else {
         auto next = timing;
         const bool drift = std::abs(result.rate - 1) >= .0005;
         next.rate = drift ? result.rate : 1;
         next.offset = result.offset;
+        // Jumps where this release was edited differently become shifts from a line onward.
+        for (const auto &jump : result.jumps) next.shiftFollowing(jump.cueStart, jump.delta);
         if (!commit(next)) return;
-        message = !drift ? tr("No drift found. The offset now matches the audio.") :
-            pinned ? tr("Drift detected through the pinned line (%1×). Check a line in between.").arg(next.rate, 0, 'f', 4) :
-            tr("Drift detected (%1×). If a nearby line is off, drag it into place, pin it and detect again.").arg(next.rate, 0, 'f', 4);
+        const auto jumps = result.jumps.size();
+        message = drift && jumps ? tr("Drift detected (%1×), with %n jump(s) where this release was edited differently.", nullptr, int(jumps)).arg(next.rate, 0, 'f', 4) :
+            drift ? tr("Drift detected (%1×).").arg(next.rate, 0, 'f', 4) :
+            jumps ? tr("No drift found. Fixed %n jump(s) where this release was edited differently.", nullptr, int(jumps)) :
+            tr("No drift found. The offset now matches the audio.");
+        if (pinned) message += ' ' + tr("The pinned line stayed in place.");
     }
     emit rowsChanged();
 }
