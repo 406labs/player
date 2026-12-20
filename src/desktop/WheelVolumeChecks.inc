@@ -80,6 +80,17 @@
             if (!until("the wheel over the picture in fullscreen leaves the controls hidden", [&] {
                 return volumeShows(95) && root.property("controlsIdle").toBool() && !rail->isVisible();
             })) return false;
+            // A whole touchpad gesture, with its start, its glide and its end, leaves the controls hidden.
+            scrollAt(picture(), {0, 0}, true, Qt::ScrollBegin);
+            scrollAt(picture(), {0, 120}, true, Qt::ScrollUpdate);
+            scrollAt(picture(), {0, 120}, true, Qt::ScrollMomentum);
+            scrollAt(picture(), {0, 0}, true, Qt::ScrollEnd);
+            settle();
+            if (!until("a touchpad gesture over the picture in fullscreen leaves the controls hidden", [&] {
+                return volumeShows(100) && root.property("controlsIdle").toBool() && !rail->isVisible();
+            })) return false;
+            player.setVolume(95);
+            settle();
             pointer(video, .5, QEvent::MouseMove);
             if (!until("moving the pointer shows the controls again", [&] {
                 return !root.property("controlsIdle").toBool() && rail->isEnabled() && rail->opacity() > .99;
@@ -114,6 +125,29 @@
             if (!until("the wheel over the picture works while the episode search has focus", [&] { return volumeShows(95); })) return false;
             root.setProperty("showEpisodes", false);
             if (!until("episodes close after the wheel checks", [&] { return !item("leftPanel")->isVisible(); })) return false;
+            {
+                // On a narrow window the episode list covers the picture, and a short list has nothing to scroll.
+                const auto wide = window.size();
+                window.resize(400, 420);
+                player.setVolume(40);
+                root.setProperty("showEpisodes", true);
+                auto *panel = item("leftPanel");
+                if (!until("episodes open over the picture on a narrow window", [&] {
+                    return panel->opacity() == 1 && rail->x() < panel->width() &&
+                        list->property("contentHeight").toReal() <= list->height();
+                })) return false;
+                settle();
+                scrollAt(list->mapToScene(list->boundingRect().center()), {0, 120});
+                scrollAt(panel->mapToScene({panel->width() / 2, 12}), {0, 120});
+                settle();
+                if (player.volume() != 40) { qCritical() << "FAIL the wheel over the episode panel changed the volume" << player.volume(); return false; }
+                scrollAt(video->mapToScene({video->width() - 12, video->height() / 3}), {0, 120});
+                if (!until("the wheel over the picture beside the episode panel still works", [&] { return player.volume() == 45; })) return false;
+                root.setProperty("showEpisodes", false);
+                window.resize(wide);
+                if (!until("episodes close after the narrow window check", [&] { return !panel->isVisible() && window.size() == wide; })) return false;
+                settle();
+            }
             player.setVolume(usual);
             settle();
             player.togglePause();

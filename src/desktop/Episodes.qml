@@ -16,6 +16,14 @@ Rectangle {
     color: ui.background
     clip: true
     Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: ui.border }
+    // On narrow windows the panel covers the picture, where the wheel changes the volume.
+    // A short list has nothing to scroll, so keep the wheel here.
+    MouseArea {
+        anchors.fill: parent
+        z: -1
+        acceptedButtons: Qt.NoButton
+        onWheel: event => event.accepted = true
+    }
 
     function centerCurrent() {
         if (enabled && list.currentIndex >= 0) list.positionViewAtIndex(list.currentIndex, ListView.Center)

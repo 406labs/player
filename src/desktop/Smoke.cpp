@@ -1718,6 +1718,21 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
                 return false;
             player.togglePause();
             if (!until("playing again after the skip button press", [&] { return player.paused == paused; })) return false;
+            // Reached with Tab, the button keeps focus until it hides, then the keys go back to the player.
+            const double before = player.position;
+            skip->forceActiveFocus(Qt::TabFocusReason);
+            player.seek(12);
+            if (!until("the skip button hides once the intro is past", [&] { return !skip->isVisible() && player.position > 11.9; })) return false;
+            const bool running = player.paused;
+            if (skip->hasActiveFocus() || !keyPress(Qt::Key_Space) ||
+                !until("Space reaches the player after a focused skip button hides", [&] { return player.paused != running; })) {
+                qCritical("FAIL a hidden skip button keeps the keys");
+                return false;
+            }
+            player.togglePause();
+            player.seek(before);
+            if (!until("back before the intro ends", [&] { return std::abs(player.position - before) < .3 && skip->isVisible() && player.paused == running; }))
+                return false;
         }
         if (!until("short intro cuts stay within the detected interval at every rail width", [&] {
             constexpr double start = 413.375, end = 443.25, duration = 2658.963;

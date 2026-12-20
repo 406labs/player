@@ -14,15 +14,17 @@ MouseArea {
 
     onWheel: event => {
         const delta = event.angleDelta
-        // Sideways scrolling and the glide after the fingers lift do nothing.
-        // An event with no movement at all, such as the start of a gesture, passes on.
-        const sideways = Math.abs(delta.y) <= Math.abs(delta.x)
+        // Sideways scrolling and the glide after the fingers lift do nothing. An event
+        // with no movement at all, such as the start or end of a gesture, passes on.
+        const sideways = delta.x !== 0 && Math.abs(delta.y) <= Math.abs(delta.x)
         const momentum = event.phase === Qt.ScrollMomentum
-        if (sideways || momentum) {
-            event.accepted = momentum || delta.x !== 0
+        const still = delta.x === 0 && delta.y === 0
+        // Every part of a vertical gesture belongs to the volume, so none of it brings back the controls.
+        if (!sideways) shell.wheelUsedForVolume()
+        if (sideways || momentum || still) {
+            event.accepted = !still
             return
         }
-        shell.wheelUsedForVolume()
         const now = Date.now()
         if (now - last > gap || (remainder !== 0 && (remainder > 0) !== (delta.y > 0))) remainder = 0
         last = now
