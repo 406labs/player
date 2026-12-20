@@ -9,6 +9,7 @@ class Playback;
 class FinderTracking final : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool supported MEMBER supported CONSTANT)
+    Q_PROPERTY(bool offered READ offered CONSTANT)
     Q_PROPERTY(bool tags MEMBER tags NOTIFY tagsChanged)
     Q_PROPERTY(int color MEMBER color NOTIFY tagsChanged)
     Q_PROPERTY(bool comments MEMBER comments NOTIFY commentsChanged)
@@ -16,6 +17,8 @@ class FinderTracking final : public QObject {
 public:
     FinderTracking(Playback &player, bool headless);
     ~FinderTracking() override;
+    // Whether Settings shows the page: macOS, and Linux where the file manager shows tags.
+    static bool offered();
 signals:
     void tagsChanged();
     void commentsChanged();

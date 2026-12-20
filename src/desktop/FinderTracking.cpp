@@ -3,14 +3,30 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QSettings>
-#ifdef Q_OS_MACOS
+#if defined(Q_OS_MACOS) || defined(Q_OS_LINUX)
 #include "FinderTags.h"
 #endif
 
-FinderTracking::FinderTracking(Playback &player, bool headless) : player(player) {
-#ifdef Q_OS_MACOS
-    supported = !headless;
+// Messages name Finder only where Finder is the file manager.
+#ifdef Q_OS_LINUX
+static constexpr bool finder = false;
+#else
+static constexpr bool finder = true;
 #endif
+
+// Only KDE's file manager shows freedesktop tags and comments; GNOME Files has no tags.
+bool FinderTracking::offered() {
+#ifdef Q_OS_MACOS
+    return true;
+#elif defined(Q_OS_LINUX)
+    return qEnvironmentVariable("XDG_CURRENT_DESKTOP").split(':').contains("KDE", Qt::CaseInsensitive);
+#else
+    return false;
+#endif
+}
+
+FinderTracking::FinderTracking(Playback &player, bool headless) : player(player) {
+    supported = !headless && offered();
     if (!supported) return;
     queue.setMaxThreadCount(1);
     QSettings settings;
@@ -53,7 +69,7 @@ void FinderTracking::report(bool tagError, QString message, bool overlay) {
 }
 
 void FinderTracking::mark() {
-#ifdef Q_OS_MACOS
+#if defined(Q_OS_MACOS) || defined(Q_OS_LINUX)
     if (!tags || !player.loaded) return;
     const auto generation = tagGeneration.load();
     queue.start([this, generation, path = player.mediaPath(), selected = color] {
@@ -61,7 +77,8 @@ void FinderTracking::mark() {
         const bool ok = FinderTags::mark(path, selected);
         QMetaObject::invokeMethod(this, [this, generation, ok] {
             if (tagGeneration == generation)
-                report(true, ok ? QString() : tr("Could not update all Finder tags in this folder."));
+                report(true, ok ? QString() : finder ? tr("Could not update all Finder tags in this folder.")
+                                                       : tr("Could not update all file tags in this folder."));
         });
     });
 #endif
@@ -87,6 +104,9 @@ void FinderTracking::progress(const QString &path, int percent) {
             lastPath.clear();
         }
         if (denied || (lastPath == path && lastPercent == percent)) return;
+#ifdef Q_OS_LINUX
+        const bool ok = FinderTags::comment(path, percent), blocked = false;
+#else
         QFile script(":/FinderProgress.applescript");
         QProcess writer;
         if (script.open(QFile::ReadOnly))
@@ -102,13 +122,15 @@ void FinderTracking::progress(const QString &path, int percent) {
         const bool ok = finished && writer.exitStatus() == QProcess::NormalExit && writer.exitCode() == 0;
         const bool blocked = writer.readAllStandardError().contains("-1743");
         if (blocked) denied = true;
+#endif
         if (ok) { lastPath = path; lastPercent = percent; }
         QMetaObject::invokeMethod(this, [this, generation, ok, blocked] {
             if (commentGeneration != generation) return;
             // Only a missing permission needs the viewer. Other failures retry at
             // the next checkpoint, so they stay in Settings instead of over the video.
             report(false, ok ? QString() : blocked ? tr("Allow Player to control Finder in Automation settings.")
-                                                    : tr("Could not save the Finder comment. Playback progress is saved locally."), blocked);
+                                                    : finder ? tr("Could not save the Finder comment. Playback progress is saved locally.")
+                                                             : tr("Could not save the file comment. Playback progress is saved locally."), blocked);
         });
     });
 }

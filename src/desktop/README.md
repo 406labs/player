@@ -172,7 +172,7 @@ Controller previews the actual rail with a sample time. **Video** includes the r
 
 ### Integrations
 
-- **Finder** appears only on macOS. It can move the last-seen tag within a folder and save watch progress in comments. Both options default to off. Comments require Automation permission. Turning either feature off leaves existing metadata in place.
+- **Finder** appears on macOS. It can move the last-seen tag within a folder and save watch progress in comments. Both options default to off. Comments require Automation permission. Turning either feature off leaves existing metadata in place. On KDE Plasma, the same page is called **File manager** and writes the `user.xdg.tags` and `user.xdg.comment` attributes that Dolphin shows. It is hidden on other Linux desktops and on Windows.
 - **OpenSubtitles** uses an API key and optional sign-in. On macOS, Qt uses the original Player’s language and save-beside settings if you haven’t chosen your own. When you open OpenSubtitles, Qt can read Player’s saved key, username and session from Keychain. Changes and removal in Qt leave Player’s account intact. Windows uses Credential Manager. Searches can send search terms and a media fingerprint. Downloaded subtitles are cached locally with an optional copy beside the file.
 
 Choose **Save key** or press Return to verify the key with OpenSubtitles. The check sends no information about your media and uses no download allowance. If verification fails, edit the masked key or try again later. Cancelling or failing the check leaves your previous key and sign-in intact.

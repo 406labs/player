@@ -301,6 +301,10 @@ Press **Ctrl+,** or choose **Settings…** from the menu. Changes apply immediat
 
 Settings are stored separately from the macOS app's.
 
+### File manager tags
+
+On KDE Plasma, **Settings → File manager** offers the macOS Finder options for Dolphin. **Tag the last file played in each folder** moves a `last-seen` tag to the file you open and keeps your other tags. **Save watch progress in file comments** puts the watched percentage on the first line of the file's comment and keeps your other lines. Dolphin shows both in its Information panel. They are stored in the `user.xdg.tags` and `user.xdg.comment` extended attributes. Tags have no color on Linux. Both options are off by default. Turning one off leaves existing tags and comments in place. On a filesystem without extended attributes, Player skips them without a warning. GNOME Files can't show tags, so the page is hidden on other desktops.
+
 ### Storage
 
 Progress is kept in the `user.406labs.player.playback` extended attribute of each file and under `$XDG_DATA_HOME/Player` (normally `~/.local/share/Player`), separately from any macOS progress for the same file. Picture in Picture and the online integrations are macOS-only for now.
