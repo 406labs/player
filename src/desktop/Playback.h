@@ -13,6 +13,8 @@
 #include <QUrl>
 #include <mpv/client.h>
 #include <memory>
+#include <optional>
+#include <vector>
 
 class History;
 class TVmaze;
@@ -87,7 +89,13 @@ public:
     Q_INVOKABLE void chooseAspect(int index);
     QString nextFile;
     ~Playback() override;
-    mpv_handle *handle() const { return client.get(); }
+    // The player of the open file. Crossfade moves audio files between players.
+    mpv_handle *handle() const { return active->client.get(); }
+    // Videos, and everything about drawing them, stay in the first player.
+    mpv_handle *videoHandle() const { return decks.front()->client.get(); }
+    QList<mpv_handle *> handles() const;
+    // The open file's player, then the previous track's while it fades out.
+    QList<mpv_handle *> audibleHandles() const;
     void rendererReady(bool software);
     void fail(QString message);
     Q_INVOKABLE void open(const QString &path);
@@ -120,7 +128,9 @@ public:
     // Pause on the current frame during a timing drag, then restore playback without seeking.
     Q_INVOKABLE void holdFrame();
     Q_INVOKABLE void releaseFrame();
-    void setEqualizer(const AudioEqualizer::Levels &levels) { equalizer->setLevels(levels); }
+    void setEqualizer(const AudioEqualizer::Levels &value);
+    // Seconds that consecutive audio tracks overlap. 0 plays them one after another.
+    void setCrossfade(int seconds);
     Q_INVOKABLE void requestPreview(double seconds);
     Q_INVOKABLE void clearPreview();
     const QString &path() const { return file; }
@@ -154,10 +164,60 @@ signals:
     void completionChanged();
     void restoreWindow();
 private:
+    struct Deck {
+        std::unique_ptr<mpv_handle, decltype(&mpv_terminate_destroy)> client{mpv_create(), mpv_terminate_destroy};
+        std::unique_ptr<AudioEqualizer> equalizer;
+        // Playlist entries identify events left over from an earlier file.
+        qint64 requested = -1, started = -1;
+        // Fade edits whose events are still to come.
+        int edits = 0;
+    };
+    // The next track, loaded and paused in a silent player.
+    struct Next {
+        Deck *deck;
+        QString path;
+        double start = 0, duration = 0, length = 0;
+        // What the fades were made for.
+        double ending = 0;
+        int setting = 0;
+        bool linear = false;
+        // Seconds kept free before the blend for the seek that cues this track.
+        double margin = .6;
+        // A cue is ready once the seek it sent has begun and playback restarted after it.
+        bool loaded = false, cueing = false, sought = false, cued = false;
+        // Whether the current track has its fade out.
+        bool fading = false;
+    };
+    struct Tracks {
+        QVariantList audio, subtitles;
+        QString audioKey, subtitleKey;
+        bool video = false, cover = false, rendered = false;
+    };
+    // Null when mpv can't start another player.
+    Deck *addDeck();
+    // mpv's result: negative when the file can't be loaded.
+    int loadInto(Deck &deck, const QString &path, const QByteArray &options);
+    void silence(Deck &deck);
+    void handleOther(Deck &deck, const mpv_event &event);
+    int setPaused(bool value);
+    static bool filter(Deck &deck, const char *action, const QByteArray &value);
+    // Puts a fade at the end of the chain, after the equalizer and its limiter.
+    static bool fadeLast(Deck &deck, const char *label, const QByteArray &value);
+    void prepareNext(const QString &path);
+    void nextLoaded();
+    void cueNext(double left);
+    void uncueNext();
+    void dropNext();
+    void updateBlend();
+    void startBlend();
+    void endBlend();
+    void protectBlend(bool reorder);
+    void useFirstDeck();
+    void beginFile(const QString &path);
     void resetMedia();
     bool rememberAspect = false;
     bool applyAspect(int index);
-    void fileLoaded();
+    void fileLoaded(std::optional<double> blendStart = {});
     QString audioTitle, audioArtist, audioCover;
     void clearCompletion();
     void finishPlayback();
@@ -195,6 +255,7 @@ private:
     void updateOrder();
     void scanFolder(int direction = 0);
     void openAdjacent(int direction);
+    Tracks listTracks(const mpv_node &tracks) const;
     void readTracks(const mpv_node &tracks);
     int level = 80, unmuted = 80;
     void drain();
@@ -202,8 +263,22 @@ private:
     void startPreview(bool draft);
     void showPreview(qint64 usec, const QImage &image, bool draft = false);
     void command(const QStringList &arguments);
-    std::unique_ptr<mpv_handle, decltype(&mpv_terminate_destroy)> client{nullptr, mpv_terminate_destroy};
-    std::unique_ptr<AudioEqualizer> equalizer;
+    const bool headless;
+    std::vector<std::unique_ptr<Deck>> decks;
+    Deck *active = nullptr, *outgoing = nullptr;
+    std::optional<Next> next;
+    AudioEqualizer::Levels levels{};
+    int crossfade = 0;
+    // Where playback of this file began, and whether it has no track to blend into.
+    double startedAt = 0;
+    // The position by which the previous track has faded out.
+    double blendEnd = 0;
+    // The fades of the blend that is playing, so they can change shape.
+    struct Blend { double fadeOutStart = 0, fadeInStart = 0, length = 0; bool linear = false; };
+    std::optional<Blend> blend;
+    bool findingNext = false, noBlend = false;
+    // Whether Previous or Next is waiting for the folder.
+    bool stepping = false;
     PreviewImages *images;
     QString file;
     bool ready = false;

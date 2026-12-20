@@ -18,7 +18,8 @@ public:
     void setLevels(const Levels &value);
     // mpv turns the sound down after these filters. Below full volume, that leaves
     // room for a boost, so the limiter doesn't have to turn the whole track down.
-    void setVolume(int percent);
+    // True when the filters had to be replaced, which drops the audio mpv buffered.
+    bool setVolume(int percent);
     // Call for each file once its tracks are known. True means that audio mpv
     // buffered before this call lacks the equalizer.
     bool begin(bool audioOnly);

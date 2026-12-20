@@ -74,6 +74,10 @@ if(BUILD_TESTING)
     target_include_directories(audio-equalizer-tests PRIVATE "${MPV_INCLUDE_DIR}")
     target_link_libraries(audio-equalizer-tests PRIVATE Qt6::Core "${MPV_LIBRARY}")
     add_test(NAME audio-equalizer COMMAND audio-equalizer-tests)
+    add_executable(crossfade-tests CrossfadeTests.cpp Crossfade.cpp AudioEqualizer.cpp)
+    target_include_directories(crossfade-tests PRIVATE "${MPV_INCLUDE_DIR}")
+    target_link_libraries(crossfade-tests PRIVATE Qt6::Core "${MPV_LIBRARY}")
+    add_test(NAME crossfade COMMAND crossfade-tests)
     add_executable(single-instance-tests SingleInstanceTests.cpp SingleInstance.cpp SingleInstance.h)
     target_link_libraries(single-instance-tests PRIVATE Qt6::Network)
     add_test(NAME single-instance COMMAND single-instance-tests)
@@ -125,7 +129,7 @@ add_executable(player-qt main.cpp AppIcon.cpp Playback.cpp Playback.h PlaybackEr
     DesktopMedia.cpp DesktopMedia.h DesktopMenus.cpp DesktopMenus.h SingleInstance.cpp SingleInstance.h
     WindowPlacement.cpp WindowPlacement.h
     AudioWaveform.cpp AudioWaveform.h
-    AudioEqualizer.cpp AudioEqualizer.h
+    AudioEqualizer.cpp AudioEqualizer.h Crossfade.cpp Crossfade.h
     SubtitleSync.cpp SubtitleSync.h ClipExport.cpp ClipExport.h ClipFormat.cpp ClipFormat.h
     AudioVisualizer.cpp AudioVisualizer.h AudioArtwork.cpp AudioPalette.cpp AudioPalette.h AudioSpectrum.cpp AudioSpectrum.h MediaExtraction.h
     Segments.cpp Segments.h

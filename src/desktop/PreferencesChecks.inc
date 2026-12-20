@@ -228,6 +228,25 @@
                     mpv_free(value);
                     return text;
                 };
+                const auto labelled = [&](const char *name, const QString &text) { return item(name)->property("text") == text; };
+                item("crossfadeSlider")->forceActiveFocus(Qt::TabFocusReason);
+                if (!until("crossfade starts off and scrolls into view", [&] {
+                    return inView(item("crossfadeSlider")) && item("crossfadeHint")->isVisible() && labelled("crossfadeValue", "Off");
+                })) return false;
+                for (int i = 0; i < 14; ++i) keyPress(Qt::Key_Right);
+                if (!until("crossfade stops at twelve seconds", [&] { return labelled("crossfadeValue", "12 s"); })) return false;
+                for (int i = 0; i < 7; ++i) keyPress(Qt::Key_Left);
+                if (!until("arrow keys change crossfade by one second", [&] {
+                    return labelled("crossfadeValue", "5 s") && QSettings().value("playbackSettings/crossfade") == 5 &&
+                        item("crossfadeHint")->property("text").toString().startsWith("Blends");
+                }) || !shot("crossfade")) return false;
+                for (const char *policy : {"ask", "history", "never"}) {
+                    player.setAudioPolicy(policy);
+                    if (!until("crossfade names the setting it needs", [&] {
+                        return item("crossfadeHint")->property("text").toString().contains("Always load next") && item("crossfadeSlider")->isEnabled();
+                    })) return false;
+                }
+                player.setAudioPolicy("always");
                 // The bands come from a Repeater, so they are only in the visual tree.
                 const auto band = [&](const char *key, const char *part = "Slider") {
                     return visualChild(window.contentItem(), (QByteArray("equalizer") + key + part).constData());
@@ -290,22 +309,23 @@
                     PreviewImages images;
                     Playback spare(&images, history, true);
                     Preferences reopened(spare);
-                    if (reopened.property("equalizer") != "bass" ||
+                    if (reopened.property("crossfade") != 5 || reopened.property("equalizer") != "bass" ||
                         reopened.property("customBands") != QVariantList{6, 0, 0, 0, -3}) {
-                        qCritical() << "FAIL the equalizer loads its saved choice and Custom levels" << reopened.property("customBands");
+                        qCritical() << "FAIL crossfade and the equalizer load their saved values" << reopened.property("customBands");
                         return false;
                     }
                     QSettings saved;
+                    saved.setValue("playbackSettings/crossfade", 40);
                     saved.setValue("playbackSettings/equalizer", "louder");
                     saved.setValue("playbackSettings/equalizerBass", 99);
                     saved.setValue("playbackSettings/equalizerTreble", "high");
                     Preferences repaired(spare);
-                    if (repaired.property("equalizer") != "flat" ||
+                    if (repaired.property("crossfade") != 12 || repaired.property("equalizer") != "flat" ||
                         repaired.property("customBands") != QVariantList{12, 0, 0, 0, 0}) {
-                        qCritical() << "FAIL invalid equalizer settings load as valid ones" << repaired.property("customBands");
+                        qCritical() << "FAIL invalid crossfade and equalizer settings load as valid ones" << repaired.property("customBands");
                         return false;
                     }
-                    qInfo("PASS the equalizer loads saved levels and repairs invalid ones");
+                    qInfo("PASS crossfade and the equalizer load saved values and repair invalid ones");
                 }
                 if (!choose("segmentCustom") || !until("Custom returns with its own levels", [&] {
                     return opened() && band("Bass")->isVisible() && bandsShow({"+6 dB", "0 dB", "0 dB", "0 dB", QStringLiteral("−3 dB")});
@@ -416,7 +436,8 @@
                     && QSettings().value("playbackSettings/audioView") == "horizon"
                     && QSettings().value("playbackSettings/audioColors") == "original"
                     && QSettings().value("playbackSettings/audioIntensity") == "normal"
-                    && QSettings().value("playbackSettings/equalizer") == "flat" && QSettings().value("playbackSettings/equalizerMids") == 0;
+                    && QSettings().value("playbackSettings/crossfade") == 0 && QSettings().value("playbackSettings/equalizer") == "flat"
+                    && QSettings().value("playbackSettings/equalizerMids") == 0;
             })) return false;
             click(item("subtitleSettings"), .5);
             if (!until("subtitle settings opens", [&] {
