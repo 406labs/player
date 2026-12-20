@@ -183,7 +183,8 @@ private:
         bool linear = false;
         // Seconds kept free before the blend for the seek that cues this track.
         double margin = .6;
-        bool loaded = false, cueing = false, cued = false;
+        // A cue is ready once the seek it sent has begun and playback restarted after it.
+        bool loaded = false, cueing = false, sought = false, cued = false;
         // Whether the current track has its fade out.
         bool fading = false;
     };
@@ -194,7 +195,8 @@ private:
     };
     // Null when mpv can't start another player.
     Deck *addDeck();
-    void loadInto(Deck &deck, const QString &path, const QByteArray &options);
+    // mpv's result: negative when the file can't be loaded.
+    int loadInto(Deck &deck, const QString &path, const QByteArray &options);
     void silence(Deck &deck);
     void handleOther(Deck &deck, const mpv_event &event);
     int setPaused(bool value);
@@ -207,6 +209,7 @@ private:
     void updateBlend();
     void startBlend();
     void endBlend();
+    void protectBlend();
     void useFirstDeck();
     void beginFile(const QString &path);
     void resetMedia();
@@ -268,6 +271,9 @@ private:
     double startedAt = 0;
     // The position by which the previous track has faded out.
     double blendEnd = 0;
+    // The fades of the blend that is playing, so they can change shape.
+    struct Blend { double fadeOutStart = 0, fadeInStart = 0, length = 0; bool linear = false; };
+    std::optional<Blend> blend;
     bool findingNext = false, noBlend = false;
     // Whether Previous or Next is waiting for the folder.
     bool stepping = false;

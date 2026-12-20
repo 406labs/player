@@ -198,12 +198,15 @@ void Playback::setVolume(int value) {
     if (level) unmuted = level;
     const auto percent = QByteArray::number(level);
     const char *args[] = {"set", "volume", percent.constData(), nullptr};
+    bool rebuilt = false;
     for (const auto &deck : decks) {
-        deck->equalizer->setVolume(level);
+        if (deck->equalizer->setVolume(level) && next && deck.get() == next->deck) rebuilt = true;
         mpv_command_async(deck->client.get(), 0, args);
     }
-    // The limiter and the shape of the fades depend on the volume.
-    if (next && (levels != AudioEqualizer::Levels{} || next->linear != Crossfade::linear(level, levels))) uncueNext();
+    // The shape of the fades depends on the volume. Replaced filters lose the cued sound,
+    // but a limiter that changes in place keeps the scheduled fades.
+    if (next && (rebuilt || next->linear != Crossfade::linear(level, levels))) uncueNext();
+    protectBlend();
     QSettings settings;
     if (settings.value("playbackSettings/rememberVolume", true).toBool()) {
         settings.setValue("volume", level);
@@ -733,20 +736,21 @@ void Playback::beginFile(const QString &path) {
     emit changed();
 }
 void Playback::load() {
-    loadInto(*active, file, {});
+    if (const int result = loadInto(*active, file, {}); result < 0) fail(mpv_error_string(result));
 }
-void Playback::loadInto(Deck &deck, const QString &path, const QByteArray &options) {
+int Playback::loadInto(Deck &deck, const QString &path, const QByteArray &options) {
     // Hold the new file until its selected tracks, timing and start time are restored.
     const auto name = path.toUtf8();
     const auto settings = "pause=yes,aid=auto,sid=auto,sub-visibility=yes,audio-delay=0,sub-delay=0,sub-speed=1,af=" + options;
     const char *args[] = {"loadfile", name.constData(), "replace", "-1", settings.constData(), nullptr};
     mpv_node reply{};
     const int result = mpv_command_ret(deck.client.get(), args, &reply);
-    if (result < 0) { fail(mpv_error_string(result)); return; }
+    if (result < 0) return result;
     if (reply.format == MPV_FORMAT_NODE_MAP)
         for (int i = 0; i < reply.u.list->num; ++i)
             if (QByteArray(reply.u.list->keys[i]) == "playlist_entry_id") deck.requested = reply.u.list->values[i].u.int64;
     mpv_free_node_contents(&reply);
+    return result;
 }
 void Playback::fileLoaded(std::optional<double> blendStart) {
     char *path = mpv_get_property_string(handle(), "path");
@@ -858,10 +862,15 @@ void Playback::setEqualizer(const AudioEqualizer::Levels &value) {
     levels = value;
     for (const auto &deck : decks) deck->equalizer->setLevels(levels);
     uncueNext();
+    protectBlend();
 }
 void Playback::setCrossfade(int seconds) {
-    crossfade = qBound(0, seconds, 12);
+    seconds = qBound(0, seconds, 12);
+    if (seconds == crossfade) return;
+    crossfade = seconds;
+    // The fade out made for the old length would otherwise keep running until the new one is near.
     if (!crossfade) dropNext();
+    else uncueNext();
 }
 void Playback::prepareNext(const QString &path) {
     const QFileInfo info(path);
@@ -873,7 +882,8 @@ void Playback::prepareNext(const QString &path) {
     if (!silent) silent = addDeck();
     if (!silent) { noBlend = true; return; }
     next = Next{silent, info.canonicalFilePath()};
-    loadInto(*silent, next->path, ",vid=no");
+    // The playing track keeps going and reports nothing. Playing on finds what follows then.
+    if (loadInto(*silent, next->path, ",vid=no") < 0) { dropNext(); noBlend = true; }
 }
 void Playback::nextLoaded() {
     auto *mpv = next->deck->client.get();
@@ -922,7 +932,7 @@ void Playback::cueNext(double left) {
 void Playback::uncueNext() {
     if (!next) return;
     if (next->fading) filter(*active, "remove", "@fadeout");
-    next->cueing = next->cued = next->fading = false;
+    next->cueing = next->sought = next->cued = next->fading = false;
 }
 void Playback::dropNext() {
     if (!next) return;
@@ -944,6 +954,8 @@ void Playback::updateBlend() {
     if (left > longest + lead) {
         // A seek can leave the end far away again.
         if (left > longest + lead + 5) dropNext();
+        // Slow cues doubled the margin for the end that was near. Start over for this one.
+        else if (next) next->margin = Next{}.margin;
         return;
     }
     if (!next) {
@@ -984,22 +996,36 @@ void Playback::startBlend() {
     resetMedia();
     outgoing = std::exchange(active, incoming.deck);
     blendEnd = incoming.start + incoming.length + .1;
+    blend = Blend{incoming.ending - incoming.length, incoming.start, incoming.length, incoming.linear};
     beginFile(incoming.path);
     fileLoaded(incoming.start);
 }
 void Playback::endBlend() {
+    blend.reset();
     if (!outgoing) return;
     silence(*std::exchange(outgoing, nullptr));
     // A fade in would silence everything before its start after a seek.
     filter(*active, "remove", "@fadein");
 }
+void Playback::protectBlend() {
+    // Equal-power fades at a high volume or with a boost add up to more than full level.
+    if (!outgoing || !blend || blend->linear || !Crossfade::linear(level, levels)) return;
+    blend->linear = true;
+    filter(*outgoing, "add", Crossfade::fadeOut(blend->fadeOutStart, blend->length, true));
+    filter(*active, "add", Crossfade::fadeIn(blend->fadeInStart, blend->length, true));
+}
 void Playback::handleOther(Deck &deck, const mpv_event &event) {
     const bool preparing = next && next->deck == &deck;
     if (event.event_id == MPV_EVENT_FILE_LOADED) {
         if (preparing && deck.started == deck.requested) nextLoaded();
+    } else if (event.event_id == MPV_EVENT_SEEK) {
+        if (preparing && next->cueing) next->sought = true;
     } else if (event.event_id == MPV_EVENT_PLAYBACK_RESTART) {
+        // The load's own restart, or one from an earlier cue, can come after the seek was
+        // sent. Only a restart after the seek began has the faded sound in its buffer.
         int seeking = 1;
-        if (preparing && next->cueing && mpv_get_property(deck.client.get(), "seeking", MPV_FORMAT_FLAG, &seeking) >= 0 && !seeking)
+        if (preparing && next->cueing && next->sought &&
+            mpv_get_property(deck.client.get(), "seeking", MPV_FORMAT_FLAG, &seeking) >= 0 && !seeking)
             next->cued = true;
     } else if (event.event_id == MPV_EVENT_END_FILE) {
         const auto *end = static_cast<mpv_event_end_file *>(event.data);
@@ -1039,7 +1065,8 @@ void Playback::drain() {
             }
         }
         if (event->event_id == MPV_EVENT_FILE_LOADED) {
-            fileLoaded();
+            // A player that was preparing the next track can become active with its load still queued.
+            if (deck.started == deck.requested) fileLoaded();
         } else if (event->event_id == MPV_EVENT_END_FILE) {
             auto *end = static_cast<mpv_event_end_file *>(event->data);
             if (end->reason == MPV_END_FILE_REASON_ERROR && end->playlist_entry_id == deck.requested) {

@@ -84,6 +84,16 @@
                 return player.position > 3.2 && player.position < 6 && !player.paused;
             })) return false;
 
+            // Shortening the crossfade removes the fade out made for the longer one right away.
+            if (!play("1 First.flac", 5) || !until("a fade out is ready well before the end", [&] {
+                return text(player.handle(), "af").contains("fadeout");
+            })) return false;
+            prefs->setProperty("crossfade", 1);
+            if (!until("a shorter crossfade removes the longer fade out at once", [&] {
+                return !text(player.handle(), "af").contains("fadeout");
+            })) return false;
+            prefs->setProperty("crossfade", 6);
+
             if (!play("1 First.flac", 12)) return false;
             if (!until("the next track waits with the current sound settings", [&] {
                 return player.handles().size() > 1 && text(player.handle(), "af").contains("fadeout");
@@ -98,10 +108,20 @@
                         (mpv == player.handle() || text(mpv, "af").contains("f=3500:t=o:w=2:g=4"));
                 return ready == 2;
             })) return false;
-            player.setVolume(usual);
+            player.setVolume(80);
             prefs->setProperty("equalizer", "flat");
             player.seek(17.6);
             if (!blends("2 Second.flac")) return false;
+            {
+                // Equal-power fades that are already playing must not add up to more than full level.
+                const auto mixing = player.audibleHandles();
+                if (!everywhere(mixing, "af", "curve=qsin")) { qCritical("FAIL a blend at 80% uses equal-power fades"); return false; }
+                player.setVolume(100);
+                if (!until("raising the volume during a blend makes both fades linear", [&] {
+                    return everywhere(mixing, "af", "curve=tri");
+                })) return false;
+                player.setVolume(usual);
+            }
             auto *clipEditor = qobject_cast<ClipExport *>(qmlContext(&root)->contextProperty("clips").value<QObject *>());
             clipEditor->toggle();
             if (!until("the clip editor pauses a blend", [&] { return clipEditor->isEditing() && sounding() == 0; })) return false;

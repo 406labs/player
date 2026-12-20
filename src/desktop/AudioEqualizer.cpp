@@ -66,14 +66,18 @@ void AudioEqualizer::setLevels(const Levels &value) {
     }
 }
 
-void AudioEqualizer::setVolume(int percent) {
+bool AudioEqualizer::setVolume(int percent) {
     // mpv's volume is cubic.
     volume = std::pow(percent / 100., 3);
-    if (!installed) return;
+    if (!installed) return false;
     const double limit = ceiling();
-    if (limit == appliedCeiling) return;
-    if (send("alimiter@limiter", "limit", QByteArray::number(limit / 8, 'f', 6))) appliedCeiling = limit;
-    else write();
+    if (limit == appliedCeiling) return false;
+    if (send("alimiter@limiter", "limit", QByteArray::number(limit / 8, 'f', 6))) {
+        appliedCeiling = limit;
+        return false;
+    }
+    write();
+    return true;
 }
 
 void AudioEqualizer::commit() {

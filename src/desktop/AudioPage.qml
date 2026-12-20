@@ -104,7 +104,6 @@ Column {
         }
     }
     SettingsCard {
-        id: equalizer
         spacing: page.compact ? 8 : 12
         SettingsSlider {
             label: qsTr("Crossfade"); field: "crossfade"
@@ -119,6 +118,7 @@ Column {
         }
     }
     SettingsCard {
+        id: equalizer
         spacing: page.compact ? 8 : 12
         Item {
             // The segments move below the heading when they don't fit beside it.
