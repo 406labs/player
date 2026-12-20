@@ -289,6 +289,8 @@ if(APPLE)
         add_executable(finder-tags-tests FinderTagsTests.cpp FinderTags.cpp)
         target_link_libraries(finder-tags-tests PRIVATE Qt6::Core "-framework CoreFoundation")
         add_test(NAME finder-tags COMMAND finder-tags-tests)
+        add_test(NAME finder-progress COMMAND /usr/bin/osascript "${finder_scripts}/FinderProgressTests.applescript"
+            "${finder_scripts}/FinderProgress.applescript")
         add_executable(remote-commands-tests macos/RemoteCommandsTests.mm)
         set_target_properties(remote-commands-tests PROPERTIES OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
         set_source_files_properties(macos/RemoteCommandsTests.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
