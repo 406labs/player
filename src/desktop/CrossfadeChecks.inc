@@ -115,7 +115,7 @@
             {
                 // Equal-power fades that are already playing must not add up to more than full level.
                 const auto mixing = player.audibleHandles();
-                if (!everywhere(mixing, "af", "curve=qsin")) { qCritical("FAIL a blend at 80% uses equal-power fades"); return false; }
+                if (!everywhere(mixing, "af", "curve=qsin")) { qCritical("FAIL a blend at 80 percent uses equal-power fades"); return false; }
                 player.setVolume(100);
                 if (!until("raising the volume during a blend makes both fades linear", [&] {
                     return everywhere(mixing, "af", "curve=tri");
