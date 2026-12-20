@@ -20,6 +20,14 @@ Rectangle {
     height: compact ? 48 : Math.max(options.height, side + (stacked ? 46 : 16))
     color: compact ? Qt.rgba(ui.background.r,ui.background.g,ui.background.b,.86) : ui.background
     Rectangle { width: parent.width; height: 1; color: ui.border }
+    // The bar can float over the picture, where the wheel changes the volume. Keep it here.
+    MouseArea {
+        anchors.fill: parent
+        z: -1
+        enabled: !rail.preview
+        acceptedButtons: Qt.NoButton
+        onWheel: event => event.accepted = true
+    }
     component ControlButton: IconButton {
         width: rail.side; height: width
         anchors.verticalCenter: parent.verticalCenter

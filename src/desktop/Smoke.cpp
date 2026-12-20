@@ -1,4 +1,5 @@
 #include "Smoke.h"
+#include "DesktopMenus.h"
 #include "AppIcon.h"
 #include "OpenSubtitlesChecks.h"
 #include "ClipExport.h"
@@ -1425,6 +1426,16 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             return player.paused && player.position == player.duration && timeline->property("position").toDouble() == 1 &&
                 player.nextFile == "Episode 10.mkv" && prompt && prompt->property("visible").toBool();
         })) return false;
+        {
+            // The prompt covers the player, so the wheel leaves the volume alone.
+            const int volume = player.volume();
+            const auto center = video->mapToScene(video->boundingRect().center());
+            QWheelEvent notch(center, window.mapToGlobal(center), {}, QPoint(0, 120), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+            QCoreApplication::sendEvent(&window, &notch);
+            processSmokeEvents();
+            if (player.volume() != volume) { qCritical() << "FAIL the wheel changed the volume behind the next-file prompt" << player.volume(); return false; }
+            qInfo("PASS the wheel leaves the volume alone behind the next-file prompt");
+        }
         auto *remember = prompt->findChild<QQuickItem *>("rememberNextFile");
         if (!until("next-file checkbox starts clear and fits its label", [&] {
             auto *box = remember ? remember->property("indicator").value<QQuickItem *>() : nullptr;
@@ -1456,6 +1467,9 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             return player.episode == 1 && player.nextFile.isEmpty() && !prompt->property("visible").toBool() &&
                 player.position > .1 && !player.paused && player.videoPolicy() == "ask";
         })) return false;
+        if (!keyPress(Qt::Key_Space) || !until("Space reaches the player once the prompt closes", [&] { return player.paused; }))
+            return false;
+        player.togglePause();
         if (!finish()) return false;
         if (!until("automatic EOF pause stays silent", [&] {
             int eof = 0;
@@ -1564,8 +1578,34 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         })) return false;
         player.open(originalFile);
         if (!until("video from home", [&] { return player.loaded && player.hasVideo && player.episode == 0; })) return false;
+#include "PlaybackKeysChecks.inc"
+#include "WheelVolumeChecks.inc"
+        {
+            // The press that gives the keys back shares the picture with the double click.
+            const auto center = video->mapToScene(video->boundingRect().center());
+            const auto doubleClick = [&] {
+                for (auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease, QEvent::MouseButtonDblClick, QEvent::MouseButtonRelease})
+                    mouse(center, type, type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton);
+            };
+            doubleClick();
+            if (!until("a double click on the picture still enters fullscreen", [&] { return root.property("fullscreen").toBool(); })) return false;
+            QMetaObject::invokeMethod(&root, "toggleFullscreen");
+            if (!until("fullscreen ends after the double click check", [&] { return !root.property("fullscreen").toBool(); })) return false;
+        }
         click(pip, .5);
         if (!until("enter PiP before audio", [&] { return root.property("compact").toBool(); })) return false;
+        {
+            // The window-drag area covers the picture here, so the press lands on it.
+            timeline->forceActiveFocus();
+            const auto center = video->mapToScene({video->width() / 2, video->height() / 3});
+            mouse(center, QEvent::MouseButtonPress, Qt::LeftButton);
+            mouse(center, QEvent::MouseButtonRelease, Qt::NoButton);
+            const bool paused = player.paused;
+            if (!until("a press on the picture in PiP gives the keys back", [&] { return !timeline->hasActiveFocus(); }) ||
+                !keyPress(Qt::Key_Space) || !until("Space works in PiP after a press", [&] { return player.paused != paused; }))
+                return false;
+            player.togglePause();
+        }
         player.open(QFileInfo(originalFile).dir().filePath("Season 2/Audio only.m4a"));
         if (!until("audio exits video PiP and offers the mini player", [&] {
             return player.loaded && player.audioOnly() && pip->isEnabled() && pip->property("label") == "Mini player" &&
@@ -1664,6 +1704,55 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             return segments->ranges().size() == 2 && checkTrack(false, false);
         })) return false;
         if (!output.isEmpty()) capture().save(output + ".skip.png");
+        {
+            // Press the button and release away from it, so it takes no action.
+            auto *skip = item("skipSegment");
+            const auto on = skip->mapToScene({skip->width() / 2, skip->height() / 2});
+            const auto away = video->mapToScene({video->width() / 2, video->height() / 2});
+            mouse(on, QEvent::MouseButtonPress, Qt::LeftButton);
+            mouse(away, QEvent::MouseMove, Qt::LeftButton);
+            mouse(away, QEvent::MouseButtonRelease, Qt::NoButton);
+            const bool paused = player.paused;
+            if (skip->hasActiveFocus() || !keyPress(Qt::Key_Space) ||
+                !until("pressing Skip Intro with the mouse leaves the keys with the player", [&] { return player.paused != paused; }))
+                return false;
+            player.togglePause();
+            if (!until("playing again after the skip button press", [&] { return player.paused == paused; })) return false;
+            // Reached with Tab, the button keeps focus until it hides, then the keys go back to the player.
+            const double before = player.position;
+            skip->forceActiveFocus(Qt::TabFocusReason);
+            player.seek(12);
+            if (!until("the skip button hides once the intro is past", [&] { return !skip->isVisible() && player.position > 11.9; })) return false;
+            const bool running = player.paused;
+            if (skip->hasActiveFocus() || !keyPress(Qt::Key_Space) ||
+                !until("Space reaches the player after a focused skip button hides", [&] { return player.paused != running; })) {
+                qCritical("FAIL a hidden skip button keeps the keys");
+                return false;
+            }
+            player.togglePause();
+            player.seek(before);
+            if (!until("back before the intro ends", [&] { return std::abs(player.position - before) < .3 && skip->isVisible() && player.paused == running; }))
+                return false;
+            // The same when the intro ends while another window has the keyboard.
+            skip->forceActiveFocus(Qt::TabFocusReason);
+            QFocusEvent focusOut(QEvent::FocusOut, Qt::ActiveWindowFocusReason);
+            QCoreApplication::sendEvent(&window, &focusOut);
+            player.seek(12);
+            if (!until("the skip button hides while the window is in the background", [&] { return !skip->isVisible() && player.position > 11.9; }))
+                return false;
+            QFocusEvent focusBack(QEvent::FocusIn, Qt::ActiveWindowFocusReason);
+            QCoreApplication::sendEvent(&window, &focusBack);
+            const bool resumed = player.paused;
+            if (skip->hasActiveFocus() || !keyPress(Qt::Key_Space) ||
+                !until("Space reaches the player after the skip button hid in the background", [&] { return player.paused != resumed; })) {
+                qCritical("FAIL a skip button that hid in the background keeps the keys");
+                return false;
+            }
+            player.togglePause();
+            player.seek(before);
+            if (!until("back before the intro ends again", [&] { return std::abs(player.position - before) < .3 && skip->isVisible() && player.paused == running; }))
+                return false;
+        }
         if (!until("short intro cuts stay within the detected interval at every rail width", [&] {
             constexpr double start = 413.375, end = 443.25, duration = 2658.963;
             const QVariantList ranges{QVariantMap{{"start", start}, {"end", end}}};

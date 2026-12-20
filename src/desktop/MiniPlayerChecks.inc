@@ -31,6 +31,36 @@
             })) return false;
             if (!output.isEmpty()) capture().save(output + ".mini-player.png");
             {
+                // The wheel works over the whole mini player, which shows the volume where the time was.
+                const int before = player.volume() == 100 ? 95 : player.volume();
+                player.setVolume(before);
+                auto *time = item("miniTime");
+                if (!until("the mini player shows its time before the wheel", [&] { return time && time->property("text").toString().startsWith(QStringLiteral("−")); }))
+                    return false;
+                const auto cover = item("audioCover")->mapToScene(item("audioCover")->boundingRect().center());
+                QWheelEvent notch(cover, window.mapToGlobal(cover), {}, QPoint(0, 120), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+                QCoreApplication::sendEvent(&window, &notch);
+                if (!until("the wheel over the mini player raises the volume and shows it", [&] {
+                    return player.volume() == before + 5 && time->property("text") == QString("%1%").arg(before + 5) && mini();
+                })) return false;
+                if (!until("the mini player shows its time again after the volume", [&] {
+                    return time->property("text").toString().startsWith(QStringLiteral("−"));
+                })) return false;
+                player.setVolume(before);
+                // A press on the window, which starts a move, also gives it the keys.
+                item("miniRestore")->forceActiveFocus();
+                mouse(cover, QEvent::MouseButtonPress, Qt::LeftButton);
+                mouse(cover, QEvent::MouseButtonRelease, Qt::NoButton);
+                const bool paused = player.paused;
+                if (item("miniRestore")->hasActiveFocus() || !keyPress(Qt::Key_Space) ||
+                    !until("Space works in the mini player after a press", [&] { return player.paused != paused; })) {
+                    qCritical("FAIL a press on the mini player gives it the keys");
+                    return false;
+                }
+                if (!player.paused) player.togglePause();
+                if (!until("the mini player is paused again", [&] { return player.paused && mini(); })) return false;
+            }
+            {
                 // The mini player is too small for the Custom bands, so they get a window of their own.
                 auto *bands = item("equalizerWindow");
                 if (!bands || !QMetaObject::invokeMethod(bands, "open")) return false;

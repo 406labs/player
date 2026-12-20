@@ -43,6 +43,8 @@ Rectangle {
             cards.toTop()
             search.forceActiveFocus()
         } else {
+            // A hidden field would still take Space and the arrows from the player.
+            search.focus = false
             details.close()
             options.close()
             confirm.close()

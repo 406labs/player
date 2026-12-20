@@ -10,6 +10,7 @@ Column {
             width: parent.width; height: 20
             SettingsText { text: qsTr("Font"); width: 148; anchors.verticalCenter: parent.verticalCenter }
             SettingsField {
+                objectName: "subtitleFont"
                 x: 154; width: parent.width - x
                 Accessible.name: qsTr("Font family")
                 text: prefs.subtitleFont; placeholderText: "sans-serif"
