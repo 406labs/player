@@ -59,7 +59,7 @@ Item {
             objectName: "progressTrack"
             x: slider.handle.width / 2
             y: (slider.height - height) / 2
-            height: strip.remaining ? 8 : ui.layout.thickness
+            height: ui.layout.thickness
             width: Math.max(0, slider.availableWidth - slider.handle.width)
 
             // Match PlayerSliderCell's cutouts. Only the track is clipped, so the
