@@ -53,6 +53,7 @@
 #include <QScreen>
 #include <QSettings>
 #include <QTemporaryDir>
+#include <QSet>
 #include <QTimer>
 #include <QStandardPaths>
 #include <clocale>
@@ -229,9 +230,11 @@ public:
     }
     // A wheel step over the picture changes the volume. Revealing the controls
     // then could slide them under the pointer mid-scroll.
-    Q_INVOKABLE void wheelUsedForVolume() { volumeWheel = true; }
+    Q_INVOKABLE void wheelUsedForVolume() { volumeWheels.insert(wheelSequence); }
 private:
-    bool volumeWheel = false;
+    // Several wheel events can be delivered before the first decision runs, so each one is numbered.
+    quint64 wheelSequence = 0;
+    QSet<quint64> volumeWheels;
     bool insideWindow(QPointF pos) const {
         return pos.x() >= 0 && pos.x() < window.width() && pos.y() >= 0 && pos.y() < window.height();
     }
@@ -295,9 +298,9 @@ private:
             setShiftHeld(wheel->modifiers().testFlag(Qt::ShiftModifier));
             const bool inside = insideWindow(wheel->position());
             // This filter runs before the scene delivers the event, so decide once it has.
-            volumeWheel = false;
-            QMetaObject::invokeMethod(this, [this, inside] {
-                if (!std::exchange(volumeWheel, false)) emit pointerActivity(inside);
+            const quint64 sequence = ++wheelSequence;
+            QMetaObject::invokeMethod(this, [this, inside, sequence] {
+                if (!volumeWheels.remove(sequence)) emit pointerActivity(inside);
             }, Qt::QueuedConnection);
             break;
         }

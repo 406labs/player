@@ -1426,6 +1426,16 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             return player.paused && player.position == player.duration && timeline->property("position").toDouble() == 1 &&
                 player.nextFile == "Episode 10.mkv" && prompt && prompt->property("visible").toBool();
         })) return false;
+        {
+            // The prompt covers the player, so the wheel leaves the volume alone.
+            const int volume = player.volume();
+            const auto center = video->mapToScene(video->boundingRect().center());
+            QWheelEvent notch(center, window.mapToGlobal(center), {}, QPoint(0, 120), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+            QCoreApplication::sendEvent(&window, &notch);
+            processSmokeEvents();
+            if (player.volume() != volume) { qCritical() << "FAIL the wheel changed the volume behind the next-file prompt" << player.volume(); return false; }
+            qInfo("PASS the wheel leaves the volume alone behind the next-file prompt");
+        }
         auto *remember = prompt->findChild<QQuickItem *>("rememberNextFile");
         if (!until("next-file checkbox starts clear and fits its label", [&] {
             auto *box = remember ? remember->property("indicator").value<QQuickItem *>() : nullptr;
@@ -1570,6 +1580,18 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         if (!until("video from home", [&] { return player.loaded && player.hasVideo && player.episode == 0; })) return false;
 #include "PlaybackKeysChecks.inc"
 #include "WheelVolumeChecks.inc"
+        {
+            // The press that gives the keys back shares the picture with the double click.
+            const auto center = video->mapToScene(video->boundingRect().center());
+            const auto doubleClick = [&] {
+                for (auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease, QEvent::MouseButtonDblClick, QEvent::MouseButtonRelease})
+                    mouse(center, type, type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton);
+            };
+            doubleClick();
+            if (!until("a double click on the picture still enters fullscreen", [&] { return root.property("fullscreen").toBool(); })) return false;
+            QMetaObject::invokeMethod(&root, "toggleFullscreen");
+            if (!until("fullscreen ends after the double click check", [&] { return !root.property("fullscreen").toBool(); })) return false;
+        }
         click(pip, .5);
         if (!until("enter PiP before audio", [&] { return root.property("compact").toBool(); })) return false;
         {

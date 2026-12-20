@@ -73,7 +73,9 @@
             if (!until("fullscreen hides the controls for the wheel", [&] {
                 return root.property("fullscreen").toBool() && root.property("controlsIdle").toBool() && !rail->isVisible();
             })) return false;
-            scroll(-120);
+            // Two quick parts of one notch arrive before the controls decide whether to show.
+            scroll(-60);
+            scroll(-60);
             settle();
             if (!until("the wheel over the picture in fullscreen leaves the controls hidden", [&] {
                 return volumeShows(95) && root.property("controlsIdle").toBool() && !rail->isVisible();
