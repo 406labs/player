@@ -306,7 +306,7 @@ xvfb-run -a src/desktop/smoke.sh .build/qt-player/player /tmp/player-x11.png
 src/desktop/smoke-wayland.sh .build/qt-player/player /tmp/player-wayland.png
 ```
 
-The smoke scripts create two numbered H.264 files with chapters, two silent audio tracks, an SRT sidecar, a nested file, an untagged M4A and an MP3 with tags and cover art. They pass `--headless` with temporary settings, null audio output and Qt's offscreen renderer. The suite checks decoded pixels, track menus and timing, transport, scrubbing, previews, PiP, fullscreen, navigation, settings, history and completion. CTest covers record import, persistence, track matching, clip formats, decoded audio fingerprints, OpenSubtitles data, TVmaze fixtures and, on macOS, tags on temporary files. Smoke tests use mock subtitle responses, temporary credentials and no Finder automation. The capture path is optional. The Wayland script runs a private compositor.
+The smoke scripts create two numbered H.264 files with chapters, two silent audio tracks, an SRT sidecar, a nested file, an untagged M4A and an MP3 with tags and cover art. They pass `--headless` with temporary settings, null audio output and Qt's offscreen renderer. The suite checks decoded pixels, track menus and timing, transport, scrubbing, previews, PiP, fullscreen, navigation, settings, history and completion. CTest covers record import, persistence, track matching, clip formats, decoded audio fingerprints, OpenSubtitles data, TVmaze fixtures and, on macOS, tags on temporary files and how saved progress rewrites a Finder comment. Smoke tests use mock subtitle responses, temporary credentials and no Finder automation. The capture path is optional. The Wayland script runs a private compositor.
 
 ## Checking each port against macOS
 
