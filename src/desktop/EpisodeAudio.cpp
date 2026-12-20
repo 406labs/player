@@ -58,7 +58,7 @@ struct Candidate {
     Theme *theme = nullptr;
     Span span, visual;
 };
-static Candidate lookup(Library &library, const Window &current, bool ending) {
+static Candidate lookup(Library &library, const Window &current, bool ending, bool *matched = nullptr) {
     QList<Candidate> candidates;
     for (auto &theme : library.themes) {
         if (current.words.isEmpty()) {
@@ -74,6 +74,7 @@ static Candidate lookup(Library &library, const Window &current, bool ending) {
             if (s.second) candidates.append(Candidate{&theme,s,{}});
         }
     }
+    if (matched) *matched = !candidates.isEmpty();
     if (candidates.isEmpty()) return {};
     const auto best = *std::max_element(candidates.cbegin(),candidates.cend(),
         [](const Candidate &a,const Candidate &b){return length(a.span)<length(b.span);});
@@ -85,6 +86,39 @@ static Candidate lookup(Library &library, const Window &current, bool ending) {
         for (const auto &theme : std::as_const(library.themes))
             if (theme.extends(*best.theme)) return {};
     return best;
+}
+
+// Some releases change the speed by a few percent and keep the pitch. The
+// fingerprint then drifts off any fixed alignment within seconds. Resample
+// the words only when no theme matched at all, so an ambiguous native match
+// stays rejected. A real change matches at adjacent speeds on one side of
+// the original. A chance alignment does not.
+static Candidate stretched(Library &library, const Window &current, bool ending) {
+    QList<QPair<int,Candidate>> hits;
+    for (int percent : {-5,-4,-3,-2,-1,1,2,3,4,5}) {
+        const double factor = 1 + percent/100.;
+        Window resampled{current.source,{},current.offset};
+        resampled.source.hash.clear();
+        resampled.source.duration = current.offset + current.end()/factor;
+        for (int i = 0; qRound(i*factor) < current.words.size(); ++i)
+            resampled.words.append(current.words[qRound(i*factor)]);
+        auto hit = lookup(library,resampled,ending);
+        if (!hit.theme) continue;
+        auto original = [&](double t) { return current.offset + (t-current.offset)*factor; };
+        hit.span = {original(hit.span.first),original(hit.span.second)};
+        hits.append({percent,hit});
+    }
+    if (hits.size() < 2) return {};
+    auto best = hits.first();
+    bool adjacent = false;
+    for (int i = 1; i < hits.size(); ++i) {
+        adjacent |= hits[i].first-hits[i-1].first == 1;
+        if (length(hits[i].second.span) > length(best.second.span)) best = hits[i];
+    }
+    for (const auto &h : std::as_const(hits))
+        if ((h.first < 0) != (best.first < 0) || h.second.theme != best.second.theme ||
+            !agrees(h.second.span,best.second.span)) return {};
+    return adjacent && current.source.valid(best.second.span,ending) ? best.second : Candidate{};
 }
 
 struct Evidence {
@@ -301,7 +335,9 @@ public:
         }
         current = decode(source,library,ending);
         if (current.words.isEmpty() || stopped()) return {};
-        auto hit = lookup(library,current,ending);
+        bool matched = false;
+        auto hit = lookup(library,current,ending,&matched);
+        if (!matched) hit = stretched(library,current,ending);
         if (hit.theme) {
             auto r = current.source;
             r.interval = hit.span;
