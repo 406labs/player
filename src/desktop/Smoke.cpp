@@ -1170,7 +1170,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
                 return menu->property("opened").toBool() && root.property("compact").toBool()
                     && bg && root.boundingRect().contains(bg->mapRectToScene(bg->boundingRect()))
                     && item("menuJump") && item("menuJump")->isEnabled()
-                    && off("menuEpisodes") && off("menuVisualSync") && off("menuAudioSync") && off("menuClip");
+                    && off("menuEpisodes") && off("menuVisualSync") && off("menuClip");
             })) return false;
             if (!output.isEmpty()) capture().save(output + ".pip-menu.png");
             QMetaObject::invokeMethod(menu, "close");

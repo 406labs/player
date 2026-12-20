@@ -456,11 +456,13 @@
                                   type == QEvent::MouseButtonPress ? Qt::RightButton : Qt::NoButton, Qt::NoModifier);
                 QCoreApplication::sendEvent(&window, &event);
             }
-            if (!until("the context menu offers audio sync", [&] { return item("menuAudioSync") && item("menuAudioSync")->isEnabled(); })) return false;
-            click(item("menuAudioSync"), .5);
-            if (!until("the context menu opens audio sync", [&] { return panel->opacity() == 1 && root.property("audioSyncOpen").toBool(); })) return false;
+            if (!until("the context menu offers one sync command", [&] {
+                return item("menuVisualSync") && item("menuVisualSync")->isEnabled() && !item("menuAudioSync");
+            })) return false;
+            click(item("menuVisualSync"), .5);
+            if (!until("the context menu opens the sync panel", [&] { return panel->opacity() == 1 && root.property("visualSyncOpen").toBool(); })) return false;
             if (!focusStays("the timeline keeps focus after the context menu closes")) return false;
-            if (!escape() || !until("audio sync closes again", [&] { return !panel->isVisible(); })) return false;
+            if (!escape() || !until("the sync panel closes again", [&] { return !panel->isVisible(); })) return false;
             click(item("audioButton"), .5);
             if (!until("the audio menu offers audio sync", [&] { return item("openAudioSync") && item("openAudioSync")->isVisible(); })) return false;
             click(item("openAudioSync"), .5);

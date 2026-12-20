@@ -189,7 +189,7 @@ The folder’s History card shows the poster and details for the last video you 
 
 ### Timing, clips and episode skipping
 
-Press **Ctrl+S** (Command+S on macOS) to open or close the sync timeline below the video. The **Audio Sync** and **Visual Subtitle Sync** menu commands open the same panel with the corresponding track selected. Click either offset to switch tracks without moving the picture or losing your zoom and scroll position.
+Press **Ctrl+S** (Command+S on macOS) to open or close the sync timeline below the video. The **Audio Sync** and **Visual Subtitle Sync** menu commands open the same panel with the corresponding track selected. In the right-click menu, **Subtitle and audio sync…** opens it with subtitles selected. Click either offset to switch tracks without moving the picture or losing your zoom and scroll position.
 
 - **Audio** — Pause on a moment you can hear, such as a door closing. Drag the sound in the waveform to the playhead. Playback pauses during the drag. Clicking the waveform seeks. Each file and audio track keeps its own offset. Audio Sync works without subtitles and requires a video.
 - **Subtitles** — Drag a block to shift the subtitle track. Hold Ctrl as you start dragging to shift that line and all later lines. You can still adjust subtitles on a silent video. Picture-based subtitles have no editable blocks.
