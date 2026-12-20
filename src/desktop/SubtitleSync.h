@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AudioWaveform.h"
+#include "DriftDetect.h"
 #include "PlaybackStore.h"
 #include <QObject>
 #include <QProcess>
@@ -29,6 +30,7 @@ class SubtitleSync final : public QObject {
     Q_PROPERTY(int pinned READ pinned NOTIFY pinChanged)
     Q_PROPERTY(double pinTime READ pinTime NOTIFY pinChanged)
     Q_PROPERTY(QString pinText READ pinText NOTIFY pinChanged)
+    Q_PROPERTY(bool detecting READ detecting NOTIFY detectingChanged)
 public:
     SubtitleSync(Playback &player, const AudioWaveform &wave);
     ~SubtitleSync() override;
@@ -50,6 +52,7 @@ public:
     int pinned() const { return pin ? pin->line : -1; }
     double pinTime() const { return pin ? pin->videoTime : -1; }
     QString pinText() const;
+    bool detecting() const { return detectingDrift; }
     void setQuery(const QString &value);
     Q_INVOKABLE void setActive(bool active);
     Q_INVOKABLE void select(int id);
@@ -68,6 +71,9 @@ public:
     Q_INVOKABLE QVariantMap stretched(int id, double videoTime) const;
     Q_INVOKABLE bool stretch(int id, double videoTime);
     Q_INVOKABLE bool stretchBy(int id, double delta);
+    // Reads the whole audio track and fits speed and offset, through the pin if there is one.
+    Q_INVOKABLE void detectDrift();
+    Q_INVOKABLE void cancelDetection();
 signals:
     void rowsChanged();
     void historyChanged();
@@ -75,6 +81,7 @@ signals:
     void currentChanged();
     void sourceChanged();
     void pinChanged();
+    void detectingChanged();
 private:
     void refresh();
     void clear();
@@ -104,6 +111,12 @@ private:
     struct MatchPoint { int line; double videoTime; };
     std::optional<MatchPoint> anchor, pin;
     std::optional<SubtitleTiming> stretchedTiming(int id, double videoTime) const;
+    void fitDrift(const QList<float> &decibels, unsigned request);
+    void applyDrift(const DriftDetect::Result &result, bool pinned);
+    void setDetecting(bool value);
+    QProcess *listener = nullptr;
+    unsigned detection = 0;
+    bool detectingDrift = false;
     SubtitleTiming timing;
     QTemporaryDir directory;
     QByteArray source, ass;

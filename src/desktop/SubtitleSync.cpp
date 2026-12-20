@@ -2,6 +2,9 @@
 #include "MediaExtraction.h"
 #include "Playback.h"
 #include <QFileDialog>
+#include <QFutureWatcher>
+#include <QTimer>
+#include <QtConcurrentRun>
 #include <QFileInfo>
 #include <QRegularExpression>
 #include <QSaveFile>
@@ -128,6 +131,7 @@ SubtitleSync::SubtitleSync(Playback &player, const AudioWaveform &wave) : player
 
 SubtitleSync::~SubtitleSync() {
     stop(extractor);
+    stop(listener);
 }
 
 void SubtitleSync::setActive(bool value) {
@@ -142,6 +146,7 @@ void SubtitleSync::clear() {
     key.clear(); label.clear(); search.clear(); message.clear();
     forgetShifts(false);
     searchText.clear(); anchor.reset();
+    cancelDetection();
     setPin(-1);
     selection = originalId = -1;
     timing = {};
@@ -156,6 +161,8 @@ void SubtitleSync::refresh() {
     if (audioKey != player.audioKey) {
         audioKey = player.audioKey;
         forgetShifts(true);
+        // A result for another audio track would be wrong for this one.
+        if (detectingDrift) cancelDetection();
     }
     if (key != player.subtitleKey) {
         clear();
@@ -332,6 +339,117 @@ bool SubtitleSync::stretchBy(int id, double delta) {
     if (id < 0 || id >= cues.size()) return false;
     const auto &cue = cues.at(id);
     return stretch(id, timing.videoTime(cue.start, cue.start) + delta);
+}
+
+void SubtitleSync::setDetecting(bool value) {
+    if (detectingDrift == value) return;
+    detectingDrift = value;
+    emit detectingChanged();
+}
+
+void SubtitleSync::cancelDetection() {
+    ++detection;
+    stop(listener);
+    if (detectingDrift && message == tr("Listening to the whole audio track…")) message.clear();
+    setDetecting(false);
+    emit rowsChanged();
+}
+
+void SubtitleSync::detectDrift() {
+    if (detectingDrift || cues.isEmpty() || key.isEmpty() || !player.hasVideo) return;
+    const auto args = input(player.mediaPath(), selectedTrack(player.audioTracks), true);
+    if (args.isEmpty()) {
+        message = tr("Choose a local audio track to detect drift.");
+        emit rowsChanged();
+        return;
+    }
+    const unsigned request = ++detection;
+    setDetecting(true);
+    message = tr("Listening to the whole audio track…");
+    emit rowsChanged();
+    // Stream the track through a speech band filter and keep one power value per
+    // 25 ms, so that a feature-length film never sits in memory as samples.
+    auto energy = std::make_shared<DriftDetect::Energy>();
+    auto *process = listener = new QProcess(this);
+    process->setStandardErrorFile(QProcess::nullDevice());
+    auto finish = [this, process, energy, request](bool ok) {
+        if (listener == process) listener = nullptr;
+        process->disconnect();
+        process->deleteLater();
+        if (request != detection) return;
+        energy->feed(process->readAllStandardOutput());
+        const auto decibels = energy->decibels();
+        if (!ok || decibels.size() < int(120 / DriftDetect::frameSeconds)) {
+            setDetecting(false);
+            message = tr("Couldn't read enough of the audio track to detect drift.");
+            emit rowsChanged();
+            return;
+        }
+        fitDrift(decibels, request);
+    };
+    connect(process, &QProcess::readyReadStandardOutput, this, [process, energy] {
+        energy->feed(process->readAllStandardOutput());
+    });
+    connect(process, &QProcess::errorOccurred, this, [finish](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart) finish(false);
+    });
+    connect(process, &QProcess::finished, this, [finish](int code, QProcess::ExitStatus status) {
+        finish(code == 0 && status == QProcess::NormalExit);
+    });
+    QTimer::singleShot(300000, process, [process] { if (process->state() != QProcess::NotRunning) process->kill(); });
+    process->start("ffmpeg", QStringList{"-nostdin", "-v", "error", "-threads", "1", "-protocol_whitelist", "file,pipe"} + args +
+        QStringList{"-vn", "-af", "highpass=f=300,lowpass=f=3400,aresample=async=1:first_pts=0", "-ac", "1",
+                    "-ar", QString::number(DriftDetect::sampleRate), "-f", "s16le", "pipe:1"});
+}
+
+void SubtitleSync::fitDrift(const QList<float> &decibels, unsigned request) {
+    QList<DriftDetect::Cue> lines;
+    lines.reserve(cues.size());
+    for (const auto &cue : std::as_const(cues)) lines.append({cue.start, cue.end, timing.shift(cue.start)});
+    // The fit works in the audio file's own time. The audio offset moves what is heard.
+    const double delay = player.audioDelay;
+    std::optional<DriftDetect::Pin> through;
+    if (pin) {
+        const auto start = cues.at(pin->line).start;
+        through = DriftDetect::Pin{start, pin->videoTime - delay, timing.shift(start)};
+    }
+    auto *watcher = new QFutureWatcher<DriftDetect::Result>(this);
+    connect(watcher, &QFutureWatcher<DriftDetect::Result>::finished, this, [this, watcher, request, delay, pinned = through.has_value()] {
+        watcher->deleteLater();
+        if (request != detection) return;
+        setDetecting(false);
+        auto result = watcher->result();
+        result.offset += delay;
+        applyDrift(result, pinned);
+    });
+    watcher->setFuture(QtConcurrent::run([decibels, lines, through] {
+        return DriftDetect::detect(DriftDetect::speech(decibels), lines, through);
+    }));
+}
+
+void SubtitleSync::applyDrift(const DriftDetect::Result &result, bool pinned) {
+    using DriftDetect::Outcome;
+    if (result.outcome == Outcome::Unclear) {
+        message = tr("Couldn't find a clear timing in the audio. Pin a line and match a second one instead.");
+    } else if (result.outcome == Outcome::Inconsistent) {
+#ifdef Q_OS_MACOS
+        const auto modifier = QStringLiteral("⌘");
+#else
+        const auto modifier = QStringLiteral("Ctrl");
+#endif
+        message = tr("The timing changes partway through, so these subtitles are probably for a different cut. "
+                     "%1-drag a line to shift from it onward.").arg(modifier);
+    } else {
+        auto next = timing;
+        const bool drift = std::abs(result.rate - 1) >= .0005;
+        next.rate = drift ? result.rate : 1;
+        next.offset = result.offset;
+        if (!commit(next)) return;
+        message = !drift ? tr("No drift found. The offset now matches the audio.") :
+            pinned ? tr("Drift detected through the pinned line (%1×). Check a line in between.").arg(next.rate, 0, 'f', 4) :
+            tr("Drift detected (%1×). If a nearby line is off, drag it into place, pin it and detect again.").arg(next.rate, 0, 'f', 4);
+    }
+    emit rowsChanged();
 }
 
 QString SubtitleSync::pinText() const {

@@ -795,6 +795,13 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
                 return bottom->property("drifting").toBool() && item("syncPin")->isVisible()
                     && !item("subtitleSyncOffset")->isVisible() && std::abs(player.timing().shift(3) - .5) < .001;
             })) return false;
+            // Twelve seconds of audio can't establish a drift. Say so and leave the timing alone.
+            click(item("syncDetectDrift"), .5);
+            if (!until("drift detection reports too little audio without changing timing", [&] {
+                const auto t = player.timing();
+                return !sync->detecting() && sync->status().contains("enough") && item("syncDetectDrift")->isEnabled()
+                    && t.rate == 1 && std::abs(t.offset) < .001 && std::abs(t.shift(3) - .5) < .001;
+            })) return false;
             selectCue(0);
             click(item("syncPin"), .5);
             if (!until("pin keeps the selected line at its current time", [&] {

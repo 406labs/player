@@ -1,0 +1,98 @@
+#include "DriftDetect.h"
+#include <QRandomGenerator>
+#include <QtEndian>
+#include <cmath>
+#include <cstdio>
+
+using namespace DriftDetect;
+
+// Lines with natural lengths and pauses, in subtitle time.
+static QList<Cue> lines(QRandomGenerator &random, double until) {
+    QList<Cue> cues;
+    for (double t = 5; t < until;) {
+        const double length = 1 + random.bounded(3.);
+        cues.append({t, t + length});
+        t += length + .3 + random.bounded(6.);
+    }
+    return cues;
+}
+
+// Speech where the lines say it is, at a given timing, with missed words,
+// music and effects mixed in. Optionally a cut moves the second half.
+static QList<float> audio(QRandomGenerator &random, const QList<Cue> &cues, double rate, double offset,
+                          double seconds, double jumpAfter = INFINITY, double jump = 0) {
+    QList<float> decibels(qsizetype(seconds / frameSeconds));
+    for (auto &value : decibels) value = float(-45 + random.bounded(4.) + (random.bounded(1.) < .15 ? 20 : 0));
+    for (const auto &cue : cues) {
+        const double moved = cue.start >= jumpAfter ? jump : 0;
+        const auto a = qsizetype((cue.start * rate + offset + moved) / frameSeconds);
+        const auto b = qsizetype((cue.end * rate + offset + moved) / frameSeconds);
+        for (auto i = std::max<qsizetype>(a, 0); i < std::min(b, decibels.size()); ++i)
+            if (random.bounded(1.) < .7) decibels[i] = float(-25 + random.bounded(8.));
+    }
+    return speech(decibels);
+}
+
+int main() {
+    auto check = [](bool ok, const char *description) {
+        if (!ok) std::fprintf(stderr, "FAIL %s\n", description);
+        return ok;
+    };
+    QRandomGenerator random(7);
+    bool ok = true;
+
+    // Frames come out the same however the stream is split.
+    QByteArray pcm(frameSamples * 2 * 3 + 50, 0);
+    for (int i = 0; i < frameSamples; ++i) qToLittleEndian(qint16(i % 2 ? 16384 : -16384), pcm.data() + 2 * i);
+    Energy whole, pieces;
+    whole.feed(pcm);
+    pieces.feed(pcm.left(7));
+    pieces.feed(pcm.mid(7, 401));
+    pieces.feed(pcm.mid(408));
+    const auto frames = whole.decibels();
+    ok &= check(frames.size() == 3 && frames == pieces.decibels(), "frames independent of read sizes");
+    ok &= check(std::abs(frames.first() - 10 * std::log10(.25)) < .01 && frames.at(1) < -90, "frame power in decibels");
+    double mean = 0;
+    const auto centred = speech({-40, -40, -10, -40, -12, -40});
+    for (const auto value : centred) mean += value;
+    ok &= check(std::abs(mean) < 1e-4 && centred.at(2) > centred.at(0), "speech is centred and rises with sound");
+
+    // A release 2.5% faster, with subtitles a second late: about 50 s off by the end.
+    const auto cues = lines(random, 2550);
+    const auto drifting = audio(random, cues, .975, -1, 2500);
+    const auto found = detect(drifting, cues);
+    const auto error = [&](const Result &r) {
+        return std::max(std::abs(5 * r.rate + r.offset - (5 * .975 - 1)), std::abs(2500 * r.rate + r.offset - (2500 * .975 - 1)));
+    };
+    ok &= check(found.outcome == Outcome::Found && error(found) < .3 && found.score > 2 * found.runnerUp,
+                "finds speed and offset across the whole track");
+    std::fprintf(stderr, "found %.4f %+.2f score %.2f runner-up %.2f halves %.2f\n",
+                 found.rate, found.offset, found.score, found.runnerUp, found.disagreement);
+
+    const auto &line = cues.at(300);
+    const auto pinned = detect(drifting, cues, Pin{line.start, line.start * .975 - 1});
+    ok &= check(pinned.outcome == Outcome::Found && std::abs(pinned.rate - .975) < .0005 && error(pinned) < .3,
+                "fits the speed through a pinned line");
+
+    // Shifts from a line onward stay applied on top of the fitted timing.
+    auto shifted = cues;
+    for (auto &cue : shifted) if (cue.start >= 1000) cue.shift = 3;
+    const auto withShift = detect(audio(random, cues, .975, -1, 2500, 1000, 3), shifted);
+    ok &= check(withShift.outcome == Outcome::Found && error(withShift) < .3, "keeps shifts from a line onward");
+
+    const auto steady = detect(audio(random, cues, 1, 2, 2600), cues);
+    ok &= check(steady.outcome == Outcome::Found && std::abs(steady.rate - 1) < .0005 && std::abs(steady.offset - 2) < .3,
+                "reports an offset without drift");
+
+    // Unrelated audio has no clear answer.
+    const auto other = lines(random, 2550);
+    ok &= check(detect(audio(random, other, .975, -1, 2500), cues).outcome == Outcome::Unclear, "unrelated audio is unclear");
+    ok &= check(detect(QList<float>(100000, 0), cues).outcome == Outcome::Unclear, "silence is unclear");
+
+    // A scene missing from this release moves the second half.
+    const auto cut = detect(audio(random, cues, .975, -1, 2500, 1300, 8), cues);
+    ok &= check(cut.outcome == Outcome::Inconsistent, "a different cut is reported, not fitted");
+
+    ok &= check(detect(drifting, cues.mid(0, 20)).outcome == Outcome::Unclear, "too few lines");
+    return ok ? 0 : 1;
+}

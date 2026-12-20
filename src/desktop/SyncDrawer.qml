@@ -30,6 +30,7 @@ Rectangle {
     function endDrift() {
         if (!drifting) return
         cancelDrag()
+        if (subtitleSync.detecting) subtitleSync.cancelDetection()
         subtitleSync.setPin(-1)
         drifting = false
     }
@@ -66,6 +67,8 @@ Rectangle {
                 (track.codec ? " · " + track.codec.toUpperCase() : "")
     }
     function beginDrag(item, modifiers) {
+        // A detection in progress replaces the subtitle timing when it finishes.
+        if (subtitleSync.detecting && item !== audioDrag) return
         together = !drifting && !!(modifiers & Qt.ShiftModifier) && hasAudio && subtitleSync.hasTrack
         following = !drifting && !together && item !== audioDrag && !!(modifiers & Qt.ControlModifier)
         dragFrom = playback.audioDelay
@@ -320,6 +323,7 @@ Rectangle {
         id: driftTools
         x: tools.x; y: tools.y
         room: tools.room
+        hasAudio: wave.hasAudio
         visible: wave.drifting && (!wave.shortDrawer || !wave.searchExpanded)
         enabled: !wave.gesture
         onReveal: time => wave.showLine(time)
@@ -354,7 +358,7 @@ Rectangle {
                 || !(event.modifiers & Qt.ControlModifier)
                 || event.modifiers & (Qt.AltModifier | Qt.MetaModifier)) return
             event.accepted = true
-            if (wave.gesture) return
+            if (wave.gesture || subtitleSync.detecting) return
             const step = event.modifiers & Qt.ShiftModifier ? .01 : .1
             const delta = event.key === Qt.Key_Left ? -step : step
             if (wave.drifting && subtitleSync.pinned >= 0) subtitleSync.stretchBy(subtitleSync.selected, delta)
@@ -477,8 +481,8 @@ Rectangle {
               search.results[search.current].text : wave.audioSelected ?
               qsTr("Pause on a moment you can hear, then drag its sound to the line.") : !subtitleSync.hasTrack ?
               qsTr("Choose a subtitle track or open a subtitle file.") : wave.drifting && subtitleSync.pinned < 0 ?
-              qsTr("Select a line that's in sync and pin it. Drag it onto its sound first if needed.") : wave.drifting ?
-              qsTr("Drag a line far from the pin onto its sound, or pause where it's spoken and use Match to cursor.") :
+              qsTr("Detect drift finds it from the audio. For the best result, first line up the line you're on and pin it.") : wave.drifting ?
+              qsTr("Detect drift finds the speed through the pin. Or drag a line far from the pin onto its sound.") :
               qsTr("Drag a line to shift timing. %1 drag to shift from that line onward.").arg(wave.mac ? "⌘" : "Ctrl"))
     }
     SettingsText {

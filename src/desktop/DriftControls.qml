@@ -6,6 +6,7 @@ import QtQuick.Controls.Basic
 Row {
     id: drift
     required property real room
+    required property bool hasAudio
     signal reveal(real time)
     signal done()
     readonly property int line: subtitleSync.selected
@@ -24,9 +25,21 @@ Row {
         return flat.length > limit ? flat.slice(0, limit - 1).trim() + "…" : flat
     }
     SyncButton {
+        objectName: "syncDetectDrift"
+        enabled: subtitleSync.hasCues && drift.hasAudio && !subtitleSync.detecting
+        selected: subtitleSync.detecting
+        symbol: "audio"
+        text: subtitleSync.detecting ? qsTr("Listening…") : drift.room < 560 ? "" : qsTr("Detect drift")
+        Accessible.name: qsTr("Detect drift from the audio")
+        ToolTip.visible: hovered; ToolTip.delay: 400
+        ToolTip.text: drift.pinned ? qsTr("Find the speed from the whole audio track, keeping the pinned line where it is")
+                                   : qsTr("Find the speed and offset from the whole audio track. For the most accurate result, pin a line you've lined up first.")
+        onClicked: subtitleSync.detectDrift()
+    }
+    SyncButton {
         objectName: "syncPin"
         visible: !drift.pinned
-        enabled: drift.line >= 0
+        enabled: drift.line >= 0 && !subtitleSync.detecting
         symbol: "pin"; text: qsTr("Pin line")
         Accessible.name: qsTr("Pin the selected line")
         ToolTip.visible: hovered; ToolTip.delay: 400
@@ -46,13 +59,14 @@ Row {
     SyncButton {
         objectName: "syncUnpin"
         visible: drift.pinned; symbol: "close"
+        enabled: !subtitleSync.detecting
         Accessible.name: qsTr("Unpin line")
         onClicked: subtitleSync.setPin(-1)
     }
     SyncButton {
         objectName: "syncMatchCursor"
         visible: drift.pinned
-        enabled: drift.line >= 0 && drift.line !== subtitleSync.pinned
+        enabled: drift.line >= 0 && drift.line !== subtitleSync.pinned && !subtitleSync.detecting
         symbol: "target"
         text: drift.compact ? drift.stamp(playback.position) : qsTr("Match to %1").arg(drift.stamp(playback.position))
         Accessible.name: qsTr("Start the selected line at the cursor")

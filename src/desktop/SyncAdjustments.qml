@@ -78,7 +78,7 @@ Row {
         text: tools.room < 520 ? "" : corrected ? qsTr("Drift %1×").arg(subtitleSync.rate.toFixed(3)) : qsTr("Fix drift…")
         Accessible.name: corrected ? qsTr("Adjust drift correction") : qsTr("Fix subtitle drift")
         ToolTip.visible: hovered; ToolTip.delay: 400
-        ToolTip.text: !corrected ? qsTr("Subtitles getting earlier or later as you watch? Match two lines to the video.") :
+        ToolTip.text: !corrected ? qsTr("Subtitles getting earlier or later as you watch? Player can find the drift from the audio.") :
             (perMinute < 0 ? qsTr("Lines move %1 s earlier per minute. Click to adjust.")
                            : qsTr("Lines move %1 s later per minute. Click to adjust.")).arg(Math.abs(perMinute).toFixed(2))
         onClicked: tools.driftRequested()
