@@ -1733,6 +1733,25 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             player.seek(before);
             if (!until("back before the intro ends", [&] { return std::abs(player.position - before) < .3 && skip->isVisible() && player.paused == running; }))
                 return false;
+            // The same when the intro ends while another window has the keyboard.
+            skip->forceActiveFocus(Qt::TabFocusReason);
+            QFocusEvent focusOut(QEvent::FocusOut, Qt::ActiveWindowFocusReason);
+            QCoreApplication::sendEvent(&window, &focusOut);
+            player.seek(12);
+            if (!until("the skip button hides while the window is in the background", [&] { return !skip->isVisible() && player.position > 11.9; }))
+                return false;
+            QFocusEvent focusBack(QEvent::FocusIn, Qt::ActiveWindowFocusReason);
+            QCoreApplication::sendEvent(&window, &focusBack);
+            const bool resumed = player.paused;
+            if (skip->hasActiveFocus() || !keyPress(Qt::Key_Space) ||
+                !until("Space reaches the player after the skip button hid in the background", [&] { return player.paused != resumed; })) {
+                qCritical("FAIL a skip button that hid in the background keeps the keys");
+                return false;
+            }
+            player.togglePause();
+            player.seek(before);
+            if (!until("back before the intro ends again", [&] { return std::abs(player.position - before) < .3 && skip->isVisible() && player.paused == running; }))
+                return false;
         }
         if (!until("short intro cuts stay within the detected interval at every rail width", [&] {
             constexpr double start = 413.375, end = 443.25, duration = 2658.963;

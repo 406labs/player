@@ -618,8 +618,9 @@ FocusScope {
         objectName: "skipSegment"
         // A mouse press would otherwise keep the keys here after the button hides.
         focusPolicy: Qt.TabFocus
-        // Reached with Tab, it hands the keys back once its segment is over.
-        onVisibleChanged: if (!visible && activeFocus) video.forceActiveFocus()
+        // Reached with Tab, it hands the keys back once its segment is over, even
+        // when that happens while another window has the keyboard.
+        onVisibleChanged: if (!visible) focus = false
         anchors { right: parent.right; bottom: rail.top; margins: root.compact ? 12 : 24 }
         visible: root.loaded && !root.miniPlayer && !root.editingMedia && segments.active !== 0 && !root.modalOpen && !toolPopup.visible && !next.visible
         height: 32; horizontalPadding: 12; verticalPadding: 0
