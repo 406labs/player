@@ -1569,6 +1569,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         player.open(originalFile);
         if (!until("video from home", [&] { return player.loaded && player.hasVideo && player.episode == 0; })) return false;
 #include "PlaybackKeysChecks.inc"
+#include "WheelVolumeChecks.inc"
         click(pip, .5);
         if (!until("enter PiP before audio", [&] { return root.property("compact").toBool(); })) return false;
         {

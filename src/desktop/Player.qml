@@ -192,6 +192,12 @@ FocusScope {
             acceptedButtons: Qt.LeftButton
             onActiveChanged: if (active) video.forceActiveFocus()
         }
+        // In the mini player this covers the whole window, as the picture does elsewhere.
+        PictureWheel {
+            objectName: "pictureWheel"
+            anchors.fill: parent
+            enabled: root.loaded && !root.keysBlocked && !next.visible
+        }
         TapHandler {
             enabled: root.loaded && !root.compact
             acceptedButtons: Qt.RightButton

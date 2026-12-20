@@ -1,0 +1,93 @@
+        {
+            // The wheel over the picture changes the volume in the same 5% steps as Up and Down.
+            const int usual = player.volume();
+            // Pause, so the short test video doesn't reach its end and change what later checks expect.
+            if (!player.paused) player.togglePause();
+            if (!until("paused for the wheel checks", [&] { return player.paused; })) return false;
+            QPointingDevice wheelPad("Test volume trackpad", 43, QInputDevice::DeviceType::TouchPad,
+                                     QPointingDevice::PointerType::Finger, QInputDevice::Capability::PixelScroll, 2, 0);
+            const auto scrollAt = [&](QPointF point, QPoint angle, bool pad = false, Qt::ScrollPhase phase = Qt::NoScrollPhase) {
+                QWheelEvent event(point, window.mapToGlobal(point), pad ? angle / 2 : QPoint(), angle, Qt::NoButton,
+                                  Qt::NoModifier, phase, false, pad ? Qt::MouseEventSynthesizedBySystem : Qt::MouseEventNotSynthesized,
+                                  pad ? &wheelPad : QPointingDevice::primaryPointingDevice());
+                QCoreApplication::sendEvent(&window, &event);
+            };
+            const auto picture = [&] { return video->mapToScene({video->width() / 2, video->height() / 3}); };
+            const auto scroll = [&](int y, bool pad = false) { scrollAt(picture(), {0, y}, pad); };
+            const auto settle = [&] {
+                // Lets the remainder of a gesture expire, as a pause between gestures does.
+                QElapsedTimer pause;
+                pause.start();
+                while (pause.elapsed() < 400) { processSmokeEvents(); QThread::msleep(10); }
+            };
+            const auto volumeShows = [&](int expected) {
+                return player.volume() == expected && card(expected ? "volume" : "muted",
+                                                           expected ? QString("Volume %1%").arg(expected) : QString("Muted"), true);
+            };
+
+            player.setVolume(80);
+            settle();
+            for (int i = 0; i < 3; ++i) scroll(120);
+            if (!until("three wheel notches up raise the volume to 95%", [&] { return volumeShows(95); })) return false;
+            scroll(-120);
+            if (!until("a notch down lowers it to 90%", [&] { return volumeShows(90); })) return false;
+
+            player.setVolume(50);
+            settle();
+            for (int i = 0; i < 3; ++i) scroll(30, true);
+            settle();
+            if (player.volume() != 50) { qCritical() << "FAIL a touchpad brush shorter than a notch changed the volume" << player.volume(); return false; }
+            for (int i = 0; i < 6; ++i) scroll(40, true);
+            if (!until("a touchpad swipe two notches long raises the volume by two steps", [&] { return volumeShows(60); })) return false;
+
+            settle();
+            for (int i = 0; i < 4; ++i) scroll(30);
+            if (!until("four fine wheel steps make one notch", [&] { return volumeShows(65); })) return false;
+            settle();
+            scroll(90);
+            scroll(-90);
+            settle();
+            if (player.volume() != 65) { qCritical() << "FAIL reversing a scroll kept its remainder" << player.volume(); return false; }
+
+            player.setVolume(0);
+            settle();
+            scroll(120);
+            if (!until("a notch up from mute gives 5%", [&] { return volumeShows(5); })) return false;
+            player.setVolume(100);
+            settle();
+            scroll(120);
+            if (!until("a notch up at 100% keeps 100% and shows it", [&] { return volumeShows(100); })) return false;
+
+            settle();
+            scrollAt(picture(), {120, 20}, true);
+            scrollAt(picture(), {120, 20}, true);
+            settle();
+            if (player.volume() != 100) { qCritical() << "FAIL a sideways swipe changed the volume" << player.volume(); return false; }
+
+            if (!QMetaObject::invokeMethod(&root, "openSettings")) return false;
+            if (!until("Settings covers the player for the wheel", [&] { return root.property("modalOpen").toBool(); })) return false;
+            // Over the dimmed picture, not over a Settings control that scrolls or changes its own value.
+            scrollAt(QPointF(6, 6), {0, -120});
+            settle();
+            if (player.volume() != 100) { qCritical() << "FAIL the wheel changed the volume behind Settings" << player.volume(); return false; }
+            click(item("closeSettings"), .5);
+            if (!until("Settings closes before the episode list check", [&] { return !item("settingsWindow")->isVisible(); })) return false;
+
+            // The episode list scrolls itself, and its search field doesn't stop the wheel over the picture.
+            root.setProperty("showEpisodes", true);
+            auto *list = item("episodeList");
+            if (!until("episodes open for the wheel", [&] { return item("leftPanel")->opacity() == 1; })) return false;
+            scrollAt(list->mapToScene(list->boundingRect().center()), {0, -120});
+            scrollAt(list->mapToScene(list->boundingRect().center()), {0, -120});
+            settle();
+            if (player.volume() != 100) { qCritical() << "FAIL the wheel over the episode list changed the volume" << player.volume(); return false; }
+            item("episodeSearch")->forceActiveFocus();
+            scrollAt(video->mapToScene({video->width() - 20, video->height() / 3}), {0, -120});
+            if (!until("the wheel over the picture works while the episode search has focus", [&] { return volumeShows(95); })) return false;
+            root.setProperty("showEpisodes", false);
+            if (!until("episodes close after the wheel checks", [&] { return !item("leftPanel")->isVisible(); })) return false;
+            player.setVolume(usual);
+            settle();
+            player.togglePause();
+            if (!until("playing after the wheel checks", [&] { return !player.paused; })) return false;
+        }
