@@ -1123,6 +1123,56 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             qualityPrefs->setProperty("controller", saved);
         }
         {
+            const auto shown = [&](const char *name) { auto *button = item(name); return button && button->isVisible(); };
+            const auto allowed = {"previous", "back", "forward", "next", "volumeButton", "audioButton", "ccButton"};
+            if (!until("narrow PiP keeps skip and volume and leaves out the wider buttons", [&] {
+                return shown("back") && shown("forward") && shown("volumeButton") && shown("pipButton")
+                    && !shown("previous") && !shown("next") && !shown("audioButton") && !shown("ccButton");
+            })) return false;
+            window.resize(880, 495);
+            const auto wide = [&] {
+                for (const auto *name : allowed) if (!shown(name)) return false;
+                return shown("play") && shown("pipButton") && !shown("episodesButton") && !shown("fullButton");
+            };
+            if (!until("wide PiP shows every button Settings allows that works in PiP", wide)) return false;
+            if (!output.isEmpty()) capture().save(output + ".pip-buttons.png");
+            const auto saved = qualityPrefs->property("controller");
+            auto changed = saved.toMap();
+            for (const auto *key : {"previous", "skip", "volume", "audio", "cc"}) changed[key] = false;
+            qualityPrefs->setProperty("controller", changed);
+            if (!until("PiP hides the buttons that Settings turns off", [&] {
+                for (const auto *name : allowed) if (shown(name)) return false;
+                return shown("play") && shown("pipButton");
+            })) return false;
+            if (!output.isEmpty()) capture().save(output + ".pip-allowed.png");
+            qualityPrefs->setProperty("controller", saved);
+            if (!until("PiP brings the buttons back with the setting", wide)) return false;
+            window.resize(400, 225);
+            if (!until("PiP returns to its default size", [&] { return window.size() == QSize(400, 225); })) return false;
+        }
+        {
+            auto *menu = root.findChild<QObject *>("playbackMenu");
+            const QPointF point = video->mapToScene({video->width() * .5, video->height() * .35});
+            for (auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+                QMouseEvent event(type, point, point, window.mapToGlobal(point), Qt::RightButton,
+                                  type == QEvent::MouseButtonPress ? Qt::RightButton : Qt::NoButton, Qt::NoModifier);
+                QCoreApplication::sendEvent(&window, &event);
+            }
+            const auto off = [&](const char *name) { auto *row = item(name); return row && !row->isEnabled(); };
+            if (!menu || !until("right click in PiP opens the playback menu inside the window", [&] {
+                auto *bg = menu->property("background").value<QQuickItem *>();
+                return menu->property("opened").toBool() && root.property("compact").toBool()
+                    && bg && root.boundingRect().contains(bg->mapRectToScene(bg->boundingRect()))
+                    && item("menuJump") && item("menuJump")->isEnabled()
+                    && off("menuEpisodes") && off("menuVisualSync") && off("menuAudioSync") && off("menuClip");
+            })) return false;
+            if (!output.isEmpty()) capture().save(output + ".pip-menu.png");
+            QMetaObject::invokeMethod(menu, "close");
+            if (!until("PiP menu closes and PiP stays", [&] {
+                return !menu->property("visible").toBool() && root.property("compact").toBool();
+            })) return false;
+        }
+        {
             auto *style = qmlContext(&root)->contextProperty("ui").value<QObject *>();
             auto *bubble = picture->parentItem();
             auto *time = item("previewTime");

@@ -16,6 +16,9 @@ Rectangle {
     readonly property bool overflow: !compact && toolCount > 0 && width < transport.width + toolsWidth + 40
     readonly property bool dragging: strip.dragging
     readonly property alias episodesControl: episodesButton
+    // Picture in picture shows the buttons Settings allows once the window is wide enough
+    // for them. The episodes pane and full screen need the full window, so they stay off.
+    function fits(minimum) { return !compact || width >= minimum }
     function clock(t) { return strip.clock(t) }
     height: compact ? 48 : Math.max(options.height, side + (stacked ? 46 : 16))
     color: compact ? Qt.rgba(ui.background.r,ui.background.g,ui.background.b,.86) : ui.background
@@ -45,13 +48,13 @@ Rectangle {
         }
         ControlButton {
             objectName: "previous"
-            symbol: "previous"; label: qsTr("Previous file"); visible: !rail.compact && rail.options.previous
+            symbol: "previous"; label: qsTr("Previous file"); visible: rail.options.previous && rail.fits(520)
             enabled: rail.preview || playback.hasPrevious; onClicked: playback.stepEpisode(-1)
         }
         ControlButton {
             objectName: "back"
             symbol: "back" + rail.skipSeconds; label: qsTr("Back %1 seconds").arg(rail.skipSeconds)
-            visible: rail.compact ? rail.width >= 320 : rail.options.skip
+            visible: rail.options.skip && rail.fits(320)
             onClicked: playback.skip(-rail.skipSeconds)
         }
         ControlButton {
@@ -63,12 +66,12 @@ Rectangle {
         ControlButton {
             objectName: "forward"
             symbol: "forward" + rail.skipSeconds; label: qsTr("Forward %1 seconds").arg(rail.skipSeconds)
-            visible: rail.compact ? rail.width >= 320 : rail.options.skip
+            visible: rail.options.skip && rail.fits(320)
             onClicked: playback.skip(rail.skipSeconds)
         }
         ControlButton {
             objectName: "next"
-            symbol: "next"; label: qsTr("Next file"); visible: !rail.compact && rail.options.previous
+            symbol: "next"; label: qsTr("Next file"); visible: rail.options.previous && rail.fits(520)
             enabled: rail.preview || playback.hasNext
             onClicked: playback.stepEpisode(1)
         }
@@ -79,13 +82,13 @@ Rectangle {
         y: transport.y + 3; height: rail.side; spacing: rail.gap
         component Tool: ControlButton {
             property string page: symbol
-            visible: !rail.compact && !rail.overflow && rail.options[page]
+            visible: !rail.overflow && rail.options[page] && rail.fits(440)
             selected: !rail.preview && rail.tools.visible && rail.tools.page === page
             onClicked: rail.tools.show(page)
         }
         Tool {
             objectName: "volumeButton"
-            visible: !rail.overflow && (rail.compact ? rail.width >= 250 : rail.options.volume)
+            visible: !rail.overflow && rail.options.volume && rail.fits(250)
             symbol: rail.preview || playback.volume ? "volume" : "muted"; label: qsTr("Volume")
             page: "volume"
         }
