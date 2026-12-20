@@ -689,6 +689,7 @@ FocusScope {
         objectName: "escape"; sequence: "Escape"; enabled: !next.visible && !toolPopup.visible && !root.keysBlocked && !home.editing && !wave.editing && !clipDrawer.editingText
         onActivated: {
             if (wave.gesture) wave.cancelDrag()
+            else if (wave.drifting) wave.endDrift()
             else if (root.showEpisodes) root.showEpisodes = false
             else if (bottom.opened) bottom.opened = false
             else if (side.opened) root.openSync(false)

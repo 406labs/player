@@ -26,6 +26,9 @@ class SubtitleSync final : public QObject {
     Q_PROPERTY(int selected READ selected NOTIFY selectionChanged)
     Q_PROPERTY(int current READ current NOTIFY currentChanged)
     Q_PROPERTY(double currentStart READ currentStart NOTIFY currentChanged)
+    Q_PROPERTY(int pinned READ pinned NOTIFY pinChanged)
+    Q_PROPERTY(double pinTime READ pinTime NOTIFY pinChanged)
+    Q_PROPERTY(QString pinText READ pinText NOTIFY pinChanged)
 public:
     SubtitleSync(Playback &player, const AudioWaveform &wave);
     ~SubtitleSync() override;
@@ -44,6 +47,9 @@ public:
     int selected() const { return selection; }
     int current() const { return activeCue; }
     double currentStart() const { return latestStart; }
+    int pinned() const { return pin ? pin->line : -1; }
+    double pinTime() const { return pin ? pin->videoTime : -1; }
+    QString pinText() const;
     void setQuery(const QString &value);
     Q_INVOKABLE void setActive(bool active);
     Q_INVOKABLE void select(int id);
@@ -57,12 +63,18 @@ public:
     bool exportTo(const QString &path, bool preserveStyle) const;
     Q_INVOKABLE QVariantList range(double start, double span) const;
     Q_INVOKABLE double snap(double delta, double tolerance, bool snapToAudio) const;
+    // Drift correction keeps the pinned line in place and moves another line to a video time.
+    Q_INVOKABLE void setPin(int id);
+    Q_INVOKABLE QVariantMap stretched(int id, double videoTime) const;
+    Q_INVOKABLE bool stretch(int id, double videoTime);
+    Q_INVOKABLE bool stretchBy(int id, double delta);
 signals:
     void rowsChanged();
     void historyChanged();
     void selectionChanged();
     void currentChanged();
     void sourceChanged();
+    void pinChanged();
 private:
     void refresh();
     void clear();
@@ -90,7 +102,8 @@ private:
     QList<Shift> history;
     QString audioKey;
     struct MatchPoint { int line; double videoTime; };
-    std::optional<MatchPoint> anchor;
+    std::optional<MatchPoint> anchor, pin;
+    std::optional<SubtitleTiming> stretchedTiming(int id, double videoTime) const;
     SubtitleTiming timing;
     QTemporaryDir directory;
     QByteArray source, ass;

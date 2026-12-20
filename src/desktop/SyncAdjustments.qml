@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls.Basic
 
 Row {
     id: tools
@@ -8,8 +9,9 @@ Row {
     required property real audioOffset
     required property real subtitleOffset
     signal selected(bool audio)
+    signal driftRequested()
     readonly property bool available: audio ? hasAudio : subtitleSync.hasTrack
-    readonly property bool compact: room < 380
+    readonly property bool compact: room < 410
     readonly property bool tiny: room < 250
     spacing: room < 420 ? 4 : 8
 
@@ -31,7 +33,7 @@ Row {
         symbol: sound ? "audio" : "cc"
         text: tools.compact ? value : label + "  " + value + (present ? " s" : "")
         // Keep the buttons stationary as offsets change sign or gain digits.
-        width: tools.tiny ? (tools.room - 36) / 2 : tools.compact ? 100 : sound ? 136 : 158
+        width: tools.tiny ? (tools.room - 68) / 2 : tools.compact ? 100 : sound ? 136 : 158
         leftPadding: tools.tiny ? 2 : 6
         rightPadding: leftPadding
         contentItem: Row {
@@ -57,12 +59,28 @@ Row {
     SyncButton {
         objectName: "syncReset"
         enabled: tools.available && (tools.audio ? playback.audioDelay !== 0 : subtitleSync.adjusted)
-        symbol: tools.room < 380 ? "refresh" : ""
+        symbol: tools.compact ? "refresh" : ""
         text: symbol ? "" : qsTr("Reset")
         Accessible.name: tools.audio ? qsTr("Reset audio offset") : qsTr("Reset subtitle timing")
         onClicked: {
             if (tools.audio) playback.setDelay(true, 0)
             else subtitleSync.reset()
         }
+    }
+    SyncButton {
+        objectName: "syncDrift"
+        readonly property bool corrected: subtitleSync.rate !== 1
+        // Seconds by which each minute of subtitles moves relative to the original.
+        readonly property real perMinute: (subtitleSync.rate - 1) * 60
+        enabled: subtitleSync.hasCues
+        selected: corrected
+        symbol: "stretch"
+        text: tools.room < 520 ? "" : corrected ? qsTr("Drift %1×").arg(subtitleSync.rate.toFixed(3)) : qsTr("Fix drift…")
+        Accessible.name: corrected ? qsTr("Adjust drift correction") : qsTr("Fix subtitle drift")
+        ToolTip.visible: hovered; ToolTip.delay: 400
+        ToolTip.text: !corrected ? qsTr("Subtitles getting earlier or later as you watch? Match two lines to the video.") :
+            (perMinute < 0 ? qsTr("Lines move %1 s earlier per minute. Click to adjust.")
+                           : qsTr("Lines move %1 s later per minute. Click to adjust.")).arg(Math.abs(perMinute).toFixed(2))
+        onClicked: tools.driftRequested()
     }
 }

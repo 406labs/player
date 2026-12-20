@@ -786,6 +786,79 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             if (!until("reset restores the track after drift correction", [&] {
                 return !sync->adjusted() && sync->canUndo() && !sync->anchored() && cueRects() == original;
             })) return false;
+            // Visual sync fixes drift around a pinned line and keeps scoped shifts.
+            sync->select(1);
+            sync->shift(.5, true);
+            auto *drift = item("syncDrift");
+            click(drift, .5);
+            if (!until("fix drift replaces the offset chips with pin controls", [&] {
+                return bottom->property("drifting").toBool() && item("syncPin")->isVisible()
+                    && !item("subtitleSyncOffset")->isVisible() && std::abs(player.timing().shift(3) - .5) < .001;
+            })) return false;
+            selectCue(0);
+            click(item("syncPin"), .5);
+            if (!until("pin keeps the selected line at its current time", [&] {
+                return sync->pinned() == 0 && std::abs(sync->pinTime() - .1) < .001
+                    && item("syncPinned")->isVisible() && item("syncMatchCursor")->isVisible()
+                    && item("syncPinMarker")->isVisible();
+            })) return false;
+            const auto unstretched = cueRects();
+            const double perPixel = span() / plot->width();
+            mouse(unstretched[2].center(), QEvent::MouseButtonPress, Qt::LeftButton);
+            mouse(unstretched[2].center() + QPointF(10, 0), QEvent::MouseMove, Qt::LeftButton, Qt::AltModifier);
+            if (!until("dragging away from the pin previews a proportional stretch", [&] {
+                const auto rects = cueRects();
+                return rects.size() == 3 && bottom->property("gesture").toBool()
+                    && std::abs(rects[0].x() - unstretched[0].x()) < .6
+                    && std::abs(rects[2].x() - unstretched[2].x() - 10) < .6
+                    && rects[1].x() - unstretched[1].x() > 1 && rects[1].x() - unstretched[1].x() < 9;
+            })) return false;
+            if (!output.isEmpty()) capture().save(output + ".drift-stretch.png");
+            mouse(unstretched[2].center() + QPointF(10, 0), QEvent::MouseButtonRelease, Qt::NoButton, Qt::AltModifier);
+            const double stretchedEnd = 7.5 + 10 * perPixel;
+            if (!until("releasing applies one rate and keeps the pin and scoped shift", [&] {
+                const auto t = player.timing();
+                return !bottom->property("gesture").toBool() && t.rate > 1.01
+                    && std::abs(t.videoTime(.1, .1) - .1) < .001 && std::abs(t.videoTime(7, 7) - stretchedEnd) < .01
+                    && std::abs(t.shift(3) - .5) < .001 && sync->pinned() == 0;
+            })) return false;
+            player.seek(8);
+            if (!until("seeking keeps drift mode and the pin", [&] {
+                return std::abs(player.position - 8.) < .1 && bottom->property("drifting").toBool() && sync->pinned() == 0;
+            })) return false;
+            sync->select(2);
+            const double cursor = player.position;
+            click(item("syncMatchCursor"), .5);
+            if (!until("match to cursor starts the selected line at the paused cursor", [&] {
+                const auto t = player.timing();
+                return std::abs(t.videoTime(7, 7) - cursor) < .001 && std::abs(t.videoTime(.1, .1) - .1) < .001;
+            })) return false;
+            plot->forceActiveFocus();
+            keyPress(Qt::Key_Right);
+            if (!until("arrow keys stretch the selected line while pinned", [&] {
+                return std::abs(player.timing().videoTime(7, 7) - cursor - .1) < .001
+                    && std::abs(player.timing().videoTime(.1, .1) - .1) < .001;
+            })) return false;
+            if (!output.isEmpty()) capture().save(output + ".drift.png");
+            click(undo, .5);
+            if (!until("undo removes one drift step", [&] {
+                return std::abs(player.timing().videoTime(7, 7) - cursor) < .001;
+            })) return false;
+            sync->select(0);
+            if (sync->stretch(0, 2) || !sync->status().contains("pinned")) return false;
+            if (sync->stretch(2, 11) || !sync->status().contains("10%")
+                || std::abs(player.timing().videoTime(7, 7) - cursor) > .001) return false;
+            auto *escape = root.findChild<QObject *>("escape");
+            if (!escape || !escape->property("enabled").toBool() || !QMetaObject::invokeMethod(escape, "activated")) return false;
+            if (!until("Escape leaves drift mode and keeps the correction", [&] {
+                return !bottom->property("drifting").toBool() && sync->pinned() < 0 && bottom->isEnabled()
+                    && item("subtitleSyncOffset")->isVisible() && drift->property("text").toString().startsWith("Drift")
+                    && player.timing().rate > 1.01;
+            })) return false;
+            sync->reset();
+            if (!until("reset clears drift and scoped shifts", [&] {
+                return !sync->adjusted() && drift->property("text").toString() == "Fix drift…" && cueRects() == original;
+            })) return false;
             sync->select(0);
             player.seek(4);
             if (!until("subtitle reset restores playback text", [&] {

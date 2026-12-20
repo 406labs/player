@@ -120,6 +120,7 @@ SubtitleSync::SubtitleSync(Playback &player, const AudioWaveform &wave) : player
         emit historyChanged();
         timing = next;
         anchor.reset();
+        setPin(-1);
         if (!timing.shifts.isEmpty() && !cues.isEmpty()) render(timing);
         rebuild();
     });
@@ -141,6 +142,7 @@ void SubtitleSync::clear() {
     key.clear(); label.clear(); search.clear(); message.clear();
     forgetShifts(false);
     searchText.clear(); anchor.reset();
+    setPin(-1);
     selection = originalId = -1;
     timing = {};
     requested = false;
@@ -321,7 +323,65 @@ void SubtitleSync::match(bool second) {
     }
 }
 
-void SubtitleSync::reset() { commit({}); }
+void SubtitleSync::reset() {
+    setPin(-1);
+    commit({});
+}
+
+bool SubtitleSync::stretchBy(int id, double delta) {
+    if (id < 0 || id >= cues.size()) return false;
+    const auto &cue = cues.at(id);
+    return stretch(id, timing.videoTime(cue.start, cue.start) + delta);
+}
+
+QString SubtitleSync::pinText() const {
+    return pin && pin->line < cues.size() ? plain(cues.at(pin->line).text) : QString();
+}
+
+void SubtitleSync::setPin(int id) {
+    if (id < 0 || id >= cues.size()) {
+        if (!pin) return;
+        pin.reset();
+    } else {
+        const auto &cue = cues.at(id);
+        pin = MatchPoint{id, timing.videoTime(cue.start, cue.start)};
+    }
+    emit pinChanged();
+}
+
+// A changed release speed explains a few percent. Larger rates usually
+// come from matching the wrong line, so they are refused.
+std::optional<SubtitleTiming> SubtitleSync::stretchedTiming(int id, double videoTime) const {
+    if (!pin || id < 0 || id >= cues.size() || id == pin->line || !std::isfinite(videoTime)) return {};
+    auto next = timing;
+    if (!next.match(cues.at(pin->line).start, pin->videoTime, cues.at(id).start, videoTime) ||
+        next.rate < .9 || next.rate > 1.1) return {};
+    return next;
+}
+
+QVariantMap SubtitleSync::stretched(int id, double videoTime) const {
+    const auto next = stretchedTiming(id, videoTime);
+    if (!next) return {};
+    return {{"rate", next->rate}, {"offset", next->offset}};
+}
+
+bool SubtitleSync::stretch(int id, double videoTime) {
+    if (!pin || id < 0 || id >= cues.size()) return false;
+    const auto next = stretchedTiming(id, videoTime);
+    if (!next) {
+        message = id == pin->line ? tr("Choose a line other than the pinned one.") :
+            qAbs(cues.at(id).start - cues.at(pin->line).start) <= 1 ? tr("Choose a line farther from the pin.") :
+            tr("That changes the speed by more than 10%. Check both lines.");
+        emit rowsChanged();
+        return false;
+    }
+    if (!commit(*next)) return false;
+    message = qAbs(videoTime - pin->videoTime) < 60 ?
+        tr("Drift fixed. For better accuracy, use a line farther from the pin.") :
+        tr("Drift fixed. Check a line in between.");
+    emit rowsChanged();
+    return true;
+}
 void SubtitleSync::forgetShifts(bool audio) {
     // When just one track changes, paired edits remain undoable on the other.
     for (auto &shift : history) {
@@ -456,7 +516,8 @@ QVariantList SubtitleSync::range(double start, double span) const {
         const auto end = timing.videoTime(cue.end, cue.start);
         if (end <= start) continue;
         result.append(QVariantMap{{"index", *it}, {"start", it.key()}, {"end", end},
-                                  {"sourceStart", cue.start}, {"text", plain(cue.text)}});
+                                  {"sourceStart", cue.start}, {"sourceEnd", cue.end},
+                                  {"shift", timing.shift(cue.start)}, {"text", plain(cue.text)}});
     }
     return result;
 }

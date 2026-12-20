@@ -57,6 +57,11 @@ Item {
                 }
                 line([7,8,21,20],false); line([7,16,21,4],false); break
             case "tick": c.lineWidth = 3; line([5,12,10,18,19,5],false); break
+            case "pin":
+                c.beginPath(); c.arc(12,8.5,5.5,0,Math.PI*2); c.stroke(); line([12,14,12,22]); break
+            case "stretch":
+                line([3,4,3,20]); line([21,4,21,20]); line([7,12,17,12])
+                line([10,9,7,12,10,15]); line([14,9,17,12,14,15]); break
             case "arrows": c.lineWidth = 2; line([8,9,12,5,16,9],false); line([8,15,12,19,16,15],false); break
             case "palette":
                 c.beginPath(); c.arc(11,12,10,.8,6.3); c.bezierCurveTo(21,16,12,11,17.97,19.17); c.stroke()
