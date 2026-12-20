@@ -64,6 +64,32 @@
             settle();
             if (player.volume() != 100) { qCritical() << "FAIL a sideways swipe changed the volume" << player.volume(); return false; }
 
+            // The control bar keeps the wheel, also where it floats over the picture.
+            const auto overRail = [&] { return rail->mapToScene({rail->width() / 2, rail->height() - 6}); };
+            scrollAt(overRail(), {0, -120});
+            settle();
+            if (player.volume() != 100) { qCritical() << "FAIL the wheel over the control bar changed the volume" << player.volume(); return false; }
+            QMetaObject::invokeMethod(&root, "toggleFullscreen");
+            if (!until("fullscreen hides the controls for the wheel", [&] {
+                return root.property("fullscreen").toBool() && root.property("controlsIdle").toBool() && !rail->isVisible();
+            })) return false;
+            scroll(-120);
+            settle();
+            if (!until("the wheel over the picture in fullscreen leaves the controls hidden", [&] {
+                return volumeShows(95) && root.property("controlsIdle").toBool() && !rail->isVisible();
+            })) return false;
+            pointer(video, .5, QEvent::MouseMove);
+            if (!until("moving the pointer shows the controls again", [&] {
+                return !root.property("controlsIdle").toBool() && rail->isEnabled() && rail->opacity() > .99;
+            })) return false;
+            scrollAt(overRail(), {0, 120});
+            settle();
+            if (player.volume() != 95) { qCritical() << "FAIL the wheel over the floating control bar changed the volume" << player.volume(); return false; }
+            QMetaObject::invokeMethod(&root, "toggleFullscreen");
+            if (!until("fullscreen ends after the wheel checks", [&] { return !root.property("fullscreen").toBool(); })) return false;
+            player.setVolume(100);
+            settle();
+
             if (!QMetaObject::invokeMethod(&root, "openSettings")) return false;
             if (!until("Settings covers the player for the wheel", [&] { return root.property("modalOpen").toBool(); })) return false;
             // Over the dimmed picture, not over a Settings control that scrolls or changes its own value.

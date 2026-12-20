@@ -227,7 +227,11 @@ public:
         if (compact()) toggleCompact();
         else if (window.windowState() == Qt::WindowFullScreen) toggleFullscreen();
     }
+    // A wheel step over the picture changes the volume, which shows its own card.
+    // Revealing the controls then could slide them under the pointer mid-scroll.
+    Q_INVOKABLE void wheelUsedForVolume() { volumeWheel = true; }
 private:
+    bool volumeWheel = false;
     void rememberWindow() {
         if (!hidden) placement.remember(window, compact());
     }
@@ -275,8 +279,19 @@ private:
         case QEvent::MouseMove:
         case QEvent::MouseButtonPress:
         case QEvent::MouseButtonDblClick:
-        case QEvent::MouseButtonRelease:
         case QEvent::Wheel: {
+            const auto *wheel = static_cast<QWheelEvent *>(event);
+            setShiftHeld(wheel->modifiers().testFlag(Qt::ShiftModifier));
+            const auto pos = wheel->position();
+            const bool inside = pos.x() >= 0 && pos.x() < window.width() && pos.y() >= 0 && pos.y() < window.height();
+            // This filter runs before the scene delivers the event, so decide once it has.
+            volumeWheel = false;
+            QMetaObject::invokeMethod(this, [this, inside] {
+                if (!std::exchange(volumeWheel, false)) emit pointerActivity(inside);
+            }, Qt::QueuedConnection);
+            break;
+        }
+        case QEvent::MouseButtonRelease: {
             // PiP can receive a click while another window has keyboard focus.
             const auto *pointer = static_cast<QSinglePointEvent *>(event);
             setShiftHeld(pointer->modifiers().testFlag(Qt::ShiftModifier));

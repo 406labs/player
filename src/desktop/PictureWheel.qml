@@ -19,6 +19,7 @@ MouseArea {
             event.accepted = Math.abs(delta.x) > 0 || event.phase === Qt.ScrollMomentum
             return
         }
+        shell.wheelUsedForVolume()
         const now = Date.now()
         if (now - last > gap || (remainder !== 0 && (remainder > 0) !== (delta.y > 0))) remainder = 0
         last = now
