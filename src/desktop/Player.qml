@@ -197,8 +197,9 @@ FocusScope {
             anchors.fill: parent
             enabled: root.loaded && !root.keysBlocked && !next.visible
         }
+        // Picture in picture keeps the menu. The mini player has no picture to click.
         TapHandler {
-            enabled: root.loaded && !root.compact
+            enabled: root.loaded && !root.miniPlayer
             acceptedButtons: Qt.RightButton
             onTapped: point => actions.popup(root, viewport.mapToItem(root, point.position))
         }
@@ -399,7 +400,11 @@ FocusScope {
 
         Command { glyph: "folder"; text: qsTr("Open file…"); keys: help.primary + "O"; onTriggered: playback.chooseFile() }
         Command { glyph: "history"; text: qsTr("Playback history"); keys: help.primaryShift + "H"; onTriggered: playback.showHistory() }
-        Command { glyph: "episodes"; text: qsTr("Episodes"); keys: help.primary + "E"; onTriggered: root.showEpisodes = !root.showEpisodes }
+        // Entries that need the full window stay off in picture in picture, as in the menu bar.
+        Command {
+            objectName: "menuEpisodes"; glyph: "episodes"; text: qsTr("Episodes"); keys: help.primary + "E"
+            enabled: !root.compact; onTriggered: root.showEpisodes = !root.showEpisodes
+        }
         Command {
             objectName: "menuJump"; glyph: "target"; text: qsTr("Time, chapters and bookmarks…")
             keys: help.primary + "J"; onTriggered: navigation.show()
@@ -468,10 +473,13 @@ FocusScope {
         }
         Divider {}
         Command {
-            visible: root.transcriptEnabled; enabled: visible; height: visible ? implicitHeight : 0
+            visible: root.transcriptEnabled; enabled: visible && !root.compact; height: visible ? implicitHeight : 0
             glyph: "history"; text: qsTr("Subtitle timing…"); keys: help.primaryAlt + "S"; onTriggered: root.openSync(false)
         }
-        Command { glyph: "audio"; text: qsTr("Visual subtitle sync…"); keys: help.primary + "S"; onTriggered: root.openSync(true) }
+        Command {
+            objectName: "menuVisualSync"; glyph: "audio"; text: qsTr("Visual subtitle sync…"); keys: help.primary + "S"
+            enabled: !root.compact; onTriggered: root.openSync(true)
+        }
         Command {
             objectName: "menuAudioSync"
             glyph: "audio"; text: qsTr("Audio sync…")
@@ -481,15 +489,16 @@ FocusScope {
         Command { glyph: "cc"; text: qsTr("Open subtitle file…"); keys: help.primaryShift + "O"; onTriggered: playback.chooseSubtitles() }
         Divider {}
         Command {
+            objectName: "menuClip"
             glyph: "scissors"; text: clips.editing ? qsTr("Close clip editor") : qsTr("Export clip…")
-            keys: help.primaryAlt + "E"; enabled: clips.canExport || clips.editing; onTriggered: clips.toggle()
+            keys: help.primaryAlt + "E"; enabled: !root.compact && (clips.canExport || clips.editing); onTriggered: clips.toggle()
         }
         Command {
             glyph: "bookmark"; text: qsTr("Clip between bookmarks…")
-            enabled: clips.canUseBookmarks; onTriggered: clips.betweenBookmarks()
+            enabled: !root.compact && clips.canUseBookmarks; onTriggered: clips.betweenBookmarks()
         }
-        Command { glyph: "markStart"; text: qsTr("Mark clip start"); keys: help.alt + "["; enabled: clips.canExport; onTriggered: clips.markStart() }
-        Command { glyph: "markEnd"; text: qsTr("Mark clip end"); keys: help.alt + "]"; enabled: clips.canExport; onTriggered: clips.markEnd() }
+        Command { glyph: "markStart"; text: qsTr("Mark clip start"); keys: help.alt + "["; enabled: !root.compact && clips.canExport; onTriggered: clips.markStart() }
+        Command { glyph: "markEnd"; text: qsTr("Mark clip end"); keys: help.alt + "]"; enabled: !root.compact && clips.canExport; onTriggered: clips.markEnd() }
         Divider {}
         Command { glyph: "sliders"; text: qsTr("Settings…"); keys: help.primary + ","; onTriggered: settings.open() }
         Command { objectName: "menuHelp"; glyph: "keyboard"; text: qsTr("Keyboard shortcuts"); keys: help.primary + "/"; onTriggered: help.open() }

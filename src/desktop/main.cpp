@@ -176,6 +176,9 @@ public:
         window.setGeometry(rect);
     }
     Q_INVOKABLE void toggleCompact() {
+        // Changing the flags of a visible window drops its keyboard focus on macOS, and
+        // show() doesn't bring it back, so the shortcut couldn't switch back.
+        const bool active = window.isActive();
         if (!compact()) {
             const auto target = mediaMode();
             if (!player.loaded || target == Mode::Normal) return;
@@ -218,6 +221,7 @@ public:
         emit modeChanged();
         if (!compact() && previousState != Qt::WindowNoState) window.setWindowState(previousState);
         if (!hidden) window.show();
+        if (active && !hidden) window.requestActivate();
     }
     Q_INVOKABLE void toggleFullscreen() {
         if (compact()) toggleCompact();
