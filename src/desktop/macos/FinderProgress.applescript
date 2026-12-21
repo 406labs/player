@@ -1,7 +1,10 @@
+-- Only ASCII digits count: AppleScript's text comparisons also match other scripts' digits, such as "٥" or "５".
 on isDigits(candidate, maximum)
-    if candidate is "" or (maximum > 0 and (length of candidate) > maximum) then return false
-    repeat with digitRef in characters of candidate
-        if "0123456789" does not contain (digitRef as text) then return false
+    if candidate is "" then return false
+    set codePoints to (id of candidate) as list
+    if maximum > 0 and (count of codePoints) > maximum then return false
+    repeat with codePoint in codePoints
+        if codePoint < 48 or codePoint > 57 then return false
     end repeat
     return true
 end isDigits
@@ -35,7 +38,14 @@ end isLegacyLine
 -- The percentage goes on the first line. Only Player's own header is replaced, so
 -- everything else stays as written, blank lines and lines that look like progress included.
 on updatedComment(existingComment, progressLine)
-    set commentLines to paragraphs of existingComment
+    -- Split on linefeeds only, as Player writes them, so a return inside a note stays as written.
+    set commentLines to {}
+    if existingComment is not "" then
+        set savedDelimiters to AppleScript's text item delimiters
+        set AppleScript's text item delimiters to linefeed
+        set commentLines to text items of existingComment
+        set AppleScript's text item delimiters to savedDelimiters
+    end if
     set header to 0
     if commentLines is not {} then
         if isPercentage(item 1 of commentLines) then set header to 1

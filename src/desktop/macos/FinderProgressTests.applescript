@@ -55,5 +55,18 @@ on run argv
         expect(progress's updatedComment("5%" & linefeed & kept, "6%"), "6%" & linefeed & kept, "lines that aren't progress")
     end repeat
     expect(progress's updatedComment(joined({"5%", "", ""}), "6%"), joined({"6%", "", ""}), "blank lines after the percentage")
+    expect(progress's updatedComment("5%" & linefeed, "6%"), "6%" & linefeed, "trailing linefeed")
+    set older to joined({"5%", "last-seen: 2% (1 / 5)", "last-seen: 3% (2 / 5)", "Notes"})
+    expect(progress's updatedComment(older, "6%"), "6%" & linefeed & "Notes", "several older lines")
+
+    -- Digits from other scripts aren't Player's, and only linefeeds separate lines.
+    repeat with lookalike in {"５%", "٥%", "last-seen: 2% (1 / ٥)", "last-seen: ５% (1 / 5)"}
+        set kept to joined({lookalike as text, "Notes"})
+        expect(progress's updatedComment("5%" & linefeed & kept, "6%"), "6%" & linefeed & kept, "digits from other scripts")
+    end repeat
+    repeat with separator in {return, return & linefeed}
+        set kept to "5%" & separator & "Note"
+        expect(progress's updatedComment(kept, "6%"), "6%" & linefeed & kept, "returns inside a line")
+    end repeat
     return "ok"
 end run
