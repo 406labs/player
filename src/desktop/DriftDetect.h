@@ -46,4 +46,10 @@ private:
 // that lines placed at random score zero.
 QList<float> speech(const QList<float> &decibels);
 Result detect(const QList<float> &speech, const QList<Cue> &cues, std::optional<Pin> pin = {});
+
+// Where to move lines that now sit at offset `from`, moving each stretch
+// between jumps no further than needed: anywhere up to the lead-in ahead of
+// the speech still fits it, so lines that already lead their words stay put.
+struct Placement { double offset; QList<Jump> jumps; };
+Placement settle(const Result &result, double from);
 }

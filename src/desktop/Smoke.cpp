@@ -4,6 +4,7 @@
 #include "OpenSubtitlesChecks.h"
 #include "ClipExport.h"
 #include "Segments.h"
+#include "FinderTracking.h"
 #include <QFile>
 #include "SubtitleSync.h"
 #include "Playback.h"

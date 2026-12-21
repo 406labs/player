@@ -8,9 +8,19 @@ Give each version a `## X.Y.Z (YYYY-MM-DD)` heading, newest first, with the plan
 
 ### Playback speed
 
-Hold **Option** on macOS or **Alt** on Windows and Linux, then press **↑** or **↓** or scroll over the picture to change speed in **1×** steps. Add **Shift** for **0.1×** steps. For example, press **Option+↑** to go from 1× to 2×, then **Option+Shift+↓** to slow down to 1.9×.
+Right-click and choose **Playback speed** to speed up or slow down a video or song. Player keeps that speed across files until you reset it or quit.
 
-Right-click and choose **Playback speed** to see or change the current speed. It stays in effect across files until you quit Player or press **Option+Delete (⌫)** on macOS or **Alt+Backspace** on Windows and Linux to return to 1×.
+- Hold **Option** on macOS or **Alt** on Windows and Linux and use **↑ / ↓** or scroll over the picture for **1×** steps.
+- Add **Shift** for **0.1×** steps, for example to slow down from 2× to 1.9×.
+- Press **Option+Delete (⌫)** on macOS or **Alt+Backspace** on Windows and Linux to return to 1×.
+
+### Watch progress in Dolphin
+
+On KDE Plasma, Player can tag the last file you played in each folder with `last-seen` and save the percentage watched in each file’s comment. Dolphin shows both in its **Information** panel. Turn on either option in **Settings → File manager**. Both are off by default.
+
+### Subtitles after ad breaks
+
+After an ad break in a TV recording, subtitles may appear slightly further ahead of the dialogue. **Fix Subtitles** now leaves those lines in place when they still match the speech.
 
 ## 1.5.1 (2026-12-21)
 

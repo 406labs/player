@@ -72,10 +72,12 @@ static bool update(const QString &path, int color) {
     return write(path, next);
 }
 
-bool mark(const QString &path, int color) {
+bool mark(const QString &path, int color, bool *tagged) {
+    if (tagged) *tagged = false;
     struct stat file{};
     if (color < 0 || color > 7 || lstat(QFile::encodeName(path), &file) || !S_ISREG(file.st_mode)) return false;
     if (!update(path, color)) return false;
+    if (tagged) *tagged = true;
     bool ok = true;
     for (const auto &item : QFileInfo(path).dir().entryInfoList(QDir::Files | QDir::Hidden | QDir::NoSymLinks)) {
         struct stat other{};
