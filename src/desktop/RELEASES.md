@@ -4,6 +4,14 @@ Player shows these notes in **Settings → Updates → What’s New** and **Help
 
 Give each version a `## X.Y.Z (YYYY-MM-DD)` heading, newest first, with the planned release date. Inside it, use `###` headings, paragraphs and single-level `-` lists with bold, code and links. Leave downloads and install steps to the GitHub release. Player also reads that page to preview an available update, skipping sections whose heading starts with Install, Upgrading or Download.
 
+## 1.6.0 (2026-12-21)
+
+### Playback speed
+
+Hold **Option** on macOS or **Alt** on Windows and Linux, then press **↑** or **↓** or scroll over the picture to change speed in **1×** steps. Add **Shift** for **0.1×** steps. For example, press **Option+↑** to go from 1× to 2×, then **Option+Shift+↓** to slow down to 1.9×.
+
+Right-click and choose **Playback speed** to see or change the current speed. It stays in effect across files until you quit Player or press **Option+Delete (⌫)** on macOS or **Alt+Backspace** on Windows and Linux to return to 1×.
+
 ## 1.5.1 (2026-12-21)
 
 ### Subtitles
