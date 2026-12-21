@@ -100,13 +100,16 @@ private:
 }
 
 namespace {
-// Normalized rises in speech, so that a jump costs the same in any recording.
-QList<double> onsets(const QList<float> &speech) {
+// Normalized rises in speech (or falls, going down), so that a jump costs the
+// same in any recording. Returned as a running sum.
+QList<double> onsets(const QList<float> &speech, bool down = false) {
     constexpr int reach = 2;
     const auto n = speech.size();
+    const int sign = down ? -1 : 1;
     QList<double> rise(n, 0);
     double mean = 0;
-    for (qsizetype i = reach; i + reach < n; ++i) mean += rise[i] = std::max(0.f, speech.at(i + reach) - speech.at(i - reach));
+    for (qsizetype i = reach; i + reach < n; ++i)
+        mean += rise[i] = std::max(0.f, sign * (speech.at(i + reach) - speech.at(i - reach)));
     mean /= std::max<qsizetype>(1, n);
     double variance = 0;
     for (auto &value : rise) {
@@ -240,6 +243,32 @@ Result detect(const QList<float> &speech, const QList<Cue> &unordered, std::opti
     for (int i = 1; i < cues.size(); ++i)
         if (chosen.steps.at(i) != chosen.steps.at(i - 1))
             result.jumps.append({cues.at(i).start, (chosen.steps.at(i) - chosen.steps.at(i - 1)) * jumpStep});
+    // A pin already fixes the offset.
+    if (pin) return result;
+
+    // Move every line together until line ends fall where speech ends. Lines
+    // shown ahead of the first word end on time, so they settle earlier.
+    const auto falls = onsets(speech, true);
+    if (falls.isEmpty()) return result;
+    const auto frames = falls.size() - 1;
+    auto sum = [&](double from, double to) {
+        const auto a = std::clamp<qsizetype>(qsizetype(std::floor(from / frameSeconds)), 0, frames);
+        const auto b = std::clamp<qsizetype>(qsizetype(std::floor(to / frameSeconds)), 0, frames);
+        return falls.at(b) - falls.at(a);
+    };
+    double bestEnd = -INFINITY, endShift = 0;
+    for (double d = -2; d <= 1 + 1e-9; d += jumpStep) {
+        double value = 0;
+        for (int i = 0; i < cues.size(); ++i) {
+            const auto &cue = cues.at(i);
+            const double t = cue.end * chosenRate + chosenOffset + (chosen.steps.at(i) - centre) * jumpStep + cue.shift + d;
+            // Lines usually leave just after their last word.
+            value += sum(t - .3, t + .1);
+        }
+        if (value > bestEnd) { bestEnd = value; endShift = d; }
+    }
+    // More than a second ahead of speech is not a reading lead-in.
+    result.leadIn = std::clamp(-endShift, 0., 1.);
     return result;
 }
 }
