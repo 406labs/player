@@ -4,6 +4,37 @@ Player shows these notes in **Settings → Updates → What’s New** and **Help
 
 Give each version a `## X.Y.Z (YYYY-MM-DD)` heading, newest first, with the planned release date. Inside it, use `###` headings, paragraphs and single-level `-` lists with bold, code and links. Leave downloads and install steps to the GitHub release. Player also reads that page to preview an available update, skipping sections whose heading starts with Install, Upgrading or Download.
 
+## 1.5.0 (2026-12-21)
+
+### Fix subtitles that drift
+
+Subtitles made for a release that runs a little faster or slower slip further out of sync as the video plays. When a video opens with subtitles you haven't adjusted, Player now listens to its audio, and if the subtitles drift or are off, **Fix Subtitles** appears where **Skip Intro** does. One click corrects the speed and lines each line up with speech, including where a broadcast was edited differently around recaps and ad breaks. **Undo Fix** restores the old timing, and ✕ stops the offer for that video. Turn the offer off, or have fixes applied without asking, in **Settings → Subtitles → Subtitle timing**.
+
+In the sync panel (**Ctrl+S**, **Command+S** on macOS), **Fix drift…** runs the same detection, or lets you pin a line that's in sync and line up a second one by hand.
+
+### Sync panel
+
+- The arrow keys seek in the sync panel, as they do everywhere else. **[ / ]** move the subtitles and **Shift+[ / Shift+]** move the audio by 0.1 seconds. **Ctrl+Left/Right** (**Command** on macOS) shifts the selected line and every line after it.
+- The right-click menu has one **Subtitle and audio sync…** command in place of two.
+
+### Skip Intro
+
+- Intros and outros are found in episodes that play slightly faster or slower than the rest of the season, as some TV recordings do.
+
+### Music
+
+- **Crossfade** in **Settings → Playback → Audio** blends the end of each track into the start of the next, for up to 12 seconds. It works with **Always load next** and is off by default.
+
+### Controls
+
+- Scroll over the picture to change the volume.
+- Space and the arrow keys keep working after a file opens, including on GNOME Wayland.
+- Picture in picture shows the buttons you've turned on in **Settings → Controller** as room allows, follows the progress height setting and opens the right-click menu. On macOS, **Option+Command+P** leaves it again.
+
+### macOS
+
+- Saving progress to a Finder comment no longer removes your own lines that look like progress, such as `50%`.
+
 ## 1.4.0 (2026-12-19)
 
 ### Sync audio and subtitles
