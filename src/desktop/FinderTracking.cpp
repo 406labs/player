@@ -1,5 +1,6 @@
 #include "FinderTracking.h"
 #include "Playback.h"
+#include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QSettings>
@@ -51,6 +52,17 @@ FinderTracking::FinderTracking(Playback &player, bool headless) : player(player)
         refreshTagView();
         if (++refreshes < int(std::size(refreshDelays))) refresh.start(refreshDelays[refreshes]);
     });
+    // The later refreshes die with Player, so quitting sends one more at once.
+    connect(qApp, &QCoreApplication::aboutToQuit, this, [this] {
+        if (!refresh.isActive()) return;
+        refresh.stop();
+        refreshTagView();
+#ifdef Q_OS_LINUX
+        // Messages leave in order, so one quick reply means the refresh left before Player exits.
+        QDBusConnection::sessionBus().call(QDBusMessage::createMethodCall("org.freedesktop.DBus", "/org/freedesktop/DBus",
+                                                                          "org.freedesktop.DBus", "GetId"), QDBus::Block, 250);
+#endif
+    });
     queue.setMaxThreadCount(1);
     QSettings settings;
     tags = settings.value("finder/tags", false).toBool();
@@ -97,12 +109,14 @@ void FinderTracking::mark() {
     const auto generation = tagGeneration.load();
     queue.start([this, generation, path = player.mediaPath(), selected = color] {
         if (tagGeneration != generation) return;
-        const bool ok = FinderTags::mark(path, selected);
-        QMetaObject::invokeMethod(this, [this, generation, ok] {
+        bool tagged = false;
+        const bool ok = FinderTags::mark(path, selected, &tagged);
+        QMetaObject::invokeMethod(this, [this, generation, ok, tagged] {
             if (tagGeneration != generation) return;
             report(true, ok ? QString() : finder ? tr("Could not update all Finder tags in this folder.")
                                                    : tr("Could not update all file tags in this folder."));
-            if (!ok || finder) return;
+            // A sibling that couldn't be read still leaves the tag on this file, so the view needs it.
+            if (!tagged || finder) return;
             // Restarting the timer folds quick N and P presses into one round of refreshes.
             refreshTagView();
             refreshes = 0;

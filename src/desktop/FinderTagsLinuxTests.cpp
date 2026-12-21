@@ -49,9 +49,9 @@ int main() {
     if (!FinderTags::read(a, tags) || tags != QStringList{"Keep", "last-seen"}) return 10;
     if (FinderTags::mark(dir.path(), 0)) return 11;
 
-    // The percentage replaces older progress lines and keeps the user's notes.
+    // The percentage replaces Player's header, including an older version's last-seen line, and keeps the user's notes.
     if (!FinderTags::comment(a, 12) || attribute(a, "user.xdg.comment") != "12%") return 12;
-    const QByteArray notes = "\n40%\nlast-seen: 3\nGreat episode\n\n100% fun";
+    const QByteArray notes = "40%\nlast-seen: 20% (1 / 5)\nGreat episode\n\n100% fun";
     if (setxattr(QFile::encodeName(b), "user.xdg.comment", notes.constData(), notes.size(), 0)) return 13;
     if (!FinderTags::comment(b, 57) || attribute(b, "user.xdg.comment") != "57%\nGreat episode\n\n100% fun") return 14;
     if (!FinderTags::comment(b, 100) || attribute(b, "user.xdg.comment") != "100%\nGreat episode\n\n100% fun") return 15;
@@ -62,10 +62,29 @@ int main() {
     for (int percent : {30, 31, 30})
         if (!FinderTags::comment(c, percent) || attribute(c, "user.xdg.comment") != QString("%1%\n").arg(percent).toUtf8() + personal) return 17;
 
+    // Notes that start the comment, and blank lines after the percentage, are not Player's.
+    struct { QByteArray before, after; } kept[] = {
+        {"last-seen: at the cinema\nSound mix", "last-seen: at the cinema\nSound mix"},
+        {"25%\n\n50%\nlast-seen: at the cinema\nSound mix", "\n50%\nlast-seen: at the cinema\nSound mix"},
+    };
+    for (const auto &[before, after] : kept) {
+        if (setxattr(QFile::encodeName(c), "user.xdg.comment", before.constData(), before.size(), 0)) return 22;
+        for (int percent : {30, 31, 30})
+            if (!FinderTags::comment(c, percent) || attribute(c, "user.xdg.comment") != QString("%1%\n").arg(percent).toUtf8() + after) return 23;
+    }
+
+    // A sibling that can't be updated still leaves the tag on the file, so the view must refresh.
+    bool tagged = false;
+    if (!FinderTags::mark(a, 0, &tagged) || !tagged) return 24;
+    denied = QFile::encodeName(a);
+    if (FinderTags::mark(c, 0, &tagged) || !tagged || attribute(c, "user.xdg.tags") != "last-seen") return 25;
+    denied.clear();
+    if (!FinderTags::mark(a, 0) || attribute(c, "user.xdg.tags") != "<none>") return 26;
+
     // A file that refuses the tag keeps the folder's last-seen where it was.
     if (!FinderTags::mark(a, 0) || attribute(a, "user.xdg.tags") != "Keep,last-seen") return 18;
     denied = QFile::encodeName(b);
-    if (FinderTags::mark(b, 0)) return 19;
+    if (FinderTags::mark(b, 0, &tagged) || tagged) return 19;
     if (attribute(a, "user.xdg.tags") != "Keep,last-seen" || attribute(b, "user.xdg.tags") != "Other,Blue") return 20;
     if (FinderTags::comment(b, 10) || attribute(b, "user.xdg.comment") != "100%\nGreat episode\n\n100% fun") return 21;
     denied.clear();

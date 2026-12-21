@@ -53,10 +53,12 @@ static bool update(const QString &path, bool seen) {
 }
 
 // Freedesktop tags have no color, so the Finder color is ignored.
-bool mark(const QString &path, int) {
+bool mark(const QString &path, int, bool *tagged) {
+    if (tagged) *tagged = false;
     struct stat file{};
     if (lstat(QFile::encodeName(path), &file) || !S_ISREG(file.st_mode)) return false;
     if (!update(path, true)) return false;
+    if (tagged) *tagged = true;
     bool ok = true;
     for (const auto &item : QFileInfo(path).dir().entryInfoList(QDir::Files | QDir::Hidden | QDir::NoSymLinks)) {
         struct stat other{};
@@ -67,20 +69,24 @@ bool mark(const QString &path, int) {
     return ok;
 }
 
-static bool progressLine(const QString &line) {
-    static const QRegularExpression progress("^(last-seen: .*|[0-9]{1,3}%)$");
-    return progress.match(line).hasMatch();
+// Player writes one percentage on the first line. Older versions also wrote a line such as
+// "last-seen: 20% (1 / 5)", so only that exact form counts as theirs.
+static bool legacyLine(const QString &line) {
+    static const QRegularExpression legacy("^last-seen: [0-9]{1,3}% \\([0-9]+ / [0-9]+\\)$");
+    return legacy.match(line).hasMatch();
 }
 
-// The percentage goes on the first line. Only Player's own lines at the top are replaced,
-// so the user's notes below stay as written, even lines that look like progress.
+// The percentage goes on the first line. Only Player's own header is replaced, so
+// everything else stays as written, blank lines and lines that look like progress included.
 bool comment(const QString &path, int percent) {
     const auto name = QFile::encodeName(path);
     QByteArray value;
     if (!get(name, commentAttribute, value)) return false;
-    auto lines = QString::fromUtf8(value).split('\n');
-    qsizetype header = 0;
-    while (header < lines.size() && (lines[header].isEmpty() || progressLine(lines[header]))) ++header;
+    QStringList lines;
+    if (!value.isEmpty()) lines = QString::fromUtf8(value).split('\n');
+    static const QRegularExpression current("^[0-9]{1,3}%$");
+    qsizetype header = !lines.isEmpty() && current.match(lines.first()).hasMatch() ? 1 : 0;
+    while (header < lines.size() && legacyLine(lines[header])) ++header;
     lines.remove(0, header);
     lines.prepend(QString("%1%").arg(percent));
     return set(name, commentAttribute, lines.join('\n').toUtf8());
