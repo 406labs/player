@@ -127,7 +127,7 @@ PanelPopup {
                     Entry { action: qsTr("Normal speed (1.000×)"); keys: panel.resetSpeedKeys }
                     Entry { action: qsTr("Seek backward / forward 10s"); keys: "← / →" }
                     Entry { action: qsTr("Seek backward / forward 5s"); keys: panel.shift + "← / " + panel.shift + "→" }
-                    Entry { action: qsTr("Volume up / down"); keys: "↑ / ↓" }
+                    Entry { action: qsTr("Volume up / down"); keys: qsTr("↑ / ↓ or scroll") }
                     Entry { action: qsTr("Mute / unmute"); keys: "M" }
                     Entry { action: qsTr("Jump to time"); keys: panel.primary + "J" }
                     Entry { action: qsTr("Skip intro or outro"); keys: "I" }

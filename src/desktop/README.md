@@ -123,7 +123,8 @@ Open a local file, drop it into the window, or pass its path on the command line
 | Skip detected intro or outro | I |
 | Settings / keyboard shortcuts | Ctrl+, / Ctrl+/ |
 | Skip 10 seconds / 5 seconds | Left or Right / Shift with Left or Right |
-| Adjust volume / mute and restore | Up or Down / M |
+| Volume up / down | Up / Down or scroll |
+| Mute / unmute | M |
 | Cycle audio / subtitles including Off | A / S |
 | Cycle video aspect ratio | R |
 | Adjust subtitle / audio timing by 0.1 seconds | [ and ] / Shift with [ and ] |
