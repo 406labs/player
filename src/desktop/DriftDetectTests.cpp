@@ -130,5 +130,19 @@ int main() {
                 "adds a jump where this release was edited differently");
 
     ok &= check(detect(drifting, cues.mid(0, 20)).outcome == Outcome::Unclear, "too few lines");
+
+    // A broadcast capture whose lines already lead their words, more after each break.
+    Result leading;
+    leading.offset = .17;
+    leading.leadIn = 1;
+    leading.jumps = {{480, .2}, {910, .08}};
+    const auto kept = settle(leading, 0);
+    ok &= check(kept.offset == 0 && kept.jumps.isEmpty(), "lines that lead their words stay put across jumps");
+    leading.leadIn = .25;
+    const auto closer = settle(leading, 0);
+    ok &= check(closer.offset == 0 && closer.jumps.size() == 2 && std::abs(closer.jumps.at(0).delta - .12) < 1e-9 &&
+                std::abs(closer.jumps.at(1).delta - .08) < 1e-9, "a stretch moves only past the lead-in");
+    const auto behind = settle(leading, .5);
+    ok &= check(std::abs(behind.offset - .17) < 1e-9 && behind.jumps.size() == 2, "late lines move all the way");
     return ok ? 0 : 1;
 }
