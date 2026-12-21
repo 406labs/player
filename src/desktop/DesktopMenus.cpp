@@ -131,10 +131,10 @@ DesktopMenus::DesktopMenus(QQuickWindow &window, QQuickItem &root, Playback &pla
     play->addAction(tr("Previous Frame"), [&player] { player.navigation.frame(-1); });
     play->addAction(tr("Next Frame"), [&player] { player.navigation.frame(1); });
     auto *speed = play->addMenu(tr("Playback Speed"));
-    speed->addAction(tr("Slower (−0.010×)"), [&player] { player.adjustSpeed(-1, false); });
-    speed->addAction(tr("Faster (+0.010×)"), [&player] { player.adjustSpeed(1, false); });
-    speed->addAction(tr("Slower (−0.001×)"), [&player] { player.adjustSpeed(-1, true); });
-    speed->addAction(tr("Faster (+0.001×)"), [&player] { player.adjustSpeed(1, true); });
+    speed->addAction(tr("Slower (−1×)"), [&player] { player.adjustSpeed(-1, false); });
+    speed->addAction(tr("Faster (+1×)"), [&player] { player.adjustSpeed(1, false); });
+    speed->addAction(tr("Slower (−0.1×)"), [&player] { player.adjustSpeed(-1, true); });
+    speed->addAction(tr("Faster (+0.1×)"), [&player] { player.adjustSpeed(1, true); });
     speed->addSeparator();
     speed->addAction(tr("Normal Speed (1.000×)"), [&player] { player.setSpeed(1); });
     play->addSeparator();

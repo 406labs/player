@@ -422,22 +422,18 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         };
         const auto fineSpeed = Qt::AltModifier | Qt::ShiftModifier;
         const int initialVolume = player.volume();
-        if (!speedIs(1) || !keyPress(Qt::Key_Up, fineSpeed) ||
-            !until("Alt+Shift+Up raises speed by one thousandth while paused", [&] {
-                return player.paused && speedIs(1.001) && card("speed", "Speed 1.001×");
+        if (!speedIs(1) || !keyPress(Qt::Key_Up, Qt::AltModifier) ||
+            !until("Alt+Up changes 1× to 2× while paused", [&] {
+                return player.paused && speedIs(2) && card("speed", "Speed 2.000×");
             })) return false;
-        for (int i = 0; i < 3; ++i) if (!keyPress(Qt::Key_Down, fineSpeed)) return false;
-        if (!until("Alt+Shift+Down crosses normal speed without rounding away fine steps", [&] {
-            return speedIs(.998) && card("speed", "Speed 0.998×");
+        if (!keyPress(Qt::Key_Down, fineSpeed) || !until("Alt+Shift+Down subtracts 0.1× at double speed", [&] {
+            return speedIs(1.9) && card("speed", "Speed 1.900×");
         })) return false;
-        if (!keyPress(Qt::Key_Down, Qt::AltModifier) || !speedIs(.988) ||
-            !keyPress(Qt::Key_Up, Qt::AltModifier) || !speedIs(.998)) return false;
-        if (!keyPress(Qt::Key_Down, Qt::AltModifier)) return false;
-        for (int i = 0; i < 8; ++i) if (!keyPress(Qt::Key_Down, fineSpeed)) return false;
-        if (!until("regular and fine steps reach 0.980×", [&] {
-            return speedIs(.980) && card("speed", "Speed 0.980×");
+        if (!keyPress(Qt::Key_Down, Qt::AltModifier) || !speedIs(.9) ||
+            !keyPress(Qt::Key_Up, fineSpeed) || !until("regular and fine steps return to 1×", [&] {
+            return speedIs(1) && card("speed", "Speed 1.000×");
         })) return false;
-        player.setSpeed(.25);
+        if (!keyPress(Qt::Key_Down, Qt::AltModifier) || !speedIs(.25)) return false;
         if (!keyPress(Qt::Key_Down, fineSpeed) || !speedIs(.25)) return false;
         player.setSpeed(4);
         if (!keyPress(Qt::Key_Up, Qt::AltModifier) || !speedIs(4)) return false;

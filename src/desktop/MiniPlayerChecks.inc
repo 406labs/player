@@ -60,7 +60,7 @@
                 if (!player.paused) player.togglePause();
                 if (!until("the mini player is paused again", [&] { return player.paused && mini(); })) return false;
                 if (!keyPress(Qt::Key_Up, fineSpeed) || !until("the mini player shows fine speed changes", [&] {
-                    return speedIs(1.001) && time->property("text") == "1.001×" && mini();
+                    return speedIs(1.1) && time->property("text") == "1.100×" && mini();
                 }) || !keyPress(Qt::Key_Backspace, Qt::AltModifier) || !speedIs(1)) return false;
             }
             {

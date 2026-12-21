@@ -105,8 +105,8 @@ Open a local file, drop it into the window, or pass its path on the command line
 | Open file / toggle the Episodes and Chapters sidebar | Ctrl+O / Ctrl+E (Command on macOS) |
 | Previous / next file | P / N or F7 / F9 |
 | Play or pause | Space or F8 |
-| Slow down / speed up by 0.010× (1%) | Alt + Down / Up or scroll |
-| Slow down / speed up by 0.001× (0.1%) | Alt+Shift + Down / Up or scroll |
+| Slow down / speed up by 1× | Alt + Down / Up or scroll |
+| Slow down / speed up by 0.1× | Alt+Shift + Down / Up or scroll |
 | Reset speed to 1.000× | Alt+Backspace (⌥⌫ on macOS) |
 | History / open containing folder | Ctrl+Shift+H / Ctrl+R |
 | Jump to time / previous or next chapter | Ctrl+J / Alt+Left or Alt+Right |

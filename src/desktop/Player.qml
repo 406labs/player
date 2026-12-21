@@ -426,10 +426,10 @@ FocusScope {
             width: Math.min(root.width - 2 * margins, 240)
             height: Math.min(implicitHeight, root.height - 2 * margins)
             background: MenuPanel {}
-            Command { glyph: "earlier"; text: qsTr("Slower (−0.010×)"); keys: help.alt + "↓"; onTriggered: playback.adjustSpeed(-1, false) }
-            Command { glyph: "later"; text: qsTr("Faster (+0.010×)"); keys: help.alt + "↑"; onTriggered: playback.adjustSpeed(1, false) }
-            Command { glyph: "earlier"; text: qsTr("Slower (−0.001×)"); keys: help.altShift + "↓"; onTriggered: playback.adjustSpeed(-1, true) }
-            Command { glyph: "later"; text: qsTr("Faster (+0.001×)"); keys: help.altShift + "↑"; onTriggered: playback.adjustSpeed(1, true) }
+            Command { glyph: "earlier"; text: qsTr("Slower (−1×)"); keys: help.alt + "↓"; onTriggered: playback.adjustSpeed(-1, false) }
+            Command { glyph: "later"; text: qsTr("Faster (+1×)"); keys: help.alt + "↑"; onTriggered: playback.adjustSpeed(1, false) }
+            Command { glyph: "earlier"; text: qsTr("Slower (−0.1×)"); keys: help.altShift + "↓"; onTriggered: playback.adjustSpeed(-1, true) }
+            Command { glyph: "later"; text: qsTr("Faster (+0.1×)"); keys: help.altShift + "↑"; onTriggered: playback.adjustSpeed(1, true) }
             Divider {}
             Command { objectName: "menuNormalSpeed"; glyph: "undo"; text: qsTr("Normal speed (1.000×)"); keys: help.resetSpeedKeys; onTriggered: playback.speed = 1 }
         }

@@ -28,23 +28,23 @@
 
             player.setVolume(80);
             settle();
-            scrollAt(picture(), {0, -240}, false, Qt::NoScrollPhase, Qt::AltModifier);
-            if (!until("Alt+wheel changes speed by 1% per notch", [&] {
-                return speedIs(.980) && player.volume() == 80 && card("speed", "Speed 0.980×");
+            scrollAt(picture(), {0, 240}, false, Qt::NoScrollPhase, Qt::AltModifier);
+            if (!until("Alt+wheel changes speed by 1× per notch", [&] {
+                return speedIs(3) && player.volume() == 80 && card("speed", "Speed 3.000×");
             })) return false;
             scrollAt(picture(), {0, 120}, true, Qt::ScrollUpdate, fineSpeed);
             scrollAt(picture(), {0, 120}, true, Qt::ScrollMomentum, fineSpeed);
-            if (!until("Alt+Shift+scroll changes speed by a thousandth and ignores inertia", [&] {
-                return speedIs(.981) && player.volume() == 80;
+            if (!until("Alt+Shift+scroll adds 0.1× and ignores inertia", [&] {
+                return speedIs(3.1) && player.volume() == 80;
             })) return false;
             scrollAt(picture(), {-120, 0}, false, Qt::NoScrollPhase, fineSpeed);
-            if (!until("Shift-redirected wheel motion also adjusts fine speed", [&] { return speedIs(.980); })) return false;
+            if (!until("Shift-redirected wheel motion also adjusts fine speed", [&] { return speedIs(3); })) return false;
             scroll(90);
             scrollAt(picture(), {0, 60}, false, Qt::NoScrollPhase, Qt::AltModifier);
             scrollAt(picture(), {0, 60}, false, Qt::NoScrollPhase, fineSpeed);
             scroll(60);
             if (!until("partial notches stay separate for volume, speed and fine speed", [&] {
-                return speedIs(.980) && player.volume() == 80;
+                return speedIs(3) && player.volume() == 80;
             })) return false;
             player.setSpeed(1);
             settle();
