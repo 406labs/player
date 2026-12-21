@@ -1,38 +1,46 @@
--- Only ASCII digits count: AppleScript's text comparisons also match other scripts' digits, such as "٥" or "５".
-on isDigits(candidate, maximum)
-    if candidate is "" then return false
-    set codePoints to (id of candidate) as list
-    if maximum > 0 and (count of codePoints) > maximum then return false
-    repeat with codePoint in codePoints
-        if codePoint < 48 or codePoint > 57 then return false
+-- Lines are checked code point by code point. AppleScript's text comparisons match other scripts' digits,
+-- such as "٥" or "５", and its characters join marks like a zero-width joiner to the character before them.
+on codePoints(commentLine)
+    if commentLine is "" then return {}
+    return (id of commentLine) as list
+end codePoints
+
+-- Returns the position after the ASCII digits that start at startAt.
+on digitsEnd(points, startAt)
+    set position to startAt
+    repeat while position <= (count of points)
+        set codePoint to item position of points
+        if codePoint < 48 or codePoint > 57 then exit repeat
+        set position to position + 1
     end repeat
-    return true
-end isDigits
+    return position
+end digitsEnd
+
+-- Returns whether the code points from startAt are those of expected.
+on hasAt(points, startAt, expected)
+    set expectedPoints to codePoints(expected)
+    set endAt to startAt + (count of expectedPoints) - 1
+    if startAt < 1 or endAt > (count of points) then return false
+    return (items startAt thru endAt of points) = expectedPoints
+end hasAt
 
 -- Player writes one percentage, such as "30%", on the first line.
 on isPercentage(commentLine)
-    if commentLine does not end with "%" or (length of commentLine) < 2 then return false
-    return isDigits(text 1 thru -2 of commentLine, 3)
+    set points to codePoints(commentLine)
+    set percentAt to digitsEnd(points, 1)
+    return percentAt > 1 and percentAt < 5 and percentAt = (count of points) and hasAt(points, percentAt, "%")
 end isPercentage
 
 -- Older versions also wrote a line such as "last-seen: 20% (1 / 5)", so only that exact form counts as theirs.
 on isLegacyLine(commentLine)
-    considering case
-        if commentLine does not start with "last-seen: " or commentLine does not end with ")" then return false
-    end considering
-    if (length of commentLine) < 21 then return false
-    set savedDelimiters to AppleScript's text item delimiters
-    set AppleScript's text item delimiters to "% ("
-    set halves to text items of (text 12 thru -2 of commentLine)
-    set AppleScript's text item delimiters to " / "
-    if (count of halves) is 2 then
-        set counts to text items of (item 2 of halves)
-    else
-        set counts to {}
-    end if
-    set AppleScript's text item delimiters to savedDelimiters
-    if (count of counts) is not 2 then return false
-    return isDigits(item 1 of halves, 3) and isDigits(item 1 of counts, 0) and isDigits(item 2 of counts, 0)
+    set points to codePoints(commentLine)
+    if not hasAt(points, 1, "last-seen: ") then return false
+    set percentAt to digitsEnd(points, 12)
+    if percentAt = 12 or percentAt > 15 or not hasAt(points, percentAt, "% (") then return false
+    set slashAt to digitsEnd(points, percentAt + 3)
+    if slashAt = percentAt + 3 or not hasAt(points, slashAt, " / ") then return false
+    set closeAt to digitsEnd(points, slashAt + 3)
+    return closeAt > slashAt + 3 and closeAt = (count of points) and hasAt(points, closeAt, ")")
 end isLegacyLine
 
 -- The percentage goes on the first line. Only Player's own header is replaced, so

@@ -60,9 +60,14 @@ on run argv
     expect(progress's updatedComment(older, "6%"), "6%" & linefeed & "Notes", "several older lines")
 
     -- Digits from other scripts aren't Player's, and only linefeeds separate lines.
-    repeat with lookalike in {"５%", "٥%", "last-seen: 2% (1 / ٥)", "last-seen: ５% (1 / 5)"}
+    -- A zero-width joiner or combining mark is part of the line, not of the character before it.
+    set joiner to character id 8205
+    set accent to character id 769
+    repeat with lookalike in {"５%", "٥%", "5" & accent & "%", "5%" & accent, "last-seen: 2% (1 / ٥)", "last-seen: ５% (1 / 5)", ¬
+        "last-seen: " & joiner & "2% (1 / 5)", "last-seen: 2% (1 / 5)" & joiner, "last-seen: 2%" & accent & " (1 / 5)", "last-seen:" & accent & " 2% (1 / 5)"}
         set kept to joined({lookalike as text, "Notes"})
-        expect(progress's updatedComment("5%" & linefeed & kept, "6%"), "6%" & linefeed & kept, "digits from other scripts")
+        expect(progress's updatedComment(kept, "6%"), "6%" & linefeed & kept, "first lines with other characters")
+        expect(progress's updatedComment("5%" & linefeed & kept, "6%"), "6%" & linefeed & kept, "lines with other characters")
     end repeat
     repeat with separator in {return, return & linefeed}
         set kept to "5%" & separator & "Note"
