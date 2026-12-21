@@ -96,6 +96,25 @@ ffmpeg -nostdin -loglevel error -i "$tmp/Sync/Silent.mkv" -itsoffset 0.4 -f lavf
 # Longer than one decoded buffer, with a single tone before the part being viewed.
 ffmpeg -nostdin -loglevel error -f lavfi -i 'color=red:size=64x36:rate=1:duration=240' -f lavfi -i "$(tones 100 | sed 's/d=12$/d=240/')" \
   -c:v libx264 -preset ultrafast -pix_fmt yuv420p -c:a flac "$tmp/Sync/Long.mkv"
+# Six minutes of speech-band bursts at irregular times. The subtitles were
+# timed for a release 2.5% slower, so each line belongs at 0.975 × its time − 1 s.
+awk -v srt="$tmp/Sync/Drift.srt" -v expr="$tmp/drift-expr.txt" 'function stamp(s) {
+    return sprintf("%02d:%02d:%02d,%03d", int(s / 3600), int(s / 60) % 60, int(s) % 60, int((s - int(s)) * 1000))
+  }
+  BEGIN {
+    srand(11); t = 3; n = 0; printf "0.6*sin(2*PI*700*t)*(" > expr
+    while (t < 360) {
+      len = 1 + rand() * 2.5; n++
+      printf "%d\n%s --> %s\nLine %d\n\n", n, stamp(t), stamp(t + len), n > srt
+      printf "between(t\\,%.3f\\,%.3f)+", t * 0.975 - 1, (t + len) * 0.975 - 1 > expr
+      t += len + 0.4 + rand() * 5
+    }
+    printf "0):s=16000:d=360" > expr
+  }'
+ffmpeg -nostdin -loglevel error -f lavfi -i 'color=gray:size=64x36:rate=1:duration=360' -f lavfi -i "aevalsrc=$(cat "$tmp/drift-expr.txt")" \
+  -c:v libx264 -preset ultrafast -pix_fmt yuv420p -c:a flac "$tmp/Sync/Drift.mkv"
+cp "$tmp/Sync/Drift.mkv" "$tmp/Sync/Drift again.mkv"
+cp "$tmp/Sync/Drift.srt" "$tmp/Sync/Drift again.srt"
 cat > "$tmp/Sync/Bursts.srt" <<'SUBTITLES'
 1
 00:00:01,000 --> 00:00:02,000

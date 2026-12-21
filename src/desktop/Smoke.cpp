@@ -786,6 +786,86 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             if (!until("reset restores the track after drift correction", [&] {
                 return !sync->adjusted() && sync->canUndo() && !sync->anchored() && cueRects() == original;
             })) return false;
+            // Visual sync fixes drift around a pinned line and keeps scoped shifts.
+            sync->select(1);
+            sync->shift(.5, true);
+            auto *drift = item("syncDrift");
+            click(drift, .5);
+            if (!until("fix drift replaces the offset chips with pin controls", [&] {
+                return bottom->property("drifting").toBool() && item("syncPin")->isVisible()
+                    && !item("subtitleSyncOffset")->isVisible() && std::abs(player.timing().shift(3) - .5) < .001;
+            })) return false;
+            // Twelve seconds of audio can't establish a drift. Say so and leave the timing alone.
+            click(item("syncDetectDrift"), .5);
+            if (!until("drift detection reports too little audio without changing timing", [&] {
+                const auto t = player.timing();
+                return !sync->detecting() && sync->status().contains("enough") && item("syncDetectDrift")->isEnabled()
+                    && t.rate == 1 && std::abs(t.offset) < .001 && std::abs(t.shift(3) - .5) < .001;
+            })) return false;
+            selectCue(0);
+            click(item("syncPin"), .5);
+            if (!until("pin keeps the selected line at its current time", [&] {
+                return sync->pinned() == 0 && std::abs(sync->pinTime() - .1) < .001
+                    && item("syncPinned")->isVisible() && item("syncMatchCursor")->isVisible()
+                    && item("syncPinMarker")->isVisible();
+            })) return false;
+            const auto unstretched = cueRects();
+            const double perPixel = span() / plot->width();
+            mouse(unstretched[2].center(), QEvent::MouseButtonPress, Qt::LeftButton);
+            mouse(unstretched[2].center() + QPointF(10, 0), QEvent::MouseMove, Qt::LeftButton, Qt::AltModifier);
+            if (!until("dragging away from the pin previews a proportional stretch", [&] {
+                const auto rects = cueRects();
+                return rects.size() == 3 && bottom->property("gesture").toBool()
+                    && std::abs(rects[0].x() - unstretched[0].x()) < .6
+                    && std::abs(rects[2].x() - unstretched[2].x() - 10) < .6
+                    && rects[1].x() - unstretched[1].x() > 1 && rects[1].x() - unstretched[1].x() < 9;
+            })) return false;
+            if (!output.isEmpty()) capture().save(output + ".drift-stretch.png");
+            mouse(unstretched[2].center() + QPointF(10, 0), QEvent::MouseButtonRelease, Qt::NoButton, Qt::AltModifier);
+            const double stretchedEnd = 7.5 + 10 * perPixel;
+            if (!until("releasing applies one rate and keeps the pin and scoped shift", [&] {
+                const auto t = player.timing();
+                return !bottom->property("gesture").toBool() && t.rate > 1.01
+                    && std::abs(t.videoTime(.1, .1) - .1) < .001 && std::abs(t.videoTime(7, 7) - stretchedEnd) < .01
+                    && std::abs(t.shift(3) - .5) < .001 && sync->pinned() == 0;
+            })) return false;
+            player.seek(8);
+            if (!until("seeking keeps drift mode and the pin", [&] {
+                return std::abs(player.position - 8.) < .1 && bottom->property("drifting").toBool() && sync->pinned() == 0;
+            })) return false;
+            sync->select(2);
+            const double cursor = player.position;
+            click(item("syncMatchCursor"), .5);
+            if (!until("match to cursor starts the selected line at the paused cursor", [&] {
+                const auto t = player.timing();
+                return std::abs(t.videoTime(7, 7) - cursor) < .001 && std::abs(t.videoTime(.1, .1) - .1) < .001;
+            })) return false;
+            plot->forceActiveFocus();
+            keyPress(Qt::Key_Right, Qt::ControlModifier);
+            if (!until("arrow keys stretch the selected line while pinned", [&] {
+                return std::abs(player.timing().videoTime(7, 7) - cursor - .1) < .001
+                    && std::abs(player.timing().videoTime(.1, .1) - .1) < .001;
+            })) return false;
+            if (!output.isEmpty()) capture().save(output + ".drift.png");
+            click(undo, .5);
+            if (!until("undo removes one drift step", [&] {
+                return std::abs(player.timing().videoTime(7, 7) - cursor) < .001;
+            })) return false;
+            sync->select(0);
+            if (sync->stretch(0, 2) || !sync->status().contains("pinned")) return false;
+            if (sync->stretch(2, 11) || !sync->status().contains("10%")
+                || std::abs(player.timing().videoTime(7, 7) - cursor) > .001) return false;
+            auto *escape = root.findChild<QObject *>("escape");
+            if (!escape || !escape->property("enabled").toBool() || !QMetaObject::invokeMethod(escape, "activated")) return false;
+            if (!until("Escape leaves drift mode and keeps the correction", [&] {
+                return !bottom->property("drifting").toBool() && sync->pinned() < 0 && bottom->isEnabled()
+                    && item("subtitleSyncOffset")->isVisible() && drift->property("text").toString().startsWith("Drift")
+                    && player.timing().rate > 1.01;
+            })) return false;
+            sync->reset();
+            if (!until("reset clears drift and scoped shifts", [&] {
+                return !sync->adjusted() && drift->property("text").toString() == "Fix drift…" && cueRects() == original;
+            })) return false;
             sync->select(0);
             player.seek(4);
             if (!until("subtitle reset restores playback text", [&] {
@@ -1744,6 +1824,49 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         })) return false;
         auto *segments = qobject_cast<Segments *>(qmlContext(&root)->contextProperty("segments").value<QObject *>());
         if (!segments) return false;
+        {
+            // Drifting subtitles are offered a fix found in the background, like Skip Intro.
+            auto *subtitles = qobject_cast<SubtitleSync *>(qmlContext(&root)->contextProperty("subtitleSync").value<QObject *>());
+            auto *fix = item("fixSubtitles");
+            auto *dismiss = item("dismissSubtitleFix");
+            if (!subtitles || !fix || !dismiss) return false;
+            const auto drift = QFileInfo(originalFile).dir().filePath("Sync/Drift.mkv");
+            player.open(drift);
+            if (!until("drifting subtitles offer a fix without opening sync", [&] {
+                return player.loaded && subtitles->property("fixState").toInt() == 1 && fix->isVisible() && dismiss->isVisible()
+                    && fix->property("text") == "Fix Subtitles" && subtitles->fixSummary().contains("drift")
+                    && player.timing().rate == 1 && !subtitles->detecting();
+            })) return false;
+            if (!output.isEmpty()) capture().save(output + ".fix-subtitles.png");
+            click(fix, .5);
+            if (!until("Fix Subtitles applies the detected drift and offers Undo", [&] {
+                const auto t = player.timing();
+                return t.rate > .972 && t.rate < .977 && std::abs(t.videoTime(100, 100) - 96.5) < .4
+                    && subtitles->property("fixState").toInt() == 2 && fix->property("text") == "Undo Fix" && !dismiss->isVisible();
+            })) return false;
+            click(fix, .5);
+            if (!until("Undo Fix restores the original timing and hides the offer", [&] {
+                const auto t = player.timing();
+                return t.rate == 1 && t.offset == 0 && t.shifts.isEmpty() && subtitles->property("fixState").toInt() == 0 && !fix->isVisible();
+            })) return false;
+            player.open(QFileInfo(originalFile).dir().filePath("Episode 2.mkv"));
+            if (!until("another file clears the drift video", [&] { return player.loaded && !player.mediaPath().contains("Drift"); })) return false;
+            player.open(drift);
+            QElapsedTimer quiet;
+            quiet.start();
+            if (!until("an undone fix isn't offered again for that video", [&] {
+                // A dismissed video isn't even read again.
+                return player.loaded && player.mediaPath() == drift && quiet.elapsed() > 2500
+                    && subtitles->property("fixState").toInt() == 0 && !subtitles->hasCues();
+            })) return false;
+            subtitles->setAutoFix(true);
+            player.open(QFileInfo(originalFile).dir().filePath("Sync/Drift again.mkv"));
+            if (!until("automatic fixes apply on their own and still offer Undo", [&] {
+                const auto t = player.timing();
+                return player.loaded && t.rate > .972 && t.rate < .977 && subtitles->property("fixState").toInt() == 2 && fix->isVisible();
+            })) return false;
+            subtitles->setAutoFix(false);
+        }
         player.open(QFileInfo(originalFile).dir().filePath("Season 2/Intro.mkv"));
         if (!until("authored opening offers a skip button", [&] {
             auto *skip = item("skipSegment");

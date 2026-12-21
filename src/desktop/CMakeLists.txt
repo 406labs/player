@@ -52,6 +52,9 @@ if(BUILD_TESTING)
     add_executable(audio-spectrum-tests AudioSpectrumTests.cpp AudioSpectrum.cpp)
     target_link_libraries(audio-spectrum-tests PRIVATE Qt6::Core)
     add_test(NAME audio-spectrum COMMAND audio-spectrum-tests)
+    add_executable(drift-detect-tests DriftDetectTests.cpp DriftDetect.cpp)
+    target_link_libraries(drift-detect-tests PRIVATE Qt6::Core)
+    add_test(NAME drift-detect COMMAND drift-detect-tests)
     add_executable(audio-palette-tests AudioPaletteTests.cpp AudioPalette.cpp AudioPalette.h)
     target_link_libraries(audio-palette-tests PRIVATE Qt6::Gui)
     add_test(NAME audio-palette COMMAND audio-palette-tests)
@@ -130,7 +133,7 @@ add_executable(player-qt main.cpp AppIcon.cpp Playback.cpp Playback.h PlaybackEr
     WindowPlacement.cpp WindowPlacement.h
     AudioWaveform.cpp AudioWaveform.h
     AudioEqualizer.cpp AudioEqualizer.h Crossfade.cpp Crossfade.h
-    SubtitleSync.cpp SubtitleSync.h ClipExport.cpp ClipExport.h ClipFormat.cpp ClipFormat.h
+    SubtitleSync.cpp SubtitleSync.h DriftDetect.cpp DriftDetect.h ClipExport.cpp ClipExport.h ClipFormat.cpp ClipFormat.h
     AudioVisualizer.cpp AudioVisualizer.h AudioArtwork.cpp AudioPalette.cpp AudioPalette.h AudioSpectrum.cpp AudioSpectrum.h MediaExtraction.h
     Segments.cpp Segments.h
     TVmaze.cpp TVmaze.h OpenSubtitles.cpp OpenSubtitles.h OpenSubtitlesStore.cpp OpenSubtitlesStore.h
@@ -141,7 +144,7 @@ target_link_libraries(player-qt PRIVATE player-updates)
 qt_add_resources(player-qt ui PREFIX "/" FILES Player.qml AudioPresentation.qml IconButton.qml Glyph.qml FeedbackCard.qml
     MiniPlayerControls.qml WindowGrip.qml PictureWheel.qml
     update/stage-mac.sh update/relaunch-mac.sh update/windows.ps1 update/windows-msi.ps1 update/install-deb.sh update/install-appimage.sh
-    ClipDrawer.qml SubtitleSyncPanel.qml SyncDrawer.qml SyncAdjustments.qml WaveTimeline.qml WaveControls.qml SyncButton.qml CueRow.qml PanelPopup.qml
+    ClipDrawer.qml SubtitleSyncPanel.qml SyncDrawer.qml SyncAdjustments.qml DriftControls.qml WaveTimeline.qml WaveControls.qml SyncButton.qml CueRow.qml PanelPopup.qml
     Timeline.qml Tools.qml Episodes.qml PipHandles.qml History.qml Navigation.qml Preferences.qml Shortcuts.qml UpdatesPage.qml
     WhatsNew.qml RELEASES.md
     InterfaceStyle.qml ControllerRail.qml AppearancePage.qml ControllerPage.qml PlaybackPage.qml
