@@ -48,6 +48,12 @@ Item {
             case "warning": line([12,3,22,21,2,21,12,3]); line([12,9,12,14]); circle(12,17,1,true); break
             case "play": line([5,3,21,12,5,21],true); break
             case "next": line([3,4,17,12,3,20],true); c.fillRect(17,4,4,16); break
+            case "update":
+                circle(12,12,11,true)
+                c.globalCompositeOperation = "destination-out"
+                c.lineWidth = 2.2
+                line([12,17,12,7]); line([7.5,11.5,12,7,16.5,11.5])
+                break
             case "finished": circle(12,12,10,true); c.globalCompositeOperation = "destination-out"; line([7,12,11,16,17,8]); break
             case "unplayed": circle(12,12,9); break
             case "film":
