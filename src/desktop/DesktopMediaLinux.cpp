@@ -1,4 +1,5 @@
 #include "DesktopMedia.h"
+#include "Playback.h"
 #include <QCoreApplication>
 #include <QGuiApplication>
 #include <QDBusAbstractAdaptor>
@@ -46,8 +47,8 @@ class PlayerAdaptor final : public QDBusAbstractAdaptor {
     Q_CLASSINFO("D-Bus Interface", "org.mpris.MediaPlayer2.Player")
     Q_PROPERTY(QString PlaybackStatus READ status)
     Q_PROPERTY(double Rate READ rate WRITE setRate)
-    Q_PROPERTY(double MinimumRate READ rate CONSTANT)
-    Q_PROPERTY(double MaximumRate READ rate CONSTANT)
+    Q_PROPERTY(double MinimumRate READ minimumRate CONSTANT)
+    Q_PROPERTY(double MaximumRate READ maximumRate CONSTANT)
     Q_PROPERTY(QVariantMap Metadata READ metadata)
     Q_PROPERTY(double Volume READ volume WRITE setVolume)
     Q_PROPERTY(qlonglong Position READ position)
@@ -65,8 +66,13 @@ class PlayerAdaptor final : public QDBusAbstractAdaptor {
 public:
     PlayerAdaptor(QObject *parent, DesktopMedia &controller) : QDBusAbstractAdaptor(parent), controller(controller) {}
     QString status() const { return !state.loaded ? "Stopped" : state.paused ? "Paused" : "Playing"; }
-    double rate() const { return 1.; }
-    void setRate(double) {}
+    double minimumRate() const { return Playback::minimumSpeed; }
+    double maximumRate() const { return Playback::maximumSpeed; }
+    double rate() const { return state.rate; }
+    void setRate(double value) {
+        if (value == 0) controller.command(MediaCommand::Pause);
+        else controller.command(MediaCommand::Rate, value);
+    }
     double volume() const { return state.volume / 100.; }
     void setVolume(double value) { controller.command(MediaCommand::Volume, value); }
     qlonglong position() const { return qRound64(controller.position() * 1e6); }
@@ -87,7 +93,7 @@ public:
         if (seeked) emit Seeked(position());
         if (!changed) return;
         auto message = QDBusMessage::createSignal(path, "org.freedesktop.DBus.Properties", "PropertiesChanged");
-        const QVariantMap properties{{"PlaybackStatus", status()}, {"Metadata", metadata()}, {"Volume", volume()},
+        const QVariantMap properties{{"PlaybackStatus", status()}, {"Metadata", metadata()}, {"Volume", volume()}, {"Rate", rate()},
             {"CanPlay", loaded()}, {"CanPause", loaded()}, {"CanGoNext", next()}, {"CanGoPrevious", previous()},
             {"CanSeek", canSeek()}};
         message << QString(playerInterface) << properties << QStringList{};

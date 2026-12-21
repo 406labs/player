@@ -12,12 +12,12 @@ class Playback;
 class QWindow;
 class DesktopMedia;
 
-enum class MediaCommand { Play, Pause, Toggle, Previous, Next, Seek, Skip, Volume };
+enum class MediaCommand { Play, Pause, Toggle, Previous, Next, Seek, Skip, Volume, Rate };
 
 struct DesktopMediaState {
     QString title;
     QImage artwork;
-    double position = 0, duration = 0;
+    double position = 0, duration = 0, rate = 1;
     int volume = 0;
     bool loaded = false, paused = false, video = false, previous = false, next = false;
 
@@ -37,12 +37,12 @@ struct DesktopMediaState {
     }
     bool sameMetadata(const DesktopMediaState &other) const {
         return loaded == other.loaded && title == other.title && video == other.video &&
-            duration == other.duration && paused == other.paused && previous == other.previous &&
+            duration == other.duration && rate == other.rate && paused == other.paused && previous == other.previous &&
             next == other.next && volume == other.volume && artwork.cacheKey() == other.artwork.cacheKey();
     }
     // The system extrapolates from the last published timestamp during playback.
     bool jumped(double currentPosition, double elapsed) const {
-        const double projected = position + (paused ? 0 : elapsed);
+        const double projected = position + (paused ? 0 : elapsed * rate);
         return loaded && std::abs(projected - currentPosition) > (paused ? .001 : .5);
     }
 };

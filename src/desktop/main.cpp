@@ -232,13 +232,13 @@ public:
         if (compact()) toggleCompact();
         else if (window.windowState() == Qt::WindowFullScreen) toggleFullscreen();
     }
-    // A wheel step over the picture changes the volume. Revealing the controls
+    // A wheel step over the picture changes volume or speed. Revealing the controls
     // then could slide them under the pointer mid-scroll.
-    Q_INVOKABLE void wheelUsedForVolume() { volumeWheels.insert(wheelSequence); }
+    Q_INVOKABLE void wheelUsedForPlayback() { playbackWheels.insert(wheelSequence); }
 private:
     // Several wheel events can be delivered before the first decision runs, so each one is numbered.
     quint64 wheelSequence = 0;
-    QSet<quint64> volumeWheels;
+    QSet<quint64> playbackWheels;
     bool insideWindow(QPointF pos) const {
         return pos.x() >= 0 && pos.x() < window.width() && pos.y() >= 0 && pos.y() < window.height();
     }
@@ -304,7 +304,7 @@ private:
             // This filter runs before the scene delivers the event, so decide once it has.
             const quint64 sequence = ++wheelSequence;
             QMetaObject::invokeMethod(this, [this, inside, sequence] {
-                if (!volumeWheels.remove(sequence)) emit pointerActivity(inside);
+                if (!playbackWheels.remove(sequence)) emit pointerActivity(inside);
             }, Qt::QueuedConnection);
             break;
         }

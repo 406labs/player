@@ -130,6 +130,13 @@ DesktopMenus::DesktopMenus(QQuickWindow &window, QQuickItem &root, Playback &pla
     play->addAction(tr("Forward 10 Seconds"), [&player] { player.skip(10); });
     play->addAction(tr("Previous Frame"), [&player] { player.navigation.frame(-1); });
     play->addAction(tr("Next Frame"), [&player] { player.navigation.frame(1); });
+    auto *speed = play->addMenu(tr("Playback Speed"));
+    speed->addAction(tr("Slower (−1×)"), [&player] { player.adjustSpeed(-1, false); });
+    speed->addAction(tr("Faster (+1×)"), [&player] { player.adjustSpeed(1, false); });
+    speed->addAction(tr("Slower (−0.1×)"), [&player] { player.adjustSpeed(-1, true); });
+    speed->addAction(tr("Faster (+0.1×)"), [&player] { player.adjustSpeed(1, true); });
+    speed->addSeparator();
+    speed->addAction(tr("Normal Speed (1.000×)"), [&player] { player.setSpeed(1); });
     play->addSeparator();
     auto *prev = play->addAction(tr("Previous File"), [&player] { player.stepEpisode(-1); });
     auto *next = play->addAction(tr("Next File"), [&player] { player.stepEpisode(1); });
@@ -142,6 +149,7 @@ DesktopMenus::DesktopMenus(QQuickWindow &window, QQuickItem &root, Playback &pla
     connect(play, &QMenu::aboutToShow, this, [=, &root, &player] {
         for (auto *action : play->actions()) action->setEnabled(root.property("canControl").toBool());
         toggle->setText(player.paused || !player.loaded ? tr("Play") : tr("Pause"));
+        speed->setTitle(tr("Playback Speed · %1").arg(player.speedText()));
         mute->setText(player.volume() ? tr("Mute") : tr("Unmute"));
         prev->setEnabled(root.property("canStep").toBool() && player.hasPrevious());
         next->setEnabled(root.property("canStep").toBool() && player.hasNext());
