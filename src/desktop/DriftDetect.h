@@ -23,7 +23,11 @@ enum class Outcome { Found, Unclear };
 struct Jump { double cueStart, delta; };
 struct Result {
     Outcome outcome = Outcome::Unclear;
-    double rate = 1, offset = 0;
+    // The offset puts line starts where speech starts. Many subtitles appear a
+    // little before anyone speaks but still leave when the speech ends, so an
+    // offset up to leadIn smaller, which puts line ends where speech ends,
+    // fits the audio just as well.
+    double rate = 1, offset = 0, leadIn = 0;
     QList<Jump> jumps;
     double score = 0, runnerUp = 0;
 };

@@ -93,8 +93,22 @@ int main() {
                 "keeps shifts from a line onward");
 
     const auto steady = detect(audio(random, cues, 1, 2, 2600), cues);
-    ok &= check(steady.outcome == Outcome::Found && std::abs(steady.rate - 1) < .0005 && std::abs(steady.offset - 2) < .3,
-                "reports an offset without drift");
+    ok &= check(steady.outcome == Outcome::Found && std::abs(steady.rate - 1) < .0005 && std::abs(steady.offset - 2) < .3 &&
+                steady.leadIn < .2, "reports an offset without drift");
+
+    // Lines shown 0.6 s before anyone speaks, ending with the speech: on time, not early.
+    // Own noise, so that the cases below see the same audio as before.
+    QRandomGenerator leadRandom(11);
+    auto ahead = cues;
+    for (auto &cue : ahead) cue.start -= .6;
+    const auto onTime = detect(audio(leadRandom, cues, 1, 0, 2600), ahead);
+    std::fprintf(stderr, "lead-in %+.2f, %.2f\n", onTime.offset, onTime.leadIn);
+    ok &= check(onTime.outcome == Outcome::Found && onTime.offset - onTime.leadIn < .3 && onTime.offset > -.3,
+                "a reading lead-in fits without moving the lines");
+    // The same lines two seconds late still move, keeping their lead-in.
+    const auto late = detect(audio(leadRandom, cues, 1, 2, 2600), ahead);
+    ok &= check(late.outcome == Outcome::Found && std::abs(late.offset - late.leadIn - 2) < .3,
+                "lines with a lead-in that are also late still move");
 
     // Unrelated audio has no clear answer.
     const auto other = lines(random, 2550);

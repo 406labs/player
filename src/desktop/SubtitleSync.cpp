@@ -473,7 +473,10 @@ std::optional<SubtitleTiming> SubtitleSync::proposal(const DriftDetect::Result &
         summary = tr("Couldn't find a clear timing in the audio. Pin a line and match a second one instead.");
         return {};
     }
-    if (std::abs(result.rate - timing.rate) < .0005 && std::abs(result.offset - timing.offset) < .3 &&
+    // Any offset from where line ends meet speech ends to where line starts meet
+    // speech starts fits the audio: keep the author's lead-in, moving no further than needed.
+    const double offset = std::clamp(timing.offset, result.offset - result.leadIn, result.offset);
+    if (std::abs(result.rate - timing.rate) < .0005 && std::abs(offset - timing.offset) < .3 &&
         std::none_of(result.jumps.cbegin(), result.jumps.cend(), [](const auto &jump) { return std::abs(jump.delta) >= .2; })) {
         // Within what onset matching can tell apart from the subtitle author's own timing.
         summary = tr("These subtitles already match the audio.");
@@ -482,7 +485,7 @@ std::optional<SubtitleTiming> SubtitleSync::proposal(const DriftDetect::Result &
     auto next = timing;
     const bool drift = std::abs(result.rate - 1) >= .0005;
     next.rate = drift ? result.rate : 1;
-    next.offset = result.offset;
+    next.offset = offset;
     // Jumps where this release was edited differently become shifts from a line onward.
     for (const auto &jump : result.jumps) next.shiftFollowing(jump.cueStart, jump.delta);
     const auto jumps = result.jumps.size();
