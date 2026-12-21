@@ -4,11 +4,29 @@ Player shows these notes in **Settings → Updates → What’s New** and **Help
 
 Give each version a `## X.Y.Z (YYYY-MM-DD)` heading, newest first, with the planned release date. Inside it, use `###` headings, paragraphs and single-level `-` lists with bold, code and links. Leave downloads and install steps to the GitHub release. Player also reads that page to preview an available update, skipping sections whose heading starts with Install, Upgrading or Download.
 
+## 1.6.0 (2026-12-21)
+
+### Playback speed
+
+Right-click and choose **Playback speed** to speed up or slow down a video or song. Player keeps that speed across files until you reset it or quit.
+
+- Hold **Option** on macOS or **Alt** on Windows and Linux and use **↑ / ↓** or scroll over the picture for **1×** steps.
+- Add **Shift** for **0.1×** steps, for example to slow down from 2× to 1.9×.
+- Press **Option+Delete (⌫)** on macOS or **Alt+Backspace** on Windows and Linux to return to 1×.
+
+### Watch progress in Dolphin
+
+On KDE Plasma, Player can tag the last file you played in each folder with `last-seen` and save the percentage watched in each file’s comment. Dolphin shows both in its **Information** panel. Turn on either option in **Settings → File manager**. Both are off by default.
+
+### Subtitles after ad breaks
+
+After an ad break in a TV recording, subtitles may appear slightly further ahead of the dialogue. **Fix Subtitles** now leaves those lines in place when they still match the speech.
+
 ## 1.5.1 (2026-12-21)
 
 ### Subtitles
 
-- **Fix Subtitles** no longer appears for subtitles that are already in sync but show up a moment before each line is spoken, including in TV recordings where they lead a little more after each ad break. Subtitles that really are early or late are still fixed, and keep their lead-in.
+- **Fix Subtitles** no longer appears for subtitles that are already in sync but show up a moment before each line is spoken. Subtitles that really are early or late are still fixed, and keep their lead-in.
 
 ### Updates
 
