@@ -1,7 +1,6 @@
 #include "Updates.h"
 #include "UpdateInstall.h"
 #include <QCoreApplication>
-#include <QDateTime>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -13,8 +12,7 @@
 #include <optional>
 
 namespace {
-constexpr int day = 24 * 60 * 60;
-constexpr auto lastCheck = "updates/lastCheck";
+constexpr int hourMs = 60 * 60 * 1000;
 // Compare the three numeric components, then beta < RC < final and the sequence number.
 std::optional<std::array<int, 5>> parts(const QString &version) {
     static const QRegularExpression pattern(
@@ -100,7 +98,7 @@ Updates::Updates(QNetworkAccessManager &network, bool headless)
     includeBeta = prefs.value("updates/beta", version().contains('-')).toBool();
     autoCheck = prefs.value("updates/automatic", true).toBool();
     timer.setSingleShot(true);
-    connect(&timer, &QTimer::timeout, this, &Updates::check);
+    connect(&timer, &QTimer::timeout, this, &Updates::startCheck);
     // The administrator who installed Player for every user also installs its updates.
     if (installed == Installation::Machine)
         show("manual", tr("Player was installed for all users. Your administrator installs its updates."));
@@ -110,24 +108,23 @@ Updates::Updates(QNetworkAccessManager &network, bool headless)
     if (!offline && executable.contains(".app/Contents/MacOS/") && !executable.endsWith("/Contents/MacOS/Player"))
         show("manual", tr("This build of Player doesn’t update itself. Install Player from the release page."));
 #endif
-    schedule();
+    schedule(0);
 }
 
 Updates::~Updates() { stopRequest(); }
 
-void Updates::schedule() {
+void Updates::schedule(int delayMs) {
     timer.stop();
-    if (offline || state == "manual" || !autoCheck
-            || (state != "idle" && state != "current" && state != "error")) return;
-    const auto elapsed = QDateTime::currentSecsSinceEpoch() - QSettings().value(lastCheck).toLongLong();
-    timer.start(elapsed < 0 || elapsed >= day ? 10000 : int(day - elapsed) * 1000);
+    if (!offline && autoCheck && !reply &&
+            (state == "idle" || state == "current" || state == "error" || state == "available"))
+        timer.start(delayMs);
 }
 
 void Updates::setAutomatic(bool value) {
     if (autoCheck == value) return;
     autoCheck = value;
     QSettings().setValue("updates/automatic", value);
-    schedule();
+    schedule(0);
     emit changed();
 }
 
@@ -136,13 +133,13 @@ void Updates::setBeta(bool value) {
     cancel();
     includeBeta = value;
     QSettings().setValue("updates/beta", value);
-    QSettings().remove(lastCheck);
     check();
 }
 
 void Updates::show(const QString &next, const QString &text) {
     state = next;
     message = text;
+    schedule(hourMs);
     emit changed();
 }
 
@@ -162,8 +159,6 @@ void Updates::cancel() {
     staging.reset();
     release = {};
     show("idle", {});
-    timer.stop();
-    if (autoCheck && !offline) timer.start(day * 1000);
 }
 
 void Updates::fail(const QString &reason) {
@@ -172,23 +167,27 @@ void Updates::fail(const QString &reason) {
     staging.reset();
     release = {};
     show("error", reason);
-    if (autoCheck && !offline) timer.start(3600000);
 }
 
 void Updates::check() {
     if (state == "checking" || state == "installing" || state == "downloading" || state == "ready"
             || state == "manual") return;
     stopRequest();
-    timer.stop();
     release = {};
-    published.clear();
     offered.clear();
-    release.package = installed;
     if (offline) {
         show("idle", tr("Online checks are disabled during headless tests."));
         return;
     }
-    show("checking", tr("Checking for updates…"));
+    startCheck();
+}
+
+void Updates::startCheck() {
+    candidate = {};
+    candidate.package = installed;
+    published.clear();
+    // An hourly refresh leaves the existing offer usable until the new list arrives.
+    if (release.version.isEmpty()) show("checking", tr("Checking for updates…"));
     getPage(1);
 }
 
@@ -204,11 +203,16 @@ void Updates::getPage(int number) {
         reply.clear();
         result->deleteLater();
         if (result->error() || result->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() != 200) {
+            // A temporary outage during a background refresh shouldn't hide a known update.
+            if (state == "available") {
+                schedule(hourMs);
+                return;
+            }
             fail(tr("Couldn’t check GitHub for updates. Check your connection and try again."));
             return;
         }
         page += result->readAll();
-        if (!release.consider(page, includeBeta, version())) {
+        if (!candidate.consider(page, includeBeta, version())) {
             fail(tr("GitHub returned an unreadable release list."));
             return;
         }
@@ -218,15 +222,12 @@ void Updates::getPage(int number) {
             getPage(number + 1);
             return;
         }
+        release = candidate;
         if (release.version.isEmpty()) {
-            QSettings().setValue(lastCheck, QDateTime::currentSecsSinceEpoch());
             show("current", tr("No newer Player release is available for this system on this channel."));
-            schedule();
         } else if (release.digest.isEmpty()) {
             fail(tr("The release is missing a valid size or SHA-256 checksum. Download blocked."));
         } else {
-            // Check again on the next launch if the offer was left pending.
-            QSettings().remove(lastCheck);
             offered = ReleaseNote::rows(ReleaseNote::between(published, version(), release.version, includeBeta));
             show("available", tr("Player %1 is available (%2 MB).").arg(release.version).arg(release.size / 1000000.0, 0, 'f', 1));
         }
@@ -235,6 +236,7 @@ void Updates::getPage(int number) {
 
 void Updates::downloadUpdate() {
     if (offline || state != "available" || release.digest.size() != 32) return;
+    stopRequest();
     staging = std::make_unique<QTemporaryDir>(UpdateInstall::directoryTemplate());
     if (!staging->isValid()) { fail(tr("Can’t stage an update here. Check installation folder permissions.")); return; }
     download.setFileName(staging->filePath(release.filename()));

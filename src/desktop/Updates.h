@@ -54,7 +54,8 @@ signals:
     void changed();
     void transferred();
 private:
-    void schedule();
+    void schedule(int delayMs);
+    void startCheck();
     void getPage(int number);
     void fail(const QString &reason);
     void show(const QString &next, const QString &text);
@@ -63,10 +64,10 @@ private:
     QNetworkAccessManager &network;
     const bool offline;
     const Installation installed;
-    QTimer timer;
+    QTimer timer{this};
     bool autoCheck, includeBeta;
     QString state = "idle", message;
-    QtRelease release;
+    QtRelease release, candidate;
     QList<ReleaseNote> published;
     QVariantList offered;
     QPointer<QNetworkReply> reply;

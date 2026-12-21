@@ -60,7 +60,7 @@ Enable thumbnails in your file manager to see video frames and album covers. On 
 
 When an update is available, the button in Settings reads **What’s New in X.Y.Z** and starts with the notes for each version the update would bring. Those come from the GitHub release list the update check already downloads, without the install steps.
 
-Stable follows final releases. Beta includes betas and release candidates. The first launch uses the channel of the installed build. Changing channels never downgrades the app. Automatic checks use GitHub’s public releases API once a day by default. Disable them in Settings to check manually. An available release appears on History. Downloads and installation each require a click.
+Stable follows final releases. Beta includes betas and release candidates. The first launch uses the channel of the installed build. Changing channels never downgrades the app. By default, Player checks GitHub’s public releases API at launch and every hour while open. Disable automatic checks in Settings to check manually. An available release appears on History. Downloads and installation each require a click.
 
 The [update feed](Updates.cpp) accepts published `vX.Y.Z` releases and `vX.Y.Z-beta.N` or `vX.Y.Z-rc.N` prereleases with a matching OS and processor. It verifies size and SHA-256 against the GitHub release asset metadata. This trusts GitHub and the release account. A checksum alone cannot establish publisher identity.
 
