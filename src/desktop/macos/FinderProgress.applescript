@@ -1,24 +1,47 @@
-on isProgressLine(commentLine)
-    considering case
-        if commentLine starts with "last-seen: " then return true
-    end considering
-    if commentLine does not end with "%" or (length of commentLine) < 2 then return false
-    set digits to text 1 thru -2 of commentLine
-    if (length of digits) > 3 then return false
-    repeat with digitRef in characters of digits
+on isDigits(candidate, maximum)
+    if candidate is "" or (maximum > 0 and (length of candidate) > maximum) then return false
+    repeat with digitRef in characters of candidate
         if "0123456789" does not contain (digitRef as text) then return false
     end repeat
     return true
-end isProgressLine
+end isDigits
 
--- The percentage goes on the first line. Only Player's own lines at the top are replaced,
--- so the user's notes below stay as written, even lines that look like progress.
+-- Player writes one percentage, such as "30%", on the first line.
+on isPercentage(commentLine)
+    if commentLine does not end with "%" or (length of commentLine) < 2 then return false
+    return isDigits(text 1 thru -2 of commentLine, 3)
+end isPercentage
+
+-- Older versions also wrote a line such as "last-seen: 20% (1 / 5)", so only that exact form counts as theirs.
+on isLegacyLine(commentLine)
+    considering case
+        if commentLine does not start with "last-seen: " or commentLine does not end with ")" then return false
+    end considering
+    if (length of commentLine) < 21 then return false
+    set savedDelimiters to AppleScript's text item delimiters
+    set AppleScript's text item delimiters to "% ("
+    set halves to text items of (text 12 thru -2 of commentLine)
+    set AppleScript's text item delimiters to " / "
+    if (count of halves) is 2 then
+        set counts to text items of (item 2 of halves)
+    else
+        set counts to {}
+    end if
+    set AppleScript's text item delimiters to savedDelimiters
+    if (count of counts) is not 2 then return false
+    return isDigits(item 1 of halves, 3) and isDigits(item 1 of counts, 0) and isDigits(item 2 of counts, 0)
+end isLegacyLine
+
+-- The percentage goes on the first line. Only Player's own header is replaced, so
+-- everything else stays as written, blank lines and lines that look like progress included.
 on updatedComment(existingComment, progressLine)
     set commentLines to paragraphs of existingComment
     set header to 0
-    repeat with commentRef in commentLines
-        set commentLine to commentRef as text
-        if commentLine is not "" and not isProgressLine(commentLine) then exit repeat
+    if commentLines is not {} then
+        if isPercentage(item 1 of commentLines) then set header to 1
+    end if
+    repeat while header < (count of commentLines)
+        if not isLegacyLine(item (header + 1) of commentLines) then exit repeat
         set header to header + 1
     end repeat
     if header < (count of commentLines) then
