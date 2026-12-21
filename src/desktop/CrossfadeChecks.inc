@@ -48,6 +48,7 @@
 
             player.setAudioPolicy("always");
             // Going back from near the end makes room for a full blend.
+            player.setSpeed(.998);
             if (!play("1 First.flac", 16)) return false;
             player.seek(9);
             if (!blends("2 Second.flac")) return false;
@@ -55,6 +56,10 @@
             const auto both = player.audibleHandles();
             const double ending = time(both[1]), starting = time(both[0]);
             if (!until("pausing a blend stops both tracks", [&] { return everywhere(both, "pause", "yes") && sounding() == 0; })) return false;
+            if (!until("both tracks inherit the session speed", [&] { return everywhere(both, "speed", "0.998"); })) return false;
+            player.setSpeed(1.001);
+            if (!until("a fine speed change reaches both tracks", [&] { return everywhere(both, "speed", "1.001"); })) return false;
+            player.setSpeed(1);
             if (ending < 13.5 || ending > 16 || starting > 2 || player.hasVideo || !PlaybackStore().load(music.filePath("1 First.flac")).watched()) {
                 qCritical() << "FAIL the next track starts as the last six seconds begin" << ending << starting;
                 return false;

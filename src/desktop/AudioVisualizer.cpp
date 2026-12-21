@@ -98,7 +98,7 @@ void AudioVisualizer::advance() {
         position = playback->position;
         positionClock.restart();
     }
-    time = position + std::min(.25, positionClock.elapsed() / 1000.);
+    time = position + std::min(.25, positionClock.elapsed() / 1000.) * playback->speed();
     progress = playback->duration > 0 ? std::clamp(time / playback->duration, 0., 1.) : 0;
     const double at = time - playback->audioDelay;
     if (std::abs(at - lastSampleTime) > .3) spectrum = {};

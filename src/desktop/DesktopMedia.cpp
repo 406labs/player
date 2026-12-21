@@ -16,7 +16,7 @@ DesktopMedia::DesktopMedia(Playback &player, QWindow &window, bool enabled) : pl
         refresh();
     });
     for (auto signal : {&Playback::changed, &Playback::tracksChanged,
-                        &Playback::folderChanged, &Playback::volumeChanged})
+                        &Playback::folderChanged, &Playback::volumeChanged, &Playback::speedChanged})
         connect(&player, signal, this, &DesktopMedia::refresh);
     refresh();
 }
@@ -57,6 +57,7 @@ void DesktopMedia::refresh() {
         state.title = published.loaded ? published.title : QFileInfo(player.title).completeBaseName();
         state.position = position();
         state.duration = player.duration;
+        state.rate = player.speed();
         state.video = player.hasVideo;
         state.paused = player.paused;
         state.previous = player.hasPrevious();
@@ -80,5 +81,6 @@ void DesktopMedia::command(MediaCommand action, double value) {
     case MediaCommand::Seek: player.seek(value); break;
     case MediaCommand::Skip: player.skip(value); break;
     case MediaCommand::Volume: player.setVolume(qRound(qBound(0., value, 1.) * 100)); break;
+    case MediaCommand::Rate: player.setSpeed(value); break;
     }
 }

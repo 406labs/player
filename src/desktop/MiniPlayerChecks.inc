@@ -59,6 +59,9 @@
                 }
                 if (!player.paused) player.togglePause();
                 if (!until("the mini player is paused again", [&] { return player.paused && mini(); })) return false;
+                if (!keyPress(Qt::Key_Up, fineSpeed) || !until("the mini player shows fine speed changes", [&] {
+                    return speedIs(1.001) && time->property("text") == "1.001×" && mini();
+                }) || !keyPress(Qt::Key_Backspace, Qt::AltModifier) || !speedIs(1)) return false;
             }
             {
                 // The mini player is too small for the Custom bands, so they get a window of their own.

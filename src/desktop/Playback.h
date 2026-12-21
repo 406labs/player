@@ -63,6 +63,8 @@ class Playback : public QObject {
     Q_PROPERTY(QVariantList audioTracks MEMBER audioTracks NOTIFY tracksChanged)
     Q_PROPERTY(QVariantList subtitleTracks MEMBER subtitleTracks NOTIFY tracksChanged)
     Q_PROPERTY(int volume READ volume WRITE setVolume NOTIFY volumeChanged)
+    Q_PROPERTY(double speed READ speed WRITE setSpeed NOTIFY speedChanged)
+    Q_PROPERTY(QString speedText READ speedText NOTIFY speedChanged)
     Q_PROPERTY(double audioDelay MEMBER audioDelay NOTIFY changed)
     Q_PROPERTY(double subtitleDelay MEMBER subtitleDelay NOTIFY changed)
 public:
@@ -115,6 +117,11 @@ public:
     Q_INVOKABLE void setDelay(bool audio, double seconds);
     int volume() const { return level; }
     void setVolume(int value);
+    static constexpr double minimumSpeed = .25, maximumSpeed = 4.;
+    double speed() const { return speedSteps / 1000.; }
+    QString speedText() const { return QString::number(speed(), 'f', 3) + QStringLiteral("×"); }
+    void setSpeed(double value);
+    Q_INVOKABLE void adjustSpeed(int steps, bool fine) { setSpeed(speed() + steps * (fine ? .001 : .1)); }
     Q_INVOKABLE void toggleMute() { setVolume(level ? 0 : unmuted); }
     Q_INVOKABLE void chooseSubtitles();
     Q_INVOKABLE bool addSubtitles(const QString &path);
@@ -154,6 +161,7 @@ signals:
     void folderChanged();
     void tracksChanged();
     void volumeChanged();
+    void speedChanged();
     // Explicit actions and automatic power profile changes share the playback card.
     void indicatorRequested(QString symbol, QString text, double progress);
     void seekRequested(double target, bool forward);
@@ -258,6 +266,7 @@ private:
     Tracks listTracks(const mpv_node &tracks) const;
     void readTracks(const mpv_node &tracks);
     int level = 80, unmuted = 80;
+    int speedSteps = 1000;
     void drain();
     void load();
     void startPreview(bool draft);

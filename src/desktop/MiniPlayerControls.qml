@@ -3,15 +3,17 @@ import QtQuick
 Item {
     id: controls
     readonly property real restoreWidth: restore.width
-    // The mini player has no room for the volume card, so the time briefly shows the volume.
-    property string volume: ""
-    Timer { id: volumeShown; interval: 1200; onTriggered: controls.volume = "" }
+    // The mini player briefly replaces the time with compact playback feedback.
+    property string notice: ""
+    Timer { id: noticeShown; interval: 1200; onTriggered: controls.notice = "" }
     Connections {
         target: playback
         function onIndicatorRequested(symbol, text, progress) {
-            if (symbol !== "volume" && symbol !== "muted") return
-            controls.volume = symbol === "muted" ? qsTr("Muted") : Math.round(progress * 100) + "%"
-            volumeShown.restart()
+            if (symbol === "speed") controls.notice = playback.speedText
+            else if (symbol === "muted") controls.notice = qsTr("Muted")
+            else if (symbol === "volume") controls.notice = Math.round(progress * 100) + "%"
+            else return
+            noticeShown.restart()
         }
     }
     readonly property real transportHeight: transport.height
@@ -61,8 +63,8 @@ Item {
     Text {
         objectName: "miniTime"
         anchors { right: parent.right; rightMargin: 5; verticalCenter: transport.verticalCenter }
-        visible: controls.volume !== "" || playback.duration > 0
-        text: controls.volume !== "" ? controls.volume
+        visible: controls.notice !== "" || playback.duration > 0
+        text: controls.notice !== "" ? controls.notice
             : visible ? "−" + nav.timestamp(Math.max(0, playback.duration - playback.position)) : ""
         color: ui.muted; font.pixelSize: 12
         font.family: Qt.platform.os === "windows" ? "Consolas" : Qt.platform.os === "osx" ? "Menlo" : "monospace"

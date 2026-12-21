@@ -105,6 +105,9 @@ Open a local file, drop it into the window, or pass its path on the command line
 | Open file / toggle the Episodes and Chapters sidebar | Ctrl+O / Ctrl+E (Command on macOS) |
 | Previous / next file | P / N or F7 / F9 |
 | Play or pause | Space or F8 |
+| Slow down / speed up by 0.100× | Alt + Down / Up or scroll |
+| Slow down / speed up by 0.001× (0.1%) | Alt+Shift + Down / Up or scroll |
+| Reset speed to 1.000× | Alt+Backspace (⌥⌫ on macOS) |
 | History / open containing folder | Ctrl+Shift+H / Ctrl+R |
 | Jump to time / previous or next chapter | Ctrl+J / Alt+Left or Alt+Right |
 | Frame backward / forward | Comma / period |
@@ -126,6 +129,12 @@ Open a local file, drop it into the window, or pass its path on the command line
 | Adjust subtitle / audio timing by 0.1 seconds | [ and ] / Shift with [ and ] |
 | Fullscreen / restore | F / Escape |
 | Picture in picture for video / Mini player for audio | Ctrl+Alt+P (Command+Option+P on macOS) |
+
+Hold **Option** on macOS or **Alt** on Windows and Linux while you press **↓** or **↑** or scroll over the picture to change playback speed. Add **Shift** for fine steps. Without a modifier, the arrows and scrolling adjust volume.
+
+Right-click and choose **Playback speed** to see the current value to three decimal places or make changes with the mouse. Speed ranges from 0.250× to 4.000× and stays in effect across files until you reset it or quit Player.
+
+Playback speed changes the whole video or audio track. If only the subtitles drift, use **Fix drift…** in the sync panel to adjust their timing.
 
 If a video looks stretched or squashed, choose **View → Aspect Ratio** or right-click the video and choose **Aspect ratio**. Press **R** to cycle through Default, 16:9, 4:3, 16:10, 1.85:1, 2.35:1 and 1:1. **Default** uses the file’s own ratio. To keep a correction when you reopen a video, turn on **Settings → Video → Remember aspect ratio for each video**. It’s off by default.
 

@@ -66,7 +66,7 @@ public:
             MPMediaItemPropertyTitle: s.title.toNSString(),
             MPMediaItemPropertyPlaybackDuration: @(s.duration),
             MPNowPlayingInfoPropertyElapsedPlaybackTime: @(s.position),
-            MPNowPlayingInfoPropertyPlaybackRate: @(s.paused ? 0. : 1.),
+            MPNowPlayingInfoPropertyPlaybackRate: @(s.paused ? 0. : s.rate),
             MPNowPlayingInfoPropertyDefaultPlaybackRate: @1.,
             MPNowPlayingInfoPropertyMediaType: @(s.video ? MPNowPlayingInfoMediaTypeVideo : MPNowPlayingInfoMediaTypeAudio)
         };

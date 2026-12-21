@@ -42,6 +42,7 @@ Playback::Deck *Playback::addDeck() {
         mpv_set_option_string(mpv, name, value);
     if (headless) mpv_set_option_string(mpv, "ao", "null");
     mpv_set_option_string(mpv, "volume", QByteArray::number(level).constData());
+    mpv_set_option_string(mpv, "speed", QByteArray::number(speed()).constData());
     deck.equalizer->setVolume(level);
     deck.equalizer->setLevels(levels);
     if (mpv_initialize(mpv) < 0) { decks.pop_back(); return nullptr; }
@@ -213,6 +214,23 @@ void Playback::setVolume(int value) {
         settings.setValue("unmuted", unmuted);
     }
     emit volumeChanged();
+}
+void Playback::setSpeed(double value) {
+    if (!loaded || !std::isfinite(value)) return;
+    const int steps = qRound(qBound(minimumSpeed, value, maximumSpeed) * 1000);
+    if (steps != speedSteps) {
+        double rate = steps / 1000.;
+        if (mpv_set_property(handle(), "speed", MPV_FORMAT_DOUBLE, &rate) < 0) {
+            fail(tr("Could not change playback speed."));
+            return;
+        }
+        // Keep the outgoing and preloaded tracks in step through a crossfade.
+        for (const auto &deck : decks)
+            if (deck.get() != active) mpv_set_property(deck->client.get(), "speed", MPV_FORMAT_DOUBLE, &rate);
+        speedSteps = steps;
+        emit speedChanged();
+    }
+    emit indicatorRequested("speed", tr("Speed %1").arg(speedText()), -1);
 }
 void Playback::setDelay(bool audio, double seconds) {
     if (!loaded || !std::isfinite(seconds)) return;

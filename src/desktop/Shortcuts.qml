@@ -11,6 +11,8 @@ PanelPopup {
     readonly property string primary: mac ? "⌘ " : "Ctrl+"
     readonly property string alt: mac ? "⌥ " : "Alt+"
     readonly property string shift: mac ? "⇧ " : "Shift+"
+    readonly property string altShift: mac ? shift + alt : alt + shift
+    readonly property string resetSpeedKeys: alt + (mac ? "⌫" : qsTr("Backspace"))
     readonly property string primaryShift: mac ? shift + primary : primary + shift
     readonly property string primaryAlt: mac ? alt + primary : primary + alt
     readonly property bool wide: width >= 726
@@ -120,6 +122,9 @@ PanelPopup {
                     spacing: 8
                     Section { text: qsTr("Playback"); topPadding: 0 }
                     Entry { action: qsTr("Play / pause"); keys: qsTr("Space / F8") }
+                    Entry { action: qsTr("Slower / faster (0.100×)"); keys: panel.alt + qsTr("↓ / ↑ or scroll") }
+                    Entry { action: qsTr("Slower / faster (0.001×)"); keys: panel.altShift + qsTr("↓ / ↑ or scroll") }
+                    Entry { action: qsTr("Normal speed (1.000×)"); keys: panel.resetSpeedKeys }
                     Entry { action: qsTr("Seek backward / forward 10s"); keys: "← / →" }
                     Entry { action: qsTr("Seek backward / forward 5s"); keys: panel.shift + "← / " + panel.shift + "→" }
                     Entry { action: qsTr("Volume up / down"); keys: "↑ / ↓" }

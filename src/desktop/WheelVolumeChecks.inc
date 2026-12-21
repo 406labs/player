@@ -6,9 +6,10 @@
             if (!until("paused for the wheel checks", [&] { return player.paused; })) return false;
             QPointingDevice wheelPad("Test volume trackpad", 43, QInputDevice::DeviceType::TouchPad,
                                      QPointingDevice::PointerType::Finger, QInputDevice::Capability::PixelScroll, 2, 0);
-            const auto scrollAt = [&](QPointF point, QPoint angle, bool pad = false, Qt::ScrollPhase phase = Qt::NoScrollPhase) {
+            const auto scrollAt = [&](QPointF point, QPoint angle, bool pad = false, Qt::ScrollPhase phase = Qt::NoScrollPhase,
+                                      Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
                 QWheelEvent event(point, window.mapToGlobal(point), pad ? angle / 2 : QPoint(), angle, Qt::NoButton,
-                                  Qt::NoModifier, phase, false, pad ? Qt::MouseEventSynthesizedBySystem : Qt::MouseEventNotSynthesized,
+                                  modifiers, phase, false, pad ? Qt::MouseEventSynthesizedBySystem : Qt::MouseEventNotSynthesized,
                                   pad ? &wheelPad : QPointingDevice::primaryPointingDevice());
                 QCoreApplication::sendEvent(&window, &event);
             };
@@ -26,6 +27,26 @@
             };
 
             player.setVolume(80);
+            settle();
+            scrollAt(picture(), {0, -240}, false, Qt::NoScrollPhase, Qt::AltModifier);
+            if (!until("Alt+wheel changes speed by a tenth per notch", [&] {
+                return speedIs(.8) && player.volume() == 80 && card("speed", "Speed 0.800×");
+            })) return false;
+            scrollAt(picture(), {0, 120}, true, Qt::ScrollUpdate, fineSpeed);
+            scrollAt(picture(), {0, 120}, true, Qt::ScrollMomentum, fineSpeed);
+            if (!until("Alt+Shift+scroll changes speed by a thousandth and ignores inertia", [&] {
+                return speedIs(.801) && player.volume() == 80;
+            })) return false;
+            scrollAt(picture(), {-120, 0}, false, Qt::NoScrollPhase, fineSpeed);
+            if (!until("Shift-redirected wheel motion also adjusts fine speed", [&] { return speedIs(.8); })) return false;
+            scroll(90);
+            scrollAt(picture(), {0, 60}, false, Qt::NoScrollPhase, Qt::AltModifier);
+            scrollAt(picture(), {0, 60}, false, Qt::NoScrollPhase, fineSpeed);
+            scroll(60);
+            if (!until("partial notches stay separate for volume, speed and fine speed", [&] {
+                return speedIs(.8) && player.volume() == 80;
+            })) return false;
+            player.setSpeed(1);
             settle();
             for (int i = 0; i < 3; ++i) scroll(120);
             if (!until("three wheel notches up raise the volume to 95%", [&] { return volumeShows(95); })) return false;
