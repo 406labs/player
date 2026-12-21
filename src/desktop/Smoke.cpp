@@ -430,9 +430,10 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         if (!until("Alt+Shift+Down crosses normal speed without rounding away fine steps", [&] {
             return speedIs(.998) && card("speed", "Speed 0.998×");
         })) return false;
-        if (!keyPress(Qt::Key_Down, Qt::AltModifier) || !speedIs(.898) ||
+        if (!keyPress(Qt::Key_Down, Qt::AltModifier) || !speedIs(.988) ||
             !keyPress(Qt::Key_Up, Qt::AltModifier) || !speedIs(.998)) return false;
-        for (int i = 0; i < 18; ++i) if (!keyPress(Qt::Key_Down, fineSpeed)) return false;
+        if (!keyPress(Qt::Key_Down, Qt::AltModifier)) return false;
+        for (int i = 0; i < 8; ++i) if (!keyPress(Qt::Key_Down, fineSpeed)) return false;
         if (!until("regular and fine steps reach 0.980×", [&] {
             return speedIs(.980) && card("speed", "Speed 0.980×");
         })) return false;

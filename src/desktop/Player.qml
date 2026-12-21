@@ -426,8 +426,8 @@ FocusScope {
             width: Math.min(root.width - 2 * margins, 240)
             height: Math.min(implicitHeight, root.height - 2 * margins)
             background: MenuPanel {}
-            Command { glyph: "earlier"; text: qsTr("Slower (−0.100×)"); keys: help.alt + "↓"; onTriggered: playback.adjustSpeed(-1, false) }
-            Command { glyph: "later"; text: qsTr("Faster (+0.100×)"); keys: help.alt + "↑"; onTriggered: playback.adjustSpeed(1, false) }
+            Command { glyph: "earlier"; text: qsTr("Slower (−0.010×)"); keys: help.alt + "↓"; onTriggered: playback.adjustSpeed(-1, false) }
+            Command { glyph: "later"; text: qsTr("Faster (+0.010×)"); keys: help.alt + "↑"; onTriggered: playback.adjustSpeed(1, false) }
             Command { glyph: "earlier"; text: qsTr("Slower (−0.001×)"); keys: help.altShift + "↓"; onTriggered: playback.adjustSpeed(-1, true) }
             Command { glyph: "later"; text: qsTr("Faster (+0.001×)"); keys: help.altShift + "↑"; onTriggered: playback.adjustSpeed(1, true) }
             Divider {}

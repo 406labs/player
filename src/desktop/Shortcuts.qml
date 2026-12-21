@@ -122,7 +122,7 @@ PanelPopup {
                     spacing: 8
                     Section { text: qsTr("Playback"); topPadding: 0 }
                     Entry { action: qsTr("Play / pause"); keys: qsTr("Space / F8") }
-                    Entry { action: qsTr("Slower / faster (0.100×)"); keys: panel.alt + qsTr("↓ / ↑ or scroll") }
+                    Entry { action: qsTr("Slower / faster (0.010×)"); keys: panel.alt + qsTr("↓ / ↑ or scroll") }
                     Entry { action: qsTr("Slower / faster (0.001×)"); keys: panel.altShift + qsTr("↓ / ↑ or scroll") }
                     Entry { action: qsTr("Normal speed (1.000×)"); keys: panel.resetSpeedKeys }
                     Entry { action: qsTr("Seek backward / forward 10s"); keys: "← / →" }

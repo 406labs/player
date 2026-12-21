@@ -121,7 +121,7 @@ public:
     double speed() const { return speedSteps / 1000.; }
     QString speedText() const { return QString::number(speed(), 'f', 3) + QStringLiteral("×"); }
     void setSpeed(double value);
-    Q_INVOKABLE void adjustSpeed(int steps, bool fine) { setSpeed(speed() + steps * (fine ? .001 : .1)); }
+    Q_INVOKABLE void adjustSpeed(int steps, bool fine) { setSpeed(speed() + steps * (fine ? .001 : .01)); }
     Q_INVOKABLE void toggleMute() { setVolume(level ? 0 : unmuted); }
     Q_INVOKABLE void chooseSubtitles();
     Q_INVOKABLE bool addSubtitles(const QString &path);
