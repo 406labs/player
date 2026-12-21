@@ -31,7 +31,12 @@ class DesktopMenus final : public QObject {
 public:
     DesktopMenus(QQuickWindow &window, QQuickItem &root, Playback &player);
     ~DesktopMenus() override;
+    // The menu bar drawn above the player on Linux and Windows; null on macOS.
+    QQuickItem *strip() const { return bar.get(); }
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override;
 private:
-    std::unique_ptr<QMenuBar> bar;
-    std::unique_ptr<QMenu> popup;
+    std::unique_ptr<QMenuBar> native;
+    std::unique_ptr<QQuickItem> bar;
+    bool altAlone = false;
 };

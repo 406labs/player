@@ -54,7 +54,7 @@ Enable thumbnails in your file manager to see video frames and album covers. On 
 
 ## Updates
 
-**About Player** opens **Settings → Updates**. **Check for Updates** opens the same page and checks immediately. Both commands are in the application menu on macOS and under **F10 → Help** on Linux and Windows.
+**About Player** opens **Settings → Updates**. **Check for Updates** opens the same page and checks immediately. Both commands are in the application menu on macOS and in the **Help** menu on Linux and Windows.
 
 **Settings → Updates → What’s New** and **Help → What’s New in Player** show the notes for every version up to the installed one. They come from [RELEASES.md](RELEASES.md), which ships inside Player, so they work offline. Player never opens them on its own.
 
@@ -94,7 +94,7 @@ When History contains both videos and audio, choose **All**, **Videos** or **Aud
 
 An audio card shows the last track you played. Choose **See Files** to browse the folder’s audio tracks with their individual covers or waveforms. Player draws waveforms from up to the first 12 seconds without changing your files. You can search played tracks by artist or title.
 
-The macOS menu bar exposes File, Edit, Playback, View and Help. On Linux and Windows, press F10 for the same commands. On macOS, the app accepts local file-open events from Finder. See [Default video and audio player](#default-video-and-audio-player) to change which app opens your files.
+The menu bar exposes File, Edit, Playback, View and Help. macOS shows it at the top of the screen; on Linux and Windows it sits at the top of the window and hides in full screen and Picture in Picture. Pressing **Alt** on its own hides the bar or brings it back, and Player remembers the choice; in full screen and Picture in Picture it shows the bar over the video until you press it again. **F10**, or **Alt** with a menu’s first letter, opens the menus from the keyboard, also while the bar is hidden. On macOS, the app accepts local file-open events from Finder. See [Default video and audio player](#default-video-and-audio-player) to change which app opens your files.
 
 Desktop playback publishes Now Playing information and receives transport commands through MediaPlayer on macOS, MPRIS on Linux and System Media Transport Controls on Windows. The player requests that the display stay awake while video is playing and releases the request on pause or close. Linux requires Qt DBus at build time and a session bus at runtime. Headless tests skip registration with the desktop.
 

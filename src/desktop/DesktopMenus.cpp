@@ -1,11 +1,13 @@
 #include "DesktopMenus.h"
 #include "Playback.h"
 #include <QFileOpenEvent>
+#include <QKeyEvent>
 #include <QMenuBar>
 #include <QMenu>
+#include <QQmlComponent>
+#include <QQmlEngine>
 #include <QQuickItem>
 #include <QQuickWindow>
-#include <QShortcut>
 
 void PlayerApplication::open(const QUrl &url, const QString &activation) {
     if (!player || !target) {
@@ -43,21 +45,24 @@ bool PlayerApplication::event(QEvent *event) {
 DesktopMenus::~DesktopMenus() = default;
 
 DesktopMenus::DesktopMenus(QQuickWindow &window, QQuickItem &root, Playback &player) {
-    // macOS owns the global menu bar. On other desktops F10 opens the same
-    // commands without reserving a row of space above the video.
-#ifdef Q_OS_MACOS
-    bar = std::make_unique<QMenuBar>();
+#ifndef Q_OS_MACOS
+    Q_UNUSED(player)
+    // Elsewhere the window draws its own bar, styled like the player's other
+    // menus. It hides in full screen and Picture in Picture.
+    QQmlComponent component(qmlEngine(&root), QUrl("qrc:/MenuStrip.qml"));
+    bar.reset(qobject_cast<QQuickItem *>(component.createWithInitialProperties(
+        {{"player", QVariant::fromValue<QObject *>(&root)}})));
+    if (!bar) {
+        qWarning().noquote() << component.errorString();
+        return;
+    }
+    bar->setParentItem(window.contentItem());
+    // Alt on its own has no shortcut, so watch the window's keys for it.
+    qApp->installEventFilter(this);
 #else
-    popup = std::make_unique<QMenu>();
-    auto *shortcut = new QShortcut(QKeySequence(Qt::Key_F10), &window);
-    connect(shortcut, &QShortcut::activated, this, [this, &window, &root] {
-        if (root.property("canOpenMenu").toBool())
-            popup->popup(window.mapToGlobal(QPoint(8, 8)));
-    });
-#endif
-    auto menu = [this](const QString &title) {
-        return bar ? bar->addMenu(title) : popup->addMenu(title);
-    };
+    // macOS owns the global menu bar.
+    native = std::make_unique<QMenuBar>();
+    auto menu = [this](const QString &title) { return native->addMenu(title); };
     auto invoke = [&root](const char *name) {
         return [&root, name] { QMetaObject::invokeMethod(&root, name); };
     };
@@ -85,10 +90,6 @@ DesktopMenus::DesktopMenus(QQuickWindow &window, QQuickItem &root, Playback &pla
     settings->setMenuRole(QAction::PreferencesRole);
     auto *closeWindow = file->addAction(tr("Close Window"), [&window, &root] {
         auto *focused = qobject_cast<QQuickWindow *>(QGuiApplication::focusWindow());
-#ifndef Q_OS_MACOS
-        // The F10 popup temporarily owns focus on other desktops.
-        if (!focused) focused = &window;
-#endif
         if (focused == &window && root.property("settingsOpen").toBool()) {
             QMetaObject::invokeMethod(&root, "closeSettings");
             return;
@@ -96,11 +97,9 @@ DesktopMenus::DesktopMenus(QQuickWindow &window, QQuickItem &root, Playback &pla
         if (!focused || (focused == &window && root.property("modalOpen").toBool())) return;
         focused->close();
     });
-#ifdef Q_OS_MACOS
     // One native menu binding serves both the player and its secondary windows.
     closeWindow->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_W));
     closeWindow->setShortcutContext(Qt::ApplicationShortcut);
-#endif
     closeWindow->setAutoRepeat(false);
     file->addAction(tr("Quit"), qApp, &QApplication::quit)->setMenuRole(QAction::QuitRole);
 
@@ -188,13 +187,38 @@ DesktopMenus::DesktopMenus(QQuickWindow &window, QQuickItem &root, Playback &pla
     auto *updates = help->addAction(tr("Check for Updates…"), [&root, available] {
         if (available()) QMetaObject::invokeMethod(&root, "checkUpdates");
     });
-#ifdef Q_OS_MACOS
     about->setMenuRole(QAction::AboutRole);
     updates->setMenuRole(QAction::ApplicationSpecificRole);
-#else
-    gated(help, about, "canOpenMenu");
-    gated(help, updates, "canOpenMenu");
-#endif
     gated(help, help->addAction(tr("What’s New in Player"), invoke("openWhatsNew")), "canOpenMenu");
     gated(help, help->addAction(tr("Keyboard Shortcuts"), invoke("openShortcuts")), "canOpenMenu");
+#endif
+}
+
+bool DesktopMenus::eventFilter(QObject *watched, QEvent *event) {
+    if (!bar) return QObject::eventFilter(watched, event);
+    switch (event->type()) {
+    case QEvent::KeyPress:
+    case QEvent::KeyRelease: {
+        // Key events reach the window first, then its items.
+        if (watched != bar->window()) break;
+        const auto *key = static_cast<QKeyEvent *>(event);
+        if (key->isAutoRepeat()) break;
+        const bool alt = key->key() == Qt::Key_Alt;
+        if (event->type() == QEvent::KeyPress) altAlone = alt && !(key->modifiers() & ~Qt::AltModifier);
+        else if (alt && altAlone) {
+            altAlone = false;
+            QMetaObject::invokeMethod(bar.get(), "toggle");
+        }
+        break;
+    }
+    // Alt held for a click or for switching windows doesn't count.
+    case QEvent::MouseButtonPress:
+    case QEvent::Wheel:
+    case QEvent::FocusOut:
+    case QEvent::WindowDeactivate:
+        altAlone = false;
+        break;
+    default: break;
+    }
+    return QObject::eventFilter(watched, event);
 }

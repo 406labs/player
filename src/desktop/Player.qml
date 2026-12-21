@@ -24,7 +24,9 @@ FocusScope {
     // An invisible search field can still accept Space and horizontal arrows. A file
     // that starts on its own, such as the next one, leaves alone a field in use.
     onLoadedChanged: if (loaded && !keysInUse) video.forceActiveFocus()
-    readonly property bool keysInUse: keysBlocked || next.visible || toolPopup.visible || episodes.editing ||
+    // The menu bar on Linux and Windows sets this while one of its menus has the keys.
+    property bool menuBarOpen: false
+    readonly property bool keysInUse: keysBlocked || menuBarOpen || next.visible || toolPopup.visible || episodes.editing ||
                                       syncPane.editing || wave.editing || clipDrawer.editingText
     LoggingCategory { id: focusLog; name: "player.focus" }
     readonly property Item focusItem: Window.activeFocusItem
@@ -353,50 +355,9 @@ FocusScope {
         width: Math.min(root.width - 2 * margins, help.mac ? 312 : 344)
         height: Math.min(implicitHeight, root.height - 2 * margins)
         dim: false
-        component MenuPanel: Rectangle {
-            radius: 12; color: ui.dark ? ui.surface(.085) : ui.button
-            border.color: ui.track
-        }
         background: MenuPanel {}
-        component Divider: MenuSeparator {
-            horizontalPadding: 8; verticalPadding: 4
-            contentItem: Rectangle { implicitHeight: 1; color: ui.dark ? ui.track : ui.border }
-        }
-        component Command: MenuItem {
-            id: command
-            required property string glyph
-            property string keys: ""
-            readonly property bool active: enabled && (highlighted || down)
-            horizontalPadding: 9; verticalPadding: 5
-            hoverEnabled: true
-            opacity: enabled ? 1 : .45
-            background: Rectangle {
-                radius: 6
-                color: command.active ? ui.accent : "transparent"
-            }
-            contentItem: Item {
-                implicitHeight: Math.max(18, caption.implicitHeight)
-                Glyph {
-                    width: 17; height: 17; anchors.verticalCenter: parent.verticalCenter
-                    visible: !command.checkable || command.checked
-                    symbol: command.glyph; ink: command.active ? ui.accentInk : ui.text
-                }
-                Text {
-                    id: caption
-                    x: 26; width: hint.x - x - (hint.text ? 10 : 0)
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: command.text; textFormat: Text.PlainText; wrapMode: Text.Wrap
-                    font.pixelSize: 13; font.weight: Font.Medium
-                    color: command.active ? ui.accentInk : ui.text
-                }
-                Text {
-                    id: hint
-                    anchors { right: parent.right; verticalCenter: parent.verticalCenter }
-                    text: command.keys; font.pixelSize: 12
-                    color: command.active ? ui.accentInk : ui.muted
-                }
-            }
-        }
+        component Divider: MenuDivider {}
+        component Command: MenuCommand {}
 
         Command { glyph: "folder"; text: qsTr("Open file…"); keys: help.primary + "O"; onTriggered: playback.chooseFile() }
         Command { glyph: "history"; text: qsTr("Playback history"); keys: help.primaryShift + "H"; onTriggered: playback.showHistory() }

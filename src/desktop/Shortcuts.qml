@@ -173,7 +173,8 @@ PanelPopup {
                     Entry { action: qsTr("Toggle fullscreen"); keys: panel.primary + "F / F" }
                     Entry { action: qsTr("Exit fullscreen, PiP or Mini player"); keys: "Esc" }
                     Entry { action: qsTr("Settings"); keys: panel.primary + "," }
-                    Entry { visible: !panel.mac; action: qsTr("Application menu"); keys: "F10" }
+                    Entry { visible: !panel.mac; action: qsTr("Open the menu bar"); keys: "F10" }
+                    Entry { visible: !panel.mac; action: qsTr("Show or hide the menu bar"); keys: "Alt" }
                     Entry { action: qsTr("Keyboard shortcuts"); keys: panel.primary + "/" }
                     Entry { action: qsTr("Quit Player"); keys: panel.primary + "Q" }
                 }

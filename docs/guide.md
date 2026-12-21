@@ -256,7 +256,7 @@ The Linux app plays a file with play/pause, seeking, volume and mute, audio and 
 
 ### Keyboard and menus
 
-The macOS shortcuts work with **Ctrl** in place of **⌘**. **Space** plays or pauses, **←/→** seek 10 seconds and **Shift+←/→** 5 seconds, **↑/↓** or the mouse wheel over the picture change the volume, **M** mutes, **F** or **F11** toggles fullscreen, **Esc** leaves fullscreen, **I** skips an intro or outro, and **Ctrl+Shift+H** returns to the history. **Alt+←/→** move between chapters. Press **F1** or **Ctrl+?** for the full list. The menu button in the header bar and a right-click on the video carry the same commands. The media keys and the GNOME media controls (MPRIS) control playback.
+The macOS shortcuts work with **Ctrl** in place of **⌘**. **Space** plays or pauses, **←/→** seek 10 seconds and **Shift+←/→** 5 seconds, **↑/↓** or the mouse wheel over the picture change the volume, **M** mutes, **F** or **F11** toggles fullscreen, **Esc** leaves fullscreen, **I** skips an intro or outro, and **Ctrl+Shift+H** returns to the history. **Alt+←/→** move between chapters. Press **F1** or **Ctrl+?** for the full list. The menu bar at the top of the window (File, Edit, Playback, View and Help) and a right-click on the video carry the same commands. Press **Alt** on its own to hide the menu bar or bring it back; Player remembers the choice. In full screen and Picture in Picture, **Alt** shows the bar over the video until you press it again. **F10** opens the menus from the keyboard, also in full screen or while the bar is hidden, and **Alt** with a menu’s first letter opens that menu. The media keys and the GNOME media controls (MPRIS) control playback.
 
 ### Episode sidebar
 
