@@ -160,6 +160,7 @@ PanelPopup {
                     Entry { action: qsTr("Undo audio or subtitle shift"); keys: panel.primary + "Z" }
                     Entry { action: qsTr("Move audio and subtitles together"); keys: panel.shift + qsTr("Drag") }
                     Entry { action: qsTr("Shift from selected line 0.1s / 0.01s"); keys: panel.primary + "← / → · " + panel.primaryShift + "← / →" }
+                    Entry { action: qsTr("Stretch around the pinned line"); keys: panel.primary + "← / →" }
 
                     Section { text: qsTr("Clip export") }
                     Entry { action: qsTr("Mark clip start / end"); keys: panel.alt + "[ / " + panel.alt + "]" }

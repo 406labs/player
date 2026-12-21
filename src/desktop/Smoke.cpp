@@ -841,7 +841,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
                 return std::abs(t.videoTime(7, 7) - cursor) < .001 && std::abs(t.videoTime(.1, .1) - .1) < .001;
             })) return false;
             plot->forceActiveFocus();
-            keyPress(Qt::Key_Right);
+            keyPress(Qt::Key_Right, Qt::ControlModifier);
             if (!until("arrow keys stretch the selected line while pinned", [&] {
                 return std::abs(player.timing().videoTime(7, 7) - cursor - .1) < .001
                     && std::abs(player.timing().videoTime(.1, .1) - .1) < .001;

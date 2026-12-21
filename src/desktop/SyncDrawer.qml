@@ -488,7 +488,7 @@ Rectangle {
     SettingsText {
         id: hint; width: implicitWidth; y: parent.height - 24; visible: !wave.shortDrawer
         anchors.right: parent.right; anchors.rightMargin: wave.inset; secondary: true; font.pixelSize: 11
-        text: wave.narrow ? "" : wave.drifting ? qsTr("%1 bypass snap · ← → nudge · Esc done").arg(wave.mac ? "⌥" : "Alt") :
+        text: wave.narrow ? "" : wave.drifting ? qsTr("%1 bypass snap · %2 ← → nudge · Esc done").arg(wave.mac ? "⌥" : "Alt").arg(wave.mac ? "⌘" : "Ctrl") :
               qsTr("%1 bypass snap · Esc cancel").arg(wave.mac ? "⌥" : "Alt")
     }
 }
