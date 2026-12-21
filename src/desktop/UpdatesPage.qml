@@ -102,7 +102,7 @@ Column {
         }
         SettingsText {
             secondary: true
-            text: qsTr("Player checks GitHub once a day. You choose when to download and restart. Your media and playback history stay on this device.")
+            text: qsTr("Player checks GitHub at launch and every hour while open. You choose when to download and restart. Your media and playback history stay on this device.")
         }
     }
     SettingsCard {

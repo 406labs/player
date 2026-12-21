@@ -1,6 +1,7 @@
 #include "Updates.h"
 #include <QCoreApplication>
 #include <QCryptographicHash>
+#include <QDateTime>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QJsonArray>
@@ -35,7 +36,7 @@ public:
         : QNetworkReply(parent), body(data) {
         setRequest(request);
         setUrl(request.url());
-        setAttribute(QNetworkRequest::HttpStatusCodeAttribute, 200);
+        setAttribute(QNetworkRequest::HttpStatusCodeAttribute, body.isNull() ? 503 : 200);
         if (more) setRawHeader("Link", "<https://example.org/ignored>; rel=\"next\"");
         open(QIODevice::ReadOnly);
         QTimer::singleShot(0, this, [this] {
@@ -84,7 +85,6 @@ int main(int argc, char **argv) {
             qInfo().noquote() << live.status();
             app.exit(live.phase() == "current" || live.phase() == "available" ? 0 : 1);
         });
-        QTimer::singleShot(0, &live, &Updates::check);
         QTimer::singleShot(45000, &app, [&] { app.exit(2); });
         return app.exec();
     }
@@ -128,6 +128,8 @@ int main(int argc, char **argv) {
     CHECK(!stable.consider("{}", false, "0.1.0"));
     CHECK(stable.url().toString() == "https://github.com/406labs/player/releases/download/v2.0.0/" + stable.filename());
     CHECK(stable.filename().startsWith("Player-2.0.0-"));
+    // Even a successful check just before quitting the old version can't delay launch.
+    QSettings().setValue("updates/lastCheck", QDateTime::currentSecsSinceEpoch());
     Network network;
     Updates updates(network, false);
     auto await = [&](QString phase) {
@@ -136,6 +138,26 @@ int main(int argc, char **argv) {
         while (updates.phase() != phase && timer.elapsed() < 1000) QCoreApplication::processEvents();
         return updates.phase() == phase;
     };
+    auto *timer = updates.findChild<QTimer *>();
+    const auto hourly = [&] { return timer->isActive() && timer->interval() == 3600000; };
+    CHECK(timer && await("current") && network.requests.size() == 1 && hourly());
+    // Fire the actual timer early to simulate the next hour.
+    const auto nextHour = [&](const QByteArray &page) {
+        const auto count = network.requests.size();
+        network.pages = {page};
+        timer->start(0);
+        QElapsedTimer wait;
+        wait.start();
+        while (!hourly() && wait.elapsed() < 1000) QCoreApplication::processEvents();
+        return hourly() && network.requests.size() == count + 1;
+    };
+    CHECK(nextHour({}) && updates.phase() == "error");
+    CHECK(nextHour(second) && updates.phase() == "available" && updates.available() == "2.0.0");
+    CHECK(nextHour({}) && updates.phase() == "available" && updates.available() == "2.0.0");
+    CHECK(nextHour(QJsonDocument(QJsonArray{row("2.1.0")}).toJson()) && updates.available() == "2.1.0");
+    updates.cancel();
+    CHECK(hourly());
+    network.requests.clear();
     network.pages = {first, second};
     updates.setBeta(true);
     if (network.requests.isEmpty()) updates.check();
@@ -146,13 +168,17 @@ int main(int argc, char **argv) {
     const auto offered = updates.notes();
     CHECK(offered.size() == 2 && offered[0].toMap()["version"] == "3.0.0-beta.2" && offered[1].toMap()["version"] == "2.0.0");
     CHECK(offered[1].toMap()["blocks"].toList().size() == 1);
-    updates.downloadUpdate();
+    // Starting a download during a refresh keeps the version the user chose.
+    network.pages = {second};
+    QObject::connect(timer, &QTimer::timeout, &updates, &Updates::downloadUpdate, Qt::SingleShotConnection);
+    timer->start(0);
     CHECK(await("ready") && updates.progress() == 1 && updates.notes().size() == 2);
-    CHECK(network.requests.last().host() == "github.com");
+    CHECK(!timer->isActive() && updates.available() == "3.0.0-beta.2");
+    CHECK(network.requests.size() == 4 && network.requests.last().host() == "github.com");
     updates.cancel();
     CHECK(updates.phase() == "idle" && updates.available().isEmpty() && updates.notes().isEmpty());
     updates.setAutomatic(false);
-    CHECK(!QSettings().value("updates/automatic", true).toBool());
+    CHECK(!QSettings().value("updates/automatic", true).toBool() && !timer->isActive());
     network.pages = {first, second};
     updates.setBeta(false);
     CHECK(await("available") && updates.available() == "2.0.0" && updates.notes().size() == 1);
@@ -172,9 +198,9 @@ int main(int argc, char **argv) {
     updates.check();
     CHECK(await("error"));
     updates.check();
-    CHECK(await("current") && QSettings().contains("updates/lastCheck"));
+    CHECK(await("current") && !timer->isActive());
     Updates restored(network, false);
-    CHECK(!restored.beta() && !restored.automatic());
+    CHECK(!restored.beta() && !restored.automatic() && !restored.findChild<QTimer *>()->isActive());
 
     // Only the Windows Installer package leaves its marker beside player.exe.
     QTemporaryDir disk;
