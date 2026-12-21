@@ -4,6 +4,16 @@ Player shows these notes in **Settings → Updates → What’s New** and **Help
 
 Give each version a `## X.Y.Z (YYYY-MM-DD)` heading, newest first, with the planned release date. Inside it, use `###` headings, paragraphs and single-level `-` lists with bold, code and links. Leave downloads and install steps to the GitHub release. Player also reads that page to preview an available update, skipping sections whose heading starts with Install, Upgrading or Download.
 
+## 1.5.1 (2026-12-21)
+
+### Subtitles
+
+- **Fix Subtitles** no longer appears for subtitles that are already in sync but show up a moment before each line is spoken. Subtitles that really are early or late are still fixed, and keep their lead-in.
+
+### Updates
+
+- Player checks for updates at launch and every hour while open, in place of once a day, so a new release appears in History soon after it's published.
+
 ## 1.5.0 (2026-12-21)
 
 ### Fix subtitles that drift
