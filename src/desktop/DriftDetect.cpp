@@ -271,4 +271,16 @@ Result detect(const QList<float> &speech, const QList<Cue> &unordered, std::opti
     result.leadIn = std::clamp(-endShift, 0., 1.);
     return result;
 }
+
+Placement settle(const Result &result, double from) {
+    const auto place = [&](double target) { return std::clamp(from, target - result.leadIn, target); };
+    Placement placement{place(result.offset), {}};
+    double target = result.offset, placed = placement.offset;
+    for (const auto &jump : result.jumps) {
+        const double next = place(target += jump.delta);
+        if (next != placed) placement.jumps.append({jump.cueStart, next - placed});
+        placed = next;
+    }
+    return placement;
+}
 }

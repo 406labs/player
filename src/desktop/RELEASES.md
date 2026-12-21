@@ -8,7 +8,7 @@ Give each version a `## X.Y.Z (YYYY-MM-DD)` heading, newest first, with the plan
 
 ### Subtitles
 
-- **Fix Subtitles** no longer appears for subtitles that are already in sync but show up a moment before each line is spoken. Subtitles that really are early or late are still fixed, and keep their lead-in.
+- **Fix Subtitles** no longer appears for subtitles that are already in sync but show up a moment before each line is spoken, including in TV recordings where they lead a little more after each ad break. Subtitles that really are early or late are still fixed, and keep their lead-in.
 
 ### Updates
 

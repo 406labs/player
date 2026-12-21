@@ -474,10 +474,14 @@ std::optional<SubtitleTiming> SubtitleSync::proposal(const DriftDetect::Result &
         return {};
     }
     // Any offset from where line ends meet speech ends to where line starts meet
-    // speech starts fits the audio: keep the author's lead-in, moving no further than needed.
-    const double offset = std::clamp(timing.offset, result.offset - result.leadIn, result.offset);
-    if (std::abs(result.rate - timing.rate) < .0005 && std::abs(offset - timing.offset) < .3 &&
-        std::none_of(result.jumps.cbegin(), result.jumps.cend(), [](const auto &jump) { return std::abs(jump.delta) >= .2; })) {
+    // speech starts fits the audio: keep the author's lead-in, moving no further than
+    // needed. Each stretch between jumps gets the same leeway, so a jump that only
+    // brings early lines closer to their words isn't worth fixing.
+    const auto placement = DriftDetect::settle(result, timing.offset);
+    double moved = placement.offset - timing.offset, furthest = std::abs(moved);
+    for (const auto &jump : placement.jumps) furthest = std::max(furthest, std::abs(moved += jump.delta));
+    if (std::abs(result.rate - timing.rate) < .0005 && furthest < .3 &&
+        std::none_of(placement.jumps.cbegin(), placement.jumps.cend(), [](const auto &jump) { return std::abs(jump.delta) >= .2; })) {
         // Within what onset matching can tell apart from the subtitle author's own timing.
         summary = tr("These subtitles already match the audio.");
         return {};
@@ -485,10 +489,10 @@ std::optional<SubtitleTiming> SubtitleSync::proposal(const DriftDetect::Result &
     auto next = timing;
     const bool drift = std::abs(result.rate - 1) >= .0005;
     next.rate = drift ? result.rate : 1;
-    next.offset = offset;
+    next.offset = placement.offset;
     // Jumps where this release was edited differently become shifts from a line onward.
-    for (const auto &jump : result.jumps) next.shiftFollowing(jump.cueStart, jump.delta);
-    const auto jumps = result.jumps.size();
+    for (const auto &jump : placement.jumps) next.shiftFollowing(jump.cueStart, jump.delta);
+    const auto jumps = placement.jumps.size();
     summary = drift && jumps ? tr("Drift detected (%1×), with %n jump(s) where this release was edited differently.", nullptr, int(jumps)).arg(next.rate, 0, 'f', 4) :
         drift ? tr("Drift detected (%1×).").arg(next.rate, 0, 'f', 4) :
         jumps ? tr("No drift found. Fixed %n jump(s) where this release was edited differently.", nullptr, int(jumps)) :
