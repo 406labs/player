@@ -180,8 +180,8 @@ Item {
                         GroupHeading { text: qsTr("Integrations") }
                         Destination {
                             id: finder; objectName: "finderSettings"; number: 4
-                            visible: Qt.platform.os === "osx"
-                            text: qsTr("Finder"); symbol: "folder"
+                            visible: finderTracking.offered
+                            text: Qt.platform.os === "osx" ? qsTr("Finder") : qsTr("File manager"); symbol: "folder"
                         }
                         Destination { id: online; objectName: "onlineSettings"; number: 5; text: qsTr("OpenSubtitles"); symbol: "cc" }
                         Destination { id: tvmazeTab; objectName: "tvmazeSettings"; number: 6; text: qsTr("TVmaze"); symbol: "tv" }
