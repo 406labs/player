@@ -2,6 +2,8 @@
 #include <QtEndian>
 #include <algorithm>
 #include <cmath>
+#include <utility>
+#include <vector>
 
 namespace DriftDetect {
 void Energy::feed(const QByteArray &pcm) {
@@ -107,7 +109,10 @@ QList<double> onsets(const QList<float> &speech) {
     for (qsizetype i = reach; i + reach < n; ++i) mean += rise[i] = std::max(0.f, speech.at(i + reach) - speech.at(i - reach));
     mean /= std::max<qsizetype>(1, n);
     double variance = 0;
-    for (auto &value : rise) variance += (value -= mean) * value;
+    for (auto &value : rise) {
+        value -= mean;
+        variance += value * value;
+    }
     const double deviation = std::sqrt(variance / std::max<qsizetype>(1, n));
     if (deviation <= 0) return {};
     QList<double> prefix{0};

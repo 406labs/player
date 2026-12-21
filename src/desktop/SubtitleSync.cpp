@@ -15,6 +15,7 @@
 #include <QUuid>
 #include <algorithm>
 #include <cmath>
+#include <memory>
 
 namespace {
 using namespace MediaExtraction;
