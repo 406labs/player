@@ -39,6 +39,25 @@
                 timer.setMinute(60000);
                 timer.update();
             };
+            // The deadline passes now, in the middle of whatever is under way.
+            const auto expireNow = [&] {
+                const auto clock = timer.clock;
+                timer.clock = [clock] { return clock() + 100 * qint64(60000); };
+                timer.update();
+                timer.clock = clock;
+            };
+            const auto staysPaused = [&](const char *what) {
+                QElapsedTimer waited;
+                waited.start();
+                const double from = player.position;
+                if (!until("time passes while paused", [&] { return waited.elapsed() > 1500; })) return false;
+                if (player.paused && std::abs(player.position - from) < .3 && !timer.active()) {
+                    qInfo("PASS %s", what);
+                    return true;
+                }
+                qCritical() << "FAIL" << what << player.paused << from << player.position;
+                return false;
+            };
             const auto inside = [&](QQuickItem *shown) {
                 return shown && shown->isVisible() && root.boundingRect().contains(shown->mapRectToScene(shown->boundingRect()));
             };
@@ -158,7 +177,62 @@
             if (!play("1.mkv", 8.6)) return false;
             timer.choose(SleepTimer::Minutes15);
             if (!until("a fade that reaches the end of the file stops there", [&] { return stoppedAt("1.mkv", true); }) || !stays("1.mkv")) return false;
+
+            // Nothing that was under way when the timer stopped starts playback again.
+            timer.setMinute(60000);
+            if (!play("1.mkv", 8.6)) return false;
+            timer.choose(SleepTimer::Episodes1);
+            if (!until("after this episode stops under Always load next", [&] { return stoppedAt("1.mkv", true); })) return false;
+            player.refreshEpisodes();
+            if (!stays("1.mkv") || !until("a folder scan that returns after the stop opens nothing", [&] { return stoppedAt("1.mkv", true); }))
+                return false;
+
+            // The deadline passes once the file has ended, while the folder scan for the next one is under way.
+            bool ended = false;
+            auto atEnd = QObject::connect(&player, &Playback::changed, [&] {
+                if (ended || !timer.active() || !player.loaded || player.title != "1.mkv" || !player.paused || player.position != player.duration)
+                    return;
+                ended = true;
+                expireNow();
+            });
+            if (!play("1.mkv", 8.6)) return false;
+            timer.choose(SleepTimer::Minutes30);
+            const bool scanStopped = until("a deadline during the end of file scan stops there", [&] { return ended && stoppedAt("1.mkv", true); }) && stays("1.mkv");
+            QObject::disconnect(atEnd);
+            if (!scanStopped) return false;
+
+            // The deadline passes while autoplay is loading the next file, at the folder scan's own pace.
+            bool loading = false;
+            auto atLoad = QObject::connect(&player, &Playback::changed, [&] {
+                if (loading || !timer.active() || player.loaded || player.title != "2.mkv") return;
+                loading = true;
+                expireNow();
+            });
+            if (!play("1.mkv", 8.6)) return false;
+            timer.choose(SleepTimer::Minutes30);
+            const bool loadStopped = until("a deadline while the next file loads keeps it paused", [&] {
+                return loading && player.loaded && player.title == "2.mkv" && player.paused && !timer.active();
+            }) && staysPaused("the next file stays paused after a deadline during its load");
+            QObject::disconnect(atLoad);
+            if (!loadStopped) return false;
             player.setVideoPolicy("ask");
+
+            // A drag started before the deadline and let go after it keeps the pause.
+            if (!play("1.mkv", 1)) return false;
+            timer.choose(SleepTimer::Minutes30);
+            player.beginScrub();
+            player.scrub(3);
+            expireNow();
+            player.endScrub();
+            if (timer.active() || !staysPaused("letting go of the timeline after the deadline keeps the pause")) return false;
+            player.togglePause();
+            if (!until("the file plays again", [&] { return !player.paused; })) return false;
+            timer.choose(SleepTimer::Minutes30);
+            player.holdFrame();
+            expireNow();
+            player.releaseFrame();
+            if (timer.active() || !staysPaused("letting go of a timing drag after the deadline keeps the pause")) return false;
+            timer.setMinute(100);
 
             if (!play("1.mkv", .5)) return false;
             timer.choose(SleepTimer::Minutes15);

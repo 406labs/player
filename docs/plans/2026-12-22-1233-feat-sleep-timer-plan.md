@@ -137,6 +137,7 @@ None open.
 - KTD10. **One minute length drives every duration, and tests shorten it.** The model's minute is 60 000 ms. Smoke sets it directly on the model. `PLAYER_QT_SLEEP_MINUTE_MS`, read once at startup, shortens it in a real run, for the Xvfb + XTEST checks of the menu bar (smoke skips `DesktopMenus`) and for the owner's manual check. The minute timer's warning and the episode warning use the same minute. The fade length does not scale.
 - KTD11. **Returning to History cancels the timer in `Playback::showHistory()`.** Every path to History goes through it, including the "Return to history" policy at the end of a file during a minute timer and a playback error. Opening another file does not cancel a timer (R5, R6). Quitting needs nothing, since the model is never saved. Governs R12; instantiates KD5.
 - KTD12. **The episode and folder warning uses the time left in the final file at the current speed.** It shows when `(duration − position) / speed` is one model minute (KTD10) or less, so a final file shorter than a minute shows it from its start. A minute timer's warning shows only while playing; if the person resumes in the last minute, it appears then. Governs R10.
+- KTD13. **Once the timer stops, nothing already under way starts playback again.** Three things can outlive the stop, and each is cleared on every stop path, including a deadline that passes while playback is already paused (R11): a folder scan opens the next file only when the end of the file asked for it (`advanceAfterScan`, set in `finishPlayback()`), so a late scan opens nothing; a file that autoplay is still loading when the deadline passes stays paused once loaded (`holdLoad`); and letting go of a timeline scrub or a timing drag keeps the pause (`resumeAfterScrub`, `resumeAfterHold`). A manual pause before the deadline still only ends the timer. Governs R8, R11.
 
 ### High-Level Technical Design
 
@@ -308,6 +309,8 @@ U1 → U2 → U3 → U4 → U5 → U6. The model comes first so the rules are te
 - Pressing Space during the fade ends the timer, removes `sleepfade`, and Space again plays at the earlier volume.
 - On a final file, seeking back 5 s after the fade starts plays at full level until the fade is reached again.
 - Changing the equalizer preset during the fade keeps `sleepfade` last in `af`.
+- KTD13. Under **Always load next**: a folder scan that returns after **After this episode** stopped the file opens nothing; a deadline that passes after the file ended, while the scan for the next file is under way, stops there; a deadline that passes while autoplay loads the next file leaves that file paused.
+- KTD13. A timeline scrub or a timing drag held through the deadline stays paused when let go.
 
 **Verification:** the scenarios pass in smoke and the `crossfade` CTest passes.
 

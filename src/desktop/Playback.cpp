@@ -505,9 +505,12 @@ void Playback::scanFolder(int direction) {
         emit folderChanged();
         updateFollowing();
         const bool finding = std::exchange(findingNext, false);
+        const bool advance = std::exchange(advanceAfterScan, false);
         stepping = false;
         if (direction) { openAdjacent(direction); return; }
-        if ((!completed && !finding) || clipEditing || episode < 0) return;
+        // Only the scan the end of the file asked for opens what follows. A scan that comes back after the
+        // sleep timer stopped this file, or after it ended, opens nothing.
+        if ((completed ? !advance : !finding) || clipEditing || episode < 0) return;
         QString path;
         if (!autoplayFollowing(&path)) {
             noBlend = true;
@@ -746,7 +749,7 @@ void Playback::resetMedia() {
     restoreDecoder();
     holding = false;
     emit mediaChanging();
-    findingNext = noBlend = stepping = false;
+    findingNext = noBlend = stepping = advanceAfterScan = holdLoad = false;
     // The next file loads without the fade. A minute timer stopping this file has nothing left to stop.
     sleepFade.reset();
     sleepFallback.stop();
@@ -867,8 +870,9 @@ void Playback::fileLoaded(std::optional<double> blendStart) {
     emit mediaReady();
     history.opened(file, duration, record.bookmarks.size(), navigation.chapterTitle(record.position),
                    !hasVideo, audioTitle, audioArtist);
-    setPaused(false);
-    paused = false;
+    // A sleep deadline that passed while the file loaded leaves it paused.
+    paused = std::exchange(holdLoad, false);
+    if (!paused) setPaused(false);
     emit changed();
 }
 void Playback::save() {
@@ -909,7 +913,10 @@ void Playback::finishPlayback() {
         return;
     }
     if (completionPolicy() == "history") showHistory();
-    else if (completionPolicy() != "never") scanFolder();
+    else if (completionPolicy() != "never") {
+        advanceAfterScan = true;
+        scanFolder();
+    }
 }
 void Playback::respondToNext(bool playNext, bool remember) {
     if (!completed || nextFile.isEmpty()) return;
@@ -1220,7 +1227,14 @@ void Playback::updateSleep() {
     placeSleepFade();
 }
 void Playback::sleepExpired() {
-    if (!loaded || paused || completed) { sleep.end(); return; }
+    if (!loaded || paused || completed) {
+        // Nothing is heard, so nothing fades. What would start playback again later stays paused:
+        // letting go of a drag, the next file autoplay is still looking for, or one still loading.
+        resumeAfterScrub = resumeAfterHold = advanceAfterScan = false;
+        holdLoad = !loaded && !file.isEmpty();
+        sleep.end();
+        return;
+    }
     double time = 0;
     mpv_get_property(handle(), "time-pos", MPV_FORMAT_DOUBLE, &time);
     fadeForSleep(time);
@@ -1249,8 +1263,8 @@ void Playback::removeSleepFade() {
     for (const auto &[deck, value] : placed) filter(*deck, "remove", "@sleepfade");
 }
 void Playback::stopForSleep() {
-    // Letting go of the timeline or a timing drag keeps the pause.
-    resumeAfterScrub = resumeAfterHold = false;
+    // Letting go of the timeline or a timing drag keeps the pause, and a pending scan opens nothing.
+    resumeAfterScrub = resumeAfterHold = advanceAfterScan = false;
     // At the end of a file, finishPlayback has already paused and saved.
     if (!completed) {
         setPaused(true);

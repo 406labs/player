@@ -310,6 +310,10 @@ private:
     struct Blend { double fadeOutStart = 0, fadeInStart = 0, length = 0; bool linear = false; };
     std::optional<Blend> blend;
     bool findingNext = false, noBlend = false;
+    // Whether the pending folder scan opens what follows the finished file.
+    bool advanceAfterScan = false;
+    // A sleep deadline passed while the file was loading, so it stays paused once loaded.
+    bool holdLoad = false;
     // Whether Previous or Next is waiting for the folder.
     bool stepping = false;
     PreviewImages *images;
