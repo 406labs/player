@@ -163,7 +163,9 @@ Hold and drag the timeline to pause temporarily. Releasing it restores the prior
 
 Under **Settings → Playback**, choose **Audio → When a track finishes** and **Video → When a video finishes** independently. Both start with your previous setting, or **Ask every time** for a new profile. Remembering a choice at the end of playback changes only that media type. Autoplay skips other media types and stops at the last matching file in the folder. Manual Previous and Next still navigate the whole folder. **General** controls volume and track preferences and can restore all playback defaults.
 
-**Playback → Sleep Timer**, also in the right-click menu, stops playback after 15 to 90 minutes, after one, two or three episodes, or at the end of the folder. Episodes count only files that play to their end. While an episode or folder timer is set, each finished file loads the next one without asking, whatever **When a video finishes** or **When a track finishes** says; the settings themselves don't change. When the timer stops, the sound fades out, Player pauses where it is and saves progress, and the volume is back for the next play. A minute before, a notice offers **+15 min**, or **+1 episode** for an episode or folder timer when there is a next file, and **Cancel timer**. The timer lasts until it stops, you cancel it or you return to History.
+**Playback → Sleep Timer**, also in the right-click menu, stops playback after 15 to 90 minutes, after one, two or three episodes, or at the end of the folder. Episodes count only files that play to their end. While an episode or folder timer is set, each finished file loads the next one without asking. The settings for **When a video finishes** and **When a track finishes** stay the same.
+
+When the timer ends, Player fades out the sound, saves your progress and returns to History. If playback is paused, Player goes straight to History. You can resume from there at your usual volume. A minute before the timer ends, a notice offers **+15 min** or **+1 episode** when another episode is available. Choose **Cancel timer** to keep playing. Returning to History yourself also cancels the timer.
 
 ### Equalizer
 

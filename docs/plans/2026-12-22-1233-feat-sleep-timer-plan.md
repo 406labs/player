@@ -10,6 +10,8 @@ execution: code
 
 # Sleep Timer - Plan
 
+> **Updated behavior.** The decision to stay paused in the file (KD3) was superseded after review. When a timer expires, Player saves progress and returns to History, including when playback is already paused. The original plan below records the earlier behavior.
+
 ## Goal Capsule
 
 - **Objective:** Someone who falls asleep to a series or music in Player wakes up with playback stopped where they chose, their resume point exact, and no episodes wrongly marked as watched.

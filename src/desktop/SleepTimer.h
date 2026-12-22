@@ -7,7 +7,7 @@
 
 // When playback stops for the night: after some minutes, after some files that play to
 // their end, or at the end of the folder. It knows nothing about mpv. Playback reports
-// what happens to the open file and carries out the fade and the pause.
+// what happens to the open file and handles the fade and return to History.
 class SleepTimer final : public QObject {
     Q_OBJECT
     Q_PROPERTY(QStringList options READ options CONSTANT)
@@ -50,8 +50,6 @@ public:
     Q_INVOKABLE void cancel();
     // Off, without a notice.
     void clear();
-    // The timer has done its job.
-    void end();
 
     // What Playback reports about the open file.
     void setPlaying(bool value);

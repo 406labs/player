@@ -616,6 +616,8 @@ void Playback::togglePause() {
     // still toggle twice. Automatic pauses (including EOF) never enter this path.
     int current = 0, eof = 0;
     if (mpv_get_property(handle(), "pause", MPV_FORMAT_FLAG, &current) < 0) return;
+    // Pausing during a minute timer's fade completes the stop immediately.
+    if (!current && sleepFade && !sleepFade->final) return stopForSleep();
     if (current) restoreDecoder();
     if (mpv_get_property(handle(), "eof-reached", MPV_FORMAT_FLAG, &eof) >= 0 && eof) {
         seekTo(0, false, false);
@@ -628,11 +630,6 @@ void Playback::togglePause() {
         double time = 0;
         if (mpv_get_property(handle(), "time-pos", MPV_FORMAT_DOUBLE, &time) >= 0) observePosition(time);
         save();
-        // Pausing while the sleep timer fades out does what the timer was about to do.
-        if (sleepFade && !sleepFade->final) {
-            removeSleepFade();
-            sleep.end();
-        }
     }
     emit changed();
     emit indicatorRequested(paused ? "pause" : "play", paused ? tr("Paused") : tr("Playing"), -1);
@@ -749,11 +746,11 @@ void Playback::resetMedia() {
     restoreDecoder();
     holding = false;
     emit mediaChanging();
-    findingNext = noBlend = stepping = advanceAfterScan = holdLoad = false;
+    findingNext = noBlend = stepping = advanceAfterScan = false;
     // The next file loads without the fade. A minute timer stopping this file has nothing left to stop.
     sleepFade.reset();
     sleepFallback.stop();
-    if (sleep.expiring()) sleep.end();
+    if (sleep.expiring()) sleep.clear();
     sleep.fileChanged();
     cancelScrubAndSeek();
     clearCompletion();
@@ -806,7 +803,8 @@ void Playback::openAt(const QString &path, double seconds) {
     useFirstDeck();
     requestedStart = std::isfinite(seconds) ? seconds : -1;
     beginFile(info.canonicalFilePath());
-    if (ready) load();
+    // A sleep deadline can return to History during beginFile's change notification.
+    if (ready && !file.isEmpty()) load();
 }
 void Playback::beginFile(const QString &path) {
     file = path;
@@ -870,9 +868,8 @@ void Playback::fileLoaded(std::optional<double> blendStart) {
     emit mediaReady();
     history.opened(file, duration, record.bookmarks.size(), navigation.chapterTitle(record.position),
                    !hasVideo, audioTitle, audioArtist);
-    // A sleep deadline that passed while the file loaded leaves it paused.
-    paused = std::exchange(holdLoad, false);
-    if (!paused) setPaused(false);
+    setPaused(false);
+    paused = false;
     emit changed();
 }
 void Playback::save() {
@@ -905,13 +902,10 @@ void Playback::finishPlayback() {
     completed = paused = true;
     position = duration;
     setPaused(true);
+    // Returning to History saves the completed file without starting another scan.
+    if (!clipEditing && (sleepFade || sleep.finishFile())) return stopForSleep();
     save();
     if (clipEditing) return;
-    // The sleep timer stops at the end of its last file, or of the file it was fading out.
-    if (sleepFade || sleep.finishFile()) {
-        stopForSleep();
-        return;
-    }
     if (completionPolicy() == "history") showHistory();
     else if (completionPolicy() != "never") {
         advanceAfterScan = true;
@@ -1227,14 +1221,7 @@ void Playback::updateSleep() {
     placeSleepFade();
 }
 void Playback::sleepExpired() {
-    if (!loaded || paused || completed) {
-        // Nothing is heard, so nothing fades. What would start playback again later stays paused:
-        // letting go of a drag, the next file autoplay is still looking for, or one still loading.
-        resumeAfterScrub = resumeAfterHold = advanceAfterScan = false;
-        holdLoad = !loaded && !file.isEmpty();
-        sleep.end();
-        return;
-    }
+    if (!loaded || paused || completed) return stopForSleep();
     double time = 0;
     mpv_get_property(handle(), "time-pos", MPV_FORMAT_DOUBLE, &time);
     fadeForSleep(time);
@@ -1263,19 +1250,14 @@ void Playback::removeSleepFade() {
     for (const auto &[deck, value] : placed) filter(*deck, "remove", "@sleepfade");
 }
 void Playback::stopForSleep() {
-    // Letting go of the timeline or a timing drag keeps the pause, and a pending scan opens nothing.
-    resumeAfterScrub = resumeAfterHold = advanceAfterScan = false;
-    // At the end of a file, finishPlayback has already paused and saved.
-    if (!completed) {
+    // Capture the end of the fade before showHistory saves progress and stops both decks.
+    if (loaded && !paused) {
         setPaused(true);
-        paused = true;
         double time = 0;
         if (mpv_get_property(handle(), "time-pos", MPV_FORMAT_DOUBLE, &time) >= 0) observePosition(time);
-        save();
     }
-    removeSleepFade();
-    sleep.end();
-    emit changed();
+    showHistory();
+    emit indicatorRequested("sleep", tr("Sleep timer ended"), -1);
 }
 void Playback::requestPreview(double seconds) {
     if (!loaded || !hasVideo || duration <= 0 || !std::isfinite(seconds)) return;

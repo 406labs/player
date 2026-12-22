@@ -40,8 +40,8 @@ int main(int argc, char **argv) {
     CHECK(expiries == 1 && timer.active() && timer.expiring() && !timer.warning() && !timer.canExtend());
     at(31 * minute);
     CHECK(expiries == 1, << "the timer fires once");
-    timer.end();
-    CHECK(!timer.active() && notices.last() == "Sleep timer ended");
+    timer.clear();
+    CHECK(!timer.active() && !timer.expiring());
 
     // +15 min a minute before the end.
     now = 0;
@@ -90,7 +90,7 @@ int main(int argc, char **argv) {
     timer.fileChanged();
     timer.setFollowing(2);
     CHECK(timer.stopsAfterThisFile() && timer.finishFile());
-    timer.end();
+    timer.clear();
 
     // With nothing to follow, this file is the last, and one more is not offered.
     timer.fileChanged();

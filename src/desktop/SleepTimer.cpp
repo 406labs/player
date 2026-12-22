@@ -110,12 +110,6 @@ void SleepTimer::cancel() {
     if (was) emit announced(tr("Sleep timer off"));
 }
 
-void SleepTimer::end() {
-    if (!active()) return;
-    clear();
-    emit announced(tr("Sleep timer ended"));
-}
-
 void SleepTimer::setPlaying(bool value) {
     if (playing == value) return;
     playing = value;
