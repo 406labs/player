@@ -257,4 +257,98 @@
                 return item("historyHome")->isVisible() && !label->isVisible();
             })) return false;
             history.clear();
+
+            // A series on an external drive: unplugged, plugged back in elsewhere, then moved.
+            QTemporaryDir drives;
+            const auto drive = drives.path() + "/Series-4TB", again = drives.path() + "/Series-4TB 1";
+            const auto season = drive + "/Show/Season 3";
+            const auto episode = season + "/Show S03E07.mkv";
+            if (!QDir().mkpath(season) || !QFile::copy(originalFile, episode)) return false;
+            const auto mountedAt = [](const QString &root) {
+                return [root] { return root.isEmpty() ? QList<Volume>{} : QList<Volume>{{root, "Series-4TB", "smoke:series"}}; };
+            };
+            history.setVolumes(mountedAt(drive));
+            history.opened(episode, 12, 0, {}, false, {}, {});
+            history.updateProgress(episode, 6, 12);
+            history.refresh();
+            const auto onlyCard = [&] { return history.groups().size() == 1 ? history.groups().first().toMap() : QVariantMap{}; };
+            const auto cardChild = [&](const char *name) {
+                auto *card = firstCard();
+                return card ? card->findChild<QQuickItem *>(name) : nullptr;
+            };
+            if (!until("a card on an external drive keeps a still", [&] {
+                auto *still = cardChild("historyStill");
+                return onlyCard()["available"].toBool() && still && still->isVisible()
+                    && !QDir(HistoryStills::folder()).entryList(QDir::Files).isEmpty();
+            })) return false;
+            if (!QDir().rename(drive, drives.path() + "/unplugged")) return false;
+            history.setVolumes(mountedAt({}));
+            // History notices the drive leaving while it's on screen.
+            if (!until("an unplugged drive's card asks for it by name and keeps its progress and still", [&] {
+                const auto group = onlyCard();
+                auto *place = cardChild("historyPlaceText"), *locate = cardChild("locateFolder");
+                auto *resume = cardChild("continueWatching"), *still = cardChild("historyStill");
+                return group["place"] == "disconnected" && group["percent"].toInt() == 50
+                    && place && place->isVisible() && place->property("text") == "Connect “Series-4TB” to continue with S3E07"
+                    && locate && locate->isVisible() && !locate->property("primary").toBool()
+                    && resume && !resume->isVisible() && still && still->isVisible();
+            })) return false;
+            if (!output.isEmpty()) capture().save(output + ".history-unplugged.png");
+            {
+                std::unique_ptr<QQuickImageResponse> response;
+                {
+                    HistoryStills stills; // Waits for its decoder on destruction.
+                    response.reset(stills.requestImageResponse(onlyCard()["still"].toString().section('/', 3), {}));
+                }
+                std::unique_ptr<QQuickTextureFactory> texture(response->textureFactory());
+                if (!texture || texture->image().width() <= 1) {
+                    qCritical("FAIL A card loses its still while its drive is unplugged");
+                    return false;
+                }
+            }
+            // The drive returns at another mount point. History notices without a refresh.
+            if (!QDir().rename(drives.path() + "/unplugged", again)) return false;
+            history.setVolumes(mountedAt(again));
+            const auto moved = again + "/Show/Season 3/Show S03E07.mkv";
+            // On Windows the thumbnail decoder can hold the episode open during the rename below.
+            if (!until("a returning drive restores playback and its thumbnail", [&] {
+                const auto group = onlyCard();
+                auto *resume = cardChild("continueWatching");
+                auto *still = cardChild("historyStill");
+                return group["available"].toBool() && group["place"] == "" && group["path"] == moved
+                    && group["percent"].toInt() == 50 && resume && resume->isVisible() && resume->isEnabled()
+                    && still && still->isVisible() && still->property("source").toUrl() == group["still"].toUrl();
+            })) return false;
+            // The folder moves on the drive. Locating it keeps what was watched.
+            const auto renamed = again + "/Show/S3";
+            if (!QDir().rename(again + "/Show/Season 3", renamed)) return false;
+            history.refresh();
+            if (!until("a moved folder offers Locate Folder", [&] {
+                auto *locate = cardChild("locateFolder");
+                return onlyCard()["place"] == "missing" && locate && locate->isVisible() && locate->property("primary").toBool();
+            })) return false;
+            if (!output.isEmpty()) capture().save(output + ".history-moved.png");
+            // A file the chosen folder doesn't hold keeps its own card.
+            const auto lost = again + "/Show/Season 3/Show S03E99.mkv";
+            history.opened(lost, 12, 0, {}, false, {}, {});
+            history.opened(again + "/Show/Season 3/Show S03E07.mkv", 12, 0, {}, false, {}, {});
+            if (history.relocate(again + "/Show/Season 3", again + "/Show")) {
+                qCritical("FAIL History attached a folder without its files");
+                return false;
+            }
+            if (!history.relocate(again + "/Show/Season 3", renamed)) return false;
+            if (!until("a located folder resumes where History left off and leaves files it lacks", [&] {
+                const auto groups = history.groups();
+                if (groups.size() != 2) return false;
+                const auto found = groups.first().toMap(), left = groups.last().toMap();
+                return found["available"].toBool() && found["path"] == renamed + "/Show S03E07.mkv"
+                    && found["percent"].toInt() == 50 && PlaybackStore().load(renamed + "/Show S03E07.mkv").resumePosition() == 6
+                    && left["path"] == lost && left["place"] == "missing";
+            })) return false;
+            history.setVolumes();
+            history.clear();
+            if (QDir(HistoryStills::folder()).exists()) {
+                qCritical("FAIL Clearing History keeps card stills");
+                return false;
+            }
         }

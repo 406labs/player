@@ -7,6 +7,10 @@
 #include <QCollator>
 #include <QDateTime>
 #include <QDesktopServices>
+#include <QFileDialog>
+#include <QSaveFile>
+#include <QStandardPaths>
+#include <QCryptographicHash>
 #include <QFile>
 #include <QElapsedTimer>
 #include <QProcess>
@@ -15,6 +19,8 @@
 #include <QJsonDocument>
 #include <QRegularExpression>
 #include <QSettings>
+#include <QSet>
+#include <QCoreApplication>
 #include <QUrl>
 #include <QtConcurrentRun>
 #include <algorithm>
@@ -34,20 +40,36 @@ QString imageUrl(const QString &path, const QString &kind) {
     return QStringLiteral("image://history/%1/%2").arg(kind, QString::fromLatin1(encoded));
 }
 
+// Clearing History invalidates stills that are still being decoded.
+std::atomic_uint stillGeneration{0};
+
 class StillResponse final : public QQuickImageResponse {
 public:
     QQuickTextureFactory *textureFactory() const override {
         return QQuickTextureFactory::textureFactoryForImage(frame);
     }
     void cancel() override { cancelled = true; }
-    void extract(const QString &id, QCache<QString, QImage> &frames, QCache<QString, bool> &failures) {
+    void extract(QString id, QCache<QString, QImage> &frames, QCache<QString, bool> &failures) {
         // Transparent placeholder for missing or undecodable media.
         frame = QImage(1, 1, QImage::Format_RGBA8888);
         frame.fill(Qt::transparent);
         if (cancelled) return;
+        const auto generation = stillGeneration.load();
+        // Card stills outlast their files, so cards for unplugged drives keep their pictures.
+        const bool keep = id.startsWith("keep/");
+        if (keep) id = id.mid(5);
         const auto path = QString::fromUtf8(QByteArray::fromBase64(id.section('/', 1).toLatin1(), QByteArray::Base64UrlEncoding));
         const QFileInfo info(path);
-        if (!info.isAbsolute() || !info.isFile() || !info.isReadable()) return;
+        if (!info.isAbsolute()) return;
+        const bool audio = id.startsWith("audio/");
+        const auto kept = keep ? keptStill(path, audio) : QString();
+        if (!info.isFile() || !info.isReadable()) {
+            if (!kept.isEmpty() && !cancelled) {
+                const QImage image(kept);
+                if (!image.isNull()) frame = image;
+            }
+            return;
+        }
         const auto cacheKey = id + ":" + QString::number(info.size()) + ":" + QString::number(info.lastModified().toMSecsSinceEpoch());
         if (auto *hit = frames.object(cacheKey)) {
             frame = *hit;
@@ -68,6 +90,7 @@ public:
         }
         frame = image;
         frames.insert(cacheKey, new QImage(image), int(image.sizeInBytes()));
+        if (!kept.isEmpty() && generation == stillGeneration.load()) keepStill(kept, image, audio);
     }
 private:
     QImage videoFrame(const QString &path, double seconds) {
@@ -84,6 +107,20 @@ private:
             }
         }
         return QImage::fromData(decoder.readAllStandardOutput(), "JPEG");
+    }
+    static QString keptStill(const QString &path, bool audio) {
+        const auto folder = HistoryStills::folder();
+        if (folder.isEmpty()) return {};
+        const auto name = QCryptographicHash::hash((audio ? "audio:" : "video:") + path.toUtf8(), QCryptographicHash::Sha256).toHex();
+        return folder + "/" + QString::fromLatin1(name) + (audio ? ".png" : ".jpg");
+    }
+    static void keepStill(const QString &file, const QImage &image, bool audio) {
+        if (!QDir().mkpath(QFileInfo(file).path())) return;
+        QSaveFile out(file);
+        if (!out.open(QIODevice::WriteOnly) || !image.save(&out, audio ? "PNG" : "JPG", audio ? -1 : 85) || !out.commit()) return;
+        // History holds 50 files. Drop the stills that have gone longest without an update.
+        auto kept = QDir(QFileInfo(file).path()).entryInfoList(QDir::Files, QDir::Time);
+        while (kept.size() > 64) QFile::remove(kept.takeLast().filePath());
     }
     std::atomic_bool cancelled{false};
     QImage frame;
@@ -146,8 +183,11 @@ void nameRow(QVariantMap &row, const QFileInfo &file) {
     const auto show = season.match(folder.dirName()).hasMatch()
         ? QFileInfo(folder.absolutePath()).dir().dirName() : folder.dirName();
     row["show"] = parsed.value("name", show.isEmpty() ? title : show);
-    row["episodeLabel"] = parsed.contains("episode") && parsed["episode"].toInt() > 0
+    const bool episode = parsed.contains("episode") && parsed["episode"].toInt() > 0;
+    row["episodeLabel"] = episode
         ? History::tr("Season %1 · Episode %2").arg(parsed["season"].toInt()).arg(parsed["episode"].toInt())
+        : title;
+    row["episodeCode"] = episode ? QString("S%1E%2").arg(parsed["season"].toInt()).arg(parsed["episode"].toInt(), 2, 10, QChar('0'))
         : title;
     auto suffix = parsed["suffix"].toString().replace('.', ' ').replace('_', ' ').simplified();
     row["title"] = row["episodeLabel"].toString() + (suffix.isEmpty() ? QString() : "  ·  " + suffix);
@@ -161,6 +201,12 @@ QString normalize(const QString &text) {
 
 QString HistoryStills::url(const QString &path, double seconds) {
     return imageUrl(path, QString::number(qint64(seconds)));
+}
+
+QString HistoryStills::folder() {
+    const auto base = QCoreApplication::arguments().contains("--headless")
+        ? QFileInfo(QSettings().fileName()).absolutePath() : QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
+    return base.isEmpty() ? QString() : base + "/history-stills";
 }
 
 QStringList HistoryStills::arguments(const QString &path, double seconds) {
@@ -185,6 +231,11 @@ History::History() {
     removalTimer.setSingleShot(true);
     removalTimer.setTimerType(Qt::PreciseTimer);
     connect(&removalTimer, &QTimer::timeout, this, &History::forgetRemoval);
+    // Look for drives coming and going while History is on screen or a card waits
+    // for one. Listing volumes can stall on an offline network drive, so it runs
+    // off the interface thread.
+    mountTimer.setInterval(3000);
+    connect(&mountTimer, &QTimer::timeout, this, &History::pollMounts);
     QSettings settings;
     if (settings.contains(key)) {
         entries = QJsonDocument::fromJson(settings.value(key).toByteArray()).array().toVariantList();
@@ -238,6 +289,9 @@ void History::opened(const QString &path, double duration, int bookmarkCount, co
         row["trackTitle"] = trackTitle;
         row["artist"] = artist;
     }
+    // Remember the drive, so History can ask for it by name once it's unplugged.
+    const auto volume = volumeAt(QFileInfo(path).absolutePath()).toMap();
+    if (!volume.isEmpty()) row["volume"] = volume;
     entries.prepend(row);
     if (entries.size() > limit) entries.removeLast();
     folders.clear();
@@ -308,6 +362,13 @@ void History::undoRemoval() {
 void History::clearType(bool audio) {
     forgetRemoval();
     entries.removeIf([audio](const QVariant &entry) { return isAudio(entry.toMap()) == audio; });
+    // Audio stills are PNG covers and waveforms, video stills JPEG frames.
+    ++stillGeneration;
+    const auto folder = HistoryStills::folder();
+    if (!folder.isEmpty()) {
+        const QDir stills(folder);
+        for (const auto &still : stills.entryList({audio ? "*.png" : "*.jpg"}, QDir::Files)) QFile::remove(stills.filePath(still));
+    }
     persist();
 }
 
@@ -315,6 +376,10 @@ void History::clear() {
     forgetRemoval();
     entries.clear();
     folders.clear();
+    watchMounts();
+    ++stillGeneration;
+    const auto stills = HistoryStills::folder();
+    if (!stills.isEmpty()) QDir(stills).removeRecursively();
     persist();
 }
 
@@ -447,6 +512,9 @@ void History::scan(const QString &folder) {
         result.video.expanded = it->video.expanded;
         result.audio.expanded = it->audio.expanded;
         it.value() = std::move(result);
+        // Its drive came back at another mount point or drive letter.
+        if (!it->movedTo.isEmpty() && relocate(folder, it->movedTo)) return;
+        watchMounts();
         // Each notification rebuilds every History card. Publish scans that
         // finish together in one update without waiting for slower folders.
         if (scanUpdatePending) return;
@@ -458,8 +526,29 @@ void History::scan(const QString &folder) {
     });
     QStringList bookmarked;
     const auto knownAudio = folderTypes(folder, &bookmarked);
-    job->setFuture(QtConcurrent::run([dir = QDir(folder), result = state, full = needsProgress, bookmarked, knownAudio]() mutable {
+    Volume recorded;
+    for (const auto &entry : std::as_const(entries)) {
+        const auto row = entry.toMap();
+        if (row.contains("volume") && QFileInfo(row["path"].toString()).absolutePath() == folder) {
+            recorded = Volume::fromMap(row["volume"].toMap());
+            break;
+        }
+    }
+    job->setFuture(QtConcurrent::run([dir = QDir(folder), result = state, full = needsProgress, bookmarked, knownAudio,
+                                      recorded, volumes = volumes, volumeAt = volumeAt]() mutable {
         result.readable = dir.isReadable();
+        result.place = Whereabouts::Present;
+        result.volumeName.clear();
+        result.movedTo.clear();
+        // An empty mount point left behind, such as /mnt/drive, reads as an empty folder.
+        const bool stale = result.readable && !recorded.isEmpty() && !onVolume(dir.path(), recorded, volumeAt(dir.path()));
+        if (stale) result.readable = false;
+        if (!result.readable) {
+            const auto place = whereabouts(dir.path(), recorded, volumes(), stale);
+            result.place = place.state;
+            result.volumeName = place.volumeName;
+            if (place.state == Whereabouts::Present && place.folder != dir.path()) result.movedTo = place.folder;
+        }
         result.video.files.clear();
         result.audio.files.clear();
         for (const auto &name : folderFiles(dir)) {
@@ -477,6 +566,154 @@ void History::scan(const QString &folder) {
         result.loading = false;
         return result;
     }));
+}
+
+void History::pollMounts() {
+    if (mountPoll) return;
+    mountPoll = new QFutureWatcher<QString>(this);
+    connect(mountPoll, &QFutureWatcherBase::finished, this, [this, poll = mountPoll] {
+        poll->deleteLater();
+        mountPoll = nullptr;
+        const auto now = poll->result();
+        if (!mountTimer.isActive()) return;
+        // A network path such as \\nas\share comes back without mounting anything,
+        // so look at waiting cards again every 30 seconds as well.
+        const bool changed = now != mounts;
+        if (!changed && ++quietPolls < 10) return;
+        quietPolls = 0;
+        // The first look also catches a drive mounted while its folder was scanned.
+        const bool first = mounts.isNull();
+        mounts = now;
+        // A drive came or went, which is rare: look at every card again.
+        QStringList stale;
+        for (auto it = folders.cbegin(); it != folders.cend(); ++it)
+            if (it->place == Whereabouts::Disconnected || (changed && !first)) stale << it.key();
+        for (const auto &folder : std::as_const(stale)) scan(folder);
+    });
+    mountPoll->setFuture(QtConcurrent::run(mountState));
+}
+
+void History::watchMounts() {
+    const bool waiting = std::any_of(folders.cbegin(), folders.cend(),
+                                     [](const Folder &folder) { return folder.place == Whereabouts::Disconnected; });
+    if ((waiting || (watching && !folders.isEmpty())) && !mountTimer.isActive()) {
+        mounts = QString();
+        quietPolls = 0;
+        mountTimer.start();
+        pollMounts(); // Note the drives now, so one unplugged in the next seconds counts.
+    } else if (!waiting && !(watching && !folders.isEmpty())) {
+        mountTimer.stop();
+    }
+}
+
+void History::setWatching(bool enabled) {
+    if (watching == enabled) return;
+    watching = enabled;
+    watchMounts();
+}
+
+void History::recheck(const QString &folder) {
+    if (folders.contains(folder)) scan(folder);
+}
+
+void History::setVolumes(std::function<QList<Volume>()> source) {
+    if (!source) {
+        volumes = mountedVolumes;
+        mountState = mountSignature;
+        volumeAt = volumeOf;
+        return;
+    }
+    volumes = source;
+    mountState = [source] {
+        QStringList roots;
+        for (const auto &volume : source()) roots << volume.root + '\n' + volume.id;
+        return roots.join('\n');
+    };
+    volumeAt = [source](const QString &path) {
+        Volume found;
+        for (const auto &volume : source())
+            if ((path == volume.root || path.startsWith(volume.root + '/')) && volume.root.size() > found.root.size())
+                found = volume;
+        return found;
+    };
+}
+
+void History::locate(const QString &folder) {
+    // Start from the nearest folder that still exists on a mounted drive. Probing the
+    // path of an unplugged drive or offline share could stall, so start at home.
+    QString start = folders.value(folder).place == Whereabouts::Disconnected ? QDir::homePath() : folder;
+    while (!QFileInfo(start).isDir()) {
+        const auto parent = QFileInfo(start).path();
+        if (parent == start) {
+            start.clear();
+            break;
+        }
+        start = parent;
+    }
+    const auto name = QDir(folder).dirName();
+    const auto chosen = QFileDialog::getExistingDirectory(nullptr, tr("Locate “%1”").arg(name.isEmpty() ? folder : name), start);
+    if (chosen.isEmpty() || relocate(folder, chosen)) return;
+    for (const auto &entry : std::as_const(entries)) {
+        const QFileInfo file(entry.toMap()["path"].toString());
+        if (file.absolutePath() == folder) {
+            emit relocateFailed(QDir(chosen).dirName(), file.fileName());
+            return;
+        }
+    }
+}
+
+bool History::relocate(const QString &from, const QString &to) {
+    const QDir target(QFileInfo(to).absoluteFilePath());
+    const auto destination = target.absolutePath();
+    if (destination == from) return QFileInfo(from).isDir();
+    // Move only the files the folder holds. Any others keep their place and their card.
+    QSet<QString> moved;
+    for (const auto &entry : std::as_const(entries)) {
+        const QFileInfo file(entry.toMap()["path"].toString());
+        if (file.absolutePath() == from && QFileInfo(target.filePath(file.fileName())).isFile()) moved.insert(file.fileName());
+    }
+    if (moved.isEmpty()) return false;
+    forgetRemoval();
+    const auto volume = volumeAt(destination).toMap();
+    PlaybackStore store;
+    for (auto &entry : entries) {
+        auto row = entry.toMap();
+        const QFileInfo file(row["path"].toString());
+        if (file.absolutePath() != from || !moved.contains(file.fileName())) continue;
+        const auto path = target.filePath(file.fileName());
+        row["path"] = path;
+        if (volume.isEmpty()) row.remove("volume");
+        else row["volume"] = volume;
+        entry = row;
+        // A copy on another drive has no record of its own. Resume where History left off.
+        const double position = row["position"].toDouble(), duration = row["duration"].toDouble();
+        if (duration <= 0) continue;
+        auto record = store.load(path);
+        if (record.hasSavedData()) continue;
+        record.position = position;
+        record.duration = duration;
+        store.save(path, record);
+    }
+    // The copy may already have its own History. Keep the latest play of each file.
+    QSet<QString> seen;
+    for (qsizetype i = 0; i < entries.size();) {
+        const auto path = entries.at(i).toMap()["path"].toString();
+        if (seen.contains(path)) {
+            entries.removeAt(i);
+        } else {
+            seen.insert(path);
+            ++i;
+        }
+    }
+    folders.remove(from);
+    persist();
+    scan(destination);
+    // Files the chosen folder didn't hold keep their card at the old place.
+    if (std::any_of(entries.cbegin(), entries.cend(), [&](const QVariant &entry) {
+            return QFileInfo(entry.toMap()["path"].toString()).absolutePath() == from;
+        })) scan(from);
+    watchMounts();
+    return true;
 }
 
 QVariantList History::groups() const {
@@ -528,11 +765,24 @@ QVariantList History::groups() const {
         card["expanded"] = section.expanded;
         card["loading"] = state.loading;
         card["readable"] = state.readable;
-        if (!audio) {
-            const double position = card["position"].toDouble();
-            const double sample = position > 1 && !card["watched"].toBool() ? position : card["duration"].toDouble() * .3;
-            card["still"] = HistoryStills::url(card["path"].toString(), sample);
+        card["place"] = state.loading ? QString() : state.place == Whereabouts::Disconnected ? QStringLiteral("disconnected")
+            : state.place == Whereabouts::Missing ? QStringLiteral("missing") : QString();
+        if (card["place"] == "disconnected") {
+            const auto item = card.value("episodeCode", card["title"]).toString();
+            const auto volume = state.volumeName;
+            card["placeText"] = card["watched"].toBool()
+                ? (volume.isEmpty() ? tr("Connect its drive to continue after %1").arg(item)
+                                    : tr("Connect “%1” to continue after %2").arg(volume, item))
+                : (volume.isEmpty() ? tr("Connect its drive to continue with %1").arg(item)
+                                    : tr("Connect “%1” to continue with %2").arg(volume, item));
+        } else if (card["place"] == "missing") {
+            card["placeText"] = tr("This folder was moved, renamed or deleted.");
         }
+        // Cards keep their last still while their files are away.
+        const double position = card["position"].toDouble();
+        const double sample = position > 1 && !card["watched"].toBool() ? position : card["duration"].toDouble() * .3;
+        card["still"] = imageUrl(card["path"].toString(), audio ? QStringLiteral("keep/audio")
+                                                                : "keep/" + QString::number(qint64(sample)));
         card["next"] = index >= 0 && index + 1 < section.files.size() ? dir.filePath(section.files.at(index + 1)) : QString();
         card["history"] = rows;
         if (section.expanded) {

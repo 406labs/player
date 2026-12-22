@@ -34,6 +34,8 @@ History search matches displayed titles (without file extensions) and folder nam
 
 Click the underlined path on a card to open its folder in Finder. The card’s **trash** button removes that folder from history, even if the media has been moved to the Trash. Each file’s **…** menu lets you reveal it in Finder or remove its individual history entry. The trash button beside the History heading clears the entire recent-file list. All three history removal actions preserve media files and saved playback progress.
 
+When a folder lives on an external drive or network share that isn’t connected, its card keeps its still and progress and names the drive, for example **Connect “Series-4TB” to continue with S3E07**. Connect the drive and the card becomes playable again on its own, even if the drive returns under another mount point or drive letter. If the folder was moved or renamed, its card says so. Choose **Locate Folder…** and select the folder’s new location to reattach its history and saved positions. **Locate Folder…** also works while a drive is away, for a folder you copied somewhere else. Player remembers only each drive’s name and identifier, never what is on it. Card stills stay in Player’s cache until you clear history.
+
 History is stored locally in `~/Library/Application Support/Player/History.json`. It starts with files played in this version: earlier builds did not retain a file list. Playback test fixtures use isolated history and never appear in your recent files.
 
 ### TVmaze

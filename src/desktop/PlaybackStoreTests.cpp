@@ -1,15 +1,18 @@
 #include "PlaybackStore.h"
+#include "Volumes.h"
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDebug>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QSettings>
 #include <QTemporaryDir>
 #include <limits>
 #if defined(Q_OS_MACOS) || defined(Q_OS_LINUX)
+#include <sys/stat.h>
 #include <sys/xattr.h>
 #endif
 
@@ -164,6 +167,21 @@ int main(int argc, char **argv) {
 #endif
     qunsetenv("PLAYER_QT_IMPORT_PLAYBACK");
     CHECK(store.load(other).resumePosition() == 12);
+
+    // Earlier versions keyed records by device number, which can change each
+    // time a drive or share is mounted. Read those and save under the volume.
+    const auto earlier = dir.filePath("Earlier.mkv");
+    CHECK(write(earlier, "fixture"));
+    struct stat info{};
+    CHECK(::stat(QFile::encodeName(earlier).constData(), &info) == 0);
+    const auto birth = QFileInfo(earlier).birthTime();
+    const auto earlierKey = "playback/" + digest(QString("unix:%1:%2:%3").arg(info.st_dev).arg(info.st_ino)
+                                                     .arg(birth.isValid() ? birth.toMSecsSinceEpoch() : 0));
+    settings.setValue(earlierKey, R"({"version":1,"position":30,"duration":100,"externalSubtitles":[],"syncByTrack":{}})");
+    auto upgraded = store.load(earlier);
+    CHECK(upgraded.resumePosition() == 30);
+    CHECK(store.save(earlier, upgraded) && store.load(earlier).resumePosition() == 30);
+    CHECK(settings.contains(earlierKey) == stableVolumeId(earlier).isEmpty());
 #endif
     return 0;
 }

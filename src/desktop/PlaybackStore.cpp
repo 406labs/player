@@ -1,4 +1,5 @@
 #include "PlaybackStore.h"
+#include "Volumes.h"
 
 #include <QCryptographicHash>
 #include <QDateTime>
@@ -10,6 +11,7 @@
 #include <QMap>
 #include <QRegularExpression>
 #include <QSettings>
+#include <QStorageInfo>
 #include <algorithm>
 #include <cmath>
 
@@ -32,7 +34,8 @@ QString digest(const QString &value) {
 
 // Prefer an ID that survives renames and same-volume moves. Include creation time
 // where available so reusing an inode doesn't resurrect a deleted file's progress.
-QString identity(const QString &path) {
+// The first ID is current. The second is how earlier versions named the same file.
+QStringList identities(const QString &path) {
 #ifdef Q_OS_WIN
     const auto native = QDir::toNativeSeparators(path);
     HANDLE handle = CreateFileW(reinterpret_cast<LPCWSTR>(native.utf16()), 0,
@@ -42,19 +45,32 @@ QString identity(const QString &path) {
         bool valid = GetFileInformationByHandle(handle, &info);
         CloseHandle(handle);
         if (valid && (info.nFileIndexHigh || info.nFileIndexLow))
-            return QString("win:%1:%2:%3:%4:%5").arg(info.dwVolumeSerialNumber)
+            return {QString("win:%1:%2:%3:%4:%5").arg(info.dwVolumeSerialNumber)
                 .arg(info.nFileIndexHigh).arg(info.nFileIndexLow)
-                .arg(info.ftCreationTime.dwHighDateTime).arg(info.ftCreationTime.dwLowDateTime);
+                .arg(info.ftCreationTime.dwHighDateTime).arg(info.ftCreationTime.dwLowDateTime)};
     }
 #else
     struct stat info{};
     if (::stat(QFile::encodeName(path).constData(), &info) == 0 && info.st_ino) {
         const auto birth = QFileInfo(path).birthTime();
-        return QString("unix:%1:%2:%3").arg(info.st_dev).arg(info.st_ino)
-            .arg(birth.isValid() ? birth.toMSecsSinceEpoch() : 0);
+        const auto file = QString("%1:%2").arg(info.st_ino).arg(birth.isValid() ? birth.toMSecsSinceEpoch() : 0);
+        const auto mount = QString("unix:%1:").arg(info.st_dev) + file;
+        // The device number can change each time a drive or share is mounted.
+        const auto volume = stableVolumeId(path);
+        if (volume.isEmpty()) return {mount};
+#ifdef Q_OS_LINUX
+        // Linux numbers FAT and exFAT files anew on each mount. Their place on the drive lasts
+        // longer, and the creation time keeps a replacement file from inheriting the record.
+        const QStorageInfo storage(path);
+        const auto type = storage.fileSystemType();
+        if (type == "vfat" || type == "exfat" || type == "msdos")
+            return {"volume:" + volume + ":path:" + QDir(storage.rootPath()).relativeFilePath(QFileInfo(path).absoluteFilePath())
+                        + ":" + QString::number(birth.isValid() ? birth.toMSecsSinceEpoch() : 0), mount};
+#endif
+        return {"volume:" + volume + ":" + file, mount};
     }
 #endif
-    return QFileInfo(path).absoluteFilePath();
+    return {QFileInfo(path).absoluteFilePath()};
 }
 
 #ifdef Q_OS_MACOS
@@ -441,8 +457,14 @@ PlaybackRecord PlaybackStore::load(const QString &file) const {
     if (file.isEmpty()) return record;
     QSettings settings;
     record.loadedPath = file;
-    record.storageKey = "playback/" + digest(identity(file));
+    const auto ids = identities(file);
+    record.storageKey = "playback/" + digest(ids.first());
     auto data = decode(settings.value(record.storageKey).toByteArray());
+    for (qsizetype i = 1; data.isEmpty() && i < ids.size(); ++i) {
+        const auto earlier = "playback/" + digest(ids.at(i));
+        data = decode(settings.value(earlier).toByteArray());
+        if (!data.isEmpty()) record.earlierKey = earlier;
+    }
     if (data.isEmpty()) data = imported(file, settings);
     if (data.isEmpty()) {
         // Earlier versions only saved a position. Duration is unknown until playback.
@@ -495,8 +517,10 @@ bool PlaybackStore::save(const QString &file, const PlaybackRecord &record) cons
     if (file.isEmpty() || !std::isfinite(record.position) || !std::isfinite(record.duration)) return false;
     QSettings settings;
     // A rename or replacement during playback must not redirect the next periodic save.
-    const auto key = file == record.loadedPath ? record.storageKey : "playback/" + digest(identity(file));
+    const bool loaded = file == record.loadedPath;
+    const auto key = loaded ? record.storageKey : "playback/" + digest(identities(file).first());
     settings.setValue(key, encode(record));
+    if (loaded && !record.earlierKey.isEmpty()) settings.remove(record.earlierKey);
     settings.sync();
     return settings.status() == QSettings::NoError;
 }
