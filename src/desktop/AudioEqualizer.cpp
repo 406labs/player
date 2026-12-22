@@ -7,9 +7,9 @@ namespace {
 constexpr int centers[] = {60, 250, 1000, 3500, 10000};
 }
 
-AudioEqualizer::Levels AudioEqualizer::preset(const QString &name) {
-    if (name == "bass") return {6, 3, 0, 0, 0};
-    if (name == "vocal") return {-2, -2, 2, 4, 1};
+AudioEqualizer::Sound AudioEqualizer::preset(const QString &name) {
+    if (name == "bass") return {{6, 3, 0, 0, 0}};
+    if (name == "vocal" || name == "night") return {{-2, -2, 2, 4, 1}, name == "night"};
     return {};
 }
 
@@ -31,15 +31,22 @@ bool AudioEqualizer::write() {
     const double limit = ceiling();
     // Double precision returns the original samples when every band is at zero.
     QByteArray chain = "@equalizer:lavfi=[aformat=sample_fmts=dblp";
+    const auto &levels = sound.levels;
     for (size_t i = 0; i < levels.size(); ++i)
         chain += ",equalizer@band" + QByteArray::number(int(i)) + "=f=" + QByteArray::number(centers[i]) +
                  ":t=o:w=2:g=" + QByteArray::number(levels[i]);
+    // Night mode lifts quiet passages by 3 dB and compresses louder ones at 2:1
+    // above -20 dB. Catch the onset of sudden effects before the makeup gain
+    // boosts them, and link channels so the stereo image stays in place.
+    if (sound.compress)
+        chain += ",acompressor=threshold=0.1:ratio=2:attack=0.1:release=250:makeup=1.414:link=maximum";
     // alimiter can't limit above full level. Dividing by eight and multiplying back is exact.
     chain += ",alimiter@limiter=level_in=0.125:level_out=8:limit=" + QByteArray::number(limit / 8, 'f', 6) +
              ":level=0:attack=5:release=50:latency=1]";
     const char *args[] = {"af", "add", chain.constData(), nullptr};
     if (mpv_command(mpv, args) < 0) return false;
-    applied = written = levels;
+    written = sound;
+    applied = levels;
     appliedCeiling = writtenCeiling = limit;
     return installed = true;
 }
@@ -47,17 +54,24 @@ bool AudioEqualizer::write() {
 bool AudioEqualizer::begin(bool hasAudio) {
     active = hasAudio;
     installed = false;
-    if (!active || levels == Levels{}) return false;
+    if (!active || sound.flat()) return false;
     return write();
 }
 
-void AudioEqualizer::setLevels(const Levels &value) {
-    levels = value;
+void AudioEqualizer::setSound(const Sound &value) {
+    sound = value;
     if (!active) return;
     if (!installed) {
-        if (levels != Levels{}) write();
+        if (!sound.flat()) write();
         return;
     }
+    // Night mode and Vocal clarity share all five gains. Only replacing the
+    // chain can add or remove the compressor.
+    if (sound.compress != written.compress) {
+        commit();
+        return;
+    }
+    const auto &levels = sound.levels;
     for (size_t i = 0; i < levels.size(); ++i) {
         if (levels[i] == applied[i]) continue;
         // mpv refuses until new filters have received audio, as when a band moves quickly.
@@ -82,8 +96,8 @@ bool AudioEqualizer::setVolume(int percent) {
 
 void AudioEqualizer::commit() {
     if (!installed) return;
-    if (levels != Levels{}) {
-        if (written != levels || writtenCeiling != ceiling()) write();
+    if (!sound.flat()) {
+        if (!(written == sound) || writtenCeiling != ceiling()) write();
         return;
     }
     const char *args[] = {"af", "remove", "@equalizer", nullptr};
@@ -91,5 +105,5 @@ void AudioEqualizer::commit() {
 }
 
 void AudioEqualizer::outputChanged() {
-    if (installed && (written != levels || writtenCeiling != ceiling())) write();
+    if (installed && (!(written == sound) || writtenCeiling != ceiling())) write();
 }

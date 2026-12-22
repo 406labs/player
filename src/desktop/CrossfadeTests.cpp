@@ -26,7 +26,7 @@ QVector<float> play(const QString &file, const QString &output, double start, co
     mpv_set_option_string(mpv, "volume", QByteArray::number(volume).constData());
     AudioEqualizer equalizer(mpv);
     equalizer.setVolume(volume);
-    equalizer.setLevels(levels);
+    equalizer.setSound({levels});
     const auto path = file.toUtf8();
     const auto position = QByteArray::number(start);
     const char *load[] = {"loadfile", path.constData(), "replace", "-1", "pause=yes", nullptr};
@@ -100,7 +100,7 @@ int main() {
     const double level = power(even, .5);
     for (double at = 1; at < 5; at += .25)
         CHECK(std::abs(power(even, at) - level) < .5, << "the blend keeps its loudness" << at << power(even, at) - level);
-    const auto loud = blend(100, {}), boosted = blend(80, AudioEqualizer::preset("bass"));
+    const auto loud = blend(100, {}), boosted = blend(80, AudioEqualizer::preset("bass").levels);
     CHECK(peak(loud) > .9 && peak(loud) <= 1.0001, << peak(loud));
     CHECK(peak(boosted) > .5 && peak(boosted) <= 1.0001, << peak(boosted));
     qInfo("Crossfade checks passed");

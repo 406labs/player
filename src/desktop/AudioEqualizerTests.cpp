@@ -126,7 +126,26 @@ int main() {
     const auto source = decode(file("two.wav"));
     const double bass = source.tone(1, 60), presence = source.tone(1, 3500);
 
-    CHECK(AudioEqualizer::preset("unknown") == AudioEqualizer::Levels{});
+    CHECK(AudioEqualizer::preset("unknown").flat());
+    {
+        // Repeat a quiet and a loud passage. Switch off compression halfway
+        // through without changing the vocal EQ or the playback volume.
+        const auto night = AudioEqualizer::preset("night"), vocal = AudioEqualizer::preset("vocal");
+        CHECK(night.levels == vocal.levels && night.compress && !vocal.compress);
+        CHECK(generate("'if(lt(mod(t,3),1.5),0.02,0.5)*sin(2*PI*3500*t)'", "dialogue.wav"));
+        Player player(file("night.wav"), true);
+        player.equalizer.setSound(night);
+        CHECK(player.play(file("dialogue.wav"), {{3, [&] { player.equalizer.setSound(vocal); }}}));
+        const auto result = decode(file("night.wav")), original = decode(file("dialogue.wav"));
+        const double quiet = result.tone(1, 3500), loud = result.tone(2.6, 3500);
+        const double normalQuiet = result.tone(4.2, 3500), normalLoud = result.tone(5.7, 3500);
+        CHECK(within(normalQuiet - original.tone(1, 3500), normalLoud - original.tone(2.6, 3500)));
+        CHECK(normalQuiet > original.tone(1, 3500) + 3);
+        CHECK(within(quiet - normalQuiet, 3) && loud < normalLoud - 3, << quiet << normalQuiet << loud << normalLoud);
+        // The first instant of the loud passage must be softer too.
+        const Track compressed{result.samples.mid(0, 3 * rate)};
+        CHECK(compressed.peak() < original.peak(), << compressed.peak() << original.peak());
+    }
     {
         Player player(file("live.wav"), false);
         QByteArray before, after;
@@ -137,8 +156,8 @@ int main() {
             return text;
         };
         // Starts flat with no filters, adds Bass boost, then changes one band.
-        CHECK(player.play(file("two.wav"), {{1.5, [&] { before = output(); player.equalizer.setLevels({6, 0, 0, 0, 0}); }},
-                                            {3, [&] { after = output(); player.equalizer.setLevels({-6, 0, 0, 0, 0}); }}}));
+        CHECK(player.play(file("two.wav"), {{1.5, [&] { before = output(); player.equalizer.setSound({{6, 0, 0, 0, 0}}); }},
+                                            {3, [&] { after = output(); player.equalizer.setSound({{-6, 0, 0, 0, 0}}); }}}));
         const auto result = decode(file("live.wav"));
         CHECK(result.samples.size() == source.samples.size(), << result.samples.size() << source.samples.size());
         CHECK(!before.isEmpty() && before == after, << before << after);
@@ -157,8 +176,8 @@ int main() {
     }
     {
         Player player(file("return.wav"), false);
-        player.equalizer.setLevels(AudioEqualizer::preset("bass"));
-        CHECK(player.play(file("noise.wav"), {{1.5, [&] { player.equalizer.setLevels({}); }}}));
+        player.equalizer.setSound(AudioEqualizer::preset("bass"));
+        CHECK(player.play(file("noise.wav"), {{1.5, [&] { player.equalizer.setSound({}); }}}));
         const auto result = decode(file("return.wav")), noise = decode(file("noise.wav"));
         CHECK(result.samples.size() == noise.samples.size(), << result.samples.size());
         // The filters settle once the bands return to zero, and then change nothing.
@@ -166,7 +185,7 @@ int main() {
     }
     {
         Player player(file("loud-out.wav"), true);
-        player.equalizer.setLevels({12, 0, 0, 0, 0});
+        player.equalizer.setSound({{12, 0, 0, 0, 0}});
         CHECK(player.play(file("loud.wav"), {}));
         const double peak = decode(file("loud-out.wav")).peak();
         CHECK(peak <= 1.0001 && peak > .89, << peak);
@@ -178,7 +197,7 @@ int main() {
         const auto master = decode(file("master.wav"));
         const double quieter = 60 * std::log10(.8);
         Player player(file("master-out.wav"), true, 80);
-        player.equalizer.setLevels(AudioEqualizer::preset("bass"));
+        player.equalizer.setSound(AudioEqualizer::preset("bass"));
         CHECK(player.play(file("master.wav"), {{3, [&] {
             player.equalizer.setVolume(100);
             mpv_set_property_string(player.mpv, "volume", "100");
@@ -193,8 +212,8 @@ int main() {
     }
     {
         Player player(file("seek-out.wav"), false);
-        player.equalizer.setLevels({3, 0, 0, 0, 0});
-        CHECK(player.play(file("seek.wav"), {{1, [&] { player.equalizer.setLevels({-12, 0, 0, 0, 0}); }},
+        player.equalizer.setSound({{3, 0, 0, 0, 0}});
+        CHECK(player.play(file("seek.wav"), {{1, [&] { player.equalizer.setSound({{-12, 0, 0, 0, 0}}); }},
                                              {2, [&] { player.equalizer.commit(); player.command({"seek", "4.5", "absolute+exact"}); }}}));
         const auto result = decode(file("seek-out.wav")), original = decode(file("seek.wav"));
         const double end = double(result.samples.size()) / rate;
@@ -221,8 +240,8 @@ int main() {
             CHECK(mpv_command(mpv, remove) >= 0);
             AudioEqualizer equalizer(mpv);
             equalizer.begin(true);
-            equalizer.setLevels({2, 0, 0, 0, 0});
-            equalizer.setLevels({4, 0, 0, 0, 0});
+            equalizer.setSound({{2, 0, 0, 0, 0}});
+            equalizer.setSound({{4, 0, 0, 0, 0}});
             char *filters = mpv_get_property_string(mpv, "af");
             written = QByteArray(filters).contains("f=60:t=o:w=2:g=4");
             mpv_free(filters);
@@ -234,8 +253,8 @@ int main() {
     {
         // pcm starts a new file when reloaded, so this one holds only what follows.
         Player player(file("reload.wav"), false);
-        player.equalizer.setLevels({3, 0, 0, 0, 0});
-        CHECK(player.play(file("two.wav"), {{1, [&] { player.equalizer.setLevels({-6, 0, 0, 0, 0}); }},
+        player.equalizer.setSound({{3, 0, 0, 0, 0}});
+        CHECK(player.play(file("two.wav"), {{1, [&] { player.equalizer.setSound({{-6, 0, 0, 0, 0}}); }},
                                             {2, [&] { player.command({"ao-reload"}); }}}));
         const auto result = decode(file("reload.wav"));
         const double end = double(result.samples.size()) / rate;

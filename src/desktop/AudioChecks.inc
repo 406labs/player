@@ -56,7 +56,7 @@
                 openSubmenu(item("menuEqualizer"));
                 auto *preset = item((QByteArray("menuPreset_") + name).constData());
                 if (!until("the submenu marks the current sound and fits inside Player", [&] {
-                    for (const char *key : {"flat", "bass", "vocal", "custom"}) {
+                    for (const char *key : {"flat", "bass", "vocal", "night", "custom"}) {
                         auto *row = item((QByteArray("menuPreset_") + key).constData());
                         if (!row || !row->isVisible() || !root.boundingRect().contains(row->mapRectToScene(row->boundingRect())) ||
                             row->property("checked").toBool() != (QSettings().value("playbackSettings/equalizer", "flat") == key)) return false;
@@ -317,7 +317,22 @@
                 if (!until("a video starts with the same Vocal clarity preset as music", [&] {
                     return player.loaded && player.hasVideo && player.audioTracks.size() == 2 && player.position > .1 && !player.paused &&
                         filters().contains("f=3500:t=o:w=2:g=4");
-                }) || !choosePreset("flat")) return false;
+                }) || !choosePreset("night")) return false;
+                const auto nightActive = [&] {
+                    const auto chain = filters();
+                    return chain.contains("f=3500:t=o:w=2:g=4") && chain.count("acompressor") == 1 &&
+                        chain.indexOf("acompressor") < chain.indexOf("alimiter");
+                };
+                if (!until("Night mode adds compression before the limiter during video playback", nightActive) ||
+                    !choosePreset("vocal") || !until("Vocal clarity keeps the bands without compression", [&] {
+                        return filters().contains("f=3500:t=o:w=2:g=4") && !filters().contains("acompressor");
+                    }) || !choosePreset("night")) return false;
+                player.seek(1.);
+                if (!until("Night mode survives a video seek", [&] {
+                    return player.position > 1.1 && !player.paused && nightActive();
+                }) || !choosePreset("flat") || !until("Flat removes Night mode immediately", [&] {
+                    return filters().isEmpty();
+                })) return false;
                 player.seek(2.);
                 if (!until("Flat leaves video playback unfiltered after a seek", [&] {
                     return player.position > 2.2 && !player.paused && filters().isEmpty();

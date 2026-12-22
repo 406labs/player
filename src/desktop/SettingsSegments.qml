@@ -6,6 +6,7 @@ Row {
     required property var options
     required property int current
     required property string label
+    property bool compact: false
     signal chosen(int index)
     Repeater {
         model: row.options
@@ -16,7 +17,7 @@ Row {
             objectName: "segment" + modelData
             property bool active: row.current === index
             text: modelData; height: 28
-            width: Math.max(64, implicitContentWidth + 32)
+            width: row.compact ? Math.max(48, implicitContentWidth + 12) : Math.max(64, implicitContentWidth + 32)
             Accessible.name: row.label + " " + modelData
             Accessible.checked: active
             onClicked: row.chosen(index)

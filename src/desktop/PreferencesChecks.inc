@@ -316,13 +316,16 @@
                 }) || !shot("equalizer-custom")) return false;
                 if (!choose("segmentBass boost") || !until("a preset hides the Custom bands", [&] {
                     return prefs->property("equalizer") == "bass" && !band("Bass")->isVisible();
-                })) return false;
+                }) || !choose("segmentNight mode") || !until("Night mode in Audio settings compresses the open video", [&] {
+                    return prefs->property("equalizer") == "night" && filters().contains("acompressor") &&
+                        sound("segmentNight mode")->property("active").toBool();
+                }) || !shot("equalizer-night")) return false;
                 {
                     // Preferences changes its player's rendering, so load these with another one.
                     PreviewImages images;
                     Playback spare(&images, history, true);
                     Preferences reopened(spare);
-                    if (reopened.property("crossfade") != 5 || reopened.property("equalizer") != "bass" ||
+                    if (reopened.property("crossfade") != 5 || reopened.property("equalizer") != "night" ||
                         reopened.property("customBands") != QVariantList{6, 0, 0, 0, -3}) {
                         qCritical() << "FAIL crossfade and the equalizer load their saved values" << reopened.property("customBands");
                         return false;
@@ -340,8 +343,9 @@
                     }
                     qInfo("PASS crossfade and the equalizer load saved values and repair invalid ones");
                 }
-                if (!choose("segmentCustom") || !until("Custom returns with its own levels", [&] {
-                    return opened() && band("Bass")->isVisible() && bandsShow({"+6 dB", "0 dB", "0 dB", "0 dB", QStringLiteral("−3 dB")});
+                if (!choose("segmentCustom") || !until("Custom returns with its own levels and no compression", [&] {
+                    return opened() && !filters().contains("acompressor") && band("Bass")->isVisible() &&
+                        bandsShow({"+6 dB", "0 dB", "0 dB", "0 dB", QStringLiteral("−3 dB")});
                 })) return false;
                 const auto size = window.size();
                 window.resize(660, 360);
