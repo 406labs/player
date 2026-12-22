@@ -3,6 +3,7 @@
 #include <QPointer>
 #include <QUrl>
 #include <memory>
+#include <vector>
 
 class Playback;
 class QQuickItem;
@@ -27,16 +28,18 @@ private:
     QPointer<QQuickWindow> target;
 };
 
+class MenuBarStrip;
+
 class DesktopMenus final : public QObject {
 public:
     DesktopMenus(QQuickWindow &window, QQuickItem &root, Playback &player);
     ~DesktopMenus() override;
     // The menu bar drawn above the player on Linux and Windows; null on macOS.
-    QQuickItem *strip() const { return bar.get(); }
-protected:
-    bool eventFilter(QObject *watched, QEvent *event) override;
+    QQuickItem *strip() const;
 private:
+    // macOS shows the menus in its global menu bar. Elsewhere they belong to these
+    // menus and open from the window's own bar.
     std::unique_ptr<QMenuBar> native;
-    std::unique_ptr<QQuickItem> bar;
-    bool altAlone = false;
+    std::vector<std::unique_ptr<QMenu>> menus;
+    std::unique_ptr<MenuBarStrip> bar;
 };
