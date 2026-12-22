@@ -20,10 +20,14 @@ public:
     QQuickItem *item() const { return strip.get(); }
     // Opens a menu under its title. From the keyboard, the first command is selected.
     Q_INVOKABLE void open(int index, bool keyboard);
+    // The object that had the keys before the first menu opened. An open menu takes
+    // them, so Edit's commands act on this until the user leaves the bar.
+    QObject *editTarget() const { return target; }
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
 private:
-    bool menuEvent(int index, QEvent *event);
+    bool menuEvent(QMenu *menu, QEvent *event);
+    bool inOpenMenu(QObject *object) const;
     void switchTo(int index, bool keyboard);
     int titleAt(const QPointF &global) const;
     QQuickItem *title(int index) const;
@@ -33,5 +37,6 @@ private:
     QList<QPointer<QMenu>> menus;
     std::unique_ptr<QQuickItem> strip;
     int current = -1;
+    QPointer<QObject> target;
     bool altAlone = false;
 };

@@ -128,17 +128,17 @@ if(BUILD_TESTING)
         add_test(NAME app-icon COMMAND app-icon-tests)
     endif()
 endif()
-if(BUILD_TESTING AND NOT APPLE)
-    # The window's own menu bar exists only on Linux and Windows.
+if(BUILD_TESTING)
+    # The window's own menu bar exists only on Linux and Windows. macOS checks the Edit commands.
     find_package(Qt6 REQUIRED COMPONENTS Test)
-    add_executable(menu-bar-tests MenuBarTests.cpp MenuBarStrip.cpp MenuBarStrip.h)
+    add_executable(menu-bar-tests MenuBarTests.cpp MenuBarStrip.cpp MenuBarStrip.h EditCommands.cpp EditCommands.h)
     target_link_libraries(menu-bar-tests PRIVATE Qt6::Quick Qt6::Widgets Qt6::Test)
     qt_add_resources(menu-bar-tests strip PREFIX "/" FILES MenuStrip.qml)
     add_test(NAME menu-bar COMMAND menu-bar-tests)
     set_tests_properties(menu-bar PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()
 add_executable(player-qt main.cpp AppIcon.cpp Playback.cpp Playback.h PlaybackErrors.cpp PlaybackErrors.h History.cpp History.h Navigation.cpp Navigation.h
-    DesktopMedia.cpp DesktopMedia.h DesktopMenus.cpp DesktopMenus.h MenuBarStrip.cpp MenuBarStrip.h SingleInstance.cpp SingleInstance.h
+    DesktopMedia.cpp DesktopMedia.h DesktopMenus.cpp DesktopMenus.h MenuBarStrip.cpp MenuBarStrip.h EditCommands.cpp EditCommands.h SingleInstance.cpp SingleInstance.h
     WindowPlacement.cpp WindowPlacement.h
     AudioWaveform.cpp AudioWaveform.h
     AudioEqualizer.cpp AudioEqualizer.h Crossfade.cpp Crossfade.h

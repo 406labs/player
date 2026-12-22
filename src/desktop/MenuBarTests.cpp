@@ -1,6 +1,8 @@
 // Drives the Linux and Windows menu bar with input that takes Qt's real path, shortcuts
 // included: F10, mnemonics, arrows, the pointer, Alt on its own and Alt shortcuts.
 #include "MenuBarStrip.h"
+#include "EditCommands.h"
+#include <QClipboard>
 #include <QAction>
 #include <QApplication>
 #include <QMenu>
@@ -46,6 +48,8 @@ int main(int argc, char **argv) {
             Shortcut { sequence: "Alt+["; onActivated: starts++ }
             Shortcut { sequence: "Alt+]"; onActivated: ends++ }
             Shortcut { sequence: "M"; onActivated: mutes++ }
+            TextInput { objectName: "fieldA"; text: "alpha"; width: 100; height: 20; y: 100 }
+            TextInput { objectName: "fieldB"; text: "bravo"; width: 100; height: 20; y: 140 }
         })", QUrl());
     std::unique_ptr<QQuickItem> root(qobject_cast<QQuickItem *>(player.create()));
     CHECK(root);
@@ -53,6 +57,53 @@ int main(int argc, char **argv) {
     window.resize(800, 500);
     root->setParentItem(window.contentItem());
     root->setSize(window.size());
+
+    window.show();
+    window.requestActivate();
+    CHECK(QTest::qWaitForWindowActive(&window));
+    auto *fieldA = root->findChild<QQuickItem *>("fieldA");
+    auto *fieldB = root->findChild<QQuickItem *>("fieldB");
+    CHECK(fieldA && fieldB);
+    const auto focus = [&](QQuickItem *field) {
+        // The offscreen platform leaves no window active once a menu closes.
+        window.requestActivate();
+        if (!QTest::qWaitForWindowActive(&window)) return false;
+        field->forceActiveFocus();
+        QMetaObject::invokeMethod(field, "deselect");
+        return QTest::qWaitFor([&] { return QGuiApplication::focusObject() == field; }, 2000);
+    };
+    const auto selection = [](QQuickItem *field) { return field->property("selectedText").toString(); };
+    const auto addTo = [](QMenu &menu) {
+        return [&menu](const QString &text, const QString &, std::function<void()> run) {
+            return menu.addAction(text, std::move(run));
+        };
+    };
+    const auto command = [](QMenu &menu, const QString &text) {
+        for (auto *action : menu.actions()) if (action->text() == text) return action;
+        return static_cast<QAction *>(nullptr);
+    };
+
+    // The macOS menu bar never takes the keys, so its Edit commands act on the field in
+    // focus when they run, whether or not Edit opened since the focus moved.
+    {
+        QMenu edit("&Edit");
+        addEditCommands(edit, QGuiApplication::focusObject, addTo(edit));
+        auto *selectAll = command(edit, "Select All");
+        CHECK(selectAll);
+        CHECK(focus(fieldA));
+        selectAll->trigger();
+        CHECK(selection(fieldA) == "alpha");
+        Q_EMIT edit.aboutToShow();
+        Q_EMIT edit.aboutToHide();
+        CHECK(focus(fieldB));
+        selectAll->trigger();
+        CHECK(selection(fieldB) == "bravo");
+        CHECK(focus(fieldA));
+    }
+#ifdef Q_OS_MACOS
+    qInfo("PASS edit commands");
+    return 0;
+#endif
 
     std::vector<std::unique_ptr<QMenu>> owned;
     QList<QMenu *> menus;
@@ -65,15 +116,15 @@ int main(int argc, char **argv) {
     }
     // As in the real View menu, a submenu comes first.
     menus[3]->insertMenu(menus[3]->actions().first(), new QMenu("Aspect Ratio", menus[3]))->menu()->addAction("16:9");
+    // An open menu takes the keys, so Edit acts on the field the bar remembers.
+    MenuBarStrip *strips = nullptr;
+    addEditCommands(*menus[1], [&] { return strips ? strips->editTarget() : nullptr; }, addTo(*menus[1]));
     MenuBarStrip bar(window, *root, menus);
+    strips = &bar;
     CHECK(bar.item());
     auto *strip = bar.item();
     auto *background = strip->findChild<QQuickItem *>("menuBar");
     CHECK(background);
-    window.show();
-    window.requestActivate();
-    CHECK(QTest::qWaitForWindowActive(&window));
-
     const auto hidden = [&] { return stub->property("appearance").toMap().value("menuBarHidden").toBool(); };
     const auto open = [&]() -> int {
         for (int i = 0; i < menus.size(); ++i) if (menus[i]->isVisible()) return i;
@@ -138,8 +189,30 @@ int main(int argc, char **argv) {
     CHECK(!menus[3]->activeAction()->menu()->isVisible());
     key(Qt::Key_Right);
     WAIT(menus[3]->activeAction()->menu()->isVisible() && open() == 3);
-    key(Qt::Key_Escape);
+    // Left closes the submenu, and Right on one of its commands moves to the next menu.
+    key(Qt::Key_Left);
+    WAIT(!menus[3]->activeAction()->menu()->isVisible() && open() == 3);
+    key(Qt::Key_Right);
+    WAIT(menus[3]->activeAction()->menu()->isVisible());
+    key(Qt::Key_Right);
+    WAIT(open() == 4 && menus[4]->activeAction() == menus[4]->actions().first());
     CHECK(closeAll());
+
+    // Edit acts on the field that had the keys, also when the bar opened on another menu,
+    // and forgets it once the menus close.
+    CHECK(focus(fieldA));
+    QMetaObject::invokeMethod(fieldA, "selectAll");
+    QGuiApplication::clipboard()->clear();
+    key(Qt::Key_F10);
+    WAIT(open() == 0);
+    key(Qt::Key_Right);
+    WAIT(open() == 1 && bar.editTarget() == fieldA);
+    auto *copy = command(*menus[1], "Copy");
+    CHECK(copy && copy->isEnabled());
+    menus[1]->setActiveAction(copy);
+    key(Qt::Key_Return);
+    WAIT(QGuiApplication::clipboard()->text() == "alpha" && open() < 0);
+    WAIT(!bar.editTarget());
     CHECK(!hidden() && strip->property("shown").toBool());
 
     // The pointer opens a menu, switches by pointing at another title and closes on its title.

@@ -1,6 +1,7 @@
 #include "DesktopMenus.h"
 #include "Playback.h"
 #include "MenuBarStrip.h"
+#include "EditCommands.h"
 #include <QFileOpenEvent>
 #include <QMenuBar>
 #include <QMenu>
@@ -120,28 +121,12 @@ DesktopMenus::DesktopMenus(QQuickWindow &window, QQuickItem &root, Playback &pla
     add(file, tr("Quit"), primary + "Q", qApp, &QApplication::quit)->setMenuRole(QAction::QuitRole);
 
     auto *edit = menu(tr("&Edit"));
-    // The text field that had the keys when the menu opened. A menu in the window can
-    // take the focus while it is open.
-    auto target = std::make_shared<QPointer<QObject>>();
-    connect(edit, &QMenu::aboutToShow, this, [target] { *target = QGuiApplication::focusObject(); });
-    const auto handles = [](QObject *focus, const char *method) {
-        return focus && focus->metaObject()->indexOfMethod((QByteArray(method) + "()").constData()) >= 0;
-    };
-    auto textAction = [&, edit, target, handles](const QString &text, const QString &shortcut, const char *method) {
-        auto *action = add(edit, text, shortcut, [target, handles, method] {
-            if (handles(*target, method)) QMetaObject::invokeMethod(*target, method);
-        });
-        connect(edit, &QMenu::aboutToShow, action, [action, target, handles, method] {
-            action->setEnabled(handles(*target, method));
-        });
-    };
-    textAction(tr("Undo"), primary + "Z", "undo");
-    textAction(tr("Redo"), primary + "Shift+Z", "redo");
-    edit->addSeparator();
-    textAction(tr("Cut"), primary + "X", "cut");
-    textAction(tr("Copy"), primary + "C", "copy");
-    textAction(tr("Paste"), primary + "V", "paste");
-    textAction(tr("Select All"), primary + "A", "selectAll");
+    // The window's own bar remembers the field that had the keys before its menu took
+    // them. The macOS menu bar never takes them, so the field is the one in focus.
+    addEditCommands(*edit, [this] { return bar ? bar->editTarget() : QGuiApplication::focusObject(); },
+                    [&add, edit](const QString &text, const QString &keys, std::function<void()> run) {
+                        return add(edit, text, keys, std::move(run));
+                    });
 
     auto *play = menu(tr("&Playback"));
     auto *toggle = add(play, tr("Play"), tr("Space"), &player, &Playback::togglePause);

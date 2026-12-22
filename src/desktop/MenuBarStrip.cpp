@@ -1,6 +1,7 @@
 #include "MenuBarStrip.h"
 #include <QAction>
 #include <QApplication>
+#include <QGuiApplication>
 #include <QKeyEvent>
 #include <QMenu>
 #include <QMouseEvent>
@@ -33,6 +34,9 @@ MenuBarStrip::MenuBarStrip(QQuickWindow &window, QQuickItem &root, const QList<Q
             if (current != i) return;
             current = -1;
             strip->setProperty("openIndex", -1);
+            // A command runs after its menu hides. Forget the field only when no
+            // other menu has opened in its place.
+            QTimer::singleShot(0, this, [this] { if (current < 0) target = nullptr; });
         });
     }
     // Alt on its own has no shortcut, and an open menu takes the keys and the
@@ -67,6 +71,8 @@ void MenuBarStrip::open(int index, bool keyboard) {
     if (!strip || index < 0 || index >= menus.size() || !menus[index]) return;
     if (keyboard && !root.property("canOpenMenu").toBool()) return;
     if (current >= 0 && menus[current]) menus[current]->hide();
+    // Before the first menu takes the keys, remember who had them. Switching menus keeps it.
+    else target = QGuiApplication::focusObject();
     // A hidden bar shows over the video while one of its menus is open.
     strip->setProperty("peeking", !strip->property("shown").toBool());
     auto *item = title(index);
@@ -94,12 +100,20 @@ void MenuBarStrip::switchTo(int index, bool keyboard) {
     });
 }
 
-bool MenuBarStrip::menuEvent(int index, QEvent *event) {
+bool MenuBarStrip::inOpenMenu(QObject *object) const {
+    if (current < 0 || !qobject_cast<QMenu *>(object)) return false;
+    // A submenu belongs to the menu it was added to.
+    for (; object; object = object->parent())
+        if (object == menus[current]) return true;
+    return false;
+}
+
+bool MenuBarStrip::menuEvent(QMenu *menu, QEvent *event) {
     switch (event->type()) {
     case QEvent::MouseMove: {
         // Pointing at another title while a menu is open switches to its menu.
         const int other = titleAt(static_cast<QMouseEvent *>(event)->globalPosition());
-        if (other >= 0 && other != index) switchTo(other, false);
+        if (other >= 0 && other != current) switchTo(other, false);
         return false;
     }
     case QEvent::MouseButtonPress:
@@ -107,17 +121,19 @@ bool MenuBarStrip::menuEvent(int index, QEvent *event) {
         // A press on the open menu's title closes it; on another title, opens that one.
         const int other = titleAt(static_cast<QMouseEvent *>(event)->globalPosition());
         if (other < 0) return false;
-        if (other == index) menus[index]->hide();
+        if (other == current) menus[current]->hide();
         else switchTo(other, false);
         return true;
     }
     case QEvent::KeyPress: {
         const auto *key = static_cast<QKeyEvent *>(event);
-        const auto *active = menus[index]->activeAction();
-        const int step = key->key() == Qt::Key_Left ? -1 : key->key() == Qt::Key_Right ? 1 : 0;
-        // Right opens a submenu first, as in other menu bars.
+        const auto *active = menu->activeAction();
+        const bool top = menu == menus[current];
+        // Left closes a submenu, and Right opens one, as in other menu bars. Otherwise
+        // they move to the next menu, also from inside a submenu.
+        const int step = key->key() == Qt::Key_Left ? (top ? -1 : 0) : key->key() == Qt::Key_Right ? 1 : 0;
         if (!step || (step > 0 && active && active->menu() && active->isEnabled())) return false;
-        switchTo((index + step + menus.size()) % menus.size(), true);
+        switchTo((current + step + menus.size()) % menus.size(), true);
         return true;
     }
     default:
@@ -127,7 +143,7 @@ bool MenuBarStrip::menuEvent(int index, QEvent *event) {
 
 bool MenuBarStrip::eventFilter(QObject *watched, QEvent *event) {
     if (!strip) return QObject::eventFilter(watched, event);
-    if (current >= 0 && watched == menus[current] && menuEvent(current, event)) return true;
+    if (inOpenMenu(watched) && menuEvent(static_cast<QMenu *>(watched), event)) return true;
     switch (event->type()) {
     case QEvent::ShortcutOverride:
     case QEvent::KeyPress:
