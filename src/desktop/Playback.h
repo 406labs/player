@@ -135,7 +135,7 @@ public:
     // Pause on the current frame during a timing drag, then restore playback without seeking.
     Q_INVOKABLE void holdFrame();
     Q_INVOKABLE void releaseFrame();
-    void setEqualizer(const AudioEqualizer::Levels &value);
+    void setEqualizer(const AudioEqualizer::Sound &value);
     // Seconds that consecutive audio tracks overlap. 0 plays them one after another.
     void setCrossfade(int seconds);
     Q_INVOKABLE void requestPreview(double seconds);
@@ -276,7 +276,7 @@ private:
     std::vector<std::unique_ptr<Deck>> decks;
     Deck *active = nullptr, *outgoing = nullptr;
     std::optional<Next> next;
-    AudioEqualizer::Levels levels{};
+    AudioEqualizer::Sound sound;
     int crossfade = 0;
     // Where playback of this file began, and whether it has no track to blend into.
     double startedAt = 0;

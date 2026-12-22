@@ -67,7 +67,7 @@ Player's packages aren't signed by a registered publisher, so macOS and Windows 
 - **Find a track.** Filter History by **Audio** and search by title or artist. Tracks without cover art show their waveform. Player never changes your files or their tags.
 - **Use the mini player.** Choose **View → Mini Player** to keep the track and its controls in a small floating window. Press **Escape** to switch back.
 - **Pick a visualizer.** Horizon, Mixtape, Orbit or Jellyfish, in their own colors or matched to the album artwork or your theme, under **Settings → Playback → Audio**.
-- **Shape the sound.** Right-click a video or the visualizer and choose **Equalizer** for Flat, Bass boost, Vocal clarity or Custom, where you set five bands yourself.
+- **Shape the sound.** Right-click a video or the visualizer and choose **Equalizer** for Flat, Bass boost, Vocal clarity, Night mode or Custom, where you set five bands yourself.
 - **Keep the music going.** Set audio to **Always load next** and video to **Ask every time**. Player skips videos between tracks in the same folder.
 
 The [guide](src/desktop/README.md) covers the rest: Picture in Picture, themes, audio tracks, Audio Sync, OpenSubtitles, TVmaze, Finder integration and every keyboard shortcut.

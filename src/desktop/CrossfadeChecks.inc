@@ -70,9 +70,14 @@
             if (time(both[0]) > starting + .3 || time(both[1]) > ending + .3) { qCritical("FAIL a paused blend advanced"); return false; }
             const int usual = player.volume();
             player.setVolume(40);
+            prefs->setProperty("equalizer", "night");
+            if (!until("Night mode compresses both tracks in a blend", [&] {
+                return everywhere(both, "af", "acompressor");
+            })) return false;
             prefs->setProperty("equalizer", "bass");
             if (!until("volume and equalizer reach both tracks", [&] {
-                return everywhere(both, "volume", "40") && everywhere(both, "af", "f=60:t=o:w=2:g=6");
+                return everywhere(both, "volume", "40") && everywhere(both, "af", "f=60:t=o:w=2:g=6") &&
+                    !text(both[0], "af").contains("acompressor") && !text(both[1], "af").contains("acompressor");
             })) return false;
             player.togglePause();
             if (!until("resuming continues both tracks", [&] { return sounding() == 2 && time(both[1]) > ending + .5; }) ||

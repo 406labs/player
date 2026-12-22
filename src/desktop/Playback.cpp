@@ -44,7 +44,7 @@ Playback::Deck *Playback::addDeck() {
     mpv_set_option_string(mpv, "volume", QByteArray::number(level).constData());
     mpv_set_option_string(mpv, "speed", QByteArray::number(speed()).constData());
     deck.equalizer->setVolume(level);
-    deck.equalizer->setLevels(levels);
+    deck.equalizer->setSound(sound);
     if (mpv_initialize(mpv) < 0) { decks.pop_back(); return nullptr; }
     mpv_observe_property(mpv, 0, "time-pos", MPV_FORMAT_DOUBLE);
     mpv_observe_property(mpv, 0, "duration", MPV_FORMAT_DOUBLE);
@@ -206,7 +206,7 @@ void Playback::setVolume(int value) {
     }
     // The shape of the fades depends on the volume. Replaced filters lose the cued sound,
     // but a limiter that changes in place keeps the scheduled fades.
-    if (next && (rebuilt || next->linear != Crossfade::linear(level, levels))) uncueNext();
+    if (next && (rebuilt || next->linear != Crossfade::linear(level, sound.levels))) uncueNext();
     protectBlend(false);
     QSettings settings;
     if (settings.value("playbackSettings/rememberVolume", true).toBool()) {
@@ -885,10 +885,10 @@ void Playback::useFirstDeck() {
     active = decks.front().get();
     active->equalizer->end();
 }
-void Playback::setEqualizer(const AudioEqualizer::Levels &value) {
-    if (levels == value) return;
-    levels = value;
-    for (const auto &deck : decks) deck->equalizer->setLevels(levels);
+void Playback::setEqualizer(const AudioEqualizer::Sound &value) {
+    if (sound == value) return;
+    sound = value;
+    for (const auto &deck : decks) deck->equalizer->setSound(sound);
     uncueNext();
     // An equalizer installed now goes after the playing fades, where its limiter can't keep
     // the two tracks together below full level.
@@ -946,7 +946,7 @@ void Playback::cueNext(double left) {
     next->length = length;
     next->ending = duration;
     next->setting = crossfade;
-    next->linear = Crossfade::linear(level, levels);
+    next->linear = Crossfade::linear(level, sound.levels);
     const auto time = QByteArray::number(next->start, 'g', 15);
     // Without this seek, sound that mpv buffered before the fade would play at full level.
     const char *seek[] = {"seek", time.constData(), "absolute+exact", nullptr};
@@ -1040,7 +1040,7 @@ void Playback::endBlend() {
 void Playback::protectBlend(bool reorder) {
     if (!outgoing || !blend) return;
     // Equal-power fades at a high volume or with a boost add up to more than full level.
-    const bool linear = blend->linear || Crossfade::linear(level, levels);
+    const bool linear = blend->linear || Crossfade::linear(level, sound.levels);
     if (linear == blend->linear && !reorder) return;
     blend->linear = linear;
     fadeLast(*outgoing, "@fadeout", Crossfade::fadeOut(blend->fadeOutStart, blend->length, linear));

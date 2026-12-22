@@ -133,11 +133,12 @@ Column {
             SettingsSegments {
                 id: sounds
                 objectName: "equalizerSounds"
-                readonly property var keys: ["flat", "bass", "vocal", "custom"]
+                readonly property var keys: ["flat", "bass", "vocal", "night", "custom"]
+                compact: parent.width < 480
                 x: parent.stacked ? 0 : parent.width - width
                 y: parent.stacked ? heading.height + 8 : 0
                 label: qsTr("Equalizer")
-                options: [qsTr("Flat"), qsTr("Bass boost"), qsTr("Vocal clarity"), qsTr("Custom")]
+                options: [qsTr("Flat"), qsTr("Bass boost"), qsTr("Vocal clarity"), qsTr("Night mode"), qsTr("Custom")]
                 current: keys.indexOf(prefs.equalizer)
                 onChosen: index => {
                     // Scroll along while the bands grow, so they end up in view.

@@ -119,7 +119,7 @@ Preferences::Preferences(Playback &player) : player(player) {
     crossfade = qBound(0, settings.value("crossfade").toInt(), 12);
     player.setCrossfade(crossfade);
     equalizer = settings.value("equalizer").toString();
-    if (equalizer != "bass" && equalizer != "vocal" && equalizer != "custom") equalizer = "flat";
+    if (equalizer != "bass" && equalizer != "vocal" && equalizer != "night" && equalizer != "custom") equalizer = "flat";
     for (size_t i = 0; i < custom.size(); ++i) custom[i] = qBound(-12, settings.value(bandKeys[i]).toInt(), 12);
     applyEqualizer();
     rememberVolume = settings.value("rememberVolume", true).toBool();
@@ -179,7 +179,7 @@ QVariantList Preferences::customBands() const {
 }
 
 void Preferences::applyEqualizer() {
-    player.setEqualizer(equalizer == "custom" ? custom : AudioEqualizer::preset(equalizer));
+    player.setEqualizer(equalizer == "custom" ? AudioEqualizer::Sound{custom} : AudioEqualizer::preset(equalizer));
 }
 
 void Preferences::setCustomBand(int band, int gain) {
