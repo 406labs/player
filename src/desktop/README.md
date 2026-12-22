@@ -118,7 +118,8 @@ Open a local file, drop it into the window, or pass its path on the command line
 | Open subtitle file / find subtitles online | Ctrl+Shift+O / Ctrl+Shift+D |
 | Toggle audio and subtitle sync | Ctrl+S |
 | Move audio and subtitles together | Shift-drag either the waveform or a subtitle block |
-| Save screenshot | C |
+| Save screenshot without subtitles | C |
+| Save screenshot with visible subtitles | Shift+C |
 | Mark clip start / end | Alt+[ / Alt+] |
 | Open or close clip editor | Ctrl+Alt+E |
 | Adjust a focused trim handle by one frame or one second | Left or Right / Shift with Left or Right |
@@ -148,7 +149,9 @@ The default rail follows the Swift controller dimensions. Below 538 logical pixe
 
 Comma and period pause playback and show a Previous frame or Next frame card. When using VideoToolbox, the first backward step switches to software decoding for frame inspection. Resuming playback restores the original decoder setting.
 
-Press **C** during playback or while paused to save the current video frame as a PNG. You can also right-click the video and choose **Save screenshot**. The image excludes controls, menus and subtitle overlays. Each capture gets a separate file, even on the same frame.
+Press **C** or right-click the video and choose **Save screenshot** to save the current frame without subtitles. Press **Shift+C** to include visible subtitles and their styling. If no subtitle is visible, both shortcuts save the same picture and leave your subtitle settings alone.
+
+Both shortcuts work during playback and while paused. Each capture saves a separate PNG without controls or menus, even on the same frame.
 
 Choose a folder in **Settings → Video → Screenshots**. By default, Player looks for your system screenshot folder, then Screenshots under Pictures, Pictures itself and Downloads. **Use default** restores automatic selection.
 

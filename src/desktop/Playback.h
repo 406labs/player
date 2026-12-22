@@ -104,7 +104,7 @@ public:
     Q_INVOKABLE void openAt(const QString &path, double seconds);
     Q_INVOKABLE void showHistory();
     Q_INVOKABLE void reveal();
-    Q_INVOKABLE void saveScreenshot(const QString &folder);
+    Q_INVOKABLE void saveScreenshot(const QString &folder, bool withSubtitles = false);
     Q_INVOKABLE void refreshEpisodes() { if (loaded) scanFolder(); }
     Q_INVOKABLE void respondToNext(bool playNext, bool remember);
     Q_INVOKABLE void dismissError() { fail({}); }

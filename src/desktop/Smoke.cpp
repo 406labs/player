@@ -1075,9 +1075,10 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             QTemporaryDir shots;
             if (!shots.isValid()) return false;
             qualityPrefs->setScreenshotFolder(shots.path());
-            auto *shortcut = root.findChild<QObject *>("captureFrame");
-            const auto saveFrame = [&] {
-                return shortcut && shortcut->property("enabled").toBool() && shortcut->property("sequence") == "C" &&
+            const auto activateScreenshot = [&](bool withSubtitles) {
+                auto *shortcut = root.findChild<QObject *>(withSubtitles ? "captureFrameWithSubtitles" : "captureFrame");
+                return shortcut && shortcut->property("enabled").toBool() &&
+                    shortcut->property("sequence") == (withSubtitles ? "Shift+C" : "C") &&
                     !shortcut->property("autoRepeat").toBool() && QMetaObject::invokeMethod(shortcut, "activated");
             };
             const auto files = [&] { return QDir(shots.path()).entryList({"*.png"}, QDir::Files); };
@@ -1088,44 +1089,86 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             QObject::connect(&player, &Playback::indicatorRequested, &observer, [&](const QString &symbol) {
                 if (symbol == "camera") ++saved;
             });
+            const auto saveFrame = [&](bool withSubtitles, const char *name, auto check) {
+                const auto before = files();
+                return activateScreenshot(withSubtitles) && until(name, [&] {
+                    if (saved != before.size() + 1 || !card("camera", "Screenshot saved") ||
+                        root.property("clipEditing").toBool()) return false;
+                    auto added = files();
+                    for (const auto &file : before)
+                        if (!added.removeOne(file)) return false;
+                    if (added.size() != 1) return false;
+                    const QImage image(shots.filePath(added.first()));
+                    return image.size() == QSize(640, 360) && image.pixelColor(30, 30).red() > 200 && check(image);
+                });
+            };
             player.cycleTrack(false);
             if (!until("subtitle overlay is visible before capture", [&] {
                 return player.subtitles && whitePixels() > 70 && frameCode(video) == previousCode;
             })) return false;
-            const auto position = player.position;
-            if (!saveFrame() || !until("paused screenshot saves the displayed frame without controls or subtitles", [&] {
-                if (saved != 1 || !player.paused || !card("camera", "Screenshot saved") ||
-                    root.property("clipEditing").toBool() || files().size() != 1) return false;
-                const QImage image(shots.filePath(files().first()));
-                if (image.size() != QSize(640, 360) || image.pixelColor(30, 30).red() < 200) return false;
+            const auto matchesFrame = [&](const QImage &image) {
                 int code = 0;
                 for (int bit = 0; bit < 5; ++bit)
                     if (image.pixelColor(376 + 48 * bit, 90).green() > 128) code |= 1 << bit;
+                return code == previousCode;
+            };
+            const auto position = player.position;
+            QImage clean;
+            if (!saveFrame(false, "paused screenshot saves the displayed frame without controls or subtitles", [&](const QImage &image) {
+                if (!player.paused || !matchesFrame(image)) return false;
                 for (int y = 200; y < 360; ++y)
                     for (int x = 0; x < 640; ++x)
                         if (image.pixelColor(x, y).blue() < 200 || image.pixelColor(x, y).red() > 60) return false;
-                return code == previousCode;
+                clean = image;
+                return true;
             })) return false;
-            const auto first = files().first();
-            if (!saveFrame() || !until("a second screenshot preserves the first PNG", [&] {
-                return saved == 2 && files().size() == 2 && files().contains(first) &&
-                    player.paused && frameCode(video) == previousCode;
-            })) {
-                qCritical() << "Screenshots" << files() << "position" << position << player.position;
-                return false;
-            }
-            player.cycleTrack(false);
+            if (!saveFrame(false, "a second screenshot preserves the first PNG", [&](const QImage &image) {
+                return player.paused && frameCode(video) == previousCode && image == clean;
+            })) return false;
+            // Yellow glyphs on the blue half distinguish the chosen style from default white text.
+            if (mpv_set_property_string(player.handle(), "sub-color", "#FFFF00") < 0) return false;
+            if (!until("subtitle style applied before capture", [&] { return whitePixels() < 20; })) return false;
+            const auto styled = [](const QImage &image) {
+                int yellow = 0;
+                for (int y = 200; y < image.height(); ++y)
+                    for (int x = 0; x < image.width(); ++x) {
+                        const auto pixel = image.pixelColor(x, y);
+                        const int level = qMin(pixel.red(), pixel.green());
+                        if (level > 160 && level - pixel.blue() > 60) ++yellow;
+                    }
+                return yellow > 70;
+            };
+            if (!saveFrame(true, "Shift+C captures the paused frame and subtitle styling", [&](const QImage &image) {
+                return player.paused && matchesFrame(image) && styled(image);
+            })) return false;
+            player.toggleSubtitles();
+            if (!until("subtitles hidden before capture", [&] { return !player.subtitles; }) ||
+                !saveFrame(true, "Shift+C matches C and leaves subtitles hidden", [&](const QImage &image) {
+                    return !player.subtitles && image == clean;
+                })) return false;
+            player.toggleSubtitles();
+            if (!until("subtitles restored before playback", [&] { return player.subtitles; })) return false;
+            const double delay = player.subtitleDelay;
+            // At 5.28 s this puts the same frame in the gap between 2.5 and 3 s.
+            player.setDelay(false, 2.5);
+            if (!until("selected track is between cues", [&] { return timing("sub-delay", 2.5); }) ||
+                !saveFrame(true, "Shift+C matches C between cues", [&](const QImage &image) {
+                    return player.subtitles && image == clean;
+                })) return false;
+            player.setDelay(false, delay);
             if (!space() || !until("playback resumes after screenshots", [&] {
                 return !player.paused && player.position > position + .1;
             })) return false;
             const auto playingAt = player.position;
-            if (!saveFrame() || !until("saving a screenshot lets playback continue", [&] {
-                return saved == 3 && files().size() == 3 && card("camera", "Screenshot saved") &&
-                    !player.paused && player.position > playingAt && !root.property("clipEditing").toBool();
+            if (!saveFrame(true, "Shift+C captures styled subtitles during playback", styled)) return false;
+            if (mpv_set_property_string(player.handle(), "sub-color", "#FFFFFF") < 0) return false;
+            if (!saveFrame(false, "saving a screenshot lets playback continue", [&](const QImage &) {
+                return !player.paused && player.position > playingAt;
             })) return false;
             if (!space() || !until("pause after playing screenshot", [&] { return player.paused; })) return false;
+            player.cycleTrack(false);
             qualityPrefs->setScreenshotFolder(shots.filePath("missing"));
-            if (!saveFrame() || !player.error.contains("Settings") || files().size() != 3) return false;
+            if (!activateScreenshot(false) || !player.error.contains("Settings") || files().size() != saved) return false;
             player.dismissError();
             qualityPrefs->setScreenshotFolder({});
         }

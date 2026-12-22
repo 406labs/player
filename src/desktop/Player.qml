@@ -873,6 +873,10 @@ FocusScope {
         enabled: root.canSaveScreenshot; onActivated: root.saveScreenshot()
     }
     Shortcut {
+        objectName: "captureFrameWithSubtitles"; sequence: "Shift+C"; autoRepeat: false
+        enabled: root.canSaveScreenshot; onActivated: playback.saveScreenshot(prefs.screenshotFolder, true)
+    }
+    Shortcut {
         objectName: "cycleAspect"; sequence: "R"; autoRepeat: false
         enabled: root.canControl && playback.hasVideo
         onActivated: playback.chooseAspect((playback.aspectIndex + 1) % playback.aspectRatios.length)
