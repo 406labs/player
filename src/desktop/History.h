@@ -65,6 +65,10 @@ public:
     Q_INVOKABLE QVariantMap progress(double position, double duration) const;
     // Asks for the folder's new location and reattaches its History there.
     Q_INVOKABLE void locate(const QString &folder);
+    // Looks at a folder again, such as after one of its files failed to open.
+    void recheck(const QString &folder);
+    // While History is on screen, notice drives being plugged in or unplugged.
+    Q_INVOKABLE void setWatching(bool enabled);
     // Points History at a moved folder that holds at least one of its files.
     bool relocate(const QString &from, const QString &to);
     // Tests replace the mounted volumes. An empty source restores the system's.
@@ -81,6 +85,7 @@ private:
     void forgetRemoval();
     void scan(const QString &folder);
     void watchMounts();
+    void pollMounts();
     QHash<QString, bool> folderTypes(const QString &folder, QStringList *bookmarked = nullptr) const;
     struct Section {
         QStringList files;
@@ -105,6 +110,7 @@ private:
     QString mounts;
     QFutureWatcher<QString> *mountPoll = nullptr;
     int quietPolls = 0;
+    bool watching = false;
     std::function<QList<Volume>()> volumes = mountedVolumes;
     std::function<QString()> mountState = mountSignature;
     std::function<Volume(const QString &)> volumeAt = volumeOf;

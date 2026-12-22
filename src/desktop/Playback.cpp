@@ -755,6 +755,8 @@ void Playback::openAt(const QString &path, double seconds) {
     const QFileInfo info(path);
     if (!info.isFile() || !info.isReadable() || !History::supportsMedia(info)) {
         fail(tr("Cannot open %1").arg(path));
+        // Its drive may have been unplugged since History last looked.
+        history.recheck(info.absolutePath());
         return;
     }
     resetMedia();

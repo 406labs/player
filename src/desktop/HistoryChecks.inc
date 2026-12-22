@@ -283,7 +283,7 @@
             })) return false;
             if (!QDir().rename(drive, drives.path() + "/unplugged")) return false;
             history.setVolumes(mountedAt({}));
-            history.refresh();
+            // History notices the drive leaving while it's on screen.
             if (!until("an unplugged drive's card asks for it by name and keeps its progress and still", [&] {
                 const auto group = onlyCard();
                 auto *place = cardChild("historyPlaceText"), *locate = cardChild("locateFolder");

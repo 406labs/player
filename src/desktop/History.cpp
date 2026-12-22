@@ -231,30 +231,11 @@ History::History() {
     removalTimer.setSingleShot(true);
     removalTimer.setTimerType(Qt::PreciseTimer);
     connect(&removalTimer, &QTimer::timeout, this, &History::forgetRemoval);
-    // Look for a returning drive while a card waits for one. Listing volumes can
-    // stall on an offline network drive, so it runs off the interface thread.
+    // Look for drives coming and going while History is on screen or a card waits
+    // for one. Listing volumes can stall on an offline network drive, so it runs
+    // off the interface thread.
     mountTimer.setInterval(3000);
-    connect(&mountTimer, &QTimer::timeout, this, [this] {
-        if (mountPoll) return;
-        mountPoll = new QFutureWatcher<QString>(this);
-        connect(mountPoll, &QFutureWatcherBase::finished, this, [this, poll = mountPoll] {
-            poll->deleteLater();
-            mountPoll = nullptr;
-            const auto now = poll->result();
-            if (!mountTimer.isActive()) return;
-            // A network path such as \\nas\share comes back without mounting anything,
-            // so look again every 30 seconds as well.
-            if (now == mounts && ++quietPolls < 10) return;
-            quietPolls = 0;
-            // The first look also catches a drive mounted while its folder was scanned.
-            mounts = now;
-            QStringList waiting;
-            for (auto it = folders.cbegin(); it != folders.cend(); ++it)
-                if (it->place == Whereabouts::Disconnected) waiting << it.key();
-            for (const auto &folder : std::as_const(waiting)) scan(folder);
-        });
-        mountPoll->setFuture(QtConcurrent::run(mountState));
-    });
+    connect(&mountTimer, &QTimer::timeout, this, &History::pollMounts);
     QSettings settings;
     if (settings.contains(key)) {
         entries = QJsonDocument::fromJson(settings.value(key).toByteArray()).array().toVariantList();
@@ -587,15 +568,52 @@ void History::scan(const QString &folder) {
     }));
 }
 
+void History::pollMounts() {
+    if (mountPoll) return;
+    mountPoll = new QFutureWatcher<QString>(this);
+    connect(mountPoll, &QFutureWatcherBase::finished, this, [this, poll = mountPoll] {
+        poll->deleteLater();
+        mountPoll = nullptr;
+        const auto now = poll->result();
+        if (!mountTimer.isActive()) return;
+        // A network path such as \\nas\share comes back without mounting anything,
+        // so look at waiting cards again every 30 seconds as well.
+        const bool changed = now != mounts;
+        if (!changed && ++quietPolls < 10) return;
+        quietPolls = 0;
+        // The first look also catches a drive mounted while its folder was scanned.
+        const bool first = mounts.isNull();
+        mounts = now;
+        // A drive came or went, which is rare: look at every card again.
+        QStringList stale;
+        for (auto it = folders.cbegin(); it != folders.cend(); ++it)
+            if (it->place == Whereabouts::Disconnected || (changed && !first)) stale << it.key();
+        for (const auto &folder : std::as_const(stale)) scan(folder);
+    });
+    mountPoll->setFuture(QtConcurrent::run(mountState));
+}
+
 void History::watchMounts() {
     const bool waiting = std::any_of(folders.cbegin(), folders.cend(),
                                      [](const Folder &folder) { return folder.place == Whereabouts::Disconnected; });
-    if (waiting && !mountTimer.isActive()) {
-        mounts.clear();
+    if ((waiting || (watching && !folders.isEmpty())) && !mountTimer.isActive()) {
+        mounts = QString();
+        quietPolls = 0;
         mountTimer.start();
-    } else if (!waiting) {
+        pollMounts(); // Note the drives now, so one unplugged in the next seconds counts.
+    } else if (!waiting && !(watching && !folders.isEmpty())) {
         mountTimer.stop();
     }
+}
+
+void History::setWatching(bool enabled) {
+    if (watching == enabled) return;
+    watching = enabled;
+    watchMounts();
+}
+
+void History::recheck(const QString &folder) {
+    if (folders.contains(folder)) scan(folder);
 }
 
 void History::setVolumes(std::function<QList<Volume>()> source) {

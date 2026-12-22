@@ -40,6 +40,7 @@ Rectangle {
         if (!historyModel.reveal(folder)) unavailable.open()
     }
     onVisibleChanged: {
+        historyModel.setWatching(visible)
         if (visible) {
             search.clear()
             cards.toTop()
@@ -54,6 +55,7 @@ Rectangle {
     }
     Component.onCompleted: {
         historyModel.setNeedsProgress(tvmaze.needsProgress)
+        historyModel.setWatching(visible)
         if (visible) {
             historyModel.refresh()
             search.forceActiveFocus()
