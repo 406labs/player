@@ -54,15 +54,33 @@
                     return menu->property("opened").toBool() && command && command->isVisible() && command->isEnabled();
                 })) return false;
                 openSubmenu(item("menuEqualizer"));
-                auto *preset = item((QByteArray("menuPreset_") + name).constData());
-                if (!until("the submenu marks the current sound and fits inside Player", [&] {
+                const auto presetRow = [&](const char *key) {
+                    return visualChild(content, (QByteArray("menuPreset_") + key).constData());
+                };
+                if (!until("the submenu explains all five presets and marks the current sound inside Player", [&] {
+                    QSet<QString> explanations;
                     for (const char *key : {"flat", "bass", "vocal", "night", "custom"}) {
-                        auto *row = item((QByteArray("menuPreset_") + key).constData());
+                        auto *row = presetRow(key);
                         if (!row || !row->isVisible() || !root.boundingRect().contains(row->mapRectToScene(row->boundingRect())) ||
                             row->property("checked").toBool() != (QSettings().value("playbackSettings/equalizer", "flat") == key)) return false;
+                        auto *detail = visualChild(row, "presetDescription");
+                        if (!detail || !detail->isVisible() || detail->property("truncated").toBool() ||
+                            !row->boundingRect().contains(detail->mapRectToItem(row, detail->boundingRect()))) return false;
+                        explanations.insert(detail->property("text").toString());
                     }
-                    return true;
+                    return explanations.size() == 5 && !explanations.contains(QString());
                 })) return false;
+                auto *preset = presetRow(name);
+                if (paused && QByteArray(name) == "bass") {
+                    auto *night = presetRow("night");
+                    pointer(night, .5, QEvent::MouseMove);
+                    if (!until("reading Night mode leaves Flat checked and the track paused", [&] {
+                        return night->property("highlighted").toBool() && presetRow("flat")->property("checked").toBool() &&
+                            player.paused && QSettings().value("playbackSettings/equalizer", "flat") == "flat";
+                    })) return false;
+                    if (!output.isEmpty()) capture().save(output + ".equalizer-menu.png");
+                }
+                if (!output.isEmpty() && window.width() == 320) capture().save(output + ".equalizer-menu-small.png");
                 click(preset, .5);
                 if (!until("the preset applies without opening Settings or changing playback state", [&] {
                     return !menu->property("visible").toBool() && !preset->isVisible() && !item("settingsWindow")->isVisible() &&
@@ -390,5 +408,6 @@
                     item("audioPresentation")->property("stateLabel") == "Playing";
             })) return false;
             if (!output.isEmpty()) capture().save(output + ".audio-small.png");
+            if (!choosePreset("flat")) return false;
             window.resize(full);
         }
