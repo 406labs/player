@@ -303,7 +303,7 @@ void Preferences::chooseClipFolder() {
 }
 
 void Preferences::setClipFolder(const QString &folder) {
-    clipOverride = QDir::toNativeSeparators(folder);
+    clipOverride = folder.isEmpty() ? QString() : QDir::toNativeSeparators(QDir::cleanPath(folder));
     if (customClipFolder()) settings.setValue("clipFolder", clipOverride);
     else settings.remove("clipFolder");
     emit clipFolderChanged();

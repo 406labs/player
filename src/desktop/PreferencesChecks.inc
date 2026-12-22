@@ -165,6 +165,19 @@
                     return !defaultFolder.isEmpty() && qualityPrefs->screenshotFolder() == defaultFolder &&
                         !QSettings().contains("playbackSettings/screenshotFolder");
                 })) return false;
+            const auto defaultClips = qualityPrefs->clipFolder();
+            qualityPrefs->setClipFolder(customFolder + "/");
+            if (!until("Video shows and remembers the chosen clip folder in the same card", [&] {
+                auto *path = item("clipFolder");
+                return path && path->property("text").toString().endsWith(QDir::toNativeSeparators(customFolder)) &&
+                    path->parentItem() == item("screenshotFolder")->parentItem() &&
+                    QSettings().value("playbackSettings/clipFolder") == QDir::toNativeSeparators(customFolder);
+            })) return false;
+            if (!QMetaObject::invokeMethod(item("resetClipFolder"), "clicked") ||
+                !until("Use default restores the clip folder", [&] {
+                    return defaultClips.endsWith("Player Clips") && qualityPrefs->clipFolder() == defaultClips &&
+                        !QSettings().contains("playbackSettings/clipFolder");
+                })) return false;
             QMetaObject::invokeMethod(item("videoCompletionChoice"), "chosen", Q_ARG(int, 3));
             if (!until("video autoplay changes without affecting audio", [&] {
                 return player.videoPolicy() == "never" && player.audioPolicy() == "ask" &&
