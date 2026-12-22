@@ -167,7 +167,8 @@ PanelPopup {
                     Entry { action: qsTr("Shift from selected line 0.1s / 0.01s"); keys: panel.primary + "← / → · " + panel.primaryShift + "← / →" }
                     Entry { action: qsTr("Stretch around the pinned line"); keys: panel.primary + "← / →" }
 
-                    Section { text: qsTr("Clip export") }
+                    Section { text: qsTr("Screenshots & clips") }
+                    Entry { action: qsTr("Save screenshot"); keys: "C" }
                     Entry { action: qsTr("Mark clip start / end"); keys: panel.alt + "[ / " + panel.alt + "]" }
                     Entry { action: qsTr("Export clip"); keys: panel.primaryAlt + "E" }
                     Entry { action: qsTr("Trim by frame / second"); keys: "← / → · " + panel.shift + "← / →" }

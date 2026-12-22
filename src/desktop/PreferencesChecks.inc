@@ -152,6 +152,19 @@
                     item("videoCompletionChoice") && !item("audioCompletionChoice") &&
                     item("timelinePreviews") && item("autoIntro") && !item("visualizer_horizon") && !hasSharedControls();
             }) || !shot("playback")) return false;
+            const auto defaultFolder = qualityPrefs->screenshotFolder();
+            const auto customFolder = QFileInfo(originalFile).absolutePath();
+            qualityPrefs->setScreenshotFolder(customFolder);
+            if (!until("Video shows and remembers the chosen screenshot folder", [&] {
+                auto *path = item("screenshotFolder");
+                return path && path->property("text").toString().contains(QDir::toNativeSeparators(customFolder)) &&
+                    QSettings().value("playbackSettings/screenshotFolder") == QDir::toNativeSeparators(customFolder);
+            })) return false;
+            if (!QMetaObject::invokeMethod(item("resetScreenshotFolder"), "clicked") ||
+                !until("Use default restores the automatic screenshot folder", [&] {
+                    return !defaultFolder.isEmpty() && qualityPrefs->screenshotFolder() == defaultFolder &&
+                        !QSettings().contains("playbackSettings/screenshotFolder");
+                })) return false;
             QMetaObject::invokeMethod(item("videoCompletionChoice"), "chosen", Q_ARG(int, 3));
             if (!until("video autoplay changes without affecting audio", [&] {
                 return player.videoPolicy() == "never" && player.audioPolicy() == "ask" &&

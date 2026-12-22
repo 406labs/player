@@ -40,6 +40,7 @@
 #include <QQuickItem>
 #include <QScreen>
 #include <QStyleHints>
+#include <QTemporaryDir>
 #include <QThread>
 #include <cmath>
 #include "PlaybackSoak.h"
@@ -1070,6 +1071,56 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             previousCode = expected;
         }
         pointer(video, .7, QEvent::MouseMove);
+        {
+            QTemporaryDir shots;
+            if (!shots.isValid()) return false;
+            qualityPrefs->setScreenshotFolder(shots.path());
+            auto *shortcut = root.findChild<QObject *>("captureFrame");
+            const auto saveFrame = [&] {
+                return shortcut && shortcut->property("enabled").toBool() && shortcut->property("sequence") == "C" &&
+                    !shortcut->property("autoRepeat").toBool() && QMetaObject::invokeMethod(shortcut, "activated");
+            };
+            const auto files = [&] { return QDir(shots.path()).entryList({"*.png"}, QDir::Files); };
+            player.cycleTrack(false);
+            if (!until("subtitle overlay is visible before capture", [&] {
+                return player.subtitles && whitePixels() > 70 && frameCode(video) == previousCode;
+            })) return false;
+            const auto position = player.position;
+            if (!saveFrame() || !until("paused screenshot saves the displayed frame without controls or subtitles", [&] {
+                if (!player.paused || !card("camera", "Screenshot saved") ||
+                    root.property("clipEditing").toBool() || files().size() != 1) return false;
+                const QImage image(shots.filePath(files().first()));
+                if (image.size() != QSize(640, 360) || image.pixelColor(30, 30).red() < 200) return false;
+                int code = 0;
+                for (int bit = 0; bit < 5; ++bit)
+                    if (image.pixelColor(376 + 48 * bit, 90).green() > 128) code |= 1 << bit;
+                for (int y = 200; y < 360; ++y)
+                    for (int x = 0; x < 640; ++x)
+                        if (image.pixelColor(x, y).blue() < 200 || image.pixelColor(x, y).red() > 60) return false;
+                return code == previousCode;
+            })) return false;
+            const auto first = files().first();
+            if (!saveFrame() || !until("a second screenshot preserves the first PNG", [&] {
+                return files().size() == 2 && files().contains(first) && player.paused && frameCode(video) == previousCode;
+            })) {
+                qCritical() << "Screenshots" << files() << "position" << position << player.position;
+                return false;
+            }
+            player.cycleTrack(false);
+            if (!space() || !until("playback resumes after screenshots", [&] {
+                return !player.paused && player.position > position + .1;
+            })) return false;
+            const auto playingAt = player.position;
+            if (!saveFrame() || !until("saving a screenshot lets playback continue", [&] {
+                return files().size() == 3 && card("camera", "Screenshot saved") &&
+                    !player.paused && player.position > playingAt && !root.property("clipEditing").toBool();
+            })) return false;
+            if (!space() || !until("pause after playing screenshot", [&] { return player.paused; })) return false;
+            qualityPrefs->setScreenshotFolder(shots.filePath("missing"));
+            if (!saveFrame() || !player.error.contains("Settings") || files().size() != 3) return false;
+            player.dismissError();
+            qualityPrefs->setScreenshotFolder({});
+        }
         click(item("back"), .5);
         if (!until("backward skip clamps to zero and shows feedback", [&] {
             return player.position < .2 && feedback->isVisible() && feedback->property("symbol") == "skipBack"
@@ -1688,7 +1739,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             auto *bg = menu->property("background").value<QQuickItem *>();
             return menu->property("opened").toBool() && !menu->property("dim").toBool()
                 && bg && root.boundingRect().contains(bg->mapRectToScene(bg->boundingRect()))
-                && item("menuJump") && item("menuHelp")
+                && item("menuJump") && item("menuHelp") && item("menuScreenshot") && item("menuScreenshot")->isEnabled()
                 && item("menuEqualizer") && !item("menuEqualizer")->isVisible() && !item("menuEqualizer")->isEnabled()
                 && !toggle->property("enabled").toBool();
         })) return false;
@@ -1811,6 +1862,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         if (!until("audio exits video PiP and offers the mini player", [&] {
             return player.loaded && player.audioOnly() && pip->isEnabled() && pip->property("label") == "Mini player" &&
                 !cycleAspect->property("enabled").toBool() && !aspectMenu->isEnabled() &&
+                !root.property("canSaveScreenshot").toBool() && !item("menuScreenshot")->isEnabled() &&
                 !root.property("compact").toBool() && player.position > .1 && window.size() == QSize(800,546);
         })) return false;
         player.requestPreview(2);
