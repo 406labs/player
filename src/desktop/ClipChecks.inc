@@ -98,23 +98,24 @@
             // Presets select from the playhead inside the open editor.
             const double savedDelay = player.subtitleDelay;
             player.setDelay(false, .5);
-            player.seek(3.2);
-            if (!until("seek between two corrected lines", [&] { return std::abs(player.position - 3.2) < .1; })) return false;
+            player.seek(1.);
+            if (!until("seek into the first corrected line", [&] { return std::abs(player.position - 1.) < .1; })) return false;
             clips.toggle();
             if (!until("clip editor opens for presets", [&] { return clips.isEditing() && drawer->opacity() == 1; })) return false;
-            if (!until("subtitle line preset is off between lines", [&] {
-                return !clips.hasLine() && !item("clipLinePreset")->isEnabled();
+            if (!until("subtitle line preset selects the line on screen", [&] {
+                click(item("clipLinePreset"), .5);
+                return std::abs(clips.start() - .6) < .001 && std::abs(clips.end() - 3.) < .001;
             })) return false;
-            const double before = clips.start();
+            clips.scrub(3.2);
+            if (!until("scrub into the gap after the line", [&] { return std::abs(player.position - 3.2) < .1 && player.paused; })) return false;
             click(item("clipLinePreset"), .5);
-            if (clips.start() != before) {
-                qCritical() << "FAIL a gap between subtitle lines changed the clip range";
+            if (!item("clipLinePreset")->isEnabled() || std::abs(clips.start() - .6) > .001 || std::abs(clips.end() - 3.) > .001) {
+                qCritical() << "FAIL the line that just ended stays selectable in the gap after it" << clips.start() << clips.end();
                 return false;
             }
+            qInfo("PASS the line that just ended stays selectable in the gap after it");
             clips.scrub(4.);
-            if (!until("subtitle line preset turns on inside a paused line", [&] {
-                return std::abs(player.position - 4.) < .1 && player.paused && clips.hasLine() && item("clipLinePreset")->isEnabled();
-            })) return false;
+            if (!until("scrub into a corrected line", [&] { return std::abs(player.position - 4.) < .1 && player.paused; })) return false;
             auto *mode = item("clipOutputChoice");
             auto *caption = item("clipSubtitleChoice");
             if (!mode || !caption) return false;
@@ -157,7 +158,10 @@
             // One-click exports skip the editor, name the clip by its start and keep playback as it was.
             player.setDelay(false, .5);
             player.seek(4.);
-            if (!until("seek into the corrected line for a one-click export", [&] { return std::abs(player.position - 4.) < .1; })) return false;
+            if (!until("the corrected line is on screen for a one-click export", [&] {
+                double shown = 0;
+                return std::abs(player.position - 4.) < .1 && mpv_get_property(player.handle(), "sub-start", MPV_FORMAT_DOUBLE, &shown) >= 0 && shown == 3.;
+            })) return false;
             QDir quick(destination.filePath("Quick"));
             // The line appears shortly after the seek lands.
             if (!until("one-click line export starts", [&] {

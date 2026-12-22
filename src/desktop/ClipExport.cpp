@@ -17,11 +17,11 @@ ClipExport::ClipExport(Playback &player) : player(player) {
     connect(&player, &Playback::changed, this, &ClipExport::availabilityChanged);
     connect(&player, &Playback::tracksChanged, this, &ClipExport::availabilityChanged);
     connect(&player.navigation, &Navigation::bookmarksChanged, this, &ClipExport::availabilityChanged);
-    connect(&player, &Playback::subtitleLineChanged, this, &ClipExport::lineChanged);
-    connect(&player, &Playback::tracksChanged, this, &ClipExport::lineChanged);
+    connect(&player, &Playback::subtitleLineChanged, this, &ClipExport::remember);
     connect(&player, &Playback::mediaChanging, this, [this] {
         if (editing) toggle();
         markedStart = markedEnd = -1;
+        seen.clear();
     });
     previewTimer.setInterval(30);
     connect(&previewTimer, &QTimer::timeout, this, &ClipExport::updatePreview);
@@ -100,15 +100,44 @@ QVariantList ClipExport::formats() const {
     return list;
 }
 
+void ClipExport::remember() {
+    auto *mpv = player.handle();
+    int64_t track = -1;
+    double first = 0, last = 0;
+    if (mpv_get_property(mpv, "sid", MPV_FORMAT_INT64, &track) < 0 ||
+        mpv_get_property(mpv, "sub-start", MPV_FORMAT_DOUBLE, &first) < 0 ||
+        mpv_get_property(mpv, "sub-end", MPV_FORMAT_DOUBLE, &last) < 0 || !(last > first)) return;
+    for (const auto &line : std::as_const(seen))
+        if (line.track == track && line.first == first) return;
+    seen.append({track, first, last});
+    if (seen.size() > 2000) seen.removeFirst();
+}
+
 ClipRange ClipExport::line() const {
     auto *mpv = player.handle();
+    int64_t track = -1;
     double first = 0, last = 0, speed = 1, delay = 0;
-    if (!player.subtitles || mpv_get_property(mpv, "sub-start", MPV_FORMAT_DOUBLE, &first) < 0 ||
-        mpv_get_property(mpv, "sub-end", MPV_FORMAT_DOUBLE, &last) < 0) return {};
-    // mpv reports the line's own times. The screen shows them after the track's timing corrections.
+    if (mpv_get_property(mpv, "sid", MPV_FORMAT_INT64, &track) < 0) return {};
+    // mpv reports a line's own times. The screen shows them after the track's timing corrections,
+    // and a track with scoped shifts plays from a retimed copy with its own id.
     mpv_get_property(mpv, "sub-speed", MPV_FORMAT_DOUBLE, &speed);
     mpv_get_property(mpv, "sub-delay", MPV_FORMAT_DOUBLE, &delay);
-    return {player.duration, qMax(0., first * speed + delay), qMin(player.duration, last * speed + delay)};
+    const auto range = [&](double from, double to) {
+        return ClipRange{player.duration, qMax(0., from * speed + delay), qMin(player.duration, to * speed + delay)};
+    };
+    if (mpv_get_property(mpv, "sub-start", MPV_FORMAT_DOUBLE, &first) >= 0 &&
+        mpv_get_property(mpv, "sub-end", MPV_FORMAT_DOUBLE, &last) >= 0 && range(first, last).valid())
+        return range(first, last);
+    // Between lines, the one just heard. Before any, the next one.
+    ClipRange previous, next;
+    for (const auto &line : seen) {
+        const auto candidate = range(line.first, line.last);
+        if (line.track != track || !candidate.valid()) continue;
+        if (candidate.end <= player.position) {
+            if (player.position - candidate.end <= 60 && (!previous.valid() || candidate.end > previous.end)) previous = candidate;
+        } else if (candidate.start - player.position <= 60 && (!next.valid() || candidate.start < next.start)) next = candidate;
+    }
+    return previous.valid() ? previous : next;
 }
 
 ClipRange ClipExport::last(double seconds) const {
@@ -127,7 +156,7 @@ void ClipExport::quickExport(const QString &range, int mode, const QString &fold
     const auto bounds = range == "line" ? line() : range == "bookmarks" ? surrounding()
                       : number && seconds > 0 ? last(seconds) : ClipRange{};
     if (!bounds.valid()) {
-        emit player.indicatorRequested(range == "line" ? "cc" : "scissors", range == "line" ? tr("No subtitle line on screen") :
+        emit player.indicatorRequested(range == "line" ? "cc" : "scissors", range == "line" ? tr("No subtitle line near the playhead") :
                                        range == "bookmarks" ? tr("No bookmarks around the playhead") : tr("Nothing has played yet"), -1);
         return;
     }
@@ -302,7 +331,7 @@ void ClipExport::selectLine() {
     stopPreview();
     const auto bounds = line();
     if (!bounds.valid()) {
-        emit player.indicatorRequested("cc", tr("No subtitle line at the playhead"), -1);
+        emit player.indicatorRequested("cc", tr("No subtitle line near the playhead"), -1);
         return;
     }
     select(bounds.start, bounds.end);

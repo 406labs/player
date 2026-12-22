@@ -18,8 +18,6 @@ class ClipExport final : public QObject {
     Q_PROPERTY(bool canUseBookmarks READ canUseBookmarks NOTIFY availabilityChanged)
     // The outputs this file offers, as {mode, title}, for exports that skip the editor.
     Q_PROPERTY(QVariantList formats READ formats NOTIFY availabilityChanged)
-    // Whether a subtitle line is on screen to clip.
-    Q_PROPERTY(bool hasLine READ hasLine NOTIFY lineChanged)
     Q_PROPERTY(QStringList modes MEMBER modes NOTIFY prepared)
     Q_PROPERTY(QStringList subtitles MEMBER subtitles NOTIFY prepared)
     Q_PROPERTY(QString audioTitle MEMBER audioTitle NOTIFY prepared)
@@ -41,7 +39,6 @@ public:
     bool previewing() const { return previewTimer.isActive(); }
     bool canExport() const;
     bool canUseBookmarks() const;
-    bool hasLine() const { return line().valid(); }
     bool hasVideo() const { return job.videoStream >= 0; }
     double start() const { return job.range.start; }
     double end() const { return job.range.end; }
@@ -75,7 +72,6 @@ signals:
     void prepared();
     void progressChanged();
     void subtitleSuggested(int subtitle);
-    void lineChanged();
 private:
     Playback &player;
     ClipFormat job;
@@ -95,7 +91,12 @@ private:
     ClipRange surrounding() const;
     QVariantList formats() const;
     static QString title(ClipFormat::Mode mode);
-    // The line on screen after its track's timing corrections, or an invalid range.
+    // Lines mpv has shown, in the track's own times, so a line stays in reach after it ends.
+    struct Seen { qint64 track; double first, last; };
+    QList<Seen> seen;
+    void remember();
+    // The line on screen, else the last shown line that ended within a minute, else the next one
+    // within a minute, after the track's timing corrections. Invalid when there is none.
     ClipRange line() const;
     ClipRange last(double seconds) const;
     void prepare();

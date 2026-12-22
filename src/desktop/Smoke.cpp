@@ -1904,7 +1904,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
                 auto *custom = visualChild(content, "menuClipCustom");
                 auto *lineRow = visualChild(content, "menuClip_line");
                 return lastRow && lastRow->isVisible() && lastRow->isEnabled() && custom && custom->property("text") == "Custom…" &&
-                    lineRow && lineRow->isEnabled() == clips.hasLine();
+                    lineRow && lineRow->isEnabled();
             })) return false;
             openSubmenu(lastRow);
             QQuickItem *joined = nullptr;
