@@ -282,6 +282,7 @@ private:
     QTimer sleepFallback;
     void updateSleep();
     void sleepExpired();
+    void fadeForSleep(double from);
     void stopForSleep();
     void placeSleepFade();
     void removeSleepFade();

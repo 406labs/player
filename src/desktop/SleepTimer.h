@@ -28,7 +28,6 @@ public:
     std::function<qint64()> clock;
     // The length of a minute in milliseconds. Shorter in tests.
     void setMinute(int milliseconds);
-    int minute() const { return minuteLength; }
 
     QStringList options() const;
     int choice() const { return chosen; }

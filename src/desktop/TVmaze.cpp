@@ -666,6 +666,20 @@ QVariantMap TVmaze::metadata(const QString &file, const QStringList &files, cons
     return result;
 }
 
+int TVmaze::later(const QString &file, const QStringList &files) const {
+    const int current = files.indexOf(QFileInfo(file).fileName());
+    if (current < 0) return 0;
+    const int byName = int(files.size()) - current - 1;
+    if (!state->on("order")) return byName;
+    auto catalog = state->catalogs.constFind(state->matched.value(file)["id"].toInt());
+    if (catalog == state->catalogs.cend()) return byName;
+    const auto here = catalog->refs(files[current]);
+    if (here.isEmpty()) return byName;
+    return int(std::count_if(files.cbegin(), files.cend(), [&](const QString &name) {
+        const auto refs = catalog->refs(name);
+        return !refs.isEmpty() && refs.first() > here.last();
+    }));
+}
 int TVmaze::adjacent(const QString &file, const QStringList &files, int direction) const {
     if (direction != 1 && direction != -1) return -1;
     const int current = files.indexOf(QFileInfo(file).fileName());

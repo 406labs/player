@@ -294,8 +294,49 @@
                 const auto heard = player.audibleHandles();
                 return heard.size() == 2 && std::all_of(heard.begin(), heard.end(), [&](mpv_handle *mpv) { return filters(mpv).contains("sleepfade"); });
             }) || !until("both tracks stop", [&] { return !timer.active() && player.paused; })) return false;
+
+            // With Always load next and crossfade, the timer's last track still plays alone to its end.
+            timer.setMinute(60000);
+            if (!play("Tones/1.flac", 5)) return false;
+            timer.choose(SleepTimer::Episodes1);
+            size_t heard = 0;
+            if (!until("the last track never blends, even with Always load next", [&] {
+                heard = qMax(heard, size_t(player.audibleHandles().size()));
+                return stoppedAt("1.flac", true);
+            }) || heard != 1) {
+                qCritical() << "FAIL the last track played alone" << heard;
+                return false;
+            }
+
             prefs->setProperty("crossfade", 0);
             player.setAudioPolicy("ask");
+
+            // A minute fade that is interrupted leaves nothing behind.
+            timer.setMinute(100);
+            if (!play("Tones/1.flac", .5)) return false;
+            timer.choose(SleepTimer::Minutes15);
+            if (!until("a minute fade starts before Next", fading)) return false;
+            player.stepEpisode(1);
+            if (!until("Next during the fade plays the next track at full level", [&] {
+                return player.title == "2.flac" && player.loaded && !player.paused && !fading() && !timer.active();
+            })) return false;
+            timer.choose(SleepTimer::Minutes15);
+            if (!until("a minute fade starts before a seek", fading)) return false;
+            const double before = player.position;
+            player.seek(.2);
+            if (!until("a seek during the fade starts it over from there", [&] {
+                return fading() && filters(player.handle()).contains("st=0.2") && player.position < before && !player.paused;
+            }) || !until("the restarted fade still pauses", [&] { return player.paused && !timer.active() && !fading(); })) return false;
+            player.togglePause();
+            timer.choose(SleepTimer::Minutes15);
+            if (!until("a minute fade starts before Cancel", fading)) return false;
+            timer.cancel();
+            {
+                const double at = player.position;
+                if (!until("cancelling during the fade keeps playing at full level", [&] {
+                    return !fading() && !player.paused && player.position > at + 5;
+                })) return false;
+            }
 
             // The mini player shows the notice and a compact warning.
             timer.setMinute(60000);

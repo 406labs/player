@@ -487,6 +487,8 @@ void Playback::updateOrder() {
         nextIndex = after;
         emit folderChanged();
     }
+    // An episode order that arrives late changes what autoplay opens next.
+    updateFollowing();
 }
 
 void Playback::scanFolder(int direction) {
@@ -534,7 +536,8 @@ int Playback::autoplayFollowing(QString *path) const {
                                                : candidates.indexOf(current.fileName()) + 1;
     if (following < 0 || following >= candidates.size()) return 0;
     if (path) *path = current.dir().filePath(candidates.at(following));
-    return int(candidates.size()) - following;
+    // Episode order can differ from name order.
+    return hasVideo && ordering ? qMax(1, ordering->later(file, candidates)) : int(candidates.size()) - following;
 }
 void Playback::updateFollowing() {
     if (loaded && episode >= 0) sleep.setFollowing(autoplayFollowing(nullptr));
@@ -654,6 +657,8 @@ void Playback::seekTo(double seconds, bool forward, bool feedback) {
         seekTarget = target;
         seekTimeout.start();
         startedAt = qMin(startedAt, target);
+        // A minute timer's fade starts over from where the seek lands, so it still fades before the pause.
+        if (sleepFade && !sleepFade->final) fadeForSleep(target);
     }
     // Further skips in the same event turn accumulate from the requested time.
     position = target;
@@ -1216,18 +1221,21 @@ void Playback::updateSleep() {
 }
 void Playback::sleepExpired() {
     if (!loaded || paused || completed) { sleep.end(); return; }
-    // Fade every track that is heard from where it is now, so a blend fades out too.
+    double time = 0;
+    mpv_get_property(handle(), "time-pos", MPV_FORMAT_DOUBLE, &time);
+    fadeForSleep(time);
+    dropNext();
+}
+void Playback::fadeForSleep(double from) {
     constexpr double length = 5;
-    sleepFade = SleepFade{};
-    for (auto *deck : {active, outgoing}) {
-        if (!deck) continue;
+    // Fade every track that is heard, so a blend fades out too. Each one fades by its own time.
+    sleepFade = SleepFade{false, from + length, {{active, Crossfade::sleepOut(from, length)}}};
+    if (outgoing) {
         double time = 0;
-        mpv_get_property(deck->client.get(), "time-pos", MPV_FORMAT_DOUBLE, &time);
-        sleepFade->filters.append({deck, Crossfade::sleepOut(time, length)});
-        if (deck == active) sleepFade->end = time + length;
+        mpv_get_property(outgoing->client.get(), "time-pos", MPV_FORMAT_DOUBLE, &time);
+        sleepFade->filters.append({outgoing, Crossfade::sleepOut(time, length)});
     }
     placeSleepFade();
-    dropNext();
     sleepFallback.start(int((length / speed() + 2) * 1000));
 }
 void Playback::placeSleepFade() {
@@ -1241,6 +1249,8 @@ void Playback::removeSleepFade() {
     for (const auto &[deck, value] : placed) filter(*deck, "remove", "@sleepfade");
 }
 void Playback::stopForSleep() {
+    // Letting go of the timeline or a timing drag keeps the pause.
+    resumeAfterScrub = resumeAfterHold = false;
     // At the end of a file, finishPlayback has already paused and saved.
     if (!completed) {
         setPaused(true);

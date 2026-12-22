@@ -39,6 +39,8 @@ public:
     Q_INVOKABLE QVariantMap metadata(const QString &path, const QStringList &files, const QStringList &finished) const;
     Q_INVOKABLE void prepareOrder(const QString &path);
     Q_INVOKABLE int adjacent(const QString &path, const QStringList &files, int direction) const;
+    // How many of the files come after this one, in episode order when that is on.
+    int later(const QString &path, const QStringList &files) const;
     Q_INVOKABLE void prepareHints(const QString &path);
     Q_INVOKABLE QVariantMap hints(const QString &path) const;
 signals:
