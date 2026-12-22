@@ -14,6 +14,7 @@ Item {
             else if (symbol === "volume") controls.notice = Math.round(progress * 100) + "%"
             // The option alone fits beside the buttons.
             else if (symbol === "sleep") controls.notice = sleepTimer.active ? sleepTimer.options[sleepTimer.choice] : text
+            else if (symbol === "loop") controls.notice = abLoop.shortNotice
             else return
             noticeShown.restart()
         }

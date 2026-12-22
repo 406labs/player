@@ -188,6 +188,7 @@ DesktopMenus::DesktopMenus(QQuickWindow &window, QQuickItem &root, Playback &pla
     auto *next = add(play, tr("Next File"), "N", [&player] { player.stepEpisode(1); });
     add(play, tr("Jump to Time, Chapters and Bookmarks…"), primary + "J", invoke("jumpToTime"));
     add(play, tr("Add Bookmark"), "B", &player.navigation, &Navigation::markCurrent);
+    auto *loop = add(play, tr("Mark Loop Start"), "L", &player.abLoop, &ABLoop::cycle);
     play->addSeparator();
     auto *mute = add(play, tr("Mute"), "M", &player, &Playback::toggleMute);
     add(play, tr("Next Audio Track"), "A", [&player] { player.cycleTrack(true); });
@@ -199,6 +200,8 @@ DesktopMenus::DesktopMenus(QQuickWindow &window, QQuickItem &root, Playback &pla
         const auto left = player.sleep.remaining();
         sleepMenu->setTitle(left.isEmpty() ? tr("Sleep Timer") : tr("Sleep Timer · %1").arg(left));
         title(mute, player.volume() ? tr("Mute") : tr("Unmute"));
+        title(loop, player.abLoop.looping() ? tr("Clear Loop") : player.abLoop.pending() ? tr("Mark Loop End") : tr("Mark Loop Start"));
+        loop->setEnabled(root.property("canControl").toBool() && !root.property("clipEditing").toBool());
         prev->setEnabled(root.property("canStep").toBool() && player.hasPrevious());
         next->setEnabled(root.property("canStep").toBool() && player.hasNext());
     });

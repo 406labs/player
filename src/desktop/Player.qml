@@ -552,6 +552,12 @@ FocusScope {
                 }
             }
         }
+        // After the submenus, so their rows stay in view in a small window.
+        Command {
+            objectName: "menuLoop"; glyph: "loop"; keys: "L"
+            text: abLoop.looping ? qsTr("Clear loop") : abLoop.pending ? qsTr("Mark loop end") : qsTr("Mark loop start")
+            enabled: !clips.editing; onTriggered: abLoop.cycle()
+        }
         Divider {}
         Command {
             glyph: "previous"; text: (segments.dismissed & 1) ? qsTr("Restore intro") : qsTr("Dismiss intro")
@@ -1051,6 +1057,7 @@ FocusScope {
         event.accepted = true
     }
     Shortcut { sequence: "I"; enabled: root.canControl; onActivated: segments.skip() }
+    Shortcut { objectName: "cycleLoop"; sequence: "L"; autoRepeat: false; enabled: root.canControl && !clips.editing; onActivated: abLoop.cycle() }
     Shortcut { sequence: "M"; enabled: root.canControl; onActivated: playback.toggleMute() }
     Shortcut { sequences: ["P", "F7"]; autoRepeat: false; enabled: root.canControl; onActivated: playback.stepEpisode(-1) }
     Shortcut { sequences: ["N", "F9"]; autoRepeat: false; enabled: root.canControl; onActivated: playback.stepEpisode(1) }

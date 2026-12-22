@@ -13,6 +13,7 @@
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QScopedValueRollback>
 #include <QSettings>
 #include <cmath>
 #include <utility>
@@ -722,6 +723,7 @@ void Playback::togglePause() {
     if (!current && sleepFade && !sleepFade->final) return stopForSleep();
     if (current) restoreDecoder();
     if (mpv_get_property(handle(), "eof-reached", MPV_FORMAT_FLAG, &eof) >= 0 && eof) {
+        QScopedValueRollback replay(abLoop.exempt, true);
         seekTo(0, false, false);
         current = 1;
     }
@@ -747,6 +749,8 @@ void Playback::seekTo(double seconds, bool forward, bool feedback) {
     backstepAfterRestart = false;
     clearCompletion();
     const double target = qBound(0., seconds, duration);
+    // A scrub is judged once, where it is released.
+    if (!scrubbing) abLoop.judge(target);
     if (!seekTimeout.isActive() || seekTarget != target) {
         const auto time = QByteArray::number(target, 'g', 15);
         endBlend();
@@ -1000,6 +1004,15 @@ void Playback::finishPlayback() {
     if (!loaded || completed || scrubbing || (seekInProgress() && position < duration - .05)) return;
     int eof = 0;
     if (mpv_get_property(handle(), "eof-reached", MPV_FORMAT_FLAG, &eof) < 0 || !eof) return;
+    if (abLoop.looping()) {
+        // mpv returns to the loop start itself at the end of the file. Should it stop there
+        // instead, the loop goes on rather than the file completing.
+        QScopedValueRollback own(abLoop.exempt, true);
+        seekTo(abLoop.start(), false, false);
+        if (setPaused(false) >= 0) paused = false;
+        emit changed();
+        return;
+    }
     cancelScrubAndSeek();
     endBlend();
     dropNext();
@@ -1140,8 +1153,9 @@ void Playback::updateBlend() {
     // mpv reports the end of a track before its last sound is heard. Ending the blend
     // then would also skip the end of the fade in, which clicks.
     if (outgoing && !seekInProgress() && position >= blendEnd) endBlend();
-    // The sleep timer's last file, or its fade, never blends into another track.
-    if (!crossfade || completionPolicy() != "always" || clipEditing || sleepFade || sleep.stopsAfterThisFile()) { dropNext(); return; }
+    // The sleep timer's last file, or its fade, never blends into another track, and another
+    // track would end the loop, or a mark waiting for its end.
+    if (!crossfade || completionPolicy() != "always" || clipEditing || sleepFade || sleep.stopsAfterThisFile() || abLoop.active()) { dropNext(); return; }
     // Previous and Next wait for the folder. Don't start another track meanwhile.
     if (stepping || paused || scrubbing || holding || seekInProgress() || duration <= 0) return;
     constexpr double lead = 10;

@@ -213,6 +213,35 @@
             if (QFile::remove(music.filePath("Gone/2.flac")) && !until("a track keeps playing when the next one disappears", [&] {
                 return player.position > 5 && player.loaded && player.title == "1.flac" && sounding() == 1 && !text(player.handle(), "af").contains("fade");
             })) return false;
+            {
+                // A loop keeps the next track away, even while only its start is marked.
+                auto &loop = player.abLoop;
+                const auto single = [&] {
+                    return player.title == "1 First.flac" && player.audibleHandles().size() == 1 && sounding() == 1 &&
+                        !text(player.handle(), "af").contains("fade");
+                };
+                if (!play("1 First.flac", 12) || !loopKey() || !loop.pending()) return false;
+                player.seek(16.8);
+                if (!until("a loop start marked near the end of a track holds off the blend", [&] {
+                    return loop.pending() && player.position > 19.4 && single();
+                })) return false;
+                if (!loopKey() || !loop.looping()) return false;
+                double last = player.position;
+                int returns = 0;
+                bool alone = true;
+                if (!until("a loop to the end of a track repeats at full level without the next track", [&] {
+                    alone = alone && single();
+                    if (player.position < last - 2) ++returns;
+                    last = player.position;
+                    // The second L already went back to the start once.
+                    return returns >= 1;
+                }) || !alone) {
+                    qCritical() << "FAIL another track joined the loop" << returns << player.title << player.audibleHandles().size()
+                                << sounding() << text(player.handle(), "af");
+                    return false;
+                }
+                loopKey();
+            }
             player.setAudioPolicy("ask");
             prefs->setProperty("crossfade", 0);
         }

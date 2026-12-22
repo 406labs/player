@@ -60,6 +60,9 @@ Item {
             case "markStart": case "markEnd":
                 if (glyph.symbol === "markEnd") { c.translate(24,0); c.scale(-1,1) }
                 line([10,4,5,4,5,20,10,20]); line([5,12,21,12]); break
+            case "loop":
+                line([4,14,4,10,7,7,20,7]); line([17,4,20,7,17,10])
+                line([20,10,20,14,17,17,4,17]); line([7,14,4,17,7,20]); break
             case "camera":
                 line([2,7,7,7,9,4,15,4,17,7,22,7,22,20,2,20,2,7])
                 c.beginPath(); c.arc(12,13,4,0,Math.PI*2); c.stroke(); break

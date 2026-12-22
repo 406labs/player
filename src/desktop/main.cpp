@@ -665,6 +665,7 @@ int main(int argc, char **argv) {
     engine.rootContext()->setContextProperty("tvmaze", &tvmaze);
     engine.rootContext()->setContextProperty("historyModel", &history);
     engine.rootContext()->setContextProperty("nav", &player.navigation);
+    engine.rootContext()->setContextProperty("abLoop", &player.abLoop);
     engine.rootContext()->setContextProperty("prefs", &preferences);
     engine.rootContext()->setContextProperty("playback", &player);
     engine.rootContext()->setContextProperty("sleepTimer", &player.sleep);
