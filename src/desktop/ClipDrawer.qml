@@ -333,21 +333,4 @@ Rectangle {
             }
         }
     }
-    Rectangle {
-        visible: !clips.editing && (clips.running || !!clips.output || !!clips.error)
-        anchors.bottom: parent.top; width: parent.width; height: 44; color: ui.panel
-        RowLayout {
-            anchors.fill: parent; anchors.margins: 12; spacing: 8
-            Hint {
-                Layout.fillWidth: true; Layout.minimumWidth: 0
-                text: clips.error || (clips.output ? qsTr("Clip exported") : qsTr("Exporting clip · %1%").arg(Math.floor(clips.progress * 100)))
-            }
-            SettingsButton { visible: clips.running; text: qsTr("Details"); onClicked: clips.toggle() }
-            SettingsButton { visible: !!clips.output; text: qsTr("Show files"); onClicked: clips.reveal() }
-            SettingsButton {
-                text: clips.running ? qsTr("Cancel") : qsTr("Dismiss")
-                onClicked: clips.running ? clips.cancel() : clips.dismiss()
-            }
-        }
-    }
 }

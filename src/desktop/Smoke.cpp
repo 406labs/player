@@ -1923,7 +1923,16 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
                 qCritical() << clips.property("error") << clips.property("output");
                 return false;
             }
-            clips.dismiss();
+            auto *status = item("clipStatus");
+            if (!status || !until("a saved clip reports itself with a pill above the controls", [&] {
+                return status->isVisible() && item("clipStatusMain")->property("text") == "Clip saved · Show" &&
+                    status->mapToScene({}).y() + status->height() <= item("rail")->mapToScene({}).y();
+            })) return false;
+            if (!output.isEmpty()) capture().save(output + ".clip-saved.png");
+            click(item("clipStatusClose"), .5);
+            if (!until("dismissing the clip pill hides it", [&] {
+                return !status->isVisible() && clips.property("output").toString().isEmpty();
+            })) return false;
             prefs->setProperty("clipFolder", QString());
             rightClickViewport();
             if (!until("reopen playback menu after a one-click clip", [&] { return menu->property("opened").toBool(); })) return false;

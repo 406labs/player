@@ -216,6 +216,11 @@ void ClipExport::prepare() {
 void ClipExport::toggle() {
     if (editing) {
         stopPreview();
+        // What the panel already showed needs no second report once it closes.
+        if (!running()) {
+            error.clear();
+            output.clear();
+        }
         if (player.mediaPath() == job.source) {
             markedStart = start();
             markedEnd = end();

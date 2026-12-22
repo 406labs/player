@@ -822,6 +822,48 @@ FocusScope {
             onClicked: subtitleSync.dismissFix()
         }
     }
+    // Clips exported from the menu, or left exporting when the clip panel closes, report here.
+    Row {
+        id: clipStatus
+        objectName: "clipStatus"
+        property bool cancelled: false
+        anchors { left: parent.left; bottom: rail.top
+                  leftMargin: (episodes.visible ? episodes.x + episodes.width : 0) + (root.compact ? 12 : 24)
+                  bottomMargin: root.compact ? 12 : 24 }
+        visible: root.loaded && !root.miniPlayer && !clips.editing && !root.modalOpen && (clips.running || !!clips.output || !!clips.error)
+        spacing: 4
+        Pill {
+            id: clipResult
+            objectName: "clipStatusMain"
+            symbol: clips.running ? "scissors" : clips.output ? "folder" : "alert"
+            text: clips.running ? qsTr("Exporting clip · %1%").arg(Math.floor(clips.progress * 100))
+                : clips.output ? qsTr("Clip saved · Show") : clipStatus.cancelled ? qsTr("Export cancelled") : qsTr("Clip not exported")
+            ToolTip.visible: hovered && !!ToolTip.text; ToolTip.delay: 500
+            ToolTip.text: clips.output || clips.error
+            Accessible.description: ToolTip.text
+            onClicked: if (clips.output) { clips.reveal(); clips.dismiss() }
+        }
+        Pill {
+            objectName: "clipStatusClose"
+            symbol: "close"; Accessible.name: clips.running ? qsTr("Cancel export") : qsTr("Dismiss")
+            ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: Accessible.name
+            onClicked: {
+                if (!clips.running) return clips.dismiss()
+                clipStatus.cancelled = true
+                clips.cancel()
+            }
+        }
+        // Saved clips and cancellations clear themselves. Other errors wait to be read.
+        Timer {
+            interval: 8000
+            running: clipStatus.visible && !clips.running && (!!clips.output || clipStatus.cancelled) && !clipResult.hovered
+            onTriggered: clips.dismiss()
+        }
+        Connections {
+            target: clips
+            function onChanged() { if (!clips.output && !clips.error && !clips.running) clipStatus.cancelled = false }
+        }
+    }
     FeedbackCard {
         id: feedback
         objectName: "feedback"
