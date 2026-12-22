@@ -38,11 +38,11 @@ Column {
         }
     }
     SettingsCard {
-        SettingsText { heading: true; text: qsTr("Screenshots") }
+        SettingsText { heading: true; text: qsTr("Screenshots and clips") }
         SettingsText {
             objectName: "screenshotFolder"
             secondary: true
-            text: qsTr("Save PNGs to %1").arg(prefs.screenshotFolder)
+            text: qsTr("Save screenshots to %1").arg(prefs.screenshotFolder)
         }
         Flow {
             width: parent.width; spacing: 8
@@ -55,6 +55,25 @@ Column {
                 text: qsTr("Use default")
                 enabled: prefs.customScreenshotFolder
                 onClicked: prefs.screenshotFolder = ""
+            }
+        }
+        Rectangle { width: parent.width; height: 1; color: ui.border }
+        SettingsText {
+            objectName: "clipFolder"
+            secondary: true
+            text: qsTr("Save clips from the Export clip menu to %1").arg(prefs.clipFolder)
+        }
+        Flow {
+            width: parent.width; spacing: 8
+            SettingsButton {
+                text: qsTr("Choose folder…")
+                onClicked: prefs.chooseClipFolder()
+            }
+            SettingsButton {
+                objectName: "resetClipFolder"
+                text: qsTr("Use default")
+                enabled: prefs.customClipFolder
+                onClicked: prefs.clipFolder = ""
             }
         }
     }

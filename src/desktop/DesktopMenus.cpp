@@ -90,9 +90,34 @@ DesktopMenus::DesktopMenus(QQuickWindow &window, QQuickItem &root, Playback &pla
     gated(file, add(file, tr("Find Subtitles Online…"), primary + "Shift+D", invoke("openDownloads")), "canControl");
     file->addSeparator();
     gated(file, add(file, tr("Save Screenshot"), "C", invoke("saveScreenshot")), "canSaveScreenshot");
-    auto *clip = gated(file, add(file, tr("Export Clip…"), primary + "Alt+E", invoke("toggleClipEditor")), "canEditClip");
-    connect(file, &QMenu::aboutToShow, clip, [clip, &root, title] {
-        title(clip, root.property("clipEditing").toBool() ? tr("Close Clip Editor") : tr("Export Clip…"));
+    // Each range exports straight to the clips folder in a format the file offers. Custom opens the editor.
+    auto *clips = file->addMenu(tr("Export Clip"));
+    connect(file, &QMenu::aboutToShow, clips, [clips, &root] {
+        clips->menuAction()->setEnabled(root.property("canEditClip").toBool());
+    });
+    connect(clips, &QMenu::aboutToShow, clips, [clips, &root, keys, title, custom = primary + "Alt+E"] {
+        clips->clear();
+        const auto formats = root.property("clipFormats").toList();
+        const bool ready = root.property("canQuickClip").toBool();
+        const auto range = [&](const QString &text, const QString &name, bool enabled) {
+            auto *menu = clips->addMenu(text);
+            menu->setEnabled(enabled);
+            for (const auto &value : formats) {
+                const auto format = value.toMap();
+                menu->addAction(format.value("title").toString(), [&root, name, mode = format.value("mode")] {
+                    QMetaObject::invokeMethod(&root, "quickClip", Q_ARG(QVariant, name), Q_ARG(QVariant, mode));
+                });
+            }
+        };
+        range(tr("Current Subtitle Line"), "line", ready);
+        range(tr("Last 10 Seconds"), "last10", ready);
+        range(tr("Last 20 Seconds"), "last20", ready);
+        range(tr("Last 60 Seconds"), "last60", ready);
+        range(tr("Between Bookmarks"), "bookmarks", root.property("canClipBookmarks").toBool());
+        clips->addSeparator();
+        auto *editor = clips->addAction(QString(), [&root] { QMetaObject::invokeMethod(&root, "toggleClipEditor"); });
+        keys(editor, custom);
+        title(editor, root.property("clipEditing").toBool() ? tr("Close Clip Editor") : tr("Custom…"));
     });
     gated(file, add(file, tr("Playback History"), primary + "Shift+H", &player, &Playback::showHistory), "canControl");
     file->addSeparator();

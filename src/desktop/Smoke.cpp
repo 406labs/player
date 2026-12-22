@@ -1887,6 +1887,69 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             rightClickViewport();
             if (!until("reopen playback menu", [&] { return menu->property("opened").toBool(); })) return false;
         }
+        {
+            // Export clip > Last 10 seconds > a format saves straight to the clips folder.
+            auto &clips = *qobject_cast<ClipExport *>(qmlContext(&root)->contextProperty("clips").value<QObject *>());
+            auto *prefs = qmlContext(&root)->contextProperty("prefs").value<QObject *>();
+            QTemporaryDir folder;
+            if (!folder.isValid() || !prefs) return false;
+            prefs->setProperty("clipFolder", folder.filePath("Clips"));
+            const bool wasPaused = player.paused;
+            auto *clipRow = item("menuClip");
+            if (!clipRow || !clipRow->isVisible() || !clipRow->isEnabled()) return false;
+            openSubmenu(clipRow);
+            QQuickItem *lastRow = nullptr;
+            if (!until("export clip submenu offers ranges and the editor", [&] {
+                lastRow = visualChild(content, "menuClip_last10");
+                auto *custom = visualChild(content, "menuClipCustom");
+                auto *lineRow = visualChild(content, "menuClip_line");
+                return lastRow && lastRow->isVisible() && lastRow->isEnabled() && custom && custom->property("text") == "Custom…" &&
+                    lineRow && lineRow->isEnabled();
+            })) return false;
+            openSubmenu(lastRow);
+            QQuickItem *joined = nullptr;
+            // Click only once the third level has finished opening, as a pointer would reach it.
+            if (!until("last 10 seconds offers every output of the file", [&] {
+                joined = visualChild(content, "menuClip_last10_0");
+                auto *formats = joined ? joined->property("menu").value<QObject *>() : nullptr;
+                return joined && joined->isVisible() && visualChild(content, "menuClip_last10_3") &&
+                    joined->property("text") == "Video + audio · one file" && formats && formats->property("opened").toBool();
+            })) return false;
+            if (!output.isEmpty()) capture().save(output + ".clip-menu.png");
+            pointer(joined, .5, QEvent::MouseMove);
+            click(joined, .5);
+            if (!until("a format from the menu exports to the clips folder without the editor", [&] {
+                return !menu->property("visible").toBool() && !clips.isEditing() && !clips.running() &&
+                    clips.property("output").toString().startsWith(QDir(folder.filePath("Clips")).path()) &&
+                    player.paused == wasPaused;
+            })) {
+                qCritical() << clips.property("error") << clips.property("output") << "menu" << menu->property("visible")
+                            << "editing" << clips.isEditing() << "running" << clips.running() << "paused" << player.paused << wasPaused
+                            << "item" << joined->isVisible() << joined->isEnabled() << joined->mapRectToScene(joined->boundingRect())
+                            << "window" << window.size();
+                return false;
+            }
+            auto *status = item("clipStatus");
+            if (!status || !until("a saved clip reports itself with a pill above the controls", [&] {
+                return status->isVisible() && item("clipStatusMain")->property("text") == "Clip saved · Show" &&
+                    status->mapToScene({}).y() + status->height() <= item("rail")->mapToScene({}).y();
+            })) return false;
+            if (!output.isEmpty()) capture().save(output + ".clip-saved.png");
+            player.sleep.choose(SleepTimer::Episodes1);
+            if (!until("sleep warning sits above the clip controls", [&] {
+                auto *warning = item("sleepWarning");
+                return warning && warning->isVisible() && status->isVisible() &&
+                    warning->mapRectToScene(warning->boundingRect()).bottom() <= status->mapToScene({}).y();
+            })) return false;
+            player.sleep.clear();
+            click(item("clipStatusClose"), .5);
+            if (!until("dismissing the clip pill hides it", [&] {
+                return !status->isVisible() && clips.property("output").toString().isEmpty();
+            })) return false;
+            prefs->setProperty("clipFolder", QString());
+            rightClickViewport();
+            if (!until("reopen playback menu after a one-click clip", [&] { return menu->property("opened").toBool(); })) return false;
+        }
         pointer(item("menuJump"), .5, QEvent::MouseMove);
         if (!until("playback menu highlights navigation on hover", [&] {
             return item("menuJump")->property("highlighted").toBool();
@@ -2244,6 +2307,30 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             return data.contains("0:00:02.00,0:00:03.50") && data.contains("{\\i1\\k15\\fad(150,300)}Styled, text{\\i0}")
                 && data.contains("{\\move(5,6,7,8,30,60)}Literal \\k10");
         })) return false;
+        {
+            // A clip of an ASS track keeps its styles in an ASS sidecar, retimed like the sync export.
+            auto &clips = *qobject_cast<ClipExport *>(qmlContext(&root)->contextProperty("clips").value<QObject *>());
+            player.seek(6);
+            if (!until("seek to the end of a styled clip", [&] { return std::abs(player.position - 6.) < .005; })) return false;
+            clips.quickExport("last3", ClipFormat::Audio, directory.filePath("Clips"));
+            if (!until("styled clip export finished", [&] { return !clips.running() && !clips.property("output").toString().isEmpty(); })) {
+                qCritical() << clips.property("error");
+                return false;
+            }
+            const QDir clip(clips.property("output").toString());
+            QFile script(clip.filePath(clip.dirName() + ".ass"));
+            const auto text = script.open(QFile::ReadOnly) ? script.readAll() : QByteArray();
+            // FFmpeg writes this unstyled fixture's layer as Marked=0.
+            if (!text.startsWith("[Script Info]\nScriptType: v4.00+") ||
+                !text.contains(",0:00:00.00,0:00:00.50,Default,,0,0,0,,{\\i1\\k15\\fad(150,300)}Styled, text{\\i0}\n") ||
+                !text.contains(",0:00:02.00,0:00:03.00,Default,,0,0,0,,{\\move(5,6,7,8,30,60)}Literal \\k10\n") ||
+                !clip.entryList({"*.srt"}, QDir::Files).isEmpty()) {
+                qCritical() << "FAIL styled clip keeps ASS" << text << clip.entryList();
+                return false;
+            }
+            qInfo("PASS styled clip keeps ASS");
+            clips.dismiss();
+        }
         sync->setActive(false);
 #include "AudioSyncChecks.inc"
 #include "CrossfadeChecks.inc"

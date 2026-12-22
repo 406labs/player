@@ -90,6 +90,7 @@ Preferences::Preferences(Playback &player) : player(player) {
     }
     settings.beginGroup("playbackSettings");
     screenshotOverride = settings.value("screenshotFolder").toString();
+    clipOverride = settings.value("clipFolder").toString();
     appearance = settings.value("appearance").toMap();
     if (!appearance.contains("selected")) appearance.insert("selected", settings.value("defaultTheme", 3));
     controller = settings.value("controller").toMap();
@@ -289,8 +290,28 @@ void Preferences::setScreenshotFolder(const QString &folder) {
     emit screenshotFolderChanged();
 }
 
+QString Preferences::clipFolder() const {
+    if (customClipFolder()) return clipOverride;
+    auto parent = QStandardPaths::writableLocation(QStandardPaths::MoviesLocation);
+    if (parent.isEmpty()) parent = QDir::homePath();
+    return QDir::toNativeSeparators(QDir(parent).filePath("Player Clips"));
+}
+
+void Preferences::chooseClipFolder() {
+    const auto folder = QFileDialog::getExistingDirectory(nullptr, tr("Choose clip folder"), clipFolder());
+    if (!folder.isEmpty()) setClipFolder(folder);
+}
+
+void Preferences::setClipFolder(const QString &folder) {
+    clipOverride = folder.isEmpty() ? QString() : QDir::toNativeSeparators(QDir::cleanPath(folder));
+    if (customClipFolder()) settings.setValue("clipFolder", clipOverride);
+    else settings.remove("clipFolder");
+    emit clipFolderChanged();
+}
+
 void Preferences::resetPlayback() {
     setScreenshotFolder({});
+    setClipFolder({});
     audioView = "horizon";
     audioColors = "original";
     audioIntensity = "normal";

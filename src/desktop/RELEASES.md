@@ -4,6 +4,20 @@ Player shows these notes in **Settings → Updates → What’s New** and **Help
 
 Give each version a `## X.Y.Z (YYYY-MM-DD)` heading, newest first, with the planned release date. Inside it, use `###` headings, paragraphs and single-level `-` lists with bold, code and links. Leave downloads and install steps to the GitHub release. Player also reads that page to preview an available update, skipping sections whose heading starts with Install, Upgrading or Download.
 
+## 1.8.0 (2026-12-22)
+
+### Screenshots with subtitles
+
+Press **Shift+C** to save the current frame with the subtitles on screen, styled as you see them. **C** still saves a clean frame. Both go to the folder set in **Settings → Video → Screenshots**.
+
+### Update checks you can see
+
+While Player checks for updates, History shows a small spinner and **Checking for updates…** in its toolbar. During playback the status appears in the window title instead, so it stays off the video.
+
+### Picture in picture
+
+- You can move and resize picture in picture while Player asks whether to load the next video.
+
 ## 1.7.0 (2026-12-22)
 
 ### Equalizer for video

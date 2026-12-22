@@ -319,6 +319,70 @@ QByteArray SubtitleTiming::retimeSrt(const QByteArray &source, double start, dou
     return output.toUtf8();
 }
 
+// Scale only timing arguments inside override blocks, leaving coordinates, colours and plain text alone.
+QString SubtitleTiming::scaleEffects(const QString &text, double rate) {
+    static const QRegularExpression block(R"(\{[^}]*\})");
+    static const QRegularExpression command(
+        R"(\\(?:k|K|kf|ko|kt)(\d+)|\\fad\((\d+),(\d+)\)|)"
+        R"(\\fade\([^,]+,[^,]+,[^,]+,(\d+),(\d+),(\d+),(\d+)\)|)"
+        R"(\\move\([^,]+,[^,]+,[^,]+,[^,]+,(\d+),(\d+)\)|\\t\((\d+),(\d+),)");
+    QString output;
+    qsizetype copied = 0;
+    auto blocks = block.globalMatch(text);
+    while (blocks.hasNext()) {
+        const auto part = blocks.next();
+        auto tags = command.globalMatch(part.captured());
+        while (tags.hasNext()) {
+            const auto tag = tags.next();
+            for (int i = 1; i <= tag.lastCapturedIndex(); ++i) {
+                if (tag.capturedStart(i) < 0) continue;
+                bool valid;
+                const auto duration = tag.captured(i).toUInt(&valid);
+                if (!valid) continue;
+                const auto start = part.capturedStart() + tag.capturedStart(i);
+                output += text.mid(copied, start - copied) + QString::number(qRound64(duration * rate));
+                copied = part.capturedStart() + tag.capturedEnd(i);
+            }
+        }
+    }
+    return output + text.mid(copied);
+}
+
+QByteArray SubtitleTiming::retimeAss(const QByteArray &source, double start, double end) const {
+    const auto seconds = [](const QString &stamp) {
+        const auto fields = stamp.split(':');
+        return fields.size() == 3 ? fields[0].toDouble() * 3600 + fields[1].toDouble() * 60 + fields[2].toDouble() : -1.;
+    };
+    const auto stamp = [](double time) {
+        const auto cs = qRound64(time * 100);
+        return QString::asprintf("%lld:%02lld:%02lld.%02lld", cs / 360000, cs / 6000 % 60, cs / 100 % 60, cs % 100);
+    };
+    QStringList output;
+    int count = 0;
+    for (const auto &line : QString::fromUtf8(source).remove('\r').split('\n')) {
+        if (!line.startsWith("Dialogue:")) {
+            output << line;
+            continue;
+        }
+        auto fields = line.split(',');
+        if (fields.size() < 10) continue;
+        const double first = seconds(fields[1]), last = seconds(fields[2]);
+        if (first < 0 || last <= first) continue;
+        const double lower = qMax(start, videoTime(first, first)), upper = qMin(end, videoTime(last, first));
+        if (!(upper > lower) || qRound64((upper - start) * 100) <= qRound64((lower - start) * 100)) continue;
+        fields[1] = stamp(lower - start);
+        fields[2] = stamp(upper - start);
+        if (rate != 1) {
+            const auto dialogue = fields.mid(9).join(',');
+            fields.resize(9);
+            fields << scaleEffects(dialogue, rate);
+        }
+        output << fields.join(',');
+        ++count;
+    }
+    return count ? output.join('\n').toUtf8() : QByteArray{};
+}
+
 SubtitleTiming PlaybackRecord::subtitleTiming(const QString &key) const {
     SubtitleTiming timing;
     timing.offset = delay(false, key);

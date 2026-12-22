@@ -25,6 +25,7 @@ Rectangle {
             strip.fit()
         }
         function onRangeChanged() { first.refresh(); last.refresh() }
+        function onSubtitleSuggested(subtitle) { caption.currentIndex = subtitle }
     }
     component Hint: Text {
         color: ui.muted; font.pixelSize: 11; textFormat: Text.PlainText; elide: Text.ElideRight
@@ -247,6 +248,29 @@ Rectangle {
                 width: parent.width; spacing: 14
                 Boundary { id: first; trailing: false }
                 Boundary { id: last; trailing: true }
+                Row {
+                    spacing: 5; enabled: drawer.editable
+                    Hint { text: qsTr("Select"); anchors.verticalCenter: parent.verticalCenter }
+                    SmallButton {
+                        objectName: "clipLinePreset"; text: qsTr("Subtitle line")
+                        help: qsTr("Select the subtitle line on screen, or the one that just ended, with its text")
+                        onClicked: { clips.selectLine(); strip.fit() }
+                    }
+                    Repeater {
+                        model: [10, 20, 60]
+                        SmallButton {
+                            required property int modelData
+                            objectName: "clipLast" + modelData; text: qsTr("Last %1 s").arg(modelData)
+                            help: qsTr("Select the %1 seconds before the playhead").arg(modelData)
+                            onClicked: { clips.selectLast(modelData); strip.fit() }
+                        }
+                    }
+                    SmallButton {
+                        objectName: "clipBookmarksPreset"; text: qsTr("Bookmarks")
+                        help: qsTr("Select from the bookmark before the playhead to the one after it")
+                        onClicked: { clips.selectBookmarks(); strip.fit() }
+                    }
+                }
                 Hint {
                     visible: form.width >= 720
                     text: Qt.platform.os === "osx" ? qsTr("Scroll to pan · ⌘ scroll to zoom") : qsTr("Scroll to pan · Ctrl scroll to zoom")
@@ -262,7 +286,7 @@ Rectangle {
                     Keys.onEscapePressed: drawer.forceActiveFocus()
                 }
                 SettingsChoice {
-                    id: outputMode
+                    id: outputMode; objectName: "clipOutputChoice"
                     label: qsTr("Output"); model: clips.modes
                     Layout.fillWidth: true; Layout.preferredWidth: 280; Layout.preferredHeight: 20
                     enabled: drawer.editable
@@ -298,7 +322,7 @@ Rectangle {
                     text: clips.audioTitle && clips.modes[outputMode.currentIndex] !== qsTr("Video only")
                           ? qsTr("Audio: %1").arg(clips.audioTitle) : ""
                 }
-                Hint { visible: !drawer.narrow; text: "MP4 · M4A · SRT" }
+                Hint { visible: !drawer.narrow; text: "MP4 · M4A · SRT/ASS" }
             }
             Hint {
                 width: parent.width; maximumLineCount: 2; wrapMode: Text.Wrap
@@ -306,23 +330,6 @@ Rectangle {
                 text: clips.error || (clips.output ? qsTr("Clip exported") :
                     !drawer.valid ? qsTr("Enter valid start and end times within this file.") :
                     qsTr("Drag the handles to trim, the top of the selection to move it, or the pictures to scrub. − / + adjusts one frame."))
-            }
-        }
-    }
-    Rectangle {
-        visible: !clips.editing && (clips.running || !!clips.output || !!clips.error)
-        anchors.bottom: parent.top; width: parent.width; height: 44; color: ui.panel
-        RowLayout {
-            anchors.fill: parent; anchors.margins: 12; spacing: 8
-            Hint {
-                Layout.fillWidth: true; Layout.minimumWidth: 0
-                text: clips.error || (clips.output ? qsTr("Clip exported") : qsTr("Exporting clip · %1%").arg(Math.floor(clips.progress * 100)))
-            }
-            SettingsButton { visible: clips.running; text: qsTr("Details"); onClicked: clips.toggle() }
-            SettingsButton { visible: !!clips.output; text: qsTr("Show files"); onClicked: clips.reveal() }
-            SettingsButton {
-                text: clips.running ? qsTr("Cancel") : qsTr("Dismiss")
-                onClicked: clips.running ? clips.cancel() : clips.dismiss()
             }
         }
     }
