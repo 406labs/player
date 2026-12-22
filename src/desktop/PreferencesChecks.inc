@@ -586,8 +586,7 @@
                 auto *context = qmlContext(&root)->engine()->rootContext();
                 auto *updater = context->contextProperty("updater").value<QObject *>();
                 const auto count = shipped->property("releases").toList().size();
-                struct Found final : QQmlPropertyMap { Found() : QQmlPropertyMap(this, nullptr) {} } found;
-                for (const auto *name : {"version", "beta", "automatic", "progress"}) found.insert(name, updater->property(name));
+                SmokeUpdater found(updater);
                 found.insert("phase", "available");
                 found.insert("available", "9.1.0");
                 found.insert("status", "Player 9.1.0 is available (80.0 MB).");

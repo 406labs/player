@@ -48,6 +48,11 @@ Item {
             case "warning": line([12,3,22,21,2,21,12,3]); line([12,9,12,14]); circle(12,17,1,true); break
             case "play": line([5,3,21,12,5,21],true); break
             case "next": line([3,4,17,12,3,20],true); c.fillRect(17,4,4,16); break
+            case "checking":
+                c.lineWidth = 2.5
+                c.globalAlpha = .3; circle(12,12,9)
+                c.globalAlpha = 1; c.beginPath(); c.arc(12,12,9,-Math.PI/2,0); c.stroke()
+                break
             case "update":
                 circle(12,12,11,true)
                 c.globalCompositeOperation = "destination-out"
