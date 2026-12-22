@@ -20,6 +20,7 @@ FocusScope {
         else if (loaded) video.forceActiveFocus()
     }
     readonly property bool loaded: playback.loaded
+    readonly property bool hasAudio: loaded && playback.audioTracks.length > 0
     readonly property bool audioOnly: loaded && playback.audioOnly
     // An invisible search field can still accept Space and horizontal arrows. A file
     // that starts on its own, such as the next one, leaves alone a field in use.
@@ -368,7 +369,9 @@ FocusScope {
             required property string glyph
             property string keys: ""
             readonly property bool active: enabled && (highlighted || down)
-            horizontalPadding: 9; verticalPadding: root.height < 600 ? 4 : 5
+            horizontalPadding: 9
+            // Video adds Aspect ratio and Save screenshot, plus Equalizer when it has audio.
+            verticalPadding: menu === actions && playback.hasVideo ? (root.hasAudio ? 3 : 4) : 5
             hoverEnabled: true
             opacity: enabled ? 1 : .45
             background: Rectangle {
@@ -416,7 +419,7 @@ FocusScope {
             readonly property bool speed: subMenu === speedMenu
             objectName: speed ? "menuSpeed" : aspect ? "menuAspect" : "menuEqualizer"
             glyph: speed ? "speed" : aspect ? "video" : "sliders"
-            visible: speed || (aspect ? playback.hasVideo : root.audioOnly)
+            visible: speed || (aspect ? playback.hasVideo : root.hasAudio)
             enabled: visible; height: visible ? implicitHeight : 0
             palette.windowText: active ? ui.accentInk : ui.text
         }
@@ -457,7 +460,7 @@ FocusScope {
         }
         Menu {
             title: qsTr("Equalizer")
-            enabled: root.audioOnly
+            enabled: root.hasAudio
             margins: 6; padding: 6; dim: false
             width: Math.min(root.width - 2 * margins, 180)
             height: Math.min(implicitHeight, root.height - 2 * margins)

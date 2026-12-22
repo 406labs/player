@@ -541,6 +541,9 @@ void Playback::stepFrame(bool back) {
         return;
     }
     if (backstepAfterRestart) return;
+    // Both switching decoders and stepping back seek in mpv, which rebuilds
+    // the audio filters from their last written levels.
+    active->equalizer->commit();
     // VideoToolbox can take hundreds of milliseconds to decode a long GOP
     // on every backstep. Keep mpv's exact previous-frame operation, but use
     // the software decoder for this paused inspection session.
@@ -564,6 +567,8 @@ void Playback::stepFrame(bool back) {
 void Playback::restoreDecoder() {
     backstepAfterRestart = false;
     if (savedDecoder.isEmpty()) return;
+    // The equalizer may have changed while inspecting frames.
+    active->equalizer->commit();
     if (mpv_set_property_string(handle(), "hwdec", savedDecoder.constData()) >= 0)
         savedDecoder.clear();
 }
@@ -797,7 +802,7 @@ void Playback::fileLoaded(std::optional<double> blendStart) {
         const int index = aspectRatios.indexOf(record.aspectRatio);
         if (index > 0) applyAspect(index);
     }
-    const bool equalized = !blendStart && active->equalizer->begin(!hasVideo);
+    const bool equalized = !blendStart && active->equalizer->begin(!audioTracks.isEmpty());
     if (!hasVideo) {
         // File tags are distinct from stream names and the filename used for navigation.
         auto tag = [this](const char *key) {
@@ -1105,7 +1110,7 @@ void Playback::drain() {
             int seeking = 0;
             if (mpv_get_property(handle(), "seeking", MPV_FORMAT_FLAG, &seeking) >= 0 && !seeking) {
                 backstepAfterRestart = false;
-                if (loaded && paused) command({"frame-back-step"});
+                if (loaded && paused) stepFrame(true);
             }
         }
         if (event->event_id == MPV_EVENT_FILE_LOADED) {
