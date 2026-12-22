@@ -8,7 +8,9 @@ Give each version a `## X.Y.Z (YYYY-MM-DD)` heading, newest first, with the plan
 
 ### Equalizer for video
 
-Right-click a video and open **Equalizer** to choose a preset or adjust the five bands under **Custom**. Player keeps your settings as you switch between videos and music.
+Right-click a video and open **Equalizer** to see what each preset does or adjust the five bands under **Custom**. Player keeps your settings as you switch between videos and music.
+
+In **Settings → Playback → Audio**, hover over a preset or use the left and right arrow keys to read its description without changing the sound. Click or press **Enter** to apply it.
 
 Try **Night mode** when dialogue is hard to hear but action scenes are too loud. It combines **Vocal clarity** with gentle compression. Choose any other preset to turn compression off.
 
