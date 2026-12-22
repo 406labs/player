@@ -665,6 +665,7 @@ FocusScope {
                 color: ui.muted; font.pixelSize: 13; wrapMode: Text.Wrap
             }
             Row {
+                id: nextChoices
                 spacing: 8
                 anchors.right: parent.right
                 // The prompt closes on a click, and a button that kept focus would keep the keys.
@@ -681,6 +682,21 @@ FocusScope {
                 next.open()
             }
         }
+    }
+    // The prompt is modal, and a modal popup blocks every item beneath it, the
+    // PiP handles included. Above the prompt in the popup layer, this copy keeps
+    // the window movable and resizable. A small PiP is mostly prompt, so the
+    // card moves the window too. Only its controls take presses, and the
+    // prompt keeps the keys.
+    PipHandles {
+        objectName: "promptPipHandles"
+        parent: root.pip && next.visible ? root.Overlay.overlay : null
+        z: next.z + 1
+        width: root.width; height: root.height
+        name: "promptPip"
+        videoHeight: rail.y
+        takesFocus: false
+        exclude: [remember, nextChoices]
     }
     Button {
         id: skipSegment

@@ -3,12 +3,16 @@ import QtQuick
 Item {
     id: handles
     required property real videoHeight
+    property string name: "pip"
+    property bool takesFocus: true
+    property list<Item> exclude
     readonly property int edge: 7
     readonly property int corner: 12
 
     WindowGrip {
-        objectName: "pipMove"
+        objectName: handles.name + "Move"
         width: parent.width; height: handles.videoHeight
+        takesFocus: handles.takesFocus; exclude: handles.exclude
     }
     Repeater {
         model: [Qt.LeftEdge, Qt.RightEdge, Qt.TopEdge, Qt.BottomEdge,
@@ -17,7 +21,8 @@ Item {
         WindowGrip {
             required property int modelData
             edges: modelData
-            objectName: "pipEdge" + edges
+            objectName: handles.name + "Edge" + edges
+            takesFocus: handles.takesFocus; exclude: handles.exclude
             readonly property bool side: !!(edges & (Qt.LeftEdge | Qt.RightEdge))
             readonly property bool end: !!(edges & (Qt.TopEdge | Qt.BottomEdge))
             readonly property int thickness: side && end ? handles.corner : handles.edge
