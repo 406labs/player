@@ -19,12 +19,16 @@ Rectangle {
         function onPrepared() {
             strip.editEnd = false
             nameField.text = clips.name
-            outputMode.currentIndex = clips.selectedMode
+            outputMode.currentIndex = 0
             caption.currentIndex = clips.selectedSubtitle
             scroll.contentY = 0
             strip.fit()
         }
         function onRangeChanged() { first.refresh(); last.refresh() }
+        function onChoicesSuggested(mode, subtitle) {
+            outputMode.currentIndex = mode
+            caption.currentIndex = subtitle
+        }
     }
     component Hint: Text {
         color: ui.muted; font.pixelSize: 11; textFormat: Text.PlainText; elide: Text.ElideRight
@@ -247,6 +251,24 @@ Rectangle {
                 width: parent.width; spacing: 14
                 Boundary { id: first; trailing: false }
                 Boundary { id: last; trailing: true }
+                Row {
+                    spacing: 5; enabled: drawer.editable
+                    Hint { text: qsTr("Select"); anchors.verticalCenter: parent.verticalCenter }
+                    SmallButton {
+                        objectName: "clipLinePreset"; text: qsTr("Subtitle line")
+                        help: qsTr("Select the subtitle line at the playhead, as audio with its text")
+                        onClicked: { clips.selectLine(); strip.fit() }
+                    }
+                    Repeater {
+                        model: [10, 20, 60]
+                        SmallButton {
+                            required property int modelData
+                            objectName: "clipLast" + modelData; text: qsTr("Last %1 s").arg(modelData)
+                            help: qsTr("Select the %1 seconds before the playhead").arg(modelData)
+                            onClicked: { clips.selectLast(modelData); strip.fit() }
+                        }
+                    }
+                }
                 Hint {
                     visible: form.width >= 720
                     text: Qt.platform.os === "osx" ? qsTr("Scroll to pan · ⌘ scroll to zoom") : qsTr("Scroll to pan · Ctrl scroll to zoom")
@@ -262,7 +284,7 @@ Rectangle {
                     Keys.onEscapePressed: drawer.forceActiveFocus()
                 }
                 SettingsChoice {
-                    id: outputMode
+                    id: outputMode; objectName: "clipOutputChoice"
                     label: qsTr("Output"); model: clips.modes
                     Layout.fillWidth: true; Layout.preferredWidth: 280; Layout.preferredHeight: 20
                     enabled: drawer.editable

@@ -428,12 +428,10 @@ FocusScope {
         delegate: Command {
             readonly property bool aspect: subMenu === aspectMenu
             readonly property bool speed: subMenu === speedMenu
-            readonly property bool clip: subMenu === clipMenu
-            objectName: speed ? "menuSpeed" : aspect ? "menuAspect" : clip ? "menuClipFrom" : "menuEqualizer"
-            glyph: speed ? "speed" : aspect ? "video" : clip ? "scissors" : "sliders"
-            visible: speed || clip || (aspect ? playback.hasVideo : root.hasAudio)
-            enabled: visible && (!clip || (!root.compact && clips.canExport && !clips.running))
-            height: visible ? implicitHeight : 0
+            objectName: speed ? "menuSpeed" : aspect ? "menuAspect" : "menuEqualizer"
+            glyph: speed ? "speed" : aspect ? "video" : "sliders"
+            visible: speed || (aspect ? playback.hasVideo : root.hasAudio)
+            enabled: visible; height: visible ? implicitHeight : 0
             palette.windowText: active ? ui.accentInk : ui.text
         }
         Menu {
@@ -553,25 +551,9 @@ FocusScope {
             glyph: "scissors"; text: clips.editing ? qsTr("Close clip editor") : qsTr("Export clip…")
             keys: help.primaryAlt + "E"; enabled: !root.compact && (clips.canExport || clips.editing); onTriggered: clips.toggle()
         }
-        Menu {
-            id: clipMenu
-            title: qsTr("Clip from")
-            margins: 6; padding: 6; dim: false
-            width: Math.min(root.width - 2 * margins, 300)
-            height: Math.min(implicitHeight, root.height - 2 * margins)
-            background: MenuPanel {}
-            Command {
-                glyph: "bookmark"; text: qsTr("Bookmarks around the playhead")
-                enabled: clips.canUseBookmarks; onTriggered: clips.betweenBookmarks()
-            }
-            Command {
-                objectName: "menuClipLine"; glyph: "cc"; text: qsTr("Current subtitle line"); keys: help.primaryAlt + "C"
-                onTriggered: root.clipSubtitleLine()
-            }
-            Command {
-                objectName: "menuClipRecent"; glyph: "history"; text: qsTr("Last %1 seconds").arg(prefs.clipSeconds); keys: help.primaryAlt + "R"
-                onTriggered: root.clipLastSeconds()
-            }
+        Command {
+            glyph: "bookmark"; text: qsTr("Clip between bookmarks…")
+            enabled: !root.compact && clips.canUseBookmarks; onTriggered: clips.betweenBookmarks()
         }
         Command { glyph: "markStart"; text: qsTr("Mark clip start"); keys: help.alt + "["; enabled: !root.compact && clips.canExport; onTriggered: clips.markStart() }
         Command { glyph: "markEnd"; text: qsTr("Mark clip end"); keys: help.alt + "]"; enabled: !root.compact && clips.canExport; onTriggered: clips.markEnd() }
@@ -604,8 +586,6 @@ FocusScope {
     function jumpToTime() { navigation.show() }
     function toggleVisualSync() { openSync(true) }
     function toggleClipEditor() { clips.toggle() }
-    function clipSubtitleLine() { clips.subtitleLine() }
-    function clipLastSeconds() { clips.lastSeconds(prefs.clipSeconds) }
     function saveScreenshot() { playback.saveScreenshot(prefs.screenshotFolder) }
     function toggleCompact() { shell.toggleCompact() }
     function toggleFullscreen() { shell.toggleFullscreen() }
@@ -613,8 +593,6 @@ FocusScope {
     readonly property bool canEditClip: canControl && !compact && (clips.canExport || clips.editing)
     readonly property bool canSaveScreenshot: canControl && playback.hasVideo
     readonly property bool clipEditing: clips.editing
-    readonly property bool canClipRange: canControl && !compact && clips.canExport && !clips.running
-    readonly property int clipSeconds: prefs.clipSeconds
     readonly property bool visualSyncOpen: bottom.opened && !wave.audioSelected
     readonly property bool audioSyncOpen: bottom.opened && wave.audioSelected
     AudioPalette {
@@ -864,8 +842,6 @@ FocusScope {
         onActivated: root.openSync(false)
     }
     Shortcut { sequence: "Ctrl+Alt+E"; enabled: root.canControl && !compact; onActivated: clips.toggle() }
-    Shortcut { objectName: "clipLine"; sequence: "Ctrl+Alt+C"; autoRepeat: false; enabled: root.canClipRange; onActivated: root.clipSubtitleLine() }
-    Shortcut { objectName: "clipRecent"; sequence: "Ctrl+Alt+R"; autoRepeat: false; enabled: root.canClipRange; onActivated: root.clipLastSeconds() }
     Shortcut { sequence: "Alt+["; enabled: root.canControl && !compact; onActivated: clips.markStart() }
     Shortcut { sequence: "Alt+]"; enabled: root.canControl && !compact; onActivated: clips.markEnd() }
     Shortcut { sequence: "Ctrl+Shift+D"; enabled: root.canControl; onActivated: downloads.open() }

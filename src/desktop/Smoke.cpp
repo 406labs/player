@@ -1887,28 +1887,6 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             rightClickViewport();
             if (!until("reopen playback menu", [&] { return menu->property("opened").toBool(); })) return false;
         }
-        auto &clips = *qobject_cast<ClipExport *>(qmlContext(&root)->contextProperty("clips").value<QObject *>());
-        auto *clipFrom = item("menuClipFrom");
-        if (!clipFrom || !clipFrom->isVisible() || !clipFrom->isEnabled()) return false;
-        const bool pausedBeforeClip = player.paused;
-        openSubmenu(clipFrom);
-        if (!until("clip submenu offers the last 20 seconds", [&] {
-            auto *recent = visualChild(content, "menuClipRecent");
-            return recent && recent->isVisible() && recent->property("text") == "Last 20 seconds" &&
-                visualChild(content, "menuClipLine") && visualChild(content, "menuClipLine")->isEnabled();
-        })) return false;
-        click(visualChild(content, "menuClipRecent"), .5);
-        if (!until("last seconds from the menu open the clip editor at the playhead", [&] {
-            return !menu->property("visible").toBool() && clips.isEditing() && player.paused &&
-                std::abs(clips.end() - player.position) < .001 && clips.end() - clips.start() <= 20.001;
-        })) return false;
-        clips.toggle();
-        if (!pausedBeforeClip) player.togglePause();
-        if (!until("clip editor closes and playback resumes as before", [&] {
-            return !clips.isEditing() && player.paused == pausedBeforeClip;
-        })) return false;
-        rightClickViewport();
-        if (!until("reopen playback menu after the clip submenu", [&] { return menu->property("opened").toBool(); })) return false;
         pointer(item("menuJump"), .5, QEvent::MouseMove);
         if (!until("playback menu highlights navigation on hover", [&] {
             return item("menuJump")->property("highlighted").toBool();

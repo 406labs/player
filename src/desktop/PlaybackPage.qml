@@ -35,17 +35,6 @@ Column {
             onClicked: { prefs.clearTrackChoices(); page.audio = page.subs = "" }
         }
     }
-    SettingsCard {
-        SettingsText { heading: true; text: qsTr("Clips") }
-        SettingsSlider {
-            label: qsTr("Last seconds"); field: "clipSeconds"
-            from: 5; to: 120; step: 5; unit: qsTr(" s")
-        }
-        SettingsText {
-            secondary: true
-            text: qsTr("Export Last Seconds opens the clip editor on this much of the file, ending at the playhead.")
-        }
-    }
     SettingsButton {
         objectName: "resetSettings"; text: qsTr("Restore all playback defaults")
         onClicked: { prefs.resetPlayback(); segments.reset(); page.audio = page.subs = "" }

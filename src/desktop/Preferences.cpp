@@ -122,7 +122,6 @@ Preferences::Preferences(Playback &player) : player(player) {
     if (audioIntensity != "gentle" && audioIntensity != "intense") audioIntensity = "normal";
     crossfade = qBound(0, settings.value("crossfade").toInt(), 12);
     player.setCrossfade(crossfade);
-    clipSeconds = qBound(5, settings.value("clipSeconds", 20).toInt(), 120);
     equalizer = settings.value("equalizer").toString();
     if (equalizer != "bass" && equalizer != "vocal" && equalizer != "night" && equalizer != "custom") equalizer = "flat";
     for (size_t i = 0; i < custom.size(); ++i) custom[i] = qBound(-12, settings.value(bandKeys[i]).toInt(), 12);
@@ -153,7 +152,6 @@ Preferences::Preferences(Playback &player) : player(player) {
         settings.setValue("audioIntensity", audioIntensity);
         settings.setValue("crossfade", crossfade);
         this->player.setCrossfade(crossfade);
-        settings.setValue("clipSeconds", clipSeconds);
         settings.setValue("equalizer", equalizer);
         for (size_t i = 0; i < custom.size(); ++i) settings.setValue(bandKeys[i], custom[i]);
         applyEqualizer();
@@ -297,7 +295,6 @@ void Preferences::resetPlayback() {
     audioColors = "original";
     audioIntensity = "normal";
     crossfade = 0;
-    clipSeconds = 20;
     equalizer = "flat";
     custom = {};
     quality = 0;

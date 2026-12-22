@@ -149,7 +149,7 @@ Choose **File → Export Clip…** (⌥⌘E) to toggle an inline trim panel belo
 
 Start/end fields show `mm:ss.mmm` (or `hh:mm:ss.mmm`) and still accept seconds. The **− / +** controls adjust one frame; the crosshair buttons set a boundary to the playhead. After selecting a handle, left/right arrow keys adjust it by one frame, or one second with Shift. You can also use **Playback → Mark Clip Start** (⌥[) and **Mark Clip End** (⌥]) before opening the panel. Closing the panel keeps the chosen range for the current file; opening another file clears it.
 
-To save something you just heard, open the panel with a range already chosen. **File → Export Current Subtitle Line…** (⌥⌘C) selects the line on screen, from its start to its end, including the track’s timing corrections. It picks **Audio only** and the subtitle track you are watching, so the export holds that line’s audio from the selected audio track and its text as SRT. **File → Export Last 20 Seconds…** (⌥⌘R) selects the 20 seconds that end at the playhead, or everything since the start of the file if less has played. Set the length in **Settings → General → Clips**. Right-click the video and open **Clip from** for both, and for the bookmarks around the playhead. You can preview, adjust and export the range as usual, and using either again while the panel is open replaces the range.
+The **Select** buttons set the range from the playhead, so you can keep something you just heard without marking it first. **Subtitle line** selects the line on screen, from its start to its end, including the track’s timing corrections. It also picks **Audio only** and the subtitle track you are watching, so the export holds that line’s audio and its text as SRT. **Last 10 s**, **Last 20 s** and **Last 60 s** select the seconds that end at the playhead, or everything since the start of the file if less has played. Scrub first to choose a different line or end point.
 
 Choose **Video + audio · one file**, **Video only**, **Audio only**, or **Video and audio · separate files**. Available choices depend on the source tracks. Audio uses the track selected in Player when opening export. Video is encoded as H.264 MP4; audio as AAC, in M4A for audio-only outputs. Audio uses source timing without playback volume changes or audio timing corrections.
 
@@ -210,8 +210,6 @@ To remove the old Finder permission entry, run `tccutil reset AppleEvents com.ca
 | Jump to time | ⌘J |
 | Mark clip start / end | ⌥[ / ⌥] |
 | Export clip | ⌥⌘E |
-| Clip current subtitle line | ⌥⌘C |
-| Clip last 20 seconds | ⌥⌘R |
 | Picture in picture | ⌥⌘P |
 | Previous / next chapter | ⌥← / ⌥→ |
 | Skip intro or outro | I |
@@ -290,7 +288,7 @@ If subtitles get later or earlier as the video plays, click **Fix drift…** and
 
 ### Clip export
 
-Press **Ctrl+Alt+E** or choose **Export Clip…** from the menu to open a trim panel below the video; playback pauses. Drag the start and end handles on the timeline of frames, drag the top of the highlighted range to move it, or drag the pictures to scrub. Scroll to pan or hold **Ctrl while scrolling** to zoom; **Fit selection**, **Full video** and the zoom buttons change the view. The start and end fields accept `mm:ss.mmm` or seconds (press Enter to apply), **− / +** move one frame and the target buttons set a boundary to the playhead. With the timeline focused, Left/Right move the last-dragged handle one frame, or one second with Shift. **Play selection** plays the range and stops at its end. **Mark Clip Start** (**Alt+[**) and **Mark Clip End** (**Alt+]**) set the range from the playhead, and **Export Clip Between Bookmarks…** picks the range between the bookmarks around the playhead. **Export Current Subtitle Line…** (**Ctrl+Alt+C**) selects the line on screen with its timing corrections, as audio with its subtitle, and **Export Last 20 Seconds…** (**Ctrl+Alt+R**) selects the seconds that end at the playhead; set that length in **Settings → General → Clips**. Escape closes the panel; the range is kept for the file.
+Press **Ctrl+Alt+E** or choose **Export Clip…** from the menu to open a trim panel below the video; playback pauses. Drag the start and end handles on the timeline of frames, drag the top of the highlighted range to move it, or drag the pictures to scrub. Scroll to pan or hold **Ctrl while scrolling** to zoom; **Fit selection**, **Full video** and the zoom buttons change the view. The start and end fields accept `mm:ss.mmm` or seconds (press Enter to apply), **− / +** move one frame and the target buttons set a boundary to the playhead. With the timeline focused, Left/Right move the last-dragged handle one frame, or one second with Shift. **Play selection** plays the range and stops at its end. **Mark Clip Start** (**Alt+[**) and **Mark Clip End** (**Alt+]**) set the range from the playhead, and **Export Clip Between Bookmarks…** picks the range between the bookmarks around the playhead. In the panel, **Subtitle line** selects the line on screen with its timing corrections, as audio with its subtitle, and **Last 10 s**, **Last 20 s** and **Last 60 s** select the seconds that end at the playhead. Escape closes the panel; the range is kept for the file.
 
 Choose the clip's name, the output (video and audio in one file, video only, audio only, or separate files) and an optional subtitle track, then **Choose folder & export…**. Each export goes into a new folder, with subtitles as a separate SRT that keeps their saved timing corrections, as on macOS. Closing the panel during an export leaves a bar with its progress, **Details** and **Cancel**; when it finishes, **Show in Files** opens the folder. Cancelling or quitting stops ffmpeg at once and leaves no partial files. Exports use the ffmpeg the AppImage includes; a source build needs ffmpeg installed.
 
@@ -309,7 +307,6 @@ Press **Ctrl+,** or choose **Settings…** from the menu. Changes apply immediat
 - **Playback behavior:** remember the volume between launches, and choose what happens when a file finishes (the same choice as in the menu).
 - **Audio and subtitle choices:** remember the language and type of the tracks you pick for other files, see what is remembered, and clear it.
 - **Intros and outros:** automatic skipping, the fingerprint storage limit (25 MB to 1,000 MB, or Don't save) with the space used, and **Clear stored fingerprints**, which keeps intros and outros you dismissed.
-- **Clips:** how far back **Export Last Seconds** reaches, from 5 to 120 seconds (20 by default).
 - **Restore playback defaults** resets everything on the Playback page; Appearance is unchanged.
 
 Settings are stored separately from the macOS app's.

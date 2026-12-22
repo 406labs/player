@@ -94,26 +94,33 @@
             if (!until("clip drawer closes and restores paused playback", [&] {
                 return player.paused && !drawer->isVisible() && std::abs(player.position - 4.) < .1;
             })) return false;
-            // The line on screen, with its timing correction, opens as audio with its subtitle.
+            // Presets select from the playhead inside the open editor.
             const double savedDelay = player.subtitleDelay;
             player.setDelay(false, .5);
             player.seek(3.2);
             if (!until("seek between two corrected lines", [&] { return std::abs(player.position - 3.2) < .1; })) return false;
-            clips.subtitleLine();
-            if (clips.isEditing()) {
-                qCritical() << "FAIL a gap between subtitle lines opened the clip editor";
+            clips.toggle();
+            if (!until("clip editor opens for presets", [&] { return clips.isEditing() && drawer->opacity() == 1; })) return false;
+            const double before = clips.start();
+            click(item("clipLinePreset"), .5);
+            if (clips.start() != before) {
+                qCritical() << "FAIL a gap between subtitle lines changed the clip range";
                 return false;
             }
-            player.seek(4.);
-            if (!until("seek into a corrected line", [&] { return std::abs(player.position - 4.) < .1; })) return false;
-            if (!until("current subtitle line opens the editor on its corrected times", [&] {
-                if (!clips.isEditing()) clips.subtitleLine();
-                return clips.isEditing() && drawer->isVisible() && player.paused &&
-                       std::abs(clips.start() - 3.5) < .001 && std::abs(clips.end() - 7.) < .001 &&
-                       clips.property("modes").toStringList().value(clips.property("selectedMode").toInt()) == "Audio only" &&
-                       clips.property("selectedSubtitle").toInt() == 1;
+            clips.scrub(4.);
+            if (!until("scrub into a corrected line", [&] { return std::abs(player.position - 4.) < .1; })) return false;
+            auto *mode = item("clipOutputChoice");
+            auto *caption = item("clipSubtitleChoice");
+            if (!mode || !caption) return false;
+            mode->setProperty("currentIndex", 0);
+            caption->setProperty("currentIndex", 0);
+            if (!until("subtitle line preset selects the corrected line as audio with its text", [&] {
+                click(item("clipLinePreset"), .5);
+                return std::abs(clips.start() - 3.5) < .001 && std::abs(clips.end() - 7.) < .001 &&
+                       clips.property("modes").toStringList().value(mode->property("currentIndex").toInt()) == "Audio only" &&
+                       caption->property("currentIndex").toInt() == 1 && item("clipStart")->property("text") == "00:03.500";
             })) return false;
-            clips.exportTo(destination.path(), "Line", clips.property("selectedMode").toInt(), 1);
+            clips.exportTo(destination.path(), "Line", mode->property("currentIndex").toInt(), 1);
             if (!until("subtitle line export finished", [&] { return !clips.running(); })) return false;
             QFile line(destination.filePath("Line/Line.srt"));
             const auto lineText = line.open(QFile::ReadOnly) ? line.readAll() : QByteArray();
@@ -125,15 +132,19 @@
             }
             qInfo("PASS subtitle line audio and text");
             player.setDelay(false, savedDelay);
-            // Last seconds start at the beginning of the file when less time has passed, even with the editor open.
-            clips.lastSeconds(20);
-            if (!until("last seconds reach back to the start of the file", [&] {
-                return clips.isEditing() && clips.start() == 0. && std::abs(clips.end() - player.position) < .001 &&
-                       player.position > 3.9 && clips.property("selectedMode").toInt() == 0 && clips.property("output").toString().isEmpty();
+            clips.toggle();
+            clips.dismiss();
+            clips.toggle();
+            if (!until("clip editor reopens after export", [&] { return clips.isEditing() && clips.property("output").toString().isEmpty(); })) return false;
+            click(trimHandle("clipLast20"), .5);
+            if (!until("last 20 seconds reach back to the start of the file", [&] {
+                return clips.start() == 0. && std::abs(clips.end() - player.position) < .001 && player.position > 3.9;
             })) return false;
-            clips.lastSeconds(2);
-            if (!until("last seconds end at the playhead", [&] {
-                return clips.isEditing() && std::abs(clips.end() - clips.start() - 2.) < .001 && std::abs(clips.end() - player.position) < .001;
+            clips.scrub(10.);
+            if (!until("scrub to the end of the file", [&] { return std::abs(player.position - 10.) < .1; })) return false;
+            click(trimHandle("clipLast10"), .5);
+            if (!until("last 10 seconds end at the playhead", [&] {
+                return std::abs(clips.end() - clips.start() - 10.) < .001 && std::abs(clips.end() - player.position) < .001;
             })) return false;
             clips.toggle();
-            if (!until("clip drawer closes after last seconds", [&] { return !clips.isEditing() && !drawer->isVisible(); })) return false;
+            if (!until("clip drawer closes after presets", [&] { return !clips.isEditing() && !drawer->isVisible(); })) return false;

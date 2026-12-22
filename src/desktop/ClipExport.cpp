@@ -86,52 +86,6 @@ void ClipExport::betweenBookmarks() {
     toggle();
 }
 
-bool ClipExport::ready() {
-    if (!canExport()) return false;
-    if (!running()) return true;
-    emit player.indicatorRequested("scissors", tr("Wait for the current export to finish"), -1);
-    return false;
-}
-
-void ClipExport::openRange(double from, double to, bool audio) {
-    if (editing) toggle();
-    markedStart = from;
-    markedEnd = to;
-    preferAudio = audio;
-    toggle();
-    preferAudio = false;
-}
-
-void ClipExport::subtitleLine() {
-    if (!ready()) return;
-    auto *mpv = player.handle();
-    double first = 0, last = 0, speed = 1, delay = 0;
-    if (!player.subtitles || mpv_get_property(mpv, "sub-start", MPV_FORMAT_DOUBLE, &first) < 0 ||
-        mpv_get_property(mpv, "sub-end", MPV_FORMAT_DOUBLE, &last) < 0) {
-        emit player.indicatorRequested("cc", tr("No subtitle line on screen"), -1);
-        return;
-    }
-    // mpv reports the line's own times. The screen shows them after the track's timing corrections.
-    mpv_get_property(mpv, "sub-speed", MPV_FORMAT_DOUBLE, &speed);
-    mpv_get_property(mpv, "sub-delay", MPV_FORMAT_DOUBLE, &delay);
-    const double from = qMax(0., first * speed + delay), to = qMin(player.duration, last * speed + delay);
-    if (!std::isfinite(from) || !std::isfinite(to) || to <= from) {
-        emit player.indicatorRequested("cc", tr("No subtitle line on screen"), -1);
-        return;
-    }
-    openRange(from, to, true);
-}
-
-void ClipExport::lastSeconds(double seconds) {
-    if (!std::isfinite(seconds) || seconds <= 0 || !ready()) return;
-    const double to = qMin(player.duration, player.position);
-    if (to <= 0) {
-        emit player.indicatorRequested("scissors", tr("Play part of the file first"), -1);
-        return;
-    }
-    openRange(qMax(0., to - seconds), to, false);
-}
-
 void ClipExport::markStart() {
     if (!canExport() || player.position >= player.duration) return;
     if (editing) return adjust(false, player.position);
@@ -171,7 +125,6 @@ void ClipExport::prepare() {
                              tr("Video and audio · separate files")};
     modes.clear();
     for (auto mode : job.modes()) modes << titles.at(mode);
-    selectedMode = preferAudio ? qMax(0, int(job.modes().indexOf(ClipFormat::Audio))) : 0;
     subtitles = {tr("No subtitles")};
     selectedSubtitle = 0;
     textTracks.clear();
@@ -267,6 +220,45 @@ void ClipExport::preview() {
     previewTimer.start();
     pause(false);
     emit changed();
+}
+
+void ClipExport::select(double from, double to) {
+    job.range.start = from;
+    job.range.end = to;
+    emit rangeChanged();
+}
+
+void ClipExport::selectLine() {
+    if (!editable()) return;
+    stopPreview();
+    auto *mpv = player.handle();
+    double first = 0, last = 0, speed = 1, delay = 0;
+    const bool shown = player.subtitles && mpv_get_property(mpv, "sub-start", MPV_FORMAT_DOUBLE, &first) >= 0 &&
+                       mpv_get_property(mpv, "sub-end", MPV_FORMAT_DOUBLE, &last) >= 0;
+    // mpv reports the line's own times. The screen shows them after the track's timing corrections.
+    mpv_get_property(mpv, "sub-speed", MPV_FORMAT_DOUBLE, &speed);
+    mpv_get_property(mpv, "sub-delay", MPV_FORMAT_DOUBLE, &delay);
+    const double from = qMax(0., first * speed + delay), to = qMin(duration(), last * speed + delay);
+    if (!shown || !std::isfinite(from) || !std::isfinite(to) || to <= from) {
+        emit player.indicatorRequested("cc", tr("No subtitle line at the playhead"), -1);
+        return;
+    }
+    select(from, to);
+    int subtitle = 0;
+    for (int i = 0; i < textTracks.size(); ++i)
+        if (textTracks.at(i).toMap().value("selected").toBool()) subtitle = i + 1;
+    emit choicesSuggested(qMax(0, int(job.modes().indexOf(ClipFormat::Audio))), subtitle);
+}
+
+void ClipExport::selectLast(double seconds) {
+    if (!editable() || !std::isfinite(seconds) || seconds <= 0) return;
+    stopPreview();
+    const double to = qMin(duration(), player.position);
+    if (to <= 0) {
+        emit player.indicatorRequested("scissors", tr("Move the playhead past the start first"), -1);
+        return;
+    }
+    select(qMax(0., to - seconds), to);
 }
 
 void ClipExport::stopPreview() {

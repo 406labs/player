@@ -21,7 +21,6 @@ class ClipExport final : public QObject {
     Q_PROPERTY(QString audioTitle MEMBER audioTitle NOTIFY prepared)
     Q_PROPERTY(QString name READ name NOTIFY prepared)
     Q_PROPERTY(int selectedSubtitle MEMBER selectedSubtitle NOTIFY prepared)
-    Q_PROPERTY(int selectedMode MEMBER selectedMode NOTIFY prepared)
     Q_PROPERTY(bool hasVideo READ hasVideo NOTIFY prepared)
     Q_PROPERTY(double duration READ duration NOTIFY prepared)
     Q_PROPERTY(double start READ start NOTIFY rangeChanged)
@@ -50,14 +49,13 @@ public:
     Q_INVOKABLE void markStart();
     Q_INVOKABLE void markEnd();
     Q_INVOKABLE void betweenBookmarks();
-    // Opens the editor on the line on screen, as audio with its subtitle.
-    Q_INVOKABLE void subtitleLine();
-    // Opens the editor on the seconds that end at the playhead.
-    Q_INVOKABLE void lastSeconds(double seconds);
     Q_INVOKABLE void adjust(bool trailing, double time);
     Q_INVOKABLE void moveTo(double time);
     Q_INVOKABLE void scrub(double time);
     Q_INVOKABLE void preview();
+    // Presets: the subtitle line at the playhead, as audio with its text, or the seconds that end there.
+    Q_INVOKABLE void selectLine();
+    Q_INVOKABLE void selectLast(double seconds);
     Q_INVOKABLE void chooseFolder(QString name, int mode, int subtitle);
     Q_INVOKABLE void reveal() const;
     Q_INVOKABLE void cancel();
@@ -69,15 +67,16 @@ signals:
     void rangeChanged();
     void prepared();
     void progressChanged();
+    void choicesSuggested(int mode, int subtitle);
 private:
     Playback &player;
     ClipFormat job;
     QStringList modes, subtitles;
     QVariantList textTracks;
-    int selectedSubtitle = 0, selectedMode = 0;
+    int selectedSubtitle = 0;
     QString audioTitle, error, output;
     double markedStart = -1, markedEnd = -1, step = 1./30., progress = 0;
-    bool editing = false, armed = false, cancelling = false, preferAudio = false;
+    bool editing = false, armed = false, cancelling = false;
     QTimer previewTimer;
     QElapsedTimer elapsed;
     SubtitleTiming timing;
@@ -86,11 +85,10 @@ private:
     QByteArray log;
     bool editable() const;
     ClipRange surrounding() const;
-    bool ready();
-    void openRange(double from, double to, bool audio);
     void prepare();
     void pause(bool paused);
     void stopPreview();
+    void select(double from, double to);
     void updatePreview();
     bool configure(QString name, int mode, int subtitle);
     void finish(bool success);
