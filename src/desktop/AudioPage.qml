@@ -152,7 +152,7 @@ Column {
             width: parent.width
             SettingsText {
                 secondary: true
-                text: qsTr("Applies to audio files. Videos keep their original sound.")
+                text: qsTr("Applies to both music and videos.")
             }
             Item {
                 id: tuning

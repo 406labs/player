@@ -49,7 +49,7 @@
             const auto choosePreset = [&](const char *name) {
                 const bool paused = player.paused;
                 rightClickViewport();
-                if (!until("right-clicking music offers Equalizer", [&] {
+                if (!until("right-clicking media with audio offers Equalizer", [&] {
                     auto *command = item("menuEqualizer");
                     return menu->property("opened").toBool() && command && command->isVisible() && command->isEnabled();
                 })) return false;
@@ -313,10 +313,37 @@
                     return false;
                 }
                 player.setVolume(usual);
-                player.open(music("Episode 2.mkv"));
-                if (!filters().isEmpty() && !until("a video opens without the previous track's equalizer", [&] { return filters().isEmpty(); })) return false;
-                if (!until("a video plays without the equalizer", [&] {
-                    return player.loaded && player.hasVideo && player.position > .1 && filters().isEmpty();
+                player.openAt(originalFile, 0);
+                if (!until("a video starts with the same Vocal clarity preset as music", [&] {
+                    return player.loaded && player.hasVideo && player.audioTracks.size() == 2 && player.position > .1 && !player.paused &&
+                        filters().contains("f=3500:t=o:w=2:g=4");
+                }) || !choosePreset("flat")) return false;
+                player.seek(2.);
+                if (!until("Flat leaves video playback unfiltered after a seek", [&] {
+                    return player.position > 2.2 && !player.paused && filters().isEmpty();
+                }) || !choosePreset("bass")) return false;
+                if (!until("Bass boost applies to the playing video without a seek", [&] {
+                    return filters().contains("f=60:t=o:w=2:g=6") && player.position > 2.2 && !player.paused;
+                }) || !choosePreset("flat") || !space() || !until("pause video in Flat", [&] {
+                    return player.paused;
+                })) return false;
+                const double pausedAt = player.position;
+                if (!keyPress(Qt::Key_Comma) || !until("stepping back removes the previous boost in Flat", [&] {
+                    return player.paused && player.position < pausedAt && filters().isEmpty();
+                }) || !space() || !until("resuming after a backstep keeps the video unfiltered", [&] {
+                    return !player.paused && player.position > pausedAt + .1 && filters().isEmpty();
+                }) || !choosePreset("custom")) return false;
+                // The dialog raises the 7 dB saved during music by another 2 dB.
+                const bool firstSelected = player.audioTracks.first().toMap()["selected"].toBool();
+                player.cycleTrack(true);
+                if (!until("switching video audio tracks keeps the edited Custom levels", [&] {
+                    return player.audioTracks.first().toMap()["selected"].toBool() != firstSelected &&
+                        filters().contains("f=60:t=o:w=2:g=9") && !player.paused;
+                }) || !choosePreset("vocal")) return false;
+                // Leave this episode in its final five seconds so the later EOF test starts at zero.
+                player.seek(8.);
+                if (!until("Vocal clarity stays active after seeking in a video", [&] {
+                    return player.position > 8.1 && !player.paused && filters().contains("f=3500:t=o:w=2:g=4");
                 })) return false;
                 player.open(music("Music/Tagged.mp3"));
                 if (!until("the next track starts with the equalizer", [&] {
