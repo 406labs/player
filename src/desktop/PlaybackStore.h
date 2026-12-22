@@ -48,7 +48,7 @@ struct PlaybackRecord {
 private:
     friend class PlaybackStore;
     QJsonObject data;
-    QString loadedPath, storageKey;
+    QString loadedPath, storageKey, earlierKey;
     double legacyResume = 0;
 };
 
