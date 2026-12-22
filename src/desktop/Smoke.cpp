@@ -1908,19 +1908,25 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             })) return false;
             openSubmenu(lastRow);
             QQuickItem *joined = nullptr;
+            // Click only once the third level has finished opening, as a pointer would reach it.
             if (!until("last 10 seconds offers every output of the file", [&] {
                 joined = visualChild(content, "menuClip_last10_0");
+                auto *formats = joined ? joined->property("menu").value<QObject *>() : nullptr;
                 return joined && joined->isVisible() && visualChild(content, "menuClip_last10_3") &&
-                    joined->property("text") == "Video + audio · one file";
+                    joined->property("text") == "Video + audio · one file" && formats && formats->property("opened").toBool();
             })) return false;
             if (!output.isEmpty()) capture().save(output + ".clip-menu.png");
+            pointer(joined, .5, QEvent::MouseMove);
             click(joined, .5);
             if (!until("a format from the menu exports to the clips folder without the editor", [&] {
                 return !menu->property("visible").toBool() && !clips.isEditing() && !clips.running() &&
                     clips.property("output").toString().startsWith(QDir(folder.filePath("Clips")).path()) &&
                     player.paused == wasPaused;
             })) {
-                qCritical() << clips.property("error") << clips.property("output");
+                qCritical() << clips.property("error") << clips.property("output") << "menu" << menu->property("visible")
+                            << "editing" << clips.isEditing() << "running" << clips.running() << "paused" << player.paused << wasPaused
+                            << "item" << joined->isVisible() << joined->isEnabled() << joined->mapRectToScene(joined->boundingRect())
+                            << "window" << window.size();
                 return false;
             }
             auto *status = item("clipStatus");
