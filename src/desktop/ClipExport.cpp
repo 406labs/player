@@ -414,7 +414,8 @@ void ClipExport::finish(bool success) {
         QFile input(staging->filePath(".subtitle-source.srt")), text(staging->filePath(job.name + ".srt"));
         if (!input.open(QFile::ReadOnly)) error = input.errorString();
         else {
-            const auto srt = timing.retimeSrt(input.readAll(), start(), end());
+            auto srt = timing.retimeSrt(input.readAll(), start(), end());
+            if (!job.copySrt) srt = ClipFormat::withoutFonts(srt);
             // A one-click export keeps its media when no line falls in its range.
             if (srt.isEmpty() && quick) {
                 if (!input.remove()) error = tr("Could not save the clip’s subtitles.");

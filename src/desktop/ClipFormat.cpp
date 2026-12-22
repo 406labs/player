@@ -34,6 +34,11 @@ bool ClipFormat::supportsText(const QString &codec) {
     return text.contains(codec, Qt::CaseInsensitive);
 }
 
+QByteArray ClipFormat::withoutFonts(const QByteArray &srt) {
+    static const QRegularExpression font(R"(</?font\b[^>]*>)", QRegularExpression::CaseInsensitiveOption);
+    return QString::fromUtf8(srt).remove(font).toUtf8();
+}
+
 QList<ClipFormat::Mode> ClipFormat::modes() const {
     QList<Mode> available;
     if (videoStream >= 0 && audioStream >= 0) available << Joined;

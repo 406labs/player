@@ -23,6 +23,9 @@ struct ClipFormat {
     double scanEnd = 0;
 
     static bool supportsText(const QString &codec);
+    // FFmpeg turns ASS styles into <font> tags sized for the original video, which an SRT
+    // reader scales far too large. Keep the text, emphasis and position overrides.
+    static QByteArray withoutFonts(const QByteArray &srt);
     QList<Mode> modes() const;
     QString validate() const;
     QStringList outputs() const;
