@@ -27,7 +27,7 @@
             const auto engineOff = loopEnginesOff;
             const auto clock = [&](double time) { return player.navigation.timestamp(time); };
             // The player and mpv agree once a seek has settled.
-            const auto near = [&](double time, double within = .15) {
+            const auto settledAt = [&](double time, double within = .15) {
                 double engineTime = -1;
                 int seeking = 1;
                 return std::abs(player.position - time) < within &&
@@ -37,7 +37,7 @@
             };
             const auto settle = [&](const char *name, double time) {
                 player.seek(time);
-                return until(name, [&] { return near(time, .05); });
+                return until(name, [&] { return settledAt(time, .05); });
             };
             const auto press = loopKey;
             // Marks a loop while paused: the start here, the end after a seek.
@@ -130,7 +130,7 @@
             if (!keyPress(Qt::Key_Left, Qt::ShiftModifier) || !cleared("a seek before the waiting start clears it")) return false;
             if (!settle("paused at two seconds", 2) || !press() || !keyPress(Qt::Key_Right, Qt::ShiftModifier) ||
                 !until("seeking past the waiting start keeps it", [&] {
-                return near(7) && loop.pending() && std::abs(loop.start() - 2) < .05;
+                return settledAt(7) && loop.pending() && std::abs(loop.start() - 2) < .05;
             })) return false;
             press();
             if (!until("the end after a seek loops the gap between", [&] {
@@ -140,14 +140,14 @@
             // Seeks inside the passage keep it, and any seek outside clears it.
             click(timeline, 4. / 12);
             if (!until("a timeline click inside the loop keeps it", [&] {
-                return near(4, .3) && loop.looping() && engineLoops();
+                return settledAt(4, .3) && loop.looping() && engineLoops();
             })) return false;
             pointer(timeline, 4. / 12, QEvent::MouseButtonPress);
             mouse(timeline->mapToScene({timeline->width() * 11 / 12, timeline->height() / 2}), QEvent::MouseMove, Qt::LeftButton);
             mouse(timeline->mapToScene({timeline->width() * 5 / 12, timeline->height() / 2}), QEvent::MouseMove, Qt::LeftButton);
             pointer(timeline, 5. / 12, QEvent::MouseButtonRelease);
             if (!until("a scrub that passes outside and ends inside keeps the loop", [&] {
-                return near(5, .3) && loop.looping() && engineLoops();
+                return settledAt(5, .3) && loop.looping() && engineLoops();
             })) return false;
             player.navigation.jump(9);
             if (!cleared("Jump to time outside the loop clears it")) return false;
@@ -155,7 +155,7 @@
             player.navigation.visit(1);
             if (!cleared("a bookmark outside the loop clears it")) return false;
             if (!mark(1, 2, 1.5) || !keyPress(Qt::Key_Right) || !cleared("Right out of the loop clears it") ||
-                !until("Right lands ten seconds on", [&] { return near(11.5); })) return false;
+                !until("Right lands ten seconds on", [&] { return settledAt(11.5); })) return false;
             if (!mark(8, 10, 9) || !keyPress(Qt::Key_Left) || !cleared("Left out of the loop clears it")) return false;
 
             // The clip editor moves the playhead itself, so it ends the loop and L waits for it to close.
@@ -183,15 +183,15 @@
                 });
             })) return false;
             if (!until("releasing the end handle keeps the playhead inside", [&] {
-                return loop.looping() && near(2, .05) && !endTime->isVisible();
+                return loop.looping() && settledAt(2, .05) && !endTime->isVisible();
             })) return false;
             dragGrip(barX(endMarker), -35, [] { return true; });
             if (!until("an end dragged before the playhead sends it back to the start", [&] {
-                return loop.looping() && std::abs(loop.end() - 1.5) < .02 && engineLoops() && near(1, .05);
+                return loop.looping() && std::abs(loop.end() - 1.5) < .02 && engineLoops() && settledAt(1, .05);
             })) return false;
             dragGrip(barX(startMarker), 200, [] { return true; });
             if (!until("the start stops a tenth before the end", [&] {
-                return loop.looping() && std::abs(loop.start() - 1.4) < .02 && engineLoops() && near(1.4, .05);
+                return loop.looping() && std::abs(loop.start() - 1.4) < .02 && engineLoops() && settledAt(1.4, .05);
             })) return false;
             // A passage narrower than the handles splits them at its middle, even where their bars overlap.
             const double eightPixels = 8 * player.duration / track->width();
@@ -220,7 +220,7 @@
             const bool scrubbed = timeline->property("pressed").toBool();
             mouse(onBookmark, QEvent::MouseButtonRelease, Qt::NoButton);
             if (!scrubbed || !cleared("pressing a bookmark marker outside the loop scrubs there and clears it") ||
-                !until("the scrub lands on the bookmark", [&] { return near(bookmark, .2); })) return false;
+                !until("the scrub lands on the bookmark", [&] { return settledAt(bookmark, .2); })) return false;
 
             // Leave a loop running over the saved position for the next file.
             if (!mark(5, 7, 6)) return false;

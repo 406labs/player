@@ -5,7 +5,7 @@
 int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
     const auto check = [](bool ok, const char *label) { if (!ok) qFatal("A-B loop check failed: %s", label); };
-    const auto near = [](double a, double b) { return std::abs(a - b) < 1e-9; };
+    const auto same = [](double a, double b) { return std::abs(a - b) < 1e-9; };
     using Stage = LoopRange::Stage;
 
     LoopRange loop;
@@ -32,15 +32,15 @@ int main(int argc, char **argv) {
     loop.adjust(true, 72, 100);
     check(loop.start == 60 && loop.end == 72, "dragging the end later widens the passage");
     loop.adjust(false, 75, 100);
-    check(near(loop.start, 71.9) && loop.end == 72, "the start stops a tenth before the end");
+    check(same(loop.start, 71.9) && loop.end == 72, "the start stops a tenth before the end");
     loop.adjust(false, -4, 100);
     check(loop.start == 0, "the start stops at the beginning of the file");
     loop.adjust(true, 130, 100);
     check(loop.end == 100, "the end stops at the end of the file");
     loop.adjust(true, -10, 100);
-    check(near(loop.end, .1) && loop.start == 0, "the end stops a tenth after the start");
+    check(same(loop.end, .1) && loop.start == 0, "the end stops a tenth after the start");
     loop.adjust(true, std::nan(""), 100);
-    check(near(loop.end, .1), "an invalid time changes nothing");
+    check(same(loop.end, .1), "an invalid time changes nothing");
     check(LoopRange::dragged(3, 20) == 5 && LoopRange::dragged(3, -10) == 2,
           "a drag moves an end a tenth of a second per pixel from where it was pressed");
 
