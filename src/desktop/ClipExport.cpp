@@ -75,15 +75,79 @@ ClipRange ClipExport::surrounding() const {
 }
 
 bool ClipExport::canUseBookmarks() const {
-    return !editing && !running() && canExport() && surrounding().valid();
+    return !running() && canExport() && surrounding().valid();
 }
 
-void ClipExport::betweenBookmarks() {
-    if (!canUseBookmarks()) return;
-    const auto bounds = surrounding();
-    markedStart = bounds.start;
-    markedEnd = bounds.end;
-    toggle();
+QString ClipExport::title(ClipFormat::Mode mode) {
+    switch (mode) {
+    case ClipFormat::Joined: return tr("Video + audio · one file");
+    case ClipFormat::Video: return tr("Video only");
+    case ClipFormat::Audio: return tr("Audio only");
+    case ClipFormat::Separate: return tr("Video and audio · separate files");
+    }
+    return {};
+}
+
+QVariantList ClipExport::formats() const {
+    if (!canExport()) return {};
+    ClipFormat tracks;
+    tracks.videoStream = player.hasVideo ? 0 : -1;
+    tracks.audioStream = selectedAudio(player).isEmpty() ? -1 : 0;
+    QVariantList list;
+    for (auto mode : tracks.modes()) list << QVariantMap{{"mode", int(mode)}, {"title", title(mode)}};
+    return list;
+}
+
+ClipRange ClipExport::line() const {
+    auto *mpv = player.handle();
+    double first = 0, last = 0, speed = 1, delay = 0;
+    if (!player.subtitles || mpv_get_property(mpv, "sub-start", MPV_FORMAT_DOUBLE, &first) < 0 ||
+        mpv_get_property(mpv, "sub-end", MPV_FORMAT_DOUBLE, &last) < 0) return {};
+    // mpv reports the line's own times. The screen shows them after the track's timing corrections.
+    mpv_get_property(mpv, "sub-speed", MPV_FORMAT_DOUBLE, &speed);
+    mpv_get_property(mpv, "sub-delay", MPV_FORMAT_DOUBLE, &delay);
+    return {player.duration, qMax(0., first * speed + delay), qMin(player.duration, last * speed + delay)};
+}
+
+ClipRange ClipExport::last(double seconds) const {
+    const double to = qMin(player.duration, player.position);
+    return {player.duration, qMax(0., to - seconds), to};
+}
+
+void ClipExport::quickExport(const QString &range, int mode, const QString &folder) {
+    if (!canExport()) return;
+    if (running()) {
+        emit player.indicatorRequested("scissors", tr("Wait for the current export to finish"), -1);
+        return;
+    }
+    bool number = false;
+    const double seconds = range.startsWith("last") ? range.mid(4).toDouble(&number) : 0;
+    const auto bounds = range == "line" ? line() : range == "bookmarks" ? surrounding()
+                      : number && seconds > 0 ? last(seconds) : ClipRange{};
+    if (!bounds.valid()) {
+        emit player.indicatorRequested(range == "line" ? "cc" : "scissors", range == "line" ? tr("No subtitle line on screen") :
+                                       range == "bookmarks" ? tr("No bookmarks around the playhead") : tr("Nothing has played yet"), -1);
+        return;
+    }
+    if (editing) toggle();
+    prepare();
+    job.range = bounds;
+    // Name one-click clips by where they start, such as "Episode 1m04s", instead of "Episode clip".
+    const auto at = qint64(bounds.start);
+    const auto two = [](qint64 value) { return QString::number(value).rightJustified(2, '0'); };
+    job.name = job.name.chopped(5) + ' ' + (at >= 3600 ? QString::number(at / 3600) + 'h' + two(at / 60 % 60) + 'm'
+                                                       : QString::number(at / 60) + 'm') + two(at % 60) + 's';
+    quick = true;
+    const int index = int(job.modes().indexOf(ClipFormat::Mode(mode)));
+    // Keep the media when the subtitle track on screen can't be saved as SRT.
+    if (index < 0 || !QDir().mkpath(folder) ||
+        !(apply(job.name, index, selectedSubtitle) || (selectedSubtitle && apply(job.name, index, 0)))) {
+        if (error.isEmpty()) error = tr("Could not use the folder for clips. Choose another in Settings.");
+        quick = false;
+        emit changed();
+        return;
+    }
+    launch(folder);
 }
 
 void ClipExport::markStart() {
@@ -121,10 +185,8 @@ void ClipExport::prepare() {
     job.audioStream = audio.value("stream", -1).toInt();
     if (job.audioStream < 0 && !job.externalAudio.isEmpty()) job.audioStream = 0;
     audioTitle = audio.value("label").toString();
-    const QStringList titles{tr("Video + audio · one file"), tr("Video only"), tr("Audio only"),
-                             tr("Video and audio · separate files")};
     modes.clear();
-    for (auto mode : job.modes()) modes << titles.at(mode);
+    for (auto mode : job.modes()) modes << title(mode);
     subtitles = {tr("No subtitles")};
     selectedSubtitle = 0;
     textTracks.clear();
@@ -231,34 +293,37 @@ void ClipExport::select(double from, double to) {
 void ClipExport::selectLine() {
     if (!editable()) return;
     stopPreview();
-    auto *mpv = player.handle();
-    double first = 0, last = 0, speed = 1, delay = 0;
-    const bool shown = player.subtitles && mpv_get_property(mpv, "sub-start", MPV_FORMAT_DOUBLE, &first) >= 0 &&
-                       mpv_get_property(mpv, "sub-end", MPV_FORMAT_DOUBLE, &last) >= 0;
-    // mpv reports the line's own times. The screen shows them after the track's timing corrections.
-    mpv_get_property(mpv, "sub-speed", MPV_FORMAT_DOUBLE, &speed);
-    mpv_get_property(mpv, "sub-delay", MPV_FORMAT_DOUBLE, &delay);
-    const double from = qMax(0., first * speed + delay), to = qMin(duration(), last * speed + delay);
-    if (!shown || !std::isfinite(from) || !std::isfinite(to) || to <= from) {
+    const auto bounds = line();
+    if (!bounds.valid()) {
         emit player.indicatorRequested("cc", tr("No subtitle line at the playhead"), -1);
         return;
     }
-    select(from, to);
-    int subtitle = 0;
+    select(bounds.start, bounds.end);
+    // Keep the line's text with it.
     for (int i = 0; i < textTracks.size(); ++i)
-        if (textTracks.at(i).toMap().value("selected").toBool()) subtitle = i + 1;
-    emit choicesSuggested(qMax(0, int(job.modes().indexOf(ClipFormat::Audio))), subtitle);
+        if (textTracks.at(i).toMap().value("selected").toBool()) emit subtitleSuggested(i + 1);
 }
 
 void ClipExport::selectLast(double seconds) {
     if (!editable() || !std::isfinite(seconds) || seconds <= 0) return;
     stopPreview();
-    const double to = qMin(duration(), player.position);
-    if (to <= 0) {
+    const auto bounds = last(seconds);
+    if (!bounds.valid()) {
         emit player.indicatorRequested("scissors", tr("Move the playhead past the start first"), -1);
         return;
     }
-    select(qMax(0., to - seconds), to);
+    select(bounds.start, bounds.end);
+}
+
+void ClipExport::selectBookmarks() {
+    if (!editable()) return;
+    stopPreview();
+    const auto bounds = surrounding();
+    if (!bounds.valid()) {
+        emit player.indicatorRequested("bookmark", tr("No bookmarks around the playhead"), -1);
+        return;
+    }
+    select(bounds.start, bounds.end);
 }
 
 void ClipExport::stopPreview() {
@@ -283,7 +348,12 @@ void ClipExport::updatePreview() {
 }
 
 bool ClipExport::configure(QString name, int mode, int subtitle) {
-    if (!editable() || mode < 0 || mode >= modes.size() || subtitle < 0 || subtitle >= subtitles.size()) return false;
+    quick = false;
+    return editable() && apply(name, mode, subtitle);
+}
+
+bool ClipExport::apply(QString name, int mode, int subtitle) {
+    if (running() || mode < 0 || mode >= modes.size() || subtitle < 0 || subtitle >= subtitles.size()) return false;
     stopPreview();
     job.name = name.trimmed();
     job.mode = job.modes().at(mode);
@@ -314,7 +384,10 @@ void ClipExport::chooseFolder(QString name, int mode, int subtitle) {
 }
 
 void ClipExport::exportTo(const QString &directory, QString name, int mode, int subtitle) {
-    if (!configure(name, mode, subtitle)) return;
+    if (configure(name, mode, subtitle)) launch(directory);
+}
+
+void ClipExport::launch(const QString &directory) {
     staging = std::make_unique<QTemporaryDir>(QDir(directory).filePath(".player-clip-XXXXXX"));
     if (!staging->isValid()) {
         error = tr("Could not create a folder for this clip. %1").arg(staging->errorString());
@@ -340,7 +413,11 @@ void ClipExport::finish(bool success) {
         if (!input.open(QFile::ReadOnly)) error = input.errorString();
         else {
             const auto srt = timing.retimeSrt(input.readAll(), start(), end());
-            if (srt.isEmpty()) error = tr("No subtitles in this selection. Choose a different range or No subtitles.");
+            // A one-click export keeps its media when no line falls in its range.
+            if (srt.isEmpty() && quick) {
+                if (!input.remove()) error = tr("Could not save the clip’s subtitles.");
+                job.subtitle.clear();
+            } else if (srt.isEmpty()) error = tr("No subtitles in this selection. Choose a different range or No subtitles.");
             else if (!input.remove() || !text.open(QFile::WriteOnly | QFile::NewOnly) ||
                      text.write(srt) != srt.size() || !text.flush())
                 error = tr("Could not save the clip’s subtitles.");
@@ -352,6 +429,7 @@ void ClipExport::finish(bool success) {
         else progress = 1;
     }
     staging.reset();
+    quick = false;
     if (job.source != player.mediaPath() && editing) toggle();
     emit progressChanged();
     emit changed();

@@ -25,10 +25,7 @@ Rectangle {
             strip.fit()
         }
         function onRangeChanged() { first.refresh(); last.refresh() }
-        function onChoicesSuggested(mode, subtitle) {
-            outputMode.currentIndex = mode
-            caption.currentIndex = subtitle
-        }
+        function onSubtitleSuggested(subtitle) { caption.currentIndex = subtitle }
     }
     component Hint: Text {
         color: ui.muted; font.pixelSize: 11; textFormat: Text.PlainText; elide: Text.ElideRight
@@ -256,7 +253,7 @@ Rectangle {
                     Hint { text: qsTr("Select"); anchors.verticalCenter: parent.verticalCenter }
                     SmallButton {
                         objectName: "clipLinePreset"; text: qsTr("Subtitle line")
-                        help: qsTr("Select the subtitle line at the playhead, as audio with its text")
+                        help: qsTr("Select the subtitle line at the playhead, with its text")
                         onClicked: { clips.selectLine(); strip.fit() }
                     }
                     Repeater {
@@ -267,6 +264,11 @@ Rectangle {
                             help: qsTr("Select the %1 seconds before the playhead").arg(modelData)
                             onClicked: { clips.selectLast(modelData); strip.fit() }
                         }
+                    }
+                    SmallButton {
+                        objectName: "clipBookmarksPreset"; text: qsTr("Bookmarks")
+                        help: qsTr("Select from the bookmark before the playhead to the one after it")
+                        onClicked: { clips.selectBookmarks(); strip.fit() }
                     }
                 }
                 Hint {

@@ -59,6 +59,27 @@ Column {
         }
     }
     SettingsCard {
+        SettingsText { heading: true; text: qsTr("Clips") }
+        SettingsText {
+            objectName: "clipFolder"
+            secondary: true
+            text: qsTr("Save clips exported from the menu to %1").arg(prefs.clipFolder)
+        }
+        Flow {
+            width: parent.width; spacing: 8
+            SettingsButton {
+                text: qsTr("Choose folder…")
+                onClicked: prefs.chooseClipFolder()
+            }
+            SettingsButton {
+                objectName: "resetClipFolder"
+                text: qsTr("Use default")
+                enabled: prefs.customClipFolder
+                onClicked: prefs.clipFolder = ""
+            }
+        }
+    }
+    SettingsCard {
         SettingsText { heading: true; text: qsTr("Intros and outros") }
         SettingsCheck {
             objectName: "autoIntro"; text: qsTr("Automatically skip intros")

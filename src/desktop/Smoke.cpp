@@ -1887,6 +1887,45 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             rightClickViewport();
             if (!until("reopen playback menu", [&] { return menu->property("opened").toBool(); })) return false;
         }
+        {
+            // Export clip > Last 10 seconds > a format saves straight to the clips folder.
+            auto &clips = *qobject_cast<ClipExport *>(qmlContext(&root)->contextProperty("clips").value<QObject *>());
+            auto *prefs = qmlContext(&root)->contextProperty("prefs").value<QObject *>();
+            QTemporaryDir folder;
+            if (!folder.isValid() || !prefs) return false;
+            prefs->setProperty("clipFolder", folder.filePath("Clips"));
+            const bool wasPaused = player.paused;
+            auto *clipRow = item("menuClip");
+            if (!clipRow || !clipRow->isVisible() || !clipRow->isEnabled()) return false;
+            openSubmenu(clipRow);
+            QQuickItem *lastRow = nullptr;
+            if (!until("export clip submenu offers ranges and the editor", [&] {
+                lastRow = visualChild(content, "menuClip_last10");
+                auto *custom = visualChild(content, "menuClipCustom");
+                return lastRow && lastRow->isVisible() && lastRow->isEnabled() && custom && custom->property("text") == "Custom…";
+            })) return false;
+            openSubmenu(lastRow);
+            QQuickItem *joined = nullptr;
+            if (!until("last 10 seconds offers every output of the file", [&] {
+                joined = visualChild(content, "menuClip_last10_0");
+                return joined && joined->isVisible() && visualChild(content, "menuClip_last10_3") &&
+                    joined->property("text") == "Video + audio · one file";
+            })) return false;
+            if (!output.isEmpty()) capture().save(output + ".clip-menu.png");
+            click(joined, .5);
+            if (!until("a format from the menu exports to the clips folder without the editor", [&] {
+                return !menu->property("visible").toBool() && !clips.isEditing() && !clips.running() &&
+                    clips.property("output").toString().startsWith(QDir(folder.filePath("Clips")).path()) &&
+                    player.paused == wasPaused;
+            })) {
+                qCritical() << clips.property("error") << clips.property("output");
+                return false;
+            }
+            clips.dismiss();
+            prefs->setProperty("clipFolder", QString());
+            rightClickViewport();
+            if (!until("reopen playback menu after a one-click clip", [&] { return menu->property("opened").toBool(); })) return false;
+        }
         pointer(item("menuJump"), .5, QEvent::MouseMove);
         if (!until("playback menu highlights navigation on hover", [&] {
             return item("menuJump")->property("highlighted").toBool();

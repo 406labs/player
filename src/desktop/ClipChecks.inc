@@ -1,7 +1,8 @@
             QTemporaryDir destination;
             if (!destination.isValid() || !player.navigation.mark(3., "Start") ||
                 !player.navigation.mark(5., "End")) return false;
-            clips.betweenBookmarks();
+            clips.toggle();
+            clips.selectBookmarks();
             auto *drawer = item("clipDrawer");
             if (!until("clip drawer opens between bookmarks and keeps video visible", [&] {
                 return drawer && drawer->opacity() == 1 && drawer->height() > 180 && item("clipSubtitleChoice")->width() >= 200 &&
@@ -114,13 +115,13 @@
             if (!mode || !caption) return false;
             mode->setProperty("currentIndex", 0);
             caption->setProperty("currentIndex", 0);
-            if (!until("subtitle line preset selects the corrected line as audio with its text", [&] {
+            if (!until("subtitle line preset selects the corrected line with its text", [&] {
                 click(item("clipLinePreset"), .5);
                 return std::abs(clips.start() - 3.5) < .001 && std::abs(clips.end() - 7.) < .001 &&
-                       clips.property("modes").toStringList().value(mode->property("currentIndex").toInt()) == "Audio only" &&
-                       caption->property("currentIndex").toInt() == 1 && item("clipStart")->property("text") == "00:03.500";
+                       mode->property("currentIndex").toInt() == 0 && caption->property("currentIndex").toInt() == 1 &&
+                       item("clipStart")->property("text") == "00:03.500";
             })) return false;
-            clips.exportTo(destination.path(), "Line", mode->property("currentIndex").toInt(), 1);
+            clips.exportTo(destination.path(), "Line", 2, 1);
             if (!until("subtitle line export finished", [&] { return !clips.running(); })) return false;
             QFile line(destination.filePath("Line/Line.srt"));
             const auto lineText = line.open(QFile::ReadOnly) ? line.readAll() : QByteArray();
@@ -148,3 +149,40 @@
             })) return false;
             clips.toggle();
             if (!until("clip drawer closes after presets", [&] { return !clips.isEditing() && !drawer->isVisible(); })) return false;
+            // One-click exports skip the editor, name the clip by its start and keep playback as it was.
+            player.setDelay(false, .5);
+            player.seek(4.);
+            if (!until("seek into the corrected line for a one-click export", [&] { return std::abs(player.position - 4.) < .1; })) return false;
+            QDir quick(destination.filePath("Quick"));
+            // The line appears shortly after the seek lands.
+            if (!until("one-click line export starts", [&] {
+                if (!clips.running() && clips.property("output").toString().isEmpty()) clips.quickExport("line", ClipFormat::Joined, quick.path());
+                return clips.running() || !clips.property("output").toString().isEmpty();
+            })) return false;
+            if (!until("one-click line export finished", [&] { return !clips.running() && !clips.isEditing(); })) return false;
+            QFile quickLine(quick.filePath("Episode 2 0m03s/Episode 2 0m03s.srt"));
+            const auto quickText = quickLine.open(QFile::ReadOnly) ? quickLine.readAll() : QByteArray();
+            if (!quickText.startsWith("1\n00:00:00,000 --> 00:00:03,500\n") ||
+                QFileInfo(quick.filePath("Episode 2 0m03s/Episode 2 0m03s.mp4")).size() <= 0 ||
+                clips.property("output").toString() != quick.filePath("Episode 2 0m03s")) {
+                qCritical() << "FAIL one-click line export" << quickText << clips.property("error") << quick.entryList();
+                return false;
+            }
+            qInfo("PASS one-click line export");
+            player.setDelay(false, savedDelay);
+            clips.dismiss();
+            // A range without subtitle lines still exports its media.
+            player.setDelay(false, 0);
+            player.seek(2.8);
+            if (!until("seek into a gap between lines", [&] { return std::abs(player.position - 2.8) < .1; })) return false;
+            clips.quickExport("last0.3", ClipFormat::Audio, quick.path());
+            if (!until("one-click export of a gap finished", [&] { return !clips.running(); })) return false;
+            const auto gap = clips.property("output").toString();
+            if (!gap.endsWith("Episode 2 0m02s") || QFileInfo(gap + "/Episode 2 0m02s.m4a").size() <= 0 ||
+                QDir(gap).entryList(QDir::Files | QDir::Hidden).size() != 1) {
+                qCritical() << "FAIL one-click export without subtitle lines" << gap << clips.property("error") << QDir(gap).entryList(QDir::Files | QDir::Hidden);
+                return false;
+            }
+            qInfo("PASS one-click export without subtitle lines");
+            player.setDelay(false, savedDelay);
+            clips.dismiss();

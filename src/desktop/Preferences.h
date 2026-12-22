@@ -26,6 +26,9 @@ class Preferences final : public QObject {
     Q_PROPERTY(bool rememberAspect MEMBER rememberAspect NOTIFY playbackChanged)
     Q_PROPERTY(QString screenshotFolder READ screenshotFolder WRITE setScreenshotFolder NOTIFY screenshotFolderChanged)
     Q_PROPERTY(bool customScreenshotFolder READ customScreenshotFolder NOTIFY screenshotFolderChanged)
+    // Where clips exported straight from the menu go.
+    Q_PROPERTY(QString clipFolder READ clipFolder WRITE setClipFolder NOTIFY clipFolderChanged)
+    Q_PROPERTY(bool customClipFolder READ customClipFolder NOTIFY clipFolderChanged)
     Q_PROPERTY(bool rememberTrackChoices MEMBER rememberTrackChoices NOTIFY playbackChanged)
     Q_PROPERTY(QString subtitleFont MEMBER subtitleFont NOTIFY styleChanged)
     Q_PROPERTY(double subtitleSize MEMBER subtitleSize NOTIFY styleChanged)
@@ -45,6 +48,10 @@ public:
     QString screenshotFolder() const;
     bool customScreenshotFolder() const { return !screenshotOverride.isEmpty(); }
     void setScreenshotFolder(const QString &folder);
+    Q_INVOKABLE void chooseClipFolder();
+    QString clipFolder() const;
+    bool customClipFolder() const { return !clipOverride.isEmpty(); }
+    void setClipFolder(const QString &folder);
     // Moving a band switches to Custom, so the listener hears the change.
     Q_INVOKABLE void setCustomBand(int band, int gain);
     Q_INVOKABLE void resetCustomBands();
@@ -57,6 +64,7 @@ signals:
     void softwareVideoChanged();
     void playbackChanged();
     void screenshotFolderChanged();
+    void clipFolderChanged();
     void styleChanged();
     void floatingControlsChanged();
     void clearanceChanged();
@@ -72,7 +80,7 @@ private:
 
     Playback &player;
     QSettings settings;
-    QString screenshotOverride;
+    QString screenshotOverride, clipOverride;
     bool rememberVolume, previews, rememberTrackChoices, rememberAspect;
     QString audioView, audioColors, audioIntensity;
     int crossfade = 0;
