@@ -108,7 +108,7 @@ DesktopMenus::DesktopMenus(QQuickWindow &window, QQuickItem &root, Playback &pla
                 });
             }
         };
-        range(tr("Current Subtitle Line"), "line", ready);
+        range(tr("Current Subtitle Line"), "line", root.property("canClipLine").toBool());
         range(tr("Last 10 Seconds"), "last10", ready);
         range(tr("Last 20 Seconds"), "last20", ready);
         range(tr("Last 60 Seconds"), "last60", ready);

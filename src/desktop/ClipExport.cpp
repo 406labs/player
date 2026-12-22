@@ -17,6 +17,8 @@ ClipExport::ClipExport(Playback &player) : player(player) {
     connect(&player, &Playback::changed, this, &ClipExport::availabilityChanged);
     connect(&player, &Playback::tracksChanged, this, &ClipExport::availabilityChanged);
     connect(&player.navigation, &Navigation::bookmarksChanged, this, &ClipExport::availabilityChanged);
+    connect(&player, &Playback::subtitleLineChanged, this, &ClipExport::lineChanged);
+    connect(&player, &Playback::tracksChanged, this, &ClipExport::lineChanged);
     connect(&player, &Playback::mediaChanging, this, [this] {
         if (editing) toggle();
         markedStart = markedEnd = -1;

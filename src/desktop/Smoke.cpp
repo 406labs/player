@@ -1902,7 +1902,9 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             if (!until("export clip submenu offers ranges and the editor", [&] {
                 lastRow = visualChild(content, "menuClip_last10");
                 auto *custom = visualChild(content, "menuClipCustom");
-                return lastRow && lastRow->isVisible() && lastRow->isEnabled() && custom && custom->property("text") == "Custom…";
+                auto *lineRow = visualChild(content, "menuClip_line");
+                return lastRow && lastRow->isVisible() && lastRow->isEnabled() && custom && custom->property("text") == "Custom…" &&
+                    lineRow && lineRow->isEnabled() == clips.hasLine();
             })) return false;
             openSubmenu(lastRow);
             QQuickItem *joined = nullptr;

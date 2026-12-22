@@ -252,7 +252,7 @@ Rectangle {
                     spacing: 5; enabled: drawer.editable
                     Hint { text: qsTr("Select"); anchors.verticalCenter: parent.verticalCenter }
                     SmallButton {
-                        objectName: "clipLinePreset"; text: qsTr("Subtitle line")
+                        objectName: "clipLinePreset"; text: qsTr("Subtitle line"); enabled: clips.hasLine
                         help: qsTr("Select the subtitle line at the playhead, with its text")
                         onClicked: { clips.selectLine(); strip.fit() }
                     }

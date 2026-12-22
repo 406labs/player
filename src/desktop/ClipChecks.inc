@@ -102,6 +102,9 @@
             if (!until("seek between two corrected lines", [&] { return std::abs(player.position - 3.2) < .1; })) return false;
             clips.toggle();
             if (!until("clip editor opens for presets", [&] { return clips.isEditing() && drawer->opacity() == 1; })) return false;
+            if (!until("subtitle line preset is off between lines", [&] {
+                return !clips.hasLine() && !item("clipLinePreset")->isEnabled();
+            })) return false;
             const double before = clips.start();
             click(item("clipLinePreset"), .5);
             if (clips.start() != before) {
@@ -109,7 +112,9 @@
                 return false;
             }
             clips.scrub(4.);
-            if (!until("scrub into a corrected line", [&] { return std::abs(player.position - 4.) < .1; })) return false;
+            if (!until("subtitle line preset turns on inside a paused line", [&] {
+                return std::abs(player.position - 4.) < .1 && player.paused && clips.hasLine() && item("clipLinePreset")->isEnabled();
+            })) return false;
             auto *mode = item("clipOutputChoice");
             auto *caption = item("clipSubtitleChoice");
             if (!mode || !caption) return false;

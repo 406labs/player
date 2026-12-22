@@ -18,6 +18,8 @@ class ClipExport final : public QObject {
     Q_PROPERTY(bool canUseBookmarks READ canUseBookmarks NOTIFY availabilityChanged)
     // The outputs this file offers, as {mode, title}, for exports that skip the editor.
     Q_PROPERTY(QVariantList formats READ formats NOTIFY availabilityChanged)
+    // Whether a subtitle line is on screen to clip.
+    Q_PROPERTY(bool hasLine READ hasLine NOTIFY lineChanged)
     Q_PROPERTY(QStringList modes MEMBER modes NOTIFY prepared)
     Q_PROPERTY(QStringList subtitles MEMBER subtitles NOTIFY prepared)
     Q_PROPERTY(QString audioTitle MEMBER audioTitle NOTIFY prepared)
@@ -39,6 +41,7 @@ public:
     bool previewing() const { return previewTimer.isActive(); }
     bool canExport() const;
     bool canUseBookmarks() const;
+    bool hasLine() const { return line().valid(); }
     bool hasVideo() const { return job.videoStream >= 0; }
     double start() const { return job.range.start; }
     double end() const { return job.range.end; }
@@ -72,6 +75,7 @@ signals:
     void prepared();
     void progressChanged();
     void subtitleSuggested(int subtitle);
+    void lineChanged();
 private:
     Playback &player;
     ClipFormat job;

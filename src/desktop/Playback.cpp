@@ -57,6 +57,7 @@ Playback::Deck *Playback::addDeck() {
     mpv_observe_property(mpv, 0, "track-list", MPV_FORMAT_NODE);
     mpv_observe_property(mpv, 0, "audio-delay", MPV_FORMAT_DOUBLE);
     mpv_observe_property(mpv, 0, "sub-delay", MPV_FORMAT_DOUBLE);
+    mpv_observe_property(mpv, 0, "sub-start", MPV_FORMAT_DOUBLE);
     mpv_set_wakeup_callback(mpv, [](void *ctx) {
         auto *self = static_cast<Playback *>(ctx);
         QMetaObject::invokeMethod(self, &Playback::drain, Qt::QueuedConnection);
@@ -1127,8 +1128,13 @@ void Playback::drain() {
             fail(mpv_error_string(event->error));
         } else if (loaded && event->event_id == MPV_EVENT_PROPERTY_CHANGE) {
             auto *p = static_cast<mpv_event_property *>(event->data);
-            if (!p->data) continue;
             const QByteArray name(p->name);
+            // A line appearing or leaving the screen, including none at all.
+            if (name == "sub-start") {
+                emit subtitleLineChanged();
+                continue;
+            }
+            if (!p->data) continue;
             if (name == "track-list") {
                 refreshTracks();
                 continue;
@@ -1147,7 +1153,10 @@ void Playback::drain() {
                 emit videoAspectChanged();
             }
             if (name == "pause") paused = completed || scrubbing || *static_cast<int *>(p->data);
-            if (name == "sub-visibility") subtitles = *static_cast<int *>(p->data);
+            if (name == "sub-visibility") {
+                subtitles = *static_cast<int *>(p->data);
+                emit subtitleLineChanged();
+            }
             dirty = true;
         }
     }

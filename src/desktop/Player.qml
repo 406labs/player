@@ -582,7 +582,7 @@ FocusScope {
                 enabled: !!subMenu && subMenu.available
                 palette.windowText: active ? ui.accentInk : ui.text
             }
-            ClipPreset { range: "line"; glyph: "cc"; title: qsTr("Current subtitle line") }
+            ClipPreset { range: "line"; glyph: "cc"; title: qsTr("Current subtitle line"); available: clips.canExport && !clips.running && clips.hasLine }
             ClipPreset { range: "last10"; glyph: "history"; title: qsTr("Last 10 seconds") }
             ClipPreset { range: "last20"; glyph: "history"; title: qsTr("Last 20 seconds") }
             ClipPreset { range: "last60"; glyph: "history"; title: qsTr("Last 60 seconds") }
@@ -638,6 +638,7 @@ FocusScope {
     readonly property bool clipEditing: clips.editing
     readonly property bool canQuickClip: canControl && !compact && clips.canExport && !clips.running
     readonly property bool canClipBookmarks: canQuickClip && clips.canUseBookmarks
+    readonly property bool canClipLine: canQuickClip && clips.hasLine
     readonly property var clipFormats: clips.formats
     readonly property bool visualSyncOpen: bottom.opened && !wave.audioSelected
     readonly property bool audioSyncOpen: bottom.opened && wave.audioSelected
