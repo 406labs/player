@@ -325,15 +325,22 @@
                 return onlyCard()["place"] == "missing" && locate && locate->isVisible() && locate->property("primary").toBool();
             })) return false;
             if (!output.isEmpty()) capture().save(output + ".history-moved.png");
+            // A file the chosen folder doesn't hold keeps its own card.
+            const auto lost = again + "/Show/Season 3/Show S03E99.mkv";
+            history.opened(lost, 12, 0, {}, false, {}, {});
+            history.opened(again + "/Show/Season 3/Show S03E07.mkv", 12, 0, {}, false, {}, {});
             if (history.relocate(again + "/Show/Season 3", again + "/Show")) {
                 qCritical("FAIL History attached a folder without its files");
                 return false;
             }
             if (!history.relocate(again + "/Show/Season 3", renamed)) return false;
-            if (!until("a located folder resumes where History left off", [&] {
-                const auto group = onlyCard();
-                return group["available"].toBool() && group["path"] == renamed + "/Show S03E07.mkv"
-                    && group["percent"].toInt() == 50 && PlaybackStore().load(renamed + "/Show S03E07.mkv").resumePosition() == 6;
+            if (!until("a located folder resumes where History left off and leaves files it lacks", [&] {
+                const auto groups = history.groups();
+                if (groups.size() != 2) return false;
+                const auto found = groups.first().toMap(), left = groups.last().toMap();
+                return found["available"].toBool() && found["path"] == renamed + "/Show S03E07.mkv"
+                    && found["percent"].toInt() == 50 && PlaybackStore().load(renamed + "/Show S03E07.mkv").resumePosition() == 6
+                    && left["path"] == lost && left["place"] == "missing";
             })) return false;
             history.setVolumes();
             history.clear();

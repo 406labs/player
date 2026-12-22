@@ -59,11 +59,13 @@ QStringList identities(const QString &path) {
         const auto volume = stableVolumeId(path);
         if (volume.isEmpty()) return {mount};
 #ifdef Q_OS_LINUX
-        // Linux numbers FAT and exFAT files anew on each mount. Their place on the drive lasts longer.
+        // Linux numbers FAT and exFAT files anew on each mount. Their place on the drive lasts
+        // longer, and the creation time keeps a replacement file from inheriting the record.
         const QStorageInfo storage(path);
         const auto type = storage.fileSystemType();
         if (type == "vfat" || type == "exfat" || type == "msdos")
-            return {"volume:" + volume + ":path:" + QDir(storage.rootPath()).relativeFilePath(QFileInfo(path).absoluteFilePath()), mount};
+            return {"volume:" + volume + ":path:" + QDir(storage.rootPath()).relativeFilePath(QFileInfo(path).absoluteFilePath())
+                        + ":" + QString::number(birth.isValid() ? birth.toMSecsSinceEpoch() : 0), mount};
 #endif
         return {"volume:" + volume + ":" + file, mount};
     }

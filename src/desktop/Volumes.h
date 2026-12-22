@@ -21,6 +21,10 @@ QString mountSignature();
 // only has a number for this mount. Used to key playback records.
 QString stableVolumeId(const QString &path);
 
+// False when a folder under the recorded volume's mount point is a stale directory
+// left on the volume beneath, such as an empty /mnt/drive. current is volumeOf(folder).
+bool onVolume(const QString &folder, const Volume &recorded, const Volume &current);
+
 struct Whereabouts {
     enum State { Present, Disconnected, Missing } state = Present;
     QString folder;     // Where the folder is now, when its volume came back at another mount point.
@@ -28,4 +32,5 @@ struct Whereabouts {
 };
 // Where a History folder is now. A missing folder whose volume is not mounted
 // is Disconnected. One on a mounted volume was moved, renamed or deleted.
-Whereabouts whereabouts(const QString &folder, const Volume &recorded, const QList<Volume> &mounted);
+// A stale folder exists but isn't on its volume.
+Whereabouts whereabouts(const QString &folder, const Volume &recorded, const QList<Volume> &mounted, bool stale = false);

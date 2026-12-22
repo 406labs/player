@@ -35,6 +35,11 @@ int main(int argc, char **argv) {
     CHECK(QDir().mkpath(folder));
     place = whereabouts(folder, recorded, {});
     CHECK(place.state == Whereabouts::Present && place.folder == folder);
+    // A mount point left behind empty belongs to the volume beneath it.
+    const Volume beneath{base, "Disk", "uuid:C"};
+    CHECK(onVolume(folder, recorded, recorded) && onVolume(base + "/Elsewhere", recorded, beneath));
+    CHECK(onVolume(folder, {}, beneath) && !onVolume(folder, recorded, beneath));
+    CHECK(is(whereabouts(folder, recorded, {beneath}, true), Whereabouts::Disconnected, "Series-4TB"));
 
     // Without an identifier, a volume is known by where it was mounted.
     const Volume share{base + "/Share", "Share", {}};

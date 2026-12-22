@@ -158,8 +158,13 @@ QString stableVolumeId(const QString &path) {
 #endif
 }
 
-Whereabouts whereabouts(const QString &folder, const Volume &recorded, const QList<Volume> &mounted) {
-    if (QFileInfo(folder).isDir()) return {Whereabouts::Present, folder, {}};
+bool onVolume(const QString &folder, const Volume &recorded, const Volume &current) {
+    return recorded.isEmpty() || current.isEmpty() || below(folder, recorded.root).isNull()
+        || samePath(current.root, recorded.root);
+}
+
+Whereabouts whereabouts(const QString &folder, const Volume &recorded, const QList<Volume> &mounted, bool stale) {
+    if (!stale && QFileInfo(folder).isDir()) return {Whereabouts::Present, folder, {}};
     const auto volume = recorded.isEmpty() ? guessVolume(folder) : recorded;
     if (volume.isEmpty()) return {Whereabouts::Missing, folder, {}};
     if (!volume.id.isEmpty()) {
