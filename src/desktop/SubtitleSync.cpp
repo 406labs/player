@@ -30,36 +30,6 @@ QString folded(const QString &text) {
     return text.normalized(QString::NormalizationForm_D).toCaseFolded().remove(accents).replace(punctuation, " ").simplified();
 }
 
-// ASS effect times are relative to the dialogue. Scale only timing arguments
-// inside override blocks, leaving coordinates, colours and plain text alone.
-QString scaleEffects(const QString &text, double rate) {
-    static const QRegularExpression block(R"(\{[^}]*\})");
-    static const QRegularExpression command(
-        R"(\\(?:k|K|kf|ko|kt)(\d+)|\\fad\((\d+),(\d+)\)|)"
-        R"(\\fade\([^,]+,[^,]+,[^,]+,(\d+),(\d+),(\d+),(\d+)\)|)"
-        R"(\\move\([^,]+,[^,]+,[^,]+,[^,]+,(\d+),(\d+)\)|\\t\((\d+),(\d+),)");
-    QString output;
-    qsizetype copied = 0;
-    auto blocks = block.globalMatch(text);
-    while (blocks.hasNext()) {
-        const auto part = blocks.next();
-        auto tags = command.globalMatch(part.captured());
-        while (tags.hasNext()) {
-            const auto tag = tags.next();
-            for (int i = 1; i <= tag.lastCapturedIndex(); ++i) {
-                if (tag.capturedStart(i) < 0) continue;
-                bool valid;
-                const auto duration = tag.captured(i).toUInt(&valid);
-                if (!valid) continue;
-                const auto start = part.capturedStart() + tag.capturedStart(i);
-                output += text.mid(copied, start - copied) + QString::number(qRound64(duration * rate));
-                copied = part.capturedStart() + tag.capturedEnd(i);
-            }
-        }
-    }
-    return output + text.mid(copied);
-}
-
 // FFmpeg normalizes ASS/SSA to standard ASS event columns. Preserve dialogue
 // text, styles and override tags when generating an adjusted track.
 QByteArray styledSource(const QByteArray &ass, const SubtitleTiming *timing) {
@@ -95,7 +65,7 @@ QByteArray styledSource(const QByteArray &ass, const SubtitleTiming *timing) {
             if (timing->rate != 1) {
                 const auto dialogue = fields.mid(9).join(',');
                 fields.resize(9);
-                fields << scaleEffects(dialogue, timing->rate);
+                fields << SubtitleTiming::scaleEffects(dialogue, timing->rate);
             }
             output << fields.join(',');
             ++count;

@@ -322,7 +322,7 @@ Rectangle {
                     text: clips.audioTitle && clips.modes[outputMode.currentIndex] !== qsTr("Video only")
                           ? qsTr("Audio: %1").arg(clips.audioTitle) : ""
                 }
-                Hint { visible: !drawer.narrow; text: "MP4 · M4A · SRT" }
+                Hint { visible: !drawer.narrow; text: "MP4 · M4A · SRT/ASS" }
             }
             Hint {
                 width: parent.width; maximumLineCount: 2; wrapMode: Text.Wrap

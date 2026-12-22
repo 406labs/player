@@ -72,7 +72,7 @@ QStringList ClipFormat::outputs() const {
     QStringList files;
     if (mode != Audio) files << name + ".mp4";
     if (mode == Audio || mode == Separate) files << name + ".m4a";
-    if (!subtitle.isEmpty()) files << name + ".srt";
+    if (!subtitle.isEmpty()) files << name + (styled ? ".ass" : ".srt");
     return files;
 }
 
@@ -104,7 +104,8 @@ QStringList ClipFormat::arguments(const QDir &stage) const {
         const QString stream = subtitleStream < 0 ? "s:0" : QString::number(subtitleStream);
         args << "-t" << seconds(scanEnd) << "-map" << QString("%1:%2").arg(external ? 2 : 1).arg(stream)
              << "-map_metadata" << "-1" << "-map_chapters" << "-1" << "-vn" << "-an" << "-dn"
-             << "-c:s" << (copySrt ? "copy" : "srt") << "-n" << stage.filePath(".subtitle-source.srt");
+             << "-c:s" << (copySrt ? "copy" : styled ? "ass" : "srt")
+             << "-n" << stage.filePath(styled ? ".subtitle-source.ass" : ".subtitle-source.srt");
     }
     return args;
 }

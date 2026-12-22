@@ -20,6 +20,10 @@ struct SubtitleTiming {
     static bool isSrtSidecar(const QVariantMap &track);
     static QList<SubtitleCue> parseSrt(const QByteArray &source);
     QByteArray retimeSrt(const QByteArray &source, double start, double end) const;
+    // Keeps the script's styles and override tags. Lines are cut to the range and start at zero.
+    QByteArray retimeAss(const QByteArray &source, double start, double end) const;
+    // ASS effect times are relative to the dialogue, so they stretch with the rate.
+    static QString scaleEffects(const QString &text, double rate);
 };
 
 struct PlaybackRecord {

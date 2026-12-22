@@ -2285,6 +2285,30 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             return data.contains("0:00:02.00,0:00:03.50") && data.contains("{\\i1\\k15\\fad(150,300)}Styled, text{\\i0}")
                 && data.contains("{\\move(5,6,7,8,30,60)}Literal \\k10");
         })) return false;
+        {
+            // A clip of an ASS track keeps its styles in an ASS sidecar, retimed like the sync export.
+            auto &clips = *qobject_cast<ClipExport *>(qmlContext(&root)->contextProperty("clips").value<QObject *>());
+            player.seek(6);
+            if (!until("seek to the end of a styled clip", [&] { return std::abs(player.position - 6.) < .005; })) return false;
+            clips.quickExport("last3", ClipFormat::Audio, directory.filePath("Clips"));
+            if (!until("styled clip export finished", [&] { return !clips.running() && !clips.property("output").toString().isEmpty(); })) {
+                qCritical() << clips.property("error");
+                return false;
+            }
+            const QDir clip(clips.property("output").toString());
+            QFile script(clip.filePath(clip.dirName() + ".ass"));
+            const auto text = script.open(QFile::ReadOnly) ? script.readAll() : QByteArray();
+            // FFmpeg writes this unstyled fixture's layer as Marked=0.
+            if (!text.startsWith("[Script Info]\nScriptType: v4.00+") ||
+                !text.contains(",0:00:00.00,0:00:00.50,Default,,0,0,0,,{\\i1\\k15\\fad(150,300)}Styled, text{\\i0}\n") ||
+                !text.contains(",0:00:02.00,0:00:03.00,Default,,0,0,0,,{\\move(5,6,7,8,30,60)}Literal \\k10\n") ||
+                !clip.entryList({"*.srt"}, QDir::Files).isEmpty()) {
+                qCritical() << "FAIL styled clip keeps ASS" << text << clip.entryList();
+                return false;
+            }
+            qInfo("PASS styled clip keeps ASS");
+            clips.dismiss();
+        }
         sync->setActive(false);
 #include "AudioSyncChecks.inc"
 #include "CrossfadeChecks.inc"

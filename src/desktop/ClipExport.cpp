@@ -360,11 +360,15 @@ bool ClipExport::apply(QString name, int mode, int subtitle) {
     job.name = name.trimmed();
     job.mode = job.modes().at(mode);
     job.subtitle.clear();
+    job.styled = job.copySrt = false;
     job.scanEnd = 0;
     if (subtitle > 0) {
         const auto track = textTracks.at(subtitle - 1).toMap();
         job.subtitle = track.value("external").toString();
         job.copySrt = SubtitleTiming::isSrtSidecar(track);
+        auto codec = track.value("codec").toString().toLower();
+        if (codec.isEmpty()) codec = QFileInfo(track.value("external").toString()).suffix().toLower();
+        job.styled = codec == "ass" || codec == "ssa";
         job.subtitleStream = job.subtitle.isEmpty() ? track.value("stream").toInt() : -1;
         if (job.subtitle.isEmpty()) job.subtitle = job.source;
         timing = track.value("selected").toBool() ? player.timing() : player.record.subtitleTiming(track.value("key").toString());
@@ -411,11 +415,13 @@ void ClipExport::finish(bool success) {
     if (cancelling) error = tr("Export cancelled.");
     else if (!success) error = tr("Could not export the clip. %1").arg(QString::fromUtf8(log).trimmed());
     else if (!job.subtitle.isEmpty()) {
-        QFile input(staging->filePath(".subtitle-source.srt")), text(staging->filePath(job.name + ".srt"));
+        const QString kind = job.styled ? ".ass" : ".srt";
+        QFile input(staging->filePath(".subtitle-source" + kind)), text(staging->filePath(job.name + kind));
         if (!input.open(QFile::ReadOnly)) error = input.errorString();
         else {
-            auto srt = timing.retimeSrt(input.readAll(), start(), end());
-            if (!job.copySrt) srt = ClipFormat::withoutFonts(srt);
+            const auto source = input.readAll();
+            auto srt = job.styled ? timing.retimeAss(source, start(), end()) : timing.retimeSrt(source, start(), end());
+            if (!job.copySrt && !job.styled) srt = ClipFormat::withoutFonts(srt);
             // A one-click export keeps its media when no line falls in its range.
             if (srt.isEmpty() && quick) {
                 if (!input.remove()) error = tr("Could not save the clip’s subtitles.");

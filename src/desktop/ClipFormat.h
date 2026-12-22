@@ -19,6 +19,8 @@ struct ClipFormat {
     QString source, externalAudio, subtitle, name;
     int videoStream = -1, audioStream = -1, subtitleStream = -1;
     bool copySrt = false;
+    // ASS and SSA tracks keep their styles in an ASS sidecar. Other text becomes SRT.
+    bool styled = false;
     Mode mode = Joined;
     double scanEnd = 0;
 
