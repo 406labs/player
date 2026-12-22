@@ -10,7 +10,8 @@ class Playback;
 // The rules of an A–B loop, without a player.
 struct LoopRange {
     enum class Stage { Off, Pending, Looping };
-    // Seeks that land this close to an end still count as inside.
+    // Seeks that land this close before the start still count as inside. mpv stops at the end
+    // only from at or before it, so the end has no such allowance.
     static constexpr double slack = .05;
     // The shortest passage a drag can leave.
     static constexpr double gap = .1;
@@ -19,7 +20,6 @@ struct LoopRange {
     double start = -1, end = -1;
     Stage stage = Stage::Off;
 
-    Stage next() const { return stage == Stage::Off ? Stage::Pending : stage == Stage::Pending ? Stage::Looping : Stage::Off; }
     // Marks the start, then the end, then clears. Returns false when the end would be at or before the start.
     bool cycle(double time) {
         switch (stage) {
@@ -38,7 +38,7 @@ struct LoopRange {
     bool keeps(double target) const {
         if (stage == Stage::Off) return false;
         if (target < start - slack) return false;
-        return stage == Stage::Pending || target <= end + slack;
+        return stage == Stage::Pending || target <= end;
     }
     // Moves one end of a running loop, inside the file and at least gap from the other end.
     void adjust(bool atEnd, double time, double duration) {
@@ -76,7 +76,7 @@ public:
     void judge(double target);
     // Clears the loop without a notice, as when another file opens.
     void reset();
-    // Seeks the loop or the player makes on their own keep the loop.
+    // Set while playback starts over from the beginning after the end of the file, which keeps the loop.
     bool exempt = false;
 signals:
     void changed();

@@ -1,6 +1,5 @@
 #include "ABLoop.h"
 #include "Playback.h"
-#include <QScopedValueRollback>
 #include <QTimer>
 
 ABLoop::ABLoop(Playback &p) : QObject(&p), player(p) {
@@ -32,10 +31,7 @@ void ABLoop::cycle() {
     case LoopRange::Stage::Looping:
         apply();
         // mpv loops only when playback crosses the end, which it already has by now.
-        if (!player.paused) {
-            QScopedValueRollback own(exempt, true);
-            player.seekTo(range.start, false, false);
-        }
+        if (!player.paused) player.seekTo(range.start, false, false);
         notify(tr("Looping %1–%2").arg(clock(range.start), clock(range.end)), tr("Looping"));
         break;
     case LoopRange::Stage::Off:
@@ -49,8 +45,9 @@ void ABLoop::apply() {
     // mpv treats a lone start as a loop to the end of the file, so both ends go together.
     if (owner && owner != player.handle()) release();
     owner = player.handle();
-    for (const auto &[name, value] : {std::pair{"ab-loop-a", range.start}, {"ab-loop-b", range.end}})
-        mpv_set_property_string(owner, name, QByteArray::number(value, 'g', 15).constData());
+    // Exact doubles, so an end read from the playhead is never rounded to just before it.
+    for (auto [name, value] : {std::pair{"ab-loop-a", range.start}, {"ab-loop-b", range.end}})
+        mpv_set_property(owner, name, MPV_FORMAT_DOUBLE, &value);
 }
 
 void ABLoop::release() {
@@ -76,8 +73,7 @@ void ABLoop::finishAdjust() {
     pressed = -1;
     if (!looping()) return;
     // mpv loops only when playback crosses the end, so a playhead left outside would run on.
-    if (player.position >= range.start - LoopRange::slack && player.position <= range.end + LoopRange::slack) return;
-    QScopedValueRollback own(exempt, true);
+    if (range.keeps(player.position)) return;
     player.seekTo(range.start, false, false);
 }
 

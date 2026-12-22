@@ -24,16 +24,7 @@
             const auto engineLoops = [&] {
                 return std::abs(engine("ab-loop-a") - loop.start()) < .01 && std::abs(engine("ab-loop-b") - loop.end()) < .01;
             };
-            const auto engineOff = [&] {
-                for (auto *mpv : player.handles())
-                    for (const char *name : {"ab-loop-a", "ab-loop-b"}) {
-                        char *value = mpv_get_property_string(mpv, name);
-                        const bool off = value && QByteArray(value) == "no";
-                        mpv_free(value);
-                        if (!off) return false;
-                    }
-                return true;
-            };
+            const auto engineOff = loopEnginesOff;
             const auto clock = [&](double time) { return player.navigation.timestamp(time); };
             // The player and mpv agree once a seek has settled.
             const auto near = [&](double time, double within = .15) {
@@ -109,6 +100,23 @@
             if (!cleared("a third L clears the loop and mpv's ends")) return false;
             if (!until("playback carries on past the old end", [&] { return player.position > passed + .3; })) return false;
             if (!player.paused) player.togglePause();
+
+            // An end marked while paused loops once playback resumes.
+            if (!mark(2, 4, 4)) return false;
+            player.togglePause();
+            {
+                int returns = 0;
+                double last = player.position;
+                bool stayed = true;
+                if (!until("playback resumed on an end marked while paused returns to the start", [&] {
+                    if (player.position < last - .8) ++returns;
+                    stayed = stayed && player.position < loop.end() + .3;
+                    last = player.position;
+                    return returns >= 1;
+                }) || !stayed) { qCritical("FAIL playback ran past an end marked while paused"); return false; }
+            }
+            if (!player.paused) player.togglePause();
+            if (!press() || loop.looping()) return false;
 
             // An end on the start is refused, and a seek before a waiting start clears it.
             if (!settle("paused at six seconds", 6) || !press() || !until("a paused L marks the start", [&] {

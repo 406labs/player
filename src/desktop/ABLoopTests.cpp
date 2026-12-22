@@ -9,19 +9,19 @@ int main(int argc, char **argv) {
     using Stage = LoopRange::Stage;
 
     LoopRange loop;
-    check(loop.stage == Stage::Off && loop.next() == Stage::Pending, "starts off and marks a start next");
-    check(loop.cycle(60) && loop.stage == Stage::Pending && loop.start == 60 && loop.next() == Stage::Looping,
+    check(loop.stage == Stage::Off, "starts off");
+    check(loop.cycle(60) && loop.stage == Stage::Pending && loop.start == 60,
           "the first press marks the start");
     check(!loop.cycle(60) && loop.stage == Stage::Pending && loop.start == 60, "an end on the start is refused");
     check(!loop.cycle(55) && loop.stage == Stage::Pending && loop.start == 60, "an end before the start is refused");
-    check(loop.cycle(68) && loop.stage == Stage::Looping && loop.start == 60 && loop.end == 68 && loop.next() == Stage::Off,
+    check(loop.cycle(68) && loop.stage == Stage::Looping && loop.start == 60 && loop.end == 68,
           "the second press marks the end and loops");
     check(loop.cycle(64) && loop.stage == Stage::Off && loop.start < 0 && loop.end < 0, "the third press clears both ends");
 
     loop.cycle(60);
     loop.cycle(68);
-    for (double inside : {60., 64., 68.03, 59.97}) check(loop.keeps(inside), "a seek inside the passage keeps it");
-    for (double outside : {73., 57., 68.2}) check(!loop.keeps(outside), "a seek outside the passage clears it");
+    for (double inside : {60., 64., 68., 59.97}) check(loop.keeps(inside), "a seek inside the passage keeps it");
+    for (double outside : {73., 57., 68.03}) check(!loop.keeps(outside), "a seek outside the passage clears it");
 
     LoopRange pending;
     pending.cycle(60);

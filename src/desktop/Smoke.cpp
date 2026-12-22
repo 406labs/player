@@ -305,6 +305,17 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             return shortcut && shortcut->property("enabled").toBool() && shortcut->property("sequence") == "L" &&
                 !shortcut->property("autoRepeat").toBool() && QMetaObject::invokeMethod(shortcut, "activated");
         };
+        // No player keeps an end of a loop that is gone.
+        const auto loopEnginesOff = [&] {
+            for (auto *mpv : player.handles())
+                for (const char *name : {"ab-loop-a", "ab-loop-b"}) {
+                    char *value = mpv_get_property_string(mpv, name);
+                    const bool off = value && QByteArray(value) == "no";
+                    mpv_free(value);
+                    if (!off) return false;
+                }
+            return true;
+        };
         if (!until("History releases keyboard focus on playback", [&] {
             return window.activeFocusItem() == video;
         })) return false;
@@ -1734,14 +1745,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
                 && player.aspectIndex == 0 && pictureFits(16./9);
         })) return false;
         if (!until("the next file opens without the loop or its ends in mpv", [&] {
-            for (auto *mpv : player.handles())
-                for (const char *name : {"ab-loop-a", "ab-loop-b"}) {
-                    char *value = mpv_get_property_string(mpv, name);
-                    const bool off = value && QByteArray(value) == "no";
-                    mpv_free(value);
-                    if (!off) return false;
-                }
-            return !player.abLoop.pending() && !player.abLoop.looping() && !visualChild(timeline, "loopBand")->isVisible() &&
+            return loopEnginesOff() && !player.abLoop.pending() && !player.abLoop.looping() && !visualChild(timeline, "loopBand")->isVisible() &&
                 !visualChild(timeline, "loopStartMarker")->isVisible() && !visualChild(timeline, "loopEndHandle")->isVisible();
         })) return false;
         player.stepEpisode(1);

@@ -1007,7 +1007,6 @@ void Playback::finishPlayback() {
     if (abLoop.looping()) {
         // mpv returns to the loop start itself at the end of the file. Should it stop there
         // instead, the loop goes on rather than the file completing.
-        QScopedValueRollback own(abLoop.exempt, true);
         seekTo(abLoop.start(), false, false);
         if (setPaused(false) >= 0) paused = false;
         emit changed();
