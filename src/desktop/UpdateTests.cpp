@@ -132,6 +132,8 @@ int main(int argc, char **argv) {
     QSettings().setValue("updates/lastCheck", QDateTime::currentSecsSinceEpoch());
     Network network;
     Updates updates(network, false);
+    QList<bool> checking;
+    QObject::connect(&updates, &Updates::changed, &app, [&] { checking << updates.checking(); });
     auto await = [&](QString phase) {
         QElapsedTimer timer;
         timer.start();
@@ -141,15 +143,17 @@ int main(int argc, char **argv) {
     auto *timer = updates.findChild<QTimer *>();
     const auto hourly = [&] { return timer->isActive() && timer->interval() == 3600000; };
     CHECK(timer && await("current") && network.requests.size() == 1 && hourly());
+    CHECK(checking == QList<bool>({true, false}));
     // Fire the actual timer early to simulate the next hour.
     const auto nextHour = [&](const QByteArray &page) {
+        checking.clear();
         const auto count = network.requests.size();
         network.pages = {page};
         timer->start(0);
         QElapsedTimer wait;
         wait.start();
         while (!hourly() && wait.elapsed() < 1000) QCoreApplication::processEvents();
-        return hourly() && network.requests.size() == count + 1;
+        return hourly() && network.requests.size() == count + 1 && checking == QList<bool>({true, false});
     };
     CHECK(nextHour({}) && updates.phase() == "error");
     CHECK(!updates.takeAnnouncement());
@@ -167,7 +171,9 @@ int main(int argc, char **argv) {
     updates.setBeta(true);
     if (network.requests.isEmpty()) updates.check();
     updates.check();
+    CHECK(updates.checking());
     CHECK(await("available") && updates.available() == "3.0.0-beta.2");
+    CHECK(!updates.checking());
     CHECK(network.requests.size() == 2 && network.requests.last().host() == "api.github.com");
     // The notes cover every version the update brings, in the order people read them.
     const auto offered = updates.notes();
@@ -177,7 +183,7 @@ int main(int argc, char **argv) {
     network.pages = {second};
     QObject::connect(timer, &QTimer::timeout, &updates, &Updates::downloadUpdate, Qt::SingleShotConnection);
     timer->start(0);
-    CHECK(await("ready") && updates.progress() == 1 && updates.notes().size() == 2);
+    CHECK(await("ready") && !updates.checking() && updates.progress() == 1 && updates.notes().size() == 2);
     CHECK(!updates.takeAnnouncement());
     CHECK(!timer->isActive() && updates.available() == "3.0.0-beta.2");
     CHECK(network.requests.size() == 4 && network.requests.last().host() == "github.com");
@@ -205,6 +211,10 @@ int main(int argc, char **argv) {
     CHECK(await("error"));
     updates.check();
     CHECK(await("current") && !timer->isActive());
+    updates.check();
+    CHECK(updates.checking());
+    updates.cancel();
+    CHECK(!updates.checking() && updates.phase() == "idle");
     Updates restored(network, false);
     CHECK(!restored.beta() && !restored.automatic() && !restored.findChild<QTimer *>()->isActive());
 

@@ -20,6 +20,13 @@ FocusScope {
         else if (loaded) video.forceActiveFocus()
     }
     readonly property bool loaded: playback.loaded
+    readonly property string checkStatus: updater.checking ? qsTr("Checking for updates…") : ""
+    Binding {
+        target: root.Window.window
+        property: "title"
+        value: playback.title ? playback.title + (root.checkStatus ? " · " + root.checkStatus : "")
+                              : Qt.application.displayName
+    }
     readonly property bool hasAudio: loaded && playback.audioTracks.length > 0
     readonly property bool audioOnly: loaded && playback.audioOnly
     // An invisible search field can still accept Space and horizontal arrows. A file
@@ -249,6 +256,7 @@ FocusScope {
     onEditingMediaChanged: if (!editingMedia && loaded) video.forceActiveFocus()
     History {
         id: home
+        checkStatus: root.checkStatus
         anchors.fill: parent
         visible: !root.loaded && playback.title.length === 0
         enabled: visible

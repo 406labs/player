@@ -198,8 +198,9 @@ void Updates::startCheck() {
     candidate.package = installed;
     published.clear();
     // An hourly refresh leaves the existing offer usable until the new list arrives.
-    if (release.version.isEmpty()) show("checking", tr("Checking for updates…"));
     getPage(1);
+    if (release.version.isEmpty()) show("checking", tr("Checking for updates…"));
+    else emit changed();
 }
 
 void Updates::getPage(int number) {
@@ -217,6 +218,7 @@ void Updates::getPage(int number) {
             // A temporary outage during a background refresh shouldn't hide a known update.
             if (state == "available") {
                 schedule(hourMs);
+                emit changed();
                 return;
             }
             fail(tr("Couldn’t check GitHub for updates. Check your connection and try again."));

@@ -7,6 +7,7 @@ Rectangle {
     objectName: "historyHome"
     required property color accent
     required property bool canAnnounce
+    required property string checkStatus
     signal playFile(string path)
     signal settingsRequested()
     signal updatesRequested()
@@ -195,17 +196,45 @@ Rectangle {
                 }
             }
             Text {
-                visible: !notice.highlighting || home.width >= 480
+                visible: home.width >= 480 || (!notice.highlighting && !home.checkStatus)
                 text: qsTr("Player")
                 font.pixelSize: 13; font.bold: true; color: bar.brandBright ? ui.accentInk : ui.text
             }
             Item {
+                id: statusSpace
                 Layout.fillWidth: true; Layout.fillHeight: true
+                function centeredX(w) {
+                    return Math.max(0, Math.min(width - w, (bar.width - w) / 2 - x - 16))
+                }
+                RowLayout {
+                    id: checking
+                    visible: !!home.checkStatus && !notice.highlighting
+                    spacing: 7
+                    width: Math.min(implicitWidth, parent.width)
+                    x: statusSpace.centeredX(width)
+                    anchors.verticalCenter: parent.verticalCenter
+                    HistoryGlyph {
+                        Layout.preferredWidth: 14; Layout.preferredHeight: 14
+                        symbol: "checking"
+                        RotationAnimator on rotation {
+                            running: checking.visible && !notice.reducedMotion
+                            from: 0; to: 360; duration: 1000; loops: Animation.Infinite
+                        }
+                    }
+                    Text {
+                        objectName: "historyUpdateCheckLabel"
+                        Layout.fillWidth: true; Layout.minimumWidth: 0
+                        text: home.width < 420 ? qsTr("Checking…") : home.checkStatus
+                        elide: Text.ElideRight
+                        color: ui.surface(.7); font.pixelSize: 12
+                        Accessible.name: home.checkStatus
+                    }
+                }
                 Action {
                     objectName: "updateAnnouncement"
                     visible: notice.highlighting && notice.sweep > .65
                     width: Math.min(implicitWidth, parent.width)
-                    x: Math.max(0, Math.min(parent.width - width, (bar.width - width) / 2 - parent.x - 16))
+                    x: statusSpace.centeredX(width)
                     anchors.verticalCenter: parent.verticalCenter
                     primary: true; fill: "transparent"; horizontalPadding: 0
                     glyph: home.width < 420 ? "" : "update"

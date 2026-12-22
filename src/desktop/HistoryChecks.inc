@@ -210,5 +210,51 @@
                 auto *still = row->findChild<QQuickItem *>("historyStill");
                 return resume && resume->isEnabled() && still && still->isVisible();
             })) return false;
+            // Keep a check pending across the switch from History to playback without going online.
+            auto *context = qmlContext(&root)->engine()->rootContext();
+            auto *updater = context->contextProperty("updater").value<QObject *>();
+            SmokeUpdater pending(updater);
+            pending.insert("phase", "checking");
+            pending.insert("checking", true);
+            searchHistory->forceActiveFocus();
+            const auto searchPosition = searchHistory->mapToScene({0, 0});
+            context->setContextProperty("updater", &pending);
+            auto *label = item("historyUpdateCheckLabel");
+            if (!until("update check leaves History search in place with keyboard focus", [&] {
+                return label && label->isVisible() && label->property("text") == "Checking for updates…"
+                    && searchHistory->hasActiveFocus() && searchHistory->mapToScene({0, 0}) == searchPosition;
+            })) return false;
+            if (!output.isEmpty()) capture().save(output + ".checking.png");
+            window.resize(320, 200);
+            if (!until("update check fits beside Settings in the smallest window", [&] {
+                return label->property("text") == "Checking…" && !label->property("truncated").toBool()
+                    && label->mapToScene({label->width(), 0}).x() < item("historySettings")->mapToScene({0, 0}).x();
+            })) return false;
+            if (!output.isEmpty()) capture().save(output + ".checking-compact.png");
+            window.resize(savedSize);
+            // A refresh can also run while a previously announced offer is still actionable.
+            pending.insert("takeAnnouncement", QVariant::fromValue(context->engine()->evaluate("() => false")));
+            pending.insert("available", "9.1.0");
+            pending.insert("phase", "available");
+            auto *review = item("historyUpdate");
+            if (!until("an hourly check keeps the Review card usable", [&] {
+                return label->isVisible() && review && review->isVisible() && review->isEnabled()
+                    && searchHistory->hasActiveFocus();
+            })) return false;
+            if (!output.isEmpty()) capture().save(output + ".checking-offer.png");
+            player.open(originalFile);
+            if (!until("update check follows playback into the title without taking the keys", [&] {
+                return player.loaded && !player.paused && player.position > .1 && video->hasActiveFocus()
+                    && !label->isVisible() && window.title() == player.title + " · Checking for updates…";
+            })) return false;
+            const auto position = player.position;
+            context->setContextProperty("updater", updater);
+            if (!until("playback advances and the title returns to the filename after checking", [&] {
+                return player.position > position && window.title() == player.title && video->hasActiveFocus();
+            })) return false;
+            player.showHistory();
+            if (!until("History clears the update check", [&] {
+                return item("historyHome")->isVisible() && !label->isVisible();
+            })) return false;
             history.clear();
         }

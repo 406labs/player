@@ -149,6 +149,14 @@ int runPresentationSmoke(QQuickWindow &window, QQuickItem &root, Playback &playe
 }
 #endif
 
+// Stand in for an online check while headless runs keep the real updater offline.
+struct SmokeUpdater final : QQmlPropertyMap {
+    explicit SmokeUpdater(QObject *updater) : QQmlPropertyMap(this, nullptr) {
+        for (const auto *name : {"version", "beta", "automatic", "progress", "available", "notes", "status", "checking"})
+            insert(name, updater->property(name));
+    }
+};
+
 // Render the same QML scene and libmpv FBO as the interactive app, without mapping a window.
 int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl &control,
              QQuickWindow &window, QQuickItem &root, Playback &player, const QString &output, int soakSeconds, int benchmark) {

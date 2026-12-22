@@ -29,6 +29,7 @@ class Updates final : public QObject {
     Q_PROPERTY(bool automatic READ automatic WRITE setAutomatic NOTIFY changed)
     Q_PROPERTY(QString status READ status NOTIFY changed)
     Q_PROPERTY(QString phase READ phase NOTIFY changed)
+    Q_PROPERTY(bool checking READ checking NOTIFY changed)
     Q_PROPERTY(QString available READ available NOTIFY changed)
     // What changed in each version the available update brings, newest first.
     Q_PROPERTY(QVariantList notes READ notes NOTIFY changed)
@@ -40,6 +41,7 @@ public:
     bool automatic() const { return autoCheck; }
     bool beta() const { return includeBeta; }
     QString phase() const { return state; }
+    bool checking() const { return state == "checking" || (state == "available" && reply); }
     QString status() const { return message; }
     QString available() const { return release.version; }
     QVariantList notes() const { return release.version.isEmpty() ? QVariantList() : offered; }

@@ -62,6 +62,8 @@ When an update is available, the button in Settings reads **What’s New in X.Y.
 
 Stable follows final releases. Beta includes betas and release candidates. The first launch uses the channel of the installed build. Changing channels never downgrades the app. By default, Player checks GitHub’s public releases API at launch and every hour while open. Disable automatic checks in Settings to check manually.
 
+While Player checks for updates, the History toolbar shows **Checking for updates…**. During playback, the status appears in the window title and leaves the picture clear. It disappears when the check finishes or fails.
+
 The History toolbar briefly announces each new version once. The update card stays below the toolbar while the update is available. Choose **Review** to open **Settings → Updates**. Downloads and installation each require a click.
 
 The [update feed](Updates.cpp) accepts published `vX.Y.Z` releases and `vX.Y.Z-beta.N` or `vX.Y.Z-rc.N` prereleases with a matching OS and processor. It verifies size and SHA-256 against the GitHub release asset metadata. This trusts GitHub and the release account. A checksum alone cannot establish publisher identity.

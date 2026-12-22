@@ -610,11 +610,6 @@ int main(int argc, char **argv) {
     std::unique_ptr<QQuickWindow> window(offscreen ? new QQuickWindow(control.get()) : new QQuickWindow);
     window->setFormat(format);
     if (offscreen) window->setGraphicsDevice(QQuickGraphicsDevice::fromOpenGLContext(&context));
-    window->setTitle(app.applicationDisplayName());
-    QObject::connect(&player, &Playback::changed, window.get(), [&] {
-        const QString title = player.title.isEmpty() ? app.applicationDisplayName() : player.title;
-        if (window->title() != title) window->setTitle(title);
-    });
     window->setMinimumSize({320, 200});
     if (smoke) window->resize(800, 546);
     Shell shell(*window, player, smoke);
