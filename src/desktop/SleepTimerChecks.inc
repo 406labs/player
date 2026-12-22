@@ -1,0 +1,332 @@
+        {
+            // Three short videos and three steady tones of their own, so other checks' fixtures stay as they were.
+            const QDir sleepFolder(QFileInfo(originalFile).dir().filePath("Sleep"));
+            auto &timer = player.sleep;
+            auto *prefs = qmlContext(&root)->contextProperty("prefs").value<QObject *>();
+            auto *warning = item("sleepWarning");
+            auto *extend = item("sleepExtend");
+            auto *cancel = item("sleepCancel");
+            if (!warning || !extend || !cancel || !prompt) return false;
+            const auto filters = [](mpv_handle *mpv) {
+                char *value = mpv_get_property_string(mpv, "af");
+                const QByteArray copy(value);
+                mpv_free(value);
+                return copy;
+            };
+            const auto fading = [&] { return filters(player.handle()).contains("sleepfade"); };
+            const auto play = [&](const QString &name, double from) {
+                player.openAt(sleepFolder.filePath(name), from);
+                return until("a file for the sleep timer plays", [&] {
+                    return player.loaded && player.title == QFileInfo(name).fileName() && !player.paused && player.position > from;
+                });
+            };
+            // Stopped where the timer left it, with nothing loaded after it.
+            const auto stoppedAt = [&](const char *name, bool atEnd) {
+                return player.loaded && player.title == name && player.paused && !timer.active() && player.nextFile.isEmpty() &&
+                    !prompt->property("visible").toBool() && !fading() && (!atEnd || player.position == player.duration);
+            };
+            const auto stays = [&](const char *name) {
+                QElapsedTimer waited;
+                waited.start();
+                return until("nothing loads after the timer stops", [&] { return waited.elapsed() > 1500; }) &&
+                    player.title == QFileInfo(name).fileName() && !timer.active();
+            };
+            const auto watched = [&](const char *name) { return PlaybackStore().load(sleepFolder.filePath(name)).watched(); };
+            // A minute long enough to look at the warning, with the deadline still a few seconds away.
+            const auto warnSoon = [&](int choice) {
+                timer.setMinute(1000);
+                timer.choose(choice);
+                timer.setMinute(60000);
+                timer.update();
+            };
+            const auto inside = [&](QQuickItem *shown) {
+                return shown && shown->isVisible() && root.boundingRect().contains(shown->mapRectToScene(shown->boundingRect()));
+            };
+            const int volume = player.volume();
+            player.setVideoPolicy("ask");
+            player.setAudioPolicy("ask");
+            window.resize(800, 546);
+            timer.setMinute(60000);
+
+            if (!play("1.mkv", 9)) return false;
+            timer.choose(SleepTimer::Episodes2);
+            if (!until("a sleep timer shows its choice", [&] { return card("sleep", "Sleep timer · After 2 episodes"); }) ||
+                !until("an episode timer loads the next file without asking", [&] {
+                    return player.loaded && player.title == "2.mkv" && !player.paused && player.nextFile.isEmpty() &&
+                        !prompt->property("visible").toBool() && timer.remaining() == "1 left";
+                }) || !until("the last file fades out at its end", [&] {
+                    return fading() && filters(player.handle()).contains("st=7.") && warning->isVisible() && extend->isVisible() &&
+                        extend->property("text") == "+1 episode" && item("sleepWarningLabel")->property("text") == "Stopping after this episode";
+                })) return false;
+            player.seek(9);
+            if (!until("the last file stops at its end without the prompt", [&] { return stoppedAt("2.mkv", true); }) ||
+                !until("the timer says it ended", [&] { return card("sleep", "Sleep timer ended"); }) ||
+                !stays("2.mkv")) return false;
+            if (!watched("1.mkv") || !watched("2.mkv") || player.videoPolicy() != "ask") {
+                qCritical("FAIL both files the timer let play are watched and the setting is unchanged");
+                return false;
+            }
+
+            if (!play("1.mkv", 1)) return false;
+            timer.choose(SleepTimer::Episodes2);
+            player.stepEpisode(1);
+            if (!until("a file skipped to by hand counts nothing", [&] {
+                return player.loaded && player.title == "2.mkv" && timer.remaining() == "2 left";
+            })) return false;
+            timer.clear();
+
+            if (!play("3.mkv", 9)) return false;
+            timer.choose(SleepTimer::Folder);
+            if (!until("at the end of the folder the warning offers no more episodes", [&] {
+                return warning->isVisible() && !extend->isVisible() && cancel->isVisible() && timer.remaining() == "1 left";
+            }) || !until("the end of the folder stops the last file", [&] { return stoppedAt("3.mkv", true); })) return false;
+
+            if (!play("2.mkv", 9)) return false;
+            timer.choose(SleepTimer::Episodes3);
+            if (!until("three episodes stop early at the last file there is", [&] { return player.title == "3.mkv" && player.loaded && !player.paused; })) return false;
+            player.seek(9);
+            if (!until("the last file in the folder stops", [&] { return stoppedAt("3.mkv", true); })) return false;
+
+            player.setVideoPolicy("history");
+            if (!play("1.mkv", 9)) return false;
+            timer.choose(SleepTimer::Episodes1);
+            if (!until("after this episode stays on the file rather than going to History", [&] { return stoppedAt("1.mkv", true); }) || !stays("1.mkv"))
+                return false;
+            player.setVideoPolicy("ask");
+
+            // One more episode lets the last file play into the next.
+            if (!play("1.mkv", 8)) return false;
+            timer.choose(SleepTimer::Episodes1);
+            if (!until("the warning offers one more episode", [&] { return fading() && inside(warning) && extend->isVisible(); })) return false;
+            if (!output.isEmpty()) capture().save(output + ".sleep-episode.png");
+            click(extend, .5);
+            if (!until("+1 episode removes the fade and counts one more", [&] {
+                return !fading() && timer.remaining() == "2 left" && !warning->isVisible() && timer.choice() == SleepTimer::Episodes1;
+            }) || !until("+1 episode loads the next file without asking", [&] {
+                return player.title == "2.mkv" && player.loaded && player.nextFile.isEmpty() && !player.paused;
+            })) return false;
+            player.seek(9);
+            if (!until("+1 episode stops at the end of the next file", [&] { return stoppedAt("2.mkv", true); })) return false;
+
+            // The last file's fade follows its own time.
+            if (!play("1.mkv", 8)) return false;
+            timer.choose(SleepTimer::Episodes1);
+            if (!until("the last file starts its fade", [&] { return fading() && player.position > 7.2; })) return false;
+            prefs->setProperty("equalizer", "bass");
+            if (!until("an equalizer turned on during the fade goes before it", [&] {
+                const auto chain = filters(player.handle());
+                const auto eq = chain.indexOf("equalizer@band0"), fade = chain.indexOf("sleepfade");
+                return eq >= 0 && fade > eq;
+            })) return false;
+            prefs->setProperty("equalizer", "flat");
+            player.seek(3);
+            if (!until("seeking back from the fade plays on with the timer", [&] {
+                return player.position > 3.5 && player.position < 6 && !player.paused && fading() && timer.active();
+            })) return false;
+            timer.clear();
+            if (!until("clearing the timer removes the fade", [&] { return !fading(); })) return false;
+
+            if (!play("1.mkv", 1)) return false;
+            timer.choose(SleepTimer::Minutes30);
+            player.showHistory();
+            if (!until("History turns the timer off", [&] { return !player.loaded && !timer.active(); }) || !play("1.mkv", 1) || timer.active()) return false;
+
+            // Minutes, with a minute of 100 ms: 15 minutes take 1.5 s, then the 5 s fade.
+            timer.setMinute(100);
+            if (!play("1.mkv", .5)) return false;
+            timer.choose(SleepTimer::Minutes15);
+            if (!until("a minute timer fades out when it fires", fading) ||
+                !until("a minute timer pauses after its fade", [&] { return stoppedAt("1.mkv", false); })) return false;
+            {
+                const auto saved = PlaybackStore().load(sleepFolder.filePath("1.mkv"));
+                if (player.volume() != volume || player.position < 6 || std::abs(saved.position - player.position) > .3) {
+                    qCritical() << "FAIL a minute timer saves where it paused and keeps the volume" << player.position << saved.position << player.volume();
+                    return false;
+                }
+            }
+            player.togglePause();
+            if (!until("playing again after the timer is at full level", [&] { return !player.paused && !fading() && player.volume() == volume; })) return false;
+
+            if (!play("1.mkv", 1)) return false;
+            player.togglePause();
+            timer.choose(SleepTimer::Minutes15);
+            if (!until("a timer that fires while paused only says it ended", [&] {
+                return !timer.active() && card("sleep", "Sleep timer ended") && player.paused && !fading();
+            })) return false;
+
+            player.setVideoPolicy("always");
+            if (!play("1.mkv", 8.6)) return false;
+            timer.choose(SleepTimer::Minutes15);
+            if (!until("a fade that reaches the end of the file stops there", [&] { return stoppedAt("1.mkv", true); }) || !stays("1.mkv")) return false;
+            player.setVideoPolicy("ask");
+
+            if (!play("1.mkv", .5)) return false;
+            timer.choose(SleepTimer::Minutes15);
+            if (!until("the fade starts before Space", fading)) return false;
+            keyPress(Qt::Key_Space);
+            if (!until("Space during the fade ends the timer", [&] { return player.paused && !timer.active() && !fading(); })) return false;
+            keyPress(Qt::Key_Space);
+            if (!until("Space again plays at the earlier volume", [&] { return !player.paused && player.volume() == volume && !fading(); })) return false;
+
+            // The warning, and what its buttons do, on a file long enough to show it everywhere.
+            timer.setMinute(60000);
+            player.openAt(QFileInfo(originalFile).dir().filePath("Sync/Long.mkv"), 1);
+            if (!until("a long file plays for the warning", [&] { return player.loaded && player.title == "Long.mkv" && !player.paused; })) return false;
+            warnSoon(SleepTimer::Minutes15);
+            if (!until("a minute before, the warning offers 15 more minutes", [&] {
+                return inside(warning) && extend->property("text") == "+15 min" && item("sleepWarningLabel")->property("text") == "Stopping in 1 min";
+            })) return false;
+            if (!output.isEmpty()) capture().save(output + ".sleep-warning.png");
+            click(extend, .5);
+            if (!until("+15 min adds a quarter of an hour", [&] {
+                return timer.remaining() == "16 min left" && !warning->isVisible() && !player.paused;
+            }) || !keyPress(Qt::Key_Space) || !until("Space still pauses after +15 min", [&] { return player.paused; })) return false;
+            player.togglePause();
+            warnSoon(SleepTimer::Minutes15);
+            if (!until("the warning is back", [&] { return warning->isVisible(); })) return false;
+            click(cancel, .5);
+            if (!until("Cancel timer turns it off and playback goes on", [&] {
+                return !timer.active() && !warning->isVisible() && !player.paused && card("sleep", "Sleep timer off");
+            })) return false;
+
+            warnSoon(SleepTimer::Minutes15);
+            QMetaObject::invokeMethod(&root, "openSettings");
+            if (!until("Settings hides the warning", [&] { return root.property("settingsOpen").toBool() && !warning->isVisible(); })) return false;
+            QMetaObject::invokeMethod(&root, "closeSettings");
+            if (!until("the warning comes back after Settings", [&] { return !root.property("settingsOpen").toBool() && warning->isVisible(); })) return false;
+            QMetaObject::invokeMethod(&root, "toggleFullscreen");
+            if (!until("the warning shows in fullscreen above the controls", [&] {
+                return root.property("fullscreen").toBool() && inside(warning) &&
+                    warning->mapRectToScene(warning->boundingRect()).bottom() <= rail->mapToScene({0, 0}).y();
+            })) return false;
+            QMetaObject::invokeMethod(&root, "toggleFullscreen");
+            click(pip, .5);
+            if (!until("the warning shows in picture in picture", [&] { return root.property("pip").toBool() && inside(warning); })) return false;
+            window.resize(240, 135);
+            if (!until("at the smallest picture in picture the pills stay inside the window", [&] {
+                return window.width() <= 260 && warning->property("stacked").toBool() && inside(warning) && inside(extend) &&
+                    inside(cancel) && inside(item("sleepWarningLabel"));
+            })) return false;
+            if (!output.isEmpty()) capture().save(output + ".sleep-pip.png");
+            window.resize(400, 225);
+            rightClickViewport();
+            if (!until("the right-click menu with the sleep row still fits picture in picture", [&] {
+                auto *bg = menu->property("background").value<QQuickItem *>();
+                return menu->property("opened").toBool() && bg && root.boundingRect().contains(bg->mapRectToScene(bg->boundingRect())) &&
+                    item("menuSleep") && item("menuSleep")->isEnabled();
+            })) return false;
+            QMetaObject::invokeMethod(menu, "close");
+            click(pip, .5);
+            if (!until("picture in picture ends", [&] { return !root.property("compact").toBool(); })) return false;
+            timer.clear();
+
+            // The menu that the picture's right click opens.
+            window.resize(800, 546);
+            // With the sleep row, the whole menu still fits the default window for video, audio, and both.
+            for (const char *name : {"Sync/Silent.mkv", "Sleep/Tones/1.flac", "Sync/Long.mkv"}) {
+                player.openAt(QFileInfo(originalFile).dir().filePath(name), 1);
+                if (!until("a file loads for the menu", [&] { return player.loaded && player.title == QFileInfo(name).fileName() && player.position > 1.2; }))
+                    return false;
+                rightClickViewport();
+                if (!until("the playback menu fits the window without scrolling", [&] {
+                    return menu->property("opened").toBool() && menu->property("implicitHeight").toReal() <= menu->property("height").toReal();
+                })) return false;
+                QMetaObject::invokeMethod(menu, "close");
+                if (!until("the playback menu closes", [&] { return !menu->property("visible").toBool(); })) return false;
+            }
+            rightClickViewport();
+            auto *sleepRow = item("menuSleep");
+            if (!until("the playback menu has a sleep timer row", [&] { return menu->property("opened").toBool() && sleepRow && sleepRow->isVisible(); }))
+                return false;
+            openSubmenu(sleepRow);
+            if (!until("the sleep submenu lists every option with Off checked", [&] {
+                for (int i = 0; i < 10; ++i) {
+                    auto *row = visualChild(content, qPrintable(QString("menuSleep_%1").arg(i)));
+                    if (!row || !row->isVisible() || row->property("text") != timer.options()[i]) return false;
+                }
+                return visualChild(content, "menuSleep_0")->property("checked").toBool() && timer.options()[6] == "After this episode";
+            })) return false;
+            click(visualChild(content, "menuSleep_2"), .5);
+            if (!until("choosing 30 min from the menu sets it", [&] {
+                return !menu->property("visible").toBool() && timer.choice() == SleepTimer::Minutes30 && card("sleep", "Sleep timer · 30 min");
+            })) return false;
+            rightClickViewport();
+            if (!until("the sleep row shows what is left", [&] {
+                return menu->property("opened").toBool() && sleepRow->property("text") == "Sleep timer · 30 min left";
+            })) return false;
+            openSubmenu(sleepRow);
+            if (!until("the chosen option is checked and shows what is left", [&] {
+                auto *chosen = visualChild(content, "menuSleep_2");
+                return chosen && chosen->isVisible() && chosen->property("checked").toBool() && chosen->property("text") == "30 min · 30 min left" &&
+                    !visualChild(content, "menuSleep_0")->property("checked").toBool();
+            })) return false;
+            if (!output.isEmpty()) capture().save(output + ".sleep-menu.png");
+            click(visualChild(content, "menuSleep_0"), .5);
+            if (!until("Off turns the timer off", [&] { return !timer.active() && card("sleep", "Sleep timer off"); })) return false;
+
+            // Skip Outro and the warning share the corner without overlapping.
+            player.openAt(QFileInfo(originalFile).dir().filePath("Season 2/Intro.mkv"), 21);
+            if (!until("Skip Outro shows", [&] { return player.loaded && item("skipSegment")->isVisible(); })) return false;
+            warnSoon(SleepTimer::Minutes15);
+            if (!until("the warning sits above Skip Outro", [&] {
+                const auto skip = item("skipSegment")->mapRectToScene(item("skipSegment")->boundingRect());
+                const auto shown = warning->mapRectToScene(warning->boundingRect());
+                return inside(warning) && !shown.intersects(skip) && shown.bottom() <= skip.top();
+            })) return false;
+            timer.clear();
+
+            // Tracks keep blending while the timer counts them, but the last one never does.
+            prefs->setProperty("crossfade", 6);
+            if (!play("Tones/1.flac", 5)) return false;
+            timer.choose(SleepTimer::Episodes2);
+            if (!until("an episode timer blends into the next track", [&] {
+                return player.title == "2.flac" && player.audibleHandles().size() == 2 && player.nextFile.isEmpty();
+            })) return false;
+            player.seek(9);
+            if (!until("the last track neither blends nor loads the next", [&] { return stoppedAt("2.flac", true); }) || !stays("2.flac")) return false;
+            if (!watched("Tones/1.flac") || player.audioPolicy() != "ask") { qCritical("FAIL a blended track counts as watched"); return false; }
+
+            player.setAudioPolicy("always");
+            timer.setMinute(20);
+            if (!play("Tones/1.flac", 5) || !until("two tracks blend", [&] { return player.audibleHandles().size() == 2; })) return false;
+            timer.choose(SleepTimer::Minutes15);
+            if (!until("a timer firing during a blend fades both tracks", [&] {
+                const auto heard = player.audibleHandles();
+                return heard.size() == 2 && std::all_of(heard.begin(), heard.end(), [&](mpv_handle *mpv) { return filters(mpv).contains("sleepfade"); });
+            }) || !until("both tracks stop", [&] { return !timer.active() && player.paused; })) return false;
+            prefs->setProperty("crossfade", 0);
+            player.setAudioPolicy("ask");
+
+            // The mini player shows the notice and a compact warning.
+            timer.setMinute(60000);
+            if (!play("Tones/3.flac", 1)) return false;
+            click(pip, .5);
+            if (!until("the mini player opens for the timer", [&] { return root.property("miniPlayer").toBool() && window.size() == QSize(360, 112); })) return false;
+            timer.choose(SleepTimer::Minutes30);
+            if (!until("the mini player shows the timer in place of the time", [&] {
+                return item("miniTime")->property("text") == "30 min" && !feedback->isVisible();
+            })) return false;
+            warnSoon(SleepTimer::Minutes15);
+            auto *miniExtend = item("miniSleepExtend");
+            auto *miniCancel = item("miniSleepCancel");
+            if (!until("the mini player counts down with both buttons beside the transport", [&] {
+                const auto transport = item("miniNext")->mapRectToScene(item("miniNext")->boundingRect());
+                return inside(miniExtend) && inside(miniCancel) && !item("miniTime")->isVisible() &&
+                    item("miniSleepCountdown")->property("text").toString().startsWith("0:1") &&
+                    miniExtend->mapRectToScene(miniExtend->boundingRect()).left() > transport.right();
+            })) return false;
+            if (!output.isEmpty()) capture().save(output + ".sleep-mini.png");
+            click(miniExtend, .5);
+            if (!until("+15 in the mini player extends the timer", [&] { return timer.remaining() == "16 min left" && item("miniTime")->isVisible(); })) return false;
+            warnSoon(SleepTimer::Minutes15);
+            if (!until("the mini warning is back", [&] { return miniCancel->isVisible(); })) return false;
+            click(miniCancel, .5);
+            if (!until("the mini player cancels the timer", [&] { return !timer.active() && !player.paused; })) return false;
+            click(item("miniRestore"), .5);
+            if (!until("the mini player closes", [&] { return !root.property("compact").toBool(); })) return false;
+            if (player.videoPolicy() != "ask" || player.audioPolicy() != "ask" || player.volume() != volume) {
+                qCritical("FAIL the sleep timer changes no setting");
+                return false;
+            }
+            qInfo("PASS the sleep timer changes no setting");
+        }

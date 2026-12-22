@@ -21,3 +21,4 @@ static QByteArray fade(const char *label, const char *type, double start, double
 
 QByteArray Crossfade::fadeIn(double start, double length, bool linear) { return fade("fadein", "in", start, length, linear); }
 QByteArray Crossfade::fadeOut(double start, double length, bool linear) { return fade("fadeout", "out", start, length, linear); }
+QByteArray Crossfade::sleepOut(double start, double length) { return fade("sleepfade", "out", start, length, false); }

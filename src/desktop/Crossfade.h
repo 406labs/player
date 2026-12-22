@@ -14,4 +14,6 @@ bool linear(int volume, const AudioEqualizer::Levels &levels);
 // A fade in silences everything before its start.
 QByteArray fadeIn(double start, double length, bool linear);
 QByteArray fadeOut(double start, double length, bool linear);
+// The sleep timer's fade to silence, placed after any blend.
+QByteArray sleepOut(double start, double length);
 }

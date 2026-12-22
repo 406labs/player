@@ -2,6 +2,7 @@
 #include "Playback.h"
 #include "MenuBarStrip.h"
 #include "EditCommands.h"
+#include <QActionGroup>
 #include <QFileOpenEvent>
 #include <QMenuBar>
 #include <QMenu>
@@ -141,6 +142,21 @@ DesktopMenus::DesktopMenus(QQuickWindow &window, QQuickItem &root, Playback &pla
     add(speed, tr("Faster (+0.1×)"), "Alt+Shift+↑", [&player] { player.adjustSpeed(1, true); });
     speed->addSeparator();
     add(speed, tr("Normal Speed (1.000×)"), tr("Alt+Backspace"), [&player] { player.setSpeed(1); });
+    auto *sleepMenu = play->addMenu(tr("Sleep Timer"));
+    auto *sleepChoices = new QActionGroup(sleepMenu);
+    for (int i = 0; i < player.sleep.options().size(); ++i) {
+        auto *action = sleepMenu->addAction(player.sleep.options()[i], &player.sleep, [&player, i] { player.sleep.choose(i); });
+        action->setCheckable(true);
+        sleepChoices->addAction(action);
+    }
+    // What is left is a snapshot taken as the menu opens.
+    connect(sleepMenu, &QMenu::aboutToShow, this, [sleepMenu, &player] {
+        const auto choices = sleepMenu->actions();
+        for (int i = 0; i < choices.size(); ++i) {
+            choices[i]->setText(player.sleep.label(i));
+            choices[i]->setChecked(i == player.sleep.choice());
+        }
+    });
     play->addSeparator();
     auto *prev = add(play, tr("Previous File"), "P", [&player] { player.stepEpisode(-1); });
     auto *next = add(play, tr("Next File"), "N", [&player] { player.stepEpisode(1); });
@@ -154,6 +170,8 @@ DesktopMenus::DesktopMenus(QQuickWindow &window, QQuickItem &root, Playback &pla
         for (auto *action : play->actions()) action->setEnabled(root.property("canControl").toBool());
         title(toggle, player.paused || !player.loaded ? tr("Play") : tr("Pause"));
         speed->setTitle(tr("Playback Speed · %1").arg(player.speedText()));
+        const auto left = player.sleep.remaining();
+        sleepMenu->setTitle(left.isEmpty() ? tr("Sleep Timer") : tr("Sleep Timer · %1").arg(left));
         title(mute, player.volume() ? tr("Mute") : tr("Unmute"));
         prev->setEnabled(root.property("canStep").toBool() && player.hasPrevious());
         next->setEnabled(root.property("canStep").toBool() && player.hasNext());

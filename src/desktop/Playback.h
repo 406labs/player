@@ -2,6 +2,7 @@
 #include "AudioEqualizer.h"
 #include "PlaybackStore.h"
 #include "Navigation.h"
+#include "SleepTimer.h"
 #include <QObject>
 #include <QProcess>
 #include <QQuickImageProvider>
@@ -77,6 +78,7 @@ public:
     bool hasNext() const { return nextIndex >= 0; }
     bool audioOnly() const { return !hasVideo && !audioTracks.isEmpty(); }
     Navigation navigation{*this};
+    SleepTimer sleep;
     const QString &mediaPath() const { return file; }
     SubtitleTiming timing() const { return record.subtitleTiming(subtitleKey); }
     QString videoPolicy() const { return videoCompletion; }
@@ -241,7 +243,10 @@ private:
     PlaybackStore store;
     PlaybackRecord record;
     QString videoCompletion, audioCompletion;
-    QString completionPolicy() const { return hasVideo ? videoCompletion : audioCompletion; }
+    // A sleep timer that counts files loads the next one whatever the setting says.
+    QString completionPolicy() const {
+        return sleep.overridesCompletion() ? QStringLiteral("always") : hasVideo ? videoCompletion : audioCompletion;
+    }
     void setPolicy(bool audio, const QString &value);
     QString audioKey, subtitleKey;
     int renderedSubtitleId = -1;
@@ -263,6 +268,23 @@ private:
     TVmaze *ordering = nullptr;
     void updateOrder();
     void scanFolder(int direction = 0);
+    // How many files autoplay would open after this one, and the first of them.
+    int autoplayFollowing(QString *path) const;
+    void updateFollowing();
+    // The sleep timer's fade, on the open file and on a track still fading out under it.
+    struct SleepFade {
+        // A fade at the end of the last file, rather than one where a minute timer fired.
+        bool final = false;
+        double end = 0;
+        QList<std::pair<Deck *, QByteArray>> filters;
+    };
+    std::optional<SleepFade> sleepFade;
+    QTimer sleepFallback;
+    void updateSleep();
+    void sleepExpired();
+    void stopForSleep();
+    void placeSleepFade();
+    void removeSleepFade();
     void openAdjacent(int direction);
     Tracks listTracks(const mpv_node &tracks) const;
     void readTracks(const mpv_node &tracks);

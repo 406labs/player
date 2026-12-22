@@ -145,6 +145,12 @@ for number in 1 2; do
   ffmpeg -nostdin -loglevel error -f lavfi -i 'sine=frequency=400:duration=12' -f lavfi -i 'sine=frequency=610:duration=12' -map 0 -map 1 \
     -metadata:s:a:0 language=eng -metadata:s:a:1 language=spa -c:a aac "$tmp/Blend/Languages/$number.m4a"
 done
+# The sleep timer's own folder: three short videos, and three steady tones that blend.
+mkdir -p "$tmp/Sleep/Tones"
+for number in 1 2 3; do cp "$tmp/Episode 2.mkv" "$tmp/Sleep/$number.mkv"; done
+tone 400 14 "$tmp/Sleep/Tones/1.flac"
+tone 610 14 "$tmp/Sleep/Tones/2.flac"
+tone 520 14 "$tmp/Sleep/Tones/3.flac"
 # A video behind an audio suffix.
 ffmpeg -nostdin -loglevel error -i "$tmp/Episode 2.mkv" -map 0:v -map 0:a:0 -c copy -f mp4 "$tmp/Blend/Hidden/2.m4a"
 if [ -n "${PLAYER_QT_SOAK_SECONDS:-}" ]; then

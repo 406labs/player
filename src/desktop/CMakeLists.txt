@@ -81,6 +81,9 @@ if(BUILD_TESTING)
     target_include_directories(crossfade-tests PRIVATE "${MPV_INCLUDE_DIR}")
     target_link_libraries(crossfade-tests PRIVATE Qt6::Core "${MPV_LIBRARY}")
     add_test(NAME crossfade COMMAND crossfade-tests)
+    add_executable(sleep-timer-tests SleepTimerTests.cpp SleepTimer.cpp SleepTimer.h)
+    target_link_libraries(sleep-timer-tests PRIVATE Qt6::Core)
+    add_test(NAME sleep-timer COMMAND sleep-timer-tests)
     add_executable(single-instance-tests SingleInstanceTests.cpp SingleInstance.cpp SingleInstance.h)
     target_link_libraries(single-instance-tests PRIVATE Qt6::Network)
     add_test(NAME single-instance COMMAND single-instance-tests)
@@ -141,7 +144,7 @@ add_executable(player-qt main.cpp AppIcon.cpp Playback.cpp Playback.h PlaybackEr
     DesktopMedia.cpp DesktopMedia.h DesktopMenus.cpp DesktopMenus.h MenuBarStrip.cpp MenuBarStrip.h EditCommands.cpp EditCommands.h SingleInstance.cpp SingleInstance.h
     WindowPlacement.cpp WindowPlacement.h
     AudioWaveform.cpp AudioWaveform.h
-    AudioEqualizer.cpp AudioEqualizer.h Crossfade.cpp Crossfade.h
+    AudioEqualizer.cpp AudioEqualizer.h Crossfade.cpp Crossfade.h SleepTimer.cpp SleepTimer.h
     SubtitleSync.cpp SubtitleSync.h DriftDetect.cpp DriftDetect.h ClipExport.cpp ClipExport.h ClipFormat.cpp ClipFormat.h
     AudioVisualizer.cpp AudioVisualizer.h AudioArtwork.cpp AudioPalette.cpp AudioPalette.h AudioSpectrum.cpp AudioSpectrum.h MediaExtraction.h
     Segments.cpp Segments.h
@@ -151,7 +154,7 @@ add_executable(player-qt main.cpp AppIcon.cpp Playback.cpp Playback.h PlaybackEr
     MediaTypes.h WindowsIntegration.cpp WindowsIntegration.h DefaultPlayer.cpp DefaultPlayer.h LinuxIntegration.cpp LinuxIntegration.h)
 target_link_libraries(player-qt PRIVATE player-updates)
 qt_add_resources(player-qt ui PREFIX "/" FILES Player.qml AudioPresentation.qml IconButton.qml Glyph.qml FeedbackCard.qml
-    MiniPlayerControls.qml WindowGrip.qml PictureWheel.qml MenuStrip.qml
+    MiniPlayerControls.qml WindowGrip.qml PictureWheel.qml MenuStrip.qml OverlayPill.qml SleepWarning.qml
     update/stage-mac.sh update/relaunch-mac.sh update/windows.ps1 update/windows-msi.ps1 update/install-deb.sh update/install-appimage.sh
     ClipDrawer.qml SubtitleSyncPanel.qml SyncDrawer.qml SyncAdjustments.qml DriftControls.qml WaveTimeline.qml WaveControls.qml SyncButton.qml CueRow.qml PanelPopup.qml
     Timeline.qml Tools.qml Episodes.qml PipHandles.qml History.qml Navigation.qml Preferences.qml Shortcuts.qml UpdatesPage.qml

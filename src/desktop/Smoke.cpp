@@ -2247,6 +2247,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         sync->setActive(false);
 #include "AudioSyncChecks.inc"
 #include "CrossfadeChecks.inc"
+#include "SleepTimerChecks.inc"
         return true;
     };
     VideoSurface::Counters counters;

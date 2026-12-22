@@ -103,6 +103,14 @@ int main() {
     const auto loud = blend(100, {}), boosted = blend(80, AudioEqualizer::preset("bass").levels);
     CHECK(peak(loud) > .9 && peak(loud) <= 1.0001, << peak(loud));
     CHECK(peak(boosted) > .5 && peak(boosted) <= 1.0001, << peak(boosted));
+    // The sleep timer's fade leaves the sound before it untouched and ends in silence.
+    const auto sleeping = play(file("ending.wav"), file("c"), 1, Crossfade::sleepOut(3, 2), {}, 100);
+    CHECK(std::abs(sleeping.size() - 5 * rate) < 5, << sleeping.size());
+    const double full = power(sleeping, .5);
+    CHECK(std::abs(full - 10 * std::log10(.98 * .98 / 2)) < .2, << full);
+    CHECK(std::abs(power(sleeping, 1.85) - full) < .1, << "before the fade" << power(sleeping, 1.85));
+    CHECK(power(sleeping, 3) < full - 2, << "halfway" << power(sleeping, 3));
+    CHECK(power(sleeping, 4.2) < -80, << "after the fade" << power(sleeping, 4.2));
     qInfo("Crossfade checks passed");
     return 0;
 }

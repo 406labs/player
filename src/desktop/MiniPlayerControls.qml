@@ -12,6 +12,8 @@ Item {
             if (symbol === "speed") controls.notice = playback.speedText
             else if (symbol === "muted") controls.notice = qsTr("Muted")
             else if (symbol === "volume") controls.notice = Math.round(progress * 100) + "%"
+            // The option alone fits beside the buttons.
+            else if (symbol === "sleep") controls.notice = sleepTimer.active ? sleepTimer.options[sleepTimer.choice] : text
             else return
             noticeShown.restart()
         }
@@ -60,10 +62,43 @@ Item {
             onClicked: playback.stepEpisode(1)
         }
     }
+    // A minute before the sleep timer stops playback, its countdown takes the time's place.
+    Row {
+        id: sleepWarning
+        objectName: "miniSleepWarning"
+        anchors { right: parent.right; verticalCenter: transport.verticalCenter }
+        visible: sleepTimer.warning
+        spacing: 2
+        Glyph {
+            anchors.verticalCenter: parent.verticalCenter
+            width: 14; height: 14; symbol: "sleep"; ink: ui.muted
+        }
+        Text {
+            objectName: "miniSleepCountdown"
+            anchors.verticalCenter: parent.verticalCenter
+            rightPadding: 2
+            text: sleepTimer.countdown
+            color: ui.muted; font.pixelSize: 12; font.family: time.font.family
+        }
+        IconButton {
+            objectName: "miniSleepExtend"
+            anchors.verticalCenter: parent.verticalCenter
+            visible: sleepTimer.canExtend
+            symbol: sleepTimer.countsFiles ? "next" : "history"; label: sleepTimer.extendText
+            onClicked: sleepTimer.extend()
+        }
+        IconButton {
+            objectName: "miniSleepCancel"
+            anchors.verticalCenter: parent.verticalCenter
+            symbol: "close"; label: qsTr("Cancel timer")
+            onClicked: sleepTimer.cancel()
+        }
+    }
     Text {
+        id: time
         objectName: "miniTime"
         anchors { right: parent.right; rightMargin: 5; verticalCenter: transport.verticalCenter }
-        visible: controls.notice !== "" || playback.duration > 0
+        visible: !sleepWarning.visible && (controls.notice !== "" || playback.duration > 0)
         text: controls.notice !== "" ? controls.notice
             : visible ? "−" + nav.timestamp(Math.max(0, playback.duration - playback.position)) : ""
         color: ui.muted; font.pixelSize: 12

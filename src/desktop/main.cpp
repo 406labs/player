@@ -567,6 +567,8 @@ int main(int argc, char **argv) {
     History history;
     Playback player(images, history, smoke);
     player.attachTVmaze(tvmaze);
+    // A shorter minute for trying the sleep timer without waiting.
+    if (const int minute = qEnvironmentVariableIntValue("PLAYER_QT_SLEEP_MINUTE_MS"); minute > 0) player.sleep.setMinute(minute);
     OpenSubtitles onlineSubs(player, smoke);
     Preferences preferences(player);
     FinderTracking finder(player, smoke);
@@ -626,6 +628,7 @@ int main(int argc, char **argv) {
     engine.rootContext()->setContextProperty("nav", &player.navigation);
     engine.rootContext()->setContextProperty("prefs", &preferences);
     engine.rootContext()->setContextProperty("playback", &player);
+    engine.rootContext()->setContextProperty("sleepTimer", &player.sleep);
     engine.rootContext()->setContextProperty("shell", &shell);
     engine.rootContext()->setContextProperty("headless", offscreen);
     engine.rootContext()->setContextProperty("finderTracking", &finder);
