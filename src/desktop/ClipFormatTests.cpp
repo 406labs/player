@@ -18,6 +18,9 @@ int main(int argc, char **argv) {
     range.adjust(false, std::numeric_limits<double>::quiet_NaN(), .1);
     check(range.start == 0 && ClipRange::timestamp(3661.8349) == "01:01:01.834", "timestamp truncates");
     check(ClipFormat::supportsText("ASS") && !ClipFormat::supportsText("hdmv_pgs_subtitle"), "text captions only");
+    check(ClipFormat::withoutFonts("1\n00:00:00,000 --> 00:00:02,450\n<font face=\"Verdana\" size=\"55\">{\\an8}Uno de <i>estos</i> días\n"
+                                   "morder el polvo.</FONT>\n\n") ==
+          "1\n00:00:00,000 --> 00:00:02,450\n{\\an8}Uno de <i>estos</i> días\nmorder el polvo.\n\n", "converted styles drop font tags");
 
     QTemporaryDir dir;
     check(dir.isValid(), "writable fixture folder");

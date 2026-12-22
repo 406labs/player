@@ -123,6 +123,18 @@ int main(int argc, char **argv) {
                                       "2\n00:00:03,400 --> 00:00:04,000\nSecond\n\n");
     CHECK(cut.retimeSrt(raw, 11, 15).isEmpty());
     CHECK(cut.retimeSrt("invalid", 1, 3).isEmpty());
+    const QByteArray header = "[Script Info]\nPlayResY: 1080\n\n[V4+ Styles]\n"
+                              "Style: Default,Verdana,55,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,2,0,2,10,10,10,1\n\n"
+                              "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n";
+    const QByteArray script = header + "Dialogue: 0,0:00:01.00,0:00:05.00,Default,,0,0,0,,{\\an8}First, with a comma\r\n"
+                                       "Dialogue: 0,0:00:03.40,0:00:08.00,Default,,0,0,0,,{\\fad(200,300)}Second\r\n"
+                                       "Dialogue: 0,0:00:20.00,0:00:21.00,Default,,0,0,0,,Outside\r\n";
+    CHECK(cut.retimeAss(script, 2, 6) == header + "Dialogue: 0,0:00:00.00,0:00:03.00,Default,,0,0,0,,{\\an8}First, with a comma\n"
+                                                  "Dialogue: 0,0:00:03.40,0:00:04.00,Default,,0,0,0,,{\\fad(200,300)}Second\n");
+    CHECK(cut.retimeAss(script, 11, 15).isEmpty());
+    SubtitleTiming slow;
+    slow.rate = 2;
+    CHECK(slow.retimeAss(script, 6, 16).contains("Dialogue: 0,0:00:00.80,0:00:10.00,Default,,0,0,0,,{\\fad(400,600)}Second"));
     const QByteArray stamp = "1\r\n00:00:01,000 --> 00:00:02,000\r\n";
     const auto legacy = stamp + "\x93\xBFQu\xE9 tal?\x94 \x95 ma\xF1" "ana\r\n";
     const auto decoded = SubtitleTiming::parseSrt(legacy);

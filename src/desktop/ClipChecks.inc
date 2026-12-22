@@ -1,7 +1,8 @@
             QTemporaryDir destination;
             if (!destination.isValid() || !player.navigation.mark(3., "Start") ||
                 !player.navigation.mark(5., "End")) return false;
-            clips.betweenBookmarks();
+            clips.toggle();
+            clips.selectBookmarks();
             auto *drawer = item("clipDrawer");
             if (!until("clip drawer opens between bookmarks and keeps video visible", [&] {
                 return drawer && drawer->opacity() == 1 && drawer->height() > 180 && item("clipSubtitleChoice")->width() >= 200 &&
@@ -94,3 +95,103 @@
             if (!until("clip drawer closes and restores paused playback", [&] {
                 return player.paused && !drawer->isVisible() && std::abs(player.position - 4.) < .1;
             })) return false;
+            // Presets select from the playhead inside the open editor.
+            const double savedDelay = player.subtitleDelay;
+            player.setDelay(false, .5);
+            player.seek(1.);
+            if (!until("seek into the first corrected line", [&] { return std::abs(player.position - 1.) < .1; })) return false;
+            clips.toggle();
+            if (!until("clip editor opens for presets", [&] { return clips.isEditing() && drawer->opacity() == 1; })) return false;
+            if (!until("subtitle line preset selects the line on screen", [&] {
+                click(item("clipLinePreset"), .5);
+                return std::abs(clips.start() - .6) < .001 && std::abs(clips.end() - 3.) < .001;
+            })) return false;
+            clips.scrub(3.2);
+            if (!until("scrub into the gap after the line", [&] { return std::abs(player.position - 3.2) < .1 && player.paused; })) return false;
+            click(item("clipLinePreset"), .5);
+            if (!item("clipLinePreset")->isEnabled() || std::abs(clips.start() - .6) > .001 || std::abs(clips.end() - 3.) > .001) {
+                qCritical() << "FAIL the line that just ended stays selectable in the gap after it" << clips.start() << clips.end();
+                return false;
+            }
+            qInfo("PASS the line that just ended stays selectable in the gap after it");
+            clips.scrub(4.);
+            if (!until("scrub into a corrected line", [&] { return std::abs(player.position - 4.) < .1 && player.paused; })) return false;
+            auto *mode = item("clipOutputChoice");
+            auto *caption = item("clipSubtitleChoice");
+            if (!mode || !caption) return false;
+            mode->setProperty("currentIndex", 0);
+            caption->setProperty("currentIndex", 0);
+            if (!until("subtitle line preset selects the corrected line with its text", [&] {
+                click(item("clipLinePreset"), .5);
+                return std::abs(clips.start() - 3.5) < .001 && std::abs(clips.end() - 7.) < .001 &&
+                       mode->property("currentIndex").toInt() == 0 && caption->property("currentIndex").toInt() == 1 &&
+                       item("clipStart")->property("text") == "00:03.500";
+            })) return false;
+            clips.exportTo(destination.path(), "Line", 2, 1);
+            if (!until("subtitle line export finished", [&] { return !clips.running(); })) return false;
+            QFile line(destination.filePath("Line/Line.srt"));
+            const auto lineText = line.open(QFile::ReadOnly) ? line.readAll() : QByteArray();
+            if (!lineText.startsWith("1\n00:00:00,000 --> 00:00:03,500\n") || !lineText.contains(QStringLiteral("“café”").toUtf8()) ||
+                lineText.contains("\n2\n") || QFileInfo(destination.filePath("Line/Line.m4a")).size() <= 0 ||
+                QFileInfo::exists(destination.filePath("Line/Line.mp4"))) {
+                qCritical() << "FAIL subtitle line audio and text" << lineText << clips.property("error");
+                return false;
+            }
+            qInfo("PASS subtitle line audio and text");
+            player.setDelay(false, savedDelay);
+            clips.toggle();
+            clips.dismiss();
+            clips.toggle();
+            if (!until("clip editor reopens after export", [&] { return clips.isEditing() && clips.property("output").toString().isEmpty(); })) return false;
+            click(trimHandle("clipLast20"), .5);
+            if (!until("last 20 seconds reach back to the start of the file", [&] {
+                return clips.start() == 0. && std::abs(clips.end() - player.position) < .001 && player.position > 3.9;
+            })) return false;
+            clips.scrub(10.);
+            if (!until("scrub to the end of the file", [&] { return std::abs(player.position - 10.) < .1; })) return false;
+            click(trimHandle("clipLast10"), .5);
+            if (!until("last 10 seconds end at the playhead", [&] {
+                return std::abs(clips.end() - clips.start() - 10.) < .001 && std::abs(clips.end() - player.position) < .001;
+            })) return false;
+            clips.toggle();
+            if (!until("clip drawer closes after presets", [&] { return !clips.isEditing() && !drawer->isVisible(); })) return false;
+            // One-click exports skip the editor, name the clip by its start and keep playback as it was.
+            player.setDelay(false, .5);
+            player.seek(4.);
+            if (!until("the corrected line is on screen for a one-click export", [&] {
+                double shown = 0;
+                return std::abs(player.position - 4.) < .1 && mpv_get_property(player.handle(), "sub-start", MPV_FORMAT_DOUBLE, &shown) >= 0 && shown == 3.;
+            })) return false;
+            QDir quick(destination.filePath("Quick"));
+            // The line appears shortly after the seek lands.
+            if (!until("one-click line export starts", [&] {
+                if (!clips.running() && clips.property("output").toString().isEmpty()) clips.quickExport("line", ClipFormat::Joined, quick.path());
+                return clips.running() || !clips.property("output").toString().isEmpty();
+            })) return false;
+            if (!until("one-click line export finished", [&] { return !clips.running() && !clips.isEditing(); })) return false;
+            QFile quickLine(quick.filePath("Episode 2 0m03s/Episode 2 0m03s.srt"));
+            const auto quickText = quickLine.open(QFile::ReadOnly) ? quickLine.readAll() : QByteArray();
+            if (!quickText.startsWith("1\n00:00:00,000 --> 00:00:03,500\n") ||
+                QFileInfo(quick.filePath("Episode 2 0m03s/Episode 2 0m03s.mp4")).size() <= 0 ||
+                clips.property("output").toString() != quick.filePath("Episode 2 0m03s")) {
+                qCritical() << "FAIL one-click line export" << quickText << clips.property("error") << quick.entryList();
+                return false;
+            }
+            qInfo("PASS one-click line export");
+            player.setDelay(false, savedDelay);
+            clips.dismiss();
+            // A range without subtitle lines still exports its media.
+            player.setDelay(false, 0);
+            player.seek(2.8);
+            if (!until("seek into a gap between lines", [&] { return std::abs(player.position - 2.8) < .1; })) return false;
+            clips.quickExport("last0.3", ClipFormat::Audio, quick.path());
+            if (!until("one-click export of a gap finished", [&] { return !clips.running(); })) return false;
+            const auto gap = clips.property("output").toString();
+            if (!gap.endsWith("Episode 2 0m02s") || QFileInfo(gap + "/Episode 2 0m02s.m4a").size() <= 0 ||
+                QDir(gap).entryList(QDir::Files | QDir::Hidden).size() != 1) {
+                qCritical() << "FAIL one-click export without subtitle lines" << gap << clips.property("error") << QDir(gap).entryList(QDir::Files | QDir::Hidden);
+                return false;
+            }
+            qInfo("PASS one-click export without subtitle lines");
+            player.setDelay(false, savedDelay);
+            clips.dismiss();

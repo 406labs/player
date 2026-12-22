@@ -19,10 +19,15 @@ struct ClipFormat {
     QString source, externalAudio, subtitle, name;
     int videoStream = -1, audioStream = -1, subtitleStream = -1;
     bool copySrt = false;
+    // ASS and SSA tracks keep their styles in an ASS sidecar. Other text becomes SRT.
+    bool styled = false;
     Mode mode = Joined;
     double scanEnd = 0;
 
     static bool supportsText(const QString &codec);
+    // FFmpeg turns ASS styles into <font> tags sized for the original video, which an SRT
+    // reader scales far too large. Keep the text, emphasis and position overrides.
+    static QByteArray withoutFonts(const QByteArray &srt);
     QList<Mode> modes() const;
     QString validate() const;
     QStringList outputs() const;

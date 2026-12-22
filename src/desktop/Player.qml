@@ -428,10 +428,12 @@ FocusScope {
         delegate: Command {
             readonly property bool aspect: subMenu === aspectMenu
             readonly property bool speed: subMenu === speedMenu
-            objectName: speed ? "menuSpeed" : aspect ? "menuAspect" : "menuEqualizer"
-            glyph: speed ? "speed" : aspect ? "video" : "sliders"
-            visible: speed || (aspect ? playback.hasVideo : root.hasAudio)
-            enabled: visible; height: visible ? implicitHeight : 0
+            readonly property bool clip: subMenu === clipMenu
+            objectName: speed ? "menuSpeed" : aspect ? "menuAspect" : clip ? "menuClip" : "menuEqualizer"
+            glyph: speed ? "speed" : aspect ? "video" : clip ? "scissors" : "sliders"
+            visible: speed || clip || (aspect ? playback.hasVideo : root.hasAudio)
+            enabled: visible && (!clip || (!root.compact && (clips.canExport || clips.editing)))
+            height: visible ? implicitHeight : 0
             palette.windowText: active ? ui.accentInk : ui.text
         }
         Menu {
@@ -546,14 +548,54 @@ FocusScope {
             glyph: "camera"; text: qsTr("Save screenshot"); keys: "C"
             onTriggered: root.saveScreenshot()
         }
-        Command {
-            objectName: "menuClip"
-            glyph: "scissors"; text: clips.editing ? qsTr("Close clip editor") : qsTr("Export clip…")
-            keys: help.primaryAlt + "E"; enabled: !root.compact && (clips.canExport || clips.editing); onTriggered: clips.toggle()
+        // Each range exports straight to the clips folder in the format chosen beside it.
+        component ClipPreset: Menu {
+            id: range
+            required property string range
+            required property string glyph
+            property bool available: clips.canExport && !clips.running
+            margins: 6; padding: 6; dim: false
+            width: Math.min(root.width - 2 * margins, 280)
+            height: Math.min(implicitHeight, root.height - 2 * margins)
+            background: MenuPanel {}
+            Repeater {
+                model: clips.formats
+                Command {
+                    required property var modelData
+                    objectName: "menuClip_" + range.range + "_" + modelData.mode
+                    glyph: modelData.mode === 2 ? "audio" : modelData.mode === 3 ? "export" : "video"
+                    text: modelData.title
+                    onTriggered: root.quickClip(range.range, modelData.mode)
+                }
+            }
         }
-        Command {
-            glyph: "bookmark"; text: qsTr("Clip between bookmarks…")
-            enabled: !root.compact && clips.canUseBookmarks; onTriggered: clips.betweenBookmarks()
+        Menu {
+            id: clipMenu
+            title: qsTr("Export clip")
+            margins: 6; padding: 6; dim: false
+            width: Math.min(root.width - 2 * margins, 260)
+            height: Math.min(implicitHeight, root.height - 2 * margins)
+            background: MenuPanel {}
+            delegate: Command {
+                glyph: subMenu ? subMenu.glyph : ""
+                objectName: subMenu ? "menuClip_" + subMenu.range : ""
+                enabled: !!subMenu && subMenu.available
+                palette.windowText: active ? ui.accentInk : ui.text
+            }
+            ClipPreset { range: "line"; glyph: "cc"; title: qsTr("Current subtitle line") }
+            ClipPreset { range: "last10"; glyph: "history"; title: qsTr("Last 10 seconds") }
+            ClipPreset { range: "last20"; glyph: "history"; title: qsTr("Last 20 seconds") }
+            ClipPreset { range: "last60"; glyph: "history"; title: qsTr("Last 60 seconds") }
+            ClipPreset {
+                range: "bookmarks"; glyph: "bookmark"; title: qsTr("Between bookmarks")
+                available: clips.canUseBookmarks
+            }
+            Divider {}
+            Command {
+                objectName: "menuClipCustom"
+                glyph: "scissors"; text: clips.editing ? qsTr("Close clip editor") : qsTr("Custom…")
+                keys: help.primaryAlt + "E"; enabled: clips.canExport || clips.editing; onTriggered: clips.toggle()
+            }
         }
         Command { glyph: "markStart"; text: qsTr("Mark clip start"); keys: help.alt + "["; enabled: !root.compact && clips.canExport; onTriggered: clips.markStart() }
         Command { glyph: "markEnd"; text: qsTr("Mark clip end"); keys: help.alt + "]"; enabled: !root.compact && clips.canExport; onTriggered: clips.markEnd() }
@@ -586,6 +628,7 @@ FocusScope {
     function jumpToTime() { navigation.show() }
     function toggleVisualSync() { openSync(true) }
     function toggleClipEditor() { clips.toggle() }
+    function quickClip(range, mode) { clips.quickExport(range, mode, prefs.clipFolder) }
     function saveScreenshot() { playback.saveScreenshot(prefs.screenshotFolder) }
     function toggleCompact() { shell.toggleCompact() }
     function toggleFullscreen() { shell.toggleFullscreen() }
@@ -593,6 +636,9 @@ FocusScope {
     readonly property bool canEditClip: canControl && !compact && (clips.canExport || clips.editing)
     readonly property bool canSaveScreenshot: canControl && playback.hasVideo
     readonly property bool clipEditing: clips.editing
+    readonly property bool canQuickClip: canControl && !compact && clips.canExport && !clips.running
+    readonly property bool canClipBookmarks: canQuickClip && clips.canUseBookmarks
+    readonly property var clipFormats: clips.formats
     readonly property bool visualSyncOpen: bottom.opened && !wave.audioSelected
     readonly property bool audioSyncOpen: bottom.opened && wave.audioSelected
     AudioPalette {
@@ -773,6 +819,48 @@ FocusScope {
             symbol: "close"; Accessible.name: qsTr("Don't fix subtitles for this video")
             ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: Accessible.name
             onClicked: subtitleSync.dismissFix()
+        }
+    }
+    // Clips exported from the menu, or left exporting when the clip panel closes, report here.
+    Row {
+        id: clipStatus
+        objectName: "clipStatus"
+        property bool cancelled: false
+        anchors { left: parent.left; bottom: rail.top
+                  leftMargin: (episodes.visible ? episodes.x + episodes.width : 0) + (root.compact ? 12 : 24)
+                  bottomMargin: root.compact ? 12 : 24 }
+        visible: root.loaded && !root.miniPlayer && !clips.editing && !root.modalOpen && (clips.running || !!clips.output || !!clips.error)
+        spacing: 4
+        Pill {
+            id: clipResult
+            objectName: "clipStatusMain"
+            symbol: clips.running ? "scissors" : clips.output ? "folder" : "alert"
+            text: clips.running ? qsTr("Exporting clip · %1%").arg(Math.floor(clips.progress * 100))
+                : clips.output ? qsTr("Clip saved · Show") : clipStatus.cancelled ? qsTr("Export cancelled") : qsTr("Clip not exported")
+            ToolTip.visible: hovered && !!ToolTip.text; ToolTip.delay: 500
+            ToolTip.text: clips.output || clips.error
+            Accessible.description: ToolTip.text
+            onClicked: if (clips.output) { clips.reveal(); clips.dismiss() }
+        }
+        Pill {
+            objectName: "clipStatusClose"
+            symbol: "close"; Accessible.name: clips.running ? qsTr("Cancel export") : qsTr("Dismiss")
+            ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: Accessible.name
+            onClicked: {
+                if (!clips.running) return clips.dismiss()
+                clipStatus.cancelled = true
+                clips.cancel()
+            }
+        }
+        // Saved clips and cancellations clear themselves. Other errors wait to be read.
+        Timer {
+            interval: 8000
+            running: clipStatus.visible && !clips.running && (!!clips.output || clipStatus.cancelled) && !clipResult.hovered
+            onTriggered: clips.dismiss()
+        }
+        Connections {
+            target: clips
+            function onChanged() { if (!clips.output && !clips.error && !clips.running) clipStatus.cancelled = false }
         }
     }
     FeedbackCard {

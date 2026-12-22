@@ -16,6 +16,8 @@ class ClipExport final : public QObject {
     Q_PROPERTY(bool running READ running NOTIFY changed)
     Q_PROPERTY(bool canExport READ canExport NOTIFY availabilityChanged)
     Q_PROPERTY(bool canUseBookmarks READ canUseBookmarks NOTIFY availabilityChanged)
+    // The outputs this file offers, as {mode, title}, for exports that skip the editor.
+    Q_PROPERTY(QVariantList formats READ formats NOTIFY availabilityChanged)
     Q_PROPERTY(QStringList modes MEMBER modes NOTIFY prepared)
     Q_PROPERTY(QStringList subtitles MEMBER subtitles NOTIFY prepared)
     Q_PROPERTY(QString audioTitle MEMBER audioTitle NOTIFY prepared)
@@ -48,11 +50,16 @@ public:
     Q_INVOKABLE void beginTracking();
     Q_INVOKABLE void markStart();
     Q_INVOKABLE void markEnd();
-    Q_INVOKABLE void betweenBookmarks();
+    // Exports without the editor. range is "line", "bookmarks" or "last" followed by seconds.
+    Q_INVOKABLE void quickExport(const QString &range, int mode, const QString &folder);
     Q_INVOKABLE void adjust(bool trailing, double time);
     Q_INVOKABLE void moveTo(double time);
     Q_INVOKABLE void scrub(double time);
     Q_INVOKABLE void preview();
+    // Editor presets: the subtitle line at the playhead, the seconds that end there, or the bookmarks around it.
+    Q_INVOKABLE void selectLine();
+    Q_INVOKABLE void selectLast(double seconds);
+    Q_INVOKABLE void selectBookmarks();
     Q_INVOKABLE void chooseFolder(QString name, int mode, int subtitle);
     Q_INVOKABLE void reveal() const;
     Q_INVOKABLE void cancel();
@@ -64,6 +71,7 @@ signals:
     void rangeChanged();
     void prepared();
     void progressChanged();
+    void subtitleSuggested(int subtitle);
 private:
     Playback &player;
     ClipFormat job;
@@ -72,7 +80,7 @@ private:
     int selectedSubtitle = 0;
     QString audioTitle, error, output;
     double markedStart = -1, markedEnd = -1, step = 1./30., progress = 0;
-    bool editing = false, armed = false, cancelling = false;
+    bool editing = false, armed = false, cancelling = false, quick = false;
     QTimer previewTimer;
     QElapsedTimer elapsed;
     SubtitleTiming timing;
@@ -81,10 +89,23 @@ private:
     QByteArray log;
     bool editable() const;
     ClipRange surrounding() const;
+    QVariantList formats() const;
+    static QString title(ClipFormat::Mode mode);
+    // Lines mpv has shown, in the track's own times, so a line stays in reach after it ends.
+    struct Seen { qint64 track; double first, last; };
+    QList<Seen> seen;
+    void remember();
+    // The line on screen, else the last shown line that ended within a minute, else the next one
+    // within a minute, after the track's timing corrections. Invalid when there is none.
+    ClipRange line() const;
+    ClipRange last(double seconds) const;
     void prepare();
     void pause(bool paused);
     void stopPreview();
+    void select(double from, double to);
     void updatePreview();
     bool configure(QString name, int mode, int subtitle);
+    bool apply(QString name, int mode, int subtitle);
+    void launch(const QString &directory);
     void finish(bool success);
 };
