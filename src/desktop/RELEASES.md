@@ -4,6 +4,27 @@ Player shows these notes in **Settings → Updates → What’s New** and **Help
 
 Give each version a `## X.Y.Z (YYYY-MM-DD)` heading, newest first, with the planned release date. Inside it, use `###` headings, paragraphs and single-level `-` lists with bold, code and links. Leave downloads and install steps to the GitHub release. Player also reads that page to preview an available update, skipping sections whose heading starts with Install, Upgrading or Download.
 
+## 1.7.0 (2026-12-22)
+
+### Equalizer for video
+
+Right-click a video and open **Equalizer** to choose a preset or adjust the five bands under **Custom**. Player keeps your settings as you switch between videos and music.
+
+Try **Night mode** when dialogue is hard to hear but action scenes are too loud. It combines **Vocal clarity** with gentle compression. Choose any other preset to turn compression off.
+
+### Save a screenshot
+
+Press **C** while a video is playing or paused to save the current frame as a PNG without subtitles or controls. Choose where to save screenshots in **Settings → Video → Screenshots**.
+
+### Menu bar on Windows and Linux
+
+The menus now appear at the top of the window. Press **Alt** to hide or show the bar. Player remembers your choice. **F10** opens the File menu even when the bar is hidden.
+
+### Updates and watch progress
+
+- History announces a new version once, then keeps an update card visible. Choose **Review** to see what’s new before downloading.
+- On macOS, saving watch progress now preserves blank lines and notes that start with `last-seen:` in Finder comments.
+
 ## 1.6.0 (2026-12-21)
 
 ### Playback speed
