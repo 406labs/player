@@ -11,6 +11,7 @@
 #include <QMap>
 #include <QRegularExpression>
 #include <QSettings>
+#include <QStorageInfo>
 #include <algorithm>
 #include <cmath>
 
@@ -57,6 +58,13 @@ QStringList identities(const QString &path) {
         // The device number can change each time a drive or share is mounted.
         const auto volume = stableVolumeId(path);
         if (volume.isEmpty()) return {mount};
+#ifdef Q_OS_LINUX
+        // Linux numbers FAT and exFAT files anew on each mount. Their place on the drive lasts longer.
+        const QStorageInfo storage(path);
+        const auto type = storage.fileSystemType();
+        if (type == "vfat" || type == "exfat" || type == "msdos")
+            return {"volume:" + volume + ":path:" + QDir(storage.rootPath()).relativeFilePath(QFileInfo(path).absoluteFilePath()), mount};
+#endif
         return {"volume:" + volume + ":" + file, mount};
     }
 #endif

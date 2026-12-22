@@ -143,7 +143,8 @@ QList<Volume> mountedVolumes() {
 QString mountSignature() {
     QStringList mounts;
     for (const auto &info : QStorageInfo::mountedVolumes())
-        mounts << info.rootPath() + '\n' + QString::fromLocal8Bit(info.device());
+        // A mapped share keeps its drive letter while offline. Only its readiness changes.
+        mounts << info.rootPath() + '\n' + QString::fromLocal8Bit(info.device()) + (info.isReady() ? "" : " offline");
     mounts.sort();
     return mounts.join('\n');
 }

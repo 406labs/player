@@ -227,16 +227,25 @@ History::History() {
     removalTimer.setSingleShot(true);
     removalTimer.setTimerType(Qt::PreciseTimer);
     connect(&removalTimer, &QTimer::timeout, this, &History::forgetRemoval);
-    // Look for a returning drive while a card waits for one.
+    // Look for a returning drive while a card waits for one. Listing volumes can
+    // stall on an offline network drive, so it runs off the interface thread.
     mountTimer.setInterval(3000);
     connect(&mountTimer, &QTimer::timeout, this, [this] {
-        const auto now = mountState();
-        if (now == mounts) return;
-        mounts = now;
-        QStringList waiting;
-        for (auto it = folders.cbegin(); it != folders.cend(); ++it)
-            if (it->place == Whereabouts::Disconnected) waiting << it.key();
-        for (const auto &folder : std::as_const(waiting)) scan(folder);
+        if (mountPoll) return;
+        mountPoll = new QFutureWatcher<QString>(this);
+        connect(mountPoll, &QFutureWatcherBase::finished, this, [this, poll = mountPoll] {
+            poll->deleteLater();
+            mountPoll = nullptr;
+            const auto now = poll->result();
+            if (!mountTimer.isActive() || now == mounts) return;
+            // The first look also catches a drive mounted while its folder was scanned.
+            mounts = now;
+            QStringList waiting;
+            for (auto it = folders.cbegin(); it != folders.cend(); ++it)
+                if (it->place == Whereabouts::Disconnected) waiting << it.key();
+            for (const auto &folder : std::as_const(waiting)) scan(folder);
+        });
+        mountPoll->setFuture(QtConcurrent::run(mountState));
     });
     QSettings settings;
     if (settings.contains(key)) {
@@ -364,6 +373,9 @@ void History::undoRemoval() {
 void History::clearType(bool audio) {
     forgetRemoval();
     entries.removeIf([audio](const QVariant &entry) { return isAudio(entry.toMap()) == audio; });
+    // Audio stills are PNG covers and waveforms, video stills JPEG frames.
+    const QDir stills(HistoryStills::folder());
+    for (const auto &still : stills.entryList({audio ? "*.png" : "*.jpg"}, QDir::Files)) QFile::remove(stills.filePath(still));
     persist();
 }
 
@@ -440,7 +452,6 @@ void History::refreshEpisodes(const QStringList &files) {
 
 void History::refresh() {
     folders.clear();
-    mounts = mountState();
     for (const auto &entry : entries) {
         const auto folder = QFileInfo(entry.toMap()["path"].toString()).absolutePath();
         if (!folders.contains(folder)) scan(folder);
@@ -563,8 +574,12 @@ void History::scan(const QString &folder) {
 void History::watchMounts() {
     const bool waiting = std::any_of(folders.cbegin(), folders.cend(),
                                      [](const Folder &folder) { return folder.place == Whereabouts::Disconnected; });
-    if (!waiting) mountTimer.stop();
-    else if (!mountTimer.isActive()) mountTimer.start();
+    if (waiting && !mountTimer.isActive()) {
+        mounts.clear();
+        mountTimer.start();
+    } else if (!waiting) {
+        mountTimer.stop();
+    }
 }
 
 void History::setVolumes(std::function<QList<Volume>()> source) {
@@ -647,8 +662,12 @@ bool History::relocate(const QString &from, const QString &to) {
     QSet<QString> seen;
     for (qsizetype i = 0; i < entries.size();) {
         const auto path = entries.at(i).toMap()["path"].toString();
-        if (seen.contains(path)) entries.removeAt(i);
-        else seen.insert(path), ++i;
+        if (seen.contains(path)) {
+            entries.removeAt(i);
+        } else {
+            seen.insert(path);
+            ++i;
+        }
     }
     folders.remove(from);
     persist();

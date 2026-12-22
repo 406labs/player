@@ -51,7 +51,8 @@ int main(int argc, char **argv) {
     CHECK(is(whereabouts("//nas/Series/Show", {}, {}), Whereabouts::Disconnected, "Series"));
     CHECK(is(whereabouts("Q:/Show", {}, {}), Whereabouts::Disconnected, "Q:"));
     CHECK(is(whereabouts("Q:/Show", {}, {{"Q:/", "Backup", {}}}), Whereabouts::Missing, "Backup"));
-    CHECK(is(whereabouts(base + "/Gone", {}, {}), Whereabouts::Missing));
+    // A missing folder on a mounted drive, such as C: on Windows.
+    CHECK(whereabouts(base + "/Gone", {}, mountedVolumes()).state == Whereabouts::Missing);
 
     CHECK(Volume{}.toMap().isEmpty() && Volume::fromMap({}).isEmpty());
     const auto copy = Volume::fromMap(recorded.toMap());

@@ -1,5 +1,6 @@
 #pragma once
 #include <QDir>
+#include <QFutureWatcher>
 #include <QCache>
 #include <QQuickImageProvider>
 #include <QThreadPool>
@@ -102,6 +103,7 @@ private:
     QString removalName;
     QTimer removalTimer, mountTimer;
     QString mounts;
+    QFutureWatcher<QString> *mountPoll = nullptr;
     std::function<QList<Volume>()> volumes = mountedVolumes;
     std::function<QString()> mountState = mountSignature;
     std::function<Volume(const QString &)> volumeAt = volumeOf;
