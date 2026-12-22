@@ -1724,6 +1724,54 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             if (player.volume() != volume) { qCritical() << "FAIL the wheel changed the volume behind the next-file prompt" << player.volume(); return false; }
             qInfo("PASS the wheel leaves the volume alone behind the next-file prompt");
         }
+        {
+            // The modal prompt must not pin picture in picture in place or stop it resizing.
+            const auto normalSize = window.size();
+            QMetaObject::invokeMethod(&root, "toggleCompact");
+            auto *handles = item("promptPipHandles");
+            auto *card = prompt->property("background").value<QQuickItem *>();
+            auto *keys = prompt->property("contentItem").value<QQuickItem *>();
+            const auto promptKeys = [&] {
+                auto *focused = window.activeFocusItem();
+                return focused && (focused == keys || keys->isAncestorOf(focused));
+            };
+            if (!handles || !card || !keys || !until("the next-file prompt stays up in PiP above its own handles", [&] {
+                return root.property("pip").toBool() && prompt->property("opened").toBool() &&
+                    handles->parentItem() && handles->isVisible() && promptKeys();
+            })) return false;
+            const bool wayland = QGuiApplication::platformName().startsWith("wayland");
+            const auto start = window.position();
+            // Between the top edge's resize strip and the prompt card.
+            drag({root.width() / 2, 9}, {-40, 30});
+            if (!wayland && !until("PiP moves from the picture while the next-file prompt is open", [&] {
+                return window.position() == start + QPoint(-40, 30) && promptKeys();
+            })) return false;
+            // A small PiP is mostly prompt, so its card moves the window too.
+            const auto moved = window.position();
+            // Keep moving away from the screen edges, where PiP snaps.
+            drag(card->mapToScene({6, card->height() / 2}), {-30, 20});
+            if (!wayland && !until("PiP moves from the prompt card", [&] {
+                return window.position() == moved + QPoint(-30, 20) && promptKeys();
+            })) return false;
+            const auto size = window.size();
+            drag({root.width() - 3, root.height() - 3}, {48, 27});
+            if (!until("PiP corner resizes while the next-file prompt is open", [&] {
+                // The prompt dims the picture, so check the aspect on the window itself.
+                return window.width() > size.width() && std::abs(double(window.width()) / window.height() - 16. / 9) < .02 &&
+                    promptKeys();
+            })) return false;
+            auto *check = prompt->findChild<QQuickItem *>("rememberNextFile");
+            click(check, .25);
+            if (!until("the prompt's controls still take clicks above the PiP handles", [&] {
+                return check->property("checked").toBool();
+            })) return false;
+            click(check, .25);
+            QMetaObject::invokeMethod(&root, "toggleCompact");
+            if (!until("leaving PiP takes its handles off the prompt layer", [&] {
+                return !root.property("compact").toBool() && window.size() == normalSize &&
+                    !handles->parentItem() && prompt->property("opened").toBool() && !check->property("checked").toBool();
+            })) return false;
+        }
         auto *remember = prompt->findChild<QQuickItem *>("rememberNextFile");
         if (!until("next-file checkbox starts clear and fits its label", [&] {
             auto *box = remember ? remember->property("indicator").value<QQuickItem *>() : nullptr;
