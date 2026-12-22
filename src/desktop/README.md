@@ -162,7 +162,9 @@ Under **Settings → Playback**, choose **Audio → When a track finishes** and 
 
 Right-click a video or the music visualizer and open **Equalizer** to switch between **Flat** (the default), **Bass boost**, **Vocal clarity**, **Night mode** and **Custom**. A checkmark shows the current choice. Changes apply immediately and carry over between music and videos. Choose **Flat** to hear the original sound.
 
-**Night mode** adds gentle compression to Vocal clarity so quiet dialogue is easier to hear and loud scenes are softer. Selecting any other preset turns off compression.
+Each preset has a short description in the submenu. In **Settings → Playback → Audio**, hover over a preset or move between presets with the left and right arrow keys to read its description. Click or press Enter to apply it.
+
+**Vocal clarity** helps voices stand out over music. **Night mode** adds gentle compression to Vocal clarity so quiet dialogue is easier to hear and loud scenes are softer. Selecting any other preset turns off compression.
 
 **Custom** opens your saved bands in a dialog. In the mini player or picture in picture, the dialog opens in its own window. You can also adjust the bands in **Settings → Playback → Audio** with **Custom** selected. Tune bass (60 Hz), low mids (250 Hz), mids (1 kHz), presence (3.5 kHz) and treble (10 kHz) by up to 12 dB either way. Drag a band, or focus it and use the arrow keys to move it 1 dB at a time. **Reset bands** returns every band to 0 dB.
 

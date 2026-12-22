@@ -283,11 +283,42 @@
                     click(sound(segment), .5);
                     return true;
                 };
-                sound("segmentCustom")->forceActiveFocus(Qt::TabFocusReason);
+                sound("segmentFlat")->forceActiveFocus(Qt::TabFocusReason);
                 if (!until("the equalizer starts flat without bands", [&] {
-                    return inView(sound("segmentCustom")) && sound("segmentFlat")->property("active").toBool() &&
+                    return inView(item("equalizerHint")) && labelled("equalizerHint", "Leave the sound unchanged.") &&
+                        inView(sound("segmentCustom")) && sound("segmentFlat")->property("active").toBool() &&
                         band("Bass") && !band("Bass")->isVisible() && prefs->property("equalizer") == "flat";
                 }) || !shot("equalizer-flat")) return false;
+                const auto preview = [&](const char *text) {
+                    return item("equalizerHint")->property("text").toString().contains(text) &&
+                        prefs->property("equalizer") == "flat" && filters().isEmpty() && !band("Bass")->isVisible();
+                };
+                pointer(sound("segmentNight mode"), .5, QEvent::MouseMove);
+                if (!until("hover explains Night mode without changing the sound", [&] {
+                    return preview("Lift quiet dialogue and soften loud effects.");
+                }) || !shot("equalizer-hover")) return false;
+                pointer(item("equalizerHint"), .5, QEvent::MouseMove);
+                if (!until("leaving the presets restores the selected description", [&] {
+                    return labelled("equalizerHint", "Leave the sound unchanged.");
+                })) return false;
+                keyPress(Qt::Key_Left);
+                if (!until("keyboard focus explains Custom without opening the bands", [&] {
+                    return preview("Adjust five bands") && sound("segmentCustom")->hasActiveFocus();
+                })) return false;
+                keyPress(Qt::Key_Left);
+                keyPress(Qt::Key_Left);
+                if (!until("Vocal clarity describes voices without applying a preset", [&] {
+                    return preview("Help voices stand out over music.") && sound("segmentVocal clarity")->hasActiveFocus();
+                })) return false;
+                keyPress(Qt::Key_Right);
+                if (!until("keyboard focus explains Night mode before selection", [&] {
+                    return preview("Lift quiet dialogue") && sound("segmentNight mode")->hasActiveFocus();
+                })) return false;
+                keyPress(Qt::Key_Return);
+                if (!until("Enter applies the previewed preset", [&] {
+                    return prefs->property("equalizer") == "night" && filters().contains("acompressor") &&
+                        labelled("equalizerHint", "Lift quiet dialogue and soften loud effects.");
+                })) return false;
                 if (!choose("segmentCustom") || !until("Custom shows five bands at zero and scrolls them into view", [&] {
                     return prefs->property("equalizer") == "custom" && band("Bass")->isVisible() && band("Treble")->isVisible() &&
                         opened() && inView(band("Treble")) && inView(item("resetEqualizer")) && bandsShow(zero);
