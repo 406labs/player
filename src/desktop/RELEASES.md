@@ -4,6 +4,22 @@ Player shows these notes in **Settings → Updates → What’s New** and **Help
 
 Give each version a `## X.Y.Z (YYYY-MM-DD)` heading, newest first, with the planned release date. Inside it, use `###` headings, paragraphs and single-level `-` lists with bold, code and links. Leave downloads and install steps to the GitHub release. Player also reads that page to preview an available update, skipping sections whose heading starts with Install, Upgrading or Download.
 
+## 1.9.0 (2026-12-22)
+
+### Sleep timer
+
+Choose **Playback → Sleep Timer** to stop after 15, 30, 45, 60 or 90 minutes, after one to three episodes, or at the end of the folder. In the last minute, you can extend the timer or cancel it.
+
+When time runs out, Player fades out the sound, saves your progress and returns to **History**. If you’ve already paused, it goes straight to History.
+
+### Export a clip while you watch
+
+Right-click and choose **Export clip** to save the current subtitle line, the last 10, 20 or 60 seconds, or the part between two bookmarks. Pick a format and playback continues while Player saves the clip. Choose **Custom…** to adjust the start and end before exporting.
+
+### History remembers disconnected drives
+
+When you unplug a drive, History keeps the thumbnail and your progress and tells you which drive to reconnect. You can resume when it comes back, even if its drive letter changes. If you moved or renamed the folder, choose **Locate Folder…** to point Player to its new location.
+
 ## 1.8.0 (2026-12-22)
 
 ### Screenshots with subtitles
