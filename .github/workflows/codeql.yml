@@ -71,6 +71,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The workspace is mounted from the runner, so its owner isn't the
+      # container's root and Git refuses it. Checkout trusts it only in a
+      # temporary config, which is gone by the time CodeQL asks Git for the
+      # commit. Trust this checkout alone.
+      - name: Trust the checkout for Git
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           languages: c-cpp
