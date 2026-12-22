@@ -489,6 +489,12 @@
             player.open(QFileInfo(originalFile).dir().filePath("Sync/Silent.mkv"));
             if (!until("another file closes audio sync", [&] { return player.loaded && player.title == "Silent.mkv" && !panel->isVisible() && !player.subtitleTracks.isEmpty(); })) return false;
             if (!player.paused) player.togglePause();
+            rightClickViewport();
+            if (!until("a video without audio hides the Equalizer submenu", [&] {
+                return menu->property("opened").toBool() && !item("menuEqualizer")->isEnabled() && !item("menuEqualizer")->isVisible();
+            })) return false;
+            keyPress(Qt::Key_Escape);
+            if (!until("the silent video's menu closes", [&] { return !menu->property("visible").toBool(); })) return false;
             player.chooseTrack(false, player.subtitleTracks.first().toMap()["trackId"].toInt());
             if (!audioSync() || !until("a silent video shows subtitles and disables audio adjustments", [&] {
                 return panel->opacity() == 1 && item("audioSyncStatus")->isVisible() && audioWave->status().startsWith("Choose an audio track") &&

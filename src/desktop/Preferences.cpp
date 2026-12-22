@@ -4,11 +4,14 @@
 #include <cmath>
 #include <QTimer>
 #include <QDir>
+#include <QFileDialog>
+#include <QStandardPaths>
 #ifdef Q_OS_MACOS
 #include <IOKit/ps/IOPowerSources.h>
 #include <IOKit/ps/IOPSKeys.h>
 #elif defined(Q_OS_WIN)
 #include <qt_windows.h>
+#include <shlobj.h>
 #else
 #include "PowerSupply.h"
 #endif
@@ -86,6 +89,7 @@ Preferences::Preferences(Playback &player) : player(player) {
         settings.setValue("playbackSettings/defaultTheme", fresh ? -1 : 3);
     }
     settings.beginGroup("playbackSettings");
+    screenshotOverride = settings.value("screenshotFolder").toString();
     appearance = settings.value("appearance").toMap();
     if (!appearance.contains("selected")) appearance.insert("selected", settings.value("defaultTheme", 3));
     controller = settings.value("controller").toMap();
@@ -245,7 +249,48 @@ void Preferences::clearTrackChoices() {
     TrackPreferences::clear();
 }
 
+QString Preferences::screenshotFolder() const {
+    if (customScreenshotFolder()) return screenshotOverride;
+    QStringList candidates;
+#ifdef Q_OS_MACOS
+    if (auto value = CFPreferencesCopyAppValue(CFSTR("location"), CFSTR("com.apple.screencapture"))) {
+        if (CFGetTypeID(value) == CFStringGetTypeID()) {
+            auto path = QString::fromCFString(static_cast<CFStringRef>(value));
+            if (path.startsWith("~/")) path.replace(0, 1, QDir::homePath());
+            candidates << path;
+        }
+        CFRelease(value);
+    }
+#elif defined(Q_OS_WIN)
+    PWSTR path = nullptr;
+    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Screenshots, 0, nullptr, &path)))
+        candidates << QString::fromWCharArray(path);
+    CoTaskMemFree(path);
+#endif
+    const auto pictures = QStandardPaths::writableLocation(QStandardPaths::PicturesLocation);
+    if (!pictures.isEmpty()) candidates << QDir(pictures).filePath("Screenshots") << pictures;
+    candidates << QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
+    for (const auto &path : candidates) {
+        const QFileInfo folder(path);
+        if (folder.isAbsolute() && folder.isDir() && folder.isWritable()) return QDir::toNativeSeparators(path);
+    }
+    return QDir::toNativeSeparators(QDir::homePath());
+}
+
+void Preferences::chooseScreenshotFolder() {
+    const auto folder = QFileDialog::getExistingDirectory(nullptr, tr("Choose screenshot folder"), screenshotFolder());
+    if (!folder.isEmpty()) setScreenshotFolder(folder);
+}
+
+void Preferences::setScreenshotFolder(const QString &folder) {
+    screenshotOverride = QDir::toNativeSeparators(folder);
+    if (customScreenshotFolder()) settings.setValue("screenshotFolder", screenshotOverride);
+    else settings.remove("screenshotFolder");
+    emit screenshotFolderChanged();
+}
+
 void Preferences::resetPlayback() {
+    setScreenshotFolder({});
     audioView = "horizon";
     audioColors = "original";
     audioIntensity = "normal";

@@ -152,6 +152,19 @@
                     item("videoCompletionChoice") && !item("audioCompletionChoice") &&
                     item("timelinePreviews") && item("autoIntro") && !item("visualizer_horizon") && !hasSharedControls();
             }) || !shot("playback")) return false;
+            const auto defaultFolder = qualityPrefs->screenshotFolder();
+            const auto customFolder = QFileInfo(originalFile).absolutePath();
+            qualityPrefs->setScreenshotFolder(customFolder);
+            if (!until("Video shows and remembers the chosen screenshot folder", [&] {
+                auto *path = item("screenshotFolder");
+                return path && path->property("text").toString().contains(QDir::toNativeSeparators(customFolder)) &&
+                    QSettings().value("playbackSettings/screenshotFolder") == QDir::toNativeSeparators(customFolder);
+            })) return false;
+            if (!QMetaObject::invokeMethod(item("resetScreenshotFolder"), "clicked") ||
+                !until("Use default restores the automatic screenshot folder", [&] {
+                    return !defaultFolder.isEmpty() && qualityPrefs->screenshotFolder() == defaultFolder &&
+                        !QSettings().contains("playbackSettings/screenshotFolder");
+                })) return false;
             QMetaObject::invokeMethod(item("videoCompletionChoice"), "chosen", Q_ARG(int, 3));
             if (!until("video autoplay changes without affecting audio", [&] {
                 return player.videoPolicy() == "never" && player.audioPolicy() == "ask" &&
@@ -289,8 +302,9 @@
                     for (double gain = .5; gain <= 6; gain += .5) mouse(at(gain), QEvent::MouseMove, Qt::LeftButton);
                     mouse(at(6), QEvent::MouseButtonRelease, Qt::NoButton);
                 }
-                if (!until("dragging a band shows its gain and saves it", [&] {
-                    return shows("Bass", "+6 dB") && prefs->property("equalizer") == "custom" &&
+                if (!until("dragging a band equalizes the open video and saves the gain", [&] {
+                    return player.hasVideo && filters().contains("equalizer@band0") &&
+                        shows("Bass", "+6 dB") && prefs->property("equalizer") == "custom" &&
                         QSettings().value("playbackSettings/equalizerBass") == 6;
                 })) return false;
                 band("Treble")->forceActiveFocus(Qt::TabFocusReason);
@@ -300,9 +314,8 @@
                     return shows("Treble", QStringLiteral("−3 dB")) && QSettings().value("playbackSettings/equalizerTreble") == -3 &&
                         band("Treble")->property("value").toInt() == -3;
                 }) || !shot("equalizer-custom")) return false;
-                if (!choose("segmentBass boost") || !until("a preset hides the bands and leaves the open video alone", [&] {
-                    return prefs->property("equalizer") == "bass" && !band("Bass")->isVisible() &&
-                        player.hasVideo && filters().isEmpty();
+                if (!choose("segmentBass boost") || !until("a preset hides the Custom bands", [&] {
+                    return prefs->property("equalizer") == "bass" && !band("Bass")->isVisible();
                 })) return false;
                 {
                     // Preferences changes its player's rendering, so load these with another one.

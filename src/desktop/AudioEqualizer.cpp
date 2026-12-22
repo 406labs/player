@@ -44,8 +44,8 @@ bool AudioEqualizer::write() {
     return installed = true;
 }
 
-bool AudioEqualizer::begin(bool audioOnly) {
-    active = audioOnly;
+bool AudioEqualizer::begin(bool hasAudio) {
+    active = hasAudio;
     installed = false;
     if (!active || levels == Levels{}) return false;
     return write();

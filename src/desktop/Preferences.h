@@ -24,6 +24,8 @@ class Preferences final : public QObject {
     Q_PROPERTY(bool rememberVolume MEMBER rememberVolume NOTIFY playbackChanged)
     Q_PROPERTY(bool previews MEMBER previews NOTIFY playbackChanged)
     Q_PROPERTY(bool rememberAspect MEMBER rememberAspect NOTIFY playbackChanged)
+    Q_PROPERTY(QString screenshotFolder READ screenshotFolder WRITE setScreenshotFolder NOTIFY screenshotFolderChanged)
+    Q_PROPERTY(bool customScreenshotFolder READ customScreenshotFolder NOTIFY screenshotFolderChanged)
     Q_PROPERTY(bool rememberTrackChoices MEMBER rememberTrackChoices NOTIFY playbackChanged)
     Q_PROPERTY(QString subtitleFont MEMBER subtitleFont NOTIFY styleChanged)
     Q_PROPERTY(double subtitleSize MEMBER subtitleSize NOTIFY styleChanged)
@@ -39,6 +41,10 @@ public:
     void powerSourceChanged(bool battery);
     Q_INVOKABLE void resetSubtitles();
     Q_INVOKABLE void resetPlayback();
+    Q_INVOKABLE void chooseScreenshotFolder();
+    QString screenshotFolder() const;
+    bool customScreenshotFolder() const { return !screenshotOverride.isEmpty(); }
+    void setScreenshotFolder(const QString &folder);
     // Moving a band switches to Custom, so the listener hears the change.
     Q_INVOKABLE void setCustomBand(int band, int gain);
     Q_INVOKABLE void resetCustomBands();
@@ -50,6 +56,7 @@ signals:
     void qualityChanged();
     void softwareVideoChanged();
     void playbackChanged();
+    void screenshotFolderChanged();
     void styleChanged();
     void floatingControlsChanged();
     void clearanceChanged();
@@ -65,6 +72,7 @@ private:
 
     Playback &player;
     QSettings settings;
+    QString screenshotOverride;
     bool rememberVolume, previews, rememberTrackChoices, rememberAspect;
     QString audioView, audioColors, audioIntensity;
     int crossfade = 0;

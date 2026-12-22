@@ -26,6 +26,7 @@ QImage PreviewImages::requestImage(const QString &, QSize *size, const QSize &) 
 }
 
 static constexpr uint64_t editReply = 1;
+static constexpr uint64_t screenshotReply = 2;
 
 Playback::Deck *Playback::addDeck() {
     const bool first = decks.empty();
@@ -38,7 +39,8 @@ Playback::Deck *Playback::addDeck() {
     for (const auto &[name, value] : {std::pair{"vo", first ? "libmpv" : "null"}, {"hwdec", "auto-safe"},
             {"keep-open", "yes"}, {"load-scripts", "no"}, {"ytdl", "no"},
             {"config", "no"}, {"audio-display", "no"}, {"input-default-bindings", "no"},
-            {"sub-auto", "fuzzy"}, {"video-timing-offset", "0"}})
+            {"sub-auto", "fuzzy"}, {"video-timing-offset", "0"},
+            {"screenshot-format", "png"}, {"screenshot-template", "%F - %wH-%wM-%wS.%wT - %n"}})
         mpv_set_option_string(mpv, name, value);
     if (headless) mpv_set_option_string(mpv, "ao", "null");
     mpv_set_option_string(mpv, "volume", QByteArray::number(level).constData());
@@ -146,6 +148,16 @@ void Playback::command(const QStringList &arguments) {
     args.push_back(nullptr);
     const int result = mpv_command_async(handle(), 0, args.data());
     if (result < 0) fail(QString::fromUtf8(mpv_error_string(result)));
+}
+void Playback::saveScreenshot(const QString &folder) {
+    if (!loaded || !hasVideo) return;
+    // Let mpv capture the current frame and number repeated shots without overwriting.
+    const char *args[] = {"screenshot", "video", nullptr};
+    const QFileInfo destination(folder);
+    if (!destination.isAbsolute() || !destination.isDir() || !destination.isWritable() ||
+        mpv_set_property_string(handle(), "screenshot-dir", folder.toUtf8().constData()) < 0 ||
+        mpv_command_async(handle(), screenshotReply, args) < 0)
+        fail(tr("Couldn’t save the screenshot. Check the folder in Settings → Video."));
 }
 void Playback::fail(QString message) { error = std::move(message); emit changed(); }
 void Playback::rendererReady(bool software) {
@@ -529,6 +541,9 @@ void Playback::stepFrame(bool back) {
         return;
     }
     if (backstepAfterRestart) return;
+    // Both switching decoders and stepping back seek in mpv, which rebuilds
+    // the audio filters from their last written levels.
+    active->equalizer->commit();
     // VideoToolbox can take hundreds of milliseconds to decode a long GOP
     // on every backstep. Keep mpv's exact previous-frame operation, but use
     // the software decoder for this paused inspection session.
@@ -552,6 +567,8 @@ void Playback::stepFrame(bool back) {
 void Playback::restoreDecoder() {
     backstepAfterRestart = false;
     if (savedDecoder.isEmpty()) return;
+    // The equalizer may have changed while inspecting frames.
+    active->equalizer->commit();
     if (mpv_set_property_string(handle(), "hwdec", savedDecoder.constData()) >= 0)
         savedDecoder.clear();
 }
@@ -785,7 +802,7 @@ void Playback::fileLoaded(std::optional<double> blendStart) {
         const int index = aspectRatios.indexOf(record.aspectRatio);
         if (index > 0) applyAspect(index);
     }
-    const bool equalized = !blendStart && active->equalizer->begin(!hasVideo);
+    const bool equalized = !blendStart && active->equalizer->begin(!audioTracks.isEmpty());
     if (!hasVideo) {
         // File tags are distinct from stream names and the filename used for navigation.
         auto tag = [this](const char *key) {
@@ -1077,6 +1094,11 @@ void Playback::drain() {
     for (size_t i = 0; i < decks.size(); ++i) for (auto &deck = *decks[i];;) {
         mpv_event *event = mpv_wait_event(deck.client.get(), 0);
         if (event->event_id == MPV_EVENT_NONE) break;
+        if (event->event_id == MPV_EVENT_COMMAND_REPLY && event->reply_userdata == screenshotReply) {
+            if (event->error < 0) fail(tr("Couldn’t save the screenshot. Check the folder in Settings → Video."));
+            else emit indicatorRequested("camera", tr("Screenshot saved"), -1);
+            continue;
+        }
         if (event->event_id == MPV_EVENT_START_FILE) deck.started = static_cast<mpv_event_start_file *>(event->data)->playlist_entry_id;
         if (event->event_id == MPV_EVENT_GET_PROPERTY_REPLY && event->reply_userdata == editReply) --deck.edits;
         if (event->event_id == MPV_EVENT_AUDIO_RECONFIG && !deck.edits) deck.equalizer->outputChanged();
@@ -1088,7 +1110,7 @@ void Playback::drain() {
             int seeking = 0;
             if (mpv_get_property(handle(), "seeking", MPV_FORMAT_FLAG, &seeking) >= 0 && !seeking) {
                 backstepAfterRestart = false;
-                if (loaded && paused) command({"frame-back-step"});
+                if (loaded && paused) stepFrame(true);
             }
         }
         if (event->event_id == MPV_EVENT_FILE_LOADED) {
