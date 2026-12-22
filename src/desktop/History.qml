@@ -13,7 +13,7 @@ Rectangle {
     signal updatesRequested()
     color: ui.background
     readonly property bool editing: visible && search.activeFocus
-    readonly property bool modalOpen: details.visible || options.visible || confirm.visible || unavailable.visible
+    readonly property bool modalOpen: details.visible || options.visible || confirm.visible || unavailable.visible || mismatch.visible
     readonly property bool narrow: width < 600
     readonly property bool compact: height < 400
     readonly property int inset: Math.max(narrow ? 12 : 32, (width - 960) / 2)
@@ -62,6 +62,11 @@ Rectangle {
     Connections {
         target: historyModel
         function onRevealFailed() { unavailable.open() }
+        function onRelocateFailed(folder, file) {
+            mismatch.folder = folder
+            mismatch.file = file
+            mismatch.open()
+        }
     }
     Connections {
         target: tvmaze
@@ -485,7 +490,7 @@ Rectangle {
                     anchors.fill: parent
                     fillMode: card.group.audio ? Image.PreserveAspectFit : Image.PreserveAspectCrop
                     asynchronous: true; cache: false
-                    source: card.nearby && art.visible && card.group.available && remote.status !== Image.Ready ? card.group.still : ""
+                    source: card.nearby && art.visible && remote.status !== Image.Ready ? card.group.still : ""
                     visible: status === Image.Ready && sourceSize.width > 1
                 }
                 Rectangle { anchors.fill: parent; color: ui.background; visible: remote.status === Image.Ready }
@@ -588,18 +593,19 @@ Rectangle {
                 }
                 RowLayout {
                     Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 4
+                    readonly property bool away: !!card.group.place
                     Glyph { implicitWidth: 13; implicitHeight: 13; symbol: "folder"; ink: ui.muted }
                     Text {
                         Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.maximumWidth: Math.ceil(implicitWidth)
                         text: card.group.displayFolder; textFormat: Text.PlainText
-                        font.pixelSize: 11; font.underline: true; color: ui.muted; elide: Text.ElideMiddle
-                        Accessible.role: Accessible.Link
-                        Accessible.onPressAction: home.reveal(card.group.folder)
+                        font.pixelSize: 11; font.underline: !parent.away; color: ui.muted; elide: Text.ElideMiddle
+                        Accessible.role: parent.away ? Accessible.StaticText : Accessible.Link
+                        Accessible.onPressAction: if (!parent.away) home.reveal(card.group.folder)
                     }
-                    HistoryGlyph { implicitWidth: 12; implicitHeight: 12; symbol: "external" }
+                    HistoryGlyph { visible: !parent.away; implicitWidth: 12; implicitHeight: 12; symbol: "external" }
                     Item { Layout.fillWidth: true; Layout.preferredWidth: 0 }
-                    HoverHandler { cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: home.reveal(card.group.folder) }
+                    HoverHandler { enabled: !parent.away; cursorShape: Qt.PointingHandCursor }
+                    TapHandler { enabled: !parent.away; onTapped: home.reveal(card.group.folder) }
                 }
                 Rectangle {
                     visible: card.group.duration > 0
@@ -625,11 +631,40 @@ Rectangle {
                         color: ui.muted; font.pixelSize: 11
                     }
                 }
+                RowLayout {
+                    objectName: "historyPlace"
+                    visible: !!card.group.place
+                    Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.bottomMargin: 6; spacing: 6
+                    HistoryGlyph {
+                        Layout.alignment: Qt.AlignTop; Layout.topMargin: 1
+                        implicitWidth: 14; implicitHeight: 14
+                        symbol: card.group.place === "disconnected" ? "drive" : "warning"; ink: ui.text
+                    }
+                    Text {
+                        objectName: "historyPlaceText"
+                        Layout.fillWidth: true; Layout.minimumWidth: 0
+                        text: card.group.placeText || ""; textFormat: Text.PlainText
+                        color: ui.text; font.pixelSize: 13; font.weight: Font.Medium
+                        wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight
+                        Accessible.role: Accessible.StaticText; Accessible.name: text
+                    }
+                }
                 Row {
                     spacing: body.width < 320 ? 6 : 12
                     Action {
+                        objectName: "locateFolder"
+                        visible: !!card.group.place
+                        // Waiting for a drive is the usual case. Finding a moved folder is the only way back.
+                        primary: card.group.place === "missing"; glyph: "folder"
+                        width: Math.min(implicitWidth, body.width - seeFiles.width - parent.spacing)
+                        text: qsTr("Locate Folder…")
+                        hint: qsTr("Choose where this folder is now")
+                        onClicked: historyModel.locate(card.group.folder)
+                    }
+                    Action {
                         id: resume
                         objectName: "continueWatching"
+                        visible: !card.group.place
                         primary: true; glyph: card.hasNext ? "next" : "play"
                         width: Math.min(implicitWidth, body.width - seeFiles.width - parent.spacing)
                         text: card.group.loading ? qsTr("Loading…") : !card.group.available ? qsTr("Unavailable")
@@ -821,6 +856,14 @@ Rectangle {
         objectName: "folderUnavailable"
         title: qsTr("Cannot open this folder")
         message: qsTr("Check that the folder still exists and you have permission to open it.")
+    }
+    HistoryDialog {
+        id: mismatch
+        objectName: "locateMismatch"
+        property string folder: ""
+        property string file: ""
+        title: qsTr("“%1” doesn’t have this folder’s files").arg(folder)
+        message: qsTr("Choose the folder that now holds “%1”.").arg(file)
     }
     HistoryDialog {
         id: confirm

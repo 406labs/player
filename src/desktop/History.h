@@ -6,12 +6,15 @@
 #include <QTimer>
 #include <QObject>
 #include <QVariant>
+#include "Volumes.h"
 #include <functional>
 
 class HistoryStills final : public QQuickAsyncImageProvider {
 public:
     HistoryStills() { pool.setMaxThreadCount(1); }
     static QString url(const QString &path, double seconds);
+    // Where card stills are kept for files that are away, or empty.
+    static QString folder();
     // ffmpeg arguments that write one JPEG still of the first video stream, or cover art, to stdout.
     static QStringList arguments(const QString &path, double seconds);
     QQuickImageResponse *requestImageResponse(const QString &id, const QSize &) override;
@@ -59,16 +62,24 @@ public:
     Q_INVOKABLE bool revealFile(const QString &path);
     Q_INVOKABLE bool matches(const QString &text, const QString &query) const;
     Q_INVOKABLE QVariantMap progress(double position, double duration) const;
+    // Asks for the folder's new location and reattaches its History there.
+    Q_INVOKABLE void locate(const QString &folder);
+    // Points History at a moved folder that holds at least one of its files.
+    bool relocate(const QString &from, const QString &to);
+    // Tests replace the mounted volumes. An empty source restores the system's.
+    void setVolumes(std::function<QList<Volume>()> source = {});
 signals:
     void changed();
     void removalChanged();
     void folderChanged();
     void revealFailed();
+    void relocateFailed(const QString &folder, const QString &file);
 private:
     void persist();
     void removeMatching(const QString &name, const std::function<bool(const QVariantMap &)> &matches);
     void forgetRemoval();
     void scan(const QString &folder);
+    void watchMounts();
     QHash<QString, bool> folderTypes(const QString &folder, QStringList *bookmarked = nullptr) const;
     struct Section {
         QStringList files;
@@ -79,6 +90,8 @@ private:
         QStringList finished;
         QVariantMap records;
         bool loading = true, readable = false;
+        Whereabouts::State place = Whereabouts::Present;
+        QString volumeName, movedTo;
         unsigned revision = 0;
     };
     QHash<QString, Folder> folders;
@@ -87,7 +100,11 @@ private:
     QVariantList entries;
     QList<QPair<int, QVariant>> removed;
     QString removalName;
-    QTimer removalTimer;
+    QTimer removalTimer, mountTimer;
+    QString mounts;
+    std::function<QList<Volume>()> volumes = mountedVolumes;
+    std::function<QString()> mountState = mountSignature;
+    std::function<Volume(const QString &)> volumeAt = volumeOf;
     unsigned revision = 0, episodeRevision = 0;
     QString activeFolder, status;
     QVariantMap episodeRecords;

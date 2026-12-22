@@ -18,6 +18,8 @@ Column {
         font.pixelSize: 12; font.weight: Font.DemiBold; color: ui.muted
         verticalAlignment: Text.AlignVCenter
         text: files.group.loading ? qsTr("Loading folder…")
+            : files.group.place === "disconnected" ? qsTr("Drive not connected")
+            : files.group.place === "missing" ? qsTr("Folder not found")
             : !files.group.readable ? qsTr("Folder unavailable")
             : files.group.audio ? qsTr("Audio files   %1").arg(files.rows.length) : qsTr("Folder files   %1").arg(files.rows.length)
     }

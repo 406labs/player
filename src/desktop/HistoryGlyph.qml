@@ -61,6 +61,11 @@ Item {
                 break
             case "finished": circle(12,12,10,true); c.globalCompositeOperation = "destination-out"; line([7,12,11,16,17,8]); break
             case "unplayed": circle(12,12,9); break
+            case "folder": line([2,19,2,5,9,5,11,7,22,7,22,19,2,19]); line([2,10,22,10]); break
+            case "drive":
+                c.beginPath(); c.roundedRect(2,7,20,10,2.5,2.5); c.stroke()
+                circle(17.5,12,1.2,true); line([6,12,11,12])
+                break
             case "film":
                 c.strokeRect(2,4,20,16); line([7,4,7,20]); line([17,4,17,20])
                 for (let y of [9,15]) { line([2,y,7,y]); line([17,y,22,y]) }
