@@ -1894,7 +1894,13 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             QTemporaryDir folder;
             if (!folder.isValid() || !prefs) return false;
             prefs->setProperty("clipFolder", folder.filePath("Clips"));
-            const bool wasPaused = player.paused;
+            // Earlier checks can leave this 12-second video at EOF or just short of it.
+            // Give the export and the sleep warning time to appear while it plays.
+            if (player.paused) player.togglePause();
+            player.seek(4);
+            if (!until("video plays from the middle before clip export", [&] {
+                return !player.paused && player.position > 4 && player.position < 6;
+            })) return false;
             auto *clipRow = item("menuClip");
             if (!clipRow || !clipRow->isVisible() || !clipRow->isEnabled()) return false;
             openSubmenu(clipRow);
@@ -1921,10 +1927,10 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             if (!until("a format from the menu exports to the clips folder without the editor", [&] {
                 return !menu->property("visible").toBool() && !clips.isEditing() && !clips.running() &&
                     clips.property("output").toString().startsWith(QDir(folder.filePath("Clips")).path()) &&
-                    player.paused == wasPaused;
+                    !player.paused;
             })) {
                 qCritical() << clips.property("error") << clips.property("output") << "menu" << menu->property("visible")
-                            << "editing" << clips.isEditing() << "running" << clips.running() << "paused" << player.paused << wasPaused
+                            << "editing" << clips.isEditing() << "running" << clips.running() << "paused" << player.paused
                             << "item" << joined->isVisible() << joined->isEnabled() << joined->mapRectToScene(joined->boundingRect())
                             << "window" << window.size();
                 return false;
@@ -1935,6 +1941,13 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
                     status->mapToScene({}).y() + status->height() <= item("rail")->mapToScene({}).y();
             })) return false;
             if (!output.isEmpty()) capture().save(output + ".clip-saved.png");
+            player.sleep.choose(SleepTimer::Episodes1);
+            if (!until("sleep warning sits above the clip controls", [&] {
+                auto *warning = item("sleepWarning");
+                return warning && warning->isVisible() && status->isVisible() &&
+                    warning->mapRectToScene(warning->boundingRect()).bottom() <= status->mapToScene({}).y();
+            })) return false;
+            player.sleep.clear();
             click(item("clipStatusClose"), .5);
             if (!until("dismissing the clip pill hides it", [&] {
                 return !status->isVisible() && clips.property("output").toString().isEmpty();
@@ -2327,6 +2340,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         sync->setActive(false);
 #include "AudioSyncChecks.inc"
 #include "CrossfadeChecks.inc"
+#include "SleepTimerChecks.inc"
         return true;
     };
     VideoSurface::Counters counters;

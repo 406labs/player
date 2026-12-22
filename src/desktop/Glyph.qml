@@ -32,6 +32,12 @@ Item {
                 for (let y of [8,11]) for (let i=0; i<6; ++i) c.fillRect(4+i*3,y,1.4,1.4)
                 c.fillRect(7,14,10,1.5); break
             case "close": line([5,5,19,19]); line([5,19,19,5]); break
+            case "sleep":
+                // A crescent moon: a disc with an offset disc taken out of it.
+                c.beginPath(); c.arc(11,13,9,0,Math.PI*2); c.fill()
+                c.globalCompositeOperation = "destination-out"
+                c.beginPath(); c.arc(16,8,7.5,0,Math.PI*2); c.fill()
+                c.globalCompositeOperation = "source-over"; break
             case "alert":
                 c.beginPath(); c.arc(12,12,9.5,0,Math.PI*2); c.stroke()
                 line([12,7,12,13]); c.beginPath(); c.arc(12,16.6,1.15,0,Math.PI*2); c.fill(); break

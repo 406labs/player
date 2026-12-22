@@ -77,6 +77,7 @@ int main(int argc, char **argv) {
     app.processEvents();
     CHECK(network.urls.isEmpty());
     CHECK(service.hints(path).isEmpty() && service.adjacent(path, files, 1) == 1);
+    CHECK(service.later(path, files) == 3);
 
     const QByteArray show = R"({"name":"Sample","id":13,"genres":["Drama","Comedy"],"image":{"medium":"https://static.tvmaze.com/sample.jpg"},"summary":"<p>A &amp; B</p>","externals":{"imdb":"tt1234567"}})";
     CHECK(seed("https://api.tvmaze.com/search/shows?q=Sample", "[{\"show\":" + show + "}]"));
@@ -103,6 +104,8 @@ int main(int argc, char **argv) {
     CHECK(card["cast"].toList().size() == 1);
     CHECK(card["cast"].toList().first().toMap()["url"].toString().isEmpty());
     CHECK(service.adjacent(path, files, 1) == 3 && service.adjacent(path, files, -1) == -1);
+    // The pilot plays third in episode order, and S01E02 is already part of this file.
+    CHECK(service.later(path, files) == 2);
     CHECK(service.hints(path)["imdb"] == "1234567");
     service.search("Sample");
     CHECK(service.results().size() == 1 && !service.searching());

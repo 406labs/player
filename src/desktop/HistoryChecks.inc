@@ -310,11 +310,14 @@
             if (!QDir().rename(drives.path() + "/unplugged", again)) return false;
             history.setVolumes(mountedAt(again));
             const auto moved = again + "/Show/Season 3/Show S03E07.mkv";
-            if (!until("a returning drive makes its card playable again", [&] {
+            // On Windows the thumbnail decoder can hold the episode open during the rename below.
+            if (!until("a returning drive restores playback and its thumbnail", [&] {
                 const auto group = onlyCard();
                 auto *resume = cardChild("continueWatching");
+                auto *still = cardChild("historyStill");
                 return group["available"].toBool() && group["place"] == "" && group["path"] == moved
-                    && group["percent"].toInt() == 50 && resume && resume->isVisible() && resume->isEnabled();
+                    && group["percent"].toInt() == 50 && resume && resume->isVisible() && resume->isEnabled()
+                    && still && still->isVisible() && still->property("source").toUrl() == group["still"].toUrl();
             })) return false;
             // The folder moves on the drive. Locating it keeps what was watched.
             const auto renamed = again + "/Show/S3";

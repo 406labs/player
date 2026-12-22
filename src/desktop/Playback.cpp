@@ -97,6 +97,16 @@ Playback::Playback(PreviewImages *provider, History &recent, bool headless) : hi
     unmuted = level ? level : qBound(1, settings.value("unmuted", 80).toInt(), 100);
     active = addDeck();
     if (!active) qFatal("Cannot start libmpv");
+    connect(&sleep, &SleepTimer::announced, this, [this](const QString &text) { emit indicatorRequested("sleep", text, -1); });
+    connect(&sleep, &SleepTimer::expired, this, &Playback::sleepExpired);
+    // Cancel timer and +1 episode leave the file playing at full level.
+    connect(&sleep, &SleepTimer::changed, this, [this] {
+        if (sleepFade && (sleepFade->final ? !sleep.stopsAfterThisFile() : !sleep.expiring())) removeSleepFade();
+    });
+    // The folder can be read before the file says whether it has a picture.
+    connect(this, &Playback::mediaReady, this, &Playback::updateFollowing);
+    sleepFallback.setSingleShot(true);
+    connect(&sleepFallback, &QTimer::timeout, this, [this] { if (sleepFade && !sleepFade->final) stopForSleep(); });
     seekTimeout.setSingleShot(true);
     seekTimeout.setInterval(3000);
     connect(&seekTimeout, &QTimer::timeout, this, [this] {
@@ -221,6 +231,7 @@ void Playback::setVolume(int value) {
     // but a limiter that changes in place keeps the scheduled fades.
     if (next && (rebuilt || next->linear != Crossfade::linear(level, sound.levels))) uncueNext();
     protectBlend(false);
+    placeSleepFade();
     QSettings settings;
     if (settings.value("playbackSettings/rememberVolume", true).toBool()) {
         settings.setValue("volume", level);
@@ -477,6 +488,8 @@ void Playback::updateOrder() {
         nextIndex = after;
         emit folderChanged();
     }
+    // An episode order that arrives late changes what autoplay opens next.
+    updateFollowing();
 }
 
 void Playback::scanFolder(int direction) {
@@ -491,20 +504,25 @@ void Playback::scanFolder(int direction) {
         episode = episodes.indexOf(current.fileName());
         updateOrder();
         emit folderChanged();
+        updateFollowing();
         const bool finding = std::exchange(findingNext, false);
+        const bool advance = std::exchange(advanceAfterScan, false);
         stepping = false;
         if (direction) { openAdjacent(direction); return; }
-        if ((!completed && !finding) || clipEditing || episode < 0) return;
-        // Manual navigation spans the folder. Autoplay follows the same media groups as History.
-        const auto candidates = history.playbackFiles(current, episodes, !hasVideo);
-        const int following = hasVideo && ordering ? ordering->adjacent(file, candidates, 1)
-                                                   : candidates.indexOf(current.fileName()) + 1;
-        if (following < 0 || following >= candidates.size()) { noBlend = true; return; }
-        const auto path = current.dir().filePath(candidates.at(following));
+        // Only the scan the end of the file asked for opens what follows. A scan that comes back after the
+        // sleep timer stopped this file, or after it ended, opens nothing.
+        if ((completed ? !advance : !finding) || clipEditing || episode < 0) return;
+        QString path;
+        if (!autoplayFollowing(&path)) {
+            noBlend = true;
+            // A file timer ends with the last file there is.
+            if (completed && sleep.countsFiles()) stopForSleep();
+            return;
+        }
         if (!completed) prepareNext(path);
         else if (completionPolicy() == "always") open(path);
         else if (completionPolicy() == "ask") {
-            nextFile = candidates.at(following);
+            nextFile = QFileInfo(path).fileName();
             emit completionChanged();
         }
     });
@@ -513,6 +531,20 @@ void Playback::scanFolder(int direction) {
         if (!files.contains(current.fileName())) files.prepend(current.fileName());
         return files;
     }));
+}
+int Playback::autoplayFollowing(QString *path) const {
+    // Manual navigation spans the folder. Autoplay follows the same media groups as History.
+    const QFileInfo current(file);
+    const auto candidates = history.playbackFiles(current, episodes, !hasVideo);
+    const int following = hasVideo && ordering ? ordering->adjacent(file, candidates, 1)
+                                               : candidates.indexOf(current.fileName()) + 1;
+    if (following < 0 || following >= candidates.size()) return 0;
+    if (path) *path = current.dir().filePath(candidates.at(following));
+    // Episode order can differ from name order.
+    return hasVideo && ordering ? qMax(1, ordering->later(file, candidates)) : int(candidates.size()) - following;
+}
+void Playback::updateFollowing() {
+    if (loaded && episode >= 0) sleep.setFollowing(autoplayFollowing(nullptr));
 }
 void Playback::openEpisode(int index) {
     if (index >= 0 && index < episodes.size() && index != episode)
@@ -585,6 +617,8 @@ void Playback::togglePause() {
     // still toggle twice. Automatic pauses (including EOF) never enter this path.
     int current = 0, eof = 0;
     if (mpv_get_property(handle(), "pause", MPV_FORMAT_FLAG, &current) < 0) return;
+    // Pausing during a minute timer's fade completes the stop immediately.
+    if (!current && sleepFade && !sleepFade->final) return stopForSleep();
     if (current) restoreDecoder();
     if (mpv_get_property(handle(), "eof-reached", MPV_FORMAT_FLAG, &eof) >= 0 && eof) {
         seekTo(0, false, false);
@@ -624,6 +658,8 @@ void Playback::seekTo(double seconds, bool forward, bool feedback) {
         seekTarget = target;
         seekTimeout.start();
         startedAt = qMin(startedAt, target);
+        // A minute timer's fade starts over from where the seek lands, so it still fades before the pause.
+        if (sleepFade && !sleepFade->final) fadeForSleep(target);
     }
     // Further skips in the same event turn accumulate from the requested time.
     position = target;
@@ -711,7 +747,12 @@ void Playback::resetMedia() {
     restoreDecoder();
     holding = false;
     emit mediaChanging();
-    findingNext = noBlend = stepping = false;
+    findingNext = noBlend = stepping = advanceAfterScan = false;
+    // The next file loads without the fade. A minute timer stopping this file has nothing left to stop.
+    sleepFade.reset();
+    sleepFallback.stop();
+    if (sleep.expiring()) sleep.clear();
+    sleep.fileChanged();
     cancelScrubAndSeek();
     clearCompletion();
     clearPreview();
@@ -744,6 +785,7 @@ void Playback::reveal() {
     if (loaded && !history.reveal(QFileInfo(file).absolutePath())) fail(tr("Cannot open this folder."));
 }
 void Playback::showHistory() {
+    sleep.clear();
     resetMedia();
     useFirstDeck();
     silence(*active);
@@ -764,7 +806,8 @@ void Playback::openAt(const QString &path, double seconds) {
     useFirstDeck();
     requestedStart = std::isfinite(seconds) ? seconds : -1;
     beginFile(info.canonicalFilePath());
-    if (ready) load();
+    // A sleep deadline can return to History during beginFile's change notification.
+    if (ready && !file.isEmpty()) load();
 }
 void Playback::beginFile(const QString &path) {
     file = path;
@@ -862,10 +905,15 @@ void Playback::finishPlayback() {
     completed = paused = true;
     position = duration;
     setPaused(true);
+    // Returning to History saves the completed file without starting another scan.
+    if (!clipEditing && (sleepFade || sleep.finishFile())) return stopForSleep();
     save();
     if (clipEditing) return;
     if (completionPolicy() == "history") showHistory();
-    else if (completionPolicy() != "never") scanFolder();
+    else if (completionPolicy() != "never") {
+        advanceAfterScan = true;
+        scanFolder();
+    }
 }
 void Playback::respondToNext(bool playNext, bool remember) {
     if (!completed || nextFile.isEmpty()) return;
@@ -908,6 +956,7 @@ void Playback::setEqualizer(const AudioEqualizer::Sound &value) {
     // An equalizer installed now goes after the playing fades, where its limiter can't keep
     // the two tracks together below full level.
     protectBlend(true);
+    placeSleepFade();
 }
 void Playback::setCrossfade(int seconds) {
     seconds = qBound(0, seconds, 12);
@@ -990,7 +1039,8 @@ void Playback::updateBlend() {
     // mpv reports the end of a track before its last sound is heard. Ending the blend
     // then would also skip the end of the fade in, which clicks.
     if (outgoing && !seekInProgress() && position >= blendEnd) endBlend();
-    if (!crossfade || audioCompletion != "always" || clipEditing) { dropNext(); return; }
+    // The sleep timer's last file, or its fade, never blends into another track.
+    if (!crossfade || completionPolicy() != "always" || clipEditing || sleepFade || sleep.stopsAfterThisFile()) { dropNext(); return; }
     // Previous and Next wait for the folder. Don't start another track meanwhile.
     if (stepping || paused || scrubbing || holding || seekInProgress() || duration <= 0) return;
     constexpr double lead = 10;
@@ -1037,6 +1087,7 @@ void Playback::startBlend() {
     mpv_set_property(incoming.deck->client.get(), "pause", MPV_FORMAT_FLAG, &hold);
     // The rest of the track is still heard, so it counts as finished.
     position = duration;
+    sleep.finishFile();
     // Panels clean up through handle(), so change players after this.
     resetMedia();
     outgoing = std::exchange(active, incoming.deck);
@@ -1163,7 +1214,61 @@ void Playback::drain() {
         }
     }
     updateBlend();
+    updateSleep();
     if (dirty) emit changed();
+}
+void Playback::updateSleep() {
+    sleep.setPlaying(loaded && !paused);
+    sleep.setTimeLeft(loaded && duration > 0 && !completed ? (duration - position) / speed() * 1000 : -1);
+    if (!loaded || completed) return;
+    if (sleepFade && !sleepFade->final) {
+        if (!seekInProgress() && position >= sleepFade->end) stopForSleep();
+        return;
+    }
+    // The last file fades out by its own time, so a seek back plays at full level until the fade.
+    if (!sleep.stopsAfterThisFile() || duration <= 0 || (sleepFade && std::abs(sleepFade->end - duration) < .1)) return;
+    const double length = qMin(5., duration / 2);
+    sleepFade = SleepFade{true, duration, {{active, Crossfade::sleepOut(duration - length, length)}}};
+    placeSleepFade();
+}
+void Playback::sleepExpired() {
+    if (!loaded || paused || completed) return stopForSleep();
+    double time = 0;
+    mpv_get_property(handle(), "time-pos", MPV_FORMAT_DOUBLE, &time);
+    fadeForSleep(time);
+    dropNext();
+}
+void Playback::fadeForSleep(double from) {
+    constexpr double length = 5;
+    // Fade every track that is heard, so a blend fades out too. Each one fades by its own time.
+    sleepFade = SleepFade{false, from + length, {{active, Crossfade::sleepOut(from, length)}}};
+    if (outgoing) {
+        double time = 0;
+        mpv_get_property(outgoing->client.get(), "time-pos", MPV_FORMAT_DOUBLE, &time);
+        sleepFade->filters.append({outgoing, Crossfade::sleepOut(time, length)});
+    }
+    placeSleepFade();
+    sleepFallback.start(int((length / speed() + 2) * 1000));
+}
+void Playback::placeSleepFade() {
+    // Last in the chain, after an equalizer added since and after a blend's own fades.
+    if (sleepFade) for (const auto &[deck, value] : std::as_const(sleepFade->filters)) fadeLast(*deck, "@sleepfade", value);
+}
+void Playback::removeSleepFade() {
+    sleepFallback.stop();
+    if (!sleepFade) return;
+    const auto placed = std::exchange(sleepFade, std::nullopt)->filters;
+    for (const auto &[deck, value] : placed) filter(*deck, "remove", "@sleepfade");
+}
+void Playback::stopForSleep() {
+    // Capture the end of the fade before showHistory saves progress and stops both decks.
+    if (loaded && !paused) {
+        setPaused(true);
+        double time = 0;
+        if (mpv_get_property(handle(), "time-pos", MPV_FORMAT_DOUBLE, &time) >= 0) observePosition(time);
+    }
+    showHistory();
+    emit indicatorRequested("sleep", tr("Sleep timer ended"), -1);
 }
 void Playback::requestPreview(double seconds) {
     if (!loaded || !hasVideo || duration <= 0 || !std::isfinite(seconds)) return;

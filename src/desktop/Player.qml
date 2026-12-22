@@ -381,8 +381,9 @@ FocusScope {
             property string keys: ""
             readonly property bool active: enabled && (highlighted || down)
             horizontalPadding: 9
-            // Video adds Aspect ratio and Save screenshot, plus Equalizer when it has audio.
-            verticalPadding: menu === actions && playback.hasVideo ? (root.hasAudio ? 3 : 4) : 5
+            // Video adds Aspect ratio and Save screenshot, and audio adds Equalizer. Tighter
+            // rows keep the whole menu inside the default window.
+            verticalPadding: menu !== actions ? 5 : playback.hasVideo ? 3 : root.hasAudio ? 4 : 5
             hoverEnabled: true
             opacity: enabled ? 1 : .45
             background: Rectangle {
@@ -428,11 +429,12 @@ FocusScope {
         delegate: Command {
             readonly property bool aspect: subMenu === aspectMenu
             readonly property bool speed: subMenu === speedMenu
-            readonly property bool clip: subMenu === clipMenu
-            objectName: speed ? "menuSpeed" : aspect ? "menuAspect" : clip ? "menuClip" : "menuEqualizer"
-            glyph: speed ? "speed" : aspect ? "video" : clip ? "scissors" : "sliders"
-            visible: speed || clip || (aspect ? playback.hasVideo : root.hasAudio)
-            enabled: visible && (!clip || (!root.compact && (clips.canExport || clips.editing)))
+            readonly property bool sleep: subMenu === sleepMenu
+            readonly property bool exportClip: subMenu === clipMenu
+            objectName: speed ? "menuSpeed" : sleep ? "menuSleep" : aspect ? "menuAspect" : exportClip ? "menuClip" : "menuEqualizer"
+            glyph: speed ? "speed" : sleep ? "sleep" : aspect ? "video" : exportClip ? "scissors" : "sliders"
+            visible: speed || sleep || exportClip || (aspect ? playback.hasVideo : root.hasAudio)
+            enabled: visible && (!exportClip || (!root.compact && (clips.canExport || clips.editing)))
             height: visible ? implicitHeight : 0
             palette.windowText: active ? ui.accentInk : ui.text
         }
@@ -517,6 +519,33 @@ FocusScope {
                     onTriggered: {
                         prefs.equalizer = modelData.key
                         if (modelData.key === "custom") equalizerDialog.open()
+                    }
+                }
+            }
+        }
+        Menu {
+            id: sleepMenu
+            title: sleepTimer.remaining ? qsTr("Sleep timer · %1").arg(sleepTimer.remaining) : qsTr("Sleep timer")
+            margins: 6; padding: 6; dim: false
+            width: Math.min(root.width - 2 * margins, 270)
+            height: Math.min(implicitHeight, root.height - 2 * margins)
+            background: MenuPanel {}
+            Repeater {
+                model: sleepTimer.options
+                Command {
+                    required property int index
+                    required property string modelData
+                    objectName: "menuSleep_" + index
+                    readonly property bool chosen: sleepTimer.choice === index
+                    // The chosen option shows what is left, and keeps up while the menu is open.
+                    text: chosen && sleepTimer.remaining ? modelData + " · " + sleepTimer.remaining : modelData
+                    glyph: "tick"; indicator: null
+                    checkable: true; autoExclusive: true
+                    checked: chosen
+                    onTriggered: {
+                        sleepTimer.choose(index)
+                        // A click sets checked itself, which would end the binding.
+                        checked = Qt.binding(() => chosen)
                     }
                 }
             }
@@ -782,29 +811,7 @@ FocusScope {
                   rightMargin: skipSegment.visible ? 8 : root.compact ? 12 : 24; bottomMargin: root.compact ? 12 : 24 }
         visible: root.loaded && !root.miniPlayer && !root.editingMedia && subtitleSync.fixState !== 0 && !root.modalOpen && !toolPopup.visible && !next.visible
         spacing: 4
-        component Pill: Button {
-            id: pill
-            property string symbol
-            focusPolicy: Qt.TabFocus
-            onVisibleChanged: if (!visible) focus = false
-            height: 32; horizontalPadding: text ? 12 : 8; verticalPadding: 0
-            background: Rectangle {
-                radius: 8; color: pill.down ? "#eb000000" : "#cc000000"
-                border.color: pill.visualFocus ? "white" : pill.hovered ? "#80ffffff" : "#40ffffff"
-            }
-            contentItem: Row {
-                spacing: 7
-                Glyph {
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: pill.text ? 18 : 14; height: width; symbol: pill.symbol; ink: "white"
-                }
-                Text {
-                    anchors.verticalCenter: parent.verticalCenter; visible: !!pill.text
-                    text: pill.text; color: "white"; font.pixelSize: 12; font.weight: Font.DemiBold
-                }
-            }
-        }
-        Pill {
+        OverlayPill {
             objectName: "fixSubtitles"
             symbol: subtitleSync.fixState === 2 ? "undo" : "cc"
             text: subtitleSync.fixState === 2 ? qsTr("Undo Fix") : qsTr("Fix Subtitles")
@@ -813,13 +820,23 @@ FocusScope {
             Accessible.description: subtitleSync.fixSummary
             onClicked: subtitleSync.fixState === 2 ? subtitleSync.undoFix() : subtitleSync.applyFix()
         }
-        Pill {
+        OverlayPill {
             objectName: "dismissSubtitleFix"
             visible: subtitleSync.fixState === 1
             symbol: "close"; Accessible.name: qsTr("Don't fix subtitles for this video")
             ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: Accessible.name
             onClicked: subtitleSync.dismissFix()
         }
+    }
+    // Keep the timer actions above other controls along the bottom of the picture.
+    SleepWarning {
+        id: sleepWarning
+        objectName: "sleepWarning"
+        readonly property real margin: root.compact ? 12 : 24
+        readonly property Item below: skipSegment.visible ? skipSegment : subtitleFix.visible ? subtitleFix : clipStatus.visible ? clipStatus : null
+        availableWidth: root.width - 2 * margin
+        anchors { right: parent.right; rightMargin: margin; bottom: below ? below.top : rail.top; bottomMargin: below ? 8 : margin }
+        visible: root.loaded && !root.miniPlayer && sleepTimer.warning && !root.modalOpen && !toolPopup.visible && !next.visible
     }
     // Clips exported from the menu, or left exporting when the clip panel closes, report here.
     Row {
@@ -831,7 +848,7 @@ FocusScope {
                   bottomMargin: root.compact ? 12 : 24 }
         visible: root.loaded && !root.miniPlayer && !clips.editing && !root.modalOpen && (clips.running || !!clips.output || !!clips.error)
         spacing: 4
-        Pill {
+        OverlayPill {
             id: clipResult
             objectName: "clipStatusMain"
             symbol: clips.running ? "scissors" : clips.output ? "folder" : "alert"
@@ -842,7 +859,7 @@ FocusScope {
             Accessible.description: ToolTip.text
             onClicked: if (clips.output) { clips.reveal(); clips.dismiss() }
         }
-        Pill {
+        OverlayPill {
             objectName: "clipStatusClose"
             symbol: "close"; Accessible.name: clips.running ? qsTr("Cancel export") : qsTr("Dismiss")
             ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: Accessible.name

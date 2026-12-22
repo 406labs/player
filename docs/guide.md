@@ -302,6 +302,16 @@ Player compares local audio fingerprints with nearby episodes and remembered one
 
 Detection needs ffmpeg, ffprobe and Chromaprint's `fpcalc`, which the AppImage includes. A source build uses the system's tools (`sudo apt install ffmpeg libchromaprint-tools` on Ubuntu); without them, playback works normally with no skip button. Fingerprints and dismissals are kept under `~/.local/share/Player/Intros`, separately from any macOS data for the same file.
 
+### Sleep timer
+
+Choose **Playback → Sleep Timer** in the menu bar, or **Sleep timer** in the right-click menu, to stop playback later: after 15, 30, 45, 60 or 90 minutes, **After this episode**, **After 2 episodes**, **After 3 episodes**, or **At end of folder**. The chosen option is checked and shows what is left, such as **30 min · 12 min left** or **After 2 episodes · 1 left**. Minutes count real time from when you set them, playing or paused. Episodes count only files that play to their end, starting with the current one; skipping with **N** or **P** or opening a file yourself doesn't count. Choose **Off** to cancel the timer.
+
+While an episode or folder timer is set, each finished file loads the next one without asking. Your **When a file finishes** setting stays the same.
+
+When the timer ends, Player fades out the sound, saves your progress and returns to **History** without loading another file. If playback is paused, Player goes straight to History. Select the file there to resume at your usual volume. Files that played to the end count as watched.
+
+A minute before it stops, a notice over the video offers **+15 min** and **Cancel timer**. For an episode or folder timer it offers **+1 episode** instead, which plays the next file and stops at its end; it doesn't appear when there is no next file. In the mini player, the countdown takes the place of the time, with the same two buttons. Returning to History or quitting cancels the timer, and it isn't remembered for the next launch.
+
 ### Settings
 
 Press **Ctrl+,** or choose **Settings…** from the menu. Changes apply immediately and are kept across launches.
