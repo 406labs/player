@@ -6,6 +6,7 @@ Rectangle {
     id: home
     objectName: "historyHome"
     required property color accent
+    required property bool canAnnounce
     signal playFile(string path)
     signal settingsRequested()
     signal updatesRequested()
@@ -118,12 +119,14 @@ Rectangle {
     component Action: Button {
         id: button
         property bool primary: false
+        property color fill: home.accent
         property string glyph: ""
         property string hint: ""
         property string trailing: ""
         property bool plain: false
         property bool destructive: false
         readonly property color warningInk: ui.background.hslLightness < 0.5 ? "#ff7773" : "#b42321"
+        property color foreground: destructive ? warningInk : primary ? ui.accentInk : ui.text
         property bool iconOnly: !text.length
         implicitWidth: iconOnly ? 28 : implicitContentWidth + 2 * horizontalPadding
         implicitHeight: iconOnly ? 28 : 32
@@ -134,7 +137,7 @@ Rectangle {
         ToolTip.visible: hovered && !!hint; ToolTip.text: hint; ToolTip.delay: 500
         background: Rectangle {
             radius: button.iconOnly ? 6 : 8
-            color: button.primary ? home.accent : button.hovered ? ui.field
+            color: button.primary ? button.fill : button.hovered ? ui.field
                 : button.iconOnly && !button.plain ? ui.surface(.045) : "transparent"
             border.color: button.visualFocus ? ui.ink : button.primary || button.plain ? "transparent"
                 : button.iconOnly ? ui.border : ui.track
@@ -144,14 +147,14 @@ Rectangle {
             HistoryGlyph {
                 visible: !!button.glyph
                 Layout.preferredWidth: button.iconOnly ? 16 : 14; Layout.preferredHeight: button.iconOnly ? 16 : 14
-                symbol: button.glyph; ink: button.destructive ? button.warningInk : button.primary ? ui.accentInk : ui.muted
+                symbol: button.glyph; ink: button.destructive || button.primary ? button.foreground : ui.muted
             }
             Text {
                 visible: !button.iconOnly
                 Layout.fillWidth: true; Layout.minimumWidth: 0
                 text: button.text; textFormat: Text.PlainText
                 font.pixelSize: 12; font.weight: Font.DemiBold
-                color: button.destructive ? button.warningInk : button.primary ? ui.accentInk : ui.text; elide: Text.ElideRight
+                color: button.foreground; elide: Text.ElideRight
             }
             HistoryGlyph {
                 visible: !!button.trailing
@@ -161,45 +164,82 @@ Rectangle {
             Text {
                 visible: button.objectName === "historyOpen" && !home.narrow
                 leftPadding: 8; text: Qt.platform.os === "osx" ? "⌘O" : "Ctrl+O"
-                color: ui.accentInk; opacity: .65; font.pixelSize: 12; font.weight: Font.DemiBold
+                color: button.foreground; opacity: .65; font.pixelSize: 12; font.weight: Font.DemiBold
             }
         }
     }
-    Rectangle {
+    HistoryUpdate {
+        id: notice
+        anchors.top: bar.bottom
+        width: home.width; barHeight: bar.height; compact: home.compact
+        // Reuse the heading's space so the search field and files don't jump.
+        height: !visible ? 0 : pinnedTitle.visible ? page.headerPadding + titleRow.implicitHeight + heading.spacing : implicitHeight
+        canAnnounce: home.canAnnounce
+        onReview: home.updatesRequested()
+    }
+    Item {
         id: bar
-        width: parent.width; height: home.compact ? 44 : 56; color: ui.background
-        Rectangle { width: parent.width; height: 1; y: parent.height - 1; color: ui.border }
+        width: parent.width; height: home.compact ? 44 : 56
+        readonly property bool bright: notice.highlighting && notice.sweep > .9
+        readonly property bool brandBright: notice.highlighting && notice.sweep > .08
+        readonly property color inverseInk: ui.accentInk.hslLightness > .5 ? "black" : "white"
+        Rectangle { visible: !notice.visible; width: parent.width; height: 1; y: parent.height - 1; color: ui.border }
         RowLayout {
             anchors.fill: parent; anchors.leftMargin: 16; anchors.rightMargin: 14; spacing: 12
             Rectangle {
-                implicitWidth: 23; implicitHeight: 18; radius: 3; color: home.accent
-                HistoryGlyph { width: 11; height: 11; anchors.centerIn: parent; symbol: "play"; ink: ui.background }
+                implicitWidth: 23; implicitHeight: 18; radius: 3
+                color: bar.brandBright ? ui.accentInk : home.accent
+                HistoryGlyph {
+                    width: 11; height: 11; anchors.centerIn: parent
+                    symbol: "play"; ink: bar.brandBright ? home.accent : ui.background
+                }
             }
-            Text { Layout.fillWidth: true; text: qsTr("Player"); font.pixelSize: 13; font.bold: true; color: ui.text }
-            Action {
-                visible: updater.phase === "available" || updater.phase === "ready"
-                text: home.narrow ? "" : qsTr("Update available")
-                hint: qsTr("Player %1 is available").arg(updater.available)
-                glyph: "up"
-                onClicked: home.updatesRequested()
+            Text {
+                visible: !notice.highlighting || home.width >= 480
+                text: qsTr("Player")
+                font.pixelSize: 13; font.bold: true; color: bar.brandBright ? ui.accentInk : ui.text
+            }
+            Item {
+                Layout.fillWidth: true; Layout.fillHeight: true
+                Action {
+                    objectName: "updateAnnouncement"
+                    visible: notice.highlighting && notice.sweep > .65
+                    width: Math.min(implicitWidth, parent.width)
+                    x: Math.max(0, Math.min(parent.width - width, (bar.width - width) / 2 - parent.x - 16))
+                    anchors.verticalCenter: parent.verticalCenter
+                    primary: true; fill: "transparent"; horizontalPadding: 0
+                    glyph: home.width < 420 ? "" : "update"
+                    text: home.width < 420 ? qsTr("Update available")
+                        : qsTr("Player %1 is here").arg(updater.available) + "  →"
+                    onClicked: home.updatesRequested()
+                }
             }
             Action {
                 objectName: "historySettings"
                 plain: true; hint: qsTr("Settings")
-                contentItem: Glyph { symbol: "sliders"; ink: ui.muted }
+                contentItem: Glyph { symbol: "sliders"; ink: bar.bright && !parent.hovered ? ui.accentInk : ui.muted }
                 onClicked: home.settingsRequested()
             }
             Action {
                 objectName: "historyOpen"
                 primary: true; glyph: "plus"; text: qsTr("Open file")
+                fill: bar.bright ? ui.accentInk : home.accent
+                foreground: bar.bright ? bar.inverseInk : ui.accentInk
                 onClicked: playback.chooseFile()
             }
         }
     }
+    // Share the notice row on wide windows. Only the card stays pinned on smaller ones.
+    Item {
+        id: pinnedTitle
+        visible: notice.visible && !home.narrow && !home.compact && home.count > 0
+        x: home.inset; y: notice.y + page.headerPadding
+        width: home.width - 2 * x; height: titleRow.implicitHeight
+    }
     Flickable {
         id: cards
         objectName: "historyList"
-        anchors { top: bar.bottom; bottom: parent.bottom; left: parent.left; right: parent.right }
+        anchors { top: notice.bottom; bottom: parent.bottom; left: parent.left; right: parent.right }
         clip: true; contentWidth: width; contentHeight: page.height
         flickableDirection: Flickable.VerticalFlick
         ScrollBar.vertical: ScrollBar { width: 7 }
@@ -210,7 +250,8 @@ Rectangle {
         Column {
             id: page
             width: cards.width
-            topPadding: home.count ? (home.compact ? 6 : home.narrow ? 16 : 32)
+            readonly property int headerPadding: home.compact ? 6 : home.narrow ? 16 : 32
+            topPadding: home.count ? (notice.visible ? 0 : headerPadding)
                                    : Math.max(0, (cards.height - heading.implicitHeight) / 2)
             bottomPadding: home.count ? 32 : 0
             spacing: 16
@@ -251,17 +292,29 @@ Rectangle {
                         onLater: defaultPlayer.dismiss(false)
                         onNever: defaultPlayer.dismiss(true)
                     }
+                    Item {
+                        id: titleSlot
+                        visible: home.count > 0 && !home.compact && !pinnedTitle.visible
+                        Layout.fillWidth: true; implicitHeight: titleRow.implicitHeight
+                    }
                     RowLayout {
-                        visible: home.count > 0 && !home.compact
-                        Layout.fillWidth: true; spacing: 10
-                        Text { text: qsTr("History"); color: ui.text; font.pixelSize: home.narrow ? 23 : 28; font.weight: Font.DemiBold }
+                        id: titleRow
+                        parent: pinnedTitle.visible ? pinnedTitle : titleSlot
+                        width: parent.width; anchors.verticalCenter: parent.verticalCenter; spacing: 10
+                        Text {
+                            id: titleLabel
+                            text: qsTr("History"); color: ui.text
+                            font.pixelSize: home.narrow ? 23 : 28; font.weight: Font.DemiBold
+                        }
                         Text {
                             objectName: "historyCount"
                             Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.alignment: Qt.AlignBottom; Layout.bottomMargin: 4
+                            Layout.maximumWidth: pinnedTitle.visible ? Math.max(0, notice.cardLeft - home.inset - titleLabel.implicitWidth - 20) : Infinity
                             text: home.filtering || home.mediaFilter ? qsTr("%1 of %2 files").arg(home.matches).arg(home.count)
                                 : home.count === 1 ? qsTr("1 file") : qsTr("%1 files").arg(home.count)
                             color: ui.muted; font.pixelSize: 12; elide: Text.ElideRight
                         }
+                        Item { visible: pinnedTitle.visible; Layout.fillWidth: true }
                         Action {
                             objectName: "clearHistory"; glyph: "trash"; hint: home.clearLabel
                             onClicked: confirm.open()

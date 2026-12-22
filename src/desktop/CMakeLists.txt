@@ -159,7 +159,7 @@ qt_add_resources(player-qt ui PREFIX "/" FILES Player.qml AudioPresentation.qml 
     InterfaceStyle.qml ControllerRail.qml AppearancePage.qml ControllerPage.qml PlaybackPage.qml
     VideoPage.qml AudioPage.qml EqualizerBands.qml EqualizerDialog.qml DefaultPlayerCard.qml
     SubtitlesPage.qml FinderPage.qml TVmazePage.qml OpenSubtitlesPage.qml OpenSubtitlesPanel.qml OpenSubtitlesAlert.qml
-    HistoryGlyph.qml HistoryDetails.qml HistoryFiles.qml SettingsCard.qml SettingsText.qml SettingsButton.qml
+    HistoryGlyph.qml HistoryDetails.qml HistoryFiles.qml HistoryUpdate.qml SettingsCard.qml SettingsText.qml SettingsButton.qml
     SettingsCheck.qml SettingsChoice.qml SettingsSegments.qml SettingsSlider.qml SettingsField.qml)
 target_include_directories(player-qt PRIVATE "${MPV_INCLUDE_DIR}")
 target_link_libraries(player-qt PRIVATE playback-store episode-audio Qt6::Quick Qt6::OpenGL Qt6::Widgets Qt6::Concurrent Qt6::Network "${MPV_LIBRARY}")
@@ -218,7 +218,8 @@ if(WIN32)
 endif()
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     find_package(Qt6 REQUIRED COMPONENTS DBus)
-    target_sources(player-qt PRIVATE DesktopMediaLinux.cpp DefaultPlayerLinux.cpp LinuxAppearance.cpp LinuxAppearance.h linux/AudioPreviews.cpp)
+    target_sources(player-qt PRIVATE DesktopMediaLinux.cpp DefaultPlayerLinux.cpp LinuxAppearance.cpp LinuxAppearance.h linux/AudioPreviews.cpp
+        FinderTagsLinux.cpp)
     target_link_libraries(player-qt PRIVATE Qt6::DBus)
     add_executable(player-audio-thumbnailer linux/AudioThumbnailer.cpp)
     target_link_libraries(player-audio-thumbnailer PRIVATE audio-thumbnail)
@@ -252,6 +253,11 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         add_executable(power-supply-tests PowerSupplyTests.cpp)
         target_link_libraries(power-supply-tests PRIVATE Qt6::Core)
         add_test(NAME power-supply COMMAND power-supply-tests)
+        add_executable(finder-tags-tests FinderTagsLinuxTests.cpp FinderTagsLinux.cpp)
+        target_link_libraries(finder-tags-tests PRIVATE Qt6::Core ${CMAKE_DL_LIBS})
+        add_test(NAME finder-tags COMMAND finder-tags-tests)
+        # Exits 77 where the temporary folder refuses user extended attributes.
+        set_tests_properties(finder-tags PROPERTIES SKIP_RETURN_CODE 77)
         add_executable(linux-appearance-tests LinuxAppearanceTests.cpp LinuxAppearance.cpp LinuxAppearance.h)
         target_link_libraries(linux-appearance-tests PRIVATE Qt6::Quick Qt6::DBus)
         qt_add_resources(linux-appearance-tests style PREFIX "/" FILES InterfaceStyle.qml)

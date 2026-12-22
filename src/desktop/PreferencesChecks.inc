@@ -470,13 +470,9 @@
             if (!until("subtitle reset restores original styles", [&] {
                 return number("sub-font-size") == 40 && number("sub-pos") == 100 && assMode() == "no";
             })) return false;
-#ifdef Q_OS_MACOS
-            constexpr bool hasFinder = true;
-#else
-            constexpr bool hasFinder = false;
-#endif
+            const bool hasFinder = FinderTracking::offered();
             auto *finder = item("finderSettings");
-            if (!until("Finder appears only on macOS", [&] {
+            if (!until("Finder appears only on macOS and KDE", [&] {
                 return finder && finder->isVisible() == hasFinder;
             })) return false;
             item("updatesSettings")->forceActiveFocus();

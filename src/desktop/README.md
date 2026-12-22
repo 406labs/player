@@ -60,7 +60,9 @@ Enable thumbnails in your file manager to see video frames and album covers. On 
 
 When an update is available, the button in Settings reads **What’s New in X.Y.Z** and starts with the notes for each version the update would bring. Those come from the GitHub release list the update check already downloads, without the install steps.
 
-Stable follows final releases. Beta includes betas and release candidates. The first launch uses the channel of the installed build. Changing channels never downgrades the app. By default, Player checks GitHub’s public releases API at launch and every hour while open. Disable automatic checks in Settings to check manually. An available release appears on History. Downloads and installation each require a click.
+Stable follows final releases. Beta includes betas and release candidates. The first launch uses the channel of the installed build. Changing channels never downgrades the app. By default, Player checks GitHub’s public releases API at launch and every hour while open. Disable automatic checks in Settings to check manually.
+
+The History toolbar briefly announces each new version once. The update card stays below the toolbar while the update is available. Choose **Review** to open **Settings → Updates**. Downloads and installation each require a click.
 
 The [update feed](Updates.cpp) accepts published `vX.Y.Z` releases and `vX.Y.Z-beta.N` or `vX.Y.Z-rc.N` prereleases with a matching OS and processor. It verifies size and SHA-256 against the GitHub release asset metadata. This trusts GitHub and the release account. A checksum alone cannot establish publisher identity.
 
@@ -105,6 +107,9 @@ Open a local file, drop it into the window, or pass its path on the command line
 | Open file / toggle the Episodes and Chapters sidebar | Ctrl+O / Ctrl+E (Command on macOS) |
 | Previous / next file | P / N or F7 / F9 |
 | Play or pause | Space or F8 |
+| Slow down / speed up by 1× | Alt + Down / Up or scroll |
+| Slow down / speed up by 0.1× | Alt+Shift + Down / Up or scroll |
+| Reset speed to 1.000× | Alt+Backspace (⌥⌫ on macOS) |
 | History / open containing folder | Ctrl+Shift+H / Ctrl+R |
 | Jump to time / previous or next chapter | Ctrl+J / Alt+Left or Alt+Right |
 | Frame backward / forward | Comma / period |
@@ -120,12 +125,19 @@ Open a local file, drop it into the window, or pass its path on the command line
 | Skip detected intro or outro | I |
 | Settings / keyboard shortcuts | Ctrl+, / Ctrl+/ |
 | Skip 10 seconds / 5 seconds | Left or Right / Shift with Left or Right |
-| Adjust volume / mute and restore | Up or Down / M |
+| Volume up / down | Up / Down or scroll |
+| Mute / unmute | M |
 | Cycle audio / subtitles including Off | A / S |
 | Cycle video aspect ratio | R |
 | Adjust subtitle / audio timing by 0.1 seconds | [ and ] / Shift with [ and ] |
 | Fullscreen / restore | F / Escape |
 | Picture in picture for video / Mini player for audio | Ctrl+Alt+P (Command+Option+P on macOS) |
+
+Hold **Option** on macOS or **Alt** on Windows and Linux while you press **↓** or **↑** or scroll over the picture to change playback speed. Add **Shift** for fine steps. Without a modifier, the arrows and scrolling adjust volume.
+
+Right-click and choose **Playback speed** to see the current value to three decimal places or make changes with the mouse. Speed ranges from 0.250× to 4.000× and stays in effect across files until you reset it or quit Player.
+
+Playback speed changes the whole video or audio track. If only the subtitles drift, use **Fix drift…** in the sync panel to adjust their timing.
 
 If a video looks stretched or squashed, choose **View → Aspect Ratio** or right-click the video and choose **Aspect ratio**. Press **R** to cycle through Default, 16:9, 4:3, 16:10, 1.85:1, 2.35:1 and 1:1. **Default** uses the file’s own ratio. To keep a correction when you reopen a video, turn on **Settings → Video → Remember aspect ratio for each video**. It’s off by default.
 
@@ -173,7 +185,7 @@ Controller previews the actual rail with a sample time. **Video** includes the r
 
 ### Integrations
 
-- **Finder** appears only on macOS. It can move the last-seen tag within a folder and save watch progress in comments. Both options default to off. Comments require Automation permission. Turning either feature off leaves existing metadata in place.
+- **Finder** appears on macOS. It can move the last-seen tag within a folder and save watch progress in comments. Both options default to off. Comments require Automation permission. Turning either feature off leaves existing metadata in place. On KDE Plasma, the same page is called **File manager** and writes the `user.xdg.tags` and `user.xdg.comment` attributes that Dolphin shows. It is hidden on other Linux desktops and on Windows.
 - **OpenSubtitles** uses an API key and optional sign-in. On macOS, Qt uses the original Player’s language and save-beside settings if you haven’t chosen your own. When you open OpenSubtitles, Qt can read Player’s saved key, username and session from Keychain. Changes and removal in Qt leave Player’s account intact. Windows uses Credential Manager. Searches can send search terms and a media fingerprint. Downloaded subtitles are cached locally with an optional copy beside the file.
 
 Choose **Save key** or press Return to verify the key with OpenSubtitles. The check sends no information about your media and uses no download allowance. If verification fails, edit the masked key or try again later. Cancelling or failing the check leaves your previous key and sign-in intact.

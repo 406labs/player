@@ -47,8 +47,6 @@ class WindowsMedia final : public DesktopMediaBackend {
     HRESULT initializeTimeline(DesktopMedia &controller) {
         HRESULT hr = controls.As(&seekable);
         if (FAILED(hr)) return hr;
-        // Clients advance the position from the playback rate between updates.
-        seekable->put_PlaybackRate(1.0);
         ComPtr<IActivationFactory> factory;
         hr = activationFactory(RuntimeClass_Windows_Media_SystemMediaTransportControlsTimelineProperties,
                                IID_PPV_ARGS(factory.GetAddressOf()));
@@ -82,6 +80,7 @@ class WindowsMedia final : public DesktopMediaBackend {
 
     void publishTimeline(const DesktopMediaState &s) {
         if (!seekable) return;
+        seekable->put_PlaybackRate(s.rate);
         const SystemMedia::Timeline values = SystemMedia::timeline(s);
         timeline->put_StartTime({0});
         timeline->put_MinSeekTime({0});

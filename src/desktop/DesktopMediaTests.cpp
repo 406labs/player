@@ -17,6 +17,9 @@ int main() {
     updated.position = 10;
     CHECK(state.sameMetadata(updated) && !state.jumped(updated.position, 2.01));
     CHECK(state.jumped(22, 2) && state.jumped(0, 2));
+    updated.rate = .98;
+    CHECK(!state.sameMetadata(updated) && !updated.jumped(10 + .98 * 30, 30) && updated.jumped(40, 30));
+    updated.rate = 1;
     QImage still(4, 3, QImage::Format_RGB32);
     still.fill(Qt::red);
     updated.artwork = still;

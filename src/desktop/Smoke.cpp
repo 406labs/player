@@ -4,6 +4,7 @@
 #include "OpenSubtitlesChecks.h"
 #include "ClipExport.h"
 #include "Segments.h"
+#include "FinderTracking.h"
 #include <QFile>
 #include "SubtitleSync.h"
 #include "Playback.h"
@@ -414,6 +415,33 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         qualityPrefs->setProperty("quality", 0);
         if (feedback->isVisible()) return false;
         qInfo("PASS unchanged power, manual overrides and choosing Automatic stay silent");
+        const auto speedIs = [&](double expected) {
+            double actual = 0;
+            return player.speed() == expected &&
+                mpv_get_property(player.handle(), "speed", MPV_FORMAT_DOUBLE, &actual) >= 0 &&
+                std::abs(actual - expected) < .00001;
+        };
+        const auto fineSpeed = Qt::AltModifier | Qt::ShiftModifier;
+        const int initialVolume = player.volume();
+        if (!speedIs(1) || !keyPress(Qt::Key_Up, Qt::AltModifier) ||
+            !until("Alt+Up changes 1× to 2× while paused", [&] {
+                return player.paused && speedIs(2) && card("speed", "Speed 2.000×");
+            })) return false;
+        if (!keyPress(Qt::Key_Down, fineSpeed) || !until("Alt+Shift+Down subtracts 0.1× at double speed", [&] {
+            return speedIs(1.9) && card("speed", "Speed 1.900×");
+        })) return false;
+        if (!keyPress(Qt::Key_Down, Qt::AltModifier) || !speedIs(.9) ||
+            !keyPress(Qt::Key_Up, fineSpeed) || !until("regular and fine steps return to 1×", [&] {
+            return speedIs(1) && card("speed", "Speed 1.000×");
+        })) return false;
+        if (!keyPress(Qt::Key_Down, Qt::AltModifier) || !speedIs(.25)) return false;
+        if (!keyPress(Qt::Key_Down, fineSpeed) || !speedIs(.25)) return false;
+        player.setSpeed(4);
+        if (!keyPress(Qt::Key_Up, Qt::AltModifier) || !speedIs(4)) return false;
+        qInfo("PASS playback speed stays within 0.250× and 4.000×");
+        if (!keyPress(Qt::Key_Backspace, Qt::AltModifier) || !until("Alt+Backspace resets speed and volume stays unchanged", [&] {
+            return speedIs(1) && card("speed", "Speed 1.000×") && player.paused && player.volume() == initialVolume;
+        })) return false;
         player.seek(4);
         if (!until("exact seek with feedback", [&] {
             return std::abs(player.position - 4.) < .2 && card("skipForward", "0:04 / 0:12", true);
@@ -774,6 +802,12 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
                     std::abs(player.timing().videoTime(3, 3) - firstPoint) < .001 &&
                     std::abs(player.timing().videoTime(7, 7) - secondPoint) < .001;
             })) return false;
+            const double subtitleRate = sync->rate();
+            player.setSpeed(.98);
+            if (!until("playback speed leaves subtitle drift correction alone", [&] {
+                return speedIs(.98) && sync->rate() == subtitleRate && player.timing().rate == subtitleRate;
+            })) return false;
+            player.setSpeed(1);
             QTemporaryDir exports;
             QFile captions(exports.filePath("corrected.srt"));
             if (!exports.isValid() || !sync->exportTo(captions.fileName(), false) || !captions.open(QIODevice::ReadOnly)) return false;
@@ -1141,6 +1175,8 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
                 && std::abs(player.position - 10.) < .2;
         })) return false;
         search->forceActiveFocus();
+        keyPress(Qt::Key_Up, fineSpeed);
+        if (!until("episode search keeps Alt+Shift+Up from changing speed", [&] { return speedIs(1); })) return false;
         keyPress(Qt::Key_Space);
         keyPress(Qt::Key_Left);
         if (!until("visible episode search keeps Space and Left", [&] {
@@ -1656,6 +1692,21 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
                 && item("menuEqualizer") && !item("menuEqualizer")->isVisible() && !item("menuEqualizer")->isEnabled()
                 && !toggle->property("enabled").toBool();
         })) return false;
+        auto *speedMenu = item("menuSpeed");
+        if (!speedMenu || !speedMenu->isVisible()) return false;
+        player.setSpeed(.998);
+        if (!until("the playback menu shows the current speed", [&] {
+            return speedMenu->property("text").toString().contains("0.998×");
+        })) return false;
+        openSubmenu(speedMenu);
+        if (!until("the speed submenu offers normal speed", [&] {
+            auto *normal = visualChild(content, "menuNormalSpeed");
+            return normal && normal->isVisible();
+        })) return false;
+        click(visualChild(content, "menuNormalSpeed"), .5);
+        if (!until("reset speed from the menu", [&] { return !menu->property("visible").toBool() && speedIs(1); })) return false;
+        rightClickViewport();
+        if (!until("reopen playback menu after speed reset", [&] { return menu->property("opened").toBool(); })) return false;
         auto *aspectMenu = item("menuAspect");
         if (!aspectMenu || !aspectMenu->isVisible() || !aspectMenu->isEnabled()) return false;
         for (int index : {2, 0}) {

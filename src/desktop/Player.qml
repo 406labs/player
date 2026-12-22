@@ -251,6 +251,7 @@ FocusScope {
         anchors.fill: parent
         visible: !root.loaded && playback.title.length === 0
         enabled: visible
+        canAnnounce: root.Window.active && !root.keysBlocked && !playback.error.length
         accent: root.accent
         onPlayFile: path => playback.open(path)
         onSettingsRequested: settings.open()
@@ -414,11 +415,26 @@ FocusScope {
         // Menu creates the parent row for each nested menu using this delegate.
         delegate: Command {
             readonly property bool aspect: subMenu === aspectMenu
-            objectName: aspect ? "menuAspect" : "menuEqualizer"
-            glyph: aspect ? "video" : "sliders"
-            visible: aspect ? playback.hasVideo : root.audioOnly
+            readonly property bool speed: subMenu === speedMenu
+            objectName: speed ? "menuSpeed" : aspect ? "menuAspect" : "menuEqualizer"
+            glyph: speed ? "speed" : aspect ? "video" : "sliders"
+            visible: speed || (aspect ? playback.hasVideo : root.audioOnly)
             enabled: visible; height: visible ? implicitHeight : 0
             palette.windowText: active ? ui.accentInk : ui.text
+        }
+        Menu {
+            id: speedMenu
+            title: qsTr("Playback speed · %1").arg(playback.speedText)
+            margins: 6; padding: 6; dim: false
+            width: Math.min(root.width - 2 * margins, 240)
+            height: Math.min(implicitHeight, root.height - 2 * margins)
+            background: MenuPanel {}
+            Command { glyph: "earlier"; text: qsTr("Slower (−1×)"); keys: help.alt + "↓"; onTriggered: playback.adjustSpeed(-1, false) }
+            Command { glyph: "later"; text: qsTr("Faster (+1×)"); keys: help.alt + "↑"; onTriggered: playback.adjustSpeed(1, false) }
+            Command { glyph: "earlier"; text: qsTr("Slower (−0.1×)"); keys: help.altShift + "↓"; onTriggered: playback.adjustSpeed(-1, true) }
+            Command { glyph: "later"; text: qsTr("Faster (+0.1×)"); keys: help.altShift + "↑"; onTriggered: playback.adjustSpeed(1, true) }
+            Divider {}
+            Command { objectName: "menuNormalSpeed"; glyph: "undo"; text: qsTr("Normal speed (1.000×)"); keys: help.resetSpeedKeys; onTriggered: playback.speed = 1 }
         }
         Menu {
             id: aspectMenu
@@ -787,6 +803,14 @@ FocusScope {
         }
         if (!root.canControl || toolPopup.visible) return
         const modifiers = event.modifiers & ~Qt.KeypadModifier
+        if (modifiers === Qt.AltModifier || modifiers === (Qt.AltModifier | Qt.ShiftModifier)) {
+            if (event.key === Qt.Key_Up || event.key === Qt.Key_Down)
+                playback.adjustSpeed(event.key === Qt.Key_Up ? 1 : -1, modifiers !== Qt.AltModifier)
+            else if (event.key === Qt.Key_Backspace && modifiers === Qt.AltModifier) playback.speed = 1
+            else return
+            event.accepted = true
+            return
+        }
         if (modifiers !== Qt.NoModifier && modifiers !== Qt.ShiftModifier) return
         if (event.key === Qt.Key_Left || event.key === Qt.Key_Right) {
             const seconds = modifiers === Qt.ShiftModifier ? 5 : 10
