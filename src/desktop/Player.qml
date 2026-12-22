@@ -249,6 +249,7 @@ FocusScope {
         anchors.fill: parent
         visible: !root.loaded && playback.title.length === 0
         enabled: visible
+        canAnnounce: root.Window.active && !root.keysBlocked && !playback.error.length
         accent: root.accent
         onPlayFile: path => playback.open(path)
         onSettingsRequested: settings.open()

@@ -150,7 +150,7 @@ qt_add_resources(player-qt ui PREFIX "/" FILES Player.qml AudioPresentation.qml 
     InterfaceStyle.qml ControllerRail.qml AppearancePage.qml ControllerPage.qml PlaybackPage.qml
     VideoPage.qml AudioPage.qml EqualizerBands.qml EqualizerDialog.qml DefaultPlayerCard.qml
     SubtitlesPage.qml FinderPage.qml TVmazePage.qml OpenSubtitlesPage.qml OpenSubtitlesPanel.qml OpenSubtitlesAlert.qml
-    HistoryGlyph.qml HistoryDetails.qml HistoryFiles.qml SettingsCard.qml SettingsText.qml SettingsButton.qml
+    HistoryGlyph.qml HistoryDetails.qml HistoryFiles.qml HistoryUpdate.qml SettingsCard.qml SettingsText.qml SettingsButton.qml
     SettingsCheck.qml SettingsChoice.qml SettingsSegments.qml SettingsSlider.qml SettingsField.qml)
 target_include_directories(player-qt PRIVATE "${MPV_INCLUDE_DIR}")
 target_link_libraries(player-qt PRIVATE playback-store episode-audio Qt6::Quick Qt6::OpenGL Qt6::Widgets Qt6::Concurrent Qt6::Network "${MPV_LIBRARY}")

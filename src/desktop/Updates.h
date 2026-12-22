@@ -46,6 +46,7 @@ public:
     double progress() const { return release.size ? double(download.size()) / release.size : 0; }
     void setAutomatic(bool value);
     void setBeta(bool value);
+    Q_INVOKABLE bool takeAnnouncement() const;
     Q_INVOKABLE void check();
     Q_INVOKABLE void downloadUpdate();
     Q_INVOKABLE void install();

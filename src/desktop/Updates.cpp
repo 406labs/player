@@ -113,6 +113,17 @@ Updates::Updates(QNetworkAccessManager &network, bool headless)
 
 Updates::~Updates() { stopRequest(); }
 
+// History claims the introductory animation only when the window can show it.
+// Keep versions separate so switching channels never replays an old announcement.
+bool Updates::takeAnnouncement() const {
+    if (state != "available" || release.version.isEmpty()) return false;
+    QSettings prefs;
+    const auto key = "updates/announced/" + release.version;
+    if (prefs.contains(key)) return false;
+    prefs.setValue(key, true);
+    return true;
+}
+
 void Updates::schedule(int delayMs) {
     timer.stop();
     if (!offline && autoCheck && !reply &&

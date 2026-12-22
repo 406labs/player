@@ -152,9 +152,14 @@ int main(int argc, char **argv) {
         return hourly() && network.requests.size() == count + 1;
     };
     CHECK(nextHour({}) && updates.phase() == "error");
+    CHECK(!updates.takeAnnouncement());
     CHECK(nextHour(second) && updates.phase() == "available" && updates.available() == "2.0.0");
+    CHECK(updates.takeAnnouncement());
     CHECK(nextHour({}) && updates.phase() == "available" && updates.available() == "2.0.0");
+    CHECK(!updates.takeAnnouncement());
     CHECK(nextHour(QJsonDocument(QJsonArray{row("2.1.0")}).toJson()) && updates.available() == "2.1.0");
+    CHECK(updates.takeAnnouncement());
+    CHECK(nextHour(second) && !updates.takeAnnouncement());
     updates.cancel();
     CHECK(hourly());
     network.requests.clear();
@@ -173,6 +178,7 @@ int main(int argc, char **argv) {
     QObject::connect(timer, &QTimer::timeout, &updates, &Updates::downloadUpdate, Qt::SingleShotConnection);
     timer->start(0);
     CHECK(await("ready") && updates.progress() == 1 && updates.notes().size() == 2);
+    CHECK(!updates.takeAnnouncement());
     CHECK(!timer->isActive() && updates.available() == "3.0.0-beta.2");
     CHECK(network.requests.size() == 4 && network.requests.last().host() == "github.com");
     updates.cancel();
