@@ -6,7 +6,7 @@
 
 struct mpv_handle;
 
-// Five bands and a limiter inside mpv, for audio-only files. Levels change while
+// Five bands and a limiter inside mpv. Levels change while
 // a track plays, because replacing the filters drops a few milliseconds of sound.
 class AudioEqualizer {
 public:
@@ -22,7 +22,7 @@ public:
     bool setVolume(int percent);
     // Call for each file once its tracks are known. True means that audio mpv
     // buffered before this call lacks the equalizer.
-    bool begin(bool audioOnly);
+    bool begin(bool hasAudio);
     void end() { active = installed = false; }
     // mpv rebuilds its filters on a seek or a track change, and then returns to the
     // levels last written. Write the current ones first, or remove flat filters.

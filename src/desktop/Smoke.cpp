@@ -1689,7 +1689,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             return menu->property("opened").toBool() && !menu->property("dim").toBool()
                 && bg && root.boundingRect().contains(bg->mapRectToScene(bg->boundingRect()))
                 && item("menuJump") && item("menuHelp")
-                && item("menuEqualizer") && !item("menuEqualizer")->isVisible() && !item("menuEqualizer")->isEnabled()
+                && item("menuEqualizer") && item("menuEqualizer")->isVisible() && item("menuEqualizer")->isEnabled()
                 && !toggle->property("enabled").toBool();
         })) return false;
         auto *speedMenu = item("menuSpeed");

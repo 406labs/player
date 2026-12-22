@@ -153,6 +153,14 @@ Hold and drag the timeline to pause temporarily. Releasing it restores the prior
 
 Under **Settings → Playback**, choose **Audio → When a track finishes** and **Video → When a video finishes** independently. Both start with your previous setting, or **Ask every time** for a new profile. Remembering a choice at the end of playback changes only that media type. Autoplay skips other media types and stops at the last matching file in the folder. Manual Previous and Next still navigate the whole folder. **General** controls volume and track preferences and can restore all playback defaults.
 
+### Equalizer
+
+Right-click a video or the music visualizer and open **Equalizer** to switch between **Flat** (the default), **Bass boost**, **Vocal clarity** and **Custom**. A checkmark shows the current choice. Changes apply immediately and carry over between music and videos. Choose **Flat** to hear the original sound.
+
+**Custom** opens your saved bands in a dialog. In the mini player or picture in picture, the dialog opens in its own window. You can also adjust the bands in **Settings → Playback → Audio** with **Custom** selected. Tune bass (60 Hz), low mids (250 Hz), mids (1 kHz), presence (3.5 kHz) and treble (10 kHz) by up to 12 dB either way. Drag a band, or focus it and use the arrow keys to move it 1 dB at a time. **Reset bands** returns every band to 0 dB.
+
+Player remembers your choice and keeps your Custom levels when you switch presets. Player limits the loudest peaks so a boost doesn’t distort. At full volume, that can make loud passages quieter, so leave the volume a little lower for the strongest effect. The music visualizer keeps following the original sound.
+
 ### Audio-only playback
 
 Choose **View → Mini Player** or click the picture-in-picture button on the playback bar. On narrow windows, look under **More**. The mini player stays above other windows and shows the cover, title, artist and time remaining. Use Previous, Play/Pause and Next or your media keys. Drag the cover or title to move the window.
@@ -164,12 +172,6 @@ Open **Settings → Playback → Audio** and select a preview. **Horizon** (the 
 Choose the visualizer's colors above the previews. **Original** keeps each scene's own palette. **Album artwork** takes one or two prominent colors from the embedded cover and follows track changes. Tracks with a missing or unreadable cover use the original colors. **App theme** uses the active theme's background and accent, including in light themes. Changing colors leaves playback and the selected visualizer alone.
 
 **Visualizer intensity** sets how strongly every visualizer reacts to the music: **Gentle** for subtler motion, **Normal** (the default) or **Intense** for a stronger response. It does not change the volume. Mixtape’s meters are off while paused, so the change shows there when playback resumes.
-
-Right-click the visualizer and open **Equalizer** to switch between **Flat** (the default), **Bass boost**, **Vocal clarity** and **Custom**. A checkmark shows the current choice. Changes apply immediately without opening Settings. **Custom** applies your saved levels and opens their bands in a dialog. From the mini player or picture in picture, the dialog opens in its own window.
-
-You can also choose a sound in **Settings → Playback → Audio**, which shows the bands while **Custom** is selected. Tune bass (60 Hz), low mids (250 Hz), mids (1 kHz), presence (3.5 kHz) and treble (10 kHz) by up to 12 dB either way. Drag a band, or focus it and use the arrow keys to move it 1 dB at a time. The playing track changes without restarting. **Reset bands** returns every band to 0 dB.
-
-Choosing a preset keeps your Custom levels for later. Player limits the loudest peaks so a boost doesn’t distort. At full volume, that can make loud music quieter, so leave the volume a little lower for the strongest effect. Player remembers your choice and Custom levels. The equalizer applies to audio files only, and the visualizer keeps following the original sound.
 
 **Crossfade** on the same page blends the end of each track into the start of the next. Choose up to 12 seconds, or **Off** (the default). It works when **When a track finishes** is set to **Always load next**. The next track’s title appears as the blend starts, and the previous one counts as played. Pause, volume and the equalizer affect both tracks, and seeking stops the previous one. Short tracks blend for at most half their length. Above 89% volume, or while the equalizer raises a band, the sound dips slightly in the middle of a blend so that two loud tracks don’t distort. Videos never blend.
 
