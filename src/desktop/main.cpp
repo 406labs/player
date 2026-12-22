@@ -647,15 +647,24 @@ int main(int argc, char **argv) {
     auto *ui = qobject_cast<QQuickItem *>(object.get());
     if (!ui) { qCritical().noquote() << component.errorString(); return 2; }
     ui->setParentItem(window->contentItem());
-    ui->setSize(window->size());
-    QObject::connect(window.get(), &QWindow::widthChanged, ui, &QQuickItem::setWidth);
-    QObject::connect(window.get(), &QWindow::heightChanged, ui, &QQuickItem::setHeight);
     DesktopMedia desktopMedia(player, *window, !smoke);
     std::unique_ptr<DesktopMenus> menus;
     if (!smoke) {
         menus = std::make_unique<DesktopMenus>(*window, *ui, player);
         app.attach(player, *window);
     }
+    // The menu bar on Linux and Windows takes the top of the window while it shows.
+    // The bar goes with the menus, before the window closes.
+    QPointer<QQuickItem> menuBar = menus ? menus->strip() : nullptr;
+    const auto fit = [&window, ui, menuBar] {
+        const qreal top = menuBar ? menuBar->height() : 0;
+        ui->setY(top);
+        ui->setSize(QSizeF(window->width(), window->height() - top));
+    };
+    fit();
+    QObject::connect(window.get(), &QWindow::widthChanged, ui, fit);
+    QObject::connect(window.get(), &QWindow::heightChanged, ui, fit);
+    if (menuBar) QObject::connect(menuBar.get(), &QQuickItem::heightChanged, ui, fit);
     if (!media.isEmpty()) player.open(media);
     std::unique_ptr<UiWatchdog> watchdog;
     const auto stallLog = qEnvironmentVariable("PLAYER_QT_STALL_LOG");

@@ -128,8 +128,17 @@ if(BUILD_TESTING)
         add_test(NAME app-icon COMMAND app-icon-tests)
     endif()
 endif()
+if(BUILD_TESTING)
+    # The window's own menu bar exists only on Linux and Windows. macOS checks the Edit commands.
+    find_package(Qt6 REQUIRED COMPONENTS Test)
+    add_executable(menu-bar-tests MenuBarTests.cpp MenuBarStrip.cpp MenuBarStrip.h EditCommands.cpp EditCommands.h)
+    target_link_libraries(menu-bar-tests PRIVATE Qt6::Quick Qt6::Widgets Qt6::Test)
+    qt_add_resources(menu-bar-tests strip PREFIX "/" FILES MenuStrip.qml)
+    add_test(NAME menu-bar COMMAND menu-bar-tests)
+    set_tests_properties(menu-bar PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+endif()
 add_executable(player-qt main.cpp AppIcon.cpp Playback.cpp Playback.h PlaybackErrors.cpp PlaybackErrors.h History.cpp History.h Navigation.cpp Navigation.h
-    DesktopMedia.cpp DesktopMedia.h DesktopMenus.cpp DesktopMenus.h SingleInstance.cpp SingleInstance.h
+    DesktopMedia.cpp DesktopMedia.h DesktopMenus.cpp DesktopMenus.h MenuBarStrip.cpp MenuBarStrip.h EditCommands.cpp EditCommands.h SingleInstance.cpp SingleInstance.h
     WindowPlacement.cpp WindowPlacement.h
     AudioWaveform.cpp AudioWaveform.h
     AudioEqualizer.cpp AudioEqualizer.h Crossfade.cpp Crossfade.h
@@ -142,7 +151,7 @@ add_executable(player-qt main.cpp AppIcon.cpp Playback.cpp Playback.h PlaybackEr
     MediaTypes.h WindowsIntegration.cpp WindowsIntegration.h DefaultPlayer.cpp DefaultPlayer.h LinuxIntegration.cpp LinuxIntegration.h)
 target_link_libraries(player-qt PRIVATE player-updates)
 qt_add_resources(player-qt ui PREFIX "/" FILES Player.qml AudioPresentation.qml IconButton.qml Glyph.qml FeedbackCard.qml
-    MiniPlayerControls.qml WindowGrip.qml PictureWheel.qml
+    MiniPlayerControls.qml WindowGrip.qml PictureWheel.qml MenuStrip.qml
     update/stage-mac.sh update/relaunch-mac.sh update/windows.ps1 update/windows-msi.ps1 update/install-deb.sh update/install-appimage.sh
     ClipDrawer.qml SubtitleSyncPanel.qml SyncDrawer.qml SyncAdjustments.qml DriftControls.qml WaveTimeline.qml WaveControls.qml SyncButton.qml CueRow.qml PanelPopup.qml
     Timeline.qml Tools.qml Episodes.qml PipHandles.qml History.qml Navigation.qml Preferences.qml Shortcuts.qml UpdatesPage.qml

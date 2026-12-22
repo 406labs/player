@@ -25,7 +25,9 @@ FocusScope {
     // An invisible search field can still accept Space and horizontal arrows. A file
     // that starts on its own, such as the next one, leaves alone a field in use.
     onLoadedChanged: if (loaded && !keysInUse) video.forceActiveFocus()
-    readonly property bool keysInUse: keysBlocked || next.visible || toolPopup.visible || episodes.editing ||
+    // The menu bar on Linux and Windows sets this while one of its menus has the keys.
+    property bool menuBarOpen: false
+    readonly property bool keysInUse: keysBlocked || menuBarOpen || next.visible || toolPopup.visible || episodes.editing ||
                                       syncPane.editing || wave.editing || clipDrawer.editingText
     LoggingCategory { id: focusLog; name: "player.focus" }
     readonly property Item focusItem: Window.activeFocusItem
