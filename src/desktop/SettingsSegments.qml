@@ -7,8 +7,13 @@ Row {
     required property int current
     required property string label
     property bool compact: false
+    property var descriptions: []
+    property int hoveredIndex: -1
+    property int focusedIndex: -1
+    readonly property int preview: hoveredIndex >= 0 ? hoveredIndex : focusedIndex >= 0 ? focusedIndex : current
     signal chosen(int index)
     Repeater {
+        id: buttons
         model: row.options
         Button {
             id: segment
@@ -20,6 +25,28 @@ Row {
             width: row.compact ? Math.max(48, implicitContentWidth + 12) : Math.max(64, implicitContentWidth + 32)
             Accessible.name: row.label + " " + modelData
             Accessible.checked: active
+            Accessible.description: row.descriptions[index] || ""
+            onHoveredChanged: {
+                if (hovered) row.hoveredIndex = index
+                else if (row.hoveredIndex === index) row.hoveredIndex = -1
+            }
+            onVisualFocusChanged: {
+                if (visualFocus) {
+                    row.hoveredIndex = -1
+                    row.focusedIndex = index
+                } else if (row.focusedIndex === index) row.focusedIndex = -1
+            }
+            Keys.onPressed: event => {
+                if (!row.descriptions.length) return
+                if (event.key === Qt.Key_Left || event.key === Qt.Key_Right) {
+                    const step = event.key === Qt.Key_Left ? -1 : 1
+                    buttons.itemAt((index + step + buttons.count) % buttons.count).forceActiveFocus(Qt.TabFocusReason)
+                    event.accepted = true
+                } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                    row.chosen(index)
+                    event.accepted = true
+                }
+            }
             onClicked: row.chosen(index)
             background: Rectangle {
                 color: segment.active ? ui.accent : segment.hovered ? ui.track : ui.field

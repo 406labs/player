@@ -6,7 +6,8 @@ import PlayerPrototype 1.0
 Column {
     id: page
     readonly property bool compact: Window.height < 600
-    signal revealBands(Item section)
+    signal reveal(Item section)
+    EqualizerPresets { id: presets }
     spacing: compact ? 8 : 20
     SettingsText { title: true; text: qsTr("Audio") }
     DefaultPlayerCard { forAudio: true }
@@ -133,13 +134,15 @@ Column {
             SettingsSegments {
                 id: sounds
                 objectName: "equalizerSounds"
-                readonly property var keys: ["flat", "bass", "vocal", "night", "custom"]
+                readonly property var keys: presets.choices.map(choice => choice.key)
                 compact: parent.width < 480
                 x: parent.stacked ? 0 : parent.width - width
                 y: parent.stacked ? heading.height + 8 : 0
                 label: qsTr("Equalizer")
-                options: [qsTr("Flat"), qsTr("Bass boost"), qsTr("Vocal clarity"), qsTr("Night mode"), qsTr("Custom")]
+                options: presets.choices.map(choice => choice.name)
+                descriptions: presets.choices.map(choice => choice.description)
                 current: keys.indexOf(prefs.equalizer)
+                onFocusedIndexChanged: if (focusedIndex >= 0) Qt.callLater(() => page.reveal(hint))
                 onChosen: index => {
                     // Scroll along while the bands grow, so they end up in view.
                     tuning.following = keys[index] === "custom" && !tuning.shown
@@ -152,8 +155,12 @@ Column {
             id: details
             width: parent.width
             SettingsText {
+                id: hint
+                objectName: "equalizerHint"
                 secondary: true
-                text: qsTr("Applies to both music and videos.")
+                textFormat: Text.StyledText
+                text: sounds.preview === sounds.current ? sounds.descriptions[sounds.current]
+                    : qsTr("<b>%1</b> · %2").arg(sounds.options[sounds.preview]).arg(sounds.descriptions[sounds.preview])
             }
             Item {
                 id: tuning
@@ -176,7 +183,7 @@ Column {
                     details.forceLayout()
                     equalizer.column.forceLayout()
                     page.forceLayout()
-                    page.revealBands(tuning)
+                    page.reveal(tuning)
                     // A Behavior's animation doesn't report when it stops, so finish here.
                     if (progress === 1) following = false
                 }

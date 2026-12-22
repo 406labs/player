@@ -350,6 +350,7 @@ FocusScope {
         visible: root.pip
         videoHeight: rail.y
     }
+    EqualizerPresets { id: presets }
     Menu {
         id: actions
         objectName: "playbackMenu"
@@ -464,25 +465,51 @@ FocusScope {
             title: qsTr("Equalizer")
             enabled: root.hasAudio
             margins: 6; padding: 6; dim: false
-            width: Math.min(root.width - 2 * margins, 180)
+            width: Math.min(root.width - 2 * margins, 312)
             height: Math.min(implicitHeight, root.height - 2 * margins)
             background: MenuPanel {}
-            component Preset: Command {
-                required property string preset
-                objectName: "menuPreset_" + preset
-                glyph: "tick"; indicator: null
-                checkable: true; autoExclusive: true
-                checked: prefs.equalizer === preset
-                onTriggered: {
-                    prefs.equalizer = preset
-                    if (preset === "custom") equalizerDialog.open()
+            Repeater {
+                model: presets.choices
+                Command {
+                    id: preset
+                    required property var modelData
+                    objectName: "menuPreset_" + modelData.key
+                    text: modelData.key === "custom" ? qsTr("Custom…") : modelData.name
+                    Accessible.description: modelData.description
+                    glyph: "tick"; indicator: null
+                    checkable: true; autoExclusive: true
+                    checked: prefs.equalizer === modelData.key
+                    verticalPadding: root.height < 260 ? 1 : 7
+                    contentItem: Item {
+                        implicitHeight: titleText.implicitHeight + detail.implicitHeight
+                        Glyph {
+                            width: 17; height: 17
+                            visible: preset.checked
+                            symbol: preset.glyph; ink: titleText.color
+                        }
+                        Text {
+                            id: titleText
+                            x: 24; width: parent.width - x
+                            text: preset.text; textFormat: Text.PlainText
+                            font.pixelSize: 13; font.weight: Font.DemiBold
+                            color: preset.active ? ui.accentInk : ui.text
+                        }
+                        Text {
+                            id: detail
+                            objectName: "presetDescription"
+                            x: titleText.x; y: titleText.implicitHeight; width: titleText.width
+                            text: preset.modelData.description
+                            textFormat: Text.PlainText; wrapMode: Text.Wrap
+                            font.pixelSize: 12
+                            color: preset.active ? ui.accentInk : ui.muted
+                        }
+                    }
+                    onTriggered: {
+                        prefs.equalizer = modelData.key
+                        if (modelData.key === "custom") equalizerDialog.open()
+                    }
                 }
             }
-            Preset { preset: "flat"; text: qsTr("Flat") }
-            Preset { preset: "bass"; text: qsTr("Bass boost") }
-            Preset { preset: "vocal"; text: qsTr("Vocal clarity") }
-            Preset { preset: "night"; text: qsTr("Night mode") }
-            Preset { preset: "custom"; text: qsTr("Custom…") }
         }
         Divider {}
         Command {

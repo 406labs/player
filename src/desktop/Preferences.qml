@@ -247,7 +247,7 @@ Item {
             Component { id: layoutPage; ControllerPage {} }
             Component { id: generalPage; PlaybackPage {} }
             Component { id: videoPage; VideoPage {} }
-            Component { id: audioPage; AudioPage { onRevealBands: item => scroll.reveal(item) } }
+            Component { id: audioPage; AudioPage { onReveal: item => scroll.reveal(item) } }
             Component { id: subtitlePage; SubtitlesPage { onDownloads: sidebar.select(5) } }
             Component { id: finderPage; FinderPage {} }
             Component { id: onlinePage; OpenSubtitlesPage { onStyling: sidebar.select(3) } }
