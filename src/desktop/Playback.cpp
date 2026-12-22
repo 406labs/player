@@ -149,10 +149,10 @@ void Playback::command(const QStringList &arguments) {
     const int result = mpv_command_async(handle(), 0, args.data());
     if (result < 0) fail(QString::fromUtf8(mpv_error_string(result)));
 }
-void Playback::saveScreenshot(const QString &folder) {
+void Playback::saveScreenshot(const QString &folder, bool withSubtitles) {
     if (!loaded || !hasVideo) return;
     // Let mpv capture the current frame and number repeated shots without overwriting.
-    const char *args[] = {"screenshot", "video", nullptr};
+    const char *args[] = {"screenshot", withSubtitles ? "subtitles" : "video", nullptr};
     const QFileInfo destination(folder);
     if (!destination.isAbsolute() || !destination.isDir() || !destination.isWritable() ||
         mpv_set_property_string(handle(), "screenshot-dir", folder.toUtf8().constData()) < 0 ||
