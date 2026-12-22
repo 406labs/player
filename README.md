@@ -53,7 +53,7 @@ Player's packages aren't signed by a registered publisher, so macOS and Windows 
 - **Pick up where you stopped.** History groups episodes by folder. **Continue Watching** opens the last one at the second you left it, and **See Files** lists every episode, including the ones you haven't played yet. Removed a card by mistake? Select **Undo** within five seconds.
 - **Skip the intro.** Player reads chapter markers and compares the audio of nearby episodes to find opening and closing titles. Press **I** to skip one, or let Player skip them on its own.
 - **Drag subtitles into time.** Press **⌘S** on a Mac or **Ctrl+S** on Windows and Linux. Find a line, drag it against the audio waveform until the words land on the voice, then export a synced SRT or styled ASS file. If the sound is out of step with the picture, drag the audio on the same timeline.
-- **Keep a scene.** Bookmark a moment with **B**, or mark a range and export a clip with FFmpeg.
+- **Keep a scene.** Bookmark a moment with **B**, or export a clip with FFmpeg: a range you mark, the subtitle line you just heard or the last 20 seconds.
 
 ![The sync timeline: subtitle lines placed on the audio waveform below a scene from Tears of Steel, with Audio and Subtitles offsets](site/media/subtitle-sync.webp)
 

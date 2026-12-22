@@ -17,6 +17,8 @@ class Preferences final : public QObject {
     Q_PROPERTY(QString audioColors MEMBER audioColors NOTIFY playbackChanged)
     Q_PROPERTY(QString audioIntensity MEMBER audioIntensity NOTIFY playbackChanged)
     Q_PROPERTY(int crossfade MEMBER crossfade NOTIFY playbackChanged)
+    // How far back Export Last Seconds reaches from the playhead.
+    Q_PROPERTY(int clipSeconds MEMBER clipSeconds NOTIFY playbackChanged)
     Q_PROPERTY(QString equalizer MEMBER equalizer NOTIFY playbackChanged)
     // Custom keeps its own levels while a preset is in use.
     Q_PROPERTY(QVariantList customBands READ customBands NOTIFY playbackChanged)
@@ -75,7 +77,7 @@ private:
     QString screenshotOverride;
     bool rememberVolume, previews, rememberTrackChoices, rememberAspect;
     QString audioView, audioColors, audioIntensity;
-    int crossfade = 0;
+    int crossfade = 0, clipSeconds = 20;
     QString equalizer;
     AudioEqualizer::Levels custom{};
     QString subtitleFont;

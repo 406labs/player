@@ -93,6 +93,11 @@ DesktopMenus::DesktopMenus(QQuickWindow &window, QQuickItem &root, Playback &pla
     connect(file, &QMenu::aboutToShow, clip, [clip, &root, title] {
         title(clip, root.property("clipEditing").toBool() ? tr("Close Clip Editor") : tr("Export Clip…"));
     });
+    gated(file, add(file, tr("Export Current Subtitle Line…"), primary + "Alt+C", invoke("clipSubtitleLine")), "canClipRange");
+    auto *recent = gated(file, add(file, tr("Export Last Seconds…"), primary + "Alt+R", invoke("clipLastSeconds")), "canClipRange");
+    connect(file, &QMenu::aboutToShow, recent, [recent, &root, title] {
+        title(recent, tr("Export Last %1 Seconds…").arg(root.property("clipSeconds").toInt()));
+    });
     gated(file, add(file, tr("Playback History"), primary + "Shift+H", &player, &Playback::showHistory), "canControl");
     file->addSeparator();
     auto *settings = add(file, tr("Settings…"), primary + ",", [&root] {

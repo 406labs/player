@@ -19,7 +19,7 @@ Rectangle {
         function onPrepared() {
             strip.editEnd = false
             nameField.text = clips.name
-            outputMode.currentIndex = 0
+            outputMode.currentIndex = clips.selectedMode
             caption.currentIndex = clips.selectedSubtitle
             scroll.contentY = 0
             strip.fit()

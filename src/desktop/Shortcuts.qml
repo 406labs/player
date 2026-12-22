@@ -172,6 +172,8 @@ PanelPopup {
                     Entry { action: qsTr("Save screenshot with subtitles"); keys: panel.shift + "C" }
                     Entry { action: qsTr("Mark clip start / end"); keys: panel.alt + "[ / " + panel.alt + "]" }
                     Entry { action: qsTr("Export clip"); keys: panel.primaryAlt + "E" }
+                    Entry { action: qsTr("Clip current subtitle line"); keys: panel.primaryAlt + "C" }
+                    Entry { action: qsTr("Clip last seconds"); keys: panel.primaryAlt + "R" }
                     Entry { action: qsTr("Trim by frame / second"); keys: "← / → · " + panel.shift + "← / →" }
 
                     Section { text: qsTr("Window & app") }

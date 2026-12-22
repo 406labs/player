@@ -94,3 +94,46 @@
             if (!until("clip drawer closes and restores paused playback", [&] {
                 return player.paused && !drawer->isVisible() && std::abs(player.position - 4.) < .1;
             })) return false;
+            // The line on screen, with its timing correction, opens as audio with its subtitle.
+            const double savedDelay = player.subtitleDelay;
+            player.setDelay(false, .5);
+            player.seek(3.2);
+            if (!until("seek between two corrected lines", [&] { return std::abs(player.position - 3.2) < .1; })) return false;
+            clips.subtitleLine();
+            if (clips.isEditing()) {
+                qCritical() << "FAIL a gap between subtitle lines opened the clip editor";
+                return false;
+            }
+            player.seek(4.);
+            if (!until("seek into a corrected line", [&] { return std::abs(player.position - 4.) < .1; })) return false;
+            if (!until("current subtitle line opens the editor on its corrected times", [&] {
+                if (!clips.isEditing()) clips.subtitleLine();
+                return clips.isEditing() && drawer->isVisible() && player.paused &&
+                       std::abs(clips.start() - 3.5) < .001 && std::abs(clips.end() - 7.) < .001 &&
+                       clips.property("modes").toStringList().value(clips.property("selectedMode").toInt()) == "Audio only" &&
+                       clips.property("selectedSubtitle").toInt() == 1;
+            })) return false;
+            clips.exportTo(destination.path(), "Line", clips.property("selectedMode").toInt(), 1);
+            if (!until("subtitle line export finished", [&] { return !clips.running(); })) return false;
+            QFile line(destination.filePath("Line/Line.srt"));
+            const auto lineText = line.open(QFile::ReadOnly) ? line.readAll() : QByteArray();
+            if (!lineText.startsWith("1\n00:00:00,000 --> 00:00:03,500\n") || !lineText.contains(QStringLiteral("“café”").toUtf8()) ||
+                lineText.contains("\n2\n") || QFileInfo(destination.filePath("Line/Line.m4a")).size() <= 0 ||
+                QFileInfo::exists(destination.filePath("Line/Line.mp4"))) {
+                qCritical() << "FAIL subtitle line audio and text" << lineText << clips.property("error");
+                return false;
+            }
+            qInfo("PASS subtitle line audio and text");
+            player.setDelay(false, savedDelay);
+            // Last seconds start at the beginning of the file when less time has passed, even with the editor open.
+            clips.lastSeconds(20);
+            if (!until("last seconds reach back to the start of the file", [&] {
+                return clips.isEditing() && clips.start() == 0. && std::abs(clips.end() - player.position) < .001 &&
+                       player.position > 3.9 && clips.property("selectedMode").toInt() == 0 && clips.property("output").toString().isEmpty();
+            })) return false;
+            clips.lastSeconds(2);
+            if (!until("last seconds end at the playhead", [&] {
+                return clips.isEditing() && std::abs(clips.end() - clips.start() - 2.) < .001 && std::abs(clips.end() - player.position) < .001;
+            })) return false;
+            clips.toggle();
+            if (!until("clip drawer closes after last seconds", [&] { return !clips.isEditing() && !drawer->isVisible(); })) return false;
