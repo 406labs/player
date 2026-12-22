@@ -1081,13 +1081,20 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
                     !shortcut->property("autoRepeat").toBool() && QMetaObject::invokeMethod(shortcut, "activated");
             };
             const auto files = [&] { return QDir(shots.path()).entryList({"*.png"}, QDir::Files); };
+            // A PNG can appear before mpv replies. Wait for each save so its
+            // confirmation cannot replace the next transport action's feedback.
+            int saved = 0;
+            QObject observer;
+            QObject::connect(&player, &Playback::indicatorRequested, &observer, [&](const QString &symbol) {
+                if (symbol == "camera") ++saved;
+            });
             player.cycleTrack(false);
             if (!until("subtitle overlay is visible before capture", [&] {
                 return player.subtitles && whitePixels() > 70 && frameCode(video) == previousCode;
             })) return false;
             const auto position = player.position;
             if (!saveFrame() || !until("paused screenshot saves the displayed frame without controls or subtitles", [&] {
-                if (!player.paused || !card("camera", "Screenshot saved") ||
+                if (saved != 1 || !player.paused || !card("camera", "Screenshot saved") ||
                     root.property("clipEditing").toBool() || files().size() != 1) return false;
                 const QImage image(shots.filePath(files().first()));
                 if (image.size() != QSize(640, 360) || image.pixelColor(30, 30).red() < 200) return false;
@@ -1101,7 +1108,8 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             })) return false;
             const auto first = files().first();
             if (!saveFrame() || !until("a second screenshot preserves the first PNG", [&] {
-                return files().size() == 2 && files().contains(first) && player.paused && frameCode(video) == previousCode;
+                return saved == 2 && files().size() == 2 && files().contains(first) &&
+                    player.paused && frameCode(video) == previousCode;
             })) {
                 qCritical() << "Screenshots" << files() << "position" << position << player.position;
                 return false;
@@ -1112,7 +1120,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             })) return false;
             const auto playingAt = player.position;
             if (!saveFrame() || !until("saving a screenshot lets playback continue", [&] {
-                return files().size() == 3 && card("camera", "Screenshot saved") &&
+                return saved == 3 && files().size() == 3 && card("camera", "Screenshot saved") &&
                     !player.paused && player.position > playingAt && !root.property("clipEditing").toBool();
             })) return false;
             if (!space() || !until("pause after playing screenshot", [&] { return player.paused; })) return false;
