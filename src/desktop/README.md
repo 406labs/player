@@ -118,6 +118,7 @@ Open a local file, drop it into the window, or pass its path on the command line
 | Open subtitle file / find subtitles online | Ctrl+Shift+O / Ctrl+Shift+D |
 | Toggle audio and subtitle sync | Ctrl+S |
 | Move audio and subtitles together | Shift-drag either the waveform or a subtitle block |
+| Save screenshot | C |
 | Mark clip start / end | Alt+[ / Alt+] |
 | Open or close clip editor | Ctrl+Alt+E |
 | Adjust a focused trim handle by one frame or one second | Left or Right / Shift with Left or Right |
@@ -146,6 +147,10 @@ The left sidebar slides in beside the video and playback controls. For files wit
 The default rail follows the Swift controller dimensions. Below 538 logical pixels the timeline moves above the buttons. Below 398 pixels the utility controls move into **More**. In fullscreen and PiP, controls hide after three seconds without pointer activity, even when paused or hovering over the rail. Moving the pointer anywhere inside the window reveals the controls and restarts the timer. In PiP, the controls also slide away as soon as the pointer leaves the window and slide back in on entry. Scrubbing and open panels keep the controls visible.
 
 Comma and period pause playback and show a Previous frame or Next frame card. When using VideoToolbox, the first backward step switches to software decoding for frame inspection. Resuming playback restores the original decoder setting.
+
+Press **C** during playback or while paused to save the current video frame as a PNG. You can also right-click the video and choose **Save screenshot**. The image excludes controls, menus and subtitle overlays. Each capture gets a separate file, even on the same frame.
+
+Choose a folder in **Settings → Video → Screenshots**. By default, Player looks for your system screenshot folder, then Screenshots under Pictures, Pictures itself and Downloads. **Use default** restores automatic selection.
 
 Hover over the timeline during playback or while paused. The ≈ marks an approximate keyframe or a frame from an earlier pointer position. Let the pointer settle to get a larger, accurately sought frame. Click to seek. Play, pause, volume, seeks, track and timing changes, and previous or next file actions show brief feedback at the top left. Click outside **Episodes** to dismiss it. In PiP, drag the video to move the window or drag any edge or corner to resize it. Leaving PiP restores the previous window state.
 

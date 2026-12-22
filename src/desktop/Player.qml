@@ -370,8 +370,8 @@ FocusScope {
             property string keys: ""
             readonly property bool active: enabled && (highlighted || down)
             horizontalPadding: 9
-            // Keep the last command in view when both Aspect ratio and Equalizer are present.
-            verticalPadding: menu === actions && playback.hasVideo && root.hasAudio ? 4 : 5
+            // Video adds Aspect ratio and Save screenshot, plus Equalizer when it has audio.
+            verticalPadding: menu === actions && playback.hasVideo ? (root.hasAudio ? 3 : 4) : 5
             hoverEnabled: true
             opacity: enabled ? 1 : .45
             background: Rectangle {
@@ -503,6 +503,12 @@ FocusScope {
         Command { glyph: "cc"; text: qsTr("Open subtitle file…"); keys: help.primaryShift + "O"; onTriggered: playback.chooseSubtitles() }
         Divider {}
         Command {
+            objectName: "menuScreenshot"
+            visible: playback.hasVideo; enabled: visible; height: visible ? implicitHeight : 0
+            glyph: "camera"; text: qsTr("Save screenshot"); keys: "C"
+            onTriggered: root.saveScreenshot()
+        }
+        Command {
             objectName: "menuClip"
             glyph: "scissors"; text: clips.editing ? qsTr("Close clip editor") : qsTr("Export clip…")
             keys: help.primaryAlt + "E"; enabled: !root.compact && (clips.canExport || clips.editing); onTriggered: clips.toggle()
@@ -542,10 +548,12 @@ FocusScope {
     function jumpToTime() { navigation.show() }
     function toggleVisualSync() { openSync(true) }
     function toggleClipEditor() { clips.toggle() }
+    function saveScreenshot() { playback.saveScreenshot(prefs.screenshotFolder) }
     function toggleCompact() { shell.toggleCompact() }
     function toggleFullscreen() { shell.toggleFullscreen() }
     readonly property bool canOpenMenu: !modalOpen && !next.visible && !toolPopup.visible
     readonly property bool canEditClip: canControl && !compact && (clips.canExport || clips.editing)
+    readonly property bool canSaveScreenshot: canControl && playback.hasVideo
     readonly property bool clipEditing: clips.editing
     readonly property bool visualSyncOpen: bottom.opened && !wave.audioSelected
     readonly property bool audioSyncOpen: bottom.opened && wave.audioSelected
@@ -830,6 +838,10 @@ FocusScope {
     Shortcut { sequences: ["P", "F7"]; autoRepeat: false; enabled: root.canControl; onActivated: playback.stepEpisode(-1) }
     Shortcut { sequences: ["N", "F9"]; autoRepeat: false; enabled: root.canControl; onActivated: playback.stepEpisode(1) }
     Shortcut { sequence: "A"; enabled: root.canControl; onActivated: playback.cycleTrack(true) }
+    Shortcut {
+        objectName: "captureFrame"; sequence: "C"; autoRepeat: false
+        enabled: root.canSaveScreenshot; onActivated: root.saveScreenshot()
+    }
     Shortcut {
         objectName: "cycleAspect"; sequence: "R"; autoRepeat: false
         enabled: root.canControl && playback.hasVideo

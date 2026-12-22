@@ -73,6 +73,7 @@ DesktopMenus::DesktopMenus(QQuickWindow &window, QQuickItem &root, Playback &pla
     gated(file, file->addAction(tr("Open Subtitle File…"), &player, &Playback::chooseSubtitles), "canControl");
     gated(file, file->addAction(tr("Find Subtitles Online…"), invoke("openDownloads")), "canControl");
     file->addSeparator();
+    gated(file, file->addAction(tr("Save Screenshot"), invoke("saveScreenshot")), "canSaveScreenshot");
     auto *clip = gated(file, file->addAction(tr("Export Clip…"), invoke("toggleClipEditor")), "canEditClip");
     connect(file, &QMenu::aboutToShow, clip, [clip, &root] {
         clip->setText(root.property("clipEditing").toBool() ? tr("Close Clip Editor") : tr("Export Clip…"));

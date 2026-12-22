@@ -38,6 +38,27 @@ Column {
         }
     }
     SettingsCard {
+        SettingsText { heading: true; text: qsTr("Screenshots") }
+        SettingsText {
+            objectName: "screenshotFolder"
+            secondary: true
+            text: qsTr("Save PNGs to %1").arg(prefs.screenshotFolder)
+        }
+        Flow {
+            width: parent.width; spacing: 8
+            SettingsButton {
+                text: qsTr("Choose folder…")
+                onClicked: prefs.chooseScreenshotFolder()
+            }
+            SettingsButton {
+                objectName: "resetScreenshotFolder"
+                text: qsTr("Use default")
+                enabled: prefs.customScreenshotFolder
+                onClicked: prefs.screenshotFolder = ""
+            }
+        }
+    }
+    SettingsCard {
         SettingsText { heading: true; text: qsTr("Intros and outros") }
         SettingsCheck {
             objectName: "autoIntro"; text: qsTr("Automatically skip intros")
