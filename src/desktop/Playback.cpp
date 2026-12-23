@@ -13,7 +13,6 @@
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
-#include <QScopedValueRollback>
 #include <QSettings>
 #include <cmath>
 #include <utility>
@@ -723,9 +722,12 @@ void Playback::togglePause() {
     if (!current && sleepFade && !sleepFade->final) return stopForSleep();
     if (current) restoreDecoder();
     if (mpv_get_property(handle(), "eof-reached", MPV_FORMAT_FLAG, &eof) >= 0 && eof) {
-        QScopedValueRollback replay(abLoop.exempt, true);
-        seekTo(0, false, false);
+        // A loop, or a start waiting for its end, plays again from its start, which keeps it.
+        seekTo(abLoop.active() ? abLoop.start() : 0, false, false);
         current = 1;
+    } else if (current && abLoop.restarts(position)) {
+        // Player seeks to the start itself, so its position follows the return at once.
+        seekTo(abLoop.start(), false, false);
     }
     const int result = setPaused(!current);
     if (result < 0) { fail(mpv_error_string(result)); return; }
@@ -1015,6 +1017,14 @@ void Playback::finishPlayback() {
     cancelScrubAndSeek();
     endBlend();
     dropNext();
+    if (abLoop.pending()) {
+        // A start waiting for its end keeps the file open, paused at its end, where L can mark the end.
+        paused = true;
+        setPaused(true);
+        save();
+        emit changed();
+        return;
+    }
     completed = paused = true;
     position = duration;
     setPaused(true);

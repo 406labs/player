@@ -126,12 +126,17 @@ All four were closed by the owner on 2026-12-22.
 - KTD4. **`Playback::seekTo` is where R8 is judged.** Every user seek passes through it: arrow keys, the rail buttons, the timeline, chapters, bookmarks, Jump to time, media keys and MPRIS. The check skips three cases:
   - seeks during a timeline drag, since `endScrub` calls `seekTo` with the final position once scrubbing ends;
   - seeks the loop makes itself (KTD6, KTD7);
-  - the seek `togglePause` makes after end of file.
+  - the seek `togglePause` makes after end of file. With a loop or a pending A it goes to A, which keeps the loop by the rule in KTD5, so no exemption is needed (PR #213 review).
 
   Frame steps do not go through `seekTo`, so they keep the loop (Q2). The check runs before mpv is told to seek. Governs R8; instantiates KD3.
 - KTD5. **One rule decides whether a seek keeps the loop.** With the loop active, a target in [A, B] keeps it. With only A marked, a target at or after A keeps it. Any other target clears it. Comparisons allow 50 ms, so a seek that lands exactly on A or B still counts as inside. Governs R8.
-- KTD6. **Dragging a handle updates mpv live and fixes the position on release.** During a drag, the dragged end moves 0.1 s per pixel of horizontal pointer movement from its value at press (KD2, Q4), clamped to keep A at least 0.1 s before B and inside the file, and mpv's property follows. On release, if the playhead is now outside the passage, Player seeks to A without clearing the loop. Without that seek, a playhead left after a new B would run to the end of the file, because mpv only loops when playback crosses B. Governs R7.
+- KTD6. **Dragging a handle updates mpv live and fixes the position on release.** During a drag, the dragged end moves 0.1 s per pixel of horizontal pointer movement from its value at press (KD2, Q4), clamped to keep A at least 0.1 s before B and inside the file, and mpv's property follows. Where a loop shorter than 0.1 s sits at the start or end of the file, the gap shrinks to the room the file leaves on the dragged side, so both bounds stay valid (PR #213 review). On release, if the playhead is now outside the passage, Player seeks to A without clearing the loop. Without that seek, a playhead left after a new B would run to the end of the file, because mpv only loops when playback crosses B. Governs R7.
 - KTD7. **A fallback at end of file, built only if needed.** The AE6 smoke check runs on every CI platform and fails if mpv does not loop when B is at the end of the file. Only then does `finishPlayback` get a branch that, when the loop is active and mpv reports end of file, seeks to A and keeps playing instead of completing. The pull request then names the platform that needed it. Governs R11.
+
+  Added after review on PR #213, all under R11 and KD4:
+  - Play after mpv reports end of file starts at A whenever the loop is active or A is pending, not at 0. On a 24 fps file mpv reports end of file a frame before a B marked while paused.
+  - Resuming while paused at or past B seeks to A through `seekTo` before unpausing. mpv would only loop on crossing B, and its own return could leave Player's position on B while an earlier seek was still settling.
+  - With only A marked, end of file neither completes the file nor shows the prompt nor opens the next file, under any completion policy. Playback pauses at the end, `L` can mark B there, and Play starts again from A. mpv's loop properties stay unset until B exists (KTD2).
 - KTD8. **The loop stays out of the way of clip trimming, auto-skip and crossfade.** These modes each change position on their own, so they cannot share playback with the loop:
   - opening the clip editor clears the loop, and `L` is disabled while it is open (Q1);
   - `Segments::update` does not auto-skip while the loop's stage is not off, so a pending A survives playback into an intro or outro until B is marked;

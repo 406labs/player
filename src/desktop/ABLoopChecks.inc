@@ -222,6 +222,74 @@
             if (!scrubbed || !cleared("pressing a bookmark marker outside the loop scrubs there and clears it") ||
                 !until("the scrub lands on the bookmark", [&] { return settledAt(bookmark, .2); })) return false;
 
+            // Playback resumed on a loop's end starts at its start, and Player follows it at once.
+            const auto pauseNow = [&] { if (!player.paused) player.togglePause(); return player.paused; };
+            const auto stays = [&](const char *name, double from, double past) {
+                bool held = true;
+                const bool done = until(name, [&] {
+                    held = held && player.position >= from - .1 && player.position < loop.end() + .3;
+                    return !player.paused && player.position > past;
+                });
+                if (done && !held) qCritical("FAIL %s: playback left the loop at %f", name, player.position);
+                return done && held;
+            };
+            for (int run = 0; run < 3; ++run) {
+                if (!pauseNow() || !settle("paused at the start of an unsettled loop", 2) || !press() || !loop.pending()) return false;
+                player.seek(9);
+                if (!press() || !loop.looping()) return false;
+                player.togglePause();
+                QElapsedTimer resumed;
+                resumed.start();
+                if (!until("playback runs for a while after resuming on the loop end", [&] { return resumed.elapsed() > 750; })) return false;
+                const double skipped = player.position + 5;
+                player.skip(5);
+                if (skipped > 8.9 || !until("a skip right after resuming on the loop end lands inside it", [&] {
+                    return loop.looping() && settledAt(skipped, .3);
+                })) {
+                    qCritical() << "FAIL Player kept its position after the first wrap" << skipped << player.position;
+                    return false;
+                }
+                if (!pauseNow() || !press() || loop.looping()) return false;
+            }
+            // On 24 fps mpv reports the end of the file a frame before an end, and Play still starts at the loop start.
+            if (!pauseNow() || !mark(2, 4, 3.97)) return false;
+            player.togglePause();
+            if (!stays("Play on a loop that mpv ended starts at the loop start", loop.start(), loop.start() + .3)) return false;
+            if (!pauseNow() || !press() || loop.looping()) return false;
+
+            // A waiting start keeps the file open at its end, under any completion policy, for its end to be marked.
+            {
+                const auto policy = player.videoPolicy();
+                auto *prompt = root.findChild<QObject *>("nextPrompt");
+                const QString title = player.title;
+                const auto waits = [&](const char *name) {
+                    QElapsedTimer ended;
+                    bool held = true;
+                    const bool done = until(name, [&] {
+                        int eof = 0;
+                        mpv_get_property(player.handle(), "eof-reached", MPV_FORMAT_FLAG, &eof);
+                        held = held && player.title == title && player.nextFile.isEmpty() && prompt && !prompt->property("visible").toBool();
+                        if (eof && !ended.isValid()) ended.start();
+                        return ended.isValid() && ended.elapsed() > 800 && player.paused && loop.pending() && engineOff();
+                    });
+                    if (done && !held) qCritical("FAIL %s: the file completed", name);
+                    return done && held;
+                };
+                player.setVideoPolicy("ask");
+                if (!settle("paused at the waiting start", 2) || !press() || !loop.pending() || !settle("paused before the end of the file", 11.5)) return false;
+                player.togglePause();
+                if (!waits("a waiting start at the end of the file never asks for the next file")) return false;
+                player.setVideoPolicy("always");
+                if (!settle("paused before the end of the file again", 11.5)) return false;
+                player.togglePause();
+                if (!waits("a waiting start at the end of the file never opens the next file")) return false;
+                if (!press() || !until("the end marked at the end of the file loops", [&] { return loop.looping() && engineLoops(); })) return false;
+                player.togglePause();
+                if (!stays("Play at the end of the file starts the new loop at its start", loop.start(), loop.start() + .3)) return false;
+                if (!pauseNow() || !press() || loop.looping()) return false;
+                player.setVideoPolicy(policy);
+            }
+
             // Leave a loop running over the saved position for the next file.
             if (!mark(5, 7, 6)) return false;
         }

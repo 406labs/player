@@ -40,12 +40,20 @@ struct LoopRange {
         if (target < start - slack) return false;
         return stage == Stage::Pending || target <= end;
     }
-    // Moves one end of a running loop, inside the file and at least gap from the other end.
+    // Moves one end of a running loop, inside the file and at least gap from the other end, or
+    // as far from it as the file allows when the loop sits closer than gap to its edge.
     void adjust(bool atEnd, double time, double duration) {
         if (stage != Stage::Looping || !std::isfinite(time)) return;
-        if (atEnd) end = qBound(start + gap, time, qMax(start + gap, duration));
-        else start = qBound(0., time, end - gap);
+        if (atEnd) {
+            const double lowest = start + qMin(gap, duration - start);
+            end = qBound(lowest, time, qMax(lowest, duration));
+        } else {
+            start = qBound(0., time, end - qMin(gap, end));
+        }
     }
+    // Whether playback resumed at time must start over at the start. mpv loops only when
+    // playback crosses the end, and Player would miss a return it made on its own.
+    bool restarts(double time) const { return stage == Stage::Looping && time >= end - slack; }
     // Where an end goes after a drag of pixels from where it was pressed.
     static double dragged(double pressed, double pixels) { return pressed + pixels * perPixel; }
 };
@@ -66,6 +74,7 @@ public:
     bool pending() const { return range.stage == LoopRange::Stage::Pending; }
     bool looping() const { return range.stage == LoopRange::Stage::Looping; }
     bool active() const { return range.stage != LoopRange::Stage::Off; }
+    bool restarts(double time) const { return range.restarts(time); }
     Q_INVOKABLE void cycle();
     // A handle drag moves its end by pixels from where it was pressed, then puts the playhead
     // back inside the passage.
@@ -76,8 +85,6 @@ public:
     void judge(double target);
     // Clears the loop without a notice, as when another file opens.
     void reset();
-    // Set while playback starts over from the beginning after the end of the file, which keeps the loop.
-    bool exempt = false;
 signals:
     void changed();
 private:

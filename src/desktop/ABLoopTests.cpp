@@ -1,3 +1,5 @@
+// Qt checks its clamps only with asserts on, and a drag must never give it bounds the wrong way round.
+#define QT_FORCE_ASSERTS
 #include "ABLoop.h"
 #include <QCoreApplication>
 #include <cmath>
@@ -44,6 +46,22 @@ int main(int argc, char **argv) {
     check(LoopRange::dragged(3, 20) == 5 && LoopRange::dragged(3, -10) == 2,
           "a drag moves an end a tenth of a second per pixel from where it was pressed");
 
+    // Loops narrower than the drag gap keep valid bounds at both edges of the file.
+    LoopRange last;
+    last.cycle(11.92);
+    last.cycle(11.96);
+    last.adjust(true, 13, 12);
+    check(same(last.start, 11.92) && last.end == 12, "an end dragged in a loop narrower than the gap stops at the end of the file");
+    last.adjust(true, 11, 12);
+    check(same(last.start, 11.92) && last.end == 12, "an end dragged back in a loop at the end of the file stays inside it");
+
+    LoopRange first;
+    first.cycle(0);
+    first.cycle(1. / 24);
+    first.adjust(false, 5, 12);
+    check(first.start == 0 && same(first.end, 1. / 24), "a start dragged in a loop narrower than the gap stays at the beginning");
+    first.adjust(false, -1, 12);
+    check(first.start == 0 && same(first.end, 1. / 24), "a start dragged before the file stays at the beginning");
     LoopRange off;
     off.adjust(true, 5, 100);
     check(off.stage == Stage::Off && off.end < 0, "nothing to drag without a loop");

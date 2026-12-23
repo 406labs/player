@@ -78,7 +78,7 @@ void ABLoop::finishAdjust() {
 }
 
 void ABLoop::judge(double target) {
-    if (exempt || !active() || range.keeps(target)) return;
+    if (!active() || range.keeps(target)) return;
     release();
     range.clear();
     shortNotice = tr("Loop cleared");
