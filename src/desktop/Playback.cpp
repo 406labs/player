@@ -1017,8 +1017,9 @@ void Playback::finishPlayback() {
     cancelScrubAndSeek();
     endBlend();
     dropNext();
-    if (abLoop.pending()) {
+    if (abLoop.pending() && !sleepFade && !sleep.stopsAfterThisFile()) {
         // A start waiting for its end keeps the file open, paused at its end, where L can mark the end.
+        // A sleep timer that stops here still does.
         paused = true;
         setPaused(true);
         save();

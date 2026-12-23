@@ -99,6 +99,11 @@ People learning a language replay a line several times to catch it, and people p
 
 All four were closed by the owner on 2026-12-22.
 
+Open since the sleep timer (PR #212) merged, for the owner:
+
+- Q5. A minute timer's fade is an audio filter timed on the file's clock from where it starts. When mpv returns to A during those 5 s, the passage plays at full volume again and the fallback stops playback abruptly about 7 s after the fade began. A return made through `seekTo` (Player's own fallback, or the resume at A) restarts the fade from A instead. Should the loop keep the fade going across mpv's return, for example by clearing the loop when the fade starts?
+- Q6. A file timer ("after this file") counts files that play to their end, which a running loop never does, and its fade over the last 5 s of the file plays on every pass of a loop that covers them. Should a running loop hold the timer off, as it does today, or should the timer end the loop?
+
 - Q1. Closed: default kept. Opening the clip editor clears the loop, and `L` does nothing while the editor is open (KTD8).
 - Q2. Closed: default kept. Frame stepping with `,` and `.` keeps the loop even when the step lands outside the passage (KTD4).
 - Q3. Closed: default kept. A seek that clears a pending A (only A marked) also shows "Loop cleared" (KTD10).
@@ -136,7 +141,7 @@ All four were closed by the owner on 2026-12-22.
   Added after review on PR #213, all under R11 and KD4:
   - Play after mpv reports end of file starts at A whenever the loop is active or A is pending, not at 0. On a 24 fps file mpv reports end of file a frame before a B marked while paused.
   - Resuming while paused at or past B seeks to A through `seekTo` before unpausing. mpv would only loop on crossing B, and its own return could leave Player's position on B while an earlier seek was still settling.
-  - With only A marked, end of file neither completes the file nor shows the prompt nor opens the next file, under any completion policy. Playback pauses at the end, `L` can mark B there, and Play starts again from A. mpv's loop properties stay unset until B exists (KTD2).
+  - With only A marked, end of file neither completes the file nor shows the prompt nor opens the next file, under any completion policy. Playback pauses at the end, `L` can mark B there, and Play starts again from A. mpv's loop properties stay unset until B exists (KTD2). A sleep timer that is fading out, or whose last file this is, still stops playback there as it did before the loop existed.
 - KTD8. **The loop stays out of the way of clip trimming, auto-skip and crossfade.** These modes each change position on their own, so they cannot share playback with the loop:
   - opening the clip editor clears the loop, and `L` is disabled while it is open (Q1);
   - `Segments::update` does not auto-skip while the loop's stage is not off, so a pending A survives playback into an intro or outro until B is marked;
