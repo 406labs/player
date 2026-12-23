@@ -88,7 +88,13 @@ public:
         window.installEventFilter(this);
         connect(&window, &QWindow::windowStateChanged, this, &Shell::fullscreenChanged);
         connect(&player, &Playback::restoreWindow, this, [this] {
-            if (compact()) restore();
+            // Leaving PiP or the Mini player can return to full screen.
+            if (compact()) toggleCompact();
+#ifndef Q_OS_MACOS
+            // Off macOS a full-screen window has no title bar, so History would have
+            // no visible way to close or leave it. macOS shows its bar at the top.
+            if (this->window.windowState() == Qt::WindowFullScreen) toggleFullscreen();
+#endif
         });
         connect(&player, &Playback::mediaReady, this, [this] {
             // Track lists are empty between files. Decide once the new file is ready.
