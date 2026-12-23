@@ -6,7 +6,7 @@
 
 struct mpv_handle;
 
-// Five bands and a limiter inside mpv. Levels change while
+// A gain, five bands and a limiter inside mpv. Levels change while
 // a track plays, because replacing the filters drops a few milliseconds of sound.
 class AudioEqualizer {
 public:
@@ -23,6 +23,15 @@ public:
 
     explicit AudioEqualizer(mpv_handle *mpv) : mpv(mpv) {}
     void setSound(const Sound &value);
+    // A fixed gain in dB ahead of the bands, so Night mode and the limiter see the
+    // corrected level. False when mpv refused to change it in place; commit() writes it
+    // then, as does a later call with rewrite set.
+    bool setGain(double dB, bool rewrite = false);
+    double gain() const { return level; }
+    bool isInstalled() const { return installed; }
+    // A gain changed in place is lost when mpv rebuilds the filters on its own, as on a
+    // seek Player didn't send. commit() then writes it again.
+    bool gainPending() const { return installed && writtenGain != level; }
     // mpv turns the sound down after these filters. Below full volume, that leaves
     // room for a boost, so the limiter doesn't have to turn the whole track down.
     // True when the filters had to be replaced, which drops the audio mpv buffered.
@@ -39,11 +48,13 @@ public:
 
 private:
     bool write();
+    bool needed() const { return !sound.flat() || level != 0; }
     bool send(const char *filter, const char *option, const QByteArray &value);
     double ceiling() const;
     mpv_handle *const mpv;
     Sound sound, written;
     Levels applied{};
     double volume = 1, appliedCeiling = 1, writtenCeiling = 1;
+    double level = 0, appliedGain = 0, writtenGain = 0;
     bool active = false, installed = false;
 };
