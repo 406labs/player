@@ -91,12 +91,15 @@ jobs:
               cmp /usr/share/applications/player.desktop player.desktop
               test -s /usr/share/icons/hicolor/512x512/apps/player.png
               test -x /usr/bin/player-audio-thumbnailer
+              /usr/bin/player-whisper --version
+              grep -Fq whisper.cpp /usr/share/doc/player/copyright
               test -s /usr/share/thumbnailers/player-audio.thumbnailer
               python3 -B linux/test_emblem.py /usr/share/applications/player.desktop /usr/share/nautilus-python/extensions
               xvfb-run -a bash smoke.sh /usr/bin/player
               apt-get remove -y player
               test ! -e /usr/bin/player
               test ! -e /usr/bin/player-audio-thumbnailer
+              test ! -e /usr/bin/player-whisper
               test ! -e /usr/share/thumbnailers/player-audio.thumbnailer
               test ! -e /usr/share/applications/player.desktop
               test ! -e /usr/share/nautilus-python/extensions/player_emblem.py

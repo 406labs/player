@@ -25,7 +25,16 @@ function(player_whisper)
         URL_HASH SHA256=4d46e659151f31535b3947e322a58b0c604d3cbe93dfb284294e989a19d25ad7)
     FetchContent_MakeAvailable(whispercpp)
     set_property(DIRECTORY "${whispercpp_SOURCE_DIR}" PROPERTY EXCLUDE_FROM_ALL YES)
-    configure_file("${whispercpp_SOURCE_DIR}/LICENSE" whisper-LICENSE.txt COPYONLY)
+    # Bundle the engine notice and credit the separately downloaded models
+    # under the same MIT terms. No weights belong in an installation.
+    file(READ "${whispercpp_SOURCE_DIR}/LICENSE" whisper_license)
+    file(CONFIGURE OUTPUT whisper-LICENSE.txt CONTENT [=[whisper.cpp and ggml — https://github.com/ggml-org/whisper.cpp
+Optional Whisper weights — https://github.com/openai/whisper/blob/main/LICENSE
+Copyright (c) 2022 OpenAI
+Optional Silero VAD weights — https://github.com/snakers4/silero-vad/blob/master/LICENSE
+Copyright (c) 2020-present Silero Team
+
+@whisper_license@]=] @ONLY)
 endfunction()
 player_whisper()
 
