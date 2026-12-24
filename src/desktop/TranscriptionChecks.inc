@@ -49,13 +49,45 @@
             if (!output.isEmpty()) capture().save(output + ".generate-small.png");
             auto *input = item("generationLanguageInput");
             if (!input) return false;
+            // macOS can restrict Tab to text fields and lists. Exercise keyboard
+            // navigation with all controls enabled, then restore the platform default.
+            auto *hints = QGuiApplication::styleHints();
+            const auto tabs = hints->tabFocusBehavior();
+            hints->setTabFocusBehavior(Qt::TabFocusAllControls);
             input->forceActiveFocus(Qt::TabFocusReason);
             keyPress(Qt::Key_Tab);
-            if (!until("keyboard reaches the per-job model in a compact window", [&] {
+            const bool reached = until("keyboard reaches the per-job model in a compact window", [&] {
                 return item("generationModelInput") && item("generationModelInput")->hasActiveFocus();
+            });
+            hints->setTabFocusBehavior(tabs);
+            if (!reached) return false;
+            auto *quality = item("generationMode");
+            auto *info = item("generationModeInfo");
+            auto *details = root.findChild<QObject *>("generationModeDetails");
+            if (!quality || !info || !details || details->property("visible").toBool()) return false;
+            QQuickItem *standard = nullptr, *enhanced = nullptr;
+            for (auto *button : quality->childItems()) {
+                if (button->objectName() == "segmentStandard") standard = button;
+                if (button->objectName() == "segmentEnhanced") enhanced = button;
+            }
+            if (!standard || !enhanced) return false;
+            info->forceActiveFocus(Qt::TabFocusReason);
+            if (!keyPress(Qt::Key_Return) || !until("keyboard opens quality info in a compact window", [&] {
+                return details->property("opened").toBool() && !dialog->property("enhanced").toBool();
+            })) return false;
+            if (!output.isEmpty()) capture().save(output + ".info-small.png");
+            keyPress(Qt::Key_Escape);
+            if (!until("Escape dismisses only quality info", [&] {
+                return showing() && !details->property("visible").toBool();
             })) return false;
             window.resize(previousSize);
-            if (!closeDialog()) return false;
+            frame();
+            click(enhanced, .5);
+            if (!until("clicking Enhanced selects it before generation", [&] {
+                return dialog->property("enhanced").toBool() && enhanced->property("active").toBool();
+            })) return false;
+            click(standard, .5);
+            if (dialog->property("enhanced").toBool() || !closeDialog()) return false;
             const auto kind = qEnvironmentVariable("PLAYER_QT_TRANSCRIPTION_TEST");
             if (kind == "missing") {
                 models->link("base", QUrl::fromLocalFile(originalFile));
@@ -107,6 +139,11 @@
             }) || !closeDialog()) return false;
             player.chooseTrack(false, player.subtitleTracks[0].toMap()["trackId"].toInt());
             const auto model = fixture ? original.fileName() : qEnvironmentVariable("PLAYER_QT_WHISPER_MODEL");
+            models->link("small", QUrl::fromLocalFile(model));
+            if (!until("a mismatched model names both the detected and requested choices", [&] {
+                return !models->busy() && models->errorId() == "small" && models->error().contains("Base Q5")
+                    && models->error().contains("Small Q5") && models->resolve("small").path.isEmpty();
+            })) return false;
             models->link("base", QUrl::fromLocalFile(model));
             if (!until("user-linked multilingual model is ready offline", [&] {
                 return !models->busy() && !models->resolve("base").path.isEmpty();
@@ -114,6 +151,13 @@
             models->setPreferred("base");
             const auto detector = qEnvironmentVariable("PLAYER_QT_WHISPER_DETECTOR");
             const bool bothModes = fixture || !detector.isEmpty();
+            if (!fixture) {
+                models->link("silero", QUrl::fromLocalFile(model));
+                if (!until("a Whisper file cannot replace the exact speech detector", [&] {
+                    return !models->busy() && models->errorId() == "silero" && models->error().contains("Silero v6.2.0")
+                        && models->resolve("silero").path.isEmpty();
+                })) return false;
+            }
             if (bothModes) {
                 models->link("silero", QUrl::fromLocalFile(fixture ? model : detector));
                 if (!until("detector linked for Enhanced", [&] { return !models->resolve("silero").path.isEmpty(); })) return false;
@@ -138,14 +182,35 @@
                     return point.y() >= 0 && point.y() + cancel->height() <= window.height();
                 })) return false;
                 if (!output.isEmpty()) capture().save(output + ".progress.png");
+                prefs->setProperty("appearance", QVariantMap{{"mode", 2}});
+                window.resize(574, 383);
+                frame();
+                click(enhanced, .5);
+                if (!showing() || quality->isEnabled() || quality->opacity() >= 1 || !info->isEnabled()
+                    || details->property("visible").toBool() || dialog->property("enhanced").toBool()) {
+                    qCritical("FAIL locked quality during transcription");
+                    return false;
+                }
+                if (!output.isEmpty()) capture().save(output + ".locked.png");
+                click(info, .5);
+                if (!until("quality is dimmed but info still opens during transcription", [&] {
+                    return task->busy() && details->property("opened").toBool() && !dialog->property("enhanced").toBool();
+                })) return false;
+                if (!output.isEmpty()) capture().save(output + ".info.png");
+                click(info, .5);
+                if (details->property("visible").toBool() || !showing()) return false;
+                click(info, .5);
+                if (!details->property("visible").toBool()) return false;
                 QMetaObject::invokeMethod(dialog, "close");
+                if (details->property("visible").toBool()) return false;
                 window.resize(previousSize);
                 QMetaObject::invokeMethod(item("generationDismiss"), "clicked");
                 if (task->busy() || player.subtitleTracks.size() != 1 || !task->resultPath().isEmpty()) return false;
             }
             QMetaObject::invokeMethod(&root, "openGeneration");
             if (!until("ready model generates without download", [&] {
-                return showing() && item("generateStart")->property("text") == "Generate";
+                return showing() && quality->isEnabled() && quality->opacity() == 1 &&
+                    item("generateStart")->property("text") == "Generate";
             })) return false;
             dialog->setProperty("language", "en");
             QMetaObject::invokeMethod(item("generateStart"), "clicked");

@@ -5,11 +5,11 @@ SettingsCard {
     id: card
     property string pending: ""
     readonly property var choices: transcriptionModels.items.filter(item => !item.detector)
-    function chooseFile(id) {
-        const url = shell.chooseWhisperModel()
+    function chooseFile(model) {
+        const url = shell.chooseWhisperModel(model.name)
         if (url.toString()) {
             pending = ""
-            transcriptionModels.link(id, url)
+            transcriptionModels.link(model.id, url)
         }
     }
     Component.onCompleted: transcriptionModels.refresh()
@@ -43,7 +43,7 @@ SettingsCard {
             }
             SettingsText { text: row.modelData.detail; secondary: true }
             SettingsText {
-                text: row.modelData.inUse ? qsTr("In use") : row.modelData.availability
+                text: row.modelData.inUse ? qsTr("%1 · In use").arg(row.modelData.availability) : row.modelData.availability
                 color: row.modelData.ready ? ui.accent : ui.text
             }
             SettingsText {
@@ -68,8 +68,8 @@ SettingsCard {
                 SettingsButton {
                     objectName: "linkModel-" + row.modelData.id
                     visible: !row.modelData.managed
-                    height: 25; text: row.modelData.link ? qsTr("Link another file…") : qsTr("Use existing model…")
-                    onClicked: card.chooseFile(row.modelData.id)
+                    height: 25; text: row.modelData.link ? qsTr("Link another file…") : qsTr("Already downloaded?")
+                    onClicked: card.chooseFile(row.modelData)
                 }
                 SettingsButton {
                     visible: row.removing

@@ -24,7 +24,8 @@ int simulateHelper() {
     const bool detector = request["detector"].toBool();
     std::printf("{\"event\":\"ready\",\"backend\":\"cpu\",\"family\":\"%s\"}\n", detector ? "silero" : "base");
     if (request["action"] == "probe") {
-        std::printf("{\"event\":\"done\",\"digest\":\"%s\"}\n", digest.constData());
+        const auto verified = detector ? request["digest"].toString().toLatin1() : digest;
+        std::printf("{\"event\":\"done\",\"digest\":\"%s\"}\n", verified.constData());
         return 0;
     }
     QFile pcm("audio.pcm");

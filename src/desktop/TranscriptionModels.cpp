@@ -77,7 +77,8 @@ TranscriptionModels::File TranscriptionModels::resolve(const QString &id) const 
     const auto linked = prefs.value(key + "link").toString();
     File file{linked.isEmpty() ? managedPath(*model) : linked, prefs.value(key + "digest").toByteArray(),
               prefs.value(key + "stamp").toString()};
-    if (!file.current() || file.sha.size() != 64 || (linked.isEmpty() && model->sha != file.sha)) return {};
+    const bool exact = linked.isEmpty() || id == "silero";
+    if (!file.current() || file.sha.size() != 64 || (exact && model->sha != file.sha)) return {};
     return file;
 }
 
@@ -112,15 +113,19 @@ QVariantList TranscriptionModels::items() const {
     QSettings prefs;
     for (const auto &m : models) {
         const auto linked = prefs.value(group(m.id) + "link").toString();
-        const bool ready = !resolve(m.id).path.isEmpty();
+        const auto file = resolve(m.id);
+        const bool ready = !file.path.isEmpty();
         const bool managed = linked.isEmpty() && prefs.value(group(m.id) + "digest").toByteArray() == m.sha &&
                              QFileInfo::exists(managedPath(m));
         QString availability;
-        if (ready) availability = linked.isEmpty() ? tr("Downloaded") : tr("Linked");
+        if (ready && !linked.isEmpty())
+            availability = file.sha == m.sha ? tr("Linked · Matches Player’s download") : tr("Linked · Compatible variant");
+        else if (ready) availability = tr("Downloaded");
         else if (!linked.isEmpty()) availability = tr("Missing or changed. Link again.");
         else if (managed) availability = tr("Changed. Remove before downloading again.");
         else availability = tr("Available to download");
-        list.append(QVariantMap{{"id", m.id}, {"name", m.name}, {"detail", m.detail}, {"size", sizeLabel(m.bytes)},
+        const auto bytes = ready && file.sha != m.sha ? QFileInfo(file.path).size() : m.bytes;
+        list.append(QVariantMap{{"id", m.id}, {"name", m.name}, {"detail", m.detail}, {"size", sizeLabel(bytes)},
                                 {"ready", ready}, {"managed", managed}, {"link", linked}, {"availability", availability},
                                 {"inUse", inUse.contains(m.id)}, {"detector", m.id == "silero"}});
     }
@@ -175,13 +180,18 @@ void TranscriptionModels::link(const QString &id, const QUrl &url) {
     message = tr("Checking %1…").arg(model->name);
     failure.clear();
     probe = new WhisperProcess(this);
-    connect(probe, &WhisperProcess::complete, this, [this, id, path, stamp](const QString &error) {
+    connect(probe, &WhisperProcess::complete, this, [this, model, path, stamp](const QString &error) {
         const auto &result = probe->events;
+        const auto *detected = find(result.family);
         if (error == "missing") stop(tr("The transcription helper is missing. Reinstall Player and try again."));
-        else if (!error.isEmpty() || result.family != id || result.digest.size() != 64 || stamp != stampFor(path))
-            stop(tr("This file couldn’t be verified. Choose a compatible %1 GGML file.").arg(find(id)->name));
+        else if (model->id == "silero" && (error == "changed" || (error.isEmpty() && result.digest != model->sha)))
+            stop(tr("Choose the %1 speech detector file (%2).").arg(model->name, model->url.fileName()));
+        else if (!error.isEmpty() || !detected || result.digest.size() != 64 || stamp != stampFor(path))
+            stop(tr("This file couldn’t be verified. Choose a compatible %1 GGML file.").arg(model->name));
+        else if (detected != model)
+            stop(tr("This file belongs under %1. Choose a file for %2.").arg(detected->name, model->name));
         else {
-            remember(id, {path, result.digest, stamp}, true);
+            remember(model->id, {path, result.digest, stamp}, true);
             stop();
         }
     });

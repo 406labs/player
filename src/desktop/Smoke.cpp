@@ -267,6 +267,21 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             QCoreApplication::sendEvent(&window, &release);
             return press.isAccepted();
         };
+        const auto mouse = [&](QPointF point, QEvent::Type type, Qt::MouseButtons buttons,
+                               Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
+            const auto button = type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton;
+            QMouseEvent event(type, point, point, window.mapToGlobal(point), button, buttons, modifiers);
+            QCoreApplication::sendEvent(&window, &event);
+        };
+        const auto pointer = [&](QQuickItem *item, qreal fraction, QEvent::Type type) {
+            mouse(item->mapToScene({item->width()*fraction, item->height()/2}), type,
+                  type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton);
+        };
+        const auto click = [&](QQuickItem *item, qreal fraction) {
+            if (!item) { player.fail("Missing control"); return; }
+            pointer(item, fraction, QEvent::MouseButtonPress);
+            pointer(item, fraction, QEvent::MouseButtonRelease);
+        };
         if (qEnvironmentVariableIsSet("PLAYER_QT_TRANSCRIPTION_TEST")) {
 #include "TranscriptionChecks.inc"
             return true;
@@ -312,21 +327,6 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             return true;
         };
         if (!resizeVideo()) return false;
-        const auto mouse = [&](QPointF point, QEvent::Type type, Qt::MouseButtons buttons,
-                               Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
-            const auto button = type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton;
-            QMouseEvent event(type, point, point, window.mapToGlobal(point), button, buttons, modifiers);
-            QCoreApplication::sendEvent(&window, &event);
-        };
-        const auto pointer = [&](QQuickItem *item, qreal fraction, QEvent::Type type) {
-            mouse(item->mapToScene({item->width()*fraction, item->height()/2}), type,
-                  type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton);
-        };
-        const auto click = [&](QQuickItem *item, qreal fraction) {
-            if (!item) { player.fail("Missing control"); return; }
-            pointer(item, fraction, QEvent::MouseButtonPress);
-            pointer(item, fraction, QEvent::MouseButtonRelease);
-        };
         const auto previewVisible = [&] {
             if (!picture->isVisible() || picture->height() < 30) return false;
             const auto im = capture();

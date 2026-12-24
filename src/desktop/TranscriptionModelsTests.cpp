@@ -12,12 +12,13 @@ int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
     const QByteArray bytes("test weights");
     const auto digest = QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex();
-    if (qEnvironmentVariableIsSet("PLAYER_TEST_MODEL_PROBE")) {
+    const auto family = qgetenv("PLAYER_TEST_MODEL_PROBE");
+    if (!family.isEmpty()) {
         QFile input;
         CHECK(input.open(stdin, QFile::ReadOnly));
         input.readAll();
-        std::printf("{\"event\":\"ready\",\"backend\":\"cpu\",\"family\":\"base\"}\n"
-                    "{\"event\":\"done\",\"digest\":\"%s\"}\n", digest.constData());
+        std::printf("{\"event\":\"ready\",\"backend\":\"cpu\",\"family\":\"%s\"}\n"
+                    "{\"event\":\"done\",\"digest\":\"%s\"}\n", family.constData(), digest.constData());
         return 0;
     }
     QTemporaryDir dir;
@@ -25,7 +26,7 @@ int main(int argc, char **argv) {
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());
     QCoreApplication::setOrganizationName("test");
-    qputenv("PLAYER_TEST_MODEL_PROBE", "1");
+    qputenv("PLAYER_TEST_MODEL_PROBE", "base");
     QNetworkAccessManager network;
     QTcpServer server;
     CHECK(server.listen(QHostAddress::LocalHost, 0));
@@ -79,6 +80,34 @@ int main(int argc, char **argv) {
     CHECK(models.preferred() == "base" && models.resolve("base").path == existing);
 
     const auto idle = [&] { return !models.busy(); };
+    CHECK(models.items().first().toMap()["availability"].toString().contains("Matches Player"));
+    // A wrong selection must leave the existing working model in place.
+    const auto wrong = dir.filePath("ggml-base-q5_1.bin");
+    CHECK(file.copy(wrong));
+    qputenv("PLAYER_TEST_MODEL_PROBE", "small");
+    models.link("base", QUrl::fromLocalFile(wrong));
+    CHECK(until(idle) && models.errorId() == "base" && models.error().contains("Small Q5") &&
+          models.error().contains("Base Q5") && models.resolve("base").path == existing);
+    qputenv("PLAYER_TEST_MODEL_PROBE", "silero");
+    models.link("silero", QUrl::fromLocalFile(existing));
+    CHECK(until(idle) && models.resolve("silero").path == existing);
+    {
+        auto revised = catalog;
+        revised.first().sha = QByteArray(64, 'f');
+        revised.first().bytes *= 2;
+        revised.last().sha = QByteArray(64, 'e');
+        TranscriptionModels other(network, root, helper, revised);
+        const auto variant = other.items().first().toMap();
+        CHECK(variant["ready"].toBool() && variant["availability"].toString().contains("Compatible variant"));
+        CHECK(variant["size"] == models.items().first().toMap()["size"]);
+        // A different variant is allowed for a Whisper model, never the detector.
+        CHECK(other.resolve("silero").path.isEmpty());
+        other.link("silero", QUrl::fromLocalFile(wrong));
+        CHECK(until([&] { return !other.busy(); }) && other.error().contains("Silero v6.2.0"));
+        CHECK(models.resolve("silero").path == existing);
+    }
+    models.remove("silero");
+    qputenv("PLAYER_TEST_MODEL_PROBE", "base");
     models.download("small", false);
     CHECK(until([&] { return requests > 0; }));
     models.cancel();

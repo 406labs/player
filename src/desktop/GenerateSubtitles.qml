@@ -64,6 +64,7 @@ PanelPopup {
         consent = null
         scroll.contentItem.contentY = 0
     }
+    onAboutToHide: modeDetails.close()
     onSetupChanged: scroll.contentItem.contentY = 0
     Connections {
         target: playback
@@ -73,6 +74,32 @@ PanelPopup {
         target: transcriptionModels
         function onPreferredChanged() {
             if (!transcription.busy && !panel.consent) panel.modelId = transcriptionModels.preferred
+        }
+    }
+
+    Popup {
+        id: modeDetails
+        objectName: "generationModeDetails"
+        parent: modeInfo
+        focus: true
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+        width: Math.min(338, panel.width - 8)
+        x: (parent.width - width) / 2
+        y: -height - 6
+        margins: 8; padding: 12
+        background: Rectangle { color: ui.dark ? ui.surface(.085) : ui.button; border.color: ui.track; radius: 10 }
+        contentItem: Column {
+            spacing: 10
+            Repeater {
+                model: quality.options
+                Column {
+                    required property int index
+                    required property string modelData
+                    width: parent.width; spacing: 3
+                    SettingsText { heading: true; text: parent.modelData }
+                    SettingsText { text: quality.descriptions[parent.index]; secondary: true }
+                }
+            }
         }
     }
 
@@ -158,21 +185,35 @@ PanelPopup {
                                 (panel.selected.ready ? "" : " · " + panel.selected.size) : ""
                         }
                     }
-                    SettingsSegments {
-                        objectName: "generationMode"
-                        label: qsTr("Quality")
-                        enabled: !panel.busy
-                        compact: panel.width < 400
-                        options: [qsTr("Standard"), qsTr("Enhanced")]
-                        descriptions: [qsTr("One pass with dialogue timing"), qsTr("Two passes with extra dialogue checks")]
-                        current: panel.enhanced ? 1 : 0
-                        onChosen: index => panel.enhanced = index === 1
-                    }
-                    SettingsText {
-                        secondary: true
-                        text: panel.enhanced
-                            ? qsTr("Checks for missed dialogue and repeated lines. Takes about twice as long and may give the same result.")
-                            : qsTr("Transcribes the selected audio in its original language and times each line to speech. Everything runs on this computer.")
+                    Row {
+                        spacing: 6
+                        SettingsSegments {
+                            id: quality
+                            objectName: "generationMode"
+                            label: qsTr("Quality")
+                            enabled: !panel.busy
+                            compact: panel.width < 400
+                            options: [qsTr("Standard"), qsTr("Enhanced")]
+                            descriptions: [
+                                qsTr("Transcribes the audio locally in its original language and times each line to speech."),
+                                qsTr("A second pass looks for missed dialogue. Silero checks repeated lines for speech. It takes about twice as long and may give the same result.")
+                            ]
+                            current: panel.enhanced ? 1 : 0
+                            onChosen: index => panel.enhanced = index === 1
+                        }
+                        IconButton {
+                            id: modeInfo
+                            objectName: "generationModeInfo"
+                            width: 28; height: 28; padding: 3
+                            symbol: "info"
+                            label: qsTr("Compare Standard and Enhanced")
+                            selected: modeDetails.visible
+                            ToolTip.visible: hovered && !selected
+                            contentItem: HistoryGlyph { symbol: modeInfo.symbol; ink: modeInfo.hovered ? ui.text : ui.muted }
+                            onClicked: if (selected) modeDetails.close(); else modeDetails.open()
+                            Keys.onReturnPressed: clicked()
+                            Keys.onEnterPressed: clicked()
+                        }
                     }
                     SettingsText {
                         objectName: "generationIssue"

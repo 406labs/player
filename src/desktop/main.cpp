@@ -126,10 +126,10 @@ public:
     bool miniPlayer() const { return mode == Mode::MiniPlayer; }
     bool fullscreen() const { return window.windowState() == Qt::WindowFullScreen; }
     bool shiftHeld() const { return shiftDown; }
-    Q_INVOKABLE QUrl chooseWhisperModel() {
+    Q_INVOKABLE QUrl chooseWhisperModel(const QString &model) {
         if (hidden) return {};
-        return QUrl::fromLocalFile(QFileDialog::getOpenFileName(nullptr, tr("Use existing model"), {},
-                                                                 tr("GGML models (*.bin)")));
+        return QUrl::fromLocalFile(QFileDialog::getOpenFileName(nullptr, tr("Choose a file for %1").arg(model),
+                                                                {}, tr("GGML models (*.bin)")));
     }
     Q_INVOKABLE QUrl chooseSubtitleFolder() {
         if (hidden) return {};
