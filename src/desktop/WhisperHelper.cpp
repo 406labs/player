@@ -1,5 +1,6 @@
 #include "WhisperProtocol.h"
 #include "TranscriptionLanguage.h"
+#include "TranscriptionCues.h"
 #include <whisper.h>
 
 #include <ggml-backend.h>
@@ -80,8 +81,34 @@ bool loadSamples(std::vector<float> &samples) {
     return true;
 }
 
-QString timestamp(qint64 ms) {
-    return QString::asprintf("%02lld:%02lld:%02lld,%03lld", ms / 3600000, ms / 60000 % 60, ms / 1000 % 60, ms % 1000);
+using namespace TranscriptionCues;
+using Detector = std::unique_ptr<whisper_vad_context, decltype(&whisper_vad_free)>;
+
+Detector openDetector(const QJsonObject &job) {
+    QFile file(job["detector"].toString());
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    if (!file.open(QFile::ReadOnly) || !hash.addData(&file) || !file.seek(0) ||
+        hash.result().toHex() != job["detectorDigest"].toString().toLatin1()) return {nullptr, whisper_vad_free};
+    auto params = whisper_vad_default_context_params();
+    params.n_threads = 3;
+    params.use_gpu = false;
+    auto loader = loaderFor(file);
+    return {whisper_vad_init_with_params(&loader, params), whisper_vad_free};
+}
+
+Speech speechIn(whisper_vad_context *detector, const std::vector<float> &audio, int start, int end) {
+    const auto from = std::min(size_t(start) * 16, audio.size());
+    const auto to = std::min(size_t(end) * 16, audio.size());
+    if (!detector || to <= from) return Speech::Unknown;
+    auto params = whisper_vad_default_params();
+    params.threshold = .4f;
+    params.min_speech_duration_ms = 150;
+    params.min_silence_duration_ms = 500;
+    params.speech_pad_ms = 200;
+    std::unique_ptr<whisper_vad_segments, decltype(&whisper_vad_free_segments)> found(
+        whisper_vad_segments_from_samples(detector, params, audio.data() + from, int(to - from)), whisper_vad_free_segments);
+    if (!found) return Speech::Unknown;
+    return whisper_vad_segments_n_segments(found.get()) ? Speech::Present : Speech::Absent;
 }
 
 TranscriptionLanguage::Decision detect(whisper_context *context, const std::vector<float> &audio) {
@@ -101,7 +128,42 @@ TranscriptionLanguage::Decision detect(whisper_context *context, const std::vect
     return decide(votes);
 }
 
-int transcribe(whisper_context *context, QByteArray language) {
+int decode(whisper_context *context, const std::vector<float> &audio, const QByteArray &language,
+           int pass, int beam, Segments &lines) {
+    State state(whisper_init_state(context), whisper_free_state);
+    if (!state) return fail("backend");
+    auto params = whisper_full_default_params(WHISPER_SAMPLING_BEAM_SEARCH);
+    params.language = language.constData();
+    params.translate = false;
+    params.n_threads = 4;
+    params.n_max_text_ctx = 0;
+    params.temperature = 0;
+    params.temperature_inc = .2f;
+    params.greedy.best_of = 5;
+    params.beam_search.beam_size = beam;
+    params.progress_callback_user_data = &pass;
+    params.print_progress = params.print_realtime = params.print_timestamps = false;
+    params.progress_callback = [](whisper_context *, whisper_state *, int percent, void *data) {
+        send({{"event", "progress"}, {"pass", *static_cast<int *>(data)}, {"percent", std::clamp(percent, 0, 100)}});
+    };
+    if (whisper_full_with_state(context, state.get(), params, audio.data(), int(audio.size())) != 0)
+        return fail("decode");
+    for (int i = 0; i < whisper_full_n_segments_from_state(state.get()); ++i) {
+        Segment line{int(whisper_full_get_segment_t0_from_state(state.get(), i) * 10),
+                     int(whisper_full_get_segment_t1_from_state(state.get(), i) * 10),
+                     QString::fromUtf8(whisper_full_get_segment_text_from_state(state.get(), i)), {}};
+        for (int j = 0; j < whisper_full_n_tokens_from_state(state.get(), i); ++j) {
+            const auto token = whisper_full_get_token_data_from_state(state.get(), i, j);
+            if (token.id >= whisper_token_eot(context)) continue;
+            const auto *bytes = whisper_full_get_token_text_from_state(context, state.get(), i, j);
+            line.tokens.append({bytes, int(token.t_dtw * 10), token.p});
+        }
+        lines.append(std::move(line));
+    }
+    return 0;
+}
+
+int transcribe(whisper_context *context, QByteArray language, const QJsonObject &job) {
     std::vector<float> audio;
     if (!loadSamples(audio)) return fail("audio");
     if (std::none_of(audio.begin(), audio.end(), [](float x) { return std::abs(x) > .0001f; }))
@@ -114,37 +176,30 @@ int transcribe(whisper_context *context, QByteArray language) {
         }
         language = decision.likely.toLatin1();
     }
-    State state(whisper_init_state(context), whisper_free_state);
-    if (!state) return fail("backend");
-    auto params = whisper_full_default_params(WHISPER_SAMPLING_BEAM_SEARCH);
-    params.language = language.constData();
-    params.translate = false;
-    params.n_threads = 4;
-    params.n_max_text_ctx = 0;
-    params.temperature = 0;
-    params.temperature_inc = .2f;
-    params.greedy.best_of = 5;
-    params.beam_search.beam_size = language == "ja" ? 8 : 5;
-    params.print_progress = params.print_realtime = params.print_timestamps = false;
-    params.progress_callback = [](whisper_context *, whisper_state *, int percent, void *) {
-        send({{"event", "progress"}, {"pass", 1}, {"percent", std::clamp(percent, 0, 100)}});
-    };
-    if (whisper_full_with_state(context, state.get(), params, audio.data(), int(audio.size())) != 0)
-        return fail("decode");
-    QSaveFile output("result.srt");
-    if (!output.open(QFile::WriteOnly)) return fail("write");
-    int count = 0;
-    for (int i = 0; i < whisper_full_n_segments_from_state(state.get()); ++i) {
-        const auto text = QString::fromUtf8(whisper_full_get_segment_text_from_state(state.get(), i)).trimmed();
-        const qint64 a = whisper_full_get_segment_t0_from_state(state.get(), i) * 10;
-        const qint64 b = whisper_full_get_segment_t1_from_state(state.get(), i) * 10;
-        if (text.isEmpty() || b <= a) continue;
-        const auto row = (QString::number(++count) + '\n' + timestamp(a) + " --> " + timestamp(b) + '\n' + text + "\n\n").toUtf8();
-        if (output.write(row) != row.size()) return fail("write");
+    const auto widths = beams(language, job["enhanced"].toBool());
+    Detector detector(nullptr, whisper_vad_free);
+    if (widths.size() == 2) {
+        detector = openDetector(job);
+        if (!detector) return fail("detector");
     }
-    if (!count) return fail("silence");
-    if (!output.commit()) return fail("write");
-    send({{"event", "done"}, {"language", QString::fromLatin1(language)}});
+    // Only the retained segment text and token times survive each pass.
+    Enhanced result;
+    if (decode(context, audio, language, 1, widths.first(), result.lines)) return 1;
+    if (widths.size() == 2) {
+        Segments alternate;
+        if (decode(context, audio, language, 2, widths.last(), alternate)) return 1;
+        result = enhance(result.lines, alternate, [&](int a, int b) {
+            return speechIn(detector.get(), audio, a, b);
+        });
+    }
+    const int duration = int(audio.size() / 16);
+    const auto srt = render(layout(result.lines, duration));
+    if (srt.isEmpty()) return fail("silence");
+    if (!valid(srt, duration)) return fail("invalid");
+    QSaveFile output("result.srt");
+    if (!output.open(QFile::WriteOnly) || output.write(srt) != srt.size() || !output.commit()) return fail("write");
+    send({{"event", "done"}, {"language", QString::fromLatin1(language)}, {"warning", result.warning},
+          {"added", result.added}, {"removed", result.removed}, {"segments", result.lines.size()}});
     return 0;
 }
 
@@ -175,6 +230,9 @@ int run(const QJsonObject &job) {
     if (!probe && language != "auto" && !TranscriptionLanguage::codes().contains(QString::fromLatin1(language)))
         return fail("language");
     auto params = whisper_context_default_params();
+    params.flash_attn = false;
+    params.dtw_token_timestamps = !probe;
+    params.dtw_aheads_preset = model->alignment;
     params.use_gpu = false;
 #ifdef Q_OS_MACOS
     params.use_gpu = !probe && !job["cpu"].toBool() &&
@@ -188,7 +246,7 @@ int run(const QJsonObject &job) {
     }
     if (!ctx || !whisper_is_multilingual(ctx.get())) return fail("model");
     send({{"event", "ready"}, {"family", model->family}, {"backend", params.use_gpu ? "metal" : "cpu"}});
-    if (!probe) return transcribe(ctx.get(), language);
+    if (!probe) return transcribe(ctx.get(), language, job);
     send({{"event", "done"}, {"digest", QString::fromLatin1(digest)}});
     return 0;
 }

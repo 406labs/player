@@ -30,7 +30,7 @@ endfunction()
 player_whisper()
 
 add_executable(player-whisper WhisperHelper.cpp WhisperProtocol.h)
-target_link_libraries(player-whisper PRIVATE Qt6::Core whisper)
+target_link_libraries(player-whisper PRIVATE transcription-cues whisper)
 if(BUILD_TESTING)
     add_executable(whisper-helper-tests WhisperHelperTests.cpp)
     target_link_libraries(whisper-helper-tests PRIVATE Qt6::Core)

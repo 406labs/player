@@ -1,5 +1,6 @@
 #include "LocalTranscription.h"
 #include "TranscriptionLanguage.h"
+#include "TranscriptionCues.h"
 #include "WhisperProcess.h"
 #include <QDateTime>
 #include <QFileInfo>
@@ -29,6 +30,8 @@ QString helperFailure(const QString &code, const QString &likely) {
     if (code == "model" || code == "changed")
         return QObject::tr("The model is unavailable or changed. Check it in Settings and try again.");
     if (code == "silence") return QObject::tr("No speech found. Check the selected audio and language.");
+    if (code == "detector") return QObject::tr("Check the Silero model in Settings or use Standard.");
+    if (code == "invalid") return QObject::tr("The subtitles have invalid text or timing. Try a different model.");
     if (code == "memory") return QObject::tr("Not enough memory. Try a smaller model.");
     if (code == "audio") return QObject::tr("Couldn’t read the extracted audio. Try a shorter video.");
     if (code == "backend") return QObject::tr("Couldn’t start the transcription engine. Try a smaller model.");
@@ -41,7 +44,7 @@ struct LocalTranscription::Job {
     QString video, source, audio, language, modelId;
     TranscriptionModels::File model, detector;
     int stream = -1;
-    bool enhanced = false;
+    bool enhanced = false, warning = false;
     std::unique_ptr<QTemporaryDir> stage;
 };
 
@@ -219,6 +222,7 @@ void LocalTranscription::decode() {
             stop(tr("The transcription result didn’t match the request. Try again."));
             return;
         }
+        job->warning = result.warning;
         finish(result.language);
     });
     process->run(helper, {{"action", "transcribe"}, {"model", job->model.path},
@@ -228,10 +232,18 @@ void LocalTranscription::decode() {
 }
 
 void LocalTranscription::finish(const QString &) {
-    if (QFileInfo(job->stage->filePath("result.srt")).size() <= 0) {
+    QFile file(job->stage->filePath("result.srt"));
+    if (!file.open(QFile::ReadOnly) ||
+        !TranscriptionCues::valid(file.read(TranscriptionCues::maxBytes + 1), qRound(seconds * 1000))) {
         stop(tr("No subtitles were produced. Check the audio and language."));
         return;
     }
+    file.close();
+    const bool warning = job->warning;
     stop();
+    if (warning) {
+        message = tr("Some repeated lines couldn’t be checked and were kept.");
+        emit changed();
+    }
     emit generated();
 }

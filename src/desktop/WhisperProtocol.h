@@ -24,7 +24,7 @@ struct Reader {
     QString error, language, family, backend;
     QByteArray digest;
     int pass = 0, percent = 0;
-    bool ended = false;
+    bool ended = false, warning = false;
     bool finished() const { return ended && pending.isEmpty(); }
 
     bool feed(const QByteArray &bytes) {
@@ -52,6 +52,7 @@ struct Reader {
             } else if (type == "done") {
                 language = message["language"].toString();
                 digest = message["digest"].toString().toLatin1();
+                warning = message["warning"].toBool();
                 ended = true;
             } else return false;
         }
