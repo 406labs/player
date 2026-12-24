@@ -2,6 +2,19 @@
 #include "WhisperProtocol.h"
 #include <QProcess>
 
+namespace WhisperProtocol {
+// Stage files can be removed only after their last reader has exited.
+inline void reap(QProcess *process, QObject *receiver) {
+    if (!process) return;
+    process->disconnect(receiver);
+    if (process->state() != QProcess::NotRunning) {
+        process->kill();
+        process->waitForFinished(-1);
+    }
+    process->deleteLater();
+}
+}
+
 // A fresh pipe and parser per invocation. A final event is provisional until
 // the process has exited normally and the whole stream has been checked.
 class WhisperProcess final : public QProcess {

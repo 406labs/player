@@ -61,7 +61,8 @@ Words wordsFor(const Segment &line) {
                 sum += t.probability;
             }
             if (!c.isMark()) width += wide(c) || length == 2 ? 2 : 1;
-            offset += int(QStringView(text).mid(i, length).toUtf8().size());
+            if (c.unicode() < 128) ++offset;
+            else offset += int(QStringView(text).mid(i, length).toUtf8().size());
             i += length;
         }
         words.append({text, space, width, letters, start, end, letters ? sum / letters : 0});
@@ -173,7 +174,10 @@ double breakCost(const Words &words, int next, int gap) {
                                           "at", "your", "for", "with", "its", "he", "she", "but", "or", "are", "is"};
     static const QSet<QString> honorific{"mr.", "ms.", "dr.", "mrs."};
     const auto key = last.text.toLower();
-    double cost = last.sentence() ? -3 : last.clause() ? -1.5 : incomplete.contains(key) ? 5 : 0;
+    double cost = 0;
+    if (last.sentence()) cost = -3;
+    else if (last.clause()) cost = -1.5;
+    else if (incomplete.contains(key)) cost = 5;
     if (gap > 350) cost -= 3;
     if (words[next].start - last.start > 420) cost -= 1;
     if (honorific.contains(key)) cost += 8;

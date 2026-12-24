@@ -6,6 +6,7 @@
 #include <QSettings>
 #include <QStandardPaths>
 #include <QStorageInfo>
+#include <utility>
 
 namespace {
 QString group(const QString &id) { return "transcription/models/" + id + "/"; }
@@ -113,10 +114,11 @@ QVariantList TranscriptionModels::items() const {
         const bool ready = !resolve(m.id).path.isEmpty();
         const bool managed = linked.isEmpty() && prefs.value(group(m.id) + "digest").toByteArray() == m.sha &&
                              QFileInfo::exists(managedPath(m));
-        const auto availability = ready ? (linked.isEmpty() ? tr("Downloaded") : tr("Linked"))
-                                 : !linked.isEmpty() ? tr("Missing or changed. Link again.")
-                                 : managed ? tr("Changed. Remove before downloading again.")
-                                 : tr("Available to download");
+        QString availability;
+        if (ready) availability = linked.isEmpty() ? tr("Downloaded") : tr("Linked");
+        else if (!linked.isEmpty()) availability = tr("Missing or changed. Link again.");
+        else if (managed) availability = tr("Changed. Remove before downloading again.");
+        else availability = tr("Available to download");
         list.append(QVariantMap{{"id", m.id}, {"name", m.name}, {"detail", m.detail}, {"size", sizeLabel(m.bytes)},
                                 {"ready", ready}, {"managed", managed}, {"link", linked}, {"availability", availability},
                                 {"inUse", inUse.contains(m.id)}, {"detector", m.id == "silero"}});
@@ -145,15 +147,7 @@ void TranscriptionModels::stop(const QString &reason) {
         reply->deleteLater();
         reply = nullptr;
     }
-    if (probe) {
-        probe->disconnect(this);
-        if (probe->state() != QProcess::NotRunning) {
-            probe->kill();
-            probe->waitForFinished(-1);
-        }
-        probe->deleteLater();
-        probe = nullptr;
-    }
+    WhisperProtocol::reap(std::exchange(probe, nullptr), this);
     part.reset();
     active.clear();
     queue.clear();
@@ -217,7 +211,8 @@ void TranscriptionModels::remove(const QString &id) {
 }
 
 double TranscriptionModels::progress() const {
-    return part && find(active) ? double(part->pos()) / find(active)->bytes : -1;
+    const auto *model = find(active);
+    return part && model ? double(part->pos()) / model->bytes : -1;
 }
 
 void TranscriptionModels::download(const QString &id, bool enhanced) {

@@ -8,6 +8,7 @@
 #include <QStorageInfo>
 #include <cmath>
 #include <limits>
+#include <utility>
 
 namespace {
 constexpr qint64 samplesPerSecond = 16000;
@@ -76,6 +77,7 @@ void LocalTranscription::setSource(const QString &video, bool hasVideo, double d
         selected = fields;
     }
     const auto path = hasVideo ? video : QString();
+    if (media == path && audio == selected && duration == seconds) return;
     if (media != path || audio.value("trackId") != selected.value("trackId") ||
         audio.value("stream") != selected.value("stream") || audio.value("external") != selected.value("external")) {
         stop();
@@ -104,16 +106,8 @@ void LocalTranscription::clear() {
 void LocalTranscription::cancel() { stop(); }
 
 void LocalTranscription::stop(const QString &reason) {
-    // Invalidate first. Killing a child may synchronously deliver finished().
     auto retired = std::move(job);
-    if (auto *process = std::exchange(child, nullptr)) {
-        process->disconnect(this);
-        if (process->state() != QProcess::NotRunning) {
-            process->kill();
-            process->waitForFinished(-1);
-        }
-        process->deleteLater();
-    }
+    WhisperProtocol::reap(std::exchange(child, nullptr), this);
     if (retired) models.setInUse({}, false);
     message.clear();
     failure = reason;
