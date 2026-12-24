@@ -64,7 +64,7 @@ Stable follows final releases. Beta includes betas and release candidates. The f
 
 While Player checks for updates, the History toolbar shows **Checking for updates…**. During playback, the status appears in the window title and leaves the picture clear. It disappears when the check finishes or fails.
 
-The History toolbar briefly announces each new version once. The update card stays below the toolbar while the update is available. Choose **Review** to open **Settings → Updates**. Downloads and installation each require a click.
+The History toolbar briefly announces an available update once each time you open Player. The update card stays below the toolbar while the update is available. Choose **Review** to open **Settings → Updates**. Downloads and installation each require a click.
 
 The [update feed](Updates.cpp) accepts published `vX.Y.Z` releases and `vX.Y.Z-beta.N` or `vX.Y.Z-rc.N` prereleases with a matching OS and processor. It verifies size and SHA-256 against the GitHub release asset metadata. This trusts GitHub and the release account. A checksum alone cannot establish publisher identity.
 

@@ -6,6 +6,7 @@
 #include <QFile>
 #include <QNetworkAccessManager>
 #include <QPointer>
+#include <QSet>
 #include <QTemporaryDir>
 #include <QTimer>
 #include <memory>
@@ -48,7 +49,7 @@ public:
     double progress() const { return release.size ? double(download.size()) / release.size : 0; }
     void setAutomatic(bool value);
     void setBeta(bool value);
-    Q_INVOKABLE bool takeAnnouncement() const;
+    Q_INVOKABLE bool takeAnnouncement();
     Q_INVOKABLE void check();
     Q_INVOKABLE void downloadUpdate();
     Q_INVOKABLE void install();
@@ -73,6 +74,7 @@ private:
     QtRelease release, candidate;
     QList<ReleaseNote> published;
     QVariantList offered;
+    QSet<QString> announced;
     QPointer<QNetworkReply> reply;
     QByteArray page;
     std::unique_ptr<QTemporaryDir> staging;

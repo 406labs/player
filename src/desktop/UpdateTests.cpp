@@ -164,6 +164,16 @@ int main(int argc, char **argv) {
     CHECK(nextHour(QJsonDocument(QJsonArray{row("2.1.0")}).toJson()) && updates.available() == "2.1.0");
     CHECK(updates.takeAnnouncement());
     CHECK(nextHour(second) && !updates.takeAnnouncement());
+    // The next launch announces the same version again.
+    {
+        Network relaunchNetwork;
+        relaunchNetwork.pages = {second};
+        Updates relaunched(relaunchNetwork, false);
+        QElapsedTimer wait;
+        wait.start();
+        while (relaunched.phase() != "available" && wait.elapsed() < 1000) QCoreApplication::processEvents();
+        CHECK(relaunched.available() == "2.0.0" && relaunched.takeAnnouncement() && !relaunched.takeAnnouncement());
+    }
     updates.cancel();
     CHECK(hourly());
     network.requests.clear();
