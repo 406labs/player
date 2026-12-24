@@ -62,4 +62,5 @@ Column {
         objectName: "resetSubtitles"; text: qsTr("Restore subtitle defaults")
         onClicked: { prefs.resetSubtitles(); subtitleSync.resetOptions() }
     }
+    LocalModels { objectName: "localTranscriptionSettings" }
 }

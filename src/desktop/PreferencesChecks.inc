@@ -504,7 +504,13 @@
             if (!until("subtitle settings opens", [&] {
                 return item("subtitleSizeSlider") && item("subtitleSizeSlider")->isVisible();
             })) return false;
-            if (!shot("subtitles")) return false;
+            if (!until("Subtitles offers a local model catalog and an offline file choice", [&] {
+                auto *card = item("localTranscriptionSettings");
+                if (!card) return false;
+                auto *model = visualChild(card, "defaultTranscriptionModelInput");
+                return model && model->property("count").toInt() == 4 && visualChild(card, "downloadModel-turbo") &&
+                       visualChild(card, "linkModel-base") && visualChild(card, "linkModel-silero");
+            }) || !shot("subtitles")) return false;
             auto number = [&](const char *key) {
                 double value = -1;
                 mpv_get_property(player.handle(), key, MPV_FORMAT_DOUBLE, &value);

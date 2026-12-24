@@ -2,6 +2,7 @@
 #include "DesktopMenus.h"
 #include "AppIcon.h"
 #include "OpenSubtitlesChecks.h"
+#include "LocalTranscription.h"
 #include "ClipExport.h"
 #include "Segments.h"
 #include "FinderTracking.h"
@@ -16,6 +17,7 @@
 #include <QAnimationDriver>
 #include <QPointer>
 #include <QCoreApplication>
+#include <QProcess>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QEnterEvent>
@@ -252,6 +254,19 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         History &history = player.history;
         const auto originalFile = QFileInfo(QCoreApplication::arguments().last()).canonicalFilePath();
         if (!until("playback and correctly oriented video pixels", [&] { return player.position > .1 && orientedVideo(); })) return false;
+        QFocusEvent focusIn(QEvent::FocusIn);
+        QCoreApplication::sendEvent(&window, &focusIn);
+        const auto keyPress = [&](Qt::Key key, Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
+            QKeyEvent press(QEvent::KeyPress, key, modifiers, key == Qt::Key_Space ? " " : "");
+            QCoreApplication::sendEvent(&window, &press);
+            QKeyEvent release(QEvent::KeyRelease, key, modifiers);
+            QCoreApplication::sendEvent(&window, &release);
+            return press.isAccepted();
+        };
+        if (qEnvironmentVariableIsSet("PLAYER_QT_TRANSCRIPTION_TEST")) {
+#include "TranscriptionChecks.inc"
+            return true;
+        }
         char *hwdec = mpv_get_property_string(player.handle(), "hwdec-current");
         const QByteArray startingDecoder(hwdec);
         qInfo("Active video decoder backend: %s", hwdec ? hwdec : "unreported");
@@ -265,15 +280,6 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         auto *bar = item("feedbackProgress");
         auto *toggle = root.findChild<QObject *>("togglePlayback");
         if (!timeline || !picture || !pip || !feedback || !feedbackMessage || !feedbackChapter || !bar || !toggle) return false;
-        QFocusEvent focusIn(QEvent::FocusIn);
-        QCoreApplication::sendEvent(&window, &focusIn);
-        const auto keyPress = [&](Qt::Key key, Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
-            QKeyEvent press(QEvent::KeyPress, key, modifiers, key == Qt::Key_Space ? " " : "");
-            QCoreApplication::sendEvent(&window, &press);
-            QKeyEvent release(QEvent::KeyRelease, key, modifiers);
-            QCoreApplication::sendEvent(&window, &release);
-            return press.isAccepted();
-        };
         if (!until("History releases keyboard focus on playback", [&] {
             return window.activeFocusItem() == video;
         })) return false;

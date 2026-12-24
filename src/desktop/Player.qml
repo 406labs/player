@@ -61,10 +61,11 @@ FocusScope {
     }
     // The Settings window takes the keys while it has focus. Otherwise the player's shortcuts would fire there too.
     readonly property bool keysBlocked: modalOpen || settings.focused || equalizerDialog.focused
-    readonly property bool modalOpen: home.modalOpen || downloads.visible || navigation.visible || settings.embedded || equalizerDialog.embedded || actions.visible || help.visible || whatsNew.visible
+    readonly property bool modalOpen: home.modalOpen || downloads.visible || generation.visible || navigation.visible || settings.embedded || equalizerDialog.embedded || actions.visible || help.visible || whatsNew.visible
     // Full-size panels need the regular window. The track prompt fits either size.
     onModalOpenChanged: if (modalOpen && miniPlayer) shell.restore()
     readonly property bool canControl: loaded && !episodes.editing && !syncPane.editing && !wave.editing && !clipDrawer.editingText && !keysBlocked && !next.visible
+    readonly property bool canGenerate: canControl && playback.hasVideo
     readonly property bool canStep: canControl || next.visible
     readonly property color accent: ui.accent
     readonly property bool fullscreen: !compact && shell.fullscreen
@@ -346,6 +347,7 @@ FocusScope {
         id: toolPopup
         transcriptEnabled: root.transcriptEnabled
         onDownloadRequested: downloads.open()
+        onGenerationRequested: root.openGeneration()
         onSyncRequested: visual => root.openSync(visual)
         onAudioSyncRequested: root.toggleAudioSync()
         objectName: "tools"
@@ -569,6 +571,11 @@ FocusScope {
             enabled: !root.compact; onTriggered: root.openSync(true)
         }
         Command { glyph: "search"; text: qsTr("Find subtitles online…"); keys: help.primaryShift + "D"; onTriggered: downloads.open() }
+        Command {
+            objectName: "menuGenerate"; glyph: "cc"; text: qsTr("Generate subtitles…")
+            visible: playback.hasVideo
+            onTriggered: root.openGeneration()
+        }
         Command { glyph: "cc"; text: qsTr("Open subtitle file…"); keys: help.primaryShift + "O"; onTriggered: playback.chooseSubtitles() }
         Divider {}
         Command {
@@ -652,6 +659,8 @@ FocusScope {
         updater.check()
     }
     function openDownloads() { downloads.open() }
+    function openGeneration() { generation.open() }
+    GenerateSubtitles { id: generation; objectName: "generatePanel" }
     function openShortcuts() { help.open() }
     function openWhatsNew() { whatsNew.open() }
     function jumpToTime() { navigation.show() }
@@ -837,6 +846,49 @@ FocusScope {
         availableWidth: root.width - 2 * margin
         anchors { right: parent.right; rightMargin: margin; bottom: below ? below.top : rail.top; bottomMargin: below ? 8 : margin }
         visible: root.loaded && !root.miniPlayer && sleepTimer.warning && !root.modalOpen && !toolPopup.visible && !next.visible
+    }
+    Row {
+        id: generationStatus
+        objectName: "generationStatus"
+        property bool dismissed: false
+        readonly property bool running: transcription.busy
+        anchors { left: parent.left; bottom: clipStatus.visible ? clipStatus.top : rail.top
+                  leftMargin: (episodes.visible ? episodes.x + episodes.width : 0) + (root.compact ? 12 : 24)
+                  bottomMargin: clipStatus.visible ? 8 : root.compact ? 12 : 24 }
+        visible: root.loaded && !root.miniPlayer && !root.modalOpen && !toolPopup.visible && !next.visible &&
+                 (running || (!dismissed && (!!transcription.resultPath || !!transcription.error)))
+        spacing: 4
+        onRunningChanged: if (running) dismissed = false
+        Connections {
+            target: transcription
+            function onGenerated() { generationStatus.dismissed = false }
+        }
+        OverlayPill {
+            objectName: "generationDetails"
+            symbol: transcription.error ? "alert" : "cc"
+            text: generationStatus.running ? (transcription.progress < 0 ? qsTr("Preparing subtitles…")
+                        : qsTr("Subtitles · %1%").arg(Math.floor(transcription.progress * 100)))
+                : transcription.error ? qsTr("Subtitle error") : transcription.saved ? qsTr("Subtitles saved") : qsTr("Subtitles ready")
+            ToolTip.visible: hovered && !!ToolTip.text; ToolTip.delay: 400
+            ToolTip.text: transcription.error || transcription.status || transcription.resultTitle
+            Accessible.description: ToolTip.text
+            onClicked: root.openGeneration()
+        }
+        OverlayPill {
+            objectName: "generationDismiss"
+            symbol: "close"
+            Accessible.name: generationStatus.running ? qsTr("Cancel subtitle generation") : qsTr("Dismiss")
+            ToolTip.visible: hovered; ToolTip.delay: 400; ToolTip.text: Accessible.name
+            onClicked: {
+                if (transcription.busy) transcription.cancel()
+                generationStatus.dismissed = true
+            }
+        }
+        Timer {
+            running: generationStatus.visible && !generationStatus.running && !transcription.error
+            interval: 8000
+            onTriggered: generationStatus.dismissed = true
+        }
     }
     // Clips exported from the menu, or left exporting when the clip panel closes, report here.
     Row {

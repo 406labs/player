@@ -67,7 +67,7 @@ struct LocalTranscription::Job {
     GeneratedSubtitle result;
     TranscriptionModels::File model, detector;
     int stream = -1;
-    bool enhanced = false, select = true;
+    bool enhanced = false, select = true, downloading = false;
     std::unique_ptr<QTemporaryDir> stage;
 
     QString recipe(const QString &resolved) const {
@@ -76,12 +76,22 @@ struct LocalTranscription::Job {
     }
 };
 
-LocalTranscription::LocalTranscription(TranscriptionModels &models, const PlaybackRecord &record, Attach attach,
+LocalTranscription::LocalTranscription(TranscriptionModels &catalog, const PlaybackRecord &record, Attach attach,
                                        QString helper, QString cache)
-    : models(models), record(record), attach(std::move(attach)),
+    : models(catalog), record(record), attach(std::move(attach)),
       helper(helper.isEmpty() ? WhisperProtocol::executable() : helper),
       cache(cache.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + "/Transcriptions" : cache) {
     connect(qApp, &QCoreApplication::aboutToQuit, this, &LocalTranscription::clear);
+    connect(&models, &TranscriptionModels::transferred, this, [this] {
+        if (job && job->downloading) emit changed();
+    });
+    connect(&models, &TranscriptionModels::changed, this, [this] {
+        if (!job || !job->downloading || models.busy()) return;
+        job->downloading = false;
+        if (!models.error().isEmpty() || models.missing(job->modelId, job->enhanced).value("bytes").toLongLong() > 0)
+            stop(models.error()); // Cancelling in Settings ends the pending job too.
+        else prepare();
+    });
 }
 
 LocalTranscription::~LocalTranscription() { stop(); }
@@ -134,6 +144,14 @@ void LocalTranscription::clear() {
     stop();
 }
 
+QString LocalTranscription::status() const {
+    return job && job->downloading ? models.status() : message;
+}
+
+double LocalTranscription::progress() const {
+    return job && job->downloading ? models.progress() : fraction;
+}
+
 void LocalTranscription::cancel() { stop(); }
 
 void LocalTranscription::subtitleChosen() {
@@ -143,7 +161,8 @@ void LocalTranscription::subtitleChosen() {
 void LocalTranscription::stop(const QString &reason) {
     auto retired = std::move(job);
     WhisperProtocol::reap(std::exchange(child, nullptr), this);
-    if (retired) models.setInUse({}, false);
+    if (retired && retired->downloading) models.cancel();
+    else if (retired) models.setInUse({}, false);
     message.clear();
     failure = reason;
     fraction = -1;
@@ -155,7 +174,7 @@ bool LocalTranscription::current() const {
            job->model.current() && (!job->enhanced || job->detector.current());
 }
 
-void LocalTranscription::start(const QString &id, bool enhanced, const QString &language) {
+void LocalTranscription::start(const QString &id, bool enhanced, const QString &language, const QStringList &approved) {
     if (busy()) return;
     if (!available()) { stop(unavailable()); return; }
     if (language != "auto" && !TranscriptionLanguage::codes().contains(language)) {
@@ -163,15 +182,15 @@ void LocalTranscription::start(const QString &id, bool enhanced, const QString &
         return;
     }
     if (models.busy()) { stop(tr("Wait for the model to finish preparing.")); return; }
-    auto next = std::make_unique<Job>();
-    next->model = models.resolve(id);
-    next->modelId = id;
-    next->enhanced = enhanced;
-    if (enhanced) next->detector = models.resolve("silero");
-    if (id == "silero" || next->model.path.isEmpty() || (enhanced && next->detector.path.isEmpty())) {
+    const auto missing = models.missing(id, enhanced);
+    const auto ids = missing.value("ids").toStringList();
+    if (id == "silero" || missing.isEmpty() || (!ids.isEmpty() && ids != approved)) {
         stop(tr("Download or link the required models in Settings."));
         return;
     }
+    auto next = std::make_unique<Job>();
+    next->modelId = id;
+    next->enhanced = enhanced;
     next->result.externalAudio = audio.value("external").toString();
     next->result.source = GeneratedSubtitle::fingerprint(media, next->result.externalAudio);
     next->result.enhanced = enhanced;
@@ -182,8 +201,20 @@ void LocalTranscription::start(const QString &id, bool enhanced, const QString &
     if (next->language.isEmpty()) next->language = "auto";
     last = {};
     job = std::move(next);
-    models.setInUse(id, enhanced);
     failure.clear();
+    // Keep the original audio and subtitle choice for the whole operation,
+    // including a first-use download that continues with the panel hidden.
+    if (!ids.isEmpty()) {
+        job->downloading = true;
+        models.download(ids);
+    } else prepare();
+}
+
+void LocalTranscription::prepare() {
+    job->model = models.resolve(job->modelId);
+    if (job->enhanced) job->detector = models.resolve("silero");
+    if (!current()) { stop(tr("The video, audio or model changed. Try again.")); return; }
+    models.setInUse(job->modelId, job->enhanced);
     if (!reuse()) extract();
 }
 

@@ -1,0 +1,216 @@
+{
+            auto *task = qobject_cast<LocalTranscription *>(qmlContext(&root)->contextProperty("transcription").value<QObject *>());
+            auto *models = qobject_cast<TranscriptionModels *>(qmlContext(&root)->contextProperty("transcriptionModels").value<QObject *>());
+            auto *dialog = root.findChild<QObject *>("generatePanel");
+            auto *choice = item("generateInPicker");
+            auto *command = item("menuGenerate");
+            if (!task || !models || !dialog || !choice || !command || !task->available() ||
+                dialog->property("visible").toBool() || task->busy() || models->busy()) {
+                qCritical("FAIL local transcription starts idle with commands available");
+                return false;
+            }
+            const auto showing = [&] { return dialog->property("opened").toBool(); };
+            const auto closeDialog = [&] {
+                QMetaObject::invokeMethod(dialog, "close");
+                return until("generation closes without starting a job", [&] {
+                    return !dialog->property("visible").toBool() && !task->busy() && !models->busy();
+                });
+            };
+            if (!player.paused) player.togglePause();
+            auto *prefs = qmlContext(&root)->contextProperty("prefs").value<QObject *>();
+            if (!prefs) return false;
+            prefs->setProperty("appearance", QVariantMap{{"mode", 2}});
+            QMetaObject::invokeMethod(&root, "openGeneration");
+            if (!until("File opens the selected audio in the generation panel", [&] {
+                return showing() && item("generationTrack") && item("generationTrack")->property("text").toString().contains(task->track());
+            })) return false;
+            if (!output.isEmpty()) capture().save(output + ".generate.png");
+            if (!item("generateStart")) return false;
+            QMetaObject::invokeMethod(item("generateStart"), "clicked");
+            if (!until("missing model waits for consent", [&] {
+                return item("generationConsent") && item("generationConsent")->isVisible() && !models->busy() && !task->busy();
+            }) || !closeDialog()) return false;
+            QMetaObject::invokeMethod(choice, "clicked");
+            if (!until("subtitle picker reopens the same panel", showing)) return false;
+            QMetaObject::invokeMethod(item("manageModels"), "clicked");
+            if (!until("existing models can be prepared offline", [&] {
+                return item("generationModels") && item("generationModels")->isVisible();
+            })) return false;
+            if (!output.isEmpty()) capture().save(output + ".models.png");
+            if (!closeDialog()) return false;
+            QMetaObject::invokeMethod(command, "triggered");
+            if (!until("context menu opens generation", showing)) return false;
+            const auto previousSize = window.size();
+            prefs->setProperty("appearance", QVariantMap{{"mode", 1}});
+            window.resize(330, 235);
+            if (!until("generation fits a compact window", [&] {
+                return dialog->property("width").toReal() <= 330 && dialog->property("height").toReal() <= 235;
+            })) return false;
+            if (!output.isEmpty()) capture().save(output + ".generate-small.png");
+            auto *input = item("generationLanguageInput");
+            if (!input) return false;
+            input->forceActiveFocus(Qt::TabFocusReason);
+            keyPress(Qt::Key_Tab);
+            if (!until("keyboard reaches the per-job model in a compact window", [&] {
+                return item("generationModelInput") && item("generationModelInput")->hasActiveFocus();
+            })) return false;
+            window.resize(previousSize);
+            if (!closeDialog()) return false;
+            const auto kind = qEnvironmentVariable("PLAYER_QT_TRANSCRIPTION_TEST");
+            if (kind == "missing") {
+                models->link("base", QUrl::fromLocalFile(originalFile));
+                if (!until("missing transcription helper reports a recovery without stopping playback", [&] {
+                    return !models->busy() && models->error().contains("Reinstall Player") && player.loaded;
+                })) return false;
+                player.togglePause();
+                const auto previous = player.position;
+                return until("video keeps playing without transcription", [&] { return player.position > previous; });
+            }
+            if (kind != "fixture" && kind != "real") return true;
+            const bool fixture = kind == "fixture";
+            QTemporaryDir temp;
+            if (!temp.isValid()) return false;
+            const auto sample = temp.filePath("Sample.mkv");
+            QFile original(temp.filePath("Sample.es.srt"));
+            const QByteArray bytes("1\n00:00:01,000 --> 00:00:04,000\nHello.\n\n");
+            if (!QFile::copy(originalFile, sample) || !original.open(QFile::NewOnly | QFile::WriteOnly) ||
+                original.write(bytes) != bytes.size()) return false;
+            original.close();
+            player.open(sample);
+            if (!until("two audio tracks and an existing subtitle permit local generation", [&] {
+                return player.loaded && player.audioTracks.size() == 2 && player.subtitleTracks.size() == 1 && task->available();
+            })) return false;
+            if (!player.paused) player.togglePause();
+            player.chooseTrack(true, player.audioTracks[1].toMap()["trackId"].toInt());
+            player.chooseTrack(false, player.subtitleTracks[0].toMap()["trackId"].toInt());
+            const auto model = fixture ? original.fileName() : qEnvironmentVariable("PLAYER_QT_WHISPER_MODEL");
+            models->link("base", QUrl::fromLocalFile(model));
+            if (!until("user-linked multilingual model is ready offline", [&] {
+                return !models->busy() && !models->resolve("base").path.isEmpty();
+            })) return false;
+            models->setPreferred("base");
+            const auto detector = qEnvironmentVariable("PLAYER_QT_WHISPER_DETECTOR");
+            const bool bothModes = fixture || !detector.isEmpty();
+            if (bothModes) {
+                models->link("silero", QUrl::fromLocalFile(fixture ? model : detector));
+                if (!until("detector linked for Enhanced", [&] { return !models->resolve("silero").path.isEmpty(); })) return false;
+            }
+            const auto byTitle = [&](const QString &name) {
+                for (const auto &entry : std::as_const(player.subtitleTracks))
+                    if (entry.toMap()["title"] == name) return entry.toMap();
+                return QVariantMap{};
+            };
+            const auto selected = [&](const QString &name) { return byTitle(name)["selected"].toBool(); };
+            if (fixture) {
+                task->start("base", false, "en");
+                if (!until("progress over video with no modal", [&] {
+                    return task->busy() && task->progress() >= 0 && item("generationDismiss")->isVisible() && !showing();
+                })) return false;
+                window.resize(330, 235);
+                QMetaObject::invokeMethod(item("generationDetails"), "clicked");
+                if (!until("progress and Cancel stay accessible above compact controls", [&] {
+                    auto *cancel = item("generationProgressCancel");
+                    if (!cancel || !cancel->isVisible() || !showing()) return false;
+                    const auto point = cancel->mapToScene(QPointF());
+                    return point.y() >= 0 && point.y() + cancel->height() <= window.height();
+                })) return false;
+                if (!output.isEmpty()) capture().save(output + ".progress.png");
+                QMetaObject::invokeMethod(dialog, "close");
+                window.resize(previousSize);
+                QMetaObject::invokeMethod(item("generationDismiss"), "clicked");
+                if (task->busy() || player.subtitleTracks.size() != 1 || !task->resultPath().isEmpty()) return false;
+            }
+            QMetaObject::invokeMethod(&root, "openGeneration");
+            if (!until("ready model generates without download", [&] {
+                return showing() && item("generateStart")->property("text") == "Generate";
+            })) return false;
+            dialog->setProperty("language", "en");
+            QMetaObject::invokeMethod(item("generateStart"), "clicked");
+            player.seek(1.5);
+            player.toggleSubtitles();
+            if (!until("completion keeps hidden subtitles and the prior selected track", [&] {
+                return !task->busy() && !task->resultPath().isEmpty() && player.subtitleTracks.size() == 2 &&
+                       !player.subtitles && !selected("Whisper Standard") && !byTitle("Whisper Standard").isEmpty();
+            })) { qCritical() << task->error(); return false; }
+            const auto cached = task->resultPath();
+            task->start("base", false, "en");
+            if (!until("cache hit selects the generated SRT without a duplicate", [&] {
+                return task->resultPath() == cached && player.subtitleTracks.size() == 2 &&
+                       player.subtitles && selected("Whisper Standard");
+            })) return false;
+            auto *sync = qobject_cast<SubtitleSync *>(qmlContext(&root)->contextProperty("subtitleSync").value<QObject *>());
+            if (!sync) return false;
+            sync->setActive(true);
+            if (!until("generated text is readable in visual sync", [&] { return sync->hasCues(); })) return false;
+            sync->shift(.375, false);
+            if (fixture) {
+                sync->select(1);
+                sync->shift(.45, true);
+                if (!until("generated track accepts a scoped timing adjustment", [&] {
+                    return qAbs(player.timing().shift(5) - .45) < .001;
+                })) return false;
+            }
+            task->saveBeside();
+            if (!until("saving switches only the generated path and keeps its timing", [&] {
+                return task->saved() && player.subtitleTracks.size() == 2 && selected("Whisper Standard") &&
+                       qAbs(player.timing().offset - .375) < .001 &&
+                       (!fixture || qAbs(player.timing().shift(5) - .45) < .001);
+            })) {
+                qCritical() << task->error() << task->saved() << player.subtitleTracks.size() << selected("Whisper Standard")
+                            << player.timing().offset << player.timing().shift(5);
+                return false;
+            }
+            QMetaObject::invokeMethod(&root, "openGeneration");
+            if (!until("saved result stays accessible", showing)) return false;
+            if (!output.isEmpty()) capture().save(output + ".generated.png");
+            if (!closeDialog()) return false;
+            if (bothModes) {
+                task->start("base", true, "en");
+                player.chooseTrack(false, 0);
+                if (!until("Off survives Enhanced completion", [&] {
+                    return !task->busy() && player.subtitleTracks.size() == 3 && !sync->hasTrack() &&
+                           !byTitle("Whisper Enhanced").isEmpty();
+                })) return false;
+                task->saveBeside();
+                if (!task->saved() || player.subtitleTracks.size() != 3 || sync->hasTrack()) return false;
+            }
+            if (!original.open(QFile::ReadOnly) || original.readAll() != bytes) return false;
+            original.close();
+            player.open(sample);
+            if (!until("reopen discovers each saved track once and preserves Off", [&] {
+                return player.loaded && player.subtitleTracks.size() == (bothModes ? 3 : 2) &&
+                       !byTitle("Whisper Standard").isEmpty() && (!bothModes || (!sync->hasTrack() && !byTitle("Whisper Enhanced").isEmpty()));
+            })) return false;
+            if (!player.paused) player.togglePause();
+            player.chooseTrack(false, byTitle("Whisper Standard")["trackId"].toInt());
+            if (!until("reopened generated subtitles apply timing once", [&] {
+                return sync->hasCues() && selected("Whisper Standard") && qAbs(player.timing().offset - .375) < .001 &&
+                    (!fixture || qAbs(player.timing().shift(5) - .45) < .001);
+            })) return false;
+            if (fixture) {
+                auto *clips = qobject_cast<ClipExport *>(qmlContext(&root)->contextProperty("clips").value<QObject *>());
+                if (!clips) return false;
+                clips->toggle();
+                clips->adjust(false, 0.);
+                clips->adjust(true, 10.);
+                clips->exportTo(temp.path(), "Generated", 3, clips->property("selectedSubtitle").toInt());
+                if (!until("clip export uses the generated track with delay and shift", [&] {
+                    if (clips->running()) return false;
+                    QFile srt(temp.filePath("Generated/Generated.srt"));
+                    if (!srt.open(QFile::ReadOnly)) return false;
+                    const auto data = srt.readAll();
+                    return data.contains("00:00:01,375") && data.contains("00:00:05,825");
+                })) return false;
+                clips->toggle();
+            }
+            sync->setActive(false);
+            player.showHistory();
+            // Visual sync stops its FFmpeg readers asynchronously. Let the
+            // event loop handle their termination before this isolated run exits.
+            if (!until("subtitle readers have stopped on return to History", [&] {
+                const auto readers = qApp->findChildren<QProcess *>(QString(), Qt::FindDirectChildrenOnly);
+                for (const auto *reader : readers)
+                    if (reader->state() != QProcess::NotRunning && QFileInfo(reader->program()).baseName() == "ffmpeg") return false;
+                return !player.loaded;
+            })) return false;
+        }

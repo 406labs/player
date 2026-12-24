@@ -4,11 +4,12 @@ import QtQuick.Controls.Basic
 Item {
     id: row
     required property string label
+    property real labelWidth: caption.implicitWidth
     property alias model: combo.model
     property alias currentIndex: combo.currentIndex
     signal chosen(int index)
     width: parent.width; height: 20
-    SettingsText { id: caption; width: implicitWidth; anchors.verticalCenter: parent.verticalCenter; text: row.label }
+    SettingsText { id: caption; width: row.labelWidth; anchors.verticalCenter: parent.verticalCenter; text: row.label }
     ComboBox {
         id: combo
         objectName: row.objectName + "Input"

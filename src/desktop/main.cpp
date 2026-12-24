@@ -38,6 +38,7 @@
 #include <QKeyEvent>
 #include <QSinglePointEvent>
 #include <QColorDialog>
+#include <QFileDialog>
 #include <QIcon>
 #include <QCommandLineParser>
 #include <QFileInfo>
@@ -124,6 +125,15 @@ public:
     bool miniPlayer() const { return mode == Mode::MiniPlayer; }
     bool fullscreen() const { return window.windowState() == Qt::WindowFullScreen; }
     bool shiftHeld() const { return shiftDown; }
+    Q_INVOKABLE QUrl chooseWhisperModel() {
+        if (hidden) return {};
+        return QUrl::fromLocalFile(QFileDialog::getOpenFileName(nullptr, tr("Use existing model"), {},
+                                                                 tr("GGML models (*.bin)")));
+    }
+    Q_INVOKABLE QUrl chooseSubtitleFolder() {
+        if (hidden) return {};
+        return QUrl::fromLocalFile(QFileDialog::getExistingDirectory(nullptr, tr("Save subtitles in folder")));
+    }
     Q_INVOKABLE QString pickColor(QColor initial) {
         if (hidden) return {};
         const auto color = QColorDialog::getColor(initial, nullptr, tr("Theme color"));
@@ -586,10 +596,13 @@ int main(int argc, char **argv) {
     QNetworkAccessManager updateNetwork;
     Updates updater(updateNetwork, smoke);
     QNetworkAccessManager modelNetwork;
-    TranscriptionModels transcriptionModels(modelNetwork, smoke ? settings.filePath("models") : QString());
+    QString testHelper;
+    if (smoke && qEnvironmentVariable("PLAYER_QT_TRANSCRIPTION_TEST") == "fixture")
+        testHelper = app.applicationDirPath() + "/local-transcription-tests";
+    TranscriptionModels transcriptionModels(modelNetwork, smoke ? settings.filePath("models") : QString(), testHelper);
     LocalTranscription transcription(transcriptionModels, player.playbackRecord(),
         [&](const GeneratedSubtitle &track, bool select) { return player.attachGenerated(track, select); },
-        {}, smoke ? settings.filePath("transcriptions") : QString());
+        testHelper, smoke ? settings.filePath("transcriptions") : QString());
     const auto setSource = [&] {
         transcription.setSource(player.mediaPath(), player.hasVideo, player.duration, player.audioTracks);
     };

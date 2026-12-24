@@ -94,6 +94,7 @@ void TranscriptionModels::setPreferred(const QString &id) {
     if (id == selection || !find(id) || id == "silero") return;
     selection = id;
     QSettings().setValue("transcription/preferred", selection);
+    emit preferredChanged();
     emit changed();
 }
 
@@ -149,6 +150,7 @@ void TranscriptionModels::stop(const QString &reason) {
     }
     WhisperProtocol::reap(std::exchange(probe, nullptr), this);
     part.reset();
+    failed = reason.isEmpty() ? QString() : active;
     active.clear();
     queue.clear();
     message.clear();
@@ -162,6 +164,7 @@ void TranscriptionModels::cancel() { stop(); }
 void TranscriptionModels::link(const QString &id, const QUrl &url) {
     const auto *model = find(id);
     if (busy() || !model || inUse.contains(id) || !url.isLocalFile()) return;
+    active = id;
     const QString path = QFileInfo(url.toLocalFile()).absoluteFilePath();
     const auto stamp = stampFor(path);
     if (stamp.isEmpty()) { stop(tr("Choose a readable model file.")); return; }
@@ -169,7 +172,6 @@ void TranscriptionModels::link(const QString &id, const QUrl &url) {
         stop(tr("Remove the downloaded model before linking a different file."));
         return;
     }
-    active = id;
     message = tr("Checking %1…").arg(model->name);
     failure.clear();
     probe = new WhisperProcess(this);
@@ -196,6 +198,7 @@ void TranscriptionModels::link(const QString &id, const QUrl &url) {
 void TranscriptionModels::remove(const QString &id) {
     const auto *model = find(id);
     if (busy() || !model || inUse.contains(id)) return;
+    active = id;
     QSettings prefs;
     const auto key = group(id);
     if (prefs.value(key + "link").toString().isEmpty()) {
@@ -217,14 +220,19 @@ double TranscriptionModels::progress() const {
 
 void TranscriptionModels::download(const QString &id, bool enhanced) {
     if (busy() || !find(id)) return;
-    queue = missing(id, enhanced).value("ids").toStringList();
+    download(missing(id, enhanced).value("ids").toStringList());
+}
+
+void TranscriptionModels::download(const QStringList &ids) {
+    if (busy()) return;
+    for (const auto &id : ids) if (!find(id)) return;
+    queue = ids;
     if (!queue.isEmpty()) nextDownload();
 }
 
 void TranscriptionModels::nextDownload() {
     if (queue.isEmpty()) {
         stop();
-        emit downloaded();
         return;
     }
     active = queue.takeFirst();

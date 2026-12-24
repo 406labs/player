@@ -6,6 +6,8 @@
 #include <QJsonObject>
 #include <QProcess>
 #include <QSettings>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QThread>
 #include <QtEndian>
@@ -18,7 +20,8 @@ int simulateHelper() {
     QFile input;
     CHECK(input.open(stdin, QFile::ReadOnly));
     const auto request = QJsonDocument::fromJson(input.readAll()).object();
-    std::printf("{\"event\":\"ready\",\"backend\":\"cpu\",\"family\":\"base\"}\n");
+    const bool detector = request["detector"].toBool();
+    std::printf("{\"event\":\"ready\",\"backend\":\"cpu\",\"family\":\"%s\"}\n", detector ? "silero" : "base");
     if (request["action"] == "probe") {
         std::printf("{\"event\":\"done\",\"digest\":\"%s\"}\n", digest.constData());
         return 0;
@@ -26,6 +29,20 @@ int simulateHelper() {
     QFile pcm("audio.pcm");
     CHECK(pcm.open(QFile::ReadOnly));
     CHECK(pcm.size() >= 31990);
+    if (qEnvironmentVariable("PLAYER_QT_TRANSCRIPTION_TEST") == "fixture") {
+        std::printf("{\"event\":\"progress\",\"pass\":1,\"percent\":20}\n");
+        std::fflush(stdout);
+        QThread::msleep(500);
+        if (request["enhanced"].toBool())
+            std::printf("{\"event\":\"progress\",\"pass\":2,\"percent\":100}\n");
+        QFile result("result.srt");
+        CHECK(result.open(QFile::WriteOnly));
+        result.write("1\n00:00:01,000 --> 00:00:03,000\nA generated line.\n\n"
+                     "2\n00:00:05,000 --> 00:00:08,000\nAnother line.\n\n");
+        result.close();
+        std::printf("{\"event\":\"done\",\"language\":\"en\"}\n");
+        return 0;
+    }
     const auto data = pcm.read(32000);
     // A half second of silence then the selected channel. The first stream
     // would have a different value and no leading silence.
@@ -55,7 +72,8 @@ int simulateHelper() {
 
 int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
-    if (qEnvironmentVariableIsSet("PLAYER_TEST_WHISPER")) return simulateHelper();
+    if (qEnvironmentVariableIsSet("PLAYER_TEST_WHISPER") || qEnvironmentVariable("PLAYER_QT_TRANSCRIPTION_TEST") == "fixture")
+        return simulateHelper();
     using namespace TranscriptionLanguage;
     CHECK(tag("jpn") == "ja" && tag("en-US") == "en" && tag("chi") == "zh" && tag("spa") == "es");
     CHECK(tag("und").isEmpty() && tag("en/ja").isEmpty());
@@ -78,7 +96,23 @@ int main(int argc, char **argv) {
     QNetworkAccessManager network;
     qputenv("PLAYER_TEST_WHISPER", "1");
     const auto helper = app.applicationFilePath();
-    TranscriptionModels models(network, dir.filePath("models"), helper);
+    QTcpServer server;
+    CHECK(server.listen(QHostAddress::LocalHost, 0));
+    auto catalog = TranscriptionModels::catalog();
+    auto &detector = catalog.last();
+    CHECK(detector.id == "silero");
+    detector.url = QUrl(QString("http://127.0.0.1:%1/detector").arg(server.serverPort()));
+    detector.bytes = 4;
+    detector.sha = QCryptographicHash::hash("test", QCryptographicHash::Sha256).toHex();
+    QObject::connect(&server, &QTcpServer::newConnection, &app, [&] {
+        auto *client = server.nextPendingConnection();
+        QObject::connect(client, &QTcpSocket::readyRead, client, [client] {
+            client->readAll();
+            client->write("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 4\r\n\r\ntest");
+            client->disconnectFromHost();
+        });
+    });
+    TranscriptionModels models(network, dir.filePath("models"), helper, catalog);
     const auto weights = dir.filePath("fake.bin");
     QFile model(weights);
     CHECK(model.open(QFile::WriteOnly) && model.write("test") == 4);
@@ -197,5 +231,23 @@ int main(int argc, char **argv) {
     task.start("base", false, "ja");
     CHECK(task.busy());
     task.cancel();
+
+    // A first-use download belongs to the same job even if its popup was hidden.
+    qunsetenv("PLAYER_TEST_EXIT");
+    qputenv("PLAYER_TEST_LANGUAGE", "ja");
+    task.start("base", true, "ja", {"base"});
+    CHECK(idle() && !models.busy() && !task.error().isEmpty());
+    task.start("base", true, "ja", {"silero"});
+    CHECK(task.busy() && models.busy());
+    task.cancel();
+    CHECK(idle() && !models.busy() && models.resolve("silero").path.isEmpty());
+    task.start("base", true, "ja", {"silero"});
+    models.cancel();
+    CHECK(idle() && !models.busy() && task.error().isEmpty());
+    task.start("base", true, "ja", {"silero"});
+    CHECK(task.busy() && models.busy());
+    selected = true;
+    task.subtitleChosen();
+    CHECK(until(idle) && successes == 8 && !selected && !models.resolve("silero").path.isEmpty());
     return 0;
 }

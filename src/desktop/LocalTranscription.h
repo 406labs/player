@@ -32,10 +32,11 @@ public:
     QString track() const { return audio.value("label").toString(); }
     QVariantList languages() const;
     bool busy() const { return bool(job); }
-    QString status() const { return message; }
+    QString status() const;
     QString error() const { return failure; }
-    double progress() const { return fraction; }
-    Q_INVOKABLE void start(const QString &model, bool enhanced, const QString &language);
+    double progress() const;
+    Q_INVOKABLE void start(const QString &model, bool enhanced, const QString &language,
+                           const QStringList &approved = {});
     Q_INVOKABLE void cancel();
     void subtitleChosen();
     QString resultPath() const { return last.path; }
@@ -60,6 +61,7 @@ private:
     QProcess *child = nullptr;
     bool current() const;
     void stop(const QString &reason = {});
+    void prepare();
     void extract();
     void decode();
     void finish(const QString &language);
