@@ -2018,8 +2018,27 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             };
             doubleClick();
             if (!until("a double click on the picture still enters fullscreen", [&] { return root.property("fullscreen").toBool(); })) return false;
+#ifdef Q_OS_MACOS
             QMetaObject::invokeMethod(&root, "toggleFullscreen");
             if (!until("fullscreen ends after the double click check", [&] { return !root.property("fullscreen").toBool(); })) return false;
+#else
+            // Off macOS a full-screen History would have no title bar to close the window with.
+            const auto fullscreenHistory = [&](const char *name) {
+                player.showHistory();
+                if (!until(name, [&] {
+                    return !player.loaded && !root.property("compact").toBool() &&
+                        window.windowState() != Qt::WindowFullScreen && item("historyHome")->isVisible();
+                })) return false;
+                player.open(originalFile);
+                return until("video again after a full-screen History", [&] { return player.loaded && player.hasVideo; });
+            };
+            if (!fullscreenHistory("History leaves fullscreen")) return false;
+            QMetaObject::invokeMethod(&root, "toggleFullscreen");
+            if (!until("fullscreen again for PiP", [&] { return root.property("fullscreen").toBool(); })) return false;
+            QMetaObject::invokeMethod(&root, "toggleCompact");
+            if (!until("PiP from fullscreen", [&] { return root.property("compact").toBool(); })) return false;
+            if (!fullscreenHistory("History from PiP doesn't return to fullscreen")) return false;
+#endif
         }
         click(pip, .5);
         if (!until("enter PiP before audio", [&] { return root.property("compact").toBool(); })) return false;
