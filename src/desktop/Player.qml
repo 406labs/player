@@ -702,6 +702,9 @@ FocusScope {
         objectName: "nextPrompt"
         anchors.centerIn: parent
         readonly property bool tight: root.height < 270 || root.width < 400
+        // Loading the next file clears both while the prompt fades out, so it keeps what it opened with.
+        property bool video: true
+        property string file
         width: Math.min(root.width - 16, 400)
         padding: root.miniPlayer ? 10 : tight ? 12 : 24
         modal: true; focus: true
@@ -727,23 +730,24 @@ FocusScope {
             }
             Text {
                 visible: !root.miniPlayer
-                text: playback.hasVideo ? qsTr("Load the next video?") : qsTr("Load the next track?")
+                text: next.video ? qsTr("Load the next video?") : qsTr("Load the next track?")
                 font.pixelSize: 13; font.bold: true; color: ui.text
             }
             Text {
+                objectName: "nextMessage"
                 width: parent.width
-                text: root.miniPlayer ? qsTr("Load and play %1?").arg(playback.nextFile)
-                                      : qsTr("Playback has finished. Load and play %1?").arg(playback.nextFile)
+                text: root.miniPlayer ? qsTr("Load and play %1?").arg(next.file)
+                                      : qsTr("Playback has finished. Load and play %1?").arg(next.file)
                 color: ui.text; textFormat: Text.PlainText; font.pixelSize: 13
                 wrapMode: Text.Wrap; maximumLineCount: root.miniPlayer ? 1 : next.tight ? 2 : 4; elide: Text.ElideRight
             }
             SettingsCheck {
                 id: remember; objectName: "rememberNextFile"
-                text: playback.hasVideo ? qsTr("Remember for videos") : qsTr("Remember for audio")
+                text: next.video ? qsTr("Remember for videos") : qsTr("Remember for audio")
             }
             Text {
                 width: parent.width; visible: root.height >= 210
-                text: playback.hasVideo
+                text: next.video
                     ? qsTr("Change this in Settings → Playback → Video → When a video finishes.")
                     : qsTr("Change this in Settings → Playback → Audio → When a track finishes.")
                 color: ui.muted; font.pixelSize: 13; wrapMode: Text.Wrap
@@ -763,6 +767,8 @@ FocusScope {
                 if (!playback.nextFile) { next.close(); return }
                 toolPopup.close()
                 remember.checked = false
+                next.video = playback.hasVideo
+                next.file = playback.nextFile
                 next.open()
             }
         }

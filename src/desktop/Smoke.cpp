@@ -1816,11 +1816,28 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         if (!until("P at folder start preserves prompt", [&] {
             return !player.nextFile.isEmpty() && card("previous", "First file in this folder");
         })) return false;
+        // Loading the next file clears what the prompt shows while it fades out. Record its text then.
+        auto *message = prompt->findChild<QObject *>("nextMessage");
+        QStringList closing;
+        const auto watchClosing = QObject::connect(&player, &Playback::tracksChanged, &window, [&] {
+            if (prompt->property("visible").toBool())
+                closing << remember->property("text").toString() << message->property("text").toString();
+        });
         keyPress(Qt::Key_N);
-        if (!until("N at EOF clears prompt and starts new clock", [&] {
+        const bool stepped = until("N at EOF clears prompt and starts new clock", [&] {
             return player.episode == 1 && player.nextFile.isEmpty() && !prompt->property("visible").toBool() &&
                 player.position > .1 && !player.paused && player.videoPolicy() == "ask";
-        })) return false;
+        });
+        QObject::disconnect(watchClosing);
+        if (!stepped) return false;
+        bool kept = !closing.isEmpty();
+        for (qsizetype i = 0; i + 1 < closing.size(); i += 2)
+            kept = kept && closing[i] == "Remember for videos" && closing[i + 1].contains("Episode 10.mkv");
+        if (!kept) {
+            qCritical() << "FAIL the next-file prompt changed its text while closing" << closing;
+            return false;
+        }
+        qInfo("PASS the next-file prompt keeps its video wording and file name while it closes");
         if (!keyPress(Qt::Key_Space) || !until("Space reaches the player once the prompt closes", [&] { return player.paused; }))
             return false;
         player.togglePause();
