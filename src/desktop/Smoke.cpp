@@ -215,7 +215,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             advance();
         }
     };
-    auto until = [&](const char *name, auto passed, SlideClock *clock = nullptr) {
+    auto until = [&](const char *name, auto passed, SlideClock *clock = nullptr, int limitMs = 12000) {
         QElapsedTimer timeout; timeout.start();
         do {
             processSmokeEvents();
@@ -224,7 +224,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             if (!player.error.isEmpty()) break;
             if (passed()) { qInfo("PASS %s", name); return true; }
             QThread::msleep(15);
-        } while (timeout.elapsed() < 12000);
+        } while (timeout.elapsed() < limitMs);
         if (!output.isEmpty()) capture().save(output + ".failed.png");
         qCritical().noquote() << "FAIL" << name << player.error << "time" << player.position << "/" << player.duration;
         return false;

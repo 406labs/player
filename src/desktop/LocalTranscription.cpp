@@ -24,12 +24,15 @@ QString checksum(const QJsonArray &fields) {
 QString copiedFile(const QString &folder, const QString &media, const GeneratedSubtitle &track, const QByteArray &srt) {
     const QDir dir(folder);
     QTemporaryFile staged(dir.filePath(".player-XXXXXX"));
-    if (!staged.open() || staged.write(srt) != srt.size() || !staged.flush()) return {};
+    // Linux may use an unnamed inode. Give it a name while open so a
+    // collision can be retried on Qt versions that close it on rename.
+    if (!staged.open() || staged.fileName().isEmpty() || staged.write(srt) != srt.size() || !staged.flush()) return {};
     staged.close();
     const auto base = QFileInfo(media).completeBaseName() + "." + track.title();
     for (int i = 1; i <= 1000; ++i) {
         const auto suffix = i == 1 ? QString() : QString(" (%1)").arg(i);
         const auto destination = dir.filePath(base + suffix + "." + track.language + ".srt");
+        if (QFileInfo::exists(destination)) continue;
         // Same-volume, no-replace rename. A concurrent writer can win the
         // name between checking it and publishing our copy.
         if (staged.rename(destination)) {

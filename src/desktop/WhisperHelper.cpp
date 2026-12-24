@@ -10,6 +10,7 @@
 #include <QtEndian>
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 #include <limits>
 #include <memory>
 #include <vector>
@@ -26,14 +27,23 @@ int fail(const char *reason) {
     return 1;
 }
 
-// QFile supports Unicode paths even in MinGW builds. A short read at the
-// tensor boundary is how the upstream loader detects the end of the file.
-whisper_model_loader loaderFor(QFile &file) {
-    return {&file, [](void *data, void *buffer, size_t bytes) -> size_t {
-        auto &input = *static_cast<QFile *>(data);
-        return size_t(std::max<qint64>(0, input.read(static_cast<char *>(buffer), qint64(bytes))));
-    }, [](void *data) { return static_cast<QFile *>(data)->atEnd(); }, [](void *) {}};
-}
+// Support Unicode paths on Windows. whisper.cpp reads past EOF looking for
+// another tensor header, but can also accept a short final tensor as valid.
+struct ModelFile : QFile {
+    using QFile::QFile;
+    bool incomplete = false;
+
+    whisper_model_loader loader() {
+        return {this, [](void *data, void *buffer, size_t bytes) -> size_t {
+            auto &file = *static_cast<ModelFile *>(data);
+            const auto count = file.read(static_cast<char *>(buffer), qint64(bytes));
+            if (count == qint64(bytes)) return bytes;
+            if (count != 0 || bytes != sizeof(int32_t) || !file.atEnd()) file.incomplete = true;
+            if (bytes == sizeof(int32_t)) std::memset(buffer, 0, bytes);
+            return size_t(std::max<qint64>(0, count));
+        }, [](void *data) { return static_cast<ModelFile *>(data)->atEnd(); }, [](void *) {}};
+    }
+};
 
 struct Model {
     const char *family;
@@ -85,15 +95,17 @@ using namespace TranscriptionCues;
 using Detector = std::unique_ptr<whisper_vad_context, decltype(&whisper_vad_free)>;
 
 Detector openDetector(const QJsonObject &job) {
-    QFile file(job["detector"].toString());
+    ModelFile file(job["detector"].toString());
     QCryptographicHash hash(QCryptographicHash::Sha256);
     if (!file.open(QFile::ReadOnly) || !hash.addData(&file) || !file.seek(0) ||
         hash.result().toHex() != job["detectorDigest"].toString().toLatin1()) return {nullptr, whisper_vad_free};
     auto params = whisper_vad_default_context_params();
     params.n_threads = 3;
     params.use_gpu = false;
-    auto loader = loaderFor(file);
-    return {whisper_vad_init_with_params(&loader, params), whisper_vad_free};
+    auto loader = file.loader();
+    Detector detector(whisper_vad_init_with_params(&loader, params), whisper_vad_free);
+    if (file.incomplete) detector.reset();
+    return detector;
 }
 
 Speech speechIn(whisper_vad_context *detector, const std::vector<float> &audio, int start, int end) {
@@ -207,7 +219,7 @@ int run(const QJsonObject &job) {
     const auto action = job["action"].toString();
     const bool probe = action == "probe";
     if (!probe && action != "transcribe") return fail("request");
-    QFile file(job["model"].toString());
+    ModelFile file(job["model"].toString());
     if (!file.open(QFile::ReadOnly)) return fail("model");
     const auto expected = job["digest"].toString().toLatin1();
     QByteArray digest;
@@ -238,13 +250,13 @@ int run(const QJsonObject &job) {
     params.use_gpu = !probe && !job["cpu"].toBool() &&
         (ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_GPU) || ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_IGPU));
 #endif
-    auto loader = loaderFor(file);
+    auto loader = file.loader();
     Context ctx(whisper_init_with_params_no_state(&loader, params), whisper_free);
-    if (!ctx && params.use_gpu && file.seek(0)) {
+    if (!ctx && !file.incomplete && params.use_gpu && file.seek(0)) {
         params.use_gpu = false;
         ctx.reset(whisper_init_with_params_no_state(&loader, params));
     }
-    if (!ctx || !whisper_is_multilingual(ctx.get())) return fail("model");
+    if (!ctx || file.incomplete || !whisper_is_multilingual(ctx.get())) return fail("model");
     send({{"event", "ready"}, {"family", model->family}, {"backend", params.use_gpu ? "metal" : "cpu"}});
     if (!probe) return transcribe(ctx.get(), language, job);
     send({{"event", "done"}, {"digest", QString::fromLatin1(digest)}});

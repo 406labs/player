@@ -68,6 +68,8 @@
             }
             if (kind != "fixture" && kind != "real") return true;
             const bool fixture = kind == "fixture";
+            // Actual CPU inference can take longer than the clip in a VM.
+            const int decodeLimit = fixture ? 12000 : 180000;
             QTemporaryDir temp;
             if (!temp.isValid()) return false;
             const auto sample = temp.filePath("Sample.mkv");
@@ -131,7 +133,7 @@
             if (!until("completion keeps hidden subtitles and the prior selected track", [&] {
                 return !task->busy() && !task->resultPath().isEmpty() && player.subtitleTracks.size() == 2 &&
                        !player.subtitles && !selected("Whisper Standard") && !byTitle("Whisper Standard").isEmpty();
-            })) { qCritical() << task->error(); return false; }
+            }, nullptr, decodeLimit)) { qCritical() << task->error() << task->status(); return false; }
             const auto cached = task->resultPath();
             task->start("base", false, "en");
             if (!until("cache hit selects the generated SRT without a duplicate", [&] {
@@ -170,7 +172,7 @@
                 if (!until("Off survives Enhanced completion", [&] {
                     return !task->busy() && player.subtitleTracks.size() == 3 && !sync->hasTrack() &&
                            !byTitle("Whisper Enhanced").isEmpty();
-                })) return false;
+                }, nullptr, decodeLimit)) { qCritical() << task->error() << task->status(); return false; }
                 task->saveBeside();
                 if (!task->saved() || player.subtitleTracks.size() != 3 || sync->hasTrack()) return false;
             }

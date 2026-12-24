@@ -42,7 +42,7 @@ Words wordsFor(const Segment &line) {
         bytes += token.bytes;
         tokenEnds.append(int(bytes.size()));
     }
-    if (bytes.isEmpty() || bytes != line.text.toUtf8()) return {};
+    const bool timed = !bytes.isEmpty() && bytes == line.text.toUtf8();
     Words words;
     int offset = 0, token = 0;
     bool space = false;
@@ -53,7 +53,7 @@ Words wordsFor(const Segment &line) {
             const auto c = text.at(i);
             const int length = c.isHighSurrogate() ? 2 : 1;
             while (token < tokenEnds.size() && tokenEnds[token] <= offset) ++token;
-            if (c.isLetterOrNumber() && token < line.tokens.size()) {
+            if (timed && c.isLetterOrNumber() && token < line.tokens.size()) {
                 const auto &t = line.tokens.at(token);
                 if (!letters) start = t.time;
                 end = t.time;
@@ -197,9 +197,9 @@ void split(const Words &words, QList<Phrase> &out) {
         for (int j = i+1; j <= n; ++j) {
             const auto &last = words[j-1];
             size += last.width + int(j > i+1 && last.space);
-            if (size <= 42) firstLine = size;
+            if (size <= 42) firstLine = size + int(j < n && words[j].space);
             const int span = last.end - words[i].start;
-            if (j > i+1 && (size > 84 || span > 7200 || size - firstLine > 43)) break;
+            if (j > i+1 && (span > 7200 || size - firstLine > 42)) break;
             if (j > i+1) pauses += std::max(0, last.start - words[j-2].end - 550) * .026;
             const int available = j < n ? words[j].start - words[i].start : span + 550;
             double cost = 4 + std::max(0, size-62) * .22 + std::max(0, span-5300) * .006 +
@@ -264,7 +264,10 @@ Segments layout(const Segments &lines, int duration) {
         fallback.append({start, end, text, {}});
         auto words = wordsFor(line);
         if (!align(words, line)) {
-            parts.append({start, end, int(text.size()), text, false});
+            // Unreliable word times still permit wrapping a long line.
+            const auto size = width(words, 0, int(words.size()));
+            const auto raw = words.isEmpty() ? text : wrap(words, 0, int(words.size()), size);
+            parts.append({start, end, size, raw, false});
             continue;
         }
         split(words, parts);

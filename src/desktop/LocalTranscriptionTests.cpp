@@ -2,6 +2,7 @@
 #include "TranscriptionLanguage.h"
 #include <QCoreApplication>
 #include <QElapsedTimer>
+#include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcess>
@@ -191,7 +192,8 @@ int main(int argc, char **argv) {
     task.saveTo(QUrl::fromLocalFile(dir.filePath("not a directory")));
     CHECK(!task.error().isEmpty() && task.resultPath() == cached && QFile::exists(cached));
     task.saveBeside();
-    CHECK(task.error().isEmpty() && task.saved() && task.resultPath() != collision && !selected);
+    CHECK(task.error().isEmpty() && task.saved() && !selected);
+    CHECK(QFileInfo(task.resultPath()).fileName() == "video with spaces.Whisper Standard (2).ja.srt");
     CHECK(original.open(QFile::ReadOnly) && original.readAll() == "other");
     const auto saved = task.resultPath();
     task.start("base", false, "ja");

@@ -46,6 +46,11 @@ int main(int argc, char **argv) {
     CHECK(split.size() == 2 && split[0].end < 2600 && split[1].start > 4600);
     const auto raw = layout({{40, 810, "Test"}, {810, 810, "bad"}, {2000, 2100, " "}}, 3000);
     CHECK(raw.size() == 1 && raw[0].start == 40 && raw[0].end == 810 && raw[0].text == "Test");
+    const QString longLine = "A line with no reliable word times can still wrap at a word boundary.";
+    const auto wrapped = layout({{150, 3120, longLine}}, 4000);
+    CHECK(wrapped.size() == 1 && wrapped[0].start == 150 && wrapped[0].end == 3120);
+    CHECK(wrapped[0].text.contains('\n') && wrapped[0].text.simplified() == longLine);
+    for (const auto &row : wrapped[0].text.split('\n')) CHECK(row.size() <= 42);
     const auto beyond = layout({{30, 810, "Test", {{"Test", 20000}}}}, 3000);
     CHECK(beyond.size() == 1 && beyond.first().start == 30 && beyond.first().end == 810);
     for (const QString text : {QStringLiteral("「ちょっと待ってください！」何も知らない彼には、その言葉がとても不思議に聞こえた。"),
