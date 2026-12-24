@@ -105,9 +105,13 @@ apt-get install -y --no-install-recommends "${dependencies[@]}"
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-fetch() {
-    curl --fail --silent --show-error --location --proto =https --retry 3 -o "$work/$1" "$2"
+download() {
+    # Plain --retry skips connection resets during the TLS handshake.
+    curl --fail --silent --show-error --location --proto =https --retry 3 --retry-all-errors -o "$work/$1" "$2"
     echo "$3  $work/$1" | sha256sum --check
+}
+fetch() {
+    download "$@"
     tar -xf "$work/$1" -C "$work"
 }
 github=https://github.com
@@ -126,12 +130,8 @@ fetch wayland.tar.xz "$freedesktop/wayland/wayland/-/releases/$wayland/downloads
 fetch wayland-protocols.tar.xz "$freedesktop/wayland/wayland-protocols/-/releases/$wayland_protocols/downloads/wayland-protocols-$wayland_protocols.tar.xz" $wayland_protocols_sha256
 fetch nv-codec-headers.tar.gz "$github/FFmpeg/nv-codec-headers/releases/download/n$nv_codec_headers/nv-codec-headers-$nv_codec_headers.tar.gz" $nv_codec_headers_sha256
 fetch libva.tar.bz2 "$github/intel/libva/releases/download/$libva/libva-$libva.tar.bz2" $libva_sha256
-curl --fail --silent --show-error --location --proto =https --retry 3 -o "$work/linuxdeploy" \
-    "$github/linuxdeploy/linuxdeploy/releases/download/$linuxdeploy/linuxdeploy-$(uname -m).AppImage"
-echo "$linuxdeploy_sha256  $work/linuxdeploy" | sha256sum --check
-curl --fail --silent --show-error --location --proto =https --retry 3 -o "$work/runtime" \
-    "$github/AppImage/type2-runtime/releases/download/$runtime/runtime-$(uname -m)"
-echo "$runtime_sha256  $work/runtime" | sha256sum --check
+download linuxdeploy "$github/linuxdeploy/linuxdeploy/releases/download/$linuxdeploy/linuxdeploy-$(uname -m).AppImage" "$linuxdeploy_sha256"
+download runtime "$github/AppImage/type2-runtime/releases/download/$runtime/runtime-$(uname -m)" "$runtime_sha256"
 chmod +x "$work/linuxdeploy"
 
 # aqt fetches Qt. 22.04's Meson is older than mpv and libplacebo need, and libplacebo
