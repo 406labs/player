@@ -30,6 +30,8 @@ check_version env -u APPIMAGE_EXTRACT_AND_RUN "$image" --appimage-extract-and-ru
 tools=$work/squashfs-root/usr/bin
 "$tools/player-whisper" --version
 test -s "$work/squashfs-root/usr/share/doc/player/whisper-LICENSE.txt"
+test -s "$work/squashfs-root/usr/share/doc/player/NotoSansCJK-LICENSE.txt"
+test -s "$work/squashfs-root/usr/share/player/NotoSansCJK-Regular.ttc"
 # The system's libwayland-client and libstdc++ stand in for bundled copies, so check every
 # function the AppImage calls, not just every library.
 missing=$(find "$work/squashfs-root" -type f \( -name '*.so*' -o -perm -u+x \) -exec ldd -r {} + 2>/dev/null |

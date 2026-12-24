@@ -9,6 +9,7 @@
 #include <QMutex>
 #include <QCache>
 #include <QElapsedTimer>
+#include <QTemporaryDir>
 #include <QTimer>
 #include <QVariant>
 #include <QUrl>
@@ -302,6 +303,8 @@ private:
     void showPreview(qint64 usec, const QImage &image, bool draft = false);
     void command(const QStringList &arguments);
     const bool headless;
+    // libass can open the fallback on any cue, until the video deck is gone.
+    std::optional<QTemporaryDir> subtitleConfig;
     std::vector<std::unique_ptr<Deck>> decks;
     Deck *active = nullptr, *outgoing = nullptr;
     std::optional<Next> next;

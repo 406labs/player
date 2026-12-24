@@ -89,7 +89,7 @@ dependencies=(
     libxpresent-dev libxrandr-dev libxss-dev libwayland-client0 libwayland-cursor0 libwayland-egl1
     libsecret-tools "libssl3$t64" libdbus-1-3 libfontconfig1 "libglib2.0-0$t64" libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1
     libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 libxkbcommon-x11-0
-    dbus fonts-dejavu-core libgl1-mesa-dri xauth xvfb
+    dbus fonts-dejavu-core fonts-noto-cjk libgl1-mesa-dri xauth xvfb
 )
 # A signed index can list packages that security.ubuntu.com still returns 404 for.
 # Retry downloads only, keeping the security pocket and Ubuntu's signing keys intact.
@@ -240,6 +240,7 @@ cp "${entry[0]}" "$app/"
 cp "$build/player.png" "$app/$id.png"
 # Player copies these into the user's app menu.
 cp "${entry[0]}" "$build/player.png" "$here/linux/player_emblem.py" "$app/usr/share/player/"
+cp /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc "$app/usr/share/player/"
 ln -s "$id.png" "$app/.DirIcon"
 ln -s usr/bin/player "$app/AppRun"
 printf '[Paths]\nPrefix=..\n' > "$app/usr/bin/qt.conf"
@@ -274,6 +275,7 @@ APPIMAGE_EXTRACT_AND_RUN=1 "$work/linuxdeploy" --appdir "$app" --deploy-deps-onl
 doc=$app/usr/share/doc
 mkdir -p "$doc"/{player,mpv,ffmpeg,dav1d,libplacebo,libdisplay-info,chromaprint,librist,libjxl,highway,libva}
 cp "$here/../../LICENSE" "$build/whisper-LICENSE.txt" "$doc/player/"
+cp /usr/share/doc/fonts-noto-cjk/copyright "$doc/player/NotoSansCJK-LICENSE.txt"
 cp "$work/mpv-$mpv"/{Copyright,LICENSE.GPL,LICENSE.LGPL} "$doc/mpv/"
 cp "$work/ffmpeg-$ffmpeg"/{LICENSE.md,COPYING.GPLv3} "$doc/ffmpeg/"
 cp "$work/dav1d-$dav1d/COPYING" "$doc/dav1d/"

@@ -2369,6 +2369,41 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             clips.dismiss();
         }
         sync->setActive(false);
+        {
+            // Equal-length cues turn into identical rectangles if fallback fails.
+            // 国 has many more bright pixels than the single stroke in 一.
+            const QDir cjk(QFileInfo(originalFile).dir().filePath("CJK"));
+            qualityPrefs->resetSubtitles();
+            player.open(cjk.filePath("Embedded.mkv"));
+            if (!until("embedded Chinese subtitles loaded", [&] {
+                return player.loaded && player.title == "Embedded.mkv" && player.subtitleTracks.size() == 1;
+            })) return false;
+            if (!player.paused) player.togglePause();
+            player.chooseTrack(false, player.subtitleTracks.first().toMap()["trackId"].toInt());
+            const auto differentGlyphs = [&](const char *name) {
+                // A seek publishes its target before the renderer replaces the
+                // last frame. Clear the previous cue before measuring this track.
+                player.seek(7.);
+                if (!until("past the Chinese captions", [&] {
+                    return player.paused && player.position > 6 && whitePixels() < 10;
+                })) return false;
+                player.seek(1.);
+                if (!until("Chinese caption on screen", [&] {
+                    return player.paused && player.position < 3 && whitePixels() > 100;
+                })) return false;
+                const int dense = whitePixels();
+                player.seek(4.);
+                return until(name, [&] {
+                    const int sparse = whitePixels();
+                    return player.position > 3 && sparse > 10 && sparse * 2 < dense;
+                });
+            };
+            if (!differentGlyphs("embedded Chinese glyphs with default font")) return false;
+            qualityPrefs->setProperty("subtitleFont", "Courier New");
+            if (!player.addSubtitles(cjk.filePath("Chinese.srt")) ||
+                !differentGlyphs("external Chinese SRT with a Latin font")) return false;
+            qualityPrefs->resetSubtitles();
+        }
 #include "AudioSyncChecks.inc"
 #include "CrossfadeChecks.inc"
 #include "SleepTimerChecks.inc"
