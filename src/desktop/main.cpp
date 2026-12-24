@@ -10,6 +10,7 @@
 #include "Preferences.h"
 #include "FinderTracking.h"
 #include "OpenSubtitles.h"
+#include "LocalTranscription.h"
 #include "TVmaze.h"
 #include "Segments.h"
 #include "ClipExport.h"
@@ -37,6 +38,7 @@
 #include <QKeyEvent>
 #include <QSinglePointEvent>
 #include <QColorDialog>
+#include <QFileDialog>
 #include <QIcon>
 #include <QCommandLineParser>
 #include <QFileInfo>
@@ -51,6 +53,7 @@
 #include <QQuickRenderControl>
 #include <QQuickWindow>
 #include <QScreen>
+#include <QScopeGuard>
 #include <QSettings>
 #include <QTemporaryDir>
 #include <QSet>
@@ -123,6 +126,15 @@ public:
     bool miniPlayer() const { return mode == Mode::MiniPlayer; }
     bool fullscreen() const { return window.windowState() == Qt::WindowFullScreen; }
     bool shiftHeld() const { return shiftDown; }
+    Q_INVOKABLE QUrl chooseWhisperModel(const QString &model) {
+        if (hidden) return {};
+        return QUrl::fromLocalFile(QFileDialog::getOpenFileName(nullptr, tr("Choose a file for %1").arg(model),
+                                                                {}, tr("GGML models (*.bin)")));
+    }
+    Q_INVOKABLE QUrl chooseSubtitleFolder() {
+        if (hidden) return {};
+        return QUrl::fromLocalFile(QFileDialog::getExistingDirectory(nullptr, tr("Save subtitles in folder")));
+    }
     Q_INVOKABLE QString pickColor(QColor initial) {
         if (hidden) return {};
         const auto color = QColorDialog::getColor(initial, nullptr, tr("Theme color"));
@@ -584,6 +596,21 @@ int main(int argc, char **argv) {
     ClipExport exporter(player);
     QNetworkAccessManager updateNetwork;
     Updates updater(updateNetwork, smoke);
+    QNetworkAccessManager modelNetwork;
+    QString testHelper;
+    if (smoke && qEnvironmentVariable("PLAYER_QT_TRANSCRIPTION_TEST") == "fixture")
+        testHelper = app.applicationDirPath() + "/local-transcription-tests";
+    TranscriptionModels transcriptionModels(modelNetwork, smoke ? settings.filePath("models") : QString(), testHelper);
+    LocalTranscription transcription(transcriptionModels, player.playbackRecord(),
+        [&](const GeneratedSubtitle &track, bool select) { return player.attachGenerated(track, select); },
+        testHelper, smoke ? settings.filePath("transcriptions") : QString());
+    const auto setSource = [&] {
+        transcription.setSource(player.mediaPath(), player.hasVideo, player.duration, player.audioTracks);
+    };
+    QObject::connect(&player, &Playback::mediaChanging, &transcription, &LocalTranscription::clear);
+    QObject::connect(&player, &Playback::subtitleChosen, &transcription, &LocalTranscription::subtitleChosen);
+    QObject::connect(&player, &Playback::tracksChanged, &transcription, setSource);
+    QObject::connect(&player, &Playback::mediaReady, &transcription, setSource);
     // Headless runs never register with the desktop or query file associations.
     const bool desktop = !smoke && app.platformName() != "offscreen" && app.platformName() != "minimal";
     if (desktop && WindowsIntegration::supported()) {
@@ -614,7 +641,11 @@ int main(int argc, char **argv) {
 #endif
     QObject::connect(&engine, &QQmlEngine::quit, &app, &QCoreApplication::quit);
     engine.addImageProvider("frames", images);
-    engine.addImageProvider("history", new HistoryStills);
+    auto *stills = new HistoryStills;
+    engine.addImageProvider("history", stills);
+    // Outstanding image responses can retain the provider past engine teardown.
+    // Drain it after the window closes, while Qt's JPEG plugin is still loaded.
+    const auto drainStills = qScopeGuard([stills] { stills->shutdown(); });
     std::unique_ptr<QQuickWindow> window(offscreen ? new QQuickWindow(control.get()) : new QQuickWindow);
     window->setFormat(format);
     if (offscreen) window->setGraphicsDevice(QQuickGraphicsDevice::fromOpenGLContext(&context));
@@ -629,6 +660,8 @@ int main(int argc, char **argv) {
     engine.rootContext()->setContextProperty("defaultPlayer", &defaultPlayer);
     engine.rootContext()->setContextProperty("defaultAudioPlayer", &defaultAudioPlayer);
     engine.rootContext()->setContextProperty("onlineSubs", &onlineSubs);
+    engine.rootContext()->setContextProperty("transcriptionModels", &transcriptionModels);
+    engine.rootContext()->setContextProperty("transcription", &transcription);
     engine.rootContext()->setContextProperty("tvmaze", &tvmaze);
     engine.rootContext()->setContextProperty("historyModel", &history);
     engine.rootContext()->setContextProperty("nav", &player.navigation);

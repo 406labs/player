@@ -26,12 +26,25 @@ struct SubtitleTiming {
     static QString scaleEffects(const QString &text, double rate);
 };
 
+struct GeneratedSubtitle {
+    QString id, source, externalAudio, detection, language, path, cache;
+    QByteArray sha;
+    bool enhanced = false, warning = false;
+    QString title() const;
+    static QString fingerprint(const QString &video, const QString &externalAudio);
+    bool current(const QString &video) const;
+    QByteArray read(const QString &file) const;
+};
+
 struct PlaybackRecord {
     double position = 0;
     double duration = 0;
     QString audioKey, subtitleKey, aspectRatio;
     QStringList externalSubtitles;
     QVariantList bookmarks;
+
+    QMap<QString, GeneratedSubtitle> generatedSubtitles() const;
+    void rememberGenerated(const GeneratedSubtitle &track);
 
     void updateProgress(double seconds, double length);
     double resumePosition() const;

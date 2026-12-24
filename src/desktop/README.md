@@ -76,6 +76,8 @@ See [release qualification](BETA.md#packaging-updates) for packaging. The defaul
 
 ## Try it
 
+The first CMake configure downloads a pinned [whisper.cpp](https://github.com/ggml-org/whisper.cpp) source archive and checks its SHA-256 digest. For an offline build, supply `-DFETCHCONTENT_SOURCE_DIR_WHISPERCPP=/absolute/path/to/whisper.cpp` with the revision in [Whisper.cmake](Whisper.cmake). The build compiles the engine into `player-whisper` without downloading model weights.
+
 From the repository root, with CMake, a C++17 compiler, Qt 6.4+ Quick, Network, Concurrent, OpenGL and Widgets development files, libchromaprint, libmpv (mpv 0.38 or later), and both ffmpeg and ffprobe on PATH, run
 
 ```sh
@@ -220,6 +222,29 @@ On Linux, saving OpenSubtitles credentials requires a desktop keyring that provi
 - **TVmaze** features start off. Choose posters, episode details, missing episode warnings, season progress, series details, cast or episode order individually. When enabled, lookups can send a series name and episode identifiers to TVmaze. History uses a local frame when no remote image is available. **See Files** includes videos in the folder that have never been opened.
 
 The folder’s History card shows the poster and details for the last video you played. **Choose Show…** applies to episodes of the same series in that folder when Player recognizes an episode tag such as `S01E02` or `1x02`. For a video without a recognized tag, the choice applies only to that file. You may need to choose the show again for previously matched untagged videos.
+
+### Generate subtitles on your computer
+
+Select the audio track you want to hear. Open **Generate subtitles…** from the subtitle picker, the video’s right-click menu or **File**. It works even if the video already has subtitles. Player only starts when you ask. A video with burned-in captions or an empty OpenSubtitles search never triggers an offer.
+
+**Spoken language** starts on **Auto**. Player uses the audio track’s language tag when it recognizes it. Otherwise it samples the audio and asks you to choose a language if the result is uncertain. Override a wrong tag here. This creates a transcript in the spoken language. For example, a Japanese soundtrack produces Japanese subtitles even if your preferred subtitles are Spanish.
+
+Choose a model for this video, or set the default in **Settings → Subtitles → Local transcription**. **Large v3 Turbo Q5** is the default. Base Q5 is the fastest option and Small Q5 needs less memory than Turbo. Large v3 needs more space and time, and results vary by language. Q5 models use compressed weights. For Cantonese, choose Large v3 Turbo Q5 or Large v3.
+
+Click the info button beside **Standard** and **Enhanced** to compare them, even while a job is running.
+
+- **Standard** runs once and aligns the captions to speech, including after pauses.
+- **Enhanced** runs twice and checks long gaps for missed dialogue. It uses Silero to check repeated lines for speech. It can take about twice as long and give the same result.
+
+You only need one Whisper model. In **Settings → Subtitles → Local transcription**, pick a **Default model**. The menu marks models you already have as **Ready** and shows download sizes for the others. Choose **Download…** to review the size and confirm the download from Hugging Face. To prepare a different model for one video, open **Manage models…** in the generation panel. This keeps your saved default.
+
+If you have a local GGML file, select the matching model and use **Already downloaded?** to link it. Player checks the file’s contents and loads the model to verify its type. **Matches Player’s download** means the file has the same SHA-256 checksum as the listed download. **Compatible variant** means it’s a different multilingual file from the same model family.
+
+For **Enhanced mode**, choose **Set up…** to download or link the exact Silero v6.2.0 speech detector. Once a file is ready, choose **Manage…** to see its details. **Unlink** leaves your file in place. **Remove…** deletes only a download managed by Player.
+
+Once the models are ready, generation works offline without an account. Audio and text stay on the computer. Keep watching or seek while the job runs. Click the progress indicator for details or **×** to cancel. To change quality, cancel the current job or wait for it to finish. Changing the video or audio track stops that job.
+
+Player caches the completed SRT and selects it unless you chose another track or turned subtitles off during the job. That choice and any timing corrections are specific to this video. Open **Generate subtitles…** again to **Save beside video** or **Choose folder…**. An existing file keeps its name and contents. If saving fails, the cached track remains playable. You can adjust timing in visual sync and export clips with the selected subtitles.
 
 ### Timing, clips and episode skipping
 

@@ -183,6 +183,15 @@
             })) return false;
             onlineItem("onlineQuery")->setProperty("text", "Episode 10");
             auto *alert = onlineItem("onlineAlert");
+            fixture.emptySearch = true;
+            click(onlineItem("onlineSearchButton"), .5);
+            if (!until("empty online search never starts or suggests local generation", [&] {
+                auto *local = root.findChild<QObject *>("generatePanel");
+                auto *task = qmlContext(&root)->contextProperty("transcription").value<QObject *>();
+                return !service->busy() && onlineItem("onlineEmpty")->isVisible() && local &&
+                    !local->property("visible").toBool() && task && !task->property("busy").toBool();
+            })) return false;
+            fixture.emptySearch = false;
             const auto beforeRedirect = fixture.requests.size();
             fixture.responses = {301, 200};
             // Change field order even when the fixture is too small for a movie hash.

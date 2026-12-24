@@ -106,6 +106,7 @@ private:
                 break;
             }
         }
+        if (cancelled || decoder.exitStatus() != QProcess::NormalExit || decoder.exitCode()) return {};
         return QImage::fromData(decoder.readAllStandardOutput(), "JPEG");
     }
     static QString keptStill(const QString &path, bool audio) {
@@ -221,7 +222,7 @@ QStringList HistoryStills::arguments(const QString &path, double seconds) {
 QQuickImageResponse *HistoryStills::requestImageResponse(const QString &id, const QSize &) {
     auto *response = new StillResponse;
     pool.start([this, id, response] {
-        response->extract(id, frames, failures);
+        if (!closing) response->extract(id, frames, failures);
         emit response->finished();
     });
     return response;

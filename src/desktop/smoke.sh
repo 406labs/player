@@ -153,6 +153,13 @@ tone 610 14 "$tmp/Sleep/Tones/2.flac"
 tone 520 14 "$tmp/Sleep/Tones/3.flac"
 # A video behind an audio suffix.
 ffmpeg -nostdin -loglevel error -i "$tmp/Episode 2.mkv" -map 0:v -map 0:a:0 -c copy -f mp4 "$tmp/Blend/Hidden/2.m4a"
+# Source builds exercise the process handoff with a controlled decoder.
+# Installed packages still run the menu, consent and model setup checks.
+if [ -z "${PLAYER_QT_SOAK_SECONDS:-}" ]; then
+    kind=ui
+    if [ -x "$(dirname "$binary")/local-transcription-tests" ]; then kind=fixture; fi
+    PLAYER_QT_TRANSCRIPTION_TEST="$kind" "$binary" --headless "$tmp/Episode 2.mkv"
+fi
 if [ -n "${PLAYER_QT_SOAK_SECONDS:-}" ]; then
     "$binary" --headless --soak "$PLAYER_QT_SOAK_SECONDS" "$tmp/Episode 2.mkv"
 elif [ "$#" -ge 2 ]; then

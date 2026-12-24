@@ -206,6 +206,7 @@ bool Playback::addSubtitles(const QString &path) {
     if (mpv_command(handle(), args) < 0) { fail(tr("Cannot load subtitles from %1").arg(path)); return false; }
     mpv_set_property_string(handle(), "sub-visibility", "yes");
     refreshTracks();
+    emit subtitleChosen();
     if (!record.externalSubtitles.contains(canonical)) record.externalSubtitles.append(canonical);
     record.subtitleKey = subtitleKey;
     for (const auto &entry : std::as_const(subtitleTracks))
@@ -331,6 +332,7 @@ void Playback::chooseTrack(bool audio, int id) {
     if ((audio || id) && index == tracks.size()) return;
     const auto choice = id ? tracks.at(index).toMap() : QVariantMap{};
     if (!selectTrack(audio, id)) return;
+    if (!audio) emit subtitleChosen();
     TrackPreferences::remember(audio, choice);
     if (audio) record.audioKey = audioKey;
     else record.subtitleKey = id ? subtitleKey : "off";
@@ -353,8 +355,69 @@ bool Playback::selectTrack(bool audio, int id) {
     refreshTracks();
     return true;
 }
+int Playback::externalTrack(const QString &path) const {
+    if (path.isEmpty()) return -1;
+    const QFileInfo fileInfo(path);
+    for (const auto &entry : subtitleTracks) {
+        const auto track = entry.toMap();
+        const auto external = track.value("external").toString();
+        if (!external.isEmpty() && QFileInfo(external) == fileInfo) return track.value("trackId").toInt();
+    }
+    return -1;
+}
+
+bool Playback::attachGenerated(const GeneratedSubtitle &track, bool select) {
+    if (!loaded || !track.current(file) || track.read(track.path).isEmpty()) return false;
+    const auto old = record.generatedSubtitles().value(track.id);
+    const int oldId = old.path != track.path ? externalTrack(old.path) : -1;
+    const bool replacing = oldId > 0 && subtitleKey == PlaybackStore::trackKey(false, 0, -1, {}, {}, {}, old.path);
+    int visible = 1;
+    mpv_get_property(handle(), "sub-visibility", MPV_FORMAT_FLAG, &visible);
+    int id = externalTrack(track.path);
+    if (id < 0) {
+        const auto path = track.path.toUtf8(), title = track.title().toUtf8(), language = track.language.toUtf8();
+        const char *args[] = {"sub-add", path.constData(), "auto", title.constData(), language.constData(), nullptr};
+        if (mpv_command(handle(), args) < 0) return false;
+        refreshTracks();
+        id = externalTrack(track.path);
+        if (id < 0) return false;
+    }
+    if ((select || replacing) && mpv_set_property_string(handle(), "sid", QByteArray::number(id).constData()) < 0)
+        return false;
+    // Move the timing before refreshing the selected key. SubtitleSync can
+    // immediately request a temporary rendered track for scoped shifts.
+    record.rememberGenerated(track);
+    if (oldId > 0 && oldId != id) {
+        const auto value = QByteArray::number(oldId);
+        const char *args[] = {"sub-remove", value.constData(), nullptr};
+        mpv_command(handle(), args);
+    }
+    if (select) mpv_set_property_string(handle(), "sub-visibility", "yes");
+    refreshTracks();
+    record.subtitleKey = !select && (!visible || subtitleKey.isEmpty()) ? QStringLiteral("off") : subtitleKey;
+    save();
+    return true;
+}
+
 void Playback::restoreTracks() {
-    for (const auto &external : record.externalSubtitles) {
+    refreshTracks();
+    const auto generated = record.generatedSubtitles();
+    QSet<QString> skip;
+    for (auto track : generated) {
+        if (!track.current(file)) {
+            skip.insert(track.path);
+            continue;
+        }
+        if (track.read(track.path).isEmpty()) {
+            if (track.path == track.cache || track.read(track.cache).isEmpty()) skip.insert(track.path);
+            else {
+                track.path = track.cache;
+                record.rememberGenerated(track);
+            }
+        }
+    }
+    for (const auto &external : std::as_const(record.externalSubtitles)) {
+        if (skip.contains(external) || externalTrack(external) > 0) continue;
         const QFileInfo info(external);
         if (!info.isAbsolute() || !info.isFile() || !info.isReadable()) continue;
         const auto path = external.toUtf8();
@@ -393,6 +456,7 @@ void Playback::refreshTracks() {
 }
 Playback::Tracks Playback::listTracks(const mpv_node &tracks) const {
     Tracks found;
+    const auto generated = record.generatedSubtitles();
     if (tracks.format == MPV_FORMAT_NODE_ARRAY) {
         for (int i = 0; i < tracks.u.list->num; ++i) {
             const auto &track = tracks.u.list->values[i];
@@ -426,6 +490,15 @@ Playback::Tracks Playback::listTracks(const mpv_node &tracks) const {
             if (type == "sub" && id == renderedSubtitleId) {
                 found.rendered = selected;
                 continue;
+            }
+            if (type == "sub" && !external.isEmpty()) {
+                for (const auto &result : generated) {
+                    if (QFileInfo(result.path) != QFileInfo(external)) continue;
+                    name = result.title();
+                    language = result.language;
+                    metadata.insert("generated", true);
+                    break;
+                }
             }
             const auto key = PlaybackStore::trackKey(type == "audio", id, stream, codec, name, language, external);
             if (selected) (type == "audio" ? found.audioKey : found.subtitleKey) = key;
@@ -566,7 +639,10 @@ void Playback::openAdjacent(int direction) {
     openEpisode(index);
     if (title == name) emit indicatorRequested(icon, message, -1);
 }
-void Playback::toggleSubtitles() { command({"cycle", "sub-visibility"}); }
+void Playback::toggleSubtitles() {
+    if (loaded) emit subtitleChosen();
+    command({"cycle", "sub-visibility"});
+}
 void Playback::stepFrame(bool back) {
     if (!back) {
         backstepAfterRestart = false;

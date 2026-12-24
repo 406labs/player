@@ -1,0 +1,73 @@
+#pragma once
+#include "TranscriptionModels.h"
+#include "PlaybackStore.h"
+#include <QTemporaryDir>
+#include <functional>
+#include <memory>
+
+class QProcess;
+
+class LocalTranscription final : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(bool available READ available NOTIFY changed)
+    Q_PROPERTY(QString track READ track NOTIFY changed)
+    Q_PROPERTY(QString audioLanguage READ audioLanguage NOTIFY changed)
+    Q_PROPERTY(QString unavailable READ unavailable NOTIFY changed)
+    Q_PROPERTY(QVariantList languages READ languages CONSTANT)
+    Q_PROPERTY(QString resultPath READ resultPath NOTIFY changed)
+    Q_PROPERTY(bool saved READ saved NOTIFY changed)
+    Q_PROPERTY(QString resultTitle READ resultTitle NOTIFY changed)
+    Q_PROPERTY(bool busy READ busy NOTIFY changed)
+    Q_PROPERTY(QString status READ status NOTIFY changed)
+    Q_PROPERTY(QString error READ error NOTIFY changed)
+    Q_PROPERTY(double progress READ progress NOTIFY changed)
+public:
+    using Attach = std::function<bool(const GeneratedSubtitle &, bool select)>;
+    LocalTranscription(TranscriptionModels &models, const PlaybackRecord &record, Attach attach,
+                       QString helper = {}, QString cache = {});
+    ~LocalTranscription() override;
+    void setSource(const QString &video, bool hasVideo, double duration, const QVariantList &tracks);
+    void clear();
+    bool available() const { return unavailable().isEmpty(); }
+    QString unavailable() const;
+    QString track() const { return audio.value("label").toString(); }
+    QVariantList languages() const;
+    QString audioLanguage() const;
+    Q_INVOKABLE QString languageIssue(const QString &model, const QString &language) const;
+    bool busy() const { return bool(job); }
+    QString status() const;
+    QString error() const { return failure; }
+    double progress() const;
+    Q_INVOKABLE void start(const QString &model, bool enhanced, const QString &language,
+                           const QStringList &approved = {});
+    Q_INVOKABLE void cancel();
+    void subtitleChosen();
+    QString resultPath() const { return last.path; }
+    bool saved() const { return !last.path.isEmpty() && last.path != last.cache; }
+    QString resultTitle() const;
+    Q_INVOKABLE void saveBeside();
+    Q_INVOKABLE void saveTo(const QUrl &folder);
+signals:
+    void changed();
+    void generated();
+private:
+    struct Job;
+    TranscriptionModels &models;
+    const PlaybackRecord &record;
+    const Attach attach;
+    const QString helper, cache;
+    GeneratedSubtitle last;
+    QString media, message, failure;
+    QVariantMap audio;
+    double seconds = 0, fraction = -1;
+    std::unique_ptr<Job> job;
+    QProcess *child = nullptr;
+    bool current() const;
+    void stop(const QString &reason = {});
+    void prepare();
+    void extract();
+    void decode();
+    void finish(const QString &language);
+    bool reuse();
+    void publish(GeneratedSubtitle result);
+};

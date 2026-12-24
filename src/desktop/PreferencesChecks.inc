@@ -504,7 +504,43 @@
             if (!until("subtitle settings opens", [&] {
                 return item("subtitleSizeSlider") && item("subtitleSizeSlider")->isVisible();
             })) return false;
-            if (!shot("subtitles")) return false;
+            {
+                auto *card = item("localTranscriptionSettings");
+                auto *scroll = item("settingsScroll");
+                if (!card || !scroll) return false;
+                const auto control = [&](const char *name) { return visualChild(card, name); };
+                auto *model = control("defaultTranscriptionModelInput");
+                auto *setup = control("modelDetails-silero");
+                auto *detector = control("linkModel-silero");
+                if (!until("Subtitles offers one model at a time and keeps Enhanced optional", [&] {
+                    return model && model->property("count").toInt() == 4 && model->property("displayText").toString().contains("Turbo") &&
+                           control("downloadModel-turbo") && control("linkModel-turbo") && !control("linkModel-base") &&
+                           setup && setup->isVisible() && detector && !detector->isVisible();
+                }) || !shot("subtitles")) return false;
+                const auto inView = [&](QQuickItem *button) {
+                    const auto box = button->mapRectToItem(scroll, button->boundingRect());
+                    return button->isVisible() && box.top() >= 0 && box.bottom() <= scroll->height();
+                };
+                setup->forceActiveFocus(Qt::TabFocusReason);
+                if (!until("keyboard reaches the optional speech detector", [&] { return inView(setup); }) ||
+                    !shot("local-models")) return false;
+                click(setup, .5);
+                if (!until("opening Enhanced setup scrolls its file actions into view", [&] { return inView(detector); })) return false;
+                click(setup, .5);
+                model->forceActiveFocus(Qt::TabFocusReason);
+                keyPress(Qt::Key_Up);
+                if (!until("changing the default swaps the file actions without downloading", [&] {
+                    return QSettings().value("transcription/preferred") == "small" && control("downloadModel-small") &&
+                           !control("downloadModel-turbo") && !detector->isVisible();
+                })) return false;
+                keyPress(Qt::Key_Down);
+                if (!until("the recommended model can be restored", [&] {
+                    return QSettings().value("transcription/preferred") == "turbo" && control("linkModel-turbo");
+                })) return false;
+                auto *reset = item("resetSubtitles");
+                reset->forceActiveFocus(Qt::TabFocusReason);
+                if (!until("the style and timing reset is reachable below model setup", [&] { return inView(reset); })) return false;
+            }
             auto number = [&](const char *key) {
                 double value = -1;
                 mpv_get_property(player.handle(), key, MPV_FORMAT_DOUBLE, &value);

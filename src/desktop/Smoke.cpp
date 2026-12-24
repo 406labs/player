@@ -2,6 +2,7 @@
 #include "DesktopMenus.h"
 #include "AppIcon.h"
 #include "OpenSubtitlesChecks.h"
+#include "LocalTranscription.h"
 #include "ClipExport.h"
 #include "Segments.h"
 #include "FinderTracking.h"
@@ -16,6 +17,7 @@
 #include <QAnimationDriver>
 #include <QPointer>
 #include <QCoreApplication>
+#include <QProcess>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QEnterEvent>
@@ -42,13 +44,13 @@
 #include <QStyleHints>
 #include <QTemporaryDir>
 #include <QThread>
+#include <QTimer>
 #include <cmath>
 #include "PlaybackSoak.h"
 #include "RenderBenchmark.h"
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
 #include <QEventLoop>
-#include <QTimer>
 
 // An offscreen render control can't exercise native swaps while the user
 // switches Settings pages over the playing video.
@@ -213,7 +215,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             advance();
         }
     };
-    auto until = [&](const char *name, auto passed, SlideClock *clock = nullptr) {
+    auto until = [&](const char *name, auto passed, SlideClock *clock = nullptr, int limitMs = 12000) {
         QElapsedTimer timeout; timeout.start();
         do {
             processSmokeEvents();
@@ -221,8 +223,12 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             frame();
             if (!player.error.isEmpty()) break;
             if (passed()) { qInfo("PASS %s", name); return true; }
-            QThread::msleep(15);
-        } while (timeout.elapsed() < 12000);
+            // Keep draining subprocess pipes between frames. A blocking
+            // 15 ms sleep can last 250 ms in a background macOS bundle.
+            QEventLoop wait;
+            QTimer::singleShot(15, Qt::PreciseTimer, &wait, &QEventLoop::quit);
+            wait.exec(QEventLoop::ExcludeUserInputEvents);
+        } while (timeout.elapsed() < limitMs);
         if (!output.isEmpty()) capture().save(output + ".failed.png");
         qCritical().noquote() << "FAIL" << name << player.error << "time" << player.position << "/" << player.duration;
         return false;
@@ -252,6 +258,34 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         History &history = player.history;
         const auto originalFile = QFileInfo(QCoreApplication::arguments().last()).canonicalFilePath();
         if (!until("playback and correctly oriented video pixels", [&] { return player.position > .1 && orientedVideo(); })) return false;
+        QFocusEvent focusIn(QEvent::FocusIn);
+        QCoreApplication::sendEvent(&window, &focusIn);
+        const auto keyPress = [&](Qt::Key key, Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
+            QKeyEvent press(QEvent::KeyPress, key, modifiers, key == Qt::Key_Space ? " " : "");
+            QCoreApplication::sendEvent(&window, &press);
+            QKeyEvent release(QEvent::KeyRelease, key, modifiers);
+            QCoreApplication::sendEvent(&window, &release);
+            return press.isAccepted();
+        };
+        const auto mouse = [&](QPointF point, QEvent::Type type, Qt::MouseButtons buttons,
+                               Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
+            const auto button = type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton;
+            QMouseEvent event(type, point, point, window.mapToGlobal(point), button, buttons, modifiers);
+            QCoreApplication::sendEvent(&window, &event);
+        };
+        const auto pointer = [&](QQuickItem *item, qreal fraction, QEvent::Type type) {
+            mouse(item->mapToScene({item->width()*fraction, item->height()/2}), type,
+                  type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton);
+        };
+        const auto click = [&](QQuickItem *item, qreal fraction) {
+            if (!item) { player.fail("Missing control"); return; }
+            pointer(item, fraction, QEvent::MouseButtonPress);
+            pointer(item, fraction, QEvent::MouseButtonRelease);
+        };
+        if (qEnvironmentVariableIsSet("PLAYER_QT_TRANSCRIPTION_TEST")) {
+#include "TranscriptionChecks.inc"
+            return true;
+        }
         char *hwdec = mpv_get_property_string(player.handle(), "hwdec-current");
         const QByteArray startingDecoder(hwdec);
         qInfo("Active video decoder backend: %s", hwdec ? hwdec : "unreported");
@@ -265,15 +299,6 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         auto *bar = item("feedbackProgress");
         auto *toggle = root.findChild<QObject *>("togglePlayback");
         if (!timeline || !picture || !pip || !feedback || !feedbackMessage || !feedbackChapter || !bar || !toggle) return false;
-        QFocusEvent focusIn(QEvent::FocusIn);
-        QCoreApplication::sendEvent(&window, &focusIn);
-        const auto keyPress = [&](Qt::Key key, Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
-            QKeyEvent press(QEvent::KeyPress, key, modifiers, key == Qt::Key_Space ? " " : "");
-            QCoreApplication::sendEvent(&window, &press);
-            QKeyEvent release(QEvent::KeyRelease, key, modifiers);
-            QCoreApplication::sendEvent(&window, &release);
-            return press.isAccepted();
-        };
         if (!until("History releases keyboard focus on playback", [&] {
             return window.activeFocusItem() == video;
         })) return false;
@@ -302,21 +327,6 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             return true;
         };
         if (!resizeVideo()) return false;
-        const auto mouse = [&](QPointF point, QEvent::Type type, Qt::MouseButtons buttons,
-                               Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
-            const auto button = type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton;
-            QMouseEvent event(type, point, point, window.mapToGlobal(point), button, buttons, modifiers);
-            QCoreApplication::sendEvent(&window, &event);
-        };
-        const auto pointer = [&](QQuickItem *item, qreal fraction, QEvent::Type type) {
-            mouse(item->mapToScene({item->width()*fraction, item->height()/2}), type,
-                  type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton);
-        };
-        const auto click = [&](QQuickItem *item, qreal fraction) {
-            if (!item) { player.fail("Missing control"); return; }
-            pointer(item, fraction, QEvent::MouseButtonPress);
-            pointer(item, fraction, QEvent::MouseButtonRelease);
-        };
         const auto previewVisible = [&] {
             if (!picture->isVisible() || picture->height() < 30) return false;
             const auto im = capture();
@@ -1826,6 +1836,14 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         })) return false;
 #include "PreferencesChecks.inc"
 #include "OnlineChecks.inc"
+        // The settings and search checks can use up the 12-second video.
+        // Leave frames for mpv to apply both ratios and, later, for the clip export.
+        const auto playFromMiddle = [&](const char *name) {
+            if (player.paused) player.togglePause();
+            player.seek(4);
+            return until(name, [&] { return !player.paused && player.position > 4 && player.position < 6; });
+        };
+        if (!playFromMiddle("video plays from the middle before the playback menu")) return false;
         auto *menu = root.findChild<QObject *>("playbackMenu");
         const auto openSubmenu = [&](QQuickItem *row) {
             // Qt can close the submenu on the next hover update if the last
@@ -1894,13 +1912,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             QTemporaryDir folder;
             if (!folder.isValid() || !prefs) return false;
             prefs->setProperty("clipFolder", folder.filePath("Clips"));
-            // Earlier checks can leave this 12-second video at EOF or just short of it.
-            // Give the export and the sleep warning time to appear while it plays.
-            if (player.paused) player.togglePause();
-            player.seek(4);
-            if (!until("video plays from the middle before clip export", [&] {
-                return !player.paused && player.position > 4 && player.position < 6;
-            })) return false;
+            if (!playFromMiddle("video plays from the middle before clip export")) return false;
             auto *clipRow = item("menuClip");
             if (!clipRow || !clipRow->isVisible() || !clipRow->isEnabled()) return false;
             openSubmenu(clipRow);

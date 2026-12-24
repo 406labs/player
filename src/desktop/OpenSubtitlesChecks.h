@@ -47,7 +47,7 @@ public:
     QList<int> responses;
     QList<QUrl> redirects;
     bool validLoginBody = true;
-    bool holdKeyCheck = false;
+    bool holdKeyCheck = false, emptySearch = false;
     QByteArray featureResponse = R"({"data":[]})";
     QByteArray token = "session-fixture";
     bool storeAvailable = true;
@@ -90,6 +90,8 @@ public:
                 request.url().host() == "api.opensubtitles.com";
             return new Reply(this, code, R"({"token":")" + token + R"(","base_url":"vip-api.opensubtitles.com"})");
         }
+        if (path == "/api/v1/subtitles" && emptySearch)
+            return new Reply(this, code, R"({"total_pages":1,"data":[]})");
         if (path == "/api/v1/subtitles")
             return new Reply(this, code, R"({"total_pages":2,"data":[{"attributes":{"language":"en","release":"Sample release","download_count":10,"files":[{"file_id":42,"file_name":"Episode 10.srt"}]}}]})");
         if (path == "/api/v1/download")

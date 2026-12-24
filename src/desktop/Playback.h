@@ -128,6 +128,8 @@ public:
     Q_INVOKABLE void toggleMute() { setVolume(level ? 0 : unmuted); }
     Q_INVOKABLE void chooseSubtitles();
     Q_INVOKABLE bool addSubtitles(const QString &path);
+    const PlaybackRecord &playbackRecord() const { return record; }
+    bool attachGenerated(const GeneratedSubtitle &track, bool select);
     Q_INVOKABLE void toggleSubtitles();
     Q_INVOKABLE void togglePause();
     Q_INVOKABLE void seek(double seconds);
@@ -157,6 +159,7 @@ signals:
     void rendererConfigured(bool software);
     void videoAspectChanged();
     void subtitleTimingChanged();
+    void subtitleChosen();
     void subtitleLineChanged();
     void audioDelayEdited(double previous);
     void changed();
@@ -235,6 +238,7 @@ private:
     void finishPlayback();
     void applyTiming(bool audio, const QString &key);
     void restoreTracks();
+    int externalTrack(const QString &path) const;
     void stepFrame(bool back);
     void restoreDecoder();
     QByteArray savedDecoder;

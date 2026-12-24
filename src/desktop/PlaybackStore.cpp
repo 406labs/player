@@ -442,6 +442,74 @@ void PlaybackRecord::setDelay(bool audio, const QString &key, double seconds) {
     }
 }
 
+QString GeneratedSubtitle::title() const {
+    return enhanced ? QStringLiteral("Whisper Enhanced") : QStringLiteral("Whisper Standard");
+}
+
+QString GeneratedSubtitle::fingerprint(const QString &video, const QString &externalAudio) {
+    QJsonArray inputs;
+    for (const auto &path : externalAudio.isEmpty() ? QStringList{video} : QStringList{video, externalAudio}) {
+        const QFileInfo info(path);
+        if (!info.isFile() || !info.isReadable()) return {};
+        inputs.append(QJsonArray{info.canonicalFilePath(), info.size(), info.lastModified().toMSecsSinceEpoch()});
+    }
+    return digest(QString::fromUtf8(QJsonDocument(inputs).toJson(QJsonDocument::Compact)));
+}
+
+bool GeneratedSubtitle::current(const QString &video) const {
+    return !source.isEmpty() && source == fingerprint(video, externalAudio);
+}
+
+QByteArray GeneratedSubtitle::read(const QString &file) const {
+    QFile input(file);
+    if (!QFileInfo(file).isAbsolute() || !input.open(QFile::ReadOnly) || input.size() > 5'000'000) return {};
+    const auto bytes = input.read(5'000'001);
+    if (bytes.isEmpty() || QCryptographicHash::hash(bytes, QCryptographicHash::Sha256) != sha) return {};
+    return bytes;
+}
+
+QMap<QString, GeneratedSubtitle> PlaybackRecord::generatedSubtitles() const {
+    QMap<QString, GeneratedSubtitle> tracks;
+    const auto entries = data.value("generatedSubtitles").toObject();
+    for (auto it = entries.begin(); it != entries.end(); ++it) {
+        const auto fields = it.value().toObject();
+        GeneratedSubtitle entry;
+        entry.id = it.key();
+        entry.source = fields.value("source").toString();
+        entry.externalAudio = fields.value("audio").toString();
+        entry.detection = fields.value("detection").toString();
+        entry.language = fields.value("language").toString();
+        entry.path = fields.value("path").toString();
+        entry.cache = fields.value("cache").toString();
+        entry.sha = QByteArray::fromHex(fields.value("sha").toString().toLatin1());
+        entry.enhanced = fields.value("enhanced").toBool();
+        entry.warning = fields.value("warning").toBool();
+        if (!entry.path.isEmpty() && entry.sha.size() == 32) tracks.insert(entry.id, entry);
+    }
+    return tracks;
+}
+
+void PlaybackRecord::rememberGenerated(const GeneratedSubtitle &track) {
+    auto entries = data.value("generatedSubtitles").toObject();
+    const auto previous = entries.value(track.id).toObject().value("path").toString();
+    if (!previous.isEmpty() && previous != track.path) {
+        const auto oldKey = PlaybackStore::trackKey(false, 0, -1, {}, {}, {}, previous);
+        const auto newKey = PlaybackStore::trackKey(false, 0, -1, {}, {}, {}, track.path);
+        auto sync = data.value("syncByTrack").toObject();
+        if (sync.contains(oldKey)) {
+            sync.insert(newKey, sync.take(oldKey));
+            data.insert("syncByTrack", sync);
+        }
+        if (subtitleKey == oldKey) subtitleKey = newKey;
+        externalSubtitles.removeAll(previous);
+    }
+    if (!externalSubtitles.contains(track.path)) externalSubtitles.append(track.path);
+    entries.insert(track.id, QJsonObject{{"path", track.path}, {"cache", track.cache},
+        {"sha", QString::fromLatin1(track.sha.toHex())}, {"source", track.source}, {"audio", track.externalAudio},
+        {"detection", track.detection}, {"language", track.language}, {"enhanced", track.enhanced}, {"warning", track.warning}});
+    data.insert("generatedSubtitles", entries);
+}
+
 QString PlaybackStore::trackKey(bool audio, int id, int ffIndex, const QString &codec,
                                 const QString &title, const QString &language, const QString &externalFile) {
     if (!externalFile.isEmpty()) return "external:" + QFileInfo(externalFile).absoluteFilePath();

@@ -6,6 +6,7 @@ PanelPopup {
     required property color accent
     required property bool transcriptEnabled
     signal downloadRequested()
+    signal generationRequested()
     signal syncRequested(bool visual)
     signal audioSyncRequested()
     property string page: ""
@@ -137,6 +138,12 @@ PanelPopup {
                     visible: !tools.audio
                     text: qsTr("Find subtitles online…")
                     onClicked: { tools.close(); tools.downloadRequested() }
+                }
+                ActionRow {
+                    objectName: "generateInPicker"
+                    visible: !tools.audio && playback.hasVideo
+                    text: qsTr("Generate subtitles…")
+                    onClicked: { tools.close(); tools.generationRequested() }
                 }
                 ActionRow {
                     visible: !tools.audio && tools.transcriptEnabled
