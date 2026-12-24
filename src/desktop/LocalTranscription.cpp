@@ -2,7 +2,9 @@
 #include "TranscriptionLanguage.h"
 #include "TranscriptionCues.h"
 #include "WhisperProcess.h"
-#include <QDateTime>
+#include <QJsonArray>
+#include <QSaveFile>
+#include <QTemporaryFile>
 #include <QFileInfo>
 #include <QStandardPaths>
 #include <QStorageInfo>
@@ -14,11 +16,30 @@ namespace {
 constexpr qint64 samplesPerSecond = 16000;
 constexpr qint64 maxSamples = std::numeric_limits<int>::max() - 60 * samplesPerSecond;
 
-QString identity(const QString &path) {
-    const QFileInfo file(path);
-    if (!file.isFile() || !file.isReadable()) return {};
-    return file.canonicalFilePath() + ":" + QString::number(file.size()) + ":" +
-           QString::number(file.lastModified().toMSecsSinceEpoch());
+QString checksum(const QJsonArray &fields) {
+    const auto encoded = QJsonDocument(fields).toJson(QJsonDocument::Compact);
+    return QString::fromLatin1(QCryptographicHash::hash(encoded, QCryptographicHash::Sha256).toHex());
+}
+
+QString copiedFile(const QString &folder, const QString &media, const GeneratedSubtitle &track, const QByteArray &srt) {
+    const QDir dir(folder);
+    QTemporaryFile staged(dir.filePath(".player-XXXXXX"));
+    if (!staged.open() || staged.write(srt) != srt.size() || !staged.flush()) return {};
+    staged.close();
+    const auto base = QFileInfo(media).completeBaseName() + "." + track.title();
+    for (int i = 1; i <= 1000; ++i) {
+        const auto suffix = i == 1 ? QString() : QString(" (%1)").arg(i);
+        const auto destination = dir.filePath(base + suffix + "." + track.language + ".srt");
+        // Same-volume, no-replace rename. A concurrent writer can win the
+        // name between checking it and publishing our copy.
+        if (staged.rename(destination)) {
+            staged.setAutoRemove(false);
+            return QFileInfo(destination).canonicalFilePath();
+        }
+        const QFileInfo collision(destination);
+        if (!collision.exists() && !collision.isSymLink()) return {};
+    }
+    return {};
 }
 
 QString helperFailure(const QString &code, const QString &likely) {
@@ -42,15 +63,23 @@ QString helperFailure(const QString &code, const QString &likely) {
 }
 
 struct LocalTranscription::Job {
-    QString video, source, audio, language, modelId;
+    QString source, language, modelId;
+    GeneratedSubtitle result;
     TranscriptionModels::File model, detector;
     int stream = -1;
-    bool enhanced = false, warning = false;
+    bool enhanced = false, select = true;
     std::unique_ptr<QTemporaryDir> stage;
+
+    QString recipe(const QString &resolved) const {
+        return checksum({"whisper.cpp-1.9.6", "beam-dtw-layout-1", result.source, stream, resolved,
+                         QString::fromLatin1(model.sha), enhanced, QString::fromLatin1(detector.sha)});
+    }
 };
 
-LocalTranscription::LocalTranscription(TranscriptionModels &models, QString helper, QString cache)
-    : models(models), helper(helper.isEmpty() ? WhisperProtocol::executable() : helper),
+LocalTranscription::LocalTranscription(TranscriptionModels &models, const PlaybackRecord &record, Attach attach,
+                                       QString helper, QString cache)
+    : models(models), record(record), attach(std::move(attach)),
+      helper(helper.isEmpty() ? WhisperProtocol::executable() : helper),
       cache(cache.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + "/Transcriptions" : cache) {
     connect(qApp, &QCoreApplication::aboutToQuit, this, &LocalTranscription::clear);
 }
@@ -80,6 +109,7 @@ void LocalTranscription::setSource(const QString &video, bool hasVideo, double d
     if (media == path && audio == selected && duration == seconds) return;
     if (media != path || audio.value("trackId") != selected.value("trackId") ||
         audio.value("stream") != selected.value("stream") || audio.value("external") != selected.value("external")) {
+        last = {};
         stop();
     }
     audio = selected;
@@ -98,12 +128,17 @@ QString LocalTranscription::unavailable() const {
 }
 
 void LocalTranscription::clear() {
+    last = {};
     media.clear();
     audio.clear();
     stop();
 }
 
 void LocalTranscription::cancel() { stop(); }
+
+void LocalTranscription::subtitleChosen() {
+    if (job) job->select = false;
+}
 
 void LocalTranscription::stop(const QString &reason) {
     auto retired = std::move(job);
@@ -116,7 +151,7 @@ void LocalTranscription::stop(const QString &reason) {
 }
 
 bool LocalTranscription::current() const {
-    return job && job->video == identity(media) && job->audio == identity(job->source) &&
+    return job && job->result.current(media) &&
            job->model.current() && (!job->enhanced || job->detector.current());
 }
 
@@ -137,18 +172,19 @@ void LocalTranscription::start(const QString &id, bool enhanced, const QString &
         stop(tr("Download or link the required models in Settings."));
         return;
     }
-    next->video = identity(media);
-    next->source = audio.value("external").toString();
-    if (next->source.isEmpty()) next->source = media;
-    next->audio = identity(next->source);
+    next->result.externalAudio = audio.value("external").toString();
+    next->result.source = GeneratedSubtitle::fingerprint(media, next->result.externalAudio);
+    next->result.enhanced = enhanced;
+    next->source = next->result.externalAudio.isEmpty() ? media : next->result.externalAudio;
     next->stream = audio.value("stream").toInt();
-    if (next->video.isEmpty() || next->audio.isEmpty()) { stop(tr("Can’t read this video or audio track.")); return; }
+    if (next->result.source.isEmpty()) { stop(tr("Can’t read this video or audio track.")); return; }
     next->language = language == "auto" ? TranscriptionLanguage::tag(audio.value("lang").toString()) : language;
     if (next->language.isEmpty()) next->language = "auto";
+    last = {};
     job = std::move(next);
     models.setInUse(id, enhanced);
     failure.clear();
-    extract();
+    if (!reuse()) extract();
 }
 
 void LocalTranscription::extract() {
@@ -216,7 +252,7 @@ void LocalTranscription::decode() {
             stop(tr("The transcription result didn’t match the request. Try again."));
             return;
         }
-        job->warning = result.warning;
+        job->result.warning = result.warning;
         finish(result.language);
     });
     process->run(helper, {{"action", "transcribe"}, {"model", job->model.path},
@@ -225,19 +261,90 @@ void LocalTranscription::decode() {
     emit changed();
 }
 
-void LocalTranscription::finish(const QString &) {
+bool LocalTranscription::reuse() {
+    const auto entries = record.generatedSubtitles();
+    if (job->language == "auto") {
+        job->result.detection = checksum({"samples-1", job->result.source, job->stream, QString::fromLatin1(job->model.sha)});
+        for (const auto &entry : entries) {
+            if (entry.detection == job->result.detection && TranscriptionLanguage::codes().contains(entry.language)) {
+                job->language = entry.language;
+                break;
+            }
+        }
+        if (job->language == "auto") return false;
+    }
+    auto entry = entries.value(job->recipe(job->language));
+    if (entry.language != job->language || !entry.current(media)) return false;
+    auto bytes = entry.read(entry.path);
+    if (bytes.isEmpty() && entry.path != entry.cache) {
+        entry.path = entry.cache;
+        bytes = entry.read(entry.path);
+    }
+    if (!TranscriptionCues::valid(bytes, qRound(seconds * 1000))) return false;
+    if (!job->result.detection.isEmpty()) entry.detection = job->result.detection;
+    publish(entry);
+    return true;
+}
+
+void LocalTranscription::finish(const QString &language) {
     QFile file(job->stage->filePath("result.srt"));
-    if (!file.open(QFile::ReadOnly) ||
-        !TranscriptionCues::valid(file.read(TranscriptionCues::maxBytes + 1), qRound(seconds * 1000))) {
-        stop(tr("No subtitles were produced. Check the audio and language."));
+    if (!file.open(QFile::ReadOnly)) { stop(helperFailure("invalid", {})); return; }
+    const auto bytes = file.read(TranscriptionCues::maxBytes + 1);
+    file.close();
+    if (!TranscriptionCues::valid(bytes, qRound(seconds * 1000))) {
+        stop(helperFailure("invalid", {}));
         return;
     }
-    file.close();
-    const bool warning = job->warning;
+    auto result = job->result;
+    result.id = job->recipe(language);
+    result.language = language;
+    result.sha = QCryptographicHash::hash(bytes, QCryptographicHash::Sha256);
+    const auto path = QDir(cache).filePath(result.id + ".srt");
+    QSaveFile output(path);
+    if (QFileInfo(path).isSymLink() || !QDir().mkpath(cache) || !output.open(QFile::WriteOnly) ||
+        output.write(bytes) != bytes.size() || !current() || !output.commit()) {
+        stop(tr("Couldn’t cache subtitles. Check the disk and source, then try again."));
+        return;
+    }
+    result.cache = result.path = QFileInfo(path).canonicalFilePath();
+    publish(result);
+}
+
+void LocalTranscription::publish(GeneratedSubtitle result) {
+    if (!current()) { stop(tr("The video, audio or model changed. Try again.")); return; }
+    if (!attach(result, job->select)) { stop(tr("Couldn’t load the generated subtitles. Try again.")); return; }
+    last = std::move(result);
     stop();
-    if (warning) {
+    if (last.warning) {
         message = tr("Some repeated lines couldn’t be checked and were kept.");
         emit changed();
     }
     emit generated();
+}
+
+QString LocalTranscription::resultTitle() const {
+    return last.path.isEmpty() ? QString() : last.title() + QStringLiteral(" · ") + TranscriptionLanguage::name(last.language);
+}
+
+void LocalTranscription::saveBeside() {
+    saveTo(QUrl::fromLocalFile(QFileInfo(media).absolutePath()));
+}
+
+void LocalTranscription::saveTo(const QUrl &folder) {
+    if (busy() || last.path.isEmpty() || saved()) return;
+    const auto bytes = last.read(last.cache);
+    if (!last.current(media) || bytes.isEmpty()) {
+        failure = tr("The source or subtitles changed. Generate subtitles again.");
+    } else {
+        auto copy = last;
+        copy.path = folder.isLocalFile() ? copiedFile(folder.toLocalFile(), media, last, bytes) : QString();
+        if (copy.path.isEmpty()) failure = tr("Couldn’t save a copy. Choose a writable folder and retry.");
+        else if (!copy.current(media) || !attach(copy, false))
+            failure = tr("The copy was saved, but Player couldn’t switch to it. The cached track is still available.");
+        else {
+            last = std::move(copy);
+            failure.clear();
+        }
+    }
+    emit changed();
 }

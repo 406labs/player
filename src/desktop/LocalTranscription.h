@@ -1,6 +1,8 @@
 #pragma once
 #include "TranscriptionModels.h"
+#include "PlaybackStore.h"
 #include <QTemporaryDir>
+#include <functional>
 #include <memory>
 
 class QProcess;
@@ -11,12 +13,17 @@ class LocalTranscription final : public QObject {
     Q_PROPERTY(QString track READ track NOTIFY changed)
     Q_PROPERTY(QString unavailable READ unavailable NOTIFY changed)
     Q_PROPERTY(QVariantList languages READ languages CONSTANT)
+    Q_PROPERTY(QString resultPath READ resultPath NOTIFY changed)
+    Q_PROPERTY(bool saved READ saved NOTIFY changed)
+    Q_PROPERTY(QString resultTitle READ resultTitle NOTIFY changed)
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(QString status READ status NOTIFY changed)
     Q_PROPERTY(QString error READ error NOTIFY changed)
     Q_PROPERTY(double progress READ progress NOTIFY changed)
 public:
-    explicit LocalTranscription(TranscriptionModels &models, QString helper = {}, QString cache = {});
+    using Attach = std::function<bool(const GeneratedSubtitle &, bool select)>;
+    LocalTranscription(TranscriptionModels &models, const PlaybackRecord &record, Attach attach,
+                       QString helper = {}, QString cache = {});
     ~LocalTranscription() override;
     void setSource(const QString &video, bool hasVideo, double duration, const QVariantList &tracks);
     void clear();
@@ -30,13 +37,22 @@ public:
     double progress() const { return fraction; }
     Q_INVOKABLE void start(const QString &model, bool enhanced, const QString &language);
     Q_INVOKABLE void cancel();
+    void subtitleChosen();
+    QString resultPath() const { return last.path; }
+    bool saved() const { return !last.path.isEmpty() && last.path != last.cache; }
+    QString resultTitle() const;
+    Q_INVOKABLE void saveBeside();
+    Q_INVOKABLE void saveTo(const QUrl &folder);
 signals:
     void changed();
     void generated();
 private:
     struct Job;
     TranscriptionModels &models;
+    const PlaybackRecord &record;
+    const Attach attach;
     const QString helper, cache;
+    GeneratedSubtitle last;
     QString media, message, failure;
     QVariantMap audio;
     double seconds = 0, fraction = -1;
@@ -47,4 +63,6 @@ private:
     void extract();
     void decode();
     void finish(const QString &language);
+    bool reuse();
+    void publish(GeneratedSubtitle result);
 };

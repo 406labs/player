@@ -587,11 +587,14 @@ int main(int argc, char **argv) {
     Updates updater(updateNetwork, smoke);
     QNetworkAccessManager modelNetwork;
     TranscriptionModels transcriptionModels(modelNetwork, smoke ? settings.filePath("models") : QString());
-    LocalTranscription transcription(transcriptionModels, {}, smoke ? settings.filePath("transcriptions") : QString());
+    LocalTranscription transcription(transcriptionModels, player.playbackRecord(),
+        [&](const GeneratedSubtitle &track, bool select) { return player.attachGenerated(track, select); },
+        {}, smoke ? settings.filePath("transcriptions") : QString());
     const auto setSource = [&] {
         transcription.setSource(player.mediaPath(), player.hasVideo, player.duration, player.audioTracks);
     };
     QObject::connect(&player, &Playback::mediaChanging, &transcription, &LocalTranscription::clear);
+    QObject::connect(&player, &Playback::subtitleChosen, &transcription, &LocalTranscription::subtitleChosen);
     QObject::connect(&player, &Playback::tracksChanged, &transcription, setSource);
     QObject::connect(&player, &Playback::mediaReady, &transcription, setSource);
     // Headless runs never register with the desktop or query file associations.
