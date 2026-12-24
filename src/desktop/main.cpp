@@ -10,6 +10,7 @@
 #include "Preferences.h"
 #include "FinderTracking.h"
 #include "OpenSubtitles.h"
+#include "LocalTranscription.h"
 #include "TVmaze.h"
 #include "Segments.h"
 #include "ClipExport.h"
@@ -584,6 +585,15 @@ int main(int argc, char **argv) {
     ClipExport exporter(player);
     QNetworkAccessManager updateNetwork;
     Updates updater(updateNetwork, smoke);
+    QNetworkAccessManager modelNetwork;
+    TranscriptionModels transcriptionModels(modelNetwork, smoke ? settings.filePath("models") : QString());
+    LocalTranscription transcription(transcriptionModels, {}, smoke ? settings.filePath("transcriptions") : QString());
+    const auto setSource = [&] {
+        transcription.setSource(player.mediaPath(), player.hasVideo, player.duration, player.audioTracks);
+    };
+    QObject::connect(&player, &Playback::mediaChanging, &transcription, &LocalTranscription::clear);
+    QObject::connect(&player, &Playback::tracksChanged, &transcription, setSource);
+    QObject::connect(&player, &Playback::mediaReady, &transcription, setSource);
     // Headless runs never register with the desktop or query file associations.
     const bool desktop = !smoke && app.platformName() != "offscreen" && app.platformName() != "minimal";
     if (desktop && WindowsIntegration::supported()) {
@@ -629,6 +639,8 @@ int main(int argc, char **argv) {
     engine.rootContext()->setContextProperty("defaultPlayer", &defaultPlayer);
     engine.rootContext()->setContextProperty("defaultAudioPlayer", &defaultAudioPlayer);
     engine.rootContext()->setContextProperty("onlineSubs", &onlineSubs);
+    engine.rootContext()->setContextProperty("transcriptionModels", &transcriptionModels);
+    engine.rootContext()->setContextProperty("transcription", &transcription);
     engine.rootContext()->setContextProperty("tvmaze", &tvmaze);
     engine.rootContext()->setContextProperty("historyModel", &history);
     engine.rootContext()->setContextProperty("nav", &player.navigation);

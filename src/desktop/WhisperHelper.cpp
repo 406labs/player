@@ -1,4 +1,5 @@
 #include "WhisperProtocol.h"
+#include "TranscriptionLanguage.h"
 #include <whisper.h>
 
 #include <ggml-backend.h>
@@ -83,11 +84,36 @@ QString timestamp(qint64 ms) {
     return QString::asprintf("%02lld:%02lld:%02lld,%03lld", ms / 3600000, ms / 60000 % 60, ms / 1000 % 60, ms % 1000);
 }
 
-int transcribe(whisper_context *context, const QByteArray &language) {
+TranscriptionLanguage::Decision detect(whisper_context *context, const std::vector<float> &audio) {
+    using namespace TranscriptionLanguage;
+    State state(whisper_init_state(context), whisper_free_state);
+    if (!state) return {};
+    QList<Sample> votes;
+    std::vector<float> scores(whisper_lang_max_id() + 1);
+    for (int second : positions(int(audio.size() / WHISPER_SAMPLE_RATE))) {
+        const int start = second * WHISPER_SAMPLE_RATE;
+        const int length = std::min(WHISPER_CHUNK_SIZE * WHISPER_SAMPLE_RATE, int(audio.size()) - start);
+        if (whisper_pcm_to_mel_with_state(context, state.get(), audio.data() + start, length, 4)) return {};
+        const int id = whisper_lang_auto_detect_with_state(context, state.get(), 0, 4, scores.data());
+        if (id < 0) return {};
+        votes.append({QString::fromLatin1(whisper_lang_str(id)), scores[id]});
+    }
+    return decide(votes);
+}
+
+int transcribe(whisper_context *context, QByteArray language) {
     std::vector<float> audio;
     if (!loadSamples(audio)) return fail("audio");
     if (std::none_of(audio.begin(), audio.end(), [](float x) { return std::abs(x) > .0001f; }))
         return fail("silence");
+    if (language == "auto") {
+        const auto decision = detect(context, audio);
+        if (!decision.certain) {
+            send({{"event", "error"}, {"reason", "language"}, {"likely", decision.likely}});
+            return 1;
+        }
+        language = decision.likely.toLatin1();
+    }
     State state(whisper_init_state(context), whisper_free_state);
     if (!state) return fail("backend");
     auto params = whisper_full_default_params(WHISPER_SAMPLING_BEAM_SEARCH);
@@ -146,7 +172,8 @@ int run(const QJsonObject &job) {
     const auto *model = identify(file);
     if (!model) return fail("model");
     const auto language = job["language"].toString().toLatin1();
-    if (!probe && (language.isEmpty() || whisper_lang_id(language.constData()) < 0)) return fail("language");
+    if (!probe && language != "auto" && !TranscriptionLanguage::codes().contains(QString::fromLatin1(language)))
+        return fail("language");
     auto params = whisper_context_default_params();
     params.use_gpu = false;
 #ifdef Q_OS_MACOS

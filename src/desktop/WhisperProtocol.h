@@ -46,6 +46,7 @@ struct Reader {
                 if (family.isEmpty() || (backend != "cpu" && backend != "metal")) return false;
             } else if (type == "error") {
                 error = message["reason"].toString();
+                language = message["likely"].toString();
                 if (error.isEmpty()) return false;
                 ended = true;
             } else if (type == "done") {

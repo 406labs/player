@@ -54,7 +54,12 @@ include(CTest)
 include(Whisper.cmake)
 add_library(transcription-models STATIC TranscriptionModels.cpp WhisperProcess.h)
 target_link_libraries(transcription-models PUBLIC Qt6::Network)
+add_library(local-transcription STATIC LocalTranscription.cpp)
+target_link_libraries(local-transcription PUBLIC transcription-models)
 if(BUILD_TESTING)
+    add_executable(local-transcription-tests LocalTranscriptionTests.cpp)
+    target_link_libraries(local-transcription-tests PRIVATE local-transcription)
+    add_test(NAME local-transcription COMMAND local-transcription-tests)
     add_executable(transcription-models-tests TranscriptionModelsTests.cpp)
     target_link_libraries(transcription-models-tests PRIVATE transcription-models)
     add_test(NAME transcription-models COMMAND transcription-models-tests)
@@ -164,7 +169,7 @@ add_executable(player-qt main.cpp AppIcon.cpp Playback.cpp Playback.h PlaybackEr
     OpenSubtitlesData.cpp OpenSubtitlesData.h
     FinderTracking.cpp FinderTracking.h Preferences.cpp Preferences.h VideoSurface.cpp VideoSurface.h Smoke.cpp Smoke.h
     MediaTypes.h WindowsIntegration.cpp WindowsIntegration.h DefaultPlayer.cpp DefaultPlayer.h LinuxIntegration.cpp LinuxIntegration.h)
-target_link_libraries(player-qt PRIVATE player-updates)
+target_link_libraries(player-qt PRIVATE player-updates local-transcription)
 add_dependencies(player-qt player-whisper)
 qt_add_resources(player-qt ui PREFIX "/" FILES Player.qml AudioPresentation.qml IconButton.qml Glyph.qml FeedbackCard.qml
     MiniPlayerControls.qml WindowGrip.qml PictureWheel.qml MenuStrip.qml OverlayPill.qml SleepWarning.qml
