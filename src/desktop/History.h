@@ -8,11 +8,13 @@
 #include <QObject>
 #include <QVariant>
 #include "Volumes.h"
+#include <atomic>
 #include <functional>
 
 class HistoryStills final : public QQuickAsyncImageProvider {
 public:
     HistoryStills() { pool.setMaxThreadCount(1); }
+    void shutdown() { closing = true; pool.waitForDone(); }
     static QString url(const QString &path, double seconds);
     // Where card stills are kept for files that are away, or empty.
     static QString folder();
@@ -23,6 +25,7 @@ private:
     // The serial pool owns all cache access and drains before their destruction.
     QCache<QString, QImage> frames{12 * 1024 * 1024};
     QCache<QString, bool> failures{256};
+    std::atomic_bool closing{false};
     QThreadPool pool;
 };
 

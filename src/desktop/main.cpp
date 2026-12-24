@@ -53,6 +53,7 @@
 #include <QQuickRenderControl>
 #include <QQuickWindow>
 #include <QScreen>
+#include <QScopeGuard>
 #include <QSettings>
 #include <QTemporaryDir>
 #include <QSet>
@@ -640,7 +641,11 @@ int main(int argc, char **argv) {
 #endif
     QObject::connect(&engine, &QQmlEngine::quit, &app, &QCoreApplication::quit);
     engine.addImageProvider("frames", images);
-    engine.addImageProvider("history", new HistoryStills);
+    auto *stills = new HistoryStills;
+    engine.addImageProvider("history", stills);
+    // Outstanding image responses can retain the provider past engine teardown.
+    // Drain it after the window closes, while Qt's JPEG plugin is still loaded.
+    const auto drainStills = qScopeGuard([stills] { stills->shutdown(); });
     std::unique_ptr<QQuickWindow> window(offscreen ? new QQuickWindow(control.get()) : new QQuickWindow);
     window->setFormat(format);
     if (offscreen) window->setGraphicsDevice(QQuickGraphicsDevice::fromOpenGLContext(&context));
