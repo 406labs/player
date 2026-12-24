@@ -77,20 +77,6 @@ int main(int argc, char **argv) {
     }
     TranscriptionModels models(network, root, helper, catalog);
     CHECK(models.preferred() == "base" && models.resolve("base").path == existing);
-    CHECK(file.rename(existing + ".away"));
-    CHECK(models.resolve("base").path.isEmpty());
-    CHECK(file.rename(existing));
-    CHECK(models.resolve("base").path == existing);
-    models.setInUse("base", false);
-    models.remove("base");
-    CHECK(models.resolve("base").path == existing);
-    models.setInUse({}, false);
-    CHECK(file.open(QFile::Append) && file.write("!") == 1);
-    file.close();
-    CHECK(models.resolve("base").path.isEmpty());
-    models.remove("base");
-    CHECK(file.open(QFile::ReadOnly) && file.readAll() == bytes + "!");
-    file.close();
 
     const auto idle = [&] { return !models.busy(); };
     models.download("small", false);
@@ -109,6 +95,30 @@ int main(int argc, char **argv) {
     CHECK(!managed.path.isEmpty() && managed.sha == digest && QFile::exists(managed.path));
     CHECK(models.missing("small", true).value("bytes").toLongLong() == 0);
     CHECK(!models.resolve("silero").path.isEmpty());
+    // A replacement Player binary must find both kinds of model offline.
+    {
+        const int before = requests;
+        TranscriptionModels reopened(network, root, helper, catalog);
+        CHECK(reopened.preferred() == "base" && reopened.resolve("base").path == existing);
+        CHECK(reopened.resolve("small").path == managed.path);
+        CHECK(reopened.missing("small", true).value("bytes").toLongLong() == 0);
+        CHECK(!reopened.busy() && requests == before);
+    }
+    CHECK(file.rename(existing + ".away"));
+    CHECK(models.resolve("base").path.isEmpty());
+    CHECK(file.rename(existing));
+    CHECK(models.resolve("base").path == existing);
+    models.setInUse("base", false);
+    models.remove("base");
+    CHECK(models.resolve("base").path == existing);
+    models.setInUse({}, false);
+    CHECK(file.open(QFile::Append) && file.write("!") == 1);
+    file.close();
+    CHECK(models.resolve("base").path.isEmpty());
+    models.remove("base");
+    CHECK(file.open(QFile::ReadOnly) && file.readAll() == bytes + "!");
+    file.close();
+
     QFile damaged(managed.path);
     CHECK(damaged.open(QFile::Append) && damaged.write("!") == 1);
     damaged.close();

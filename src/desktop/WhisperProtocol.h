@@ -26,6 +26,10 @@ struct Reader {
     int pass = 0, percent = 0;
     bool ended = false, warning = false;
     bool finished() const { return ended && pending.isEmpty(); }
+    double progress(bool enhanced) const {
+        if (!pass) return -1;
+        return enhanced ? ((pass - 1) * 100 + percent) / 200.0 : percent / 100.0;
+    }
 
     bool feed(const QByteArray &bytes) {
         pending += bytes;

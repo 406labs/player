@@ -22,12 +22,19 @@ PanelPopup {
     readonly property bool busy: transcription.busy || transcriptionModels.busy
     readonly property bool needsFiles: !selected || !selected.ready ||
         (enhanced && !transcriptionModels.items.some(item => item.detector && item.ready))
-    readonly property string audioKey: (playback.audioTracks.find(item => item.selected) || {}).key || ""
-    readonly property string issue: transcription.error || transcriptionModels.error
-    onAudioKeyChanged: reset()
+    readonly property int audioId: playback.audioTracks.find(item => item.selected)?.trackId ?? -1
+    readonly property string languageIssue: transcription.languageIssue(modelId,
+        language === "auto" ? transcription.audioLanguage : language)
+    readonly property string issue: {
+        if (languageIssue) return languageIssue
+        if (transcription.error) return transcription.error
+        const failed = transcriptionModels.errorId
+        return failed === modelId || (enhanced && failed === "silero") ? transcriptionModels.error : ""
+    }
+    onAudioIdChanged: reset()
     function reset() {
         language = "auto"
-        modelId = ""
+        modelId = transcriptionModels.preferred
         enhanced = false
         consent = null
     }
@@ -238,7 +245,7 @@ PanelPopup {
                 anchors.right: parent.right
                 height: parent.height
                 primary: true
-                enabled: !!panel.selected
+                enabled: !!panel.selected && !panel.languageIssue
                 text: panel.consent ? qsTr("Download and start") : panel.needsFiles ? qsTr("Download…")
                      : transcription.error && !transcription.resultPath ? qsTr("Retry") : qsTr("Generate")
                 onClicked: if (panel.consent) panel.confirmDownload(); else panel.start()

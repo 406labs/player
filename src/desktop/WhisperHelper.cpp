@@ -188,6 +188,11 @@ int transcribe(whisper_context *context, QByteArray language, const QJsonObject 
         }
         language = decision.likely.toLatin1();
     }
+    // Older vocabularies end one token earlier. For them the Cantonese
+    // token reported by language detection would be the translate command.
+    const int id = whisper_lang_id(language.constData());
+    if (id < 0 || whisper_token_lang(context, id) >= whisper_token_translate(context))
+        return fail("unsupported-language");
     const auto widths = beams(language, job["enhanced"].toBool());
     Detector detector(nullptr, whisper_vad_free);
     if (widths.size() == 2) {

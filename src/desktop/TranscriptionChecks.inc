@@ -70,8 +70,10 @@
             const bool fixture = kind == "fixture";
             // Actual CPU inference can take longer than the clip in a VM.
             const int decodeLimit = fixture ? 12000 : 180000;
-            QTemporaryDir temp;
-            if (!temp.isValid()) return false;
+            // The temporary profile outlives the player and its History
+            // thumbnail readers, which may still hold Sample.mkv on Windows.
+            QDir temp(QFileInfo(QSettings().fileName()).dir().filePath("transcription fixture"));
+            if (!temp.mkpath(".")) return false;
             const auto sample = temp.filePath("Sample.mkv");
             QFile original(temp.filePath("Sample.es.srt"));
             const QByteArray bytes("1\n00:00:01,000 --> 00:00:04,000\nHello.\n\n");
@@ -83,7 +85,26 @@
                 return player.loaded && player.audioTracks.size() == 2 && player.subtitleTracks.size() == 1 && task->available();
             })) return false;
             if (!player.paused) player.togglePause();
-            player.chooseTrack(true, player.audioTracks[1].toMap()["trackId"].toInt());
+            player.chooseTrack(true, player.audioTracks[0].toMap()["trackId"].toInt());
+            QMetaObject::invokeMethod(&root, "openGeneration");
+            if (!until("track choices open before generation", showing)) return false;
+            dialog->setProperty("language", "yue");
+            dialog->setProperty("modelId", "small");
+            if (!until("incompatible model suggests a Cantonese option before a download", [&] {
+                return !item("generateStart")->isEnabled() && dialog->property("issue").toString().contains("Turbo");
+            })) return false;
+            dialog->setProperty("language", "auto");
+            models->link("small", QUrl::fromLocalFile(temp.filePath("missing.bin")));
+            if (dialog->property("issue").toString().isEmpty()) return false;
+            QMetaObject::invokeMethod(item("generateStart"), "clicked");
+            if (!item("generationConsent")->isVisible()) return false;
+            const int second = player.audioTracks[1].toMap()["trackId"].toInt();
+            player.chooseTrack(true, second);
+            if (!until("switching audio dismisses stale approval and restores the default model", [&] {
+                return dialog->property("audioId").toInt() == second && !item("generationConsent")->isVisible() &&
+                    dialog->property("modelId") == models->preferred() && dialog->property("issue").toString().isEmpty() &&
+                    item("generateStart")->isEnabled() && !task->busy() && !models->busy();
+            }) || !closeDialog()) return false;
             player.chooseTrack(false, player.subtitleTracks[0].toMap()["trackId"].toInt());
             const auto model = fixture ? original.fileName() : qEnvironmentVariable("PLAYER_QT_WHISPER_MODEL");
             models->link("base", QUrl::fromLocalFile(model));

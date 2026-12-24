@@ -46,6 +46,8 @@ QString copiedFile(const QString &folder, const QString &media, const GeneratedS
 }
 
 QString helperFailure(const QString &code, const QString &likely) {
+    if (code == "unsupported-language")
+        return QObject::tr("For Cantonese, choose Large v3 Turbo Q5 or Large v3.");
     if (code == "language") {
         if (TranscriptionLanguage::codes().contains(likely))
             return QObject::tr("The audio may be %1. Choose a spoken language and try again.").arg(TranscriptionLanguage::name(likely));
@@ -70,12 +72,12 @@ struct LocalTranscription::Job {
     GeneratedSubtitle result;
     TranscriptionModels::File model, detector;
     int stream = -1;
-    bool enhanced = false, select = true, downloading = false;
+    bool select = true, downloading = false;
     std::unique_ptr<QTemporaryDir> stage;
 
     QString recipe(const QString &resolved) const {
         return checksum({"whisper.cpp-1.9.6", "beam-dtw-layout-1", result.source, stream, resolved,
-                         QString::fromLatin1(model.sha), enhanced, QString::fromLatin1(detector.sha)});
+                         QString::fromLatin1(model.sha), result.enhanced, QString::fromLatin1(detector.sha)});
     }
 };
 
@@ -91,13 +93,24 @@ LocalTranscription::LocalTranscription(TranscriptionModels &catalog, const Playb
     connect(&models, &TranscriptionModels::changed, this, [this] {
         if (!job || !job->downloading || models.busy()) return;
         job->downloading = false;
-        if (!models.error().isEmpty() || models.missing(job->modelId, job->enhanced).value("bytes").toLongLong() > 0)
+        if (!models.error().isEmpty() || models.missing(job->modelId, job->result.enhanced).value("bytes").toLongLong() > 0)
             stop(models.error()); // Cancelling in Settings ends the pending job too.
         else prepare();
     });
 }
 
 LocalTranscription::~LocalTranscription() { stop(); }
+
+QString LocalTranscription::audioLanguage() const {
+    const auto tag = TranscriptionLanguage::tag(audio.value("lang").toString());
+    return tag.isEmpty() ? QStringLiteral("auto") : tag;
+}
+
+QString LocalTranscription::languageIssue(const QString &model, const QString &language) const {
+    if (language == "yue" && (model == "base" || model == "small"))
+        return helperFailure("unsupported-language", {});
+    return {};
+}
 
 QVariantList LocalTranscription::languages() const {
     auto codes = TranscriptionLanguage::codes();
@@ -174,7 +187,7 @@ void LocalTranscription::stop(const QString &reason) {
 
 bool LocalTranscription::current() const {
     return job && job->result.current(media) &&
-           job->model.current() && (!job->enhanced || job->detector.current());
+           job->model.current() && (!job->result.enhanced || job->detector.current());
 }
 
 void LocalTranscription::start(const QString &id, bool enhanced, const QString &language, const QStringList &approved) {
@@ -184,6 +197,9 @@ void LocalTranscription::start(const QString &id, bool enhanced, const QString &
         stop(tr("Choose the spoken language."));
         return;
     }
+    const auto spoken = language == "auto" ? audioLanguage() : language;
+    const auto issue = languageIssue(id, spoken);
+    if (!issue.isEmpty()) { stop(issue); return; }
     if (models.busy()) { stop(tr("Wait for the model to finish preparing.")); return; }
     const auto missing = models.missing(id, enhanced);
     const auto ids = missing.value("ids").toStringList();
@@ -193,15 +209,13 @@ void LocalTranscription::start(const QString &id, bool enhanced, const QString &
     }
     auto next = std::make_unique<Job>();
     next->modelId = id;
-    next->enhanced = enhanced;
     next->result.externalAudio = audio.value("external").toString();
     next->result.source = GeneratedSubtitle::fingerprint(media, next->result.externalAudio);
     next->result.enhanced = enhanced;
     next->source = next->result.externalAudio.isEmpty() ? media : next->result.externalAudio;
     next->stream = audio.value("stream").toInt();
     if (next->result.source.isEmpty()) { stop(tr("Can’t read this video or audio track.")); return; }
-    next->language = language == "auto" ? TranscriptionLanguage::tag(audio.value("lang").toString()) : language;
-    if (next->language.isEmpty()) next->language = "auto";
+    next->language = spoken;
     last = {};
     job = std::move(next);
     failure.clear();
@@ -215,9 +229,9 @@ void LocalTranscription::start(const QString &id, bool enhanced, const QString &
 
 void LocalTranscription::prepare() {
     job->model = models.resolve(job->modelId);
-    if (job->enhanced) job->detector = models.resolve("silero");
+    if (job->result.enhanced) job->detector = models.resolve("silero");
     if (!current()) { stop(tr("The video, audio or model changed. Try again.")); return; }
-    models.setInUse(job->modelId, job->enhanced);
+    models.setInUse(job->modelId, job->result.enhanced);
     if (!reuse()) extract();
 }
 
@@ -270,8 +284,8 @@ void LocalTranscription::decode() {
     connect(process, &WhisperProcess::updated, this, [this, process] {
         const auto &event = process->events;
         if (event.pass) {
-            message = job->enhanced ? tr("Transcribing · Pass %1 of 2").arg(event.pass) : tr("Transcribing…");
-            fraction = event.percent / 100.0;
+            message = job->result.enhanced ? tr("Transcribing · Pass %1 of 2").arg(event.pass) : tr("Transcribing…");
+            fraction = event.progress(job->result.enhanced);
         } else if (job->language == "auto") message = tr("Identifying the spoken language…");
         emit changed();
     });
@@ -290,7 +304,7 @@ void LocalTranscription::decode() {
         finish(result.language);
     });
     process->run(helper, {{"action", "transcribe"}, {"model", job->model.path},
-        {"digest", QString::fromLatin1(job->model.sha)}, {"language", job->language}, {"enhanced", job->enhanced},
+        {"digest", QString::fromLatin1(job->model.sha)}, {"language", job->language}, {"enhanced", job->result.enhanced},
         {"detector", job->detector.path}, {"detectorDigest", QString::fromLatin1(job->detector.sha)}});
     emit changed();
 }

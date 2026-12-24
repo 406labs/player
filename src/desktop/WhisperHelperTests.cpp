@@ -33,6 +33,9 @@ int main(int argc, char **argv) {
     WhisperProtocol::Reader reader;
     CHECK(reader.feed("{\"event\":\"prog") && !reader.finished());
     CHECK(reader.feed("ress\",\"pass\":1,\"percent\":25}\n") && reader.percent == 25 && reader.pass == 1);
+    CHECK(reader.progress(false) == .25 && reader.progress(true) == .125);
+    CHECK(reader.feed("{\"event\":\"progress\",\"pass\":2,\"percent\":0}\n") && reader.progress(true) == .5);
+    CHECK(reader.feed("{\"event\":\"progress\",\"pass\":2,\"percent\":100}\n") && reader.progress(true) == 1);
     CHECK(reader.feed("{\"event\":\"done\",\"language\":\"ja\"}\r\n") && reader.finished() && reader.language == "ja");
     CHECK(!reader.feed("{\"event\":\"done\"}\n"));
     for (const QByteArray &line : QList<QByteArray>{"[1]\n", "oops\n", "{\"event\":\"unknown\"}\n",

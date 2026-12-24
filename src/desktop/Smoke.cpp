@@ -44,13 +44,13 @@
 #include <QStyleHints>
 #include <QTemporaryDir>
 #include <QThread>
+#include <QTimer>
 #include <cmath>
 #include "PlaybackSoak.h"
 #include "RenderBenchmark.h"
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
 #include <QEventLoop>
-#include <QTimer>
 
 // An offscreen render control can't exercise native swaps while the user
 // switches Settings pages over the playing video.
@@ -223,7 +223,11 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             frame();
             if (!player.error.isEmpty()) break;
             if (passed()) { qInfo("PASS %s", name); return true; }
-            QThread::msleep(15);
+            // Keep draining subprocess pipes between frames. A blocking
+            // 15 ms sleep can last 250 ms in a background macOS bundle.
+            QEventLoop wait;
+            QTimer::singleShot(15, Qt::PreciseTimer, &wait, &QEventLoop::quit);
+            wait.exec(QEventLoop::ExcludeUserInputEvents);
         } while (timeout.elapsed() < limitMs);
         if (!output.isEmpty()) capture().save(output + ".failed.png");
         qCritical().noquote() << "FAIL" << name << player.error << "time" << player.position << "/" << player.duration;

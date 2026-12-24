@@ -394,9 +394,7 @@ bool Playback::attachGenerated(const GeneratedSubtitle &track, bool select) {
     }
     if (select) mpv_set_property_string(handle(), "sub-visibility", "yes");
     refreshTracks();
-    if (select) record.subtitleKey = subtitleKey;
-    else if (!visible || subtitleKey.isEmpty()) record.subtitleKey = "off";
-    else record.subtitleKey = subtitleKey;
+    record.subtitleKey = !select && (!visible || subtitleKey.isEmpty()) ? QStringLiteral("off") : subtitleKey;
     save();
     return true;
 }

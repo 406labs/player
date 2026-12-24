@@ -146,6 +146,16 @@ int main(int argc, char **argv) {
     CHECK(!task.available());
     task.setSource(video, true, 2, {japanese});
     CHECK(task.available() && task.track() == "Japanese");
+    CHECK(task.languageIssue("turbo", "yue").isEmpty() && task.languageIssue("large", "yue").isEmpty());
+    CHECK(task.languageIssue("base", "zh").isEmpty());
+    task.start("small", false, "yue", {"small"});
+    CHECK(idle() && !models.busy() && task.error().contains("Cantonese"));
+    auto cantonese = japanese;
+    cantonese["lang"] = "yue";
+    task.setSource(video, true, 2, {cantonese});
+    task.start("base", false, "auto");
+    CHECK(idle() && !models.busy() && task.error().contains("Cantonese"));
+    task.setSource(video, true, 2, {japanese});
     qputenv("PLAYER_TEST_LANGUAGE", "ja");
     task.start("base", false, "auto");
     task.cancel(); // During extraction or child start.
