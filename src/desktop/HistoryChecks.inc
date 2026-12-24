@@ -242,6 +242,20 @@
                     && searchHistory->hasActiveFocus();
             })) return false;
             if (!output.isEmpty()) capture().save(output + ".checking-offer.png");
+            // A launch that can claim the announcement plays it, then settles on the card.
+            // The headless window is never active, so let History announce as if it were.
+            auto *home = item("historyHome");
+            home->setProperty("canAnnounce", true);
+            pending.insert("takeAnnouncement", QVariant::fromValue(context->engine()->evaluate("() => true")));
+            pending.insert("available", "9.2.0");
+            auto *announcement = item("updateAnnouncement");
+            if (!until("an available update is announced in the toolbar", [&] {
+                return announcement && announcement->isVisible() && !review->isEnabled();
+            })) return false;
+            if (!until("the announcement settles on the Review card", [&] {
+                return !announcement->isVisible() && review->isEnabled() && label->isVisible();
+            })) return false;
+            home->setProperty("canAnnounce", false);
             player.open(originalFile);
             if (!until("update check follows playback into the title without taking the keys", [&] {
                 return player.loaded && !player.paused && player.position > .1 && video->hasActiveFocus()
