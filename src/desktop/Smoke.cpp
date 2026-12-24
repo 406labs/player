@@ -1836,6 +1836,14 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         })) return false;
 #include "PreferencesChecks.inc"
 #include "OnlineChecks.inc"
+        // The settings and search checks can use up the 12-second video.
+        // Leave frames for mpv to apply both ratios and, later, for the clip export.
+        const auto playFromMiddle = [&](const char *name) {
+            if (player.paused) player.togglePause();
+            player.seek(4);
+            return until(name, [&] { return !player.paused && player.position > 4 && player.position < 6; });
+        };
+        if (!playFromMiddle("video plays from the middle before the playback menu")) return false;
         auto *menu = root.findChild<QObject *>("playbackMenu");
         const auto openSubmenu = [&](QQuickItem *row) {
             // Qt can close the submenu on the next hover update if the last
@@ -1904,13 +1912,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             QTemporaryDir folder;
             if (!folder.isValid() || !prefs) return false;
             prefs->setProperty("clipFolder", folder.filePath("Clips"));
-            // Earlier checks can leave this 12-second video at EOF or just short of it.
-            // Give the export and the sleep warning time to appear while it plays.
-            if (player.paused) player.togglePause();
-            player.seek(4);
-            if (!until("video plays from the middle before clip export", [&] {
-                return !player.paused && player.position > 4 && player.position < 6;
-            })) return false;
+            if (!playFromMiddle("video plays from the middle before clip export")) return false;
             auto *clipRow = item("menuClip");
             if (!clipRow || !clipRow->isVisible() || !clipRow->isEnabled()) return false;
             openSubmenu(clipRow);
