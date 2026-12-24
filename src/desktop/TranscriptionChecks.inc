@@ -203,10 +203,13 @@
             };
             const auto selected = [&](const QString &name) { return byTitle(name)["selected"].toBool(); };
             if (fixture) {
+                // Keep this helper alive until Cancel, even on slow software renderers.
+                qputenv("PLAYER_TEST_WAIT", temp.filePath("running").toUtf8());
                 task->start("base", false, "en");
                 if (!until("progress over video with no modal", [&] {
                     return task->busy() && task->progress() >= 0 && item("generationDismiss")->isVisible() && !showing();
                 })) return false;
+                qunsetenv("PLAYER_TEST_WAIT");
                 window.resize(330, 235);
                 QMetaObject::invokeMethod(item("generationDetails"), "clicked");
                 if (!until("progress and Cancel stay accessible above compact controls", [&] {

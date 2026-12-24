@@ -104,8 +104,7 @@ SettingsCard {
                 text: row.expanded ? qsTr("Hide") : row.removing ? qsTr("Manage…") : qsTr("Set up…")
                 Accessible.name: row.expanded ? qsTr("Hide details for %1").arg(row.entry.name)
                                : row.removing ? qsTr("Manage %1").arg(row.entry.name) : qsTr("Set up Enhanced mode")
-                Accessible.expandable: true
-                Accessible.expanded: row.expanded
+                Accessible.description: row.expanded ? qsTr("File details expanded") : qsTr("File details collapsed")
                 onClicked: {
                     card.pending = ""
                     card.expanded = row.expanded ? "" : row.entry.id

@@ -17,6 +17,16 @@
 
 namespace {
 const QByteArray digest(64, 'b');
+
+int waitForCancellation() {
+    QFile marker(qEnvironmentVariable("PLAYER_TEST_WAIT"));
+    CHECK(marker.open(QFile::WriteOnly));
+    marker.write(QDir::currentPath().toUtf8());
+    marker.close();
+    QThread::sleep(15); // Fail if the parent never cancels the helper.
+    return 1;
+}
+
 int simulateHelper() {
     QFile input;
     CHECK(input.open(stdin, QFile::ReadOnly));
@@ -34,7 +44,7 @@ int simulateHelper() {
     if (qEnvironmentVariable("PLAYER_QT_TRANSCRIPTION_TEST") == "fixture") {
         std::printf("{\"event\":\"progress\",\"pass\":1,\"percent\":20}\n");
         std::fflush(stdout);
-        QThread::msleep(500);
+        if (qEnvironmentVariableIsSet("PLAYER_TEST_WAIT")) return waitForCancellation();
         if (request["enhanced"].toBool())
             std::printf("{\"event\":\"progress\",\"pass\":2,\"percent\":100}\n");
         QFile result("result.srt");
@@ -54,14 +64,7 @@ int simulateHelper() {
     CHECK(request["language"] == qEnvironmentVariable("PLAYER_TEST_LANGUAGE"));
     std::printf("{\"event\":\"progress\",\"pass\":1,\"percent\":12}\n");
     std::fflush(stdout);
-    if (qEnvironmentVariableIsSet("PLAYER_TEST_WAIT")) {
-        QFile marker(qEnvironmentVariable("PLAYER_TEST_WAIT"));
-        CHECK(marker.open(QFile::WriteOnly));
-        marker.write(QDir::currentPath().toUtf8());
-        marker.close();
-        QThread::sleep(15);
-        return 1;
-    }
+    if (qEnvironmentVariableIsSet("PLAYER_TEST_WAIT")) return waitForCancellation();
     if (qEnvironmentVariableIsSet("PLAYER_TEST_EXIT")) return 1;
     QFile srt("result.srt");
     CHECK(srt.open(QFile::WriteOnly));
