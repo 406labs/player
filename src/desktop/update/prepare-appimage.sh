@@ -105,9 +105,13 @@ apt-get install -y --no-install-recommends "${dependencies[@]}"
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-fetch() {
-    curl --fail --silent --show-error --location --proto =https --retry 3 -o "$work/$1" "$2"
+download() {
+    # Plain --retry skips connection resets during the TLS handshake.
+    curl --fail --silent --show-error --location --proto =https --retry 3 --retry-all-errors -o "$work/$1" "$2"
     echo "$3  $work/$1" | sha256sum --check
+}
+fetch() {
+    download "$@"
     tar -xf "$work/$1" -C "$work"
 }
 github=https://github.com
@@ -126,12 +130,8 @@ fetch wayland.tar.xz "$freedesktop/wayland/wayland/-/releases/$wayland/downloads
 fetch wayland-protocols.tar.xz "$freedesktop/wayland/wayland-protocols/-/releases/$wayland_protocols/downloads/wayland-protocols-$wayland_protocols.tar.xz" $wayland_protocols_sha256
 fetch nv-codec-headers.tar.gz "$github/FFmpeg/nv-codec-headers/releases/download/n$nv_codec_headers/nv-codec-headers-$nv_codec_headers.tar.gz" $nv_codec_headers_sha256
 fetch libva.tar.bz2 "$github/intel/libva/releases/download/$libva/libva-$libva.tar.bz2" $libva_sha256
-curl --fail --silent --show-error --location --proto =https --retry 3 -o "$work/linuxdeploy" \
-    "$github/linuxdeploy/linuxdeploy/releases/download/$linuxdeploy/linuxdeploy-$(uname -m).AppImage"
-echo "$linuxdeploy_sha256  $work/linuxdeploy" | sha256sum --check
-curl --fail --silent --show-error --location --proto =https --retry 3 -o "$work/runtime" \
-    "$github/AppImage/type2-runtime/releases/download/$runtime/runtime-$(uname -m)"
-echo "$runtime_sha256  $work/runtime" | sha256sum --check
+download linuxdeploy "$github/linuxdeploy/linuxdeploy/releases/download/$linuxdeploy/linuxdeploy-$(uname -m).AppImage" "$linuxdeploy_sha256"
+download runtime "$github/AppImage/type2-runtime/releases/download/$runtime/runtime-$(uname -m)" "$runtime_sha256"
 chmod +x "$work/linuxdeploy"
 
 # aqt fetches Qt. 22.04's Meson is older than mpv and libplacebo need, and libplacebo
@@ -231,7 +231,7 @@ ctest --test-dir "$build" --output-on-failure
 
 app=$work/AppDir
 mkdir -p "$app/usr/bin" "$app/usr/plugins" "$app/usr/qml" "$app/usr/share/player"
-cp "$build/player" "$deps/bin/ffmpeg" "$deps/bin/ffprobe" "$(command -v secret-tool)" "$app/usr/bin/"
+cp "$build/player" "$build/player-whisper" "$deps/bin/ffmpeg" "$deps/bin/ffprobe" "$(command -v secret-tool)" "$app/usr/bin/"
 # The build generates the launcher, which names a build made from source Player Dev.
 entry=("$build"/launcher/*.desktop)
 [[ ${#entry[@]} == 1 ]]
@@ -273,7 +273,7 @@ APPIMAGE_EXTRACT_AND_RUN=1 "$work/linuxdeploy" --appdir "$app" --deploy-deps-onl
     --library "$lib/libjack.so.0" --library "$lib/libusb-1.0.so.0"
 doc=$app/usr/share/doc
 mkdir -p "$doc"/{player,mpv,ffmpeg,dav1d,libplacebo,libdisplay-info,chromaprint,librist,libjxl,highway,libva}
-cp "$here/../../LICENSE" "$doc/player/"
+cp "$here/../../LICENSE" "$build/whisper-LICENSE.txt" "$doc/player/"
 cp "$work/mpv-$mpv"/{Copyright,LICENSE.GPL,LICENSE.LGPL} "$doc/mpv/"
 cp "$work/ffmpeg-$ffmpeg"/{LICENSE.md,COPYING.GPLv3} "$doc/ffmpeg/"
 cp "$work/dav1d-$dav1d/COPYING" "$doc/dav1d/"

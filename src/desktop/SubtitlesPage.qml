@@ -1,8 +1,10 @@
 import QtQuick
 
 Column {
+    id: page
     spacing: 16
     signal downloads()
+    signal reveal(Item section)
     SettingsText { title: true; text: qsTr("Subtitles") }
     SettingsCard {
         SettingsText { heading: true; text: qsTr("Subtitle appearance") }
@@ -53,13 +55,20 @@ Column {
             text: qsTr("When a video opens with subtitles you haven't adjusted, Player listens to its audio. If the subtitles drift or are out of sync, it offers Fix Subtitles. Undo or dismiss it, and Player won't offer it again for that video.")
         }
     }
+    LocalModels {
+        objectName: "localTranscriptionSettings"
+        label: qsTr("Default model")
+        modelId: transcriptionModels.preferred
+        onChosen: id => transcriptionModels.preferred = id
+        onReveal: section => page.reveal(section)
+    }
     SettingsText {
         secondary: true; textFormat: Text.StyledText; linkColor: ui.accent
         text: qsTr("Set up subtitle downloads in <a href='online'>OpenSubtitles settings</a>.")
         onLinkActivated: parent.downloads()
     }
     SettingsButton {
-        objectName: "resetSubtitles"; text: qsTr("Restore subtitle defaults")
+        objectName: "resetSubtitles"; text: qsTr("Restore subtitle style and timing")
         onClicked: { prefs.resetSubtitles(); subtitleSync.resetOptions() }
     }
 }

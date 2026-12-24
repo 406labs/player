@@ -114,7 +114,9 @@ PanelPopup {
             }
             Grid {
                 id: entries
-                width: list.width - (list.contentHeight > list.height ? scrollbar.width + 4 : 0)
+                // Reserve the gutter. Wrapping text changes the popup height,
+                // so measuring it cannot depend on whether scrolling is needed.
+                width: list.width - scrollbar.implicitWidth - 4
                 columns: panel.wide ? 2 : 1
                 columnSpacing: 32; rowSpacing: 24
                 Column {

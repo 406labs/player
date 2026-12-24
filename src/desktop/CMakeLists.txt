@@ -1,6 +1,9 @@
 cmake_minimum_required(VERSION 3.21)
 include(macos/DeploymentTarget.cmake)
-project(PlayerDesktop LANGUAGES CXX)
+project(PlayerDesktop LANGUAGES C CXX)
+if(APPLE)
+    enable_language(OBJC OBJCXX)
+endif()
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/VERSION.txt")
 file(READ "VERSION.txt" PLAYER_QT_VERSION)
 string(STRIP "${PLAYER_QT_VERSION}" PLAYER_QT_VERSION)
@@ -48,7 +51,23 @@ if(APPLE)
     target_link_libraries(playback-store PRIVATE "-framework CoreFoundation")
 endif()
 include(CTest)
+add_library(transcription-cues STATIC TranscriptionCues.cpp TranscriptionLayout.cpp)
+target_link_libraries(transcription-cues PUBLIC playback-store)
+include(Whisper.cmake)
+add_library(transcription-models STATIC TranscriptionModels.cpp WhisperProcess.h)
+target_link_libraries(transcription-models PUBLIC Qt6::Network)
+add_library(local-transcription STATIC LocalTranscription.cpp)
+target_link_libraries(local-transcription PUBLIC transcription-models transcription-cues)
 if(BUILD_TESTING)
+    add_executable(transcription-cues-tests TranscriptionCuesTests.cpp)
+    target_link_libraries(transcription-cues-tests PRIVATE transcription-cues)
+    add_test(NAME transcription-cues COMMAND transcription-cues-tests)
+    add_executable(local-transcription-tests LocalTranscriptionTests.cpp)
+    target_link_libraries(local-transcription-tests PRIVATE local-transcription)
+    add_test(NAME local-transcription COMMAND local-transcription-tests)
+    add_executable(transcription-models-tests TranscriptionModelsTests.cpp)
+    target_link_libraries(transcription-models-tests PRIVATE transcription-models)
+    add_test(NAME transcription-models COMMAND transcription-models-tests)
     add_executable(audio-spectrum-tests AudioSpectrumTests.cpp AudioSpectrum.cpp)
     target_link_libraries(audio-spectrum-tests PRIVATE Qt6::Core)
     add_test(NAME audio-spectrum COMMAND audio-spectrum-tests)
@@ -155,7 +174,8 @@ add_executable(player-qt main.cpp AppIcon.cpp Playback.cpp Playback.h PlaybackEr
     OpenSubtitlesData.cpp OpenSubtitlesData.h
     FinderTracking.cpp FinderTracking.h Preferences.cpp Preferences.h VideoSurface.cpp VideoSurface.h Smoke.cpp Smoke.h
     MediaTypes.h WindowsIntegration.cpp WindowsIntegration.h DefaultPlayer.cpp DefaultPlayer.h LinuxIntegration.cpp LinuxIntegration.h)
-target_link_libraries(player-qt PRIVATE player-updates)
+target_link_libraries(player-qt PRIVATE player-updates local-transcription)
+add_dependencies(player-qt player-whisper)
 qt_add_resources(player-qt ui PREFIX "/" FILES Player.qml AudioPresentation.qml IconButton.qml Glyph.qml FeedbackCard.qml
     MiniPlayerControls.qml WindowGrip.qml PictureWheel.qml MenuStrip.qml OverlayPill.qml SleepWarning.qml
     update/stage-mac.sh update/relaunch-mac.sh update/windows.ps1 update/windows-msi.ps1 update/install-deb.sh update/install-appimage.sh
@@ -165,10 +185,11 @@ qt_add_resources(player-qt ui PREFIX "/" FILES Player.qml AudioPresentation.qml 
     InterfaceStyle.qml ControllerRail.qml AppearancePage.qml ControllerPage.qml PlaybackPage.qml
     VideoPage.qml AudioPage.qml EqualizerPresets.qml EqualizerBands.qml EqualizerDialog.qml DefaultPlayerCard.qml
     SubtitlesPage.qml FinderPage.qml TVmazePage.qml OpenSubtitlesPage.qml OpenSubtitlesPanel.qml OpenSubtitlesAlert.qml
+    GenerateSubtitles.qml LocalModels.qml TranscriptionProgress.qml
     HistoryGlyph.qml HistoryDetails.qml HistoryFiles.qml HistoryUpdate.qml SettingsCard.qml SettingsText.qml SettingsButton.qml
     SettingsCheck.qml SettingsChoice.qml SettingsSegments.qml SettingsSlider.qml SettingsField.qml)
 target_include_directories(player-qt PRIVATE "${MPV_INCLUDE_DIR}")
-target_link_libraries(player-qt PRIVATE playback-store episode-audio Qt6::Quick Qt6::OpenGL Qt6::Widgets Qt6::Concurrent Qt6::Network "${MPV_LIBRARY}")
+target_link_libraries(player-qt PRIVATE episode-audio Qt6::Quick Qt6::OpenGL Qt6::Widgets Qt6::Concurrent Qt6::Network "${MPV_LIBRARY}")
 # The program is always called player. The Mac bundle is renamed when Player.app is packaged.
 set_target_properties(player-qt PROPERTIES OUTPUT_NAME player)
 option(PLAYER_QT_MAC_BUNDLE "Build a local Player Dev.app for Finder" OFF)
@@ -233,7 +254,14 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         add_dependencies(audio-thumbnail-tests player-audio-thumbnailer)
         add_test(NAME audio-thumbnail COMMAND audio-thumbnail-tests $<TARGET_FILE:player-audio-thumbnailer>)
     endif()
-    install(TARGETS player-qt player-audio-thumbnailer RUNTIME DESTINATION bin)
+    install(TARGETS player-qt player-whisper player-audio-thumbnailer RUNTIME DESTINATION bin)
+    # Minimal Debian installations can exclude all documentation except copyright.
+    file(READ "${CMAKE_CURRENT_BINARY_DIR}/whisper-LICENSE.txt" whisper_notice)
+    file(CONFIGURE OUTPUT copyright CONTENT [=[Player — https://github.com/406labs/player
+GPL-3.0-or-later. See /usr/share/common-licenses/GPL-3 for the full license.
+
+@whisper_notice@]=] @ONLY)
+    install(FILES "${CMAKE_CURRENT_BINARY_DIR}/copyright" DESTINATION share/doc/player)
     install(FILES linux/player-audio.thumbnailer DESTINATION share/thumbnailers)
     # A build made from source is Player Dev in the app menu. A release installs the launcher as it is.
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/player.desktop")
@@ -300,7 +328,6 @@ if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
 endif()
 if(APPLE)
     target_link_libraries(player-qt PRIVATE "-framework Security" "-framework IOKit" "-framework CoreFoundation")
-    enable_language(OBJCXX)
     set_target_properties(player-qt PROPERTIES OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
     set_source_files_properties(DesktopMediaMac.mm DefaultPlayerMac.mm macos/FinderIcon.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
     target_sources(player-qt PRIVATE DefaultPlayerMac.mm)
@@ -355,6 +382,16 @@ if(APPLE)
             MACOSX_BUNDLE_GUI_IDENTIFIER "com.406labs.player.qt-prototype"
             MACOSX_BUNDLE_BUNDLE_NAME "Player Dev"
             MACOSX_BUNDLE_BUNDLE_VERSION "1" MACOSX_BUNDLE_SHORT_VERSION_STRING "${PLAYER_QT_VERSION}")
+        # Keep the helper in the build-tree app too. Relink when it changes
+        # so incremental development builds never retain an older executable.
+        set_property(TARGET player-qt APPEND PROPERTY LINK_DEPENDS "$<TARGET_FILE:player-whisper>")
+        add_custom_command(TARGET player-qt POST_BUILD
+            COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_BUNDLE_DIR:player-qt>/Contents/Helpers"
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:player-whisper>"
+                    "$<TARGET_BUNDLE_DIR:player-qt>/Contents/Helpers/player-whisper" VERBATIM)
+        set(whisper_notice "${CMAKE_CURRENT_BINARY_DIR}/whisper-LICENSE.txt")
+        target_sources(player-qt PRIVATE "${whisper_notice}")
+        set_source_files_properties("${whisper_notice}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
         if(NOT PLAYER_QT_ICON)
             set(PLAYER_QT_ICON "${CMAKE_CURRENT_BINARY_DIR}/Player.icns")
             # The bundle shows the badged icon and also carries the clean one, which Player.app keeps.

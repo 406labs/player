@@ -4,15 +4,20 @@ import QtQuick.Controls.Basic
 Item {
     id: row
     required property string label
+    property real labelWidth: caption.implicitWidth
+    property bool stacked: false
+    readonly property real inputTop: stacked ? caption.implicitHeight + 6 : 0
     property alias model: combo.model
     property alias currentIndex: combo.currentIndex
+    property alias displayText: combo.displayText
     signal chosen(int index)
-    width: parent.width; height: 20
-    SettingsText { id: caption; width: implicitWidth; anchors.verticalCenter: parent.verticalCenter; text: row.label }
+    width: parent.width; height: inputTop + 20
+    SettingsText { id: caption; width: row.labelWidth; y: row.stacked ? 0 : (row.height - height) / 2; text: row.label }
     ComboBox {
         id: combo
         objectName: row.objectName + "Input"
-        x: caption.width + 8; width: Math.max(0, row.width - x); height: row.height
+        x: row.stacked ? 0 : caption.width + 8; y: row.inputTop
+        width: Math.max(0, row.width - x); height: row.height - y
         Accessible.name: row.label
         font.pixelSize: 13; font.weight: Font.Medium
         opacity: enabled ? 1 : .45

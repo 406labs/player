@@ -57,6 +57,7 @@ python3 "$here/dmg-layout.py" --verify "$volume" |
     swift "$here/dmg-background.swift" "$volume/.background/install.tiff" --verify
 [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist") == com.406labs.player ]]
 codesign --verify --deep --strict "$app"
+PATH=/usr/bin:/bin "$app/Contents/Helpers/player-whisper" --version
 cmp "$work/source/Player.app/Contents/MacOS/Player" "$app/Contents/MacOS/Player"
 mtree -c -k type,link,mode,sha256digest -p "$work/source/Player.app" | mtree -p "$app"
 [[ $("$app/Contents/MacOS/Player" --headless --version) == "PlayerQt $version" ]]

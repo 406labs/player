@@ -45,6 +45,7 @@ ditto -c -k --keepParent "$app" "$out/$asset"
 ditto -x -k "$out/$asset" "$out/extracted"
 installed="$out/extracted/Player.app"
 codesign --verify --deep --strict "$installed"
+PATH=/usr/bin:/bin "$installed/Contents/Helpers/player-whisper" --version
 [[ "$("$installed/Contents/MacOS/Player" --headless --version)" == "PlayerQt $version" ]]
 # Nothing of the development bundle may reach a release: its name, marker or badged icon.
 value() { /usr/libexec/PlistBuddy -c "Print :$1" "$installed/Contents/Info.plist"; }

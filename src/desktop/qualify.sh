@@ -31,10 +31,12 @@ case "$platform" in
         mkdir "$out"
         cpack --config "$build/CPackConfig.cmake" -G DEB -B "$out"
         (cd "$out" && sha256sum --check ./*.deb.sha256)
+        recommends=$(dpkg-deb -f "$out"/*.deb Recommends)
+        depends=$(dpkg-deb -f "$out"/*.deb Depends)
         for package in libsecret-tools gst-video-thumbnailer gst-audio-thumbnailer python3-nautilus; do
-            dpkg-deb -f "$out"/*.deb Recommends | grep -Eq "(^|, *)$package([ ,]|$)"
+            grep -Eq "(^|, *)$package([ ,]|$)" <<<"$recommends"
         done
-        if dpkg-deb -f "$out"/*.deb Depends | grep -Eq '(^|, *)libsecret-tools([ ,]|$)'; then
+        if grep -Eq '(^|, *)libsecret-tools([ ,]|$)' <<<"$depends"; then
             echo "libsecret-tools must remain optional for in-app updates" >&2
             exit 1
         fi
@@ -45,6 +47,8 @@ case "$platform" in
             done
         fi
         dpkg-deb -x "$out"/*.deb "$out/extracted"
+        "$out/extracted/usr/bin/player-whisper" --version
+        grep -Fq whisper.cpp "$out/extracted/usr/share/doc/player/copyright"
         test_command=(xvfb-run -a bash "$here/smoke.sh" "$out/extracted/usr/bin/player")
         "${test_command[@]}"
         if [[ ${PLAYER_QT_TEST_WAYLAND:-0} == 1 ]]; then

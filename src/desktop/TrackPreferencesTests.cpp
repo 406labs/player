@@ -76,6 +76,11 @@ int main(int argc, char **argv) {
         CHECK(Choices::preferred(false, {track(1, language)}, {}) == -1);
     }
 
+    Choices::remember(false, spanish);
+    const auto generated = track(13, "ja", "Whisper Standard", {{"generated", true}});
+    Choices::remember(false, generated);
+    CHECK(Choices::preferred(false, {english, spanish, generated}, "13") == 13);
+    CHECK(Choices::preferred(false, {english, spanish}, {}) == 2);
     Choices::remember(true, spanish);
     QSettings().setValue("playbackSettings/rememberTrackChoices", false);
     Choices::remember(true, english);

@@ -34,6 +34,7 @@ QVariantMap preference(const QVariantMap &track) {
 }
 
 void TrackPreferences::remember(bool audio, const QVariantMap &track) {
+    if (!audio && track.value("generated").toBool()) return;
     QSettings settings;
     if (!enabled(settings)) return;
     auto choice = preference(track);

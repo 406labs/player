@@ -38,6 +38,41 @@ int main(int argc, char **argv) {
     qunsetenv("PLAYER_QT_IMPORT_PLAYBACK");
 
     PlaybackStore store;
+    {
+        const auto media = dir.filePath("generation.mkv");
+        const auto srt = dir.filePath("cached.srt");
+        const auto copy = dir.filePath("beside.srt");
+        const QByteArray data("1\n00:00:00,100 --> 00:00:00,600\nHello.\n\n");
+        CHECK(write(media, "video") && write(srt, data) && write(copy, data));
+        auto playing = store.load(media);
+        GeneratedSubtitle track;
+        track.id = digest("recipe");
+        track.source = GeneratedSubtitle::fingerprint(media, {});
+        track.language = "ja";
+        track.path = track.cache = srt;
+        track.sha = QCryptographicHash::hash(data, QCryptographicHash::Sha256);
+        CHECK(track.current(media) && track.read(srt) == data);
+        playing.rememberGenerated(track);
+        playing.subtitleKey = "external:" + srt;
+        playing.setSubtitleTiming(playing.subtitleKey, {.375, 1.004, {{4.2, .6}}});
+        track.path = copy;
+        playing.rememberGenerated(track);
+        playing.rememberGenerated(track);
+        CHECK(playing.externalSubtitles == QStringList{copy} && playing.subtitleKey == "external:" + copy);
+        CHECK(store.save(media, playing));
+        const auto opened = store.load(media);
+        const auto saved = opened.generatedSubtitles().value(track.id);
+        CHECK(saved.current(media) && saved.path == copy && saved.language == "ja" && saved.read(copy) == data);
+        const auto timing = opened.subtitleTiming("external:" + copy);
+        CHECK(timing.offset == .375 && timing.rate == 1.004 && timing.shift(5) == .6);
+        CHECK(write(srt, "damaged") && saved.read(srt).isEmpty());
+        CHECK(write(media, "different video") && !saved.current(media));
+        playing.subtitleKey = "off";
+        track.path = srt;
+        playing.rememberGenerated(track);
+        CHECK(playing.subtitleKey == "off");
+        QSettings().clear();
+    }
     CHECK(!PlaybackStore::canRoundTrip("{"));
     CHECK(PlaybackStore::canRoundTrip(R"({"version":1,"position":4.1,"duration":20,"externalSubtitles":[],
         "syncByTrack":{"a":{"offset":0.3,"rate":1,"shifts":[{"start":2.5,"offset":0.2}]}},"future":{"k":1}})"));

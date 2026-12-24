@@ -18,13 +18,15 @@ for tool in ffmpeg ffprobe; do
 done
 install_name_tool -add_rpath "$(brew --prefix qtsvg)/lib" "$app/Contents/MacOS/Player Dev"
 macdeployqt "$app" -qmldir="$here" -no-strip -no-codesign -libpath="$(brew --prefix)/lib" \
-    -executable="$helpers/ffmpeg" -executable="$helpers/ffprobe" \
+    -executable="$helpers/ffmpeg" -executable="$helpers/ffprobe" -executable="$helpers/player-whisper" \
     -executable="$app/Contents/PlugIns/PlayerThumbnails.appex/Contents/MacOS/PlayerThumbnails"
 python3 "$here/check-macos.py" "$app"
 # macdeployqt rewrites load paths. Sign after the last binary modification.
 bash "$here/sign-macos.sh" "$app"
 PATH=/usr/bin:/bin "$helpers/ffmpeg" -version >/dev/null
 PATH=/usr/bin:/bin "$helpers/ffprobe" -version >/dev/null
+PATH=/usr/bin:/bin "$helpers/player-whisper" --version
+test -s "$app/Contents/Resources/whisper-LICENSE.txt"
 # The fixture generator uses the build tools. Restrict PATH for the app itself.
 cat >"$out/test-player" <<'RUN'
 #!/bin/bash

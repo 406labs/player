@@ -11,6 +11,9 @@ Row {
     property int hoveredIndex: -1
     property int focusedIndex: -1
     readonly property int preview: hoveredIndex >= 0 ? hoveredIndex : focusedIndex >= 0 ? focusedIndex : current
+    // Fade the joined buttons together so their overlapping edges stay even.
+    layer.enabled: !enabled
+    opacity: enabled ? 1 : .45
     signal chosen(int index)
     Repeater {
         id: buttons
