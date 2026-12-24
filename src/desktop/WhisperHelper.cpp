@@ -128,6 +128,21 @@ int run(const QJsonObject &job) {
     if (!probe && action != "transcribe") return fail("request");
     QFile file(job["model"].toString());
     if (!file.open(QFile::ReadOnly)) return fail("model");
+    const auto expected = job["digest"].toString().toLatin1();
+    QByteArray digest;
+    if (probe || !expected.isEmpty()) {
+        QCryptographicHash hash(QCryptographicHash::Sha256);
+        if (!hash.addData(&file) || !file.seek(0)) return fail("model");
+        digest = hash.result().toHex();
+        if (!expected.isEmpty() && digest != expected) return fail("changed");
+    }
+    // The detector is a single exact artifact. Check it before opening it as GGML.
+    if (probe && job["detector"].toBool()) {
+        if (expected.isEmpty()) return fail("model");
+        send({{"event", "ready"}, {"family", "silero"}, {"backend", "cpu"}});
+        send({{"event", "done"}, {"digest", QString::fromLatin1(digest)}});
+        return 0;
+    }
     const auto *model = identify(file);
     if (!model) return fail("model");
     const auto language = job["language"].toString().toLatin1();
@@ -147,7 +162,7 @@ int run(const QJsonObject &job) {
     if (!ctx || !whisper_is_multilingual(ctx.get())) return fail("model");
     send({{"event", "ready"}, {"family", model->family}, {"backend", params.use_gpu ? "metal" : "cpu"}});
     if (!probe) return transcribe(ctx.get(), language);
-    send({{"event", "done"}});
+    send({{"event", "done"}, {"digest", QString::fromLatin1(digest)}});
     return 0;
 }
 }

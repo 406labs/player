@@ -22,6 +22,7 @@ inline QString executable() {
 struct Reader {
     QByteArray pending;
     QString error, language, family, backend;
+    QByteArray digest;
     int pass = 0, percent = 0;
     bool ended = false;
     bool finished() const { return ended && pending.isEmpty(); }
@@ -49,6 +50,7 @@ struct Reader {
                 ended = true;
             } else if (type == "done") {
                 language = message["language"].toString();
+                digest = message["digest"].toString().toLatin1();
                 ended = true;
             } else return false;
         }
