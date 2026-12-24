@@ -36,7 +36,26 @@
             if (!until("existing models can be prepared offline", [&] {
                 return item("generationModels") && item("generationModels")->isVisible();
             })) return false;
+            const auto modelAction = [&](const char *name) { return visualChild(item("generationModels"), name); };
+            const auto modelActionVisible = [&](const char *name) {
+                auto *control = modelAction(name);
+                return control && control->isVisible();
+            };
             if (!output.isEmpty()) capture().save(output + ".models.png");
+            click(modelAction("downloadModel-turbo"), .5);
+            if (!until("only the chosen model is offered for download", [&] {
+                auto *prompt = modelAction("modelConsent-turbo");
+                return prompt && prompt->isVisible() && prompt->property("text").toString().contains("Turbo") &&
+                       !modelAction("downloadModel-small") && !models->busy();
+            })) return false;
+            auto *picker = modelAction("defaultTranscriptionModelInput");
+            if (!picker) return false;
+            picker->forceActiveFocus(Qt::TabFocusReason);
+            keyPress(Qt::Key_Up);
+            if (!until("switching models drops stale consent and keeps the saved default", [&] {
+                return modelActionVisible("downloadModel-small") && !modelAction("modelConsent-turbo") &&
+                       dialog->property("modelId") == "small" && models->preferred() == "turbo" && !models->busy();
+            })) return false;
             if (!closeDialog()) return false;
             QMetaObject::invokeMethod(command, "triggered");
             if (!until("context menu opens generation", showing)) return false;
@@ -162,6 +181,21 @@
                 models->link("silero", QUrl::fromLocalFile(fixture ? model : detector));
                 if (!until("detector linked for Enhanced", [&] { return !models->resolve("silero").path.isEmpty(); })) return false;
             }
+            QMetaObject::invokeMethod(&root, "openGeneration");
+            if (!until("linked model opens for this video", showing)) return false;
+            QMetaObject::invokeMethod(item("manageModels"), "clicked");
+            if (!until("ready files keep replacement and removal actions collapsed", [&] {
+                return modelActionVisible("modelDetails-base") && !modelActionVisible("removeModel-base") &&
+                       !modelActionVisible("linkModel-silero");
+            })) return false;
+            if (!output.isEmpty()) capture().save(output + ".models-linked.png");
+            click(modelAction("modelDetails-base"), .5);
+            if (!until("file details let you relink or unlink the selected file", [&] {
+                return modelActionVisible("linkModel-base") && modelActionVisible("removeModel-base") &&
+                       !modelActionVisible("downloadModel-base");
+            })) return false;
+            if (!output.isEmpty()) capture().save(output + ".models-details.png");
+            if (!closeDialog()) return false;
             const auto byTitle = [&](const QString &name) {
                 for (const auto &entry : std::as_const(player.subtitleTracks))
                     if (entry.toMap()["title"] == name) return entry.toMap();

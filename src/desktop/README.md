@@ -236,9 +236,11 @@ Click the info button beside **Standard** and **Enhanced** to compare them, even
 - **Standard** runs once and aligns the captions to speech, including after pauses.
 - **Enhanced** runs twice and checks long gaps for missed dialogue. It uses Silero to check repeated lines for speech. It can take about twice as long and give the same result.
 
-To prepare offline, use **Download…** in Settings or **Manage models…** in the generation panel. Player shows each file’s size and asks before downloading from Hugging Face.
+You only need one Whisper model. In **Settings → Subtitles → Local transcription**, pick a **Default model**. The menu marks models you already have as **Ready** and shows download sizes for the others. Choose **Download…** to review the size and confirm the download from Hugging Face. To prepare a different model for one video, open **Manage models…** in the generation panel. This keeps your saved default.
 
-If you have a local GGML file, choose **Already downloaded?** beside the matching model. Player checks the file’s contents and loads the model to verify its type. **Matches Player’s download** means the file has the same SHA-256 checksum as the listed download. **Compatible variant** means it’s a different multilingual file from the same model family. Enhanced also requires the exact Silero v6.2.0 detector. **Unlink** leaves your file in place. **Remove…** deletes only a download managed by Player.
+If you have a local GGML file, select the matching model and use **Already downloaded?** to link it. Player checks the file’s contents and loads the model to verify its type. **Matches Player’s download** means the file has the same SHA-256 checksum as the listed download. **Compatible variant** means it’s a different multilingual file from the same model family.
+
+For **Enhanced mode**, choose **Set up…** to download or link the exact Silero v6.2.0 speech detector. Once a file is ready, choose **Manage…** to see its details. **Unlink** leaves your file in place. **Remove…** deletes only a download managed by Player.
 
 Once the models are ready, generation works offline without an account. Audio and text stay on the computer. Keep watching or seek while the job runs. Click the progress indicator for details or **×** to cancel. To change quality, cancel the current job or wait for it to finish. Changing the video or audio track stops that job.
 

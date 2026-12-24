@@ -6,7 +6,7 @@ PanelPopup {
     id: panel
     anchors.centerIn: parent
     width: Math.min(478, parent.width - 20)
-    height: Math.min(body.implicitHeight + padding * 2 + 38 + (progress.visible ? progress.height + 12 : 48), parent.height - 20)
+    height: Math.min(body.implicitHeight + padding * 2 + 38 + scroll.anchors.bottomMargin, parent.height - 20)
     padding: width < 390 ? 12 : 20
     modal: true
     focus: true
@@ -131,10 +131,13 @@ PanelPopup {
                 let current = focused
                 while (current && current !== body) current = current.parent
                 if (!current) return
-                const y = focused.mapToItem(body, 0, 0).y
-                if (y < contentItem.contentY) contentItem.contentY = Math.max(0, y - 4)
-                else if (y + focused.height > contentItem.contentY + height)
-                    contentItem.contentY = Math.min(contentHeight - height, y + focused.height + 4 - height)
+                reveal(focused)
+            }
+            function reveal(item) {
+                const y = item.mapToItem(body, 0, 0).y
+                if (y < contentItem.contentY || item.height > height) contentItem.contentY = Math.max(0, y - 4)
+                else if (y + item.height > contentItem.contentY + height)
+                    contentItem.contentY = Math.min(contentHeight - height, y + item.height + 4 - height)
             }
             Column {
                 id: body
@@ -145,7 +148,12 @@ PanelPopup {
                     objectName: "generationModels"
                     active: panel.setup
                     visible: active; width: parent.width
-                    sourceComponent: LocalModels {}
+                    sourceComponent: LocalModels {
+                        label: qsTr("Model")
+                        modelId: panel.modelId
+                        onChosen: id => panel.modelId = id
+                        onReveal: section => scroll.reveal(section)
+                    }
                 }
                 SettingsText {
                     visible: !panel.setup && !transcription.available
