@@ -255,12 +255,21 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         add_test(NAME audio-thumbnail COMMAND audio-thumbnail-tests $<TARGET_FILE:player-audio-thumbnailer>)
     endif()
     install(TARGETS player-qt player-whisper player-audio-thumbnailer RUNTIME DESTINATION bin)
+    # The in-app updater uses dpkg and cannot fetch a new font dependency.
+    # Both Linux packages carry the regular face from the build host.
+    set(cjk_font /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc)
+    set(cjk_license /usr/share/doc/fonts-noto-cjk/copyright)
+    if(EXISTS "${cjk_font}" AND EXISTS "${cjk_license}")
+        install(FILES "${cjk_font}" DESTINATION share/player)
+        file(READ "${cjk_license}" cjk_notice)
+    endif()
     # Minimal Debian installations can exclude all documentation except copyright.
     file(READ "${CMAKE_CURRENT_BINARY_DIR}/whisper-LICENSE.txt" whisper_notice)
     file(CONFIGURE OUTPUT copyright CONTENT [=[Player — https://github.com/406labs/player
 GPL-3.0-or-later. See /usr/share/common-licenses/GPL-3 for the full license.
 
-@whisper_notice@]=] @ONLY)
+@whisper_notice@
+@cjk_notice@]=] @ONLY)
     install(FILES "${CMAKE_CURRENT_BINARY_DIR}/copyright" DESTINATION share/doc/player)
     install(FILES linux/player-audio.thumbnailer DESTINATION share/thumbnailers)
     # A build made from source is Player Dev in the app menu. A release installs the launcher as it is.

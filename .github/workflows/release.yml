@@ -73,7 +73,7 @@ jobs:
                 libmpv-dev libchromaprint-dev ffmpeg libavformat-dev libavcodec-dev libswscale-dev libswresample-dev qt6-qpa-plugins \
                 qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts \
                 qml6-module-qtquick-templates qml6-module-qtquick-window qml6-module-qtqml-workerscript \
-                libgl1-mesa-dri libxcb-cursor0 xvfb xauth fonts-dejavu-core dbus-daemon dpkg-dev file
+                libgl1-mesa-dri libxcb-cursor0 xvfb xauth fonts-dejavu-core fonts-noto-cjk dbus-daemon dpkg-dev file
               bash qualify.sh build preview -DPLAYER_DEV_BUILD=OFF
               python3 update/rehearse.py preview Linux "$RUNNER_ARCH"
             '
@@ -90,6 +90,7 @@ jobs:
               # A release installs the launcher as checked in. A build made from source says Player Dev.
               cmp /usr/share/applications/player.desktop player.desktop
               test -s /usr/share/icons/hicolor/512x512/apps/player.png
+              test -s /usr/share/player/NotoSansCJK-Regular.ttc
               test -x /usr/bin/player-audio-thumbnailer
               /usr/bin/player-whisper --version
               grep -Fq whisper.cpp /usr/share/doc/player/copyright

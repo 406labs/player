@@ -50,6 +50,18 @@ cat >> "$tmp/Episode 2.srt" <<'SUBTITLES'
 Closing line
 SUBTITLES
 cp "$tmp/Episode 2.mkv" "$tmp/Episode 10.mkv"
+mkdir "$tmp/CJK"
+cat > "$tmp/CJK/Chinese.srt" <<'SUBTITLES'
+1
+00:00:00,000 --> 00:00:03,000
+国国国国
+
+2
+00:00:03,000 --> 00:00:06,000
+一一一一
+SUBTITLES
+ffmpeg -nostdin -loglevel error -i "$tmp/Episode 2.mkv" -i "$tmp/CJK/Chinese.srt" \
+  -map 0:v -map 1:s -metadata:s:s:0 language=zho -c copy "$tmp/CJK/Embedded.mkv"
 mkdir "$tmp/Season 2"
 cp "$tmp/Episode 2.mkv" "$tmp/Season 2/Episode 1.mkv"
 cat > "$tmp/intro.txt" <<'INTRO'

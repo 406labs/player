@@ -5,10 +5,12 @@
 #include "TVmaze.h"
 #include "Navigation.h"
 #include "TrackPreferences.h"
+#include <QCoreApplication>
 #include <QDir>
 #include <QFutureWatcher>
 #include <QtConcurrentRun>
 #include <algorithm>
+#include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QSettings>
@@ -28,6 +30,18 @@ QImage PreviewImages::requestImage(const QString &, QSize *size, const QSize &) 
 static constexpr uint64_t editReply = 1;
 static constexpr uint64_t screenshotReply = 2;
 
+static QString subtitleFallback() {
+#ifdef Q_OS_MACOS
+    // CoreText can return a PingFang face that bundled libass cannot open.
+    return QStringLiteral("/System/Library/Fonts/Hiragino Sans GB.ttc");
+#elif defined(Q_OS_LINUX)
+    // Linux packages may run on a host with no CJK fonts in fontconfig.
+    return QDir(QCoreApplication::applicationDirPath()).filePath("../share/player/NotoSansCJK-Regular.ttc");
+#else
+    return {};
+#endif
+}
+
 Playback::Deck *Playback::addDeck() {
     const bool first = decks.empty();
     auto &deck = *decks.emplace_back(std::make_unique<Deck>());
@@ -42,6 +56,17 @@ Playback::Deck *Playback::addDeck() {
             {"sub-auto", "fuzzy"}, {"video-timing-offset", "0"},
             {"screenshot-format", "png"}, {"screenshot-template", "%F - %wH-%wM-%wS.%wT - %n"}})
         mpv_set_option_string(mpv, name, value);
+    if (first) {
+        // mpv passes subfont.ttf to libass as a last resort after the chosen
+        // font and system fallback. Limit config discovery to our own link.
+        const auto font = subtitleFallback();
+        if (!font.isEmpty() && QFileInfo(font).isReadable()) {
+            auto &dir = subtitleConfig.emplace();
+            if (dir.isValid() && QFile::link(font, dir.filePath("subfont.ttf")) &&
+                mpv_set_option_string(mpv, "config-dir", dir.path().toUtf8().constData()) >= 0)
+                mpv_set_option_string(mpv, "config", "yes");
+        }
+    }
     if (headless) mpv_set_option_string(mpv, "ao", "null");
     mpv_set_option_string(mpv, "volume", QByteArray::number(level).constData());
     mpv_set_option_string(mpv, "speed", QByteArray::number(speed()).constData());

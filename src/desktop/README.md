@@ -207,6 +207,8 @@ The app icon stays white on black (Mono) on Windows and Linux. On macOS, the ico
 
 Controller previews the actual rail with a sample time. **Video** includes the rendering profiles. Automatic uses High Quality on AC or when power status is unknown, and Efficient on battery. When the power source switches profiles, a brief card appears over playing or paused media. Software video rendering stays on Efficient and preserves the selected profile for GPU rendering. macOS uses power notifications, with a ten-second polling fallback also used on Windows and Linux. Manual choices apply silently. The subtitle appearance controls update libmpv while playing.
 
+If your subtitle font is missing a character, Player looks for it in system fonts. On macOS, Player can also use Hiragino Sans GB when the system’s first choice for Chinese won’t load. The Ubuntu package and AppImage include Noto Sans CJK. For a Linux source build, install `fonts-noto-cjk` or an equivalent font package for Chinese, Japanese and Korean subtitles.
+
 ### Integrations
 
 - **Finder** appears on macOS. It can move the last-seen tag within a folder and save watch progress in comments. Both options default to off. Comments require Automation permission. Turning either feature off leaves existing metadata in place. On KDE Plasma, the same page is called **File manager** and writes the `user.xdg.tags` and `user.xdg.comment` attributes that Dolphin shows. It is hidden on other Linux desktops and on Windows.
