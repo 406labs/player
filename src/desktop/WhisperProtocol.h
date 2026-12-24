@@ -1,0 +1,57 @@
+#pragma once
+#include <QCoreApplication>
+#include <QDir>
+#include <QJsonDocument>
+#include <QJsonObject>
+
+namespace WhisperProtocol {
+inline QString executable() {
+    QDir dir(QCoreApplication::applicationDirPath());
+#ifdef Q_OS_MACOS
+    if (dir.dirName() == "MacOS" && dir.cdUp() && dir.dirName() == "Contents")
+        return dir.filePath("Helpers/player-whisper");
+#endif
+#ifdef Q_OS_WIN
+    return dir.filePath("player-whisper.exe");
+#else
+    return dir.filePath("player-whisper");
+#endif
+}
+
+// Only status crosses the pipe. Audio and subtitles stay in the private job directory.
+struct Reader {
+    QByteArray pending;
+    QString error, language, family, backend;
+    int pass = 0, percent = 0;
+    bool ended = false;
+    bool finished() const { return ended && pending.isEmpty(); }
+
+    bool feed(const QByteArray &bytes) {
+        pending += bytes;
+        for (;;) {
+            const auto newline = pending.indexOf('\n');
+            if (newline < 0) return pending.size() <= 4096 && (!ended || pending.isEmpty());
+            if (ended || newline > 4096) return false;
+            const auto message = QJsonDocument::fromJson(pending.left(newline)).object();
+            pending.remove(0, newline + 1);
+            const auto type = message["event"].toString();
+            if (type == "progress") {
+                pass = message["pass"].toInt();
+                percent = message["percent"].toInt(-1);
+                if (pass < 1 || pass > 2 || percent < 0 || percent > 100) return false;
+            } else if (type == "ready") {
+                family = message["family"].toString();
+                backend = message["backend"].toString();
+                if (family.isEmpty() || (backend != "cpu" && backend != "metal")) return false;
+            } else if (type == "error") {
+                error = message["reason"].toString();
+                if (error.isEmpty()) return false;
+                ended = true;
+            } else if (type == "done") {
+                language = message["language"].toString();
+                ended = true;
+            } else return false;
+        }
+    }
+};
+}
