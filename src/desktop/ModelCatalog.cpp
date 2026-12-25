@@ -78,7 +78,7 @@ ModelCatalog ModelCatalog::translation() {
         {"line", "Translate this %1film subtitle into %2. Output only the translated dialogue "
                  "without any explanation.\n\n%3"},
         {"retry", "Translate to %2 and give only the result:\n%3"}};
-    Model index{"index", "Index Translate 2B · Q4_K_M",
+    Model index{"index", "Index Translate 2B",
                 text("Translates text subtitles on this computer. Quality varies by language."),
                 QUrl("https://huggingface.co/IndexTeam/Index-Translate-2B-GGUF/resolve/"
                      "3a0eca6ce931d88d00614d427ab3ed8ff0743902/Index-Translate-2B.Q4_K_M.gguf"), 1312164352,

@@ -112,7 +112,7 @@
             }
             models->setPreferred("large");
             if (!until("a replaced model stays ready and offers its update", [&] {
-                return modelActionVisible("updateModel-large") && modelActionVisible("modelDetails-large") &&
+                return modelActionVisible("updateModel-large") && modelActionVisible("modelReady-large") &&
                        models->preferred() == "large" && !models->busy();
             })) return false;
             if (!output.isEmpty()) capture().save(output + ".models-update.png");
@@ -137,7 +137,7 @@
                 if (!until("one dialog lists every model on this computer", [&] {
                     return storage->property("opened").toBool() && part("eraseModel-large") && !part("eraseModel-turbo") &&
                            part("modelUse-large")->property("text") == "Used by default" &&
-                           part("modelPurpose-large")->property("text") == "Speech recognition";
+                           part("modelPurpose-large")->property("text") == "Transcription";
                 })) return false;
                 if (!until("a file kept elsewhere isn't Player's storage and can only be unlinked", [&] {
                     return total->property("text").toString().endsWith("None") && part("eraseModel-large")->property("text") == "Unlink" &&
@@ -150,11 +150,14 @@
                 if (!QDir().mkpath(folder) || !QFile::copy(originalFile, copy)) return false;
                 const QFileInfo file(copy);
                 QSettings saved;
-                saved.setValue("transcription/models/large/link", copy);
-                saved.setValue("transcription/models/large/digest", models->find("large")->sha);
-                saved.setValue("transcription/models/large/stamp", QString::number(file.size()) + ":" +
-                               QString::number(file.lastModified().toMSecsSinceEpoch()));
-                models->refresh();
+                const auto linkCopy = [&] {
+                    saved.setValue("transcription/models/large/link", copy);
+                    saved.setValue("transcription/models/large/digest", models->find("large")->sha);
+                    saved.setValue("transcription/models/large/stamp", QString::number(file.size()) + ":" +
+                                   QString::number(file.lastModified().toMSecsSinceEpoch()));
+                    models->refresh();
+                };
+                linkCopy();
                 if (!until("a file in Player's folder counts and can be deleted", [&] {
                     return !total->property("text").toString().endsWith("None") && part("eraseModel-large")->property("text") == "Delete…";
                 })) return false;
@@ -164,6 +167,12 @@
                     return consent->isVisible() && consent->property("text").toString().contains("Large v3 Q5 replaced it") && QFileInfo::exists(copy);
                 })) return false;
                 if (!output.isEmpty()) capture().save(output + ".storage-delete.png");
+                click(part("unlinkModel-large"), .5);
+                if (!until("a linked file can also be unlinked and kept", [&] { return !part("eraseModel-large") && QFileInfo::exists(copy); })) return false;
+                linkCopy();
+                if (!until("the file comes back", [&] { return bool(part("eraseModel-large")); })) return false;
+                click(part("eraseModel-large"), .5);
+                if (!until("deleting asks again", [&] { return part("confirmErase-large")->isVisible(); })) return false;
                 click(part("confirmErase-large"), .5);
                 if (!until("deleting frees the space and empties the list", [&] {
                     return !QFileInfo::exists(copy) && QFileInfo::exists(originalFile) && !part("eraseModel-large") &&
@@ -285,16 +294,13 @@
                 if (!until("detector linked for Enhanced", [&] { return !models->resolve("silero").path.isEmpty(); })) return false;
             }
             QMetaObject::invokeMethod(settings, "openModels");
-            if (!until("ready files keep replacement and removal actions collapsed", [&] {
-                return settingsDialog->property("opened").toBool() && modelActionVisible("modelDetails-base") &&
-                       !modelActionVisible("removeModel-base") && !modelActionVisible("linkModel-silero");
+            if (!until("a ready model shows only its state and leaves its file to the dialog", [&] {
+                return settingsDialog->property("opened").toBool() && modelActionVisible("modelReady-base") &&
+                       !modelActionVisible("removeModel-base") && !modelActionVisible("linkModel-base") &&
+                       !modelActionVisible("downloadModel-base") && !modelActionVisible("linkModel-silero") &&
+                       modelActionVisible("manageModels");
             })) return false;
             frame();
-            click(modelAction("modelDetails-base"), .5);
-            if (!until("file details let you relink or unlink the selected file", [&] {
-                return modelActionVisible("linkModel-base") && modelActionVisible("removeModel-base") &&
-                       !modelActionVisible("downloadModel-base");
-            })) return false;
             if (!output.isEmpty()) capture().save(output + ".models-details.png");
             QMetaObject::invokeMethod(settings, "close");
             if (!until("Settings closes again", [&] { return !settings->isVisible(); })) return false;

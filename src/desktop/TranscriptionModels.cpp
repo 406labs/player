@@ -227,9 +227,7 @@ QVariantList TranscriptionModels::items() const {
                 candidate = QUrl::fromLocalFile(existing.absoluteFilePath());
         }
         QString availability;
-        if (ready && !linked.isEmpty())
-            availability = file.sha == m.sha ? tr("Linked · Matches Player’s download") : tr("Linked · Compatible variant");
-        else if (ready) availability = tr("Downloaded");
+        if (ready) availability = tr("Ready");
         else if (!linked.isEmpty()) availability = tr("Missing or changed. Link again.");
         else if (managed) availability = tr("Changed. Remove before downloading again.");
         else if (candidate.isValid()) availability = tr("Found a local file. Verify it to use it.");

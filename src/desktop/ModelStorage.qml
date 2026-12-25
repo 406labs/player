@@ -110,7 +110,7 @@ PanelPopup {
                                     objectName: "modelPurpose-" + row.entry.id
                                     secondary: true
                                     text: row.manager === translationModels ? qsTr("Translation")
-                                        : row.entry.detector ? qsTr("Extra pass for missed dialogue") : qsTr("Speech recognition")
+                                        : row.entry.detector ? qsTr("Extra pass for missed dialogue") : qsTr("Transcription")
                                 }
                                 Row {
                                     spacing: 6
@@ -151,7 +151,7 @@ PanelPopup {
                         SettingsText {
                             visible: !!row.entry.link && (!row.entry.erasable || row.confirming)
                             secondary: true; wrapMode: Text.NoWrap; elide: Text.ElideMiddle
-                            text: qsTr("Your file: %1").arg(row.entry.link || "")
+                            text: (row.entry.variant ? qsTr("Your file, not the version Player downloads: %1") : qsTr("Your file: %1")).arg(row.entry.link || "")
                             ToolTip.text: row.entry.link || ""; ToolTip.delay: 350; ToolTip.visible: pathHover.hovered
                             HoverHandler { id: pathHover }
                         }
@@ -160,7 +160,7 @@ PanelPopup {
                             visible: row.confirming
                             text: {
                                 const question = qsTr("Delete %1 and free %2?").arg(row.entry.name || "").arg(row.entry.storedSize || "")
-                                const after = row.entry.variant ? qsTr("It isn’t the file Player downloads, so make sure you don’t need it.")
+                                const after = row.entry.variant ? qsTr("It isn’t the file Player downloads, so you can’t get it back from Player.")
                                     : row.entry.successor ? qsTr("You can’t download it again, because %1 replaced it.").arg(row.entry.successor)
                                     : qsTr("You can download it again later.")
                                 return [question, row.entry.used ? qsTr("Player uses this model.") : "", after].filter(Boolean).join(" ")
@@ -169,6 +169,13 @@ PanelPopup {
                         Row {
                             visible: row.confirming; spacing: 6
                             SettingsButton { height: 25; text: qsTr("Cancel"); onClicked: panel.pending = "" }
+                            SettingsButton {
+                                objectName: "unlinkModel-" + row.entry.id
+                                visible: !!row.entry.link
+                                height: 25; enabled: !row.locked
+                                text: qsTr("Unlink and keep the file")
+                                onClicked: { panel.pending = ""; row.manager.remove(row.entry.id) }
+                            }
                             SettingsButton {
                                 objectName: "confirmErase-" + row.entry.id
                                 height: 25; primary: true; enabled: !row.locked

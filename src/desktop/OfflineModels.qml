@@ -6,7 +6,6 @@ import QtQuick.Controls.Basic
 SettingsCard {
     id: card
     readonly property var detector: transcriptionModels.items.find(item => item.detector)
-    property string expanded: ""
     property string pending: ""
     signal reveal(Item section)
 
@@ -20,44 +19,50 @@ SettingsCard {
         function onChanged() { if (translationModels.busy) card.pending = "" }
     }
 
-    SettingsText { heading: true; text: qsTr("Offline models") }
-    SettingsText {
-        secondary: true
-        text: qsTr("Used to create subtitles. Audio and subtitles stay on this computer.")
-    }
-    Choice {
-        objectName: "speechModels"
-        manager: transcriptionModels
-        label: qsTr("Speech recognition")
+    spacing: 16
+    Column {
+        width: parent.width; spacing: 4
+        SettingsText { title: true; font.pixelSize: 15; text: qsTr("Offline models") }
+        SettingsText { secondary: true; text: qsTr("Create subtitles on this computer. Audio and subtitles never leave it.") }
     }
     Rectangle { width: parent.width; height: 1; color: ui.border }
-    SettingsCheck {
-        objectName: "extraPass"
-        text: qsTr("Extra pass for missed dialogue")
-        checked: transcriptionModels.extraPass
-        onToggled: transcriptionModels.extraPass = checked
-    }
-    SettingsText {
-        secondary: true
-        text: qsTr("Listens a second time for lines the first pass missed. Takes about twice as long and may change nothing.")
-    }
-    Loader {
-        width: parent.width
-        active: transcriptionModels.extraPass || card.detector.managed || !!card.detector.link || !!card.detector.candidate.toString()
-        visible: active
-        sourceComponent: ModelFile { manager: transcriptionModels; entry: card.detector }
+    // One group per job, all in the same order: what it does, which model, its state.
+    Group {
+        name: qsTr("Transcription")
+        about: qsTr("Turns the dialogue in a video into subtitles.")
+        Choice { objectName: "speechModels"; manager: transcriptionModels }
+        Column {
+            width: parent.width; spacing: 4
+            SettingsCheck {
+                objectName: "extraPass"
+                text: qsTr("Extra pass for missed dialogue")
+                checked: transcriptionModels.extraPass
+                onToggled: transcriptionModels.extraPass = checked
+            }
+            SettingsText {
+                leftPadding: 19; secondary: true
+                text: qsTr("Takes about twice as long and may change nothing.")
+            }
+        }
+        // Its small file only needs attention while it's missing.
+        Loader {
+            x: 19; width: parent.width - x
+            active: transcriptionModels.extraPass && (!card.detector.ready || transcriptionModels.activeId === card.detector.id)
+            visible: active
+            sourceComponent: ModelFile { manager: transcriptionModels; entry: card.detector }
+        }
     }
     Rectangle { width: parent.width; height: 1; color: ui.border }
-    Choice {
-        objectName: "translationModels"
-        manager: translationModels
-        label: qsTr("Translation")
+    Group {
+        name: qsTr("Translation")
+        about: qsTr("Translates subtitles into another language. Quality varies by language.")
+        Choice { objectName: "translationModels"; manager: translationModels }
     }
     Rectangle { width: parent.width; height: 1; color: ui.border }
     Item {
-        width: parent.width; height: Math.max(total.height, manageAll.height)
+        width: parent.width; height: Math.max(usage.height, manageAll.height)
         SettingsText {
-            id: total
+            id: usage
             objectName: "modelStorageTotal"
             anchors.verticalCenter: parent.verticalCenter
             width: parent.width - (manageAll.visible ? manageAll.width + 10 : 0)
@@ -69,8 +74,7 @@ SettingsCard {
             objectName: "manageModels"
             anchors { right: parent.right; verticalCenter: parent.verticalCenter }
             visible: storage.models.length > 0
-            height: 25; text: qsTr("Manage all…")
-            Accessible.name: qsTr("Manage all models")
+            height: 25; text: qsTr("Manage models…")
             onClicked: { card.pending = ""; storage.open() }
         }
     }
@@ -80,34 +84,53 @@ SettingsCard {
         parent: Overlay.overlay
     }
 
+    component Group: Column {
+        id: group
+        required property string name
+        required property string about
+        default property alias contents: fields.data
+        width: parent.width; spacing: 10
+        Column {
+            width: parent.width; spacing: 3
+            SettingsText { heading: true; text: group.name }
+            SettingsText { secondary: true; text: group.about }
+        }
+        Column { id: fields; width: parent.width; spacing: 12 }
+    }
+
     component Choice: Column {
         id: section
         required property var manager
-        required property string label
         readonly property var choices: manager.items.filter(item => !item.detector)
         readonly property var selected: choices.find(item => item.id === manager.preferred) || choices[0]
         width: parent.width
         spacing: 8
         SettingsChoice {
+            id: picker
             objectName: section.objectName + "Choice"
             visible: section.choices.length > 1
-            label: section.label
+            label: qsTr("Model")
             enabled: !section.manager.busy
-            stacked: width < 370
-            height: inputTop + 26
+            height: 26
             model: section.choices.map(item => [item.role, item.name, item.ready ? qsTr("Ready") : item.size].filter(Boolean).join(" · "))
             currentIndex: section.choices.findIndex(item => item.id === section.selected.id)
-            displayText: section.selected.name + " · " + section.selected.size
+            displayText: section.selected.name
             onChosen: index => {
-                card.pending = card.expanded = ""
+                card.pending = ""
                 section.manager.preferred = section.choices[index].id
             }
         }
-        SettingsText {
-            visible: section.choices.length === 1
-            text: section.label + " · " + section.selected.name + " · " + section.selected.size
+        Row {
+            visible: !picker.visible
+            width: parent.width; spacing: 8
+            SettingsText { id: only; width: implicitWidth; text: qsTr("Model") }
+            SettingsText { width: parent.width - only.width - 8; text: section.selected.name }
         }
-        ModelFile { manager: section.manager; entry: section.selected }
+        ModelFile {
+            // Under the model's name.
+            x: picker.implicitLabelWidth + 8; width: parent.width - x
+            manager: section.manager; entry: section.selected
+        }
     }
 
     component ModelFile: Column {
@@ -119,8 +142,6 @@ SettingsCard {
         readonly property bool upgradable: !!entry.update.name && !entry.inUse && !transferring
         readonly property bool upgrading: upgradable && card.pending === "update-" + entry.id
         readonly property bool removing: entry.managed || !!entry.link
-        readonly property bool needsSetup: !entry.ready
-        readonly property bool expanded: card.expanded === entry.id
         readonly property bool failed: !!row.manager.error && row.manager.errorId === entry.id
         // A video can be downloading a different Whisper model than the default.
         readonly property bool transferring: row.manager.busy &&
@@ -133,43 +154,18 @@ SettingsCard {
         }
         width: parent.width
         spacing: 8
-        onHeightChanged: if (expanded || confirming || upgrading || failed) Qt.callLater(() => card.reveal(row))
+        onHeightChanged: if (confirming || upgrading || failed) Qt.callLater(() => card.reveal(row))
 
-        Item {
-            width: parent.width
+        SettingsText {
+            objectName: "modelReady-" + row.entry.id
             visible: row.entry.ready
-            height: Math.max(summary.height, more.height)
-            Column {
-                id: summary
-                anchors.verticalCenter: parent.verticalCenter
-                width: parent.width - (more.visible ? more.width + 10 : 0)
-                spacing: 4
-                SettingsText {
-                    leftPadding: 20
-                    text: {
-                        const status = row.entry.detector ? qsTr("%1 · Ready").arg(row.entry.name) : row.entry.availability
-                        return row.entry.inUse ? qsTr("%1 · In use").arg(status) : status
-                    }
-                    Glyph {
-                        symbol: "tick"; ink: ui.text; width: 16; height: 16
-                    }
-                }
-            }
-            SettingsButton {
-                id: more
-                objectName: "modelDetails-" + row.entry.id
-                visible: !row.needsSetup
-                anchors { right: parent.right; verticalCenter: parent.verticalCenter }
-                height: 25
-                text: row.expanded ? qsTr("Hide") : qsTr("Manage…")
-                Accessible.name: row.expanded ? qsTr("Hide details for %1").arg(row.entry.name)
-                                              : qsTr("Manage %1").arg(row.entry.name)
-                Accessible.description: row.expanded ? qsTr("File details expanded") : qsTr("File details collapsed")
-                onClicked: {
-                    card.pending = ""
-                    card.expanded = row.expanded ? "" : row.entry.id
-                }
-            }
+            leftPadding: 20
+            text: [row.entry.availability, row.entry.size, row.entry.inUse ? qsTr("In use") : ""].filter(Boolean).join(" · ")
+            Glyph { symbol: "tick"; ink: ui.text; width: 16; height: 16 }
+        }
+        SettingsText {
+            visible: row.entry.ready && !row.translation && !row.entry.detector
+            secondary: true; text: row.entry.detail
         }
         Column {
             width: parent.width; spacing: 8
@@ -201,15 +197,15 @@ SettingsCard {
         }
         Column {
             width: parent.width; spacing: 8
-            visible: row.expanded || row.needsSetup
+            visible: !row.entry.ready
             SettingsText {
-                text: row.entry.detector ? qsTr("Needs %1 (%2).").arg(row.entry.name).arg(row.entry.size) : row.entry.detail
-                visible: !row.entry.detector || !row.entry.ready
-                secondary: true
+                readonly property string status: row.removing || !!row.entry.candidate.toString() ? row.entry.availability
+                    : qsTr("Not downloaded · %1").arg(row.entry.size)
+                text: row.entry.detector ? qsTr("Needs %1 · %2").arg(row.entry.name).arg(status) : status
             }
             SettingsText {
-                visible: !!row.entry.candidate.toString() || (row.removing && (row.entry.detector || !row.entry.ready))
-                text: row.entry.availability
+                visible: !row.translation && !row.entry.detector
+                secondary: true; text: row.entry.detail
             }
             SettingsText {
                 visible: !!text

@@ -260,13 +260,13 @@ The first time, Player lists the files it needs and their total size, and downlo
 
 **Settings → Subtitles → Offline models** has the rest:
 
-- **Speech recognition.** **Large v3 Turbo Q5** is recommended and **Small Q5** is the faster choice. Base Q5 is the fastest, for rough captions. Large v3 Q5 needs more space, memory and time than Turbo and wasn’t more accurate in our tests, but results vary by language. For Cantonese, choose Large v3 Turbo Q5 or Large v3 Q5. Q5 models use compressed weights.
+- **Transcription.** **Large v3 Turbo Q5** is recommended and **Small Q5** is the faster choice. Base Q5 is the fastest, for rough captions. Large v3 Q5 needs more space, memory and time than Turbo and wasn’t more accurate in our tests, but results vary by language. For Cantonese, choose Large v3 Turbo Q5 or Large v3 Q5. Q5 models use compressed weights.
 - **Extra pass for missed dialogue.** Off by default. Player listens a second time in long gaps and uses Silero v6.2.0 to check that repeated lines are really speech. It takes about twice as long and can give the same result.
 - **Translation.** [Index Translate 2B Q4_K_M](https://huggingface.co/IndexTeam/Index-Translate-2B-GGUF) (1.31 GB, Apache 2.0).
 
-Use **Already downloaded?** to link a file you have. Player checks its contents first. For speech recognition, **Matches Player’s download** means the file has the same SHA-256 checksum as the listed download, and **Compatible variant** means it’s a different multilingual GGML file from the same model family. Translation and Silero need the exact file. **Manage…** shows a file’s details. **Unlink** leaves it in place, and **Remove…** deletes only a download managed by Player. If a linked file has gone missing, Player says so before it downloads a replacement.
+Use **Already downloaded?** to link a file you have. Player checks its contents first. For transcription, it can be the file Player downloads or a different multilingual GGML file from the same model family. Translation and Silero need the exact file. If a linked file has gone missing, Player says so before it downloads a replacement.
 
-**Total model storage** adds up the models in Player’s own folder. **Manage all…** lists every model with its size, what it’s for and whether Player uses it. **Delete…** asks first and then deletes the file for good, including a file you linked if it’s in Player’s folder. A linked file anywhere else can only be unlinked, and doesn’t count towards the total.
+**Total model storage** adds up the models in Player’s own folder. **Manage models…** lists every model with its size, what it’s for and whether Player uses it. **Delete…** asks first and then deletes the file for good, including a file you linked if it’s in Player’s folder. You can also unlink that file and keep it. A linked file anywhere else can only be unlinked, and doesn’t count towards the total.
 
 A new version of Player can recommend a different model or replace an old one. The model you have keeps working. **Update…** appears under it with the new model’s name and size. Player downloads and checks the new model first, then deletes its own copy of the old one. A file you linked stays where it is. Subtitles you already have don’t change.
 

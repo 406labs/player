@@ -101,7 +101,7 @@ int main(int argc, char **argv) {
     CHECK(models.preferred() == "base" && models.resolve("base").path == existing);
 
     const auto idle = [&] { return !models.busy(); };
-    CHECK(models.items().first().toMap()["availability"].toString().contains("Matches Player"));
+    CHECK(models.items().first().toMap()["ready"].toBool() && !models.items().first().toMap()["variant"].toBool());
     // A wrong selection must leave the existing working model in place.
     const auto wrong = dir.filePath("ggml-base-q5_1.bin");
     CHECK(file.copy(wrong));
@@ -119,7 +119,7 @@ int main(int argc, char **argv) {
         revised.models.last().sha = QByteArray(64, 'e');
         TranscriptionModels other(network, root, helper, revised);
         const auto variant = other.items().first().toMap();
-        CHECK(variant["ready"].toBool() && variant["availability"].toString().contains("Compatible variant"));
+        CHECK(variant["ready"].toBool() && variant["variant"].toBool());
         CHECK(variant["size"] == models.items().first().toMap()["size"]);
         // A different variant is allowed for a Whisper model, never the detector.
         CHECK(other.resolve("silero").path.isEmpty());
