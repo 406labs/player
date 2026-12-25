@@ -289,6 +289,11 @@
                     return qAbs(player.timing().shift(5) - .45) < .001;
                 })) return false;
             }
+            QMetaObject::invokeMethod(dialog, "show", Q_ARG(QVariant, true));
+            task->saveTo(QUrl::fromLocalFile(temp.filePath("no such folder")));
+            if (!until("a failed save says so beside the result", [&] {
+                return showing() && item("transcriptionSaveError") && item("transcriptionSaveError")->isVisible() && !task->saved();
+            }) || !closeDialog()) return false;
             task->saveBeside();
             if (!until("saving switches only the generated path and keeps its timing", [&] {
                 return task->saved() && player.subtitleTracks.size() == 2 && selected("English · Transcribed") &&

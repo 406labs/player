@@ -148,7 +148,9 @@ QVariantList SubtitleCreation::sources() const {
 
 QVariantList SubtitleCreation::targets() const {
     auto codes = SubtitleLanguage::translationCodes();
-    if (const auto heard = languageOf(audio); !heard.isEmpty() && !codes.contains(heard)) codes << heard;
+    // Dialogue can be transcribed in more languages than it can be translated into.
+    for (const auto &heard : {languageOf(audio), transcribes() ? spoken : QString()})
+        if (!heard.isEmpty() && heard != "auto" && !codes.contains(heard)) codes << heard;
     std::sort(codes.begin(), codes.end(), [](const auto &a, const auto &b) { return name(a) < name(b); });
     QVariantList result;
     for (const auto &code : std::as_const(codes)) result.append(QVariantMap{{"code", code}, {"name", name(code)}});
@@ -199,15 +201,6 @@ void SubtitleCreation::chooseModel(const QString &id) {
     picked = id;
     failure.clear();
     emit changed();
-}
-
-QVariantList SubtitleCreation::qualities() const {
-    auto result = speech.offered();
-    const auto current = model();
-    for (const auto &entry : std::as_const(result))
-        if (entry.toMap().value("id") == current) return result;
-    if (const auto *other = speech.find(current)) result.append(QVariantMap{{"id", current}, {"name", other->name}, {"detail", other->detail}});
-    return result;
 }
 
 bool SubtitleCreation::translates() const { return !transcribes() || language() != to; }
@@ -304,6 +297,7 @@ void SubtitleCreation::start(const QStringList &approved) {
     job->model = model();
     job->enhanced = speech.extraPass();
     job->track = track(from);
+    job->approved = needed;
     begin(Step::Download);
     advance();
 }
@@ -328,6 +322,7 @@ void SubtitleCreation::check() {
 void SubtitleCreation::advance() {
     if (!job || transcription.busy() || translation.busy() || speech.busy() || translators.busy()) return;
     const bool listens = job->source == audioSource;
+    job->fetching = nullptr;
     if (job->step == Step::Download) {
         for (auto *models : {&speech, &translators}) {
             if (models == &speech ? !listens : listens && job->from == job->to) continue;
@@ -337,7 +332,14 @@ void SubtitleCreation::advance() {
             if (ids.isEmpty()) continue;
             // Tried already and still missing: it failed, or was cancelled in Settings.
             if (job->fetched.contains(models)) { stop(models->error()); return; }
+            // A file can disappear after the question was answered.
+            for (const auto &id : ids) {
+                if (job->approved.contains(id)) continue;
+                stop(tr("A model file is missing. Try again to see what Player needs to download."));
+                return;
+            }
             job->fetched << models;
+            job->fetching = models;
             models->download(ids);
             return;
         }
@@ -352,6 +354,7 @@ void SubtitleCreation::advance() {
         const auto heard = transcription.resultLanguage();
         if (heard == job->to) {
             if (job->select) transcription.show();
+            translation.forget();
             stop();
             emit created();
             return;
@@ -368,7 +371,9 @@ void SubtitleCreation::advance() {
         const bool done = reason.isEmpty() && !translation.resultPath().isEmpty();
         const bool kept = !done && !reason.isEmpty() && listens;
         stop(kept ? tr("%1 The %2 subtitles were kept.").arg(reason, name(transcription.resultLanguage())) : reason);
-        if (done) emit created();
+        if (!done) return;
+        if (!listens) transcription.forget();
+        emit created();
     }
 }
 
@@ -394,7 +399,7 @@ void SubtitleCreation::stop(const QString &reason) {
     if (retired) {
         // Cancelling a finished job would clear what it has to say.
         if (retired->step == Step::Download) {
-            for (auto *models : {&speech, &translators}) if (models->busy()) models->cancel();
+            if (retired->fetching && retired->fetching->busy()) retired->fetching->cancel();
         } else if (transcription.busy()) transcription.cancel();
         else if (translation.busy()) translation.cancel();
     }

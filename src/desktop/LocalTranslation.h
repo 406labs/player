@@ -34,6 +34,8 @@ public:
     QString resultPath() const { return last.path; }
     QString resultTitle() const { return last.path.isEmpty() ? QString() : last.title(); }
     bool resultSelected() const { return !last.id.isEmpty() && selected.value("translationId") == last.id; }
+    // Leaves the track, but stops offering it as the latest result.
+    void forget() { last = {}; emit changed(); }
     bool saved() const { return !last.path.isEmpty() && last.path != last.cache; }
     // The model has to be on disk already.
     void start(const QVariantMap &track, const QString &from, const QString &to, bool select = true);

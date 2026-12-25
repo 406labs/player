@@ -13,6 +13,7 @@ SettingsCard {
         secondary: true; maximumLineCount: 2; elide: Text.ElideMiddle
     }
     SettingsText { visible: !!text; text: card.service.busy ? "" : card.service.status }
+    SettingsText { objectName: card.saveName + "Error"; visible: !!text; text: card.service.error }
     Flow {
         width: parent.width; spacing: 6
         visible: !card.service.saved

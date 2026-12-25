@@ -251,12 +251,20 @@ int main(int argc, char **argv) {
     CHECK(readFile(translation.resultPath()).contains("Japanese>Spanish Test."));
     CHECK(creation.missing()["ids"].toStringList().isEmpty() && creation.suggestion().isEmpty());
 
+    CHECK(!transcription.resultPath().isEmpty() && !translation.resultPath().isEmpty());
+
     // The transcript is there already, so translating is all that's left.
     creation.setTarget("fr");
     CHECK(creation.source() == texts[0].toMap()["key"] && !creation.transcribes());
     creation.start();
     creation.subtitleChosen();
     CHECK(until(idle) && created == 2 && texts.size() == 3 && shown() == "Spanish · Translated from Japanese");
+    CHECK(transcription.resultPath().isEmpty() && !translation.resultPath().isEmpty());
+    creation.setTarget("ja");
+    creation.setSource("audio");
+    creation.start();
+    CHECK(until(idle) && created == 3 && !transcription.resultPath().isEmpty() && translation.resultPath().isEmpty());
+    creation.reset();
 
     // A model that's on disk is used before asking for another.
     CHECK(creation.model() == "turbo");
@@ -268,6 +276,22 @@ int main(int argc, char **argv) {
     CHECK(creation.model() == "small" && creation.missing()["ids"].toStringList() == QStringList{"small"});
     creation.setLanguage("yue");
     CHECK(creation.issue().contains("Cantonese"));
+    // Cantonese can be transcribed, but not translated into.
+    creation.reset();
+    creation.setSource("audio");
+    const auto offers = [&](const QString &code) {
+        for (const auto &entry : creation.targets()) if (entry.toMap()["code"] == code) return true;
+        return false;
+    };
+    CHECK(!offers("yue"));
+    creation.setLanguage("yue");
+    CHECK(!creation.issue().isEmpty() && offers("yue"));
+    creation.setTarget("yue");
+    CHECK(creation.issue().isEmpty() && creation.transcribes());
+    // Settings keeps every model, and the panel its two choices.
+    speech.setPreferred("base");
+    CHECK(creation.qualities().size() == 2 && creation.model() == "turbo");
+    speech.setPreferred("turbo");
     creation.reset();
     speech.setExtraPass(true);
     creation.setSource("audio");
@@ -319,6 +343,27 @@ int main(int argc, char **argv) {
     CHECK(!creation.needsLanguage() && creation.error().isEmpty() && creation.target() == "es");
     creation.start();
     CHECK(until(idle) && created == 1 && texts.size() == 2);
+
+    // Only the files in the question are downloaded.
+    fresh("jpn");
+    qputenv("PLAYER_TEST_CREATE", "normal");
+    speech.remove("turbo");
+    const auto asked = creation.missing()["ids"].toStringList();
+    CHECK(asked == QStringList{"turbo"});
+    creation.start(asked);
+    CHECK(speech.busy() && !translators.busy());
+    translators.remove("index");
+    CHECK(until(idle) && creation.error().contains("missing") && !translators.busy() && translators.resolve("index").path.isEmpty());
+    // A download started in Settings is left alone.
+    speech.remove("turbo");
+    creation.start(creation.missing()["ids"].toStringList());
+    CHECK(speech.busy() && !translators.busy());
+    translators.download({"index"});
+    creation.cancel();
+    CHECK(idle() && !speech.busy() && translators.busy());
+    CHECK(until([&] { return !translators.busy(); }) && !translators.resolve("index").path.isEmpty());
+    speech.download({"turbo"});
+    CHECK(until([&] { return !speech.busy(); }));
 
     // A linked file that's gone.
     fresh("spa");

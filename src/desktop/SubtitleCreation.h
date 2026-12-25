@@ -16,6 +16,7 @@ class SubtitleCreation final : public QObject {
     Q_PROPERTY(QString language READ language WRITE setLanguage NOTIFY changed)
     Q_PROPERTY(QVariantList qualities READ qualities NOTIFY changed)
     Q_PROPERTY(QString model READ model NOTIFY changed)
+    Q_PROPERTY(QString modelName READ modelName NOTIFY changed)
     Q_PROPERTY(bool transcribes READ transcribes NOTIFY changed)
     Q_PROPERTY(QString plan READ plan NOTIFY changed)
     Q_PROPERTY(QString effort READ effort NOTIFY changed)
@@ -50,8 +51,11 @@ public:
     // corrected it. "auto" when nobody knows.
     QString language() const;
     void setLanguage(const QString &code);
-    QVariantList qualities() const;
+    QVariantList qualities() const { return speech.offered(); }
+    // Can be one of the qualities, the model picked in Settings or, to avoid
+    // a download, another that's on disk.
     QString model() const;
+    QString modelName() const { return speech.find(model())->name; }
     Q_INVOKABLE void chooseModel(const QString &id);
     bool transcribes() const { return from == audioSource; }
     QString plan() const;
@@ -86,7 +90,10 @@ private:
         QVariantMap track;
         bool select = true, enhanced = false;
         Step step = Step::Download;
+        QStringList approved;
         QList<TranscriptionModels *> fetched;
+        // The one downloading for this job. Settings can use the other.
+        TranscriptionModels *fetching = nullptr;
     };
     static const QString audioSource;
     LocalTranscription &transcription;

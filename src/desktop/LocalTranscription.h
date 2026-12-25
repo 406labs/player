@@ -43,6 +43,8 @@ public:
     Q_INVOKABLE void cancel();
     void subtitleChosen();
     QString resultPath() const { return last.path; }
+    // Leaves the track, but stops offering it as the latest result.
+    void forget() { last = {}; emit changed(); }
     bool saved() const { return !last.path.isEmpty() && last.path != last.cache; }
     QString resultTitle() const { return last.path.isEmpty() ? QString() : last.title(); }
     QString resultLanguage() const { return last.language; }

@@ -169,8 +169,11 @@ PanelPopup {
                             onChosen: index => creation.chooseModel(creation.qualities[index].id)
                         }
                         SettingsText {
+                            objectName: "createModelNote"
                             visible: creation.transcribes; secondary: true
-                            text: qsTr("Faster needs less memory and makes more mistakes.")
+                            text: creation.qualities.some(item => item.id === creation.model)
+                                ? qsTr("Faster needs less memory and makes more mistakes.")
+                                : qsTr("Using %1, which is already set up.").arg(creation.modelName)
                         }
                         SettingsText {
                             objectName: "createSettings"
