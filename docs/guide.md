@@ -1,6 +1,6 @@
 # Player guide
 
-This guide covers the original SwiftUI and GTK apps. For the current macOS, Windows and Linux app, see the [desktop guide](../src/desktop/README.md), including [how to generate subtitles offline](../src/desktop/README.md#generate-subtitles-on-your-computer).
+This guide covers the original SwiftUI and GTK apps. For the current macOS, Windows and Linux app, see the [desktop guide](../src/desktop/README.md), including [how to create subtitles offline](../src/desktop/README.md#create-subtitles-on-your-computer).
 
 ## macOS
 

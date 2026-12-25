@@ -1,0 +1,115 @@
+#pragma once
+#include "LocalTranscription.h"
+#include "LocalTranslation.h"
+#include <QElapsedTimer>
+
+// Decides how to get subtitles in the language someone asked for, then runs
+// the steps: transcribe the audio, translate a text track, or both.
+class SubtitleCreation final : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(bool available READ available NOTIFY changed)
+    Q_PROPERTY(QVariantList targets READ targets NOTIFY changed)
+    Q_PROPERTY(QString target READ target WRITE setTarget NOTIFY changed)
+    Q_PROPERTY(QVariantList sources READ sources NOTIFY changed)
+    Q_PROPERTY(QString source READ source WRITE setSource NOTIFY changed)
+    Q_PROPERTY(QVariantList languages READ languages NOTIFY changed)
+    Q_PROPERTY(QString language READ language WRITE setLanguage NOTIFY changed)
+    Q_PROPERTY(QVariantList qualities READ qualities NOTIFY changed)
+    Q_PROPERTY(QString model READ model NOTIFY changed)
+    Q_PROPERTY(bool transcribes READ transcribes NOTIFY changed)
+    Q_PROPERTY(QString plan READ plan NOTIFY changed)
+    Q_PROPERTY(QString effort READ effort NOTIFY changed)
+    Q_PROPERTY(QString memoryWarning READ memoryWarning NOTIFY changed)
+    Q_PROPERTY(QString issue READ issue NOTIFY changed)
+    Q_PROPERTY(QVariantMap missing READ missing NOTIFY changed)
+    Q_PROPERTY(QString suggestion READ suggestion NOTIFY changed)
+    Q_PROPERTY(bool busy READ busy NOTIFY changed)
+    Q_PROPERTY(QString stage READ stage NOTIFY changed)
+    Q_PROPERTY(QString status READ status NOTIFY changed)
+    Q_PROPERTY(double progress READ progress NOTIFY changed)
+    Q_PROPERTY(QString timeLeft READ timeLeft NOTIFY changed)
+    Q_PROPERTY(QString error READ error NOTIFY changed)
+    Q_PROPERTY(bool needsLanguage READ needsLanguage NOTIFY changed)
+public:
+    using Memory = std::function<qint64()>;
+    SubtitleCreation(LocalTranscription &transcription, LocalTranslation &translation, TranscriptionModels &speech,
+                     TranscriptionModels &translators, Memory memory = {});
+    void setMedia(const QString &video, bool hasVideo, const QVariantList &audio, const QVariantList &subtitles);
+    void clear();
+    void subtitleChosen();
+
+    bool available() const { return !sources().isEmpty(); }
+    QVariantList targets() const;
+    QString target() const { return to; }
+    void setTarget(const QString &code);
+    QVariantList sources() const;
+    QString source() const { return from; }
+    void setSource(const QString &key);
+    QVariantList languages() const;
+    // The language of the source: what its track says, unless someone
+    // corrected it. "auto" when nobody knows.
+    QString language() const;
+    void setLanguage(const QString &code);
+    QVariantList qualities() const;
+    QString model() const;
+    Q_INVOKABLE void chooseModel(const QString &id);
+    bool transcribes() const { return from == audioSource; }
+    QString plan() const;
+    QString effort() const;
+    QString memoryWarning() const;
+    QString issue() const;
+    QVariantMap missing() const;
+    // The preferred language, when no track has it.
+    QString suggestion() const;
+    bool busy() const { return bool(job); }
+    // "Step 1 of 2", when there are two.
+    QString stage() const;
+    QString status() const;
+    double progress() const;
+    QString timeLeft() const;
+    QString error() const { return failure; }
+    bool needsLanguage() const { return askLanguage; }
+    // Goes back to what Player suggests for this video.
+    Q_INVOKABLE void reset();
+    // Checks how much memory is free.
+    Q_INVOKABLE void refresh();
+    // Approved lists the model files the user agreed to download.
+    Q_INVOKABLE void start(const QStringList &approved = {});
+    Q_INVOKABLE void cancel();
+signals:
+    void changed();
+    void created();
+private:
+    enum class Step { Download, Transcribe, Translate };
+    struct Job {
+        QString source, from, to, model;
+        QVariantMap track;
+        bool select = true, enhanced = false;
+        Step step = Step::Download;
+        QList<TranscriptionModels *> fetched;
+    };
+    static const QString audioSource;
+    LocalTranscription &transcription;
+    LocalTranslation &translation;
+    TranscriptionModels &speech, &translators;
+    const Memory memory;
+    QString media, from, to, spoken, picked, failure;
+    QVariantMap audio;
+    QVariantList subtitles;
+    std::unique_ptr<Job> job;
+    qint64 freeMemory = -1;
+    bool askLanguage = false, queued = false;
+    // When this step first reported progress, and how far along it was.
+    QElapsedTimer clock;
+    double since = -1;
+    QVariantMap track(const QString &key) const;
+    // Whether the source has to be translated once it's text.
+    bool translates() const;
+    QString suggestedSource() const;
+    void check();
+    void advance();
+    void transcribe();
+    void translate(const QVariantMap &track, const QString &language);
+    void begin(Step step);
+    void stop(const QString &reason = {});
+};

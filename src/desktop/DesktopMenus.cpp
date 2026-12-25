@@ -88,8 +88,7 @@ DesktopMenus::DesktopMenus(QQuickWindow &window, QQuickItem &root, Playback &pla
     gated(file, add(file, tr("Open File…"), primary + "O", &player, &Playback::chooseFile), "canOpenMenu");
     gated(file, add(file, tr("Open Subtitle File…"), primary + "Shift+O", &player, &Playback::chooseSubtitles), "canControl");
     gated(file, add(file, tr("Find Subtitles Online…"), primary + "Shift+D", invoke("openDownloads")), "canControl");
-    gated(file, add(file, tr("Generate Subtitles…"), {}, invoke("openGeneration")), "canGenerate");
-    gated(file, add(file, tr("Translate Subtitles To…"), {}, invoke("openTranslation")), "canTranslate");
+    gated(file, add(file, tr("Create Subtitles…"), {}, invoke("openCreation")), "canCreateSubtitles");
     file->addSeparator();
     gated(file, add(file, tr("Save Screenshot"), "C", invoke("saveScreenshot")), "canSaveScreenshot");
     // Each range exports straight to the clips folder in a format the file offers. Custom opens the editor.

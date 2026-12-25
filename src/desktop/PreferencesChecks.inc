@@ -532,33 +532,37 @@
                     item("rememberedSubtitles") && item("rememberedSubtitles")->isVisible();
             })) return false;
             {
-                auto *card = item("localTranscriptionSettings");
+                auto *card = item("offlineModels");
                 auto *scroll = item("settingsScroll");
                 if (!card || !scroll) return false;
                 const auto control = [&](const char *name) { return visualChild(card, name); };
-                auto *model = control("defaultTranscriptionModelInput");
-                auto *setup = control("modelDetails-silero");
-                auto *detector = control("linkModel-silero");
-                if (!until("Subtitles offers one model at a time and keeps Enhanced optional", [&] {
+                auto *model = control("speechModelsChoiceInput");
+                auto *extra = control("extraPass");
+                if (!until("Subtitles lists the offline models with the extra pass off", [&] {
                     return model && model->property("count").toInt() == 4 && model->property("displayText").toString().contains("Turbo") &&
                            control("downloadModel-turbo") && control("linkModel-turbo") && !control("linkModel-base") &&
-                           setup && setup->isVisible() && detector && !detector->isVisible();
+                           control("downloadModel-index") && extra && !extra->property("checked").toBool() && !control("linkModel-silero");
                 }) || !shot("subtitles")) return false;
                 const auto inView = [&](QQuickItem *button) {
                     const auto box = button->mapRectToItem(scroll, button->boundingRect());
                     return button->isVisible() && box.top() >= 0 && box.bottom() <= scroll->height();
                 };
-                setup->forceActiveFocus(Qt::TabFocusReason);
-                if (!until("keyboard reaches the optional speech detector", [&] { return inView(setup); }) ||
-                    !shot("local-models")) return false;
-                click(setup, .5);
-                if (!until("opening Enhanced setup scrolls its file actions into view", [&] { return inView(detector); })) return false;
-                click(setup, .5);
+                extra->forceActiveFocus(Qt::TabFocusReason);
+                if (!until("keyboard reaches the extra pass", [&] { return inView(extra); }) || !shot("local-models")) return false;
+                click(extra, .1);
+                if (!until("the extra pass asks for its own file", [&] {
+                    return QSettings().value("transcription/extraPass").toBool() && control("downloadModel-silero") &&
+                           control("downloadModel-silero")->isVisible();
+                })) return false;
+                click(extra, .1);
+                if (!until("turning it off hides the file again", [&] {
+                    return !QSettings().value("transcription/extraPass").toBool() && !control("downloadModel-silero");
+                })) return false;
                 model->forceActiveFocus(Qt::TabFocusReason);
                 keyPress(Qt::Key_Up);
                 if (!until("changing the default swaps the file actions without downloading", [&] {
                     return QSettings().value("transcription/choice") == "faster" && control("downloadModel-small") &&
-                           !control("downloadModel-turbo") && !detector->isVisible();
+                           !control("downloadModel-turbo");
                 })) return false;
                 keyPress(Qt::Key_Down);
                 if (!until("the recommended model can be restored", [&] {

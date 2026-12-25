@@ -5,6 +5,7 @@ Column {
     id: progress
     required property string status
     required property real fraction
+    property string detail: ""
     signal cancelled()
     width: parent.width
     spacing: 8
@@ -36,4 +37,5 @@ Column {
         palette.mid: ui.track
         Accessible.name: progress.status
     }
+    SettingsText { objectName: progress.objectName + "Detail"; visible: !!text; secondary: true; text: progress.detail }
 }

@@ -1,11 +1,9 @@
 #include "LocalTranslation.h"
 #include "SubtitleSource.h"
 #include "SubtitleLanguage.h"
-#include "TrackPreferences.h"
 #include "TranscriptionLanguage.h"
 #include "TranslationCues.h"
 #include "WhisperProcess.h"
-#include <QSettings>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QUuid>
@@ -30,7 +28,7 @@ struct LocalTranslation::Job {
     QVariantMap track;
     QString fingerprint, from, to, modelId;
     TranscriptionModels::File model;
-    bool downloading = false, select = true;
+    bool select = true;
     TranslationCues cues;
     std::unique_ptr<QTemporaryDir> stage;
 };
@@ -41,15 +39,6 @@ LocalTranslation::LocalTranslation(TranscriptionModels &catalog, const PlaybackR
       helper(helper.isEmpty() ? WhisperProtocol::executable("player-translate") : helper),
       cache(cache.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + "/Translations" : cache) {
     connect(qApp, &QCoreApplication::aboutToQuit, this, &LocalTranslation::clear);
-    connect(&models, &TranscriptionModels::transferred, this, [this] {
-        if (job && job->downloading) emit changed();
-    });
-    connect(&models, &TranscriptionModels::changed, this, [this] {
-        if (!job || !job->downloading || models.busy()) return;
-        job->downloading = false;
-        if (!models.error().isEmpty() || models.resolve(job->modelId).path.isEmpty()) stop(models.error());
-        else prepare();
-    });
 }
 
 LocalTranslation::~LocalTranslation() { stop(); }
@@ -58,7 +47,7 @@ void LocalTranslation::setSource(const QString &video, const QVariantList &track
     const auto next = MediaExtraction::selectedTrack(tracks);
     if (video == media && selected == next) return;
     if (media != video) clear();
-    if (job && next.value("key") != job->track.value("key")) job->select = false;
+    if (job && next.value("key") != selected.value("key")) job->select = false;
     if (!job && selected.value("key") != next.value("key")) {
         failure.clear();
         // A cached translation can still be exported after reopening a video.
@@ -82,39 +71,17 @@ void LocalTranslation::clear() {
     stop();
 }
 
-QString LocalTranslation::unavailable() const {
-    if (selected.isEmpty() || !QFileInfo(media).isFile()) return tr("Select a text subtitle track first.");
+QString LocalTranslation::issue(const QString &video, const QVariantMap &track) {
+    if (track.isEmpty() || !QFileInfo(video).isFile()) return tr("Select a text subtitle track first.");
     static const auto text = QStringLiteral(
         "subrip srt ass ssa webvtt vtt mov_text text microdvd mpl2 jacosub realtext sami subviewer subviewer1 "
         "vplayer pjs stl ssa_text eia_608").split(' ');
-    auto codec = selected.value("codec").toString().toLower();
-    if (codec.isEmpty()) codec = QFileInfo(selected.value("external").toString()).suffix().toLower();
+    auto codec = track.value("codec").toString().toLower();
+    if (codec.isEmpty()) codec = QFileInfo(track.value("external").toString()).suffix().toLower();
     if (!text.contains(codec)) return tr("Choose text subtitles. Image subtitles can’t be translated.");
-    if (selected.value("key").toString().isEmpty() || MediaExtraction::input(media, selected, false).isEmpty())
+    if (track.value("key").toString().isEmpty() || MediaExtraction::input(video, track, false).isEmpty())
         return tr("Player can’t read this subtitle track. Choose another track.");
     return {};
-}
-
-QString LocalTranslation::track() const {
-    return (job ? job->track : selected).value("label").toString();
-}
-
-QString LocalTranslation::sourceLanguage() const {
-    if (job) return job->from;
-    const auto code = TranscriptionLanguage::tag(selected.value("lang").toString());
-    return translationCodes().contains(code) ? code : QStringLiteral("auto");
-}
-
-QString LocalTranslation::preferredTarget() const {
-    if (job) return job->to;
-    QSettings settings;
-    const auto preferred = TranscriptionLanguage::tag(TrackPreferences::defaultSubtitleLanguage());
-    const QStringList choices{preferred, settings.value("translation/target").toString(),
-                              TranscriptionLanguage::tag(QLocale::system().name()), "en", "es"};
-    const auto from = sourceLanguage();
-    for (const auto &choice : choices)
-        if (choice != from && translationCodes().contains(choice)) return choice;
-    return "es";
 }
 
 QVariantList LocalTranslation::languages() const {
@@ -125,13 +92,11 @@ QVariantList LocalTranslation::languages() const {
 }
 
 QString LocalTranslation::status() const {
-    if (job && job->downloading) return models.status();
     if (!job && last.warning) return tr("Some lines couldn’t be translated and kept their original text.");
     return message;
 }
 
 double LocalTranslation::progress() const {
-    if (job && job->downloading) return models.progress();
     return process ? process->events.progress(false) : -1;
 }
 
@@ -141,29 +106,27 @@ void LocalTranslation::stop(const QString &reason) {
     auto retired = std::move(job);
     MediaExtraction::stop(extractor);
     WhisperProtocol::reap(std::exchange(process, nullptr), this);
-    if (retired && retired->downloading) models.cancel();
-    else if (retired) models.setInUse({}, false);
+    if (retired) models.setInUse({}, false);
     message.clear();
     failure = reason;
     emit changed();
 }
 
-void LocalTranslation::start(const QString &from, const QString &to, bool download) {
+void LocalTranslation::start(const QVariantMap &track, const QString &from, const QString &to, bool select) {
     if (busy()) return;
-    if (!available()) { stop(unavailable()); return; }
+    if (const auto reason = issue(media, track); !reason.isEmpty()) { stop(reason); return; }
     if (!translationCodes().contains(to) || (from != "auto" && !translationCodes().contains(from)) || from == to) {
         stop(tr("Choose a different target language."));
         return;
     }
     if (models.busy()) { stop(tr("Wait for the model to finish preparing.")); return; }
     const auto id = models.preferred();
-    const bool missing = models.resolve(id).path.isEmpty();
-    if (missing && !download) { stop(tr("Download or link a translation model first.")); return; }
-    const auto source = GeneratedSubtitle::fingerprint(media, selected.value("external").toString());
+    if (models.resolve(id).path.isEmpty()) { stop(tr("Download or link a translation model first.")); return; }
+    const auto source = GeneratedSubtitle::fingerprint(media, track.value("external").toString());
     if (source.isEmpty()) { stop(tr("The selected subtitle file is unavailable.")); return; }
-    QSettings().setValue("translation/target", to);
     job = std::make_unique<Job>();
-    job->track = selected;
+    job->track = track;
+    job->select = select;
     job->fingerprint = source;
     job->from = from;
     job->to = to;
@@ -171,11 +134,7 @@ void LocalTranslation::start(const QString &from, const QString &to, bool downlo
     failure.clear();
     message.clear();
     last = {};
-    if (missing) {
-        job->downloading = true;
-        models.download(id, false);
-        emit changed();
-    } else prepare();
+    prepare();
 }
 
 void LocalTranslation::prepare() {
@@ -256,10 +215,6 @@ void LocalTranslation::finish() {
     last = std::move(result);
     stop();
     emit translated();
-}
-
-QString LocalTranslation::resultTitle() const {
-    return last.path.isEmpty() ? QString() : tr("Translated · %1").arg(TranscriptionLanguage::name(last.language));
 }
 
 void LocalTranslation::saveBeside() {

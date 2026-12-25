@@ -3,7 +3,7 @@
 #include "AppIcon.h"
 #include "OpenSubtitlesChecks.h"
 #include "LocalTranscription.h"
-#include "LocalTranslation.h"
+#include "SubtitleCreation.h"
 #include "MediaExtraction.h"
 #include "ClipExport.h"
 #include "Segments.h"
@@ -313,7 +313,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
                 auto *bg = submenu ? submenu->property("background").value<QQuickItem *>() : nullptr;
                 if (!bg || !submenu->property("opened").toBool() ||
                     !root.boundingRect().contains(bg->mapRectToScene(bg->boundingRect()))) return false;
-                for (const char *name : {"menuOpenSubtitle", "menuFindSubtitles", "menuGenerate", "menuTranslate", "menuVisualSync"}) {
+                for (const char *name : {"menuOpenSubtitle", "menuFindSubtitles", "menuCreate", "menuVisualSync"}) {
                     auto *entry = item(name);
                     if (!entry || entry->property("menu").value<QObject *>() != submenu) return false;
                 }

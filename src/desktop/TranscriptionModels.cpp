@@ -67,6 +67,36 @@ QString TranscriptionModels::detector() const {
     return {};
 }
 
+QString TranscriptionModels::usable(const QString &language) const {
+    const auto works = [&](const QString &id) { return !find(id)->detector && !find(id)->unsupported.contains(language); };
+    const auto first = preferred();
+    if (works(first) && !resolve(first).path.isEmpty()) return first;
+    QStringList others{standIn(catalog.recommended)};
+    if (!catalog.faster.isEmpty()) others << faster();
+    // The catalogue runs from light to heavy.
+    for (auto it = catalog.models.crbegin(); it != catalog.models.crend(); ++it) others << it->id;
+    for (const auto &id : std::as_const(others)) if (works(id) && !resolve(id).path.isEmpty()) return id;
+    return works(first) ? first : others.first();
+}
+
+QVariantList TranscriptionModels::offered() const {
+    QVariantList list;
+    const auto add = [&](const QString &id, const QString &name) {
+        list.append(QVariantMap{{"id", id}, {"name", name}, {"detail", find(id)->name}});
+    };
+    add(standIn(catalog.recommended), tr("Recommended"));
+    if (!catalog.faster.isEmpty()) add(faster(), tr("Faster"));
+    return list;
+}
+
+bool TranscriptionModels::extraPass() const { return QSettings().value(catalog.area + "/extraPass").toBool(); }
+
+void TranscriptionModels::setExtraPass(bool on) {
+    if (on == extraPass()) return;
+    QSettings().setValue(catalog.area + "/extraPass", on);
+    emit changed();
+}
+
 QStringList TranscriptionModels::supporting(const QString &language) const {
     QStringList names;
     for (const auto &model : catalog.models)
@@ -197,7 +227,7 @@ QVariantList TranscriptionModels::items() const {
 
 QVariantMap TranscriptionModels::missing(const QString &id, bool enhanced) const {
     qint64 bytes = 0;
-    QStringList names, ids;
+    QStringList names, ids, links;
     if (!find(id)) return {};
     for (const auto &m : catalog.models) {
         if (m.id != id && !(enhanced && m.detector)) continue;
@@ -205,8 +235,10 @@ QVariantMap TranscriptionModels::missing(const QString &id, bool enhanced) const
         names.append(m.name + " (" + sizeLabel(m.bytes) + ")");
         ids.append(m.id);
         bytes += m.bytes;
+        // A download takes the place of a linked file that's gone.
+        if (const auto link = QSettings().value(key(m.id) + "link").toString(); !link.isEmpty()) links.append(link);
     }
-    return {{"bytes", bytes}, {"size", sizeLabel(bytes)}, {"names", names}, {"ids", ids}};
+    return {{"bytes", bytes}, {"size", sizeLabel(bytes)}, {"names", names}, {"ids", ids}, {"links", links}};
 }
 
 void TranscriptionModels::stop(const QString &reason) {

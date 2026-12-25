@@ -38,13 +38,18 @@ public:
     QString status() const;
     QString error() const { return failure; }
     double progress() const;
-    Q_INVOKABLE void start(const QString &model, bool enhanced, const QString &language,
-                           const QStringList &approved = {});
+    // The models have to be on disk already.
+    void start(const QString &model, bool enhanced, const QString &language, bool select = true);
     Q_INVOKABLE void cancel();
     void subtitleChosen();
     QString resultPath() const { return last.path; }
     bool saved() const { return !last.path.isEmpty() && last.path != last.cache; }
-    QString resultTitle() const;
+    QString resultTitle() const { return last.path.isEmpty() ? QString() : last.title(); }
+    QString resultLanguage() const { return last.language; }
+    // Switches to the last result.
+    void show();
+    // The last job failed because it couldn't tell which language it heard.
+    bool needsLanguage() const { return undecided; }
     Q_INVOKABLE void saveBeside();
     Q_INVOKABLE void saveTo(const QUrl &folder);
 signals:
@@ -60,6 +65,7 @@ private:
     QString media, message, failure;
     QVariantMap audio;
     double seconds = 0, fraction = -1;
+    bool undecided = false;
     std::unique_ptr<Job> job;
     QProcess *child = nullptr;
     bool current() const;

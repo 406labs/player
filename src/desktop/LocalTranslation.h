@@ -7,11 +7,6 @@ class QProcess;
 
 class LocalTranslation final : public QObject {
     Q_OBJECT
-    Q_PROPERTY(bool available READ available NOTIFY changed)
-    Q_PROPERTY(QString unavailable READ unavailable NOTIFY changed)
-    Q_PROPERTY(QString track READ track NOTIFY changed)
-    Q_PROPERTY(QString sourceLanguage READ sourceLanguage NOTIFY changed)
-    Q_PROPERTY(QString preferredTarget READ preferredTarget NOTIFY changed)
     Q_PROPERTY(QVariantList languages READ languages CONSTANT)
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(QString status READ status NOTIFY changed)
@@ -29,21 +24,19 @@ public:
     void setSource(const QString &video, const QVariantList &tracks);
     void subtitleChosen();
     void clear();
-    bool available() const { return unavailable().isEmpty(); }
-    QString unavailable() const;
-    QString track() const;
-    QString sourceLanguage() const;
-    QString preferredTarget() const;
+    // Why a subtitle track can't be translated, if it can't.
+    static QString issue(const QString &video, const QVariantMap &track);
     QVariantList languages() const;
     bool busy() const { return bool(job); }
     QString status() const;
     QString error() const { return failure; }
     double progress() const;
     QString resultPath() const { return last.path; }
-    QString resultTitle() const;
+    QString resultTitle() const { return last.path.isEmpty() ? QString() : last.title(); }
     bool resultSelected() const { return !last.id.isEmpty() && selected.value("translationId") == last.id; }
     bool saved() const { return !last.path.isEmpty() && last.path != last.cache; }
-    Q_INVOKABLE void start(const QString &from, const QString &to, bool download = false);
+    // The model has to be on disk already.
+    void start(const QVariantMap &track, const QString &from, const QString &to, bool select = true);
     Q_INVOKABLE void cancel();
     Q_INVOKABLE void saveBeside();
     Q_INVOKABLE void saveTo(const QUrl &folder);

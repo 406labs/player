@@ -2,103 +2,129 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
+// The models that create subtitles, and the files they use.
 SettingsCard {
     id: card
-    required property string modelId
-    required property string label
-    property bool translation: false
-    readonly property var manager: translation ? translationModels : transcriptionModels
-    signal chosen(string modelId)
-    signal reveal(Item section)
-    readonly property var catalog: card.manager.items
-    readonly property var choices: catalog.filter(item => !item.detector)
-    readonly property var selected: choices.find(item => item.id === modelId) || choices[0]
-    readonly property var detector: catalog.find(item => item.detector)
+    readonly property var detector: transcriptionModels.items.find(item => item.detector)
     property string expanded: ""
     property string pending: ""
+    signal reveal(Item section)
 
-    function chooseFile(model) {
-        const url = shell.chooseLocalModel(model.name, card.translation)
-        if (url.toString()) {
-            pending = ""
-            card.manager.link(model.id, url)
-        }
-    }
-    Component.onCompleted: card.manager.refresh()
-    onModelIdChanged: { pending = ""; expanded = "" }
+    Component.onCompleted: { transcriptionModels.refresh(); translationModels.refresh() }
     Connections {
-        target: card.manager
-        function onChanged() {
-            if (card.manager.busy) card.pending = ""
-        }
+        target: transcriptionModels
+        function onChanged() { if (transcriptionModels.busy) card.pending = "" }
+    }
+    Connections {
+        target: translationModels
+        function onChanged() { if (translationModels.busy) card.pending = "" }
     }
 
-    SettingsText { heading: true; text: card.translation ? qsTr("Local translation") : qsTr("Local transcription") }
+    SettingsText { heading: true; text: qsTr("Offline models") }
     SettingsText {
         secondary: true
-        text: card.translation ? card.selected.name + " · " + card.selected.size
-            : card.selected.ready ? qsTr("Audio and subtitles stay on this computer.")
-                                  : qsTr("Choose one Whisper model to generate subtitles offline.")
+        text: qsTr("Used to create subtitles. Audio and subtitles stay on this computer.")
     }
-    SettingsChoice {
-        objectName: card.translation ? "" : "defaultTranscriptionModel"
-        visible: card.choices.length > 1
-        label: card.label
-        enabled: !card.manager.busy
-        stacked: width < 370
-        height: inputTop + 26
-        model: card.choices.map(item => [item.role, item.name, item.ready ? qsTr("Ready") : item.size].filter(Boolean).join(" · "))
-        currentIndex: card.choices.findIndex(item => item.id === card.modelId)
-        displayText: card.selected.name + " · " + card.selected.size
-        onChosen: index => card.chosen(card.choices[index].id)
+    Choice {
+        objectName: "speechModels"
+        manager: transcriptionModels
+        label: qsTr("Speech recognition")
     }
-    ModelFile { entry: card.selected }
-    Rectangle { visible: !card.translation; width: parent.width; height: 1; color: ui.border }
+    Rectangle { width: parent.width; height: 1; color: ui.border }
+    SettingsCheck {
+        objectName: "extraPass"
+        text: qsTr("Extra pass for missed dialogue")
+        checked: transcriptionModels.extraPass
+        onToggled: transcriptionModels.extraPass = checked
+    }
+    SettingsText {
+        secondary: true
+        text: qsTr("Listens a second time for lines the first pass missed. Takes about twice as long and may change nothing.")
+    }
     Loader {
-        width: parent.width; visible: active; active: !card.translation
-        sourceComponent: ModelFile { entry: card.detector }
+        width: parent.width
+        active: transcriptionModels.extraPass || card.detector.managed || !!card.detector.link || !!card.detector.candidate.toString()
+        visible: active
+        sourceComponent: ModelFile { manager: transcriptionModels; entry: card.detector }
+    }
+    Rectangle { width: parent.width; height: 1; color: ui.border }
+    Choice {
+        objectName: "translationModels"
+        manager: translationModels
+        label: qsTr("Translation")
+    }
+
+    component Choice: Column {
+        id: section
+        required property var manager
+        required property string label
+        readonly property var choices: manager.items.filter(item => !item.detector)
+        readonly property var selected: choices.find(item => item.id === manager.preferred) || choices[0]
+        width: parent.width
+        spacing: 8
+        SettingsChoice {
+            objectName: section.objectName + "Choice"
+            visible: section.choices.length > 1
+            label: section.label
+            enabled: !section.manager.busy
+            stacked: width < 370
+            height: inputTop + 26
+            model: section.choices.map(item => [item.role, item.name, item.ready ? qsTr("Ready") : item.size].filter(Boolean).join(" · "))
+            currentIndex: section.choices.findIndex(item => item.id === section.selected.id)
+            displayText: section.selected.name + " · " + section.selected.size
+            onChosen: index => {
+                card.pending = card.expanded = ""
+                section.manager.preferred = section.choices[index].id
+            }
+        }
+        SettingsText {
+            visible: section.choices.length === 1
+            text: section.label + " · " + section.selected.name + " · " + section.selected.size
+        }
+        ModelFile { manager: section.manager; entry: section.selected }
     }
 
     component ModelFile: Column {
         id: row
+        required property var manager
         required property var entry
+        readonly property bool translation: manager === translationModels
         readonly property bool confirming: card.pending === entry.id
         readonly property bool upgradable: !!entry.update.name && !entry.inUse && !transferring
         readonly property bool upgrading: upgradable && card.pending === "update-" + entry.id
         readonly property bool removing: entry.managed || !!entry.link
-        readonly property bool needsSetup: !entry.ready && (!entry.detector || removing)
+        readonly property bool needsSetup: !entry.ready
         readonly property bool expanded: card.expanded === entry.id
-        readonly property bool failed: !!card.manager.error && card.manager.errorId === entry.id
+        readonly property bool failed: !!row.manager.error && row.manager.errorId === entry.id
         // A video can be downloading a different Whisper model than the default.
-        readonly property bool transferring: card.manager.busy &&
-            (card.translation || entry.detector === (card.manager.activeId === card.detector.id))
+        readonly property bool transferring: row.manager.busy &&
+            (translation || entry.detector === (row.manager.activeId === card.detector.id))
+        function chooseFile() {
+            const url = shell.chooseLocalModel(entry.name, translation)
+            if (!url.toString()) return
+            card.pending = ""
+            manager.link(entry.id, url)
+        }
         width: parent.width
         spacing: 8
         onHeightChanged: if (expanded || confirming || upgrading || failed) Qt.callLater(() => card.reveal(row))
 
         Item {
             width: parent.width
-            visible: row.entry.detector || row.entry.ready
+            visible: row.entry.ready
             height: Math.max(summary.height, more.height)
             Column {
                 id: summary
                 anchors.verticalCenter: parent.verticalCenter
                 width: parent.width - (more.visible ? more.width + 10 : 0)
                 spacing: 4
-                SettingsText { visible: row.entry.detector; heading: true; text: qsTr("Enhanced mode") }
                 SettingsText {
-                    leftPadding: row.entry.ready ? 20 : 0
-                    secondary: !row.entry.ready
+                    leftPadding: 20
                     text: {
-                        let status = row.entry.availability
-                        if (row.entry.detector) {
-                            status = row.entry.ready ? qsTr("%1 · Ready").arg(row.entry.name)
-                                                     : qsTr("Optional · %1 · %2").arg(row.entry.name).arg(row.entry.size)
-                        }
+                        const status = row.entry.detector ? qsTr("%1 · Ready").arg(row.entry.name) : row.entry.availability
                         return row.entry.inUse ? qsTr("%1 · In use").arg(status) : status
                     }
                     Glyph {
-                        visible: row.entry.ready
                         symbol: "tick"; ink: ui.text; width: 16; height: 16
                     }
                 }
@@ -107,12 +133,11 @@ SettingsCard {
                 id: more
                 objectName: "modelDetails-" + row.entry.id
                 visible: !row.needsSetup
-                enabled: row.expanded || row.removing || !card.manager.busy
                 anchors { right: parent.right; verticalCenter: parent.verticalCenter }
                 height: 25
-                text: row.expanded ? qsTr("Hide") : row.removing ? qsTr("Manage…") : qsTr("Set up…")
+                text: row.expanded ? qsTr("Hide") : qsTr("Manage…")
                 Accessible.name: row.expanded ? qsTr("Hide details for %1").arg(row.entry.name)
-                               : row.removing ? qsTr("Manage %1").arg(row.entry.name) : qsTr("Set up Enhanced mode")
+                                              : qsTr("Manage %1").arg(row.entry.name)
                 Accessible.description: row.expanded ? qsTr("File details expanded") : qsTr("File details collapsed")
                 onClicked: {
                     card.pending = ""
@@ -138,12 +163,12 @@ SettingsCard {
                 SettingsButton {
                     objectName: "updateModel-" + row.entry.id
                     height: 25; primary: row.upgrading
-                    enabled: !card.manager.busy
+                    enabled: !row.manager.busy
                     text: row.upgrading ? qsTr("Download and replace") : qsTr("Update… (%1)").arg(row.entry.update.size || "")
                     onClicked: {
                         if (!row.upgrading) { card.pending = "update-" + row.entry.id; return }
                         card.pending = ""
-                        card.manager.update(row.entry.id)
+                        row.manager.update(row.entry.id)
                     }
                 }
             }
@@ -151,7 +176,11 @@ SettingsCard {
         Column {
             width: parent.width; spacing: 8
             visible: row.expanded || row.needsSetup
-            SettingsText { text: row.entry.detail; secondary: true }
+            SettingsText {
+                text: row.entry.detector ? qsTr("Needs %1 (%2).").arg(row.entry.name).arg(row.entry.size) : row.entry.detail
+                visible: !row.entry.detector || !row.entry.ready
+                secondary: true
+            }
             SettingsText {
                 visible: !!row.entry.candidate.toString() || (row.removing && (row.entry.detector || !row.entry.ready))
                 text: row.entry.availability
@@ -167,12 +196,12 @@ SettingsCard {
             Flow {
                 width: parent.width; spacing: 6
                 visible: !row.confirming && !row.transferring
-                enabled: !row.entry.inUse && !card.manager.busy
+                enabled: !row.entry.inUse && !row.manager.busy
                 SettingsButton {
                     objectName: "foundModel-" + row.entry.id
                     visible: !!row.entry.candidate.toString()
                     height: 25; text: qsTr("Verify and use")
-                    onClicked: card.manager.link(row.entry.id, row.entry.candidate)
+                    onClicked: row.manager.link(row.entry.id, row.entry.candidate)
                 }
                 SettingsButton {
                     objectName: "downloadModel-" + row.entry.id
@@ -184,14 +213,14 @@ SettingsCard {
                     objectName: "linkModel-" + row.entry.id
                     visible: !row.entry.managed
                     height: 25; text: row.entry.link ? qsTr("Link another file…") : qsTr("Already downloaded?")
-                    onClicked: card.chooseFile(row.entry)
+                    onClicked: row.chooseFile()
                 }
                 SettingsButton {
                     objectName: "removeModel-" + row.entry.id
                     visible: row.removing
                     height: 25; text: row.entry.link ? qsTr("Unlink") : qsTr("Remove…")
                     onClicked: {
-                        if (row.entry.link) card.manager.remove(row.entry.id)
+                        if (row.entry.link) row.manager.remove(row.entry.id)
                         else card.pending = row.entry.id
                     }
                 }
@@ -207,26 +236,26 @@ SettingsCard {
                 SettingsButton { height: 25; text: qsTr("Cancel"); onClicked: card.pending = "" }
                 SettingsButton {
                     height: 25; primary: true
-                    enabled: !row.entry.inUse && !card.manager.busy
+                    enabled: !row.entry.inUse && !row.manager.busy
                     text: row.removing ? qsTr("Remove download") : qsTr("Download")
                     onClicked: {
                         const id = row.entry.id
                         card.pending = ""
-                        if (row.removing) card.manager.remove(id)
-                        else card.manager.download(id, false)
+                        if (row.removing) row.manager.remove(id)
+                        else row.manager.download(id, false)
                     }
                 }
             }
         }
         TranscriptionProgress {
             id: transfer
-            objectName: "modelTransfer-" + (row.transferring ? card.manager.activeId : row.entry.id)
+            objectName: "modelTransfer-" + (row.transferring ? row.manager.activeId : row.entry.id)
             visible: row.transferring
-            status: card.manager.status
-            fraction: card.manager.progress
+            status: row.manager.status
+            fraction: row.manager.progress
             onVisibleChanged: if (visible) Qt.callLater(() => card.reveal(transfer))
-            onCancelled: card.manager.cancel()
+            onCancelled: row.manager.cancel()
         }
-        SettingsText { visible: row.failed; text: card.manager.error }
+        SettingsText { visible: row.failed; text: row.manager.error }
     }
 }

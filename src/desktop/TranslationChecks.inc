@@ -3,15 +3,16 @@
             auto *task = qobject_cast<LocalTranslation *>(context->contextProperty("subtitleTranslation").value<QObject *>());
             auto *models = qobject_cast<TranscriptionModels *>(context->contextProperty("translationModels").value<QObject *>());
             auto *speech = qobject_cast<TranscriptionModels *>(context->contextProperty("transcriptionModels").value<QObject *>());
-            auto *dialog = root.findChild<QObject *>("translatePanel");
-            auto *picker = item("translateInPicker");
-            auto *command = item("menuTranslate");
-            if (!task || !models || !speech || !dialog || !picker || !command || task->busy() || models->busy()) return false;
+            auto *dialog = root.findChild<QObject *>("createPanel");
+            auto *picker = item("createInPicker");
+            auto *command = item("menuCreate");
+            auto *creation = qobject_cast<SubtitleCreation *>(context->contextProperty("creation").value<QObject *>());
+            if (!task || !creation || !models || !speech || !dialog || !picker || !command || task->busy() || models->busy()) return false;
             if (!player.paused) player.togglePause();
             const auto showing = [&] { return dialog->property("opened").toBool(); };
             const auto closeDialog = [&] {
                 QMetaObject::invokeMethod(dialog, "close");
-                return until("translation closes", [&] { return !dialog->property("visible").toBool(); });
+                return until("the panel closes", [&] { return !dialog->property("visible").toBool(); });
             };
             QDir temp(QFileInfo(QSettings().fileName()).dir().filePath("translation fixture"));
             if (!temp.mkpath(".")) return false;
@@ -59,17 +60,17 @@
             keyPress(Qt::Key_Return);
             if (!until("choosing Spanish overrides the previous translation target", [&] {
                 return !options->property("visible").toBool() && language->property("displayText") == "Spanish" &&
-                    QSettings().value("playbackSettings/subtitleLanguage") == "es" && task->preferredTarget() == "es";
+                    QSettings().value("playbackSettings/subtitleLanguage") == "es" && creation->target() == "es";
             })) return false;
             if (!output.isEmpty()) capture().save(output + ".language.png");
             QMetaObject::invokeMethod(settings, "close");
             if (!until("subtitle preferences close", [&] { return !settings->isVisible(); })) return false;
             player.chooseTrack(false, 0);
-            if (!until("subtitles off never prompts for translation", [&] {
-                return !task->available() && !root.property("canTranslate").toBool() && !showing();
+            if (!until("with subtitles off the picker offers the missing language", [&] {
+                return picker->property("text") == "Create Spanish subtitles…" && !showing();
             })) return false;
-            if (!openSubtitleMenu() || !until("Subtitles hides translation without a text track", [&] {
-                return !command->isVisible() && command->height() == 0 && item("menuGenerate")->isVisible();
+            if (!openSubtitleMenu() || !until("Subtitles has one command to create them", [&] {
+                return command->isVisible() && command->isEnabled();
             })) return false;
             click(item("menuFindSubtitles"), .5);
             if (!until("OpenSubtitles starts in the preferred language", [&] {
@@ -78,33 +79,40 @@
             QMetaObject::invokeMethod(online, "close");
             if (!until("subtitle search closes", [&] { return !online->property("visible").toBool(); })) return false;
             player.chooseTrack(false, original);
-            if (!until("translation follows English subtitle metadata with Japanese audio selected", [&] {
-                return root.property("canTranslate").toBool() && task->available() && task->sourceLanguage() == "en" &&
+            if (!until("the English subtitles are the source even with Japanese audio", [&] {
+                return creation->source() == player.subtitleTracks[0].toMap()["key"] && creation->language() == "en" && !creation->transcribes() &&
                     QLocale::codeToLanguage(player.audioTracks[0].toMap()["lang"].toString()) == QLocale::Japanese;
             })) {
-                qCritical() << task->unavailable() << task->sourceLanguage() << player.subtitleTracks << player.audioTracks;
+                qCritical() << creation->source() << creation->language() << player.subtitleTracks << player.audioTracks;
                 return false;
             }
             QMetaObject::invokeMethod(picker, "clicked");
-            if (!until("translation opens in Spanish even after selecting an English source", [&] {
-                return showing() && item("translationLink") && item("translationLink")->isVisible() &&
-                       item("translateStart") && dialog->property("sourceCode") == "en" &&
-                       dialog->property("targetCode") == "es";
+            if (!until("the panel opens in Spanish from the picker", [&] {
+                return showing() && item("createTargetInput")->property("displayText") == "Spanish" &&
+                       item("createSourceInput")->property("displayText") == "Subtitles · English" &&
+                       item("createPlan")->property("text").toString().contains("translate the English subtitles into Spanish");
             })) return false;
-            dialog->setProperty("targetCode", "en");
-            if (item("translateStart")->isEnabled()) return false;
-            dialog->setProperty("targetCode", "fr");
-            if (!item("translateStart")->isEnabled() || !closeDialog()) return false;
+            creation->setSource("audio");
+            if (!until("creating from Japanese audio explains both steps", [&] {
+                return item("createPlan")->property("text").toString().contains("Japanese dialogue, then translate it into Spanish");
+            })) return false;
+            if (!output.isEmpty()) capture().save(output + ".both.png");
+            creation->setTarget("ja");
+            if (!creation->missing()["ids"].toStringList().contains("turbo") || creation->missing()["ids"].toStringList().contains("index")) return false;
+            creation->setSource(player.subtitleTracks[0].toMap()["key"].toString());
+            creation->setTarget("fr");
+            if (!item("createStart")->isEnabled() || !closeDialog()) return false;
             if (!openSubtitleMenu() || !command->isVisible() || !command->isEnabled()) return false;
             if (!output.isEmpty()) capture().save(output + ".subtitle-menu.png");
             click(command, .5);
             if (!until("a one-time target leaves the subtitle preference intact", [&] {
-                return showing() && dialog->property("targetCode") == "es" && prefs->subtitleLanguage() == spanish;
+                return showing() && creation->target() == "es" && prefs->subtitleLanguage() == spanish;
             })) return false;
             if (!output.isEmpty()) capture().save(output + ".translate.png");
-            QMetaObject::invokeMethod(item("translateStart"), "clicked");
+            QMetaObject::invokeMethod(item("createStart"), "clicked");
             if (!until("download needs explicit approval before network or translation", [&] {
-                return item("translationConsent") && item("translationConsent")->isVisible() && !task->busy() && !models->busy();
+                return item("createConsent") && item("createConsent")->isVisible() && !creation->busy() && !models->busy() &&
+                       creation->missing()["ids"].toStringList() == QStringList{"index"};
             }) || !closeDialog()) return false;
             const auto kind = qEnvironmentVariable("PLAYER_QT_TRANSLATION_TEST");
             if (kind != "real" && kind != "fixture") return true;
@@ -121,17 +129,19 @@
             }, nullptr, fixture ? 30000 : 180000)) { qCritical() << models->error(); return false; }
             player.setDelay(false, .4);
             const auto start = [&] {
-                QMetaObject::invokeMethod(&root, "openTranslation");
-                if (!until("translation panel opens", showing)) return false;
-                dialog->setProperty("targetCode", "es");
-                if (!item("translateStart")->isEnabled()) return false;
-                QMetaObject::invokeMethod(item("translateStart"), "clicked");
+                const auto source = MediaExtraction::selectedTrack(player.subtitleTracks).value("key").toString();
+                QMetaObject::invokeMethod(&root, "openCreation");
+                if (!until("the panel opens for translation", showing)) return false;
+                creation->setTarget("es");
+                creation->setSource(source);
+                if (!item("createStart")->isEnabled()) return false;
+                QMetaObject::invokeMethod(item("createStart"), "clicked");
                 return until("translation runs in the background", [&] {
                     return task->busy() && !dialog->property("visible").toBool() && item("generationStatus")->isVisible();
                 });
             };
             const auto finish = [&] {
-                if (!until("translation job completed", [&] { return !task->busy(); }, nullptr, fixture ? 15000 : 180000)) return false;
+                if (!until("translation job completed", [&] { return !creation->busy(); }, nullptr, fixture ? 15000 : 180000)) return false;
                 if (task->resultPath().isEmpty() || !task->error().isEmpty()) {
                     qCritical() << "FAIL translating subtitles" << task->error();
                     return false;
@@ -160,7 +170,7 @@
                 QMetaObject::invokeMethod(item("generationDetails"), "clicked");
                 if (!until("translation result reopens from the status pill", [&] {
                     return showing() && dialog->property("resultOnly").toBool() &&
-                           item("translationSave")->isVisible() && !item("translateStart")->isVisible();
+                           item("translationSave")->isVisible() && !item("createStart")->isVisible();
                 })) return false;
                 capture().save(output + ".translated.png");
                 if (!closeDialog()) return false;
@@ -209,7 +219,7 @@
             generated.sha = QCryptographicHash::hash(previous, QCryptographicHash::Sha256);
             if (!write(generated.path, previous) || !player.attachGenerated(generated, true)) return false;
             if (!until("saved Whisper track ready with no speech model", [&] {
-                return task->track().contains("Whisper") && task->sourceLanguage() == "en";
+                return selected().value("title") == "English · Transcribed" && selected().value("label") == "English · Transcribed";
             }) || !start() || !finish()) return false;
             QFile generatedResult(task->resultPath());
             if (!generatedResult.open(QFile::ReadOnly)) return false;
@@ -231,9 +241,9 @@
                        task->resultPath() == lastPath && !task->busy() && player.timing().offset == 0;
             })) return false;
             if (!player.paused) player.togglePause();
-            QMetaObject::invokeMethod(&root, "openTranslation");
-            if (!until("restored translation can be saved or translated again", [&] {
-                return showing() && item("translationSave")->isVisible() && item("translationAnother")->isVisible();
+            QMetaObject::invokeMethod(&root, "openCreation");
+            if (!until("a restored translation can be saved", [&] {
+                return showing() && item("translationSave")->isVisible() && item("createForm")->isVisible();
             }) || !closeDialog()) return false;
             for (const auto &entry : speech->items())
                 if (entry.toMap()["ready"].toBool()) return false;

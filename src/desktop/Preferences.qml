@@ -17,6 +17,11 @@ Item {
     readonly property bool focused: floatingOpen && floating.activeFocusItem !== null
 
     function open() { present(shell.compact) }
+    function openModels() {
+        page = 3
+        open()
+        Qt.callLater(() => { if (page === 3 && pageLoader.item) pageLoader.item.showModels() })
+    }
     function present(separate) {
         // Show the new place before leaving the old one, so the open page keeps its unsaved changes.
         if (separate) {

@@ -1,6 +1,8 @@
 #include "PlaybackStore.h"
+#include "TranscriptionLanguage.h"
 #include "Volumes.h"
 
+#include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
@@ -498,7 +500,7 @@ QString GeneratedSubtitle::writeCopy(const QString &folder, const QString &media
     // collision can be retried on Qt versions that close it on rename.
     if (!staged.open() || staged.fileName().isEmpty() || staged.write(srt) != srt.size() || !staged.flush()) return {};
     staged.close();
-    const auto base = QFileInfo(media).completeBaseName() + "." + title();
+    const auto base = QFileInfo(media).completeBaseName() + (translatedFrom.isEmpty() ? ".Transcribed" : ".Translated");
     for (int i = 1; i <= 1000; ++i) {
         const auto suffix = i == 1 ? QString() : QString(" (%1)").arg(i);
         const auto destination = dir.filePath(base + suffix + "." + language + ".srt");
@@ -516,8 +518,11 @@ QString GeneratedSubtitle::writeCopy(const QString &folder, const QString &media
 }
 
 QString GeneratedSubtitle::title() const {
-    if (!translatedFrom.isEmpty()) return QStringLiteral("Translated");
-    return enhanced ? QStringLiteral("Whisper Enhanced") : QStringLiteral("Whisper Standard");
+    using TranscriptionLanguage::name;
+    const auto tr = [](const char *text) { return QCoreApplication::translate("GeneratedSubtitle", text); };
+    if (translatedFrom == "auto") return tr("%1 · Translated").arg(name(language));
+    if (!translatedFrom.isEmpty()) return tr("%1 · Translated from %2").arg(name(language), name(translatedFrom));
+    return (enhanced ? tr("%1 · Transcribed with extra pass") : tr("%1 · Transcribed")).arg(name(language));
 }
 
 QString GeneratedSubtitle::fingerprint(const QString &video, const QString &externalAudio) {

@@ -3,6 +3,18 @@
 
 namespace {
 QString text(const char *source) { return QCoreApplication::translate("ModelCatalog", source); }
+
+// Peak memory in megabytes on Apple’s graphics processor and on the main
+// processor, which needs more.
+constexpr qint64 peak(qint64 metal, qint64 cpu) {
+#if defined(Q_OS_MACOS) && defined(Q_PROCESSOR_ARM)
+    Q_UNUSED(cpu)
+    return metal * 1000000;
+#else
+    Q_UNUSED(metal)
+    return cpu * 1000000;
+#endif
+}
 }
 
 const ModelCatalog::Model *ModelCatalog::find(const QString &id) const {
@@ -39,7 +51,12 @@ ModelCatalog ModelCatalog::speech() {
                QUrl(source + "ggml-large-v3.bin"), 3095033483LL,
                "64d182b440b98d5203c4f9bd541544d84c605196c4f7b845dfa11fb23594d1e2", "large", confident};
     full.replacedBy = large.id;
-    Model silero{"silero", "Silero v6.2.0", text("Checks repeated lines for speech in Enhanced mode."),
+    base.memory = peak(400, 600);
+    small.memory = peak(650, 900);
+    turbo.memory = peak(1000, 1500);
+    large.memory = peak(2200, 2600);
+    full.memory = peak(4300, 4800);
+    Model silero{"silero", "Silero v6.2.0", text("Checks that repeated lines are really speech, in the extra pass."),
                  QUrl("https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin"),
                  885098, "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987", "silero"};
     silero.detector = silero.exact = true;
@@ -67,5 +84,6 @@ ModelCatalog ModelCatalog::translation() {
                      "3a0eca6ce931d88d00614d427ab3ed8ff0743902/Index-Translate-2B.Q4_K_M.gguf"), 1312164352,
                 "044b313d29342bd3b2c77cbb64023ca0d209bd9b3247763f9d162767ef2d746a", "index", prompts};
     index.exact = true;
+    index.memory = peak(1500, 2800);
     return {"translation", {index}, index.id, {}};
 }

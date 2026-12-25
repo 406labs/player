@@ -7,6 +7,7 @@ Column {
     signal reveal(Item section)
     // The font applies when the field loses focus, so a click outside mustn't close Settings first.
     readonly property bool unsaved: fontField.text.trim() !== prefs.subtitleFont
+    function showModels() { forceLayout(); reveal(models) }
     SettingsText { title: true; text: qsTr("Subtitles") }
     SettingsCard {
         SettingsChoice {
@@ -20,7 +21,7 @@ Column {
         SettingsText {
             secondary: true
             text: prefs.subtitleLanguage < 0
-                ? qsTr("Automatic uses your last remembered subtitle language for playback, searches and translations.")
+                ? qsTr("Automatic uses your last remembered subtitle language for playback, searches and new subtitles.")
                 : qsTr("Used for playback, OpenSubtitles searches and translations. You can choose a different language each time.")
         }
         SettingsText {
@@ -79,19 +80,9 @@ Column {
             text: qsTr("When a video opens with subtitles you haven't adjusted, Player listens to its audio. If the subtitles drift or are out of sync, it offers Fix Subtitles. Undo or dismiss it, and Player won't offer it again for that video.")
         }
     }
-    LocalModels {
-        objectName: "localTranscriptionSettings"
-        label: qsTr("Default model")
-        modelId: transcriptionModels.preferred
-        onChosen: id => transcriptionModels.preferred = id
-        onReveal: section => page.reveal(section)
-    }
-    LocalModels {
-        objectName: "localTranslationSettings"
-        translation: true
-        label: qsTr("Model")
-        modelId: translationModels.preferred
-        onChosen: id => translationModels.preferred = id
+    OfflineModels {
+        id: models
+        objectName: "offlineModels"
         onReveal: section => page.reveal(section)
     }
     SettingsText {

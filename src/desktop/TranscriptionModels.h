@@ -12,6 +12,8 @@ class TranscriptionModels final : public QObject {
     Q_OBJECT
     Q_PROPERTY(QVariantList items READ items NOTIFY changed)
     Q_PROPERTY(QString preferred READ preferred WRITE setPreferred NOTIFY preferredChanged)
+    // Look for dialogue the first pass missed.
+    Q_PROPERTY(bool extraPass READ extraPass WRITE setExtraPass NOTIFY changed)
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(QString activeId READ activeId NOTIFY changed)
     Q_PROPERTY(QString errorId READ errorId NOTIFY changed)
@@ -36,6 +38,14 @@ public:
     void setPreferred(const QString &id);
     const Model *find(const QString &id) const { return catalog.find(id); }
     QString detector() const;
+    // The model for a job nobody chose one for: the preferred one, or another
+    // that's already on disk before asking for a download.
+    QString usable(const QString &language) const;
+    // The recommended model and the faster one.
+    QVariantList offered() const;
+    QString faster() const { return standIn(catalog.faster); }
+    bool extraPass() const;
+    void setExtraPass(bool on);
     // Models people can still get that understand a language.
     QStringList supporting(const QString &language) const;
     bool busy() const { return !active.isEmpty(); }

@@ -534,7 +534,7 @@ Playback::Tracks Playback::listTracks(const mpv_node &tracks) const {
             metadata.insert("title", name);
             metadata.insert("lang", language);
             if (name.isEmpty()) name = tr("Track %1").arg(id);
-            if (!language.isEmpty()) name += " · " + language;
+            if (!language.isEmpty() && !metadata.contains("generated")) name += " · " + language;
             auto &list = type == "audio" ? found.audio : found.subtitles;
             metadata.insert("trackId", id);
             metadata.insert("key", key);

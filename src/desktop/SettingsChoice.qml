@@ -4,7 +4,8 @@ import QtQuick.Controls.Basic
 Item {
     id: row
     required property string label
-    property real labelWidth: caption.implicitWidth
+    readonly property real implicitLabelWidth: caption.implicitWidth
+    property real labelWidth: implicitLabelWidth
     property bool stacked: false
     readonly property real inputTop: stacked ? caption.implicitHeight + 6 : 0
     property alias model: combo.model

@@ -6,8 +6,7 @@ PanelPopup {
     required property color accent
     required property bool transcriptEnabled
     signal downloadRequested()
-    signal generationRequested()
-    signal translationRequested()
+    signal creationRequested()
     signal syncRequested(bool visual)
     signal audioSyncRequested()
     property string page: ""
@@ -130,6 +129,13 @@ PanelPopup {
                         onClicked: { tools.close(); playback.chooseTrack(tools.audio, modelData.trackId) }
                     }
                 }
+                // Right under the tracks, where the missing language would be.
+                ActionRow {
+                    objectName: "createInPicker"
+                    visible: !tools.audio && playback.hasVideo
+                    text: creation.suggestion ? qsTr("Create %1 subtitles…").arg(creation.suggestion) : qsTr("Create subtitles…")
+                    onClicked: { tools.close(); tools.creationRequested() }
+                }
                 ActionRow {
                     visible: !tools.audio
                     text: qsTr("Open subtitle file…")
@@ -139,18 +145,6 @@ PanelPopup {
                     visible: !tools.audio
                     text: qsTr("Find subtitles online…")
                     onClicked: { tools.close(); tools.downloadRequested() }
-                }
-                ActionRow {
-                    objectName: "generateInPicker"
-                    visible: !tools.audio && playback.hasVideo
-                    text: qsTr("Generate subtitles…")
-                    onClicked: { tools.close(); tools.generationRequested() }
-                }
-                ActionRow {
-                    objectName: "translateInPicker"
-                    visible: !tools.audio && (subtitleTranslation.busy || (playback.subtitles && subtitleTranslation.available))
-                    text: qsTr("Translate subtitles to…")
-                    onClicked: { tools.close(); tools.translationRequested() }
                 }
                 ActionRow {
                     visible: !tools.audio && tools.transcriptEnabled
