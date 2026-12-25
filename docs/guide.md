@@ -217,6 +217,7 @@ To remove the old Finder permission entry, run `tccutil reset AppleEvents com.ca
 | Picture in picture | ⌥⌘P |
 | Previous / next chapter | ⌥← / ⌥→ |
 | Skip intro or outro | I |
+| Loop a passage: mark its start, mark its end, clear it | L |
 | Previous / next frame | , / . |
 | Close window and save progress | ⌘W |
 | Open subtitle file | ⇧⌘O |
@@ -238,7 +239,9 @@ To remove the old Finder permission entry, run `tccutil reset AppleEvents com.ca
 | Playback history | ⇧⌘H |
 | Toggle episode sidebar | ⌘E |
 
-Hold the timeline to pause playback and drag to preview frames live. Playback stays paused while held, even when the pointer stops moving. Releasing commits the final position and resumes only if the video was playing before the drag. Double-click the video for full screen. Double-click the title bar to fill the available desktop; double-click it again to restore the previous window size. Shortcuts leave text entry alone.
+Hold the timeline to pause playback and drag to preview frames live. Playback stays paused while held, even when the pointer stops moving. Releasing commits the final position and resumes only if the video was playing before the drag.
+
+To repeat a passage, press **L** where it starts and **L** again where it ends; playback then returns to the start each time it reaches the end, and a third **L** stops the loop. The timeline highlights the passage. Drag either end of it to adjust it: each pixel moves that end by a tenth of a second, and its time shows while you drag. Seeking outside the passage, opening another file or returning to the history clears the loop; seeking inside it keeps it. **Playback → Mark Loop Start** and the right-click menu do the same as **L**. Double-click the video for full screen. Double-click the title bar to fill the available desktop; double-click it again to restore the previous window size. Shortcuts leave text entry alone.
 
 Press **⌘/** or choose **Help → Keyboard Shortcuts…** for the shortcut sheet. Press **⌘/** again, **Esc**, or **Done** to dismiss it.
 
@@ -262,7 +265,7 @@ The Linux app plays a file with play/pause, seeking, volume and mute, audio and 
 
 ### Keyboard and menus
 
-The macOS shortcuts work with **Ctrl** in place of **⌘**. **Space** plays or pauses, **←/→** seek 10 seconds and **Shift+←/→** 5 seconds, **↑/↓** or the mouse wheel over the picture change the volume, **M** mutes, **F** or **F11** toggles fullscreen, **Esc** leaves fullscreen, **I** skips an intro or outro, and **Ctrl+Shift+H** returns to the history. **Alt+←/→** move between chapters. Press **F1** or **Ctrl+?** for the full list. The menu bar at the top of the window (File, Edit, Playback, View and Help) and a right-click on the video carry the same commands. Press **Alt** on its own to hide the menu bar or bring it back; Player remembers the choice. In full screen and Picture in Picture, **Alt** shows the bar over the video until you press it again. **F10** opens the menus from the keyboard, also in full screen or while the bar is hidden, and **Alt** with a menu’s first letter opens that menu. The media keys and the GNOME media controls (MPRIS) control playback.
+The macOS shortcuts work with **Ctrl** in place of **⌘**. **Space** plays or pauses, **←/→** seek 10 seconds and **Shift+←/→** 5 seconds, **↑/↓** or the mouse wheel over the picture change the volume, **M** mutes, **F** or **F11** toggles fullscreen, **Esc** leaves fullscreen, **I** skips an intro or outro, **L** marks the start and then the end of a passage to loop and clears the loop on a third press (drag either end on the timeline to adjust it), and **Ctrl+Shift+H** returns to the history. **Alt+←/→** move between chapters. Press **F1** or **Ctrl+?** for the full list. The menu bar at the top of the window (File, Edit, Playback, View and Help) and a right-click on the video carry the same commands. Press **Alt** on its own to hide the menu bar or bring it back; Player remembers the choice. In full screen and Picture in Picture, **Alt** shows the bar over the video until you press it again. **F10** opens the menus from the keyboard, also in full screen or while the bar is hidden, and **Alt** with a menu’s first letter opens that menu. The media keys and the GNOME media controls (MPRIS) control playback.
 
 ### Episode sidebar
 

@@ -3,6 +3,7 @@
 #include "PlaybackStore.h"
 #include "Navigation.h"
 #include "SleepTimer.h"
+#include "ABLoop.h"
 #include <QObject>
 #include <QProcess>
 #include <QQuickImageProvider>
@@ -33,6 +34,7 @@ private:
 
 class Playback : public QObject {
     friend class Navigation;
+    friend class ABLoop;
     friend class Segments;
     friend class AudioWaveform;
     friend class SubtitleSync;
@@ -80,6 +82,7 @@ public:
     bool audioOnly() const { return !hasVideo && !audioTracks.isEmpty(); }
     Navigation navigation{*this};
     SleepTimer sleep;
+    ABLoop abLoop{*this};
     const QString &mediaPath() const { return file; }
     SubtitleTiming timing() const { return record.subtitleTiming(subtitleKey); }
     QString videoPolicy() const { return videoCompletion; }
@@ -267,6 +270,8 @@ private:
     QTimer seekTimeout, scrubTimer;
     QElapsedTimer lastScrubSeek;
     double seekTarget = 0;
+    // Set while the A–B loop seeks to where playback already is, which leaves a sleep fade as it was.
+    bool keepingSleepFade = false;
     bool scrubbing = false, resumeAfterScrub = false, scrubForward = true;
     bool holding = false, resumeAfterHold = false;
     double requestedStart = -1;

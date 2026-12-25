@@ -131,6 +131,7 @@ Open a local file, drop it into the window, or pass its path on the command line
 | Adjust a focused trim handle by one frame or one second | Left or Right / Shift with Left or Right |
 | Shift subtitles from the selected line onward by 0.1 or 0.01 seconds | Ctrl with Left or Right / Ctrl+Shift with Left or Right (Command on macOS) |
 | Skip detected intro or outro | I |
+| Loop a passage: mark start, mark end, clear; drag either end on the timeline to adjust it | L |
 | Settings / keyboard shortcuts | Ctrl+, / Ctrl+/ |
 | Skip 10 seconds / 5 seconds | Left or Right / Shift with Left or Right |
 | Volume up / down | Up / Down or scroll |

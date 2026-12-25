@@ -256,6 +256,8 @@ void ClipExport::toggle() {
         }
     } else if (!running()) {
         if (!canExport()) return;
+        // Trimming moves the playhead on its own, which a loop would fight.
+        player.abLoop.leave();
         pause(true);
         prepare();
     }

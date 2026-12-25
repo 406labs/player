@@ -175,6 +175,52 @@
             timer.choose(SleepTimer::Minutes15);
             if (!until("a fade that reaches the end of the file stops there", [&] { return stoppedAt("1.mkv", true); }) || !stays("1.mkv")) return false;
 
+            // A loop that Player itself returns at the end of the file still stops when a minute timer expires.
+            {
+                auto &loop = player.abLoop;
+                timer.setMinute(60000);
+                const auto settled = [&](const char *name, double time) {
+                    player.seek(time);
+                    return until(name, [&] {
+                        double engineTime = -1;
+                        return player.paused && mpv_get_property(player.handle(), "time-pos", MPV_FORMAT_DOUBLE, &engineTime) >= 0 &&
+                            std::abs(engineTime - time) < .05;
+                    });
+                };
+                if (!play("1.mkv", 9)) return false;
+                player.togglePause();
+                if (!settled("paused at the loop start before the end of the file", 10)) return false;
+                loop.cycle();
+                if (!loop.pending() || !settled("paused just before the end of the file", 11.5)) return false;
+                player.togglePause();
+                if (!until("the waiting loop start holds the file at its end", [&] {
+                    int eof = 0;
+                    mpv_get_property(player.handle(), "eof-reached", MPV_FORMAT_FLAG, &eof);
+                    return eof && player.paused && loop.pending();
+                })) return false;
+                loop.cycle();
+                if (!loop.looping()) return false;
+                // Player's own return, as when mpv stops at the end of the file instead of looping.
+                for (const char *name : {"ab-loop-a", "ab-loop-b"}) mpv_set_property_string(player.handle(), name, "no");
+                timer.choose(SleepTimer::Minutes15);
+                player.togglePause();
+                {
+                    double last = player.position;
+                    bool reachedEnd = false;
+                    if (!until("Player returns the loop to its start at the end of the file", [&] {
+                        reachedEnd = reachedEnd || player.position > loop.end() - .4;
+                        const bool returned = reachedEnd && player.position < last - .5;
+                        last = player.position;
+                        return returned && loop.looping() && !player.paused;
+                    })) return false;
+                }
+                expireNow();
+                if (!until("an expired minute timer stops a loop that Player returns at the end of the file", [&] {
+                    return stoppedAt("1.mkv", false);
+                }) || !stays("1.mkv")) return false;
+                timer.setMinute(100);
+            }
+
             // Nothing that was under way when the timer stopped starts playback again.
             timer.setMinute(60000);
             if (!play("1.mkv", 8.6)) return false;
@@ -232,6 +278,38 @@
             if (!until("the fade starts before Space", fading)) return false;
             keyPress(Qt::Key_Space);
             if (!until("Space during the fade returns to History", [&] { return stoppedAt("1.mkv", false); })) return false;
+
+            // A scrub during a minute timer's fade moves the fade to where it lands, later or earlier.
+            {
+                timer.setMinute(60000);
+                player.openAt(QFileInfo(originalFile).dir().filePath("Sync/Long.mkv"), 20);
+                if (!until("a long file plays for a scrub during the fade", [&] {
+                    return player.loaded && player.title == "Long.mkv" && !player.paused && player.position > 20;
+                })) return false;
+                const auto fadeStart = [&] {
+                    const auto chain = filters(player.handle());
+                    const int label = chain.indexOf("sleepfade");
+                    const int at = label < 0 ? -1 : chain.indexOf("st=", label);
+                    return at < 0 ? -1. : chain.mid(at + 3, chain.indexOf(':', at) - at - 3).toDouble();
+                };
+                timer.choose(SleepTimer::Minutes15);
+                expireNow();
+                if (!until("the minute timer's fade starts where playback is", [&] {
+                    return fading() && std::abs(fadeStart() - player.position) < 1;
+                })) return false;
+                for (const double target : {32., 10.}) {
+                    player.beginScrub();
+                    player.scrub(target);
+                    player.endScrub();
+                    if (!until(target > 20 ? "a scrub forward during the fade moves the fade there" : "a scrub back during the fade moves the fade there", [&] {
+                        return player.loaded && fading() && std::abs(fadeStart() - target) < .5 && std::abs(player.position - target) < 1.5;
+                    })) {
+                        qCritical() << "FAIL the fade starts at" << fadeStart() << "after a scrub to" << target;
+                        return false;
+                    }
+                }
+                if (!until("the moved fade still returns to History", [&] { return !player.loaded && !timer.active(); })) return false;
+            }
 
             // The warning, and what its buttons do, on a file long enough to show it everywhere.
             timer.setMinute(60000);

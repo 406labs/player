@@ -722,8 +722,12 @@ void Playback::togglePause() {
     if (!current && sleepFade && !sleepFade->final) return stopForSleep();
     if (current) restoreDecoder();
     if (mpv_get_property(handle(), "eof-reached", MPV_FORMAT_FLAG, &eof) >= 0 && eof) {
-        seekTo(0, false, false);
+        // A loop, or a start waiting for its end, plays again from its start, which keeps it.
+        seekTo(abLoop.active() ? abLoop.start() : 0, false, false);
         current = 1;
+    } else if (current && abLoop.restarts(position)) {
+        // Player seeks to the start itself, so its position follows the return at once.
+        seekTo(abLoop.start(), false, false);
     }
     const int result = setPaused(!current);
     if (result < 0) { fail(mpv_error_string(result)); return; }
@@ -747,6 +751,8 @@ void Playback::seekTo(double seconds, bool forward, bool feedback) {
     backstepAfterRestart = false;
     clearCompletion();
     const double target = qBound(0., seconds, duration);
+    // A scrub is judged once, where it is released.
+    if (!scrubbing) abLoop.judge(target);
     if (!seekTimeout.isActive() || seekTarget != target) {
         const auto time = QByteArray::number(target, 'g', 15);
         endBlend();
@@ -760,7 +766,8 @@ void Playback::seekTo(double seconds, bool forward, bool feedback) {
         seekTimeout.start();
         startedAt = qMin(startedAt, target);
         // A minute timer's fade starts over from where the seek lands, so it still fades before the pause.
-        if (sleepFade && !sleepFade->final) fadeForSleep(target);
+        // The loop's seek to where playback already is, which keeps its sound, leaves the fade on time.
+        if (sleepFade && !sleepFade->final && !keepingSleepFade) fadeForSleep(target);
     }
     // Further skips in the same event turn accumulate from the requested time.
     position = target;
@@ -1000,9 +1007,27 @@ void Playback::finishPlayback() {
     if (!loaded || completed || scrubbing || (seekInProgress() && position < duration - .05)) return;
     int eof = 0;
     if (mpv_get_property(handle(), "eof-reached", MPV_FORMAT_FLAG, &eof) < 0 || !eof) return;
+    if (abLoop.looping() && !sleep.expiring()) {
+        // mpv returns to the loop start itself at the end of the file. Should it stop there
+        // instead, the loop goes on rather than the file completing. An expired sleep timer
+        // stops here instead, since each return would start its fade over.
+        seekTo(abLoop.start(), false, false);
+        if (setPaused(false) >= 0) paused = false;
+        emit changed();
+        return;
+    }
     cancelScrubAndSeek();
     endBlend();
     dropNext();
+    if (abLoop.pending() && !sleepFade && !sleep.stopsAfterThisFile()) {
+        // A start waiting for its end keeps the file open, paused at its end, where L can mark the end.
+        // A sleep timer that stops here still does.
+        paused = true;
+        setPaused(true);
+        save();
+        emit changed();
+        return;
+    }
     completed = paused = true;
     position = duration;
     setPaused(true);
@@ -1140,8 +1165,9 @@ void Playback::updateBlend() {
     // mpv reports the end of a track before its last sound is heard. Ending the blend
     // then would also skip the end of the fade in, which clicks.
     if (outgoing && !seekInProgress() && position >= blendEnd) endBlend();
-    // The sleep timer's last file, or its fade, never blends into another track.
-    if (!crossfade || completionPolicy() != "always" || clipEditing || sleepFade || sleep.stopsAfterThisFile()) { dropNext(); return; }
+    // The sleep timer's last file, or its fade, never blends into another track, and another
+    // track would end the loop, or a mark waiting for its end.
+    if (!crossfade || completionPolicy() != "always" || clipEditing || sleepFade || sleep.stopsAfterThisFile() || abLoop.active()) { dropNext(); return; }
     // Previous and Next wait for the folder. Don't start another track meanwhile.
     if (stepping || paused || scrubbing || holding || seekInProgress() || duration <= 0) return;
     constexpr double lead = 10;

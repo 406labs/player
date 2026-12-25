@@ -299,6 +299,23 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         auto *bar = item("feedbackProgress");
         auto *toggle = root.findChild<QObject *>("togglePlayback");
         if (!timeline || !picture || !pip || !feedback || !feedbackMessage || !feedbackChapter || !bar || !toggle) return false;
+        // The offscreen window has no platform shortcut dispatcher, so L goes straight to its Shortcut.
+        const auto loopKey = [&] {
+            auto *shortcut = root.findChild<QObject *>("cycleLoop");
+            return shortcut && shortcut->property("enabled").toBool() && shortcut->property("sequence") == "L" &&
+                !shortcut->property("autoRepeat").toBool() && QMetaObject::invokeMethod(shortcut, "activated");
+        };
+        // No player keeps an end of a loop that is gone.
+        const auto loopEnginesOff = [&] {
+            for (auto *mpv : player.handles())
+                for (const char *name : {"ab-loop-a", "ab-loop-b"}) {
+                    char *value = mpv_get_property_string(mpv, name);
+                    const bool off = value && QByteArray(value) == "no";
+                    mpv_free(value);
+                    if (!off) return false;
+                }
+            return true;
+        };
         if (!until("History releases keyboard focus on playback", [&] {
             return window.activeFocusItem() == video;
         })) return false;
@@ -1297,6 +1314,8 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         search->forceActiveFocus();
         keyPress(Qt::Key_Up, fineSpeed);
         if (!until("episode search keeps Alt+Shift+Up from changing speed", [&] { return speedIs(1); })) return false;
+        if (loopKey() || player.abLoop.pending()) { qCritical("FAIL L marks a loop while the episode search has the keys"); return false; }
+        qInfo("PASS L leaves the loop alone while the episode search has the keys");
         keyPress(Qt::Key_Space);
         keyPress(Qt::Key_Left);
         if (!until("visible episode search keeps Space and Left", [&] {
@@ -1348,6 +1367,17 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
                 && feedback->height() < 40;
         })) return false;
         if (!output.isEmpty()) capture().save(output + ".pip.png");
+        {
+            auto &loop = player.abLoop;
+            if (!loopKey() || !until("L marks a loop start in PiP", [&] {
+                return loop.pending() && card("loop", "Loop start · " + player.navigation.timestamp(loop.start()));
+            })) return false;
+            if (!until("PiP plays past the loop start", [&] { return player.position > loop.start() + .6; }) || !loopKey() ||
+                !until("L loops in PiP", [&] {
+                return loop.looping() && card("loop", "Looping " + player.navigation.timestamp(loop.start()) + "–" + player.navigation.timestamp(loop.end()));
+            })) return false;
+            if (!loopKey() || !until("L clears the loop in PiP", [&] { return !loop.looping() && card("loop", "Loop cleared"); })) return false;
+        }
         click(item("play"), .5);
         if (!until("PiP pause uses compact card", [&] { return player.paused && card("pause", "Paused"); })) return false;
         {
@@ -1668,6 +1698,34 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             return rail->isEnabled() && rail->y() < interruptedY && rail->y() > root.height() - rail->height();
         })) return false;
         if (!until("reversed slide reaches the top", shownControls)) return false;
+        {
+            auto &loop = player.abLoop;
+            if (!loopKey() || !space() || !until("fullscreen playback passes the loop start", [&] {
+                return loop.pending() && !player.paused && player.position > loop.start() + .6;
+            }) || !loopKey() || !until("L loops in fullscreen", [&] {
+                return loop.looping() && card("loop", "Looping " + player.navigation.timestamp(loop.start()) + "–" + player.navigation.timestamp(loop.end()));
+            })) return false;
+            pointer(video, .5, QEvent::MouseMove);
+            if (!until("fullscreen controls show the loop handles", [&] {
+                return shownControls() && visualChild(timeline, "loopEndHandle")->isVisible();
+            })) return false;
+            auto *bar = visualChild(timeline, "loopEndMarker");
+            const auto grip = bar->mapToScene({bar->width() / 2, bar->height() / 2});
+            mouse(grip, QEvent::MouseButtonPress, Qt::LeftButton);
+            QElapsedTimer held;
+            held.start();
+            bool shown = true;
+            const bool waited = until("holding a loop handle still keeps the fullscreen controls up", [&] {
+                shown = shown && shownControls();
+                return held.elapsed() > 4000;
+            });
+            mouse(grip, QEvent::MouseButtonRelease, Qt::NoButton);
+            if (!waited || !shown) { qCritical("FAIL the fullscreen controls hid under a held loop handle"); return false; }
+            if (!loopKey() || !until("L clears the loop in fullscreen", [&] { return !loop.looping() && card("loop", "Loop cleared"); }) ||
+                !space() || !until("fullscreen pauses after the loop", [&] { return player.paused; })) return false;
+            pointer(video, .5, QEvent::MouseMove);
+            if (!until("fullscreen controls stay up after the loop", shownControls)) return false;
+        }
         click(full, .5);
         if (!until("exit fullscreen restores windowed subtitle position", [&] {
             return window.windowState() == Qt::WindowNoState && shownControls() && timing("sub-pos", 100);
@@ -1676,6 +1734,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         player.seek(6);
         if (!until("seek before episode switch", [&] { return std::abs(player.position - 6.) < .2; })) return false;
 #include "NavigationChecks.inc"
+#include "ABLoopChecks.inc"
         qualityPrefs->setProperty("rememberAspect", true);
         player.chooseAspect(2);
         click(item("next"), .5);
@@ -1684,6 +1743,10 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             return player.episode == 1 && player.position > .08 && !player.paused && player.audioDelay == 0 && player.subtitleDelay == 0
                 && item("previous")->isEnabled() && !item("next")->isEnabled() && orientedVideo()
                 && player.aspectIndex == 0 && pictureFits(16./9);
+        })) return false;
+        if (!until("the next file opens without the loop or its ends in mpv", [&] {
+            return loopEnginesOff() && !player.abLoop.pending() && !player.abLoop.looping() && !visualChild(timeline, "loopBand")->isVisible() &&
+                !visualChild(timeline, "loopStartMarker")->isVisible() && !visualChild(timeline, "loopEndHandle")->isVisible();
         })) return false;
         player.stepEpisode(1);
         if (!until("last file boundary", [&] { return card("next", "Last file in this folder"); })) return false;
@@ -1985,6 +2048,29 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             rightClickViewport();
             if (!until("reopen playback menu after a one-click clip", [&] { return menu->property("opened").toBool(); })) return false;
         }
+        {
+            // The loop command names the next step of the cycle.
+            auto &loop = player.abLoop;
+            auto *command = item("menuLoop");
+            const bool wasPaused = player.paused;
+            player.seek(2);
+            if (player.paused) player.togglePause();
+            for (const QString text : {"Mark loop start", "Mark loop end", "Clear loop"}) {
+                if (!until("the playback menu names the next loop step", [&] {
+                    return menu->property("opened").toBool() && command && command->isVisible() && command->isEnabled() &&
+                        command->property("text") == text;
+                })) return false;
+                if (loop.pending() && !until("playback passes the loop start", [&] { return player.position > loop.start() + .3; })) return false;
+                click(command, .5);
+                if (!until("the playback menu advances the loop", [&] {
+                    return !menu->property("visible").toBool() &&
+                        (text == "Mark loop start" ? loop.pending() : text == "Mark loop end" ? loop.looping() : !loop.pending() && !loop.looping());
+                })) return false;
+                rightClickViewport();
+            }
+            if (player.paused != wasPaused) player.togglePause();
+            if (!until("reopen playback menu after the loop", [&] { return menu->property("opened").toBool(); })) return false;
+        }
         pointer(item("menuJump"), .5, QEvent::MouseMove);
         if (!until("playback menu highlights navigation on hover", [&] {
             return item("menuJump")->property("highlighted").toBool();
@@ -1996,6 +2082,8 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             return !menu->property("visible").toBool() && help->property("visible").toBool()
                 && !toggle->property("enabled").toBool();
         })) return false;
+        if (loopKey() || player.abLoop.pending()) { qCritical("FAIL L marks a loop behind the shortcut sheet"); return false; }
+        qInfo("PASS L leaves the loop alone behind the shortcut sheet");
         auto *list = item("shortcutList");
         auto *done = item("closeShortcuts");
         const auto beforeHelp = window.size();
@@ -2317,6 +2405,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         if (!until("closing segment offers Skip Outro", [&] {
             return segments->active() == 2 && item("skipSegment")->property("text") == "Skip Outro";
         })) return false;
+#include "ABLoopEndChecks.inc"
         // Use a separate track on the final fixture so other tests retain
         // their original subtitle menus and remembered preferences.
         QTemporaryDir directory;

@@ -122,6 +122,9 @@ if(BUILD_TESTING)
     add_executable(clip-format-tests ClipFormatTests.cpp ClipFormat.cpp)
     target_link_libraries(clip-format-tests PRIVATE Qt6::Core)
     add_test(NAME clip-format COMMAND clip-format-tests)
+    add_executable(ab-loop-tests ABLoopTests.cpp)
+    target_link_libraries(ab-loop-tests PRIVATE Qt6::Core)
+    add_test(NAME ab-loop COMMAND ab-loop-tests)
     add_executable(episode-audio-tests EpisodeAudioTests.cpp)
     target_link_libraries(episode-audio-tests PRIVATE episode-audio)
     add_test(NAME episode-audio COMMAND episode-audio-tests)
@@ -162,7 +165,7 @@ if(BUILD_TESTING)
     add_test(NAME menu-bar COMMAND menu-bar-tests)
     set_tests_properties(menu-bar PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()
-add_executable(player-qt main.cpp AppIcon.cpp Playback.cpp Playback.h PlaybackErrors.cpp PlaybackErrors.h History.cpp History.h Navigation.cpp Navigation.h
+add_executable(player-qt main.cpp AppIcon.cpp Playback.cpp Playback.h PlaybackErrors.cpp PlaybackErrors.h History.cpp History.h Navigation.cpp Navigation.h ABLoop.cpp ABLoop.h
     DesktopMedia.cpp DesktopMedia.h DesktopMenus.cpp DesktopMenus.h MenuBarStrip.cpp MenuBarStrip.h EditCommands.cpp EditCommands.h SingleInstance.cpp SingleInstance.h
     WindowPlacement.cpp WindowPlacement.h
     AudioWaveform.cpp AudioWaveform.h

@@ -160,7 +160,7 @@ void Segments::update() {
     }
     if (current != kind) { current = kind; emit activeChanged(); }
     if (kind && !(skipped & kind) && (kind == 1 ? autoIntro : autoOutro) &&
-        !player.paused && !player.clipEditing && !player.seekInProgress()) skip();
+        !player.paused && !player.clipEditing && !player.abLoop.active() && !player.seekInProgress()) skip();
 }
 
 void Segments::skip() {

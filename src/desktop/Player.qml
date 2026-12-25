@@ -385,7 +385,7 @@ FocusScope {
             horizontalPadding: 9
             // Video adds Aspect ratio and Save screenshot, and audio adds Equalizer. Tighter
             // rows keep the whole menu inside the default window.
-            verticalPadding: menu !== actions ? 5 : playback.hasVideo ? 3 : root.hasAudio ? 4 : 5
+            verticalPadding: menu !== actions ? 5 : playback.hasVideo ? 2 : root.hasAudio ? 3 : 5
             hoverEnabled: true
             opacity: enabled ? 1 : .45
             background: Rectangle {
@@ -551,6 +551,12 @@ FocusScope {
                     }
                 }
             }
+        }
+        // After the submenus, so their rows stay in view in a small window.
+        Command {
+            objectName: "menuLoop"; glyph: "loop"; keys: "L"
+            text: abLoop.looping ? qsTr("Clear loop") : abLoop.pending ? qsTr("Mark loop end") : qsTr("Mark loop start")
+            enabled: !clips.editing; onTriggered: abLoop.cycle()
         }
         Divider {}
         Command {
@@ -1051,6 +1057,7 @@ FocusScope {
         event.accepted = true
     }
     Shortcut { sequence: "I"; enabled: root.canControl; onActivated: segments.skip() }
+    Shortcut { objectName: "cycleLoop"; sequence: "L"; autoRepeat: false; enabled: root.canControl && !clips.editing; onActivated: abLoop.cycle() }
     Shortcut { sequence: "M"; enabled: root.canControl; onActivated: playback.toggleMute() }
     Shortcut { sequences: ["P", "F7"]; autoRepeat: false; enabled: root.canControl; onActivated: playback.stepEpisode(-1) }
     Shortcut { sequences: ["N", "F9"]; autoRepeat: false; enabled: root.canControl; onActivated: playback.stepEpisode(1) }

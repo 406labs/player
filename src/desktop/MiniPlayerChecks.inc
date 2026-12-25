@@ -106,6 +106,28 @@
                 !until("mini player shortcut keeps playing and restores its own position", [&] {
                     return mini() && !player.paused && player.position > playing && (wayland || moved == window.position());
                 })) return false;
+            {
+                // L works in the mini player, which says what it did where the time was.
+                auto &loop = player.abLoop;
+                auto *time = item("miniTime");
+                if (!loopKey() || !until("L in the mini player shows the loop start in place of the time", [&] {
+                    return loop.pending() && time->property("text") == "Loop " + player.navigation.timestamp(loop.start()) && mini();
+                })) return false;
+                if (!until("the mini player plays on to the loop end", [&] { return player.position > loop.start() + 1.2; }) || !loopKey() ||
+                    !until("a second L in the mini player says it is looping", [&] {
+                    return loop.looping() && time->property("text") == "Looping" && mini();
+                })) return false;
+                double last = player.position;
+                int returns = 0;
+                if (!until("the mini player repeats the passage", [&] {
+                    if (player.position < last - .8) ++returns;
+                    last = player.position;
+                    return returns >= 2 && mini();
+                })) return false;
+                if (!loopKey() || !until("a third L in the mini player says the loop is cleared", [&] {
+                    return !loop.looping() && time->property("text") == "Loop cleared" && mini();
+                })) return false;
+            }
             click(item("miniPlay"), .5);
             if (!until("mini player pause updates the main controls", [&] {
                 return mini() && player.paused && item("play")->property("symbol") == "play";
