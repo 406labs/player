@@ -48,6 +48,8 @@ case "$platform" in
         fi
         dpkg-deb -x "$out"/*.deb "$out/extracted"
         "$out/extracted/usr/bin/player-whisper" --version
+        "$out/extracted/usr/bin/player-translate" --version
+        grep -Fq llama.cpp "$out/extracted/usr/share/doc/player/copyright"
         grep -Fq whisper.cpp "$out/extracted/usr/share/doc/player/copyright"
         test_command=(xvfb-run -a bash "$here/smoke.sh" "$out/extracted/usr/bin/player")
         "${test_command[@]}"

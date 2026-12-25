@@ -27,8 +27,6 @@ class OpenSubtitles final : public QObject {
     Q_PROPERTY(bool settingsError MEMBER settingsError NOTIFY changed)
     Q_PROPERTY(QString mediaPath READ mediaPath NOTIFY changed)
     Q_PROPERTY(QString suggestion READ suggestion NOTIFY changed)
-    Q_PROPERTY(QStringList languages READ languages CONSTANT)
-    Q_PROPERTY(int language MEMBER language NOTIFY languageChanged)
     Q_PROPERTY(bool saveBesideMedia MEMBER saveBesideMedia NOTIFY optionsChanged)
     Q_PROPERTY(QVariantList results READ results NOTIFY changed)
     Q_PROPERTY(bool hasMore READ hasMore NOTIFY changed)
@@ -48,7 +46,6 @@ public:
     QString status() const { return searchMessage; }
     QString mediaPath() const;
     QString suggestion() const;
-    QStringList languages() const;
     QVariantList results() const { return rows; }
     bool hasMore() const { return page > 0 && page < pages; }
 
@@ -68,7 +65,6 @@ public:
 signals:
     void changed();
     void optionsChanged();
-    void languageChanged();
     void credentialsSaved();
     void attached();
     void mediaChanged();
@@ -108,7 +104,7 @@ private:
     QElapsedTimer lastLogin;
     Operation operation = Idle;
     bool initialized = false, persisted = false, saveBesideMedia = false;
-    int language = 0, page = 0, pages = 0;
+    int page = 0, pages = 0;
     unsigned generation = 0;
     QString settingsMessage, searchMessage;
     QString searchErrorTitle;

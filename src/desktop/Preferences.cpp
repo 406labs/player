@@ -1,6 +1,8 @@
 #include "Preferences.h"
 #include "Playback.h"
+#include "SubtitleLanguage.h"
 #include "TrackPreferences.h"
+#include "TranscriptionLanguage.h"
 #include <cmath>
 #include <QTimer>
 #include <QDir>
@@ -250,6 +252,33 @@ void Preferences::clearTrackChoices() {
     TrackPreferences::clear();
 }
 
+QStringList Preferences::subtitleLanguages() const {
+    QStringList names;
+    for (const auto &code : SubtitleLanguage::choices()) {
+        if (code == "pt-br") names << tr("Portuguese (Brazil)");
+        else if (code == "pt-pt") names << tr("Portuguese (Portugal)");
+        else if (code == "zh-cn") names << tr("Chinese (simplified)");
+        else if (code == "zh-tw") names << tr("Chinese (traditional)");
+        else names << TranscriptionLanguage::name(code);
+    }
+    return names;
+}
+
+int Preferences::subtitleLanguage() const {
+    return SubtitleLanguage::index(TrackPreferences::subtitleLanguage());
+}
+
+void Preferences::setSubtitleLanguage(int index) {
+    if (index < -1 || index >= SubtitleLanguage::choices().size() || index == subtitleLanguage()) return;
+    settings.setValue("subtitleLanguage", SubtitleLanguage::choices().value(index, "auto"));
+    emit subtitleLanguageChanged();
+}
+
+int Preferences::subtitleSearchLanguage() const {
+    const int index = SubtitleLanguage::index(TrackPreferences::defaultSubtitleLanguage());
+    return index < 0 ? SubtitleLanguage::index("en") : index;
+}
+
 QString Preferences::screenshotFolder() const {
     if (customScreenshotFolder()) return screenshotOverride;
     QStringList candidates;
@@ -323,6 +352,7 @@ void Preferences::resetPlayback() {
     rememberVolume = previews = rememberTrackChoices = true;
     rememberAspect = false;
     clearTrackChoices();
+    setSubtitleLanguage(-1);
     // Restore launch defaults without changing the volume of the current session.
     QSettings defaults;
     defaults.remove("volume");

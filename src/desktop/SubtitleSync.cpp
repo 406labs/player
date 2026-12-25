@@ -1,5 +1,5 @@
 #include "SubtitleSync.h"
-#include "MediaExtraction.h"
+#include "SubtitleSource.h"
 #include "Playback.h"
 #include <QCryptographicHash>
 #include <QFileDialog>
@@ -30,49 +30,6 @@ QString folded(const QString &text) {
     return text.normalized(QString::NormalizationForm_D).toCaseFolded().remove(accents).replace(punctuation, " ").simplified();
 }
 
-// FFmpeg normalizes ASS/SSA to standard ASS event columns. Preserve dialogue
-// text, styles and override tags when generating an adjusted track.
-QByteArray styledSource(const QByteArray &ass, const SubtitleTiming *timing) {
-    QStringList output;
-    const auto lines = QString::fromUtf8(ass).remove('\r').split('\n');
-    const auto seconds = [](const QString &stamp) {
-        const auto fields = stamp.split(':');
-        return fields.size() == 3 ? fields[0].toDouble() * 3600 + fields[1].toDouble() * 60 + fields[2].toDouble() : -1.;
-    };
-    auto format = [](double t) {
-        const auto cs = qRound64(t * 100.);
-        return QString::asprintf("%lld:%02lld:%02lld.%02lld", cs / 360000, cs / 6000 % 60, cs / 100 % 60, cs % 100);
-    };
-    int count = 0;
-    for (const auto &line : lines) {
-        if (!line.startsWith("Dialogue:")) {
-            if (timing) output << line;
-            continue;
-        }
-        auto fields = line.split(',');
-        if (fields.size() < 10) continue;
-        const auto start = seconds(fields[1]), end = seconds(fields[2]);
-        if (start < 0 || end <= start) continue;
-        if (!timing) {
-            auto text = fields.mid(9).join(',').replace("\\N", "\n").replace("\\n", "\n").replace("\\h", " ");
-            text.remove(QRegularExpression(R"(\{[^}]*\})"));
-            output << QString::number(++count) << fields[1] + " --> " + fields[2] << text << "";
-        } else {
-            const double a = qMax(0., timing->videoTime(start, start));
-            const double b = timing->videoTime(end, start);
-            if (b <= 0 || b > 360000000 || !std::isfinite(b) || !std::isfinite(a)) continue;
-            fields[1] = format(a); fields[2] = format(qMax(a + .01, b));
-            if (timing->rate != 1) {
-                const auto dialogue = fields.mid(9).join(',');
-                fields.resize(9);
-                fields << SubtitleTiming::scaleEffects(dialogue, timing->rate);
-            }
-            output << fields.join(',');
-            ++count;
-        }
-    }
-    return count ? output.join('\n').toUtf8() : QByteArray{};
-}
 }
 
 SubtitleSync::SubtitleSync(Playback &player, const AudioWaveform &wave) : player(player), wave(wave) {
@@ -181,13 +138,9 @@ void SubtitleSync::decode() {
     }
     message = tr("Reading subtitles…");
     emit rowsChanged();
-    const auto codec = track["codec"].toString().toLower();
-    const bool styles = codec == "ass" || codec == "ssa";
-    // Transcoding an SRT as UTF-8 can silently drop individual legacy-encoded cues.
-    if (SubtitleTiming::isSrtSidecar(track)) args << "-c:s" << "copy";
-    extract(this, extractor, args + QStringList{"-f", styles ? "ass" : "srt", "pipe:1"}, [this, styles](const QByteArray &data) {
-        if (styles) ass = data;
-        source = styles ? styledSource(data, nullptr) : data;
+    SubtitleSource::extract(this, extractor, args, track, [this](const QByteArray &data, const QByteArray &styled) {
+        ass = styled;
+        source = data;
         cues = SubtitleTiming::parseSrt(source);
         for (const auto &cue : std::as_const(cues)) searchText.append(folded(plain(cue.text)));
         message = cues.isEmpty() ? tr("No subtitle lines could be read from this track.") : QString();
@@ -480,6 +433,7 @@ QString SubtitleSync::dismissalKey() const {
 
 bool SubtitleSync::wantsSuggestion() const {
     return suggestFixes && !key.isEmpty() && player.loaded && player.hasVideo && player.duration >= 300 &&
+           !selectedTrack(player.subtitleTracks).contains("translationId") &&
            timing.offset == 0 && timing.rate == 1 && timing.shifts.isEmpty() && fixState == FixNone &&
            !QSettings().value(dismissalKey(), false).toBool();
 }
@@ -686,7 +640,7 @@ bool SubtitleSync::commit(const SubtitleTiming &value, bool undoing, std::option
 }
 
 QByteArray SubtitleSync::contents(const SubtitleTiming &value, bool styles) const {
-    return styles ? styledSource(ass, &value) : value.retimeSrt(source, 0, 360000000);
+    return styles ? SubtitleTiming::styledSource(ass, &value) : value.retimeSrt(source, 0, 360000000);
 }
 
 void SubtitleSync::removeRendered(bool restore) {

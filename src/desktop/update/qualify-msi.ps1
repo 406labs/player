@@ -85,12 +85,14 @@ function Get-Entries([bool]$Machine) {
 
 function Assert-Installed($Scope, [string]$Version) {
     $folder = $Scope.Folder
-    foreach ($name in 'player.exe', 'player-whisper.exe', 'whisper-LICENSE.txt', 'player-audio-thumbnail.dll', 'Player.installed', 'qt.conf', 'ffmpeg.exe') {
+    foreach ($name in 'player.exe', 'player-whisper.exe', 'whisper-LICENSE.txt', 'player-translate.exe', 'translate-LICENSE.txt', 'player-audio-thumbnail.dll', 'Player.installed', 'qt.conf', 'ffmpeg.exe') {
         Assert (Test-Path -LiteralPath (Join-Path $folder $name) -PathType Leaf) "Missing $name in $folder"
     }
-    $helper = Join-Path $folder 'player-whisper.exe'
-    $probe = Start-Process -FilePath $helper -ArgumentList '--version' -Wait -PassThru -WindowStyle Hidden
-    Assert ($probe.ExitCode -eq 0) 'The installed transcription helper did not start'
+    foreach ($name in 'player-whisper.exe', 'player-translate.exe') {
+        $helper = Join-Path $folder $name
+        $probe = Start-Process -FilePath $helper -ArgumentList '--version' -Wait -PassThru -WindowStyle Hidden
+        Assert ($probe.ExitCode -eq 0) "The installed $name did not start"
+    }
     Assert ((Get-Content -LiteralPath (Join-Path $folder 'Player.version') -Raw).Trim() -eq $Version) 'Wrong installed version'
     # The package registers exactly what WindowsIntegration::registryValues() lists.
     foreach ($value in $values) {

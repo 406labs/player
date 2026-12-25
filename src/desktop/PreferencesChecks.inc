@@ -478,7 +478,8 @@
             click(item("generalSettings"), .5);
             if (!until("General contains the shared settings and playback reset", [&] {
                 return item("rememberVolume") && !item("audioCompletionChoice") && !item("videoCompletionChoice") && item("rememberTrackChoices") &&
-                    item("resetSettings") && !item("makeDefault") && !item("makeAudioDefault") &&
+                    item("resetSettings") && !item("languageChoiceInput") && !item("rememberedSubtitles") &&
+                    !item("makeDefault") && !item("makeAudioDefault") &&
                     !item("visualizer_horizon") && !item("timelinePreviews") && !item("autoIntro");
             }) || !shot("general")) return false;
             click(item("rememberVolume"), .5);
@@ -501,8 +502,10 @@
                     && QSettings().value("playbackSettings/equalizerMids") == 0;
             })) return false;
             click(item("subtitleSettings"), .5);
-            if (!until("subtitle settings opens", [&] {
-                return item("subtitleSizeSlider") && item("subtitleSizeSlider")->isVisible();
+            if (!until("Subtitles shows the preferred language and remembered playback choice", [&] {
+                return item("subtitleSizeSlider") && item("subtitleSizeSlider")->isVisible() &&
+                    item("languageChoiceInput") && item("languageChoiceInput")->property("currentIndex") == 0 &&
+                    item("rememberedSubtitles") && item("rememberedSubtitles")->isVisible();
             })) return false;
             {
                 auto *card = item("localTranscriptionSettings");
@@ -677,7 +680,11 @@
                 return last && last->mapToScene({0,last->height()}).y() <= window.height() && visualizerGridFits();
             }) || !shot("audio-compact")) return false;
             click(item("onlineSettings"), .5);
-            if (!until("compact settings show language picker", [&] { return item("languageChoiceInput"); })) return false;
+            if (!until("OpenSubtitles has no duplicate language preference", [&] {
+                return item("openSubtitlesKey") && !item("languageChoiceInput");
+            })) return false;
+            click(item("subtitleSettings"), .5);
+            if (!until("compact subtitle settings show language picker", [&] { return item("languageChoiceInput"); })) return false;
             auto *language = item("languageChoiceInput");
             const auto savedLanguage = language->property("currentIndex");
             click(language, .5);

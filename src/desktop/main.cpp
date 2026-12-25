@@ -11,6 +11,8 @@
 #include "FinderTracking.h"
 #include "OpenSubtitles.h"
 #include "LocalTranscription.h"
+#include "LocalTranslation.h"
+#include "WhisperProtocol.h"
 #include "TVmaze.h"
 #include "Segments.h"
 #include "ClipExport.h"
@@ -126,10 +128,10 @@ public:
     bool miniPlayer() const { return mode == Mode::MiniPlayer; }
     bool fullscreen() const { return window.windowState() == Qt::WindowFullScreen; }
     bool shiftHeld() const { return shiftDown; }
-    Q_INVOKABLE QUrl chooseWhisperModel(const QString &model) {
+    Q_INVOKABLE QUrl chooseLocalModel(const QString &model, bool translation) {
         if (hidden) return {};
-        return QUrl::fromLocalFile(QFileDialog::getOpenFileName(nullptr, tr("Choose a file for %1").arg(model),
-                                                                {}, tr("GGML models (*.bin)")));
+        const auto filter = translation ? tr("GGUF models (*.gguf)") : tr("GGML models (*.bin)");
+        return QUrl::fromLocalFile(QFileDialog::getOpenFileName(nullptr, tr("Choose a file for %1").arg(model), {}, filter));
     }
     Q_INVOKABLE QUrl chooseSubtitleFolder() {
         if (hidden) return {};
@@ -601,10 +603,25 @@ int main(int argc, char **argv) {
     if (smoke && qEnvironmentVariable("PLAYER_QT_TRANSCRIPTION_TEST") == "fixture")
         testHelper = app.applicationDirPath() + "/local-transcription-tests";
     TranscriptionModels transcriptionModels(modelNetwork, smoke ? settings.filePath("models") : QString(), testHelper);
-    LocalTranscription transcription(transcriptionModels, player.playbackRecord(),
-        [&](const GeneratedSubtitle &track, bool select) { return player.attachGenerated(track, select); },
+    const auto attach = [&](const GeneratedSubtitle &track, bool select) { return player.attachGenerated(track, select); };
+    LocalTranscription transcription(transcriptionModels, player.playbackRecord(), attach,
         testHelper, smoke ? settings.filePath("transcriptions") : QString());
+    auto translator = WhisperProtocol::executable("player-translate");
+    if (smoke && qEnvironmentVariable("PLAYER_QT_TRANSLATION_TEST") == "fixture") {
+        translator = app.applicationDirPath() + "/local-translation-tests";
+#ifdef Q_OS_MACOS
+        if (!QFileInfo::exists(translator)) translator = app.applicationDirPath() + "/../../../local-translation-tests";
+#endif
+    }
+    const auto translationDir = smoke ? settings.filePath("models/Translation")
+        : QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + "/Models/Translation";
+    TranscriptionModels translationModels(modelNetwork, translationDir, translator, TranscriptionModels::translationCatalog());
+    LocalTranslation translation(translationModels, player.playbackRecord(), attach, translator,
+                                 smoke ? settings.filePath("translations") : QString());
+    QObject::connect(&player, &Playback::mediaChanging, &translation, &LocalTranslation::clear);
+    QObject::connect(&player, &Playback::subtitleChosen, &translation, &LocalTranslation::subtitleChosen);
     const auto setSource = [&] {
+        translation.setSource(player.mediaPath(), player.subtitleTracks);
         transcription.setSource(player.mediaPath(), player.hasVideo, player.duration, player.audioTracks);
     };
     QObject::connect(&player, &Playback::mediaChanging, &transcription, &LocalTranscription::clear);
@@ -662,6 +679,8 @@ int main(int argc, char **argv) {
     engine.rootContext()->setContextProperty("onlineSubs", &onlineSubs);
     engine.rootContext()->setContextProperty("transcriptionModels", &transcriptionModels);
     engine.rootContext()->setContextProperty("transcription", &transcription);
+    engine.rootContext()->setContextProperty("translationModels", &translationModels);
+    engine.rootContext()->setContextProperty("subtitleTranslation", &translation);
     engine.rootContext()->setContextProperty("tvmaze", &tvmaze);
     engine.rootContext()->setContextProperty("historyModel", &history);
     engine.rootContext()->setContextProperty("nav", &player.navigation);

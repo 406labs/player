@@ -65,7 +65,7 @@ jobs:
           for attempt in 1 2 3; do apt-get update && break; sleep 30; done
           apt-get install -y --no-install-recommends \
             ca-certificates git cmake build-essential qt6-declarative-dev libqt6opengl6-dev \
-            libmpv-dev libchromaprint-dev libavformat-dev libavcodec-dev libswscale-dev libswresample-dev \
+            libmpv-dev libchromaprint-dev libssl-dev libavformat-dev libavcodec-dev libswscale-dev libswresample-dev \
             qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts \
             qml6-module-qtquick-templates qml6-module-qtquick-window qml6-module-qtqml-workerscript
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -77,14 +77,15 @@ jobs:
       # commit. Trust this checkout alone.
       - name: Trust the checkout for Git
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-      # whisper.cpp and ggml are fetched into build/_deps and aren't Player's
-      # code. Build them before CodeQL starts watching the compiler, so the
+      # Build whisper.cpp, llama.cpp and their ggml libraries before
+      # CodeQL starts watching the compiler, so the
       # traced build finds them up to date and only Player's sources are
       # analyzed. paths-ignore can't do this for compiled C++.
       - name: Build third-party dependencies
         run: |
           cmake -S src/desktop -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
-          cmake --build build --parallel "$(nproc)" --target whisper
+          cmake --build build --parallel "$(nproc)" --target whisper translation-runtime-configure
+          cmake --build build/translation --parallel "$(nproc)" --target llama
       - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           languages: c-cpp

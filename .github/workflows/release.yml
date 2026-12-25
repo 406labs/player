@@ -70,7 +70,7 @@ jobs:
               bash update/apt-update.sh
               apt-get install -y --no-install-recommends \
                 ca-certificates curl python3 cmake build-essential qt6-declarative-dev libqt6opengl6-dev \
-                libmpv-dev libchromaprint-dev ffmpeg libavformat-dev libavcodec-dev libswscale-dev libswresample-dev qt6-qpa-plugins \
+                libmpv-dev libchromaprint-dev libssl-dev ffmpeg libavformat-dev libavcodec-dev libswscale-dev libswresample-dev qt6-qpa-plugins \
                 qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts \
                 qml6-module-qtquick-templates qml6-module-qtquick-window qml6-module-qtqml-workerscript \
                 libgl1-mesa-dri libxcb-cursor0 xvfb xauth fonts-dejavu-core fonts-noto-cjk dbus-daemon dpkg-dev file
@@ -93,6 +93,8 @@ jobs:
               test -s /usr/share/player/NotoSansCJK-Regular.ttc
               test -x /usr/bin/player-audio-thumbnailer
               /usr/bin/player-whisper --version
+              /usr/bin/player-translate --version
+              grep -Fq llama.cpp /usr/share/doc/player/copyright
               grep -Fq whisper.cpp /usr/share/doc/player/copyright
               test -s /usr/share/thumbnailers/player-audio.thumbnailer
               python3 -B linux/test_emblem.py /usr/share/applications/player.desktop /usr/share/nautilus-python/extensions
@@ -101,6 +103,7 @@ jobs:
               test ! -e /usr/bin/player
               test ! -e /usr/bin/player-audio-thumbnailer
               test ! -e /usr/bin/player-whisper
+              test ! -e /usr/bin/player-translate
               test ! -e /usr/share/thumbnailers/player-audio.thumbnailer
               test ! -e /usr/share/applications/player.desktop
               test ! -e /usr/share/nautilus-python/extensions/player_emblem.py
@@ -119,7 +122,7 @@ jobs:
           update: true
           pacboy: >-
             clang:p llvm:p cmake:p ninja:p qt6-declarative:p qt6-svg:p
-            mpv:p ffmpeg:p chromaprint:p mesa:p
+            mpv:p ffmpeg:p chromaprint:p mesa:p openssl:p
       - name: Remove the failed MSYS2 installation
         if: steps.msys2.outcome == 'failure'
         shell: pwsh

@@ -1,5 +1,6 @@
 #include "TranscriptionModels.h"
 #include "WhisperProcess.h"
+#include "translation/TranslationModel.h"
 #include <QDateTime>
 #include <QFileInfo>
 #include <QNetworkReply>
@@ -9,7 +10,9 @@
 #include <utility>
 
 namespace {
-QString group(const QString &id) { return "transcription/models/" + id + "/"; }
+QString group(const QString &id) {
+    return (id == TranslationModel::id ? "translation/models/" : "transcription/models/") + id + "/";
+}
 
 QString stampFor(const QString &path) {
     const QFileInfo info(path);
@@ -44,13 +47,20 @@ QList<TranscriptionModels::Model> TranscriptionModels::catalog() {
     };
 }
 
+QList<TranscriptionModels::Model> TranscriptionModels::translationCatalog() {
+    return {{TranslationModel::id, "Index Translate 2B · Q4_K_M",
+             tr("Translates text subtitles on this computer. Quality varies by language."),
+             QUrl(TranslationModel::url), TranslationModel::bytes, TranslationModel::digest}};
+}
+
 TranscriptionModels::TranscriptionModels(QNetworkAccessManager &network, QString directory, QString helper,
                                          QList<Model> models)
     : network(network),
       directory(directory.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + "/Models" : directory),
       helper(helper.isEmpty() ? WhisperProtocol::executable() : helper), models(std::move(models)) {
     selection = QSettings().value("transcription/preferred").toString();
-    if (!find(selection) || selection == "silero") selection = "turbo";
+    if (find(TranslationModel::id)) selection = TranslationModel::id;
+    else if (!find(selection) || selection == "silero") selection = "turbo";
 }
 
 TranscriptionModels::~TranscriptionModels() { stop(); }
@@ -62,7 +72,8 @@ const TranscriptionModels::Model *TranscriptionModels::find(const QString &id) c
 }
 
 QString TranscriptionModels::managedPath(const Model &model) const {
-    return QDir(directory).filePath(model.id + "-" + QString::fromLatin1(model.sha.left(12)) + ".bin");
+    const auto suffix = model.id == TranslationModel::id ? ".gguf" : ".bin";
+    return QDir(directory).filePath(model.id + "-" + QString::fromLatin1(model.sha.left(12)) + suffix);
 }
 
 bool TranscriptionModels::File::current() const {
@@ -77,7 +88,7 @@ TranscriptionModels::File TranscriptionModels::resolve(const QString &id) const 
     const auto linked = prefs.value(key + "link").toString();
     File file{linked.isEmpty() ? managedPath(*model) : linked, prefs.value(key + "digest").toByteArray(),
               prefs.value(key + "stamp").toString()};
-    const bool exact = linked.isEmpty() || id == "silero";
+    const bool exact = linked.isEmpty() || id == "silero" || id == TranslationModel::id;
     if (!file.current() || file.sha.size() != 64 || (exact && model->sha != file.sha)) return {};
     return file;
 }
@@ -117,16 +128,24 @@ QVariantList TranscriptionModels::items() const {
         const bool ready = !file.path.isEmpty();
         const bool managed = linked.isEmpty() && prefs.value(group(m.id) + "digest").toByteArray() == m.sha &&
                              QFileInfo::exists(managedPath(m));
+        // An existing upstream file is only a candidate until the helper verifies it.
+        QUrl candidate;
+        if (m.id == TranslationModel::id && !ready && !managed && linked.isEmpty()) {
+            const QFileInfo existing(QDir(directory), m.url.fileName());
+            if (existing.isFile() && existing.size() == m.bytes)
+                candidate = QUrl::fromLocalFile(existing.absoluteFilePath());
+        }
         QString availability;
         if (ready && !linked.isEmpty())
             availability = file.sha == m.sha ? tr("Linked · Matches Player’s download") : tr("Linked · Compatible variant");
         else if (ready) availability = tr("Downloaded");
         else if (!linked.isEmpty()) availability = tr("Missing or changed. Link again.");
         else if (managed) availability = tr("Changed. Remove before downloading again.");
+        else if (candidate.isValid()) availability = tr("Found a local file. Verify it to use it.");
         else availability = tr("Available to download");
         const auto bytes = ready && file.sha != m.sha ? QFileInfo(file.path).size() : m.bytes;
         list.append(QVariantMap{{"id", m.id}, {"name", m.name}, {"detail", m.detail}, {"size", sizeLabel(bytes)},
-                                {"ready", ready}, {"managed", managed}, {"link", linked}, {"availability", availability},
+                                {"candidate", candidate}, {"ready", ready}, {"managed", managed}, {"link", linked}, {"availability", availability},
                                 {"inUse", inUse.contains(m.id)}, {"detector", m.id == "silero"}});
     }
     return list;
@@ -183,7 +202,10 @@ void TranscriptionModels::link(const QString &id, const QUrl &url) {
     connect(probe, &WhisperProcess::complete, this, [this, model, path, stamp](const QString &error) {
         const auto &result = probe->events;
         const auto *detected = find(result.family);
-        if (error == "missing") stop(tr("The transcription helper is missing. Reinstall Player and try again."));
+        if (error == "missing") stop(tr("The model helper is missing. Reinstall Player and try again."));
+        else if (model->id == TranslationModel::id &&
+                 (!error.isEmpty() || result.digest != model->sha || stamp != stampFor(path)))
+            stop(tr("Choose the original %1 file. Player couldn’t verify this copy.").arg(model->url.fileName()));
         else if (model->id == "silero" && (error == "changed" || (error.isEmpty() && result.digest != model->sha)))
             stop(tr("Choose the %1 speech detector file (%2).").arg(model->name, model->url.fileName()));
         else if (!error.isEmpty() || !detected || result.digest.size() != 64 || stamp != stampFor(path))
@@ -247,7 +269,7 @@ void TranscriptionModels::nextDownload() {
     }
     active = queue.takeFirst();
     const auto &model = *find(active);
-    if (inUse.contains(active)) { stop(tr("Wait for transcription to finish.")); return; }
+    if (inUse.contains(active)) { stop(tr("Wait until Player finishes using this model.")); return; }
     if (QFileInfo::exists(managedPath(model))) {
         stop(tr("A file already exists for %1. Remove the previous download or link the file in Settings.").arg(model.name));
         return;

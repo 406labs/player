@@ -76,7 +76,9 @@ See [release qualification](BETA.md#packaging-updates) for packaging. The defaul
 
 ## Try it
 
-The first CMake configure downloads a pinned [whisper.cpp](https://github.com/ggml-org/whisper.cpp) source archive and checks its SHA-256 digest. For an offline build, supply `-DFETCHCONTENT_SOURCE_DIR_WHISPERCPP=/absolute/path/to/whisper.cpp` with the revision in [Whisper.cmake](Whisper.cmake). The build compiles the engine into `player-whisper` without downloading model weights.
+The build fetches pinned [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and [llama.cpp](https://github.com/ggml-org/llama.cpp) source archives and checks their SHA-256 digests. For an offline build, supply `-DFETCHCONTENT_SOURCE_DIR_WHISPERCPP=/absolute/path/to/whisper.cpp` and `-DFETCHCONTENT_SOURCE_DIR_LLAMACPP=/absolute/path/to/llama.cpp` with the revisions in [Whisper.cmake](Whisper.cmake) and [translation/CMakeLists.txt](translation/CMakeLists.txt). The two helpers build separately because the engines use different versions of ggml. The build downloads no model weights.
+
+On Linux and Windows the translation helper uses OpenSSL 3 or newer when its development files are available, to speed up SHA-256 verification of large models. Other builds use Qt for the same check.
 
 From the repository root, with CMake, a C++17 compiler, Qt 6.4+ Quick, Network, Concurrent, OpenGL and Widgets development files, libchromaprint, libmpv (mpv 0.38 or later), and both ffmpeg and ffprobe on PATH, run
 
@@ -208,6 +210,8 @@ The app icon stays white on black (Mono) on Windows and Linux. On macOS, the ico
 
 Controller previews the actual rail with a sample time. **Video** includes the rendering profiles. Automatic uses High Quality on AC or when power status is unknown, and Efficient on battery. When the power source switches profiles, a brief card appears over playing or paused media. Software video rendering stays on Efficient and preserves the selected profile for GPU rendering. macOS uses power notifications, with a ten-second polling fallback also used on Windows and Linux. Manual choices apply silently. The subtitle appearance controls update libmpv while playing.
 
+Choose **Settings → Subtitles → Preferred language** to set the language for new videos, OpenSubtitles searches and local translations. Player uses your previous OpenSubtitles preference if you had one. **Automatic** follows your last remembered subtitle language. Saved choices for each video and a remembered **Subtitles Off** still take priority during playback.
+
 If your subtitle font is missing a character, Player looks for it in system fonts. On macOS, Player can also use Hiragino Sans GB when the system’s first choice for Chinese won’t load. The Ubuntu package and AppImage include Noto Sans CJK. For a Linux source build, install `fonts-noto-cjk` or an equivalent font package for Chinese, Japanese and Korean subtitles.
 
 ### Integrations
@@ -228,7 +232,7 @@ The folder’s History card shows the poster and details for the last video you 
 
 ### Generate subtitles on your computer
 
-Select the audio track you want to hear. Open **Generate subtitles…** from the subtitle picker, the video’s right-click menu or **File**. It works even if the video already has subtitles. Player only starts when you ask. A video with burned-in captions or an empty OpenSubtitles search never triggers an offer.
+Select the audio track you want to hear. Right-click the video and choose **Subtitles → Generate subtitles…**. You can also use the subtitle picker or the **File** menu. It works even if the video already has subtitles. Player only starts when you ask. A video with burned-in captions or an empty OpenSubtitles search never triggers an offer.
 
 **Spoken language** starts on **Auto**. Player uses the audio track’s language tag when it recognizes it. Otherwise it samples the audio and asks you to choose a language if the result is uncertain. Override a wrong tag here. This creates a transcript in the spoken language. For example, a Japanese soundtrack produces Japanese subtitles even if your preferred subtitles are Spanish.
 
@@ -249,9 +253,21 @@ Once the models are ready, generation works offline without an account. Audio an
 
 Player caches the completed SRT and selects it unless you chose another track or turned subtitles off during the job. That choice and any timing corrections are specific to this video. Open **Generate subtitles…** again to **Save beside video** or **Choose folder…**. An existing file keeps its name and contents. If saving fails, the cached track remains playable. You can adjust timing in visual sync and export clips with the selected subtitles.
 
+### Translate subtitles on your computer
+
+Select an embedded text track, an external subtitle file or a completed Whisper track. Right-click the video and choose **Subtitles → Translate subtitles to…**. You can also use the subtitle picker or **File → Translate Subtitles To…**. Player reads the selected subtitle language tag. If the tag is missing or wrong, choose the language yourself. Changing the audio track has no effect on translation.
+
+**Translate to** starts with your preferred subtitle language unless the source is already in that language. You can change the target for one translation without changing your preference.
+
+Click **Translate**. Before the first translation, Player offers to download [Index Translate 2B Q4_K_M](https://huggingface.co/IndexTeam/Index-Translate-2B-GGUF) (1.31 GB, Apache 2.0) directly from Hugging Face. You can also prepare it in **Settings → Subtitles → Local translation**. Use **Already downloaded?** to link `Index-Translate-2B.Q4_K_M.gguf`. Player checks the file against the expected digest. Unlinking keeps your file on disk.
+
+Once the model is ready, the translation helper works offline with just the subtitle text. It needs no audio, Whisper model or account. Image-based and burned-in subtitles have no text to translate. Quality varies by language, and transcription mistakes can carry over. Explicit dialogue breaks stay within their original cue. Player keeps the source text and shows a warning if an individual cue cannot be translated.
+
+Click the progress indicator to see details or **×** to cancel. Player adds a UTF-8 SRT with the source track’s timing corrections applied once. Switching tracks or turning subtitles off during translation preserves that choice. Open the result to **Save beside video** or **Choose folder…**. Player gives the copy a unique name and leaves existing files untouched.
+
 ### Timing, clips and episode skipping
 
-Press **Ctrl+S** (Command+S on macOS) to open or close the sync timeline below the video. The **Audio Sync** and **Visual Subtitle Sync** menu commands open the same panel with the corresponding track selected. In the right-click menu, **Subtitle and audio sync…** opens it with subtitles selected. Click either offset to switch tracks without moving the picture or losing your zoom and scroll position.
+Press **Ctrl+S** (Command+S on macOS) to open or close the sync timeline below the video. The **Audio Sync** and **Visual Subtitle Sync** menu commands open the same panel with the corresponding track selected. Right-click the video and choose **Subtitles → Subtitle and audio sync…** to open it with subtitles selected. Click either offset to switch tracks without moving the picture or losing your zoom and scroll position.
 
 - **Audio** — Pause on a moment you can hear, such as a door closing. Drag the sound in the waveform to the playhead. Playback pauses during the drag. Clicking the waveform seeks. Each file and audio track keeps its own offset. Audio Sync works without subtitles and requires a video.
 - **Subtitles** — Drag a block to shift the subtitle track. Hold Ctrl as you start dragging to shift that line and all later lines. You can still adjust subtitles on a silent video. Picture-based subtitles have no editable blocks.

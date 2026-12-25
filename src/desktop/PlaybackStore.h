@@ -18,7 +18,9 @@ struct SubtitleTiming {
     void shiftFollowing(double start, double delta);
     bool match(double firstCue, double firstVideo, double secondCue, double secondVideo);
     static bool isSrtSidecar(const QVariantMap &track);
+    static QByteArray styledSource(const QByteArray &ass, const SubtitleTiming *timing);
     static QList<SubtitleCue> parseSrt(const QByteArray &source);
+    QByteArray renderSrt(const QList<SubtitleCue> &cues, double start = 0, double end = 360000000) const;
     QByteArray retimeSrt(const QByteArray &source, double start, double end) const;
     // Keeps the script's styles and override tags. Lines are cut to the range and start at zero.
     QByteArray retimeAss(const QByteArray &source, double start, double end) const;
@@ -30,10 +32,12 @@ struct GeneratedSubtitle {
     QString id, source, externalAudio, detection, language, path, cache;
     QByteArray sha;
     bool enhanced = false, warning = false;
+    QString translatedFrom;
     QString title() const;
     static QString fingerprint(const QString &video, const QString &externalAudio);
     bool current(const QString &video) const;
     QByteArray read(const QString &file) const;
+    QString writeCopy(const QString &folder, const QString &media, const QByteArray &srt) const;
 };
 
 struct PlaybackRecord {

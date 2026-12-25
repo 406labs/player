@@ -171,6 +171,9 @@ if [ -z "${PLAYER_QT_SOAK_SECONDS:-}" ]; then
     kind=ui
     if [ -x "$(dirname "$binary")/local-transcription-tests" ]; then kind=fixture; fi
     PLAYER_QT_TRANSCRIPTION_TEST="$kind" "$binary" --headless "$tmp/Episode 2.mkv"
+    kind=ui
+    if [ -x "$(dirname "$binary")/local-translation-tests" ]; then kind=fixture; fi
+    PLAYER_QT_TRANSLATION_TEST="$kind" "$binary" --headless "$tmp/Episode 2.mkv"
 fi
 if [ -n "${PLAYER_QT_SOAK_SECONDS:-}" ]; then
     "$binary" --headless --soak "$PLAYER_QT_SOAK_SECONDS" "$tmp/Episode 2.mkv"

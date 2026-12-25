@@ -1,6 +1,7 @@
 #include "OpenSubtitles.h"
 #include "OpenSubtitlesStore.h"
 #include "Playback.h"
+#include "SubtitleLanguage.h"
 #include <QDir>
 #include <QFile>
 #include <QFutureWatcher>
@@ -17,8 +18,6 @@
 #include <optional>
 
 namespace {
-const QStringList codes{"en","es","fr","de","it","pt-br","pt-pt","ar","ja","ko","zh-cn","zh-tw","nl","pl","ru","tr"};
-
 // Keep password prompts, OS secret stores and media reads off the playback thread.
 template<class Work, class Done>
 void inBackground(QObject *owner, Work work, Done done) {
@@ -64,11 +63,7 @@ OpenSubtitles::OpenSubtitles(Playback &player, bool headless) : player(player), 
         }
     }
 #endif
-    language = qMax(0, int(codes.indexOf(settings.value("language", "en").toString())));
     saveBesideMedia = settings.value("saveBesideMedia", false).toBool();
-    connect(this, &OpenSubtitles::languageChanged, this, [this] {
-        settings.setValue("language", codes.value(language, "en"));
-    });
     connect(this, &OpenSubtitles::optionsChanged, this, [this] {
         settings.setValue("saveBesideMedia", saveBesideMedia);
     });
@@ -103,13 +98,6 @@ QString OpenSubtitles::storageWarningOr(const QString &message) const {
 
 QString OpenSubtitles::suggestion() const {
     return QFileInfo(mediaPath()).completeBaseName().replace('.', ' ').replace('_', ' ');
-}
-
-QStringList OpenSubtitles::languages() const {
-    return {tr("English"), tr("Spanish"), tr("French"), tr("German"), tr("Italian"),
-            tr("Portuguese (Brazil)"), tr("Portuguese (Portugal)"), tr("Arabic"), tr("Japanese"),
-            tr("Korean"), tr("Chinese (simplified)"), tr("Chinese (traditional)"), tr("Dutch"),
-            tr("Polish"), tr("Russian"), tr("Turkish")};
 }
 
 void OpenSubtitles::begin(Operation op, const QString &message, bool error) {
@@ -465,7 +453,7 @@ void OpenSubtitles::request(const QString &endpoint, const QJsonObject &body, Re
 void OpenSubtitles::search(const QString &title, int languageIndex, bool useHash, const QVariantMap &hints) {
     if (busy() || !configured() || needsSignIn() || !player.loaded) return;
     cancel();
-    lastSearch = SubtitleData::searchFor(title, codes.value(languageIndex, "en"), hints);
+    lastSearch = SubtitleData::searchFor(title, SubtitleLanguage::choices().value(languageIndex, "en"), hints);
     begin(Search, tr("Searching OpenSubtitles…"));
     if (!useHash) { queryPage(1); return; }
     const QString path = mediaPath();

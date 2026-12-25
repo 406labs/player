@@ -450,14 +450,8 @@
             if (!audioSync() || !until("audio sync opens after picture in picture", [&] { return panel->opacity() == 1; })) return false;
             if (!toggle("toggleVisualSync", "Ctrl+S") || !until("the shared shortcut closes sync with audio selected", [&] { return !panel->isVisible() && window.activeFocusItem() == video; })) return false;
 
-            for (auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
-                const auto point = video->mapToScene(video->boundingRect().center());
-                QMouseEvent event(type, point, point, window.mapToGlobal(point), Qt::RightButton,
-                                  type == QEvent::MouseButtonPress ? Qt::RightButton : Qt::NoButton, Qt::NoModifier);
-                QCoreApplication::sendEvent(&window, &event);
-            }
-            if (!until("the context menu offers one sync command", [&] {
-                return item("menuVisualSync") && item("menuVisualSync")->isEnabled() && !item("menuAudioSync");
+            if (!openSubtitleMenu() || !until("Subtitles offers one sync command", [&] {
+                return item("menuVisualSync")->isEnabled() && !item("menuAudioSync");
             })) return false;
             click(item("menuVisualSync"), .5);
             if (!until("the context menu opens the sync panel", [&] { return panel->opacity() == 1 && root.property("visualSyncOpen").toBool(); })) return false;

@@ -7,6 +7,7 @@ PanelPopup {
     required property bool transcriptEnabled
     signal downloadRequested()
     signal generationRequested()
+    signal translationRequested()
     signal syncRequested(bool visual)
     signal audioSyncRequested()
     property string page: ""
@@ -144,6 +145,12 @@ PanelPopup {
                     visible: !tools.audio && playback.hasVideo
                     text: qsTr("Generate subtitles…")
                     onClicked: { tools.close(); tools.generationRequested() }
+                }
+                ActionRow {
+                    objectName: "translateInPicker"
+                    visible: !tools.audio && (subtitleTranslation.busy || (playback.subtitles && subtitleTranslation.available))
+                    text: qsTr("Translate subtitles to…")
+                    onClicked: { tools.close(); tools.translationRequested() }
                 }
                 ActionRow {
                     visible: !tools.audio && tools.transcriptEnabled

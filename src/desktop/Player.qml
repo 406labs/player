@@ -61,11 +61,12 @@ FocusScope {
     }
     // The Settings window takes the keys while it has focus. Otherwise the player's shortcuts would fire there too.
     readonly property bool keysBlocked: modalOpen || settings.focused || equalizerDialog.focused
-    readonly property bool modalOpen: home.modalOpen || downloads.visible || generation.visible || navigation.visible || settings.embedded || equalizerDialog.embedded || actions.visible || help.visible || whatsNew.visible
+    readonly property bool modalOpen: home.modalOpen || downloads.visible || generation.visible || translationPanel.visible || navigation.visible || settings.embedded || equalizerDialog.embedded || actions.visible || help.visible || whatsNew.visible
     // Full-size panels need the regular window. The track prompt fits either size.
     onModalOpenChanged: if (modalOpen && miniPlayer) shell.restore()
     readonly property bool canControl: loaded && !episodes.editing && !syncPane.editing && !wave.editing && !clipDrawer.editingText && !keysBlocked && !next.visible
     readonly property bool canGenerate: canControl && playback.hasVideo
+    readonly property bool canTranslate: canControl && (subtitleTranslation.busy || (playback.subtitles && subtitleTranslation.available))
     readonly property bool canStep: canControl || next.visible
     readonly property color accent: ui.accent
     readonly property bool fullscreen: !compact && shell.fullscreen
@@ -348,6 +349,7 @@ FocusScope {
         transcriptEnabled: root.transcriptEnabled
         onDownloadRequested: downloads.open()
         onGenerationRequested: root.openGeneration()
+        onTranslationRequested: root.openTranslation()
         onSyncRequested: visual => root.openSync(visual)
         onAudioSyncRequested: root.toggleAudioSync()
         objectName: "tools"
@@ -427,26 +429,28 @@ FocusScope {
             objectName: "menuJump"; glyph: "target"; text: qsTr("Time, chapters and bookmarks…")
             keys: help.primary + "J"; onTriggered: navigation.show()
         }
-        // Menu creates the parent row for each nested menu using this delegate.
+        // Each submenu supplies its own row in the playback menu.
+        component PlaybackSubmenu: Menu {
+            required property string rowName
+            required property string glyph
+            required property real preferredWidth
+            property bool showRow: true
+            margins: 6; padding: 6; dim: false
+            width: Math.min(root.width - 2 * margins, preferredWidth)
+            height: Math.min(implicitHeight, root.height - 2 * margins)
+            background: MenuPanel {}
+        }
         delegate: Command {
-            readonly property bool aspect: subMenu === aspectMenu
-            readonly property bool speed: subMenu === speedMenu
-            readonly property bool sleep: subMenu === sleepMenu
-            readonly property bool exportClip: subMenu === clipMenu
-            objectName: speed ? "menuSpeed" : sleep ? "menuSleep" : aspect ? "menuAspect" : exportClip ? "menuClip" : "menuEqualizer"
-            glyph: speed ? "speed" : sleep ? "sleep" : aspect ? "video" : exportClip ? "scissors" : "sliders"
-            visible: speed || sleep || exportClip || (aspect ? playback.hasVideo : root.hasAudio)
-            enabled: visible && (!exportClip || (!root.compact && (clips.canExport || clips.editing)))
+            objectName: subMenu ? subMenu.rowName : ""
+            glyph: subMenu ? subMenu.glyph : ""
+            visible: !!subMenu && subMenu.showRow
+            enabled: visible && subMenu.enabled
             height: visible ? implicitHeight : 0
             palette.windowText: active ? ui.accentInk : ui.text
         }
-        Menu {
-            id: speedMenu
+        PlaybackSubmenu {
+            rowName: "menuSpeed"; glyph: "speed"; preferredWidth: 240
             title: qsTr("Playback speed · %1").arg(playback.speedText)
-            margins: 6; padding: 6; dim: false
-            width: Math.min(root.width - 2 * margins, 240)
-            height: Math.min(implicitHeight, root.height - 2 * margins)
-            background: MenuPanel {}
             Command { glyph: "earlier"; text: qsTr("Slower (−1×)"); keys: help.alt + "↓"; onTriggered: playback.adjustSpeed(-1, false) }
             Command { glyph: "later"; text: qsTr("Faster (+1×)"); keys: help.alt + "↑"; onTriggered: playback.adjustSpeed(1, false) }
             Command { glyph: "earlier"; text: qsTr("Slower (−0.1×)"); keys: help.altShift + "↓"; onTriggered: playback.adjustSpeed(-1, true) }
@@ -454,14 +458,10 @@ FocusScope {
             Divider {}
             Command { objectName: "menuNormalSpeed"; glyph: "undo"; text: qsTr("Normal speed (1.000×)"); keys: help.resetSpeedKeys; onTriggered: playback.speed = 1 }
         }
-        Menu {
-            id: aspectMenu
+        PlaybackSubmenu {
+            rowName: "menuAspect"; glyph: "video"; preferredWidth: 150
             title: qsTr("Aspect ratio")
-            enabled: playback.hasVideo
-            margins: 6; padding: 6; dim: false
-            width: Math.min(root.width - 2 * margins, 150)
-            height: Math.min(implicitHeight, root.height - 2 * margins)
-            background: MenuPanel {}
+            showRow: playback.hasVideo
             Repeater {
                 model: playback.aspectRatios
                 Command {
@@ -475,13 +475,10 @@ FocusScope {
                 }
             }
         }
-        Menu {
+        PlaybackSubmenu {
+            rowName: "menuEqualizer"; glyph: "sliders"; preferredWidth: 312
             title: qsTr("Equalizer")
-            enabled: root.hasAudio
-            margins: 6; padding: 6; dim: false
-            width: Math.min(root.width - 2 * margins, 312)
-            height: Math.min(implicitHeight, root.height - 2 * margins)
-            background: MenuPanel {}
+            showRow: root.hasAudio
             Repeater {
                 model: presets.choices
                 Command {
@@ -525,13 +522,41 @@ FocusScope {
                 }
             }
         }
-        Menu {
-            id: sleepMenu
+        PlaybackSubmenu {
+            rowName: "menuSubtitles"; glyph: "cc"; preferredWidth: help.mac ? 268 : 304
+            title: qsTr("Subtitles")
+            Command {
+                objectName: "menuOpenSubtitle"; glyph: "folder"; text: qsTr("Open subtitle file…")
+                keys: help.primaryShift + "O"; onTriggered: playback.chooseSubtitles()
+            }
+            Command {
+                objectName: "menuFindSubtitles"; glyph: "search"; text: qsTr("Find subtitles online…")
+                keys: help.primaryShift + "D"; onTriggered: downloads.open()
+            }
+            Command {
+                objectName: "menuGenerate"; glyph: "cc"; text: qsTr("Generate subtitles…")
+                visible: playback.hasVideo; enabled: visible; height: visible ? implicitHeight : 0
+                onTriggered: root.openGeneration()
+            }
+            Command {
+                objectName: "menuTranslate"; glyph: "cc"; text: qsTr("Translate subtitles to…")
+                visible: subtitleTranslation.busy || (playback.subtitles && subtitleTranslation.available)
+                enabled: visible; height: visible ? implicitHeight : 0
+                onTriggered: root.openTranslation()
+            }
+            Divider {}
+            Command {
+                visible: root.transcriptEnabled; enabled: visible && !root.compact; height: visible ? implicitHeight : 0
+                glyph: "history"; text: qsTr("Subtitle timing…"); keys: help.primaryAlt + "S"; onTriggered: root.openSync(false)
+            }
+            Command {
+                objectName: "menuVisualSync"; glyph: "audio"; text: qsTr("Subtitle and audio sync…"); keys: help.primary + "S"
+                enabled: !root.compact; onTriggered: root.openSync(true)
+            }
+        }
+        PlaybackSubmenu {
+            rowName: "menuSleep"; glyph: "sleep"; preferredWidth: 270
             title: sleepTimer.remaining ? qsTr("Sleep timer · %1").arg(sleepTimer.remaining) : qsTr("Sleep timer")
-            margins: 6; padding: 6; dim: false
-            width: Math.min(root.width - 2 * margins, 270)
-            height: Math.min(implicitHeight, root.height - 2 * margins)
-            background: MenuPanel {}
             Repeater {
                 model: sleepTimer.options
                 Command {
@@ -569,22 +594,6 @@ FocusScope {
         }
         Divider {}
         Command {
-            visible: root.transcriptEnabled; enabled: visible && !root.compact; height: visible ? implicitHeight : 0
-            glyph: "history"; text: qsTr("Subtitle timing…"); keys: help.primaryAlt + "S"; onTriggered: root.openSync(false)
-        }
-        Command {
-            objectName: "menuVisualSync"; glyph: "audio"; text: qsTr("Subtitle and audio sync…"); keys: help.primary + "S"
-            enabled: !root.compact; onTriggered: root.openSync(true)
-        }
-        Command { glyph: "search"; text: qsTr("Find subtitles online…"); keys: help.primaryShift + "D"; onTriggered: downloads.open() }
-        Command {
-            objectName: "menuGenerate"; glyph: "cc"; text: qsTr("Generate subtitles…")
-            visible: playback.hasVideo
-            onTriggered: root.openGeneration()
-        }
-        Command { glyph: "cc"; text: qsTr("Open subtitle file…"); keys: help.primaryShift + "O"; onTriggered: playback.chooseSubtitles() }
-        Divider {}
-        Command {
             objectName: "menuScreenshot"
             visible: playback.hasVideo; enabled: visible; height: visible ? implicitHeight : 0
             glyph: "camera"; text: qsTr("Save screenshot"); keys: "C"
@@ -611,13 +620,10 @@ FocusScope {
                 }
             }
         }
-        Menu {
-            id: clipMenu
+        PlaybackSubmenu {
+            rowName: "menuClip"; glyph: "scissors"; preferredWidth: 260
             title: qsTr("Export clip")
-            margins: 6; padding: 6; dim: false
-            width: Math.min(root.width - 2 * margins, 260)
-            height: Math.min(implicitHeight, root.height - 2 * margins)
-            background: MenuPanel {}
+            enabled: !root.compact && (clips.canExport || clips.editing)
             delegate: Command {
                 glyph: subMenu ? subMenu.glyph : ""
                 objectName: subMenu ? "menuClip_" + subMenu.range : ""
@@ -667,6 +673,8 @@ FocusScope {
     function openDownloads() { downloads.open() }
     function openGeneration() { generation.open() }
     GenerateSubtitles { id: generation; objectName: "generatePanel" }
+    function openTranslation() { translationPanel.show(false) }
+    TranslateSubtitles { id: translationPanel; objectName: "translatePanel" }
     function openShortcuts() { help.open() }
     function openWhatsNew() { whatsNew.open() }
     function jumpToTime() { navigation.show() }
@@ -863,41 +871,51 @@ FocusScope {
         id: generationStatus
         objectName: "generationStatus"
         property bool dismissed: false
-        readonly property bool running: transcription.busy
+        property bool translating: false
+        readonly property var service: translating ? subtitleTranslation : transcription
+        readonly property bool running: service.busy
         anchors { left: parent.left; bottom: clipStatus.visible ? clipStatus.top : rail.top
                   leftMargin: (episodes.visible ? episodes.x + episodes.width : 0) + (root.compact ? 12 : 24)
                   bottomMargin: clipStatus.visible ? 8 : root.compact ? 12 : 24 }
         visible: root.loaded && !root.miniPlayer && !root.modalOpen && !toolPopup.visible && !next.visible &&
-                 (running || (!dismissed && (!!transcription.resultPath || !!transcription.error)))
+                 (running || (!dismissed && (!!generationStatus.service.resultPath || !!generationStatus.service.error)))
         spacing: 4
         onRunningChanged: if (running) dismissed = false
         Connections {
             target: transcription
+            function onChanged() { if (transcription.busy) generationStatus.translating = false }
             function onGenerated() { generationStatus.dismissed = false }
+        }
+        Connections {
+            target: subtitleTranslation
+            function onChanged() { if (subtitleTranslation.busy) generationStatus.translating = true }
+            function onTranslated() { generationStatus.dismissed = false }
         }
         OverlayPill {
             objectName: "generationDetails"
-            symbol: transcription.error ? "alert" : "cc"
-            text: generationStatus.running ? (transcription.progress < 0 ? qsTr("Preparing subtitles…")
-                        : qsTr("Subtitles · %1%").arg(Math.floor(transcription.progress * 100)))
-                : transcription.error ? qsTr("Subtitle error") : transcription.saved ? qsTr("Subtitles saved") : qsTr("Subtitles ready")
+            symbol: generationStatus.service.error ? "alert" : "cc"
+            text: generationStatus.running ? (generationStatus.service.progress < 0 ? (generationStatus.translating ? qsTr("Preparing translation…") : qsTr("Preparing subtitles…"))
+                        : (generationStatus.translating ? qsTr("Translating · %1%") : qsTr("Subtitles · %1%")).arg(Math.floor(generationStatus.service.progress * 100)))
+                : generationStatus.service.error ? qsTr("Subtitle error") : generationStatus.service.saved ? qsTr("Subtitles saved")
+                : generationStatus.translating ? qsTr("Translation ready") : qsTr("Subtitles ready")
             ToolTip.visible: hovered && !!ToolTip.text; ToolTip.delay: 400
-            ToolTip.text: transcription.error || transcription.status || transcription.resultTitle
+            ToolTip.text: generationStatus.service.error || generationStatus.service.status || generationStatus.service.resultTitle
             Accessible.description: ToolTip.text
-            onClicked: root.openGeneration()
+            onClicked: if (generationStatus.translating) translationPanel.show(true); else root.openGeneration()
         }
         OverlayPill {
             objectName: "generationDismiss"
             symbol: "close"
-            Accessible.name: generationStatus.running ? qsTr("Cancel subtitle generation") : qsTr("Dismiss")
+            Accessible.name: !generationStatus.running ? qsTr("Dismiss")
+                : generationStatus.translating ? qsTr("Cancel translation") : qsTr("Cancel subtitle generation")
             ToolTip.visible: hovered; ToolTip.delay: 400; ToolTip.text: Accessible.name
             onClicked: {
-                if (transcription.busy) transcription.cancel()
+                if (generationStatus.service.busy) generationStatus.service.cancel()
                 generationStatus.dismissed = true
             }
         }
         Timer {
-            running: generationStatus.visible && !generationStatus.running && !transcription.error
+            running: generationStatus.visible && !generationStatus.running && !generationStatus.service.error
             interval: 8000
             onTriggered: generationStatus.dismissed = true
         }

@@ -26,6 +26,7 @@ PanelPopup {
     readonly property string languageIssue: transcription.languageIssue(modelId,
         language === "auto" ? transcription.audioLanguage : language)
     readonly property string issue: {
+        if (subtitleTranslation.busy) return qsTr("Wait for translation to finish before generating subtitles.")
         if (languageIssue) return languageIssue
         if (transcription.error) return transcription.error
         const failed = transcriptionModels.errorId
@@ -228,33 +229,7 @@ PanelPopup {
                         visible: !!text && !panel.busy
                         text: panel.issue
                     }
-                    SettingsCard {
-                        visible: !!transcription.resultPath && !panel.busy
-                        spacing: 8
-                        SettingsText { heading: true; text: transcription.resultTitle }
-                        SettingsText {
-                            text: transcription.saved ? qsTr("Saved to %1").arg(transcription.resultPath)
-                                 : qsTr("Available in this video’s subtitle picker.")
-                            secondary: true; maximumLineCount: 2; elide: Text.ElideMiddle
-                        }
-                        SettingsText { visible: !!text; text: transcription.busy ? "" : transcription.status }
-                        Flow {
-                            width: parent.width; spacing: 6
-                            visible: !transcription.saved
-                            SettingsButton {
-                                objectName: "generationSave"
-                                text: qsTr("Save beside video"); height: 26
-                                onClicked: transcription.saveBeside()
-                            }
-                            SettingsButton {
-                                text: qsTr("Choose folder…"); height: 26
-                                onClicked: {
-                                    const folder = shell.chooseSubtitleFolder()
-                                    if (folder.toString()) transcription.saveTo(folder)
-                                }
-                            }
-                        }
-                    }
+                    SubtitleResult { service: transcription; saveName: "generationSave"; visible: !!transcription.resultPath && !panel.busy }
                 }
                 Column {
                     objectName: "generationConsent"
@@ -294,7 +269,7 @@ PanelPopup {
                 anchors.right: parent.right
                 height: parent.height
                 primary: true
-                enabled: !!panel.selected && !panel.languageIssue
+                enabled: !!panel.selected && !panel.languageIssue && !subtitleTranslation.busy
                 text: panel.consent ? qsTr("Download and start") : panel.needsFiles ? qsTr("Download…")
                      : transcription.error && !transcription.resultPath ? qsTr("Retry") : qsTr("Generate")
                 onClicked: if (panel.consent) panel.confirmDownload(); else panel.start()

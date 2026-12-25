@@ -30,6 +30,8 @@ class Preferences final : public QObject {
     Q_PROPERTY(QString clipFolder READ clipFolder WRITE setClipFolder NOTIFY clipFolderChanged)
     Q_PROPERTY(bool customClipFolder READ customClipFolder NOTIFY clipFolderChanged)
     Q_PROPERTY(bool rememberTrackChoices MEMBER rememberTrackChoices NOTIFY playbackChanged)
+    Q_PROPERTY(QStringList subtitleLanguages READ subtitleLanguages CONSTANT)
+    Q_PROPERTY(int subtitleLanguage READ subtitleLanguage WRITE setSubtitleLanguage NOTIFY subtitleLanguageChanged)
     Q_PROPERTY(QString subtitleFont MEMBER subtitleFont NOTIFY styleChanged)
     Q_PROPERTY(double subtitleSize MEMBER subtitleSize NOTIFY styleChanged)
     Q_PROPERTY(double subtitleOutline MEMBER subtitleOutline NOTIFY styleChanged)
@@ -57,12 +59,17 @@ public:
     Q_INVOKABLE void resetCustomBands();
     Q_INVOKABLE QString trackSummary(bool audio) const;
     Q_INVOKABLE void clearTrackChoices();
+    QStringList subtitleLanguages() const;
+    int subtitleLanguage() const;
+    void setSubtitleLanguage(int index);
+    Q_INVOKABLE int subtitleSearchLanguage() const;
 signals:
     void appearanceChanged();
     void controllerChanged();
     void qualityChanged();
     void softwareVideoChanged();
     void playbackChanged();
+    void subtitleLanguageChanged();
     void screenshotFolderChanged();
     void clipFolderChanged();
     void styleChanged();
