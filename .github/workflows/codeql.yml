@@ -77,14 +77,20 @@ jobs:
       # commit. Trust this checkout alone.
       - name: Trust the checkout for Git
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      # whisper.cpp and ggml are fetched into build/_deps and aren't Player's
+      # code. Build them before CodeQL starts watching the compiler, so the
+      # traced build finds them up to date and only Player's sources are
+      # analyzed. paths-ignore can't do this for compiled C++.
+      - name: Build third-party dependencies
+        run: |
+          cmake -S src/desktop -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+          cmake --build build --parallel "$(nproc)" --target whisper
       - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           languages: c-cpp
           build-mode: manual
       - name: Build Player
-        run: |
-          cmake -S src/desktop -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
-          cmake --build build --parallel "$(nproc)"
+        run: cmake --build build --parallel "$(nproc)"
       - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           category: /language:c-cpp
