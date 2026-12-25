@@ -88,7 +88,6 @@ public:
     Q_INVOKABLE void applyFix();
     Q_INVOKABLE void undoFix();
     Q_INVOKABLE void dismissFix();
-    Q_INVOKABLE void resetOptions();
 signals:
     void rowsChanged();
     void historyChanged();

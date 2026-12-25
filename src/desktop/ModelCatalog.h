@@ -22,6 +22,7 @@ struct ModelCatalog {
         // Set on a model that's no longer offered. It keeps working for
         // people who have it.
         QString replacedBy;
+        qint64 memory = 0; // Peak while it runs, for the warning before a job.
         bool detector = false;
         bool exact = false; // Only the published file will do.
     };

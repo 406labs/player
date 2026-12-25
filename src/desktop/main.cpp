@@ -11,7 +11,7 @@
 #include "FinderTracking.h"
 #include "OpenSubtitles.h"
 #include "LocalTranscription.h"
-#include "LocalTranslation.h"
+#include "SubtitleCreation.h"
 #include "WhisperProtocol.h"
 #include "TVmaze.h"
 #include "Segments.h"
@@ -618,14 +618,16 @@ int main(int argc, char **argv) {
     TranscriptionModels translationModels(modelNetwork, translationDir, translator, ModelCatalog::translation());
     LocalTranslation translation(translationModels, player.playbackRecord(), attach, translator,
                                  smoke ? settings.filePath("translations") : QString());
+    SubtitleCreation creation(transcription, translation, transcriptionModels, translationModels);
     QObject::connect(&player, &Playback::mediaChanging, &translation, &LocalTranslation::clear);
-    QObject::connect(&player, &Playback::subtitleChosen, &translation, &LocalTranslation::subtitleChosen);
     const auto setSource = [&] {
         translation.setSource(player.mediaPath(), player.subtitleTracks);
         transcription.setSource(player.mediaPath(), player.hasVideo, player.duration, player.audioTracks);
+        creation.setMedia(player.mediaPath(), player.hasVideo, player.audioTracks, player.subtitleTracks);
     };
     QObject::connect(&player, &Playback::mediaChanging, &transcription, &LocalTranscription::clear);
-    QObject::connect(&player, &Playback::subtitleChosen, &transcription, &LocalTranscription::subtitleChosen);
+    QObject::connect(&player, &Playback::mediaChanging, &creation, &SubtitleCreation::clear);
+    QObject::connect(&player, &Playback::subtitleChosen, &creation, &SubtitleCreation::subtitleChosen);
     QObject::connect(&player, &Playback::tracksChanged, &transcription, setSource);
     QObject::connect(&player, &Playback::mediaReady, &transcription, setSource);
     // Headless runs never register with the desktop or query file associations.
@@ -681,6 +683,7 @@ int main(int argc, char **argv) {
     engine.rootContext()->setContextProperty("transcription", &transcription);
     engine.rootContext()->setContextProperty("translationModels", &translationModels);
     engine.rootContext()->setContextProperty("subtitleTranslation", &translation);
+    engine.rootContext()->setContextProperty("creation", &creation);
     engine.rootContext()->setContextProperty("tvmaze", &tvmaze);
     engine.rootContext()->setContextProperty("historyModel", &history);
     engine.rootContext()->setContextProperty("nav", &player.navigation);

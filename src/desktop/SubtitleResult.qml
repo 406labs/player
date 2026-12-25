@@ -4,15 +4,15 @@ SettingsCard {
     id: card
     required property var service
     required property string saveName
-    visible: !!card.service.resultPath && !card.service.busy
     spacing: 8
     SettingsText { heading: true; text: card.service.resultTitle }
     SettingsText {
         text: card.service.saved ? qsTr("Saved to %1").arg(card.service.resultPath)
-             : qsTr("Available in this video’s subtitle picker.")
-        secondary: true; maximumLineCount: 2; elide: Text.ElideMiddle
+             : qsTr("They’re in this video’s subtitle picker. Save a copy as an SRT file to use them elsewhere.")
+        secondary: true; maximumLineCount: 3; elide: Text.ElideMiddle
     }
     SettingsText { visible: !!text; text: card.service.busy ? "" : card.service.status }
+    SettingsText { objectName: card.saveName + "Error"; visible: !!text; text: card.service.error }
     Flow {
         width: parent.width; spacing: 6
         visible: !card.service.saved

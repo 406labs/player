@@ -101,7 +101,7 @@ int main(int argc, char **argv) {
     CHECK(models.preferred() == "base" && models.resolve("base").path == existing);
 
     const auto idle = [&] { return !models.busy(); };
-    CHECK(models.items().first().toMap()["availability"].toString().contains("Matches Player"));
+    CHECK(models.items().first().toMap()["ready"].toBool() && !models.items().first().toMap()["variant"].toBool());
     // A wrong selection must leave the existing working model in place.
     const auto wrong = dir.filePath("ggml-base-q5_1.bin");
     CHECK(file.copy(wrong));
@@ -119,7 +119,7 @@ int main(int argc, char **argv) {
         revised.models.last().sha = QByteArray(64, 'e');
         TranscriptionModels other(network, root, helper, revised);
         const auto variant = other.items().first().toMap();
-        CHECK(variant["ready"].toBool() && variant["availability"].toString().contains("Compatible variant"));
+        CHECK(variant["ready"].toBool() && variant["variant"].toBool());
         CHECK(variant["size"] == models.items().first().toMap()["size"]);
         // A different variant is allowed for a Whisper model, never the detector.
         CHECK(other.resolve("silero").path.isEmpty());
@@ -179,6 +179,78 @@ int main(int argc, char **argv) {
     CHECK(!QFile::exists(managed.path) && QFile::exists(existing));
     models.remove("silero");
     CHECK(models.resolve("silero").path.isEmpty());
+
+    // What each model takes up and who uses it. Only files in Player's own folder can be deleted.
+    {
+        const auto entry = [&](const QString &id) {
+            for (const auto &item : models.items()) if (item.toMap()["id"] == id) return item.toMap();
+            return QVariantMap{};
+        };
+        const auto put = [&](const QString &path) {
+            QFile::remove(path);
+            QFile model(path);
+            return model.open(QFile::WriteOnly) && model.write(bytes) == bytes.size();
+        };
+        const auto link = [&](const char *id, const QString &path) {
+            qputenv("PLAYER_TEST_MODEL_PROBE", id);
+            models.link(id, QUrl::fromLocalFile(path));
+            return until(idle) && models.resolve(id).path == path;
+        };
+        body = bytes;
+        models.download("turbo", false);
+        CHECK(until(idle) && entry("turbo")["stored"].toLongLong() == bytes.size() && entry("turbo")["erasable"].toBool());
+        CHECK(entry("small")["stored"].toLongLong() == 0 && !entry("small")["housed"].toBool());
+        const auto outside = dir.filePath("outside.bin"), inside = QDir(root).filePath("inside.bin");
+        CHECK(put(outside) && put(inside) && link("base", outside) && link("small", inside));
+        CHECK(entry("base")["stored"].toLongLong() == bytes.size() && !entry("base")["housed"].toBool() && !entry("base")["erasable"].toBool());
+        CHECK(entry("small")["housed"].toBool() && entry("small")["erasable"].toBool());
+        models.setPreferred("turbo");
+        CHECK(entry("turbo")["used"].toBool() && entry("small")["used"].toBool() && !entry("base")["used"].toBool());
+        models.setPreferred("small");
+        CHECK(entry("small")["use"] == "Used by default" && entry("turbo")["use"] == "Used for Recommended");
+        models.setPreferred("turbo");
+        CHECK(entry("turbo")["use"] == "Used by default" && entry("small")["use"] == "Used for Faster" && entry("base")["use"] == "Not used");
+        // Another entry linked to the same file doesn't count it twice, or delete it.
+        const auto shared = models.resolve("turbo").path;
+        CHECK(link("base", shared) && !entry("base")["housed"].toBool() && entry("turbo")["housed"].toBool());
+        models.erase("base");
+        CHECK(QFile::exists(shared) && link("base", outside));
+        models.reserve({"turbo"});
+        models.erase("turbo");
+        models.remove("turbo");
+        CHECK(QFile::exists(shared) && entry("turbo")["inUse"].toBool());
+        models.reserve({});
+        CHECK(!entry("turbo")["inUse"].toBool() && !entry("turbo")["variant"].toBool());
+        models.erase("base");
+        CHECK(QFile::exists(outside) && models.resolve("base").path == outside && !models.error().isEmpty());
+        models.remove("base");
+        CHECK(QFile::exists(outside) && models.resolve("base").path.isEmpty() && models.error().isEmpty());
+        models.setInUse("small", false);
+        models.erase("small");
+        CHECK(QFile::exists(inside) && !models.resolve("small").path.isEmpty());
+        models.setInUse({}, false);
+        // A file that changed since it was checked might be something else.
+        QFile changed(inside);
+        CHECK(changed.open(QFile::Append) && changed.write("!") == 1);
+        changed.close();
+        CHECK(!entry("small")["erasable"].toBool());
+        models.erase("small");
+        CHECK(QFile::exists(inside));
+        CHECK(put(inside) && link("small", inside));
+        models.erase("small");
+        CHECK(!QFile::exists(inside) && models.resolve("small").path.isEmpty() && models.error().isEmpty());
+#ifndef Q_OS_WIN
+        CHECK(QFile::link(outside, inside) && link("small", inside) && !entry("small")["erasable"].toBool());
+        models.erase("small");
+        CHECK(QFile::exists(outside) && QFile::exists(inside));
+        models.remove("small");
+        CHECK(QFile::remove(inside));
+#endif
+        const auto downloaded = models.resolve("turbo").path;
+        models.erase("turbo");
+        CHECK(!downloaded.isEmpty() && !QFile::exists(downloaded) && models.resolve("turbo").path.isEmpty());
+        models.setPreferred("base");
+    }
 
     auto translation = ModelCatalog::translation();
     auto &index = translation.models.first();

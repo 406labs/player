@@ -152,27 +152,27 @@ int main(int argc, char **argv) {
     CHECK(task.available() && task.track() == "Japanese");
     CHECK(task.languageIssue("turbo", "yue").isEmpty() && task.languageIssue("large", "yue").isEmpty());
     CHECK(task.languageIssue("base", "zh").isEmpty());
-    task.start("small", false, "yue", {"small"});
+    task.start("small", false, "yue");
     CHECK(idle() && !models.busy() && task.error().contains("Cantonese"));
     auto cantonese = japanese;
     cantonese["lang"] = "yue";
     task.setSource(video, true, 2, {cantonese});
-    task.start("base", false, "auto");
+    task.start("base", false, "yue");
     CHECK(idle() && !models.busy() && task.error().contains("Cantonese"));
     task.setSource(video, true, 2, {japanese});
     qputenv("PLAYER_TEST_LANGUAGE", "ja");
-    task.start("base", false, "auto");
+    task.start("base", false, "ja");
     task.cancel(); // During extraction or child start.
     CHECK(idle() && !successes);
     task.setSource(video, true, 200000, {japanese});
-    task.start("base", false, "auto");
+    task.start("base", false, "ja");
     CHECK(idle() && !task.error().isEmpty() && !successes);
     task.setSource(video, true, 2, {japanese});
     const auto marker = dir.filePath("running");
     qputenv("PLAYER_TEST_WAIT", marker.toUtf8());
     for (int i = 0; i < 3; ++i) {
         task.setSource(video, true, 2, {japanese});
-        task.start("base", false, "auto");
+        task.start("base", false, "ja");
         CHECK(until([&] { return QFileInfo(marker).size() > 0; }) && task.busy());
         QFile proof(marker);
         CHECK(proof.open(QFile::ReadOnly));
@@ -187,7 +187,7 @@ int main(int argc, char **argv) {
     qunsetenv("PLAYER_TEST_WAIT");
     qputenv("PLAYER_TEST_EXIT", "1");
     task.setSource(video, true, 2, {japanese});
-    task.start("base", false, "auto");
+    task.start("base", false, "ja");
     CHECK(until(idle) && !task.error().isEmpty() && !successes);
     qunsetenv("PLAYER_TEST_EXIT");
     japanese["lang"] = "eng";
@@ -199,7 +199,7 @@ int main(int argc, char **argv) {
     qputenv("PLAYER_TEST_EXIT", "1");
     task.start("base", false, "ja");
     CHECK(idle() && task.resultPath() == cached && successes == 2);
-    const auto collision = dir.filePath("video with spaces.Whisper Standard.ja.srt");
+    const auto collision = dir.filePath("video with spaces.Transcribed.ja.srt");
     QFile original(collision);
     CHECK(original.open(QFile::WriteOnly) && original.write("other") == 5);
     original.close();
@@ -207,7 +207,7 @@ int main(int argc, char **argv) {
     CHECK(!task.error().isEmpty() && task.resultPath() == cached && QFile::exists(cached));
     task.saveBeside();
     CHECK(task.error().isEmpty() && task.saved() && !selected);
-    CHECK(QFileInfo(task.resultPath()).fileName() == "video with spaces.Whisper Standard (2).ja.srt");
+    CHECK(QFileInfo(task.resultPath()).fileName() == "video with spaces.Transcribed (2).ja.srt");
     CHECK(original.open(QFile::ReadOnly) && original.readAll() == "other");
     const auto saved = task.resultPath();
     task.start("base", false, "ja");
@@ -248,22 +248,16 @@ int main(int argc, char **argv) {
     CHECK(task.busy());
     task.cancel();
 
-    // A first-use download belongs to the same job even if its popup was hidden.
+    // Files have to be there before a job starts.
+    task.start("base", true, "ja");
+    CHECK(idle() && !models.busy() && !task.error().isEmpty() && successes == 7);
+    models.download({"silero"});
+    CHECK(until([&] { return !models.busy(); }) && !models.resolve("silero").path.isEmpty());
     qunsetenv("PLAYER_TEST_EXIT");
     qputenv("PLAYER_TEST_LANGUAGE", "ja");
-    task.start("base", true, "ja", {"base"});
-    CHECK(idle() && !models.busy() && !task.error().isEmpty());
-    task.start("base", true, "ja", {"silero"});
-    CHECK(task.busy() && models.busy());
-    task.cancel();
-    CHECK(idle() && !models.busy() && models.resolve("silero").path.isEmpty());
-    task.start("base", true, "ja", {"silero"});
-    models.cancel();
-    CHECK(idle() && !models.busy() && task.error().isEmpty());
-    task.start("base", true, "ja", {"silero"});
-    CHECK(task.busy() && models.busy());
-    selected = true;
-    task.subtitleChosen();
-    CHECK(until(idle) && successes == 8 && !selected && !models.resolve("silero").path.isEmpty());
+    task.start("base", true, "ja", false);
+    CHECK(until(idle) && successes == 8 && !selected && task.resultTitle() == "Japanese · Transcribed with extra pass");
+    task.show();
+    CHECK(selected && task.resultLanguage() == "ja");
     return 0;
 }

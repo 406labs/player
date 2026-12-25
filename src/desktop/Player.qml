@@ -61,12 +61,11 @@ FocusScope {
     }
     // The Settings window takes the keys while it has focus. Otherwise the player's shortcuts would fire there too.
     readonly property bool keysBlocked: modalOpen || settings.focused || equalizerDialog.focused
-    readonly property bool modalOpen: home.modalOpen || downloads.visible || generation.visible || translationPanel.visible || navigation.visible || settings.embedded || equalizerDialog.embedded || actions.visible || help.visible || whatsNew.visible
+    readonly property bool modalOpen: home.modalOpen || downloads.visible || creationPanel.visible || navigation.visible || settings.embedded || equalizerDialog.embedded || actions.visible || help.visible || whatsNew.visible
     // Full-size panels need the regular window. The track prompt fits either size.
     onModalOpenChanged: if (modalOpen && miniPlayer) shell.restore()
     readonly property bool canControl: loaded && !episodes.editing && !syncPane.editing && !wave.editing && !clipDrawer.editingText && !keysBlocked && !next.visible
-    readonly property bool canGenerate: canControl && playback.hasVideo
-    readonly property bool canTranslate: canControl && (subtitleTranslation.busy || (playback.subtitles && subtitleTranslation.available))
+    readonly property bool canCreateSubtitles: canControl && playback.hasVideo
     readonly property bool canStep: canControl || next.visible
     readonly property color accent: ui.accent
     readonly property bool fullscreen: !compact && shell.fullscreen
@@ -348,8 +347,8 @@ FocusScope {
         id: toolPopup
         transcriptEnabled: root.transcriptEnabled
         onDownloadRequested: downloads.open()
-        onGenerationRequested: root.openGeneration()
-        onTranslationRequested: root.openTranslation()
+        onCreationRequested: root.openCreation()
+        onCreationSaveRequested: creationPanel.show(true)
         onSyncRequested: visual => root.openSync(visual)
         onAudioSyncRequested: root.toggleAudioSync()
         objectName: "tools"
@@ -534,15 +533,9 @@ FocusScope {
                 keys: help.primaryShift + "D"; onTriggered: downloads.open()
             }
             Command {
-                objectName: "menuGenerate"; glyph: "cc"; text: qsTr("Generate subtitles…")
+                objectName: "menuCreate"; glyph: "cc"; text: qsTr("Create subtitles…")
                 visible: playback.hasVideo; enabled: visible; height: visible ? implicitHeight : 0
-                onTriggered: root.openGeneration()
-            }
-            Command {
-                objectName: "menuTranslate"; glyph: "cc"; text: qsTr("Translate subtitles to…")
-                visible: subtitleTranslation.busy || (playback.subtitles && subtitleTranslation.available)
-                enabled: visible; height: visible ? implicitHeight : 0
-                onTriggered: root.openTranslation()
+                onTriggered: root.openCreation()
             }
             Divider {}
             Command {
@@ -671,10 +664,12 @@ FocusScope {
         updater.check()
     }
     function openDownloads() { downloads.open() }
-    function openGeneration() { generation.open() }
-    GenerateSubtitles { id: generation; objectName: "generatePanel" }
-    function openTranslation() { translationPanel.show(false) }
-    TranslateSubtitles { id: translationPanel; objectName: "translatePanel" }
+    function openCreation() { creationPanel.show(false) }
+    CreateSubtitles {
+        id: creationPanel
+        objectName: "createPanel"
+        onSettingsRequested: settings.openModels()
+    }
     function openShortcuts() { help.open() }
     function openWhatsNew() { whatsNew.open() }
     function jumpToTime() { navigation.show() }
@@ -870,52 +865,45 @@ FocusScope {
     Row {
         id: generationStatus
         objectName: "generationStatus"
-        property bool dismissed: false
-        property bool translating: false
-        readonly property var service: translating ? subtitleTranslation : transcription
-        readonly property bool running: service.busy
+        property bool dismissed: true
+        readonly property bool running: creation.busy
         anchors { left: parent.left; bottom: clipStatus.visible ? clipStatus.top : rail.top
                   leftMargin: (episodes.visible ? episodes.x + episodes.width : 0) + (root.compact ? 12 : 24)
                   bottomMargin: clipStatus.visible ? 8 : root.compact ? 12 : 24 }
-        visible: root.loaded && !root.miniPlayer && !root.modalOpen && !toolPopup.visible && !next.visible &&
-                 (running || (!dismissed && (!!generationStatus.service.resultPath || !!generationStatus.service.error)))
+        visible: root.loaded && !root.miniPlayer && !root.modalOpen && !toolPopup.visible && !next.visible && (running || !dismissed)
         spacing: 4
-        onRunningChanged: if (running) dismissed = false
         Connections {
-            target: transcription
-            function onChanged() { if (transcription.busy) generationStatus.translating = false }
-            function onGenerated() { generationStatus.dismissed = false }
+            target: playback
+            function onMediaChanging() { generationStatus.dismissed = true }
         }
+        // Stays after a job to say how it went, unless it was cancelled.
+        onRunningChanged: dismissed = !running && !creation.error
         Connections {
-            target: subtitleTranslation
-            function onChanged() { if (subtitleTranslation.busy) generationStatus.translating = true }
-            function onTranslated() { generationStatus.dismissed = false }
+            target: creation
+            function onCreated() { generationStatus.dismissed = false }
         }
         OverlayPill {
             objectName: "generationDetails"
-            symbol: generationStatus.service.error ? "alert" : "cc"
-            text: generationStatus.running ? (generationStatus.service.progress < 0 ? (generationStatus.translating ? qsTr("Preparing translation…") : qsTr("Preparing subtitles…"))
-                        : (generationStatus.translating ? qsTr("Translating · %1%") : qsTr("Subtitles · %1%")).arg(Math.floor(generationStatus.service.progress * 100)))
-                : generationStatus.service.error ? qsTr("Subtitle error") : generationStatus.service.saved ? qsTr("Subtitles saved")
-                : generationStatus.translating ? qsTr("Translation ready") : qsTr("Subtitles ready")
+            symbol: creation.error ? "alert" : "cc"
+            text: generationStatus.running ? [qsTr("Subtitles"), creation.stage, creation.progress < 0 ? "" : Math.floor(creation.progress * 100) + "%"].filter(Boolean).join(" · ")
+                : creation.needsLanguage ? qsTr("Choose the spoken language") : creation.error ? qsTr("Subtitle error") : qsTr("Subtitles ready")
             ToolTip.visible: hovered && !!ToolTip.text; ToolTip.delay: 400
-            ToolTip.text: generationStatus.service.error || generationStatus.service.status || generationStatus.service.resultTitle
+            ToolTip.text: creation.error || [creation.status, creation.timeLeft].filter(Boolean).join("\n") || subtitleTranslation.resultTitle || transcription.resultTitle
             Accessible.description: ToolTip.text
-            onClicked: if (generationStatus.translating) translationPanel.show(true); else root.openGeneration()
+            onClicked: creationPanel.show(!creation.error)
         }
         OverlayPill {
             objectName: "generationDismiss"
             symbol: "close"
-            Accessible.name: !generationStatus.running ? qsTr("Dismiss")
-                : generationStatus.translating ? qsTr("Cancel translation") : qsTr("Cancel subtitle generation")
+            Accessible.name: generationStatus.running ? qsTr("Cancel creating subtitles") : qsTr("Dismiss")
             ToolTip.visible: hovered; ToolTip.delay: 400; ToolTip.text: Accessible.name
             onClicked: {
-                if (generationStatus.service.busy) generationStatus.service.cancel()
+                creation.cancel()
                 generationStatus.dismissed = true
             }
         }
         Timer {
-            running: generationStatus.visible && !generationStatus.running && !generationStatus.service.error
+            running: generationStatus.visible && !generationStatus.running && !creation.error
             interval: 8000
             onTriggered: generationStatus.dismissed = true
         }

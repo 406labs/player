@@ -94,7 +94,7 @@ PanelPopup {
                 visible: !!text; secondary: true
                 text: onlineSubs.storageWarning
             }
-            OpenSubtitlesAlert {
+            NoticeCard {
                 objectName: "onlineRecoveryError"
                 visible: panel.submitted && onlineSubs.settingsError
                 text: onlineSubs.message
@@ -166,7 +166,7 @@ PanelPopup {
                 }
                 SettingsCheck { id: hash; width: Math.min(parent.width, implicitWidth); text: qsTr("Prefer file matches") }
             }
-            OpenSubtitlesAlert {
+            NoticeCard {
                 id: alert
                 objectName: "onlineAlert"
                 visible: !onlineSubs.busy && !!title

@@ -4,7 +4,8 @@ import QtQuick.Controls.Basic
 Item {
     id: row
     required property string label
-    property real labelWidth: caption.implicitWidth
+    readonly property real implicitLabelWidth: caption.implicitWidth
+    property real labelWidth: implicitLabelWidth
     property bool stacked: false
     readonly property real inputTop: stacked ? caption.implicitHeight + 6 : 0
     property alias model: combo.model
@@ -68,7 +69,10 @@ Item {
         popup: Popup {
             id: menu
             readonly property int rowHeight: 24
-            y: combo.height + 4; width: combo.width
+            // As wide as the longest choice, within the window.
+            readonly property real wanted: Math.max(0, ...Array.from(combo.model || [], text => metrics.advanceWidth(text))) + 48
+            FontMetrics { id: metrics; font: combo.font }
+            y: combo.height + 4; width: Math.max(combo.width, Math.min(wanted, combo.Window.width - 2 * margins))
             padding: 4; margins: 6
             height: Math.min(Math.min(8, combo.count) * rowHeight + 2 * padding,
                              Math.max(0, combo.Window.height - 2 * margins))

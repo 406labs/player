@@ -62,7 +62,7 @@ Column {
             visible: false; secondary: true
             text: qsTr("The API key identifies your app. Optional sign-in lets you use your account’s download allowance. Searching and using a cached copy are free. Requesting a new download link counts against your daily allowance even if the file transfer fails.")
         }
-        OpenSubtitlesAlert {
+        NoticeCard {
             objectName: "onlineStorageWarning"
             visible: !!text && !(onlineSubs.settingsError && onlineSubs.message.includes(text))
             text: onlineSubs.storageWarning
@@ -96,7 +96,7 @@ Column {
                     onClicked: onlineSubs.saveKey(apiKey.text)
                 }
             }
-            OpenSubtitlesAlert {
+            NoticeCard {
                 objectName: "onlineKeyError"
                 visible: onlineSubs.keyError
                 text: onlineSubs.message
@@ -220,7 +220,7 @@ Column {
                 }
             }
         }
-        OpenSubtitlesAlert { visible: onlineSubs.settingsError && !onlineSubs.keyError; text: onlineSubs.message }
+        NoticeCard { visible: onlineSubs.settingsError && !onlineSubs.keyError; text: onlineSubs.message }
         SettingsText { visible: !onlineSubs.settingsError && !!text; text: onlineSubs.message }
     }
     SettingsText {

@@ -186,8 +186,8 @@
             fixture.emptySearch = true;
             click(onlineItem("onlineSearchButton"), .5);
             if (!until("empty online search never starts or suggests local generation", [&] {
-                auto *local = root.findChild<QObject *>("generatePanel");
-                auto *task = qmlContext(&root)->contextProperty("transcription").value<QObject *>();
+                auto *local = root.findChild<QObject *>("createPanel");
+                auto *task = qmlContext(&root)->contextProperty("creation").value<QObject *>();
                 return !service->busy() && onlineItem("onlineEmpty")->isVisible() && local &&
                     !local->property("visible").toBool() && task && !task->property("busy").toBool();
             })) return false;

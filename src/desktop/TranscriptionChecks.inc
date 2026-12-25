@@ -1,60 +1,103 @@
 {
-            auto *task = qobject_cast<LocalTranscription *>(qmlContext(&root)->contextProperty("transcription").value<QObject *>());
-            auto *models = qobject_cast<TranscriptionModels *>(qmlContext(&root)->contextProperty("transcriptionModels").value<QObject *>());
-            auto *dialog = root.findChild<QObject *>("generatePanel");
-            auto *choice = item("generateInPicker");
-            auto *command = item("menuGenerate");
-            if (!task || !models || !dialog || !choice || !command || !task->available() ||
-                dialog->property("visible").toBool() || task->busy() || models->busy()) {
-                qCritical("FAIL local transcription starts idle with commands available");
+            const auto context = qmlContext(&root);
+            auto *task = qobject_cast<LocalTranscription *>(context->contextProperty("transcription").value<QObject *>());
+            auto *models = qobject_cast<TranscriptionModels *>(context->contextProperty("transcriptionModels").value<QObject *>());
+            auto *creation = qobject_cast<SubtitleCreation *>(context->contextProperty("creation").value<QObject *>());
+            auto *dialog = root.findChild<QObject *>("createPanel");
+            auto *choice = item("createInPicker");
+            auto *command = item("menuCreate");
+            auto *settings = item("settingsWindow");
+            auto *settingsDialog = root.findChild<QObject *>("settingsDialog");
+            if (!task || !models || !creation || !dialog || !choice || !command || !settings || !settingsDialog || !creation->available() ||
+                dialog->property("visible").toBool() || creation->busy() || models->busy()) {
+                qCritical("FAIL creating subtitles starts idle with commands available");
                 return false;
             }
             const auto showing = [&] { return dialog->property("opened").toBool(); };
             const auto closeDialog = [&] {
                 QMetaObject::invokeMethod(dialog, "close");
-                return until("generation closes without starting a job", [&] {
-                    return !dialog->property("visible").toBool() && !task->busy() && !models->busy();
+                return until("the panel closes without starting a job", [&] {
+                    return !dialog->property("visible").toBool() && !creation->busy() && !models->busy();
                 });
             };
+            const auto openDialog = [&](const QString &source, const QString &target) {
+                QMetaObject::invokeMethod(&root, "openCreation");
+                if (!until("the panel opens", showing)) return false;
+                creation->setTarget(target);
+                creation->setSource(source);
+                return creation->source() == source && creation->target() == target;
+            };
             if (!player.paused) player.togglePause();
-            auto *prefs = qmlContext(&root)->contextProperty("prefs").value<QObject *>();
+            auto *prefs = context->contextProperty("prefs").value<QObject *>();
             if (!prefs) return false;
             prefs->setProperty("appearance", QVariantMap{{"mode", 2}});
-            QMetaObject::invokeMethod(&root, "openGeneration");
-            if (!until("File opens the selected audio in the generation panel", [&] {
-                return showing() && item("generationTrack") && item("generationTrack")->property("text").toString().contains(task->track());
+            if (!openDialog("audio", "en")) return false;
+            if (!until("the panel says what it will do and how heavy it is", [&] {
+                return item("createSourceInput")->property("displayText").toString().startsWith("Audio") &&
+                       item("createPlan")->isVisible() && item("createEffort")->property("text").toString().contains("two heavy jobs") &&
+                       item("createDownload")->isVisible() && item("createDownload")->property("text").toString().contains(creation->missing()["size"].toString()) &&
+                       item("createLanguage")->isVisible() && item("createModel")->mapToScene({}).y() < item("createPlan")->mapToScene({}).y();
             })) return false;
-            if (!output.isEmpty()) capture().save(output + ".generate.png");
-            if (!item("generateStart")) return false;
-            QMetaObject::invokeMethod(item("generateStart"), "clicked");
-            if (!until("missing model waits for consent", [&] {
-                return item("generationConsent") && item("generationConsent")->isVisible() && !models->busy() && !task->busy();
-            }) || !closeDialog()) return false;
+            if (!output.isEmpty()) capture().save(output + ".create.png");
+            QMetaObject::invokeMethod(item("createStart"), "clicked");
+            if (!until("one question covers every missing model", [&] {
+                const auto names = creation->missing()["names"].toStringList().join(' ');
+                return item("createConsent") && item("createConsent")->isVisible() && names.contains("Turbo") && names.contains("Index") &&
+                       item("createStart")->property("text") == "Download and create" && !models->busy() && !creation->busy();
+            })) return false;
+            if (!output.isEmpty()) capture().save(output + ".consent.png");
+            QMetaObject::invokeMethod(item("createBack"), "clicked");
+            if (item("createConsent")->isVisible() || !closeDialog()) return false;
             QMetaObject::invokeMethod(choice, "clicked");
             if (!until("subtitle picker reopens the same panel", showing)) return false;
-            QMetaObject::invokeMethod(item("manageModels"), "clicked");
-            if (!until("existing models can be prepared offline", [&] {
-                return item("generationModels") && item("generationModels")->isVisible();
+            creation->setSource("audio");
+            const auto quality = [&](int index) -> QQuickItem * {
+                for (auto *card : item("createQualities")->childItems())
+                    if (card->objectName() == QString("createQuality%1").arg(index)) return card;
+                return nullptr;
+            };
+            if (!until("audio asks for the spoken language and the quality", [&] {
+                return item("createLanguage")->isVisible() && item("createModel")->isVisible() && quality(1);
             })) return false;
-            const auto modelAction = [&](const char *name) { return visualChild(item("generationModels"), name); };
+            const auto usual = creation->model();
+            quality(1)->forceActiveFocus(Qt::TabFocusReason);
+            keyPress(Qt::Key_Space);
+            if (!until("a quality card changes the model and keeps the focus", [&] {
+                return creation->model() != usual && quality(1)->property("chosen").toBool() && !quality(0)->property("chosen").toBool() &&
+                       quality(1)->hasActiveFocus();
+            })) return false;
+            keyPress(Qt::Key_Left);
+            keyPress(Qt::Key_Return);
+            if (!until("the arrow keys reach the other quality", [&] { return creation->model() == usual && quality(0)->hasActiveFocus(); })) return false;
+            item("createTargetInput")->forceActiveFocus(Qt::OtherFocusReason);
+            if (!output.isEmpty()) capture().save(output + ".options.png");
+            QMetaObject::invokeMethod(item("createSettings"), "linkActivated", Q_ARG(QString, "models"));
+            if (!until("the panel leads to the models in Settings", [&] {
+                auto *models = item("offlineModels");
+                auto *scroll = item("settingsScroll");
+                if (dialog->property("visible").toBool() || !settingsDialog->property("opened").toBool() || !models || !scroll) return false;
+                const auto top = models->mapToItem(scroll, QPointF()).y();
+                return top >= 0 && top < scroll->height() / 2;
+            })) return false;
+            const auto modelAction = [&](const char *name) { return visualChild(item("offlineModels"), name); };
             const auto modelActionVisible = [&](const char *name) {
                 auto *control = modelAction(name);
                 return control && control->isVisible();
             };
-            if (!output.isEmpty()) capture().save(output + ".models.png");
             click(modelAction("downloadModel-turbo"), .5);
             if (!until("only the chosen model is offered for download", [&] {
                 auto *prompt = modelAction("modelConsent-turbo");
                 return prompt && prompt->isVisible() && prompt->property("text").toString().contains("Turbo") &&
                        !modelAction("downloadModel-small") && !models->busy();
             })) return false;
-            auto *picker = modelAction("defaultTranscriptionModelInput");
+            if (!output.isEmpty()) capture().save(output + ".models.png");
+            auto *picker = modelAction("speechModelsChoiceInput");
             if (!picker) return false;
             picker->forceActiveFocus(Qt::TabFocusReason);
             keyPress(Qt::Key_Up);
-            if (!until("switching models drops stale consent and keeps the saved default", [&] {
+            if (!until("switching models drops stale consent", [&] {
                 return modelActionVisible("downloadModel-small") && !modelAction("modelConsent-turbo") &&
-                       dialog->property("modelId") == "small" && models->preferred() == "turbo" && !models->busy();
+                       models->preferred() == "small" && !models->busy();
             })) return false;
             // Someone who linked a model that has since been replaced.
             {
@@ -65,11 +108,10 @@
                                QString::number(file.lastModified().toMSecsSinceEpoch()));
                 saved.setValue("transcription/models/large/digest", QByteArray(64, 'a'));
             }
-            models->refresh();
-            dialog->setProperty("modelId", "large");
+            models->setPreferred("large");
             if (!until("a replaced model stays ready and offers its update", [&] {
-                return modelActionVisible("updateModel-large") && modelActionVisible("modelDetails-large") &&
-                       models->preferred() == "turbo" && !models->busy();
+                return modelActionVisible("updateModel-large") && modelActionVisible("modelReady-large") &&
+                       models->preferred() == "large" && !models->busy();
             })) return false;
             if (!output.isEmpty()) capture().save(output + ".models-update.png");
             click(modelAction("updateModel-large"), .5);
@@ -77,24 +119,98 @@
                 const auto text = modelAction("modelUpdateConsent-large")->property("text").toString();
                 return text.contains("Hugging Face") && text.contains("Your linked file stays") && !models->busy();
             })) return false;
-            if (!output.isEmpty()) capture().save(output + ".models-update-consent.png");
+            {
+                auto *storage = root.findChild<QObject *>("modelStorage");
+                auto *total = modelAction("modelStorageTotal");
+                if (!storage || !total) return false;
+                auto *manage = modelAction("manageModels"), *view = item("settingsScroll");
+                manage->forceActiveFocus(Qt::TabFocusReason);
+                if (!until("keyboard reaches the button for all models", [&] {
+                    const auto box = manage->mapRectToItem(view, manage->boundingRect());
+                    return box.top() >= 0 && box.bottom() <= view->height();
+                })) return false;
+                if (!output.isEmpty()) capture().save(output + ".models-total.png");
+                click(manage, .5);
+                const auto part = [&](const char *name) { return visualChild(storage->property("contentItem").value<QQuickItem *>(), name); };
+                if (!until("one dialog lists every model on this computer", [&] {
+                    return storage->property("opened").toBool() && part("eraseModel-large") && !part("eraseModel-turbo") &&
+                           part("modelUse-large")->property("text") == "Used by default" &&
+                           part("modelPurpose-large")->property("text") == "Transcription";
+                })) return false;
+                if (!until("a file kept elsewhere isn't Player's storage and can only be unlinked", [&] {
+                    return total->property("text").toString().endsWith("None") && part("eraseModel-large")->property("text") == "Unlink" &&
+                           part("modelStorageSummary")->property("text").toString().contains("somewhere else");
+                })) return false;
+                if (!output.isEmpty()) capture().save(output + ".storage.png");
+                // The same file in Player's own folder.
+                const auto folder = QDir::cleanPath(QFileInfo(QSettings().fileName()).dir().filePath("../models"));
+                const auto copy = folder + "/copy.bin";
+                if (!QDir().mkpath(folder) || !QFile::copy(originalFile, copy)) return false;
+                const QFileInfo file(copy);
+                QSettings saved;
+                const auto linkCopy = [&] {
+                    saved.setValue("transcription/models/large/link", copy);
+                    saved.setValue("transcription/models/large/digest", models->find("large")->sha);
+                    saved.setValue("transcription/models/large/stamp", QString::number(file.size()) + ":" +
+                                   QString::number(file.lastModified().toMSecsSinceEpoch()));
+                    models->refresh();
+                };
+                linkCopy();
+                if (!until("a file in Player's folder counts and can be deleted", [&] {
+                    return !total->property("text").toString().endsWith("None") && part("eraseModel-large")->property("text") == "Delete…";
+                })) return false;
+                click(part("eraseModel-large"), .5);
+                if (!until("deleting asks first and says the old model is gone for good", [&] {
+                    auto *consent = part("eraseConsent-large");
+                    return consent->isVisible() && consent->property("text").toString().contains("Large v3 Q5 replaced it") && QFileInfo::exists(copy);
+                })) return false;
+                if (!output.isEmpty()) capture().save(output + ".storage-delete.png");
+                click(part("unlinkModel-large"), .5);
+                if (!until("a linked file can also be unlinked and kept", [&] { return !part("eraseModel-large") && QFileInfo::exists(copy); })) return false;
+                linkCopy();
+                if (!until("the file comes back", [&] { return bool(part("eraseModel-large")); })) return false;
+                click(part("eraseModel-large"), .5);
+                if (!until("deleting asks again", [&] { return part("confirmErase-large")->isVisible(); })) return false;
+                click(part("confirmErase-large"), .5);
+                if (!until("deleting frees the space and empties the list", [&] {
+                    return !QFileInfo::exists(copy) && QFileInfo::exists(originalFile) && !part("eraseModel-large") &&
+                           total->property("text").toString().endsWith("None") && !modelAction("manageModels")->isVisible();
+                })) return false;
+                auto *settings = root.findChild<QObject *>("settingsDialog");
+                const QPointF outside(4, window.height() / 2.);
+                mouse(outside, QEvent::MouseButtonPress, Qt::LeftButton);
+                mouse(outside, QEvent::MouseButtonRelease, Qt::NoButton);
+                if (!until("a click outside closes the storage dialog", [&] { return !storage->property("visible").toBool(); })) return false;
+                if (!settings || settings->property("filled").toBool() || !settings->property("opened").toBool()) {
+                    qCritical("FAIL a click outside the storage dialog leaves Settings open");
+                    return false;
+                }
+                qInfo("PASS a click outside the storage dialog leaves Settings open");
+                saved.setValue("transcription/models/large/link", originalFile);
+                const QFileInfo again(originalFile);
+                saved.setValue("transcription/models/large/stamp", QString::number(again.size()) + ":" +
+                               QString::number(again.lastModified().toMSecsSinceEpoch()));
+                saved.setValue("transcription/models/large/digest", QByteArray(64, 'a'));
+                models->setPreferred("large");
+            }
             models->remove("large");
-            if (!until("removing a replaced model returns to the preferred one", [&] {
-                return dialog->property("modelId") == "turbo" && modelActionVisible("downloadModel-turbo") &&
-                       QFileInfo::exists(originalFile);
+            models->setPreferred("turbo");
+            if (!until("removing a replaced model leaves its file alone", [&] {
+                return modelActionVisible("downloadModel-turbo") && QFileInfo::exists(originalFile);
             })) return false;
-            if (!closeDialog()) return false;
+            QMetaObject::invokeMethod(settings, "close");
+            if (!until("Settings closes", [&] { return !settings->isVisible(); })) return false;
             if (!openSubtitleMenu() || !command->isVisible() || !command->isEnabled()) return false;
             click(command, .5);
-            if (!until("Subtitles opens generation", showing)) return false;
+            if (!until("the Subtitles menu opens the panel", showing)) return false;
             const auto previousSize = window.size();
             prefs->setProperty("appearance", QVariantMap{{"mode", 1}});
             window.resize(330, 235);
-            if (!until("generation fits a compact window", [&] {
+            if (!until("the panel fits a compact window", [&] {
                 return dialog->property("width").toReal() <= 330 && dialog->property("height").toReal() <= 235;
             })) return false;
-            if (!output.isEmpty()) capture().save(output + ".generate-small.png");
-            auto *input = item("generationLanguageInput");
+            if (!output.isEmpty()) capture().save(output + ".create-small.png");
+            auto *input = item("createTargetInput");
             if (!input) return false;
             // macOS can restrict Tab to text fields and lists. Exercise keyboard
             // navigation with all controls enabled, then restore the platform default.
@@ -103,38 +219,14 @@
             hints->setTabFocusBehavior(Qt::TabFocusAllControls);
             input->forceActiveFocus(Qt::TabFocusReason);
             keyPress(Qt::Key_Tab);
-            const bool reached = until("keyboard reaches the per-job model in a compact window", [&] {
-                return item("generationModelInput") && item("generationModelInput")->hasActiveFocus();
+            const bool reached = until("keyboard reaches the source in a compact window", [&] {
+                return item("createSourceInput")->hasActiveFocus();
             });
             hints->setTabFocusBehavior(tabs);
             if (!reached) return false;
-            auto *quality = item("generationMode");
-            auto *info = item("generationModeInfo");
-            auto *details = root.findChild<QObject *>("generationModeDetails");
-            if (!quality || !info || !details || details->property("visible").toBool()) return false;
-            QQuickItem *standard = nullptr, *enhanced = nullptr;
-            for (auto *button : quality->childItems()) {
-                if (button->objectName() == "segmentStandard") standard = button;
-                if (button->objectName() == "segmentEnhanced") enhanced = button;
-            }
-            if (!standard || !enhanced) return false;
-            info->forceActiveFocus(Qt::TabFocusReason);
-            if (!keyPress(Qt::Key_Return) || !until("keyboard opens quality info in a compact window", [&] {
-                return details->property("opened").toBool() && !dialog->property("enhanced").toBool();
-            })) return false;
-            if (!output.isEmpty()) capture().save(output + ".info-small.png");
-            keyPress(Qt::Key_Escape);
-            if (!until("Escape dismisses only quality info", [&] {
-                return showing() && !details->property("visible").toBool();
-            })) return false;
             window.resize(previousSize);
             frame();
-            click(enhanced, .5);
-            if (!until("clicking Enhanced selects it before generation", [&] {
-                return dialog->property("enhanced").toBool() && enhanced->property("active").toBool();
-            })) return false;
-            click(standard, .5);
-            if (dialog->property("enhanced").toBool() || !closeDialog()) return false;
+            if (!closeDialog()) return false;
             const auto kind = qEnvironmentVariable("PLAYER_QT_TRANSCRIPTION_TEST");
             if (kind == "missing") {
                 models->link("base", QUrl::fromLocalFile(originalFile));
@@ -161,28 +253,26 @@
             original.close();
             player.open(sample);
             if (!until("two audio tracks and an existing subtitle permit local generation", [&] {
-                return player.loaded && player.audioTracks.size() == 2 && player.subtitleTracks.size() == 1 && task->available();
+                return player.loaded && player.audioTracks.size() == 2 && player.subtitleTracks.size() == 1 && creation->available();
             })) return false;
             if (!player.paused) player.togglePause();
             player.chooseTrack(true, player.audioTracks[0].toMap()["trackId"].toInt());
-            QMetaObject::invokeMethod(&root, "openGeneration");
-            if (!until("track choices open before generation", showing)) return false;
-            dialog->setProperty("language", "yue");
-            dialog->setProperty("modelId", "small");
+            if (!openDialog("audio", "en")) return false;
+            creation->setLanguage("yue");
+            creation->chooseModel("small");
             if (!until("incompatible model suggests a Cantonese option before a download", [&] {
-                return !item("generateStart")->isEnabled() && dialog->property("issue").toString().contains("Turbo");
+                return !item("createStart")->isEnabled() && dialog->property("issue").toString().contains("Turbo");
             })) return false;
-            dialog->setProperty("language", "auto");
-            models->link("small", QUrl::fromLocalFile(temp.filePath("missing.bin")));
-            if (dialog->property("issue").toString().isEmpty()) return false;
-            QMetaObject::invokeMethod(item("generateStart"), "clicked");
-            if (!item("generationConsent")->isVisible()) return false;
+            creation->setLanguage("en");
+            QMetaObject::invokeMethod(item("createStart"), "clicked");
+            if (!until("speech already in the chosen language needs only one model", [&] {
+                return item("createConsent")->isVisible() && creation->missing()["ids"].toStringList() == QStringList{"small"};
+            })) return false;
             const int second = player.audioTracks[1].toMap()["trackId"].toInt();
             player.chooseTrack(true, second);
-            if (!until("switching audio dismisses stale approval and restores the default model", [&] {
-                return dialog->property("audioId").toInt() == second && !item("generationConsent")->isVisible() &&
-                    dialog->property("modelId") == models->preferred() && dialog->property("issue").toString().isEmpty() &&
-                    item("generateStart")->isEnabled() && !task->busy() && !models->busy();
+            if (!until("switching audio drops the question and restores the suggestions", [&] {
+                return creation->model() == models->preferred() && !creation->transcribes() && creation->language() == "es" &&
+                       !item("createConsent")->isVisible() && !creation->busy() && !models->busy();
             }) || !closeDialog()) return false;
             player.chooseTrack(false, player.subtitleTracks[0].toMap()["trackId"].toInt());
             const auto model = fixture ? original.fileName() : qEnvironmentVariable("PLAYER_QT_WHISPER_MODEL");
@@ -209,21 +299,17 @@
                 models->link("silero", QUrl::fromLocalFile(fixture ? model : detector));
                 if (!until("detector linked for Enhanced", [&] { return !models->resolve("silero").path.isEmpty(); })) return false;
             }
-            QMetaObject::invokeMethod(&root, "openGeneration");
-            if (!until("linked model opens for this video", showing)) return false;
-            QMetaObject::invokeMethod(item("manageModels"), "clicked");
-            if (!until("ready files keep replacement and removal actions collapsed", [&] {
-                return modelActionVisible("modelDetails-base") && !modelActionVisible("removeModel-base") &&
-                       !modelActionVisible("linkModel-silero");
+            QMetaObject::invokeMethod(settings, "openModels");
+            if (!until("a ready model shows only its state and leaves its file to the dialog", [&] {
+                return settingsDialog->property("opened").toBool() && modelActionVisible("modelReady-base") &&
+                       !modelActionVisible("removeModel-base") && !modelActionVisible("linkModel-base") &&
+                       !modelActionVisible("downloadModel-base") && !modelActionVisible("linkModel-silero") &&
+                       modelActionVisible("manageModels");
             })) return false;
-            if (!output.isEmpty()) capture().save(output + ".models-linked.png");
-            click(modelAction("modelDetails-base"), .5);
-            if (!until("file details let you relink or unlink the selected file", [&] {
-                return modelActionVisible("linkModel-base") && modelActionVisible("removeModel-base") &&
-                       !modelActionVisible("downloadModel-base");
-            })) return false;
+            frame();
             if (!output.isEmpty()) capture().save(output + ".models-details.png");
-            if (!closeDialog()) return false;
+            QMetaObject::invokeMethod(settings, "close");
+            if (!until("Settings closes again", [&] { return !settings->isVisible(); })) return false;
             const auto byTitle = [&](const QString &name) {
                 for (const auto &entry : std::as_const(player.subtitleTracks))
                     if (entry.toMap()["title"] == name) return entry.toMap();
@@ -233,63 +319,50 @@
             if (fixture) {
                 // Keep this helper alive until Cancel, even on slow software renderers.
                 qputenv("PLAYER_TEST_WAIT", temp.filePath("running").toUtf8());
-                task->start("base", false, "en");
+                if (!openDialog("audio", "en")) return false;
+                creation->setLanguage("en");
+                QMetaObject::invokeMethod(item("createStart"), "clicked");
                 if (!until("progress over video with no modal", [&] {
-                    return task->busy() && task->progress() >= 0 && item("generationDismiss")->isVisible() && !showing();
+                    return creation->busy() && creation->progress() >= 0 && item("generationDismiss")->isVisible() && !showing();
                 })) return false;
+                if (!output.isEmpty()) capture().save(output + ".pill.png");
                 qunsetenv("PLAYER_TEST_WAIT");
                 window.resize(330, 235);
                 QMetaObject::invokeMethod(item("generationDetails"), "clicked");
                 if (!until("progress and Cancel stay accessible above compact controls", [&] {
-                    auto *cancel = item("generationProgressCancel");
+                    auto *cancel = item("createProgressCancel");
                     if (!cancel || !cancel->isVisible() || !showing()) return false;
                     const auto point = cancel->mapToScene(QPointF());
                     return point.y() >= 0 && point.y() + cancel->height() <= window.height();
                 })) return false;
                 if (!output.isEmpty()) capture().save(output + ".progress.png");
                 prefs->setProperty("appearance", QVariantMap{{"mode", 2}});
-                window.resize(574, 383);
-                frame();
-                click(enhanced, .5);
-                if (!showing() || quality->isEnabled() || quality->opacity() >= 1 || !info->isEnabled()
-                    || details->property("visible").toBool() || dialog->property("enhanced").toBool()) {
-                    qCritical("FAIL locked quality during transcription");
+                if (item("createTargetInput")->isEnabled() || item("createStart")->isVisible()) {
+                    qCritical("FAIL choices are locked while subtitles are created");
                     return false;
                 }
-                if (!output.isEmpty()) capture().save(output + ".locked.png");
-                click(info, .5);
-                if (!until("quality is dimmed but info still opens during transcription", [&] {
-                    return task->busy() && details->property("opened").toBool() && !dialog->property("enhanced").toBool();
-                })) return false;
-                if (!output.isEmpty()) capture().save(output + ".info.png");
-                click(info, .5);
-                if (details->property("visible").toBool() || !showing()) return false;
-                click(info, .5);
-                if (!details->property("visible").toBool()) return false;
                 QMetaObject::invokeMethod(dialog, "close");
-                if (details->property("visible").toBool()) return false;
                 window.resize(previousSize);
                 QMetaObject::invokeMethod(item("generationDismiss"), "clicked");
-                if (task->busy() || player.subtitleTracks.size() != 1 || !task->resultPath().isEmpty()) return false;
+                if (creation->busy() || task->busy() || player.subtitleTracks.size() != 1 || !task->resultPath().isEmpty()) return false;
             }
-            QMetaObject::invokeMethod(&root, "openGeneration");
-            if (!until("ready model generates without download", [&] {
-                return showing() && quality->isEnabled() && quality->opacity() == 1 &&
-                    item("generateStart")->property("text") == "Generate";
+            if (!openDialog("audio", "en")) return false;
+            creation->setLanguage("en");
+            if (!until("ready model starts without download", [&] {
+                return creation->missing()["ids"].toStringList().isEmpty() && item("createStart")->property("text") == "Create";
             })) return false;
-            dialog->setProperty("language", "en");
-            QMetaObject::invokeMethod(item("generateStart"), "clicked");
+            QMetaObject::invokeMethod(item("createStart"), "clicked");
             player.seek(1.5);
             player.toggleSubtitles();
             if (!until("completion keeps hidden subtitles and the prior selected track", [&] {
-                return !task->busy() && !task->resultPath().isEmpty() && player.subtitleTracks.size() == 2 &&
-                       !player.subtitles && !selected("Whisper Standard") && !byTitle("Whisper Standard").isEmpty();
+                return !creation->busy() && !task->resultPath().isEmpty() && player.subtitleTracks.size() == 2 &&
+                       !player.subtitles && !selected("English · Transcribed") && !byTitle("English · Transcribed").isEmpty();
             }, nullptr, decodeLimit)) { qCritical() << task->error() << task->status(); return false; }
             const auto cached = task->resultPath();
             task->start("base", false, "en");
             if (!until("cache hit selects the generated SRT without a duplicate", [&] {
                 return task->resultPath() == cached && player.subtitleTracks.size() == 2 &&
-                       player.subtitles && selected("Whisper Standard");
+                       player.subtitles && selected("English · Transcribed");
             })) return false;
             auto *sync = qobject_cast<SubtitleSync *>(qmlContext(&root)->contextProperty("subtitleSync").value<QObject *>());
             if (!sync) return false;
@@ -303,26 +376,31 @@
                     return qAbs(player.timing().shift(5) - .45) < .001;
                 })) return false;
             }
+            QMetaObject::invokeMethod(dialog, "show", Q_ARG(QVariant, true));
+            task->saveTo(QUrl::fromLocalFile(temp.filePath("no such folder")));
+            if (!until("a failed save says so beside the result", [&] {
+                return showing() && item("transcriptionSaveError") && item("transcriptionSaveError")->isVisible() && !task->saved();
+            }) || !closeDialog()) return false;
             task->saveBeside();
             if (!until("saving switches only the generated path and keeps its timing", [&] {
-                return task->saved() && player.subtitleTracks.size() == 2 && selected("Whisper Standard") &&
+                return task->saved() && player.subtitleTracks.size() == 2 && selected("English · Transcribed") &&
                        qAbs(player.timing().offset - .375) < .001 &&
                        (!fixture || qAbs(player.timing().shift(5) - .45) < .001);
             })) {
-                qCritical() << task->error() << task->saved() << player.subtitleTracks.size() << selected("Whisper Standard")
+                qCritical() << task->error() << task->saved() << player.subtitleTracks.size() << selected("English · Transcribed")
                             << player.timing().offset << player.timing().shift(5);
                 return false;
             }
-            QMetaObject::invokeMethod(&root, "openGeneration");
-            if (!until("saved result stays accessible", showing)) return false;
-            if (!output.isEmpty()) capture().save(output + ".generated.png");
+            QMetaObject::invokeMethod(dialog, "show", Q_ARG(QVariant, true));
+            if (!until("saved result stays accessible", [&] { return showing() && dialog->property("resultOnly").toBool(); })) return false;
+            if (!output.isEmpty()) capture().save(output + ".created.png");
             if (!closeDialog()) return false;
             if (bothModes) {
                 task->start("base", true, "en");
                 player.chooseTrack(false, 0);
                 if (!until("Off survives Enhanced completion", [&] {
                     return !task->busy() && player.subtitleTracks.size() == 3 && !sync->hasTrack() &&
-                           !byTitle("Whisper Enhanced").isEmpty();
+                           !byTitle("English · Transcribed with extra pass").isEmpty();
                 }, nullptr, decodeLimit)) { qCritical() << task->error() << task->status(); return false; }
                 task->saveBeside();
                 if (!task->saved() || player.subtitleTracks.size() != 3 || sync->hasTrack()) return false;
@@ -332,12 +410,12 @@
             player.open(sample);
             if (!until("reopen discovers each saved track once and preserves Off", [&] {
                 return player.loaded && player.subtitleTracks.size() == (bothModes ? 3 : 2) &&
-                       !byTitle("Whisper Standard").isEmpty() && (!bothModes || (!sync->hasTrack() && !byTitle("Whisper Enhanced").isEmpty()));
+                       !byTitle("English · Transcribed").isEmpty() && (!bothModes || (!sync->hasTrack() && !byTitle("English · Transcribed with extra pass").isEmpty()));
             })) return false;
             if (!player.paused) player.togglePause();
-            player.chooseTrack(false, byTitle("Whisper Standard")["trackId"].toInt());
+            player.chooseTrack(false, byTitle("English · Transcribed")["trackId"].toInt());
             if (!until("reopened generated subtitles apply timing once", [&] {
-                return sync->hasCues() && selected("Whisper Standard") && qAbs(player.timing().offset - .375) < .001 &&
+                return sync->hasCues() && selected("English · Transcribed") && qAbs(player.timing().offset - .375) < .001 &&
                     (!fixture || qAbs(player.timing().shift(5) - .45) < .001);
             })) return false;
             if (fixture) {

@@ -33,6 +33,7 @@ struct GeneratedSubtitle {
     QByteArray sha;
     bool enhanced = false, warning = false;
     QString translatedFrom;
+    // What the subtitle picker calls it, such as "Japanese · Transcribed".
     QString title() const;
     static QString fingerprint(const QString &video, const QString &externalAudio);
     bool current(const QString &video) const;

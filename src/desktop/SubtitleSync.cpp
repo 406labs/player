@@ -519,11 +519,6 @@ void SubtitleSync::setAutoFix(bool value) {
     emit optionsChanged();
 }
 
-void SubtitleSync::resetOptions() {
-    setSuggestFixes(true);
-    setAutoFix(false);
-}
-
 QString SubtitleSync::pinText() const {
     return pin && pin->line < cues.size() ? plain(cues.at(pin->line).text) : QString();
 }

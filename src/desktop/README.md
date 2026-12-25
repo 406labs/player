@@ -210,7 +210,7 @@ The app icon stays white on black (Mono) on Windows and Linux. On macOS, the ico
 
 Controller previews the actual rail with a sample time. **Video** includes the rendering profiles. Automatic uses High Quality on AC or when power status is unknown, and Efficient on battery. When the power source switches profiles, a brief card appears over playing or paused media. Software video rendering stays on Efficient and preserves the selected profile for GPU rendering. macOS uses power notifications, with a ten-second polling fallback also used on Windows and Linux. Manual choices apply silently. The subtitle appearance controls update libmpv while playing.
 
-Choose **Settings → Subtitles → Preferred language** to set the language for new videos, OpenSubtitles searches and local translations. Player uses your previous OpenSubtitles preference if you had one. **Automatic** follows your last remembered subtitle language. Saved choices for each video and a remembered **Subtitles Off** still take priority during playback.
+Choose **Settings → Subtitles → Preferred language** to set the language for new videos, OpenSubtitles searches and subtitles you create. Player uses your previous OpenSubtitles preference if you had one. **Automatic** follows your last remembered subtitle language. Saved choices for each video and a remembered **Subtitles Off** still take priority during playback.
 
 If your subtitle font is missing a character, Player looks for it in system fonts. On macOS, Player can also use Hiragino Sans GB when the system’s first choice for Chinese won’t load. The Ubuntu package and AppImage include Noto Sans CJK. For a Linux source build, install `fonts-noto-cjk` or an equivalent font package for Chinese, Japanese and Korean subtitles.
 
@@ -230,53 +230,62 @@ On Linux, saving OpenSubtitles credentials requires a desktop keyring that provi
 
 The folder’s History card shows the poster and details for the last video you played. **Choose Show…** applies to episodes of the same series in that folder when Player recognizes an episode tag such as `S01E02` or `1x02`. For a video without a recognized tag, the choice applies only to that file. You may need to choose the show again for previously matched untagged videos.
 
-### Generate subtitles on your computer
+### Create subtitles on your computer
 
-Select the audio track you want to hear. Right-click the video and choose **Subtitles → Generate subtitles…**. You can also use the subtitle picker or the **File** menu. It works even if the video already has subtitles. Player only starts when you ask. A video with burned-in captions or an empty OpenSubtitles search never triggers an offer.
+Right-click the video and choose **Subtitles → Create subtitles…**. It’s also in the subtitle picker and the **File** menu. When no track is in your preferred language, the picker names it, for example **Create Spanish subtitles…**. Player only starts when you ask.
 
-**Spoken language** starts on **Auto**. Player uses the audio track’s language tag when it recognizes it. Otherwise it samples the audio and asks you to choose a language if the result is uncertain. Override a wrong tag here. This creates a transcript in the spoken language. For example, a Japanese soundtrack produces Japanese subtitles even if your preferred subtitles are Spanish.
+- **Subtitles in** is the language you want. It starts with your preferred subtitle language, and changing it here doesn’t change that preference.
+- **Made from** is the audio track you’re hearing or a text subtitle track. Player suggests one, and the sentence below says what it will do.
 
-Choose a model for this video, or set the default in **Settings → Subtitles → Local transcription**. **Large v3 Turbo Q5** is the default. Base Q5 is the fastest option and Small Q5 needs less memory than Turbo. Large v3 Q5 needs more space, memory and time than Turbo and wasn’t more accurate in our tests, but results vary by language. Q5 models use compressed weights. For Cantonese, choose Large v3 Turbo Q5 or Large v3 Q5.
+There are three ways to get there:
 
-Click the info button beside **Standard** and **Enhanced** to compare them, even while a job is running.
+| You have | Player will |
+| --- | --- |
+| Audio in the language you want | Transcribe it |
+| Text subtitles in another language | Translate them |
+| Only audio in another language | Transcribe it, then translate the result. You keep both tracks. |
 
-- **Standard** runs once and aligns the captions to speech, including after pauses.
-- **Enhanced** runs twice and checks long gaps for missed dialogue. It uses Silero to check repeated lines for speech. It can take about twice as long and give the same result.
+Click **Create** and keep watching. The progress indicator shows the current step and, once Player can tell, about how much time is left. Click it for details or **×** to cancel. If you cancel during the second step, the transcribed track stays. Changing the video, or the audio track while Player is listening to it, also stops the job.
 
-Both modes finish with **Separating speakers…**. Whisper sometimes writes a question and its reply as one unpunctuated line. Player listens to those passages again and restores the punctuation, so the question and the reply can have their own captions. When a caption is too short to split, each speaker gets a line that starts with a dash. The words, their order and when they’re spoken stay the same. If Player can’t tell whether the speaker changed, it adds no dash. It doesn’t name speakers or change subtitles you already have. Generate a video’s subtitles again to use this on an older transcript.
+The new track appears in the picker with a name that says how it was made, such as **Japanese · Transcribed** or **Spanish · Translated from Japanese**. Player switches to it unless you chose another track or turned subtitles off in the meantime. Click **Subtitles ready**, or choose **Save created subtitles…** in the picker later, to save a copy with **Save beside video** or **Choose folder…**. Player never overwrites a file, and your original subtitles don’t change. You can adjust timing in visual sync and export clips with the new subtitles.
 
-Player restores punctuation in Latin, Cyrillic, Korean and Hebrew text. In other languages it only looks for speaker changes where Whisper left a sentence mark or, in Chinese, Japanese and Thai, a space.
+Starting from audio adds two choices:
 
-You only need one Whisper model. In **Settings → Subtitles → Local transcription**, pick a **Default model**. The menu marks models you already have as **Ready** and shows download sizes for the others. Choose **Download…** to review the size and confirm the download from Hugging Face. To prepare a different model for one video, open **Manage models…** in the generation panel. This keeps your saved default.
+- **Spoken language.** Player reads the track’s language tag. Without one, it samples the audio and asks if the result is uncertain. If the tag is wrong, choose the language here. **Auto** ignores the tag and listens.
+- **Recommended** or **Faster.** Faster needs less memory and makes more mistakes.
+
+For subtitles without a language tag, **Written in** lets you say which language they’re in.
+
+#### Models
+
+The first time, Player lists the files it needs and their total size, and downloads them from Hugging Face once you agree. If another Whisper model is already on your computer, Player uses that instead. After that, everything works offline without an account.
+
+**Settings → Subtitles → Offline models** has the rest:
+
+- **Transcription.** **Large v3 Turbo Q5** is recommended and **Small Q5** is the faster choice. Base Q5 is the fastest, for rough captions. Large v3 Q5 needs more space, memory and time than Turbo and wasn’t more accurate in our tests, but results vary by language. For Cantonese, choose Large v3 Turbo Q5 or Large v3 Q5. Q5 models use compressed weights.
+- **Extra pass for missed dialogue.** Off by default. Player listens a second time in long gaps and uses Silero v6.2.0 to check that repeated lines are really speech. It takes about twice as long and can give the same result.
+- **Translation.** [Index Translate 2B Q4_K_M](https://huggingface.co/IndexTeam/Index-Translate-2B-GGUF) (1.31 GB, Apache 2.0).
+
+Use **Already downloaded?** to link a file you have. Player checks its contents first. For transcription, it can be the file Player downloads or a different multilingual GGML file from the same model family. Translation and Silero need the exact file. If a linked file has gone missing, Player says so before it downloads a replacement.
+
+**Total model storage** adds up the models in Player’s own folder. **Manage models…** lists every model with its size, what it’s for and whether Player uses it. **Delete…** asks first and then deletes the file for good, including a file you linked if it’s in Player’s folder. You can also unlink that file and keep it. A linked file anywhere else can only be unlinked, and doesn’t count towards the total.
 
 A new version of Player can recommend a different model or replace an old one. The model you have keeps working. **Update…** appears under it with the new model’s name and size. Player downloads and checks the new model first, then deletes its own copy of the old one. A file you linked stays where it is. Subtitles you already have don’t change.
 
-If you have a local GGML file, select the matching model and use **Already downloaded?** to link it. Player checks the file’s contents and loads the model to verify its type. **Matches Player’s download** means the file has the same SHA-256 checksum as the listed download. **Compatible variant** means it’s a different multilingual file from the same model family.
+#### What to expect from the results
 
-For **Enhanced mode**, choose **Set up…** to download or link the exact Silero v6.2.0 speech detector. Once a file is ready, choose **Manage…** to see its details. **Unlink** leaves your file in place. **Remove…** deletes only a download managed by Player.
+Transcription aligns captions to speech, including after pauses, and finishes with **Separating speakers…**. Whisper sometimes writes a question and its reply as one unpunctuated line. Player listens to those passages again and restores the punctuation, so the question and the reply can have their own captions. When a caption is too short to split, each speaker gets a line that starts with a dash. The words, their order and when they’re spoken stay the same. If Player can’t tell whether the speaker changed, it adds no dash. It doesn’t name speakers or change subtitles you already have.
 
-Once the models are ready, generation works offline without an account. Audio and text stay on the computer. Keep watching or seek while the job runs. Click the progress indicator for details or **×** to cancel. To change quality, cancel the current job or wait for it to finish. Changing the video or audio track stops that job.
+Player restores punctuation in Latin, Cyrillic, Korean and Hebrew text. In other languages it only looks for speaker changes where Whisper left a sentence mark or, in Chinese, Japanese and Thai, a space.
 
-Player caches the completed SRT and selects it unless you chose another track or turned subtitles off during the job. That choice and any timing corrections are specific to this video. Open **Generate subtitles…** again to **Save beside video** or **Choose folder…**. An existing file keeps its name and contents. If saving fails, the cached track remains playable. You can adjust timing in visual sync and export clips with the selected subtitles.
-
-### Translate subtitles on your computer
-
-Select an embedded text track, an external subtitle file or a completed Whisper track. Right-click the video and choose **Subtitles → Translate subtitles to…**. You can also use the subtitle picker or **File → Translate Subtitles To…**. Player reads the selected subtitle language tag. If the tag is missing or wrong, choose the language yourself. Changing the audio track has no effect on translation.
-
-**Translate to** starts with your preferred subtitle language unless the source is already in that language. You can change the target for one translation without changing your preference.
-
-Click **Translate**. Before the first translation, Player offers to download [Index Translate 2B Q4_K_M](https://huggingface.co/IndexTeam/Index-Translate-2B-GGUF) (1.31 GB, Apache 2.0) directly from Hugging Face. You can also prepare it in **Settings → Subtitles → Local translation**. Use **Already downloaded?** to link `Index-Translate-2B.Q4_K_M.gguf`. Player checks the file against the expected digest. Unlinking keeps your file on disk.
-
-Once the model is ready, the translation helper works offline with just the subtitle text. It needs no audio, Whisper model or account. Image-based and burned-in subtitles have no text to translate. Quality varies by language, and transcription mistakes can carry over. Lines marked with dashes, including the ones Player adds to generated subtitles, stay separate within their original cue. Player keeps the source text and shows a warning if an individual cue cannot be translated.
-
-Click the progress indicator to see details or **×** to cancel. Player adds a UTF-8 SRT with the source track’s timing corrections applied once. Switching tracks or turning subtitles off during translation preserves that choice. Open the result to **Save beside video** or **Choose folder…**. Player gives the copy a unique name and leaves existing files untouched.
+Translation keeps the timing of the original track, with your corrections applied once. Lines marked with dashes stay separate. Quality varies by language, and transcription mistakes can carry over. Player keeps the original text of a line it can’t translate and shows a warning. Image-based and burned-in subtitles have no text to translate.
 
 ### What your computer needs
 
-Generating and translating subtitles is heavy work that runs entirely on your computer. How long it takes depends on your processor, graphics and free memory. Older or low-memory computers may take longer than the video itself, slow down other apps or be unable to finish.
+Creating subtitles is heavy work that runs entirely on your computer. How long it takes depends on your processor, graphics and free memory. Older or low-memory computers may take longer than the video itself, slow down other apps or be unable to finish.
 
-- **Generating only** is the lighter job, because it uses one model.
-- **Generating and then translating** takes longer and needs a second model. The two run one after the other, so their memory use doesn’t add up.
+- **Transcribing only** is the lighter job, because it uses one model.
+- **Transcribing and then translating** takes longer and needs a second model. The two run one after the other, so their memory use doesn’t add up.
 - **Translating subtitles you already have** skips the audio.
 
 Macs can use the graphics processor. On Windows and Linux, Player uses only the main processor, which is slower.
@@ -285,12 +294,12 @@ As a guide, these are results from one fast Mac, an M4 Pro with 24 GB of memory.
 
 | Job | Time | Memory |
 | --- | --- | --- |
-| Generate with Turbo, graphics processor | About 4 to 6 minutes per hour of video | About 1 GB |
-| Generate with Turbo, main processor only | About 23 minutes per hour of video | About 1.5 GB |
+| Transcribe with Turbo, graphics processor | About 4 to 6 minutes per hour of video | About 1 GB |
+| Transcribe with Turbo, main processor only | About 23 minutes per hour of video | About 1.5 GB |
 | Translate a 46-minute episode, graphics processor | About 3 minutes | About 1.5 GB |
 | The same translation, main processor only | About 6 to 8 minutes | About 2.8 GB |
 
-If a job is too slow or runs out of memory, close other apps. When generating, you can also choose **Small Q5**, which is less accurate but needs less memory. On the main processor alone, it took less than half as long as Turbo. You can cancel at any time and keep watching.
+If a job is too slow or runs out of memory, close other apps. To transcribe, you can also choose **Faster**, which uses Small Q5. It’s less accurate but needs less memory. On the main processor alone, it took less than half as long as Turbo. Player warns you before it starts if a model probably won’t fit in the memory that’s free. You can cancel at any time and keep watching.
 
 ### Timing, clips and episode skipping
 
@@ -470,7 +479,7 @@ In the Windows VM, Mesa initially selected D3D12 on the Microsoft Basic Render D
 To move to a new model:
 
 1. **Compare it with the current one.** Use several languages and scenes, and scenes of a few minutes. [compare-models.py](compare-models.py) runs Player’s own transcription helper on each model and reports text differences, caption timing, speed and peak memory. A reference SRT is needed to tell which model is more accurate. For a translation model, check the results by reading them.
-2. **Add an entry with a new `id`.** Never point a released `id` at a different file, because everyone who has the old file would lose it. Set `family` to what the helper reports for the file, and tune the values in `tuning` for this model. Speech models have `speakerMargin`, and translation models have their prompts and chat markers.
+2. **Add an entry with a new `id`.** Never point a released `id` at a different file, because everyone who has the old file would lose it. Set `family` to what the helper reports for the file, and tune the values in `tuning` for this model. Speech models have `speakerMargin`, and translation models have their prompts and chat markers. Set `memory` to the peak you measured, for the warning before a job.
 3. **Set `replacedBy` on the old entry.** It’s then only shown to people who have it, with an offer to update. If the new model takes over **Recommended** or **Faster**, change that `id` too, and always set `replacedBy` on the one it replaces. Settings save the choice and not the model, so it follows along.
 4. **Add the new checksum to the list in `TranscriptionModelsTests.cpp`** and update the models named in this guide.
 

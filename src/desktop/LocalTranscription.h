@@ -11,7 +11,6 @@ class LocalTranscription final : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool available READ available NOTIFY changed)
     Q_PROPERTY(QString track READ track NOTIFY changed)
-    Q_PROPERTY(QString audioLanguage READ audioLanguage NOTIFY changed)
     Q_PROPERTY(QString unavailable READ unavailable NOTIFY changed)
     Q_PROPERTY(QVariantList languages READ languages CONSTANT)
     Q_PROPERTY(QString resultPath READ resultPath NOTIFY changed)
@@ -32,19 +31,25 @@ public:
     QString unavailable() const;
     QString track() const { return audio.value("label").toString(); }
     QVariantList languages() const;
-    QString audioLanguage() const;
     Q_INVOKABLE QString languageIssue(const QString &model, const QString &language) const;
     bool busy() const { return bool(job); }
     QString status() const;
     QString error() const { return failure; }
     double progress() const;
-    Q_INVOKABLE void start(const QString &model, bool enhanced, const QString &language,
-                           const QStringList &approved = {});
+    // The models have to be on disk already. "auto" listens to find the language.
+    void start(const QString &model, bool enhanced, const QString &language, bool select = true);
     Q_INVOKABLE void cancel();
     void subtitleChosen();
     QString resultPath() const { return last.path; }
+    // Leaves the track, but stops offering it as the latest result.
+    void forget() { last = {}; emit changed(); }
     bool saved() const { return !last.path.isEmpty() && last.path != last.cache; }
-    QString resultTitle() const;
+    QString resultTitle() const { return last.path.isEmpty() ? QString() : last.title(); }
+    QString resultLanguage() const { return last.language; }
+    // Switches to the last result.
+    void show();
+    // The last job failed because it couldn't tell which language it heard.
+    bool needsLanguage() const { return undecided; }
     Q_INVOKABLE void saveBeside();
     Q_INVOKABLE void saveTo(const QUrl &folder);
 signals:
@@ -60,6 +65,7 @@ private:
     QString media, message, failure;
     QVariantMap audio;
     double seconds = 0, fraction = -1;
+    bool undecided = false;
     std::unique_ptr<Job> job;
     QProcess *child = nullptr;
     bool current() const;

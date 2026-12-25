@@ -57,7 +57,7 @@ include(Whisper.cmake)
 include(Translation.cmake)
 add_library(transcription-models STATIC TranscriptionModels.cpp ModelCatalog.cpp WhisperProcess.h)
 target_link_libraries(transcription-models PUBLIC Qt6::Network)
-add_library(local-transcription STATIC LocalTranscription.cpp LocalTranslation.cpp TranslationCues.cpp)
+add_library(local-transcription STATIC LocalTranscription.cpp LocalTranslation.cpp TranslationCues.cpp SubtitleCreation.cpp SystemMemory.cpp)
 target_link_libraries(local-transcription PUBLIC transcription-models transcription-cues)
 if(BUILD_TESTING)
     add_executable(transcription-cues-tests TranscriptionCuesTests.cpp)
@@ -73,6 +73,9 @@ if(BUILD_TESTING)
     target_link_libraries(local-translation-tests PRIVATE local-transcription)
     add_dependencies(local-translation-tests translation-runtime)
     add_test(NAME local-translation COMMAND local-translation-tests "${translation_helper}")
+    add_executable(subtitle-creation-tests SubtitleCreationTests.cpp)
+    target_link_libraries(subtitle-creation-tests PRIVATE local-transcription)
+    add_test(NAME subtitle-creation COMMAND subtitle-creation-tests)
     add_executable(transcription-models-tests TranscriptionModelsTests.cpp)
     target_link_libraries(transcription-models-tests PRIVATE transcription-models)
     add_test(NAME transcription-models COMMAND transcription-models-tests)
@@ -195,8 +198,8 @@ qt_add_resources(player-qt ui PREFIX "/" FILES Player.qml AudioPresentation.qml 
     WhatsNew.qml RELEASES.md
     InterfaceStyle.qml ControllerRail.qml AppearancePage.qml ControllerPage.qml PlaybackPage.qml
     VideoPage.qml AudioPage.qml EqualizerPresets.qml EqualizerBands.qml EqualizerDialog.qml DefaultPlayerCard.qml
-    SubtitlesPage.qml FinderPage.qml TVmazePage.qml OpenSubtitlesPage.qml OpenSubtitlesPanel.qml OpenSubtitlesAlert.qml
-    GenerateSubtitles.qml TranslateSubtitles.qml SubtitleResult.qml LocalModels.qml TranscriptionProgress.qml
+    SubtitlesPage.qml FinderPage.qml TVmazePage.qml OpenSubtitlesPage.qml OpenSubtitlesPanel.qml NoticeCard.qml
+    CreateSubtitles.qml SubtitleResult.qml OfflineModels.qml ModelStorage.qml TranscriptionProgress.qml
     HistoryGlyph.qml HistoryDetails.qml HistoryFiles.qml HistoryUpdate.qml SettingsCard.qml SettingsText.qml SettingsButton.qml
     SettingsCheck.qml SettingsChoice.qml SettingsSegments.qml SettingsSlider.qml SettingsField.qml)
 target_include_directories(player-qt PRIVATE "${MPV_INCLUDE_DIR}")

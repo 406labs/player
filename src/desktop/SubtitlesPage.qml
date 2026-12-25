@@ -7,6 +7,7 @@ Column {
     signal reveal(Item section)
     // The font applies when the field loses focus, so a click outside mustn't close Settings first.
     readonly property bool unsaved: fontField.text.trim() !== prefs.subtitleFont
+    function showModels() { forceLayout(); reveal(models) }
     SettingsText { title: true; text: qsTr("Subtitles") }
     SettingsCard {
         SettingsChoice {
@@ -18,10 +19,13 @@ Column {
             onChosen: index => prefs.subtitleLanguage = index - 1
         }
         SettingsText {
-            secondary: true
-            text: prefs.subtitleLanguage < 0
-                ? qsTr("Automatic uses your last remembered subtitle language for playback, searches and translations.")
-                : qsTr("Used for playback, OpenSubtitles searches and translations. You can choose a different language each time.")
+            objectName: "languageNote"
+            secondary: true; textFormat: Text.StyledText; linkColor: ui.accent
+            text: (prefs.subtitleLanguage < 0
+                ? qsTr("Automatic uses your last remembered subtitle language for playback, new subtitles and %1 searches.")
+                : qsTr("Used for playback, new subtitles and %1 searches. You can choose a different language each time."))
+                .arg("<a href='online'>OpenSubtitles</a>")
+            onLinkActivated: page.downloads()
         }
         SettingsText {
             objectName: "rememberedSubtitles"
@@ -30,7 +34,23 @@ Column {
         }
     }
     SettingsCard {
-        SettingsText { heading: true; text: qsTr("Subtitle appearance") }
+        Item {
+            width: parent.width; height: Math.max(appearance.height, reset.height)
+            SettingsText {
+                id: appearance
+                anchors.verticalCenter: parent.verticalCenter
+                width: parent.width - reset.width - 10
+                heading: true; text: qsTr("Subtitle appearance")
+            }
+            SettingsButton {
+                id: reset
+                objectName: "resetSubtitles"
+                anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                height: 25; text: qsTr("Restore defaults")
+                Accessible.name: qsTr("Restore default subtitle appearance")
+                onClicked: prefs.resetSubtitles()
+            }
+        }
         Item {
             width: parent.width; height: 20
             SettingsText { text: qsTr("Font"); width: 148; anchors.verticalCenter: parent.verticalCenter }
@@ -79,28 +99,9 @@ Column {
             text: qsTr("When a video opens with subtitles you haven't adjusted, Player listens to its audio. If the subtitles drift or are out of sync, it offers Fix Subtitles. Undo or dismiss it, and Player won't offer it again for that video.")
         }
     }
-    LocalModels {
-        objectName: "localTranscriptionSettings"
-        label: qsTr("Default model")
-        modelId: transcriptionModels.preferred
-        onChosen: id => transcriptionModels.preferred = id
+    OfflineModels {
+        id: models
+        objectName: "offlineModels"
         onReveal: section => page.reveal(section)
-    }
-    LocalModels {
-        objectName: "localTranslationSettings"
-        translation: true
-        label: qsTr("Model")
-        modelId: translationModels.preferred
-        onChosen: id => translationModels.preferred = id
-        onReveal: section => page.reveal(section)
-    }
-    SettingsText {
-        secondary: true; textFormat: Text.StyledText; linkColor: ui.accent
-        text: qsTr("Set up subtitle downloads in <a href='online'>OpenSubtitles settings</a>.")
-        onLinkActivated: parent.downloads()
-    }
-    SettingsButton {
-        objectName: "resetSubtitles"; text: qsTr("Restore subtitle style and timing")
-        onClicked: { prefs.resetSubtitles(); subtitleSync.resetOptions() }
     }
 }
