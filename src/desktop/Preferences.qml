@@ -245,7 +245,7 @@ Item {
             }
             Component { id: gallery; AppearancePage {} }
             Component { id: layoutPage; ControllerPage {} }
-            Component { id: generalPage; PlaybackPage {} }
+            Component { id: generalPage; PlaybackPage { onSubtitles: sidebar.select(3) } }
             Component { id: videoPage; VideoPage {} }
             Component { id: audioPage; AudioPage { onReveal: item => scroll.reveal(item) } }
             Component {

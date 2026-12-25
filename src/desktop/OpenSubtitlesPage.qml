@@ -26,13 +26,6 @@ Column {
     }
     SettingsText { title: true; text: qsTr("OpenSubtitles") }
     SettingsText { text: qsTr("Find and download subtitles for the video you’re watching.") }
-    SettingsChoice {
-        objectName: "languageChoice"
-        label: qsTr("Default language")
-        model: onlineSubs.languages
-        currentIndex: onlineSubs.language
-        onChosen: index => onlineSubs.language = index
-    }
     SettingsCheck {
         objectName: "saveBesideMedia"
         text: qsTr("Save downloaded subtitles beside the media file")
@@ -236,7 +229,7 @@ Column {
     }
     SettingsText {
         secondary: true; textFormat: Text.StyledText; linkColor: ui.accent
-        text: qsTr("Change how subtitles look in <a href='subtitles'>Subtitles settings</a>.")
+        text: qsTr("Set your preferred language and appearance in <a href='subtitles'>Subtitles settings</a>.")
         onLinkActivated: page.styling()
     }
 }

@@ -158,5 +158,35 @@ int main(int argc, char **argv) {
     CHECK(!QFile::exists(managed.path) && QFile::exists(existing));
     models.remove("silero");
     CHECK(models.resolve("silero").path.isEmpty());
+
+    auto translation = TranscriptionModels::translationCatalog();
+    auto &index = translation.first();
+    CHECK(index.id == "index" && index.url.host() == "huggingface.co" && index.url.path().endsWith(".gguf"));
+    index.url = catalog.first().url;
+    index.bytes = bytes.size();
+    index.sha = digest;
+    const auto translationRoot = dir.filePath("models/Translation");
+    TranscriptionModels translator(network, translationRoot, helper, translation);
+    const auto ready = [&] { return !translator.busy(); };
+    CHECK(translator.preferred() == "index" && translator.items().size() == 1);
+    CHECK(translator.missing("index", false).value("ids").toStringList() == QStringList{"index"});
+    const int before = requests;
+    body.clear();
+    translator.download("index", false);
+    CHECK(until([&] { return requests > before; }));
+    translator.cancel();
+    CHECK(ready() && translator.resolve("index").path.isEmpty());
+    body = QByteArray(bytes.size(), '!');
+    translator.download("index", false);
+    CHECK(until(ready) && !translator.error().isEmpty() && translator.resolve("index").path.isEmpty());
+    body = bytes;
+    translator.download("index", false);
+    CHECK(until(ready) && translator.error().isEmpty());
+    const auto path = translator.resolve("index").path;
+    CHECK(path.endsWith(".gguf") && QFileInfo(path).absolutePath() == translationRoot);
+    TranscriptionModels restored(network, translationRoot, helper, translation);
+    CHECK(restored.resolve("index").path == path && models.preferred() == "base");
+    restored.remove("index");
+    CHECK(!QFileInfo::exists(path) && QFileInfo::exists(existing));
     return 0;
 }

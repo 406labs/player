@@ -54,9 +54,10 @@ include(CTest)
 add_library(transcription-cues STATIC TranscriptionCues.cpp TranscriptionLayout.cpp)
 target_link_libraries(transcription-cues PUBLIC playback-store)
 include(Whisper.cmake)
+include(Translation.cmake)
 add_library(transcription-models STATIC TranscriptionModels.cpp WhisperProcess.h)
 target_link_libraries(transcription-models PUBLIC Qt6::Network)
-add_library(local-transcription STATIC LocalTranscription.cpp)
+add_library(local-transcription STATIC LocalTranscription.cpp LocalTranslation.cpp TranslationCues.cpp)
 target_link_libraries(local-transcription PUBLIC transcription-models transcription-cues)
 if(BUILD_TESTING)
     add_executable(transcription-cues-tests TranscriptionCuesTests.cpp)
@@ -65,6 +66,13 @@ if(BUILD_TESTING)
     add_executable(local-transcription-tests LocalTranscriptionTests.cpp)
     target_link_libraries(local-transcription-tests PRIVATE local-transcription)
     add_test(NAME local-transcription COMMAND local-transcription-tests)
+    add_executable(translation-tests TranslationTests.cpp translation/TranslationEngine.cpp)
+    target_link_libraries(translation-tests PRIVATE local-transcription)
+    add_test(NAME translation COMMAND translation-tests)
+    add_executable(local-translation-tests LocalTranslationTests.cpp)
+    target_link_libraries(local-translation-tests PRIVATE local-transcription)
+    add_dependencies(local-translation-tests translation-runtime)
+    add_test(NAME local-translation COMMAND local-translation-tests "${translation_helper}")
     add_executable(transcription-models-tests TranscriptionModelsTests.cpp)
     target_link_libraries(transcription-models-tests PRIVATE transcription-models)
     add_test(NAME transcription-models COMMAND transcription-models-tests)
@@ -178,7 +186,7 @@ add_executable(player-qt main.cpp AppIcon.cpp Playback.cpp Playback.h PlaybackEr
     FinderTracking.cpp FinderTracking.h Preferences.cpp Preferences.h VideoSurface.cpp VideoSurface.h Smoke.cpp Smoke.h
     MediaTypes.h WindowsIntegration.cpp WindowsIntegration.h DefaultPlayer.cpp DefaultPlayer.h LinuxIntegration.cpp LinuxIntegration.h)
 target_link_libraries(player-qt PRIVATE player-updates local-transcription)
-add_dependencies(player-qt player-whisper)
+add_dependencies(player-qt player-whisper translation-runtime)
 qt_add_resources(player-qt ui PREFIX "/" FILES Player.qml AudioPresentation.qml IconButton.qml Glyph.qml FeedbackCard.qml
     MiniPlayerControls.qml WindowGrip.qml PictureWheel.qml MenuStrip.qml OverlayPill.qml SleepWarning.qml
     update/stage-mac.sh update/relaunch-mac.sh update/windows.ps1 update/windows-msi.ps1 update/install-deb.sh update/install-appimage.sh
@@ -188,7 +196,7 @@ qt_add_resources(player-qt ui PREFIX "/" FILES Player.qml AudioPresentation.qml 
     InterfaceStyle.qml ControllerRail.qml AppearancePage.qml ControllerPage.qml PlaybackPage.qml
     VideoPage.qml AudioPage.qml EqualizerPresets.qml EqualizerBands.qml EqualizerDialog.qml DefaultPlayerCard.qml
     SubtitlesPage.qml FinderPage.qml TVmazePage.qml OpenSubtitlesPage.qml OpenSubtitlesPanel.qml OpenSubtitlesAlert.qml
-    GenerateSubtitles.qml LocalModels.qml TranscriptionProgress.qml
+    GenerateSubtitles.qml TranslateSubtitles.qml SubtitleResult.qml LocalModels.qml TranscriptionProgress.qml
     HistoryGlyph.qml HistoryDetails.qml HistoryFiles.qml HistoryUpdate.qml SettingsCard.qml SettingsText.qml SettingsButton.qml
     SettingsCheck.qml SettingsChoice.qml SettingsSegments.qml SettingsSlider.qml SettingsField.qml)
 target_include_directories(player-qt PRIVATE "${MPV_INCLUDE_DIR}")
@@ -258,6 +266,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         add_test(NAME audio-thumbnail COMMAND audio-thumbnail-tests $<TARGET_FILE:player-audio-thumbnailer>)
     endif()
     install(TARGETS player-qt player-whisper player-audio-thumbnailer RUNTIME DESTINATION bin)
+    install(PROGRAMS "${translation_helper}" DESTINATION bin)
     # The in-app updater uses dpkg and cannot fetch a new font dependency.
     # Both Linux packages carry the regular face from the build host.
     set(cjk_font /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc)
@@ -268,10 +277,12 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     endif()
     # Minimal Debian installations can exclude all documentation except copyright.
     file(READ "${CMAKE_CURRENT_BINARY_DIR}/whisper-LICENSE.txt" whisper_notice)
+    file(READ "${translation_notice}" translate_notice)
     file(CONFIGURE OUTPUT copyright CONTENT [=[Player — https://github.com/406labs/player
 GPL-3.0-or-later. See /usr/share/common-licenses/GPL-3 for the full license.
 
 @whisper_notice@
+@translate_notice@
 @cjk_notice@]=] @ONLY)
     install(FILES "${CMAKE_CURRENT_BINARY_DIR}/copyright" DESTINATION share/doc/player)
     install(FILES linux/player-audio.thumbnailer DESTINATION share/thumbnailers)
@@ -396,14 +407,16 @@ if(APPLE)
             MACOSX_BUNDLE_BUNDLE_VERSION "1" MACOSX_BUNDLE_SHORT_VERSION_STRING "${PLAYER_QT_VERSION}")
         # Keep the helper in the build-tree app too. Relink when it changes
         # so incremental development builds never retain an older executable.
-        set_property(TARGET player-qt APPEND PROPERTY LINK_DEPENDS "$<TARGET_FILE:player-whisper>")
+        set_property(TARGET player-qt APPEND PROPERTY LINK_DEPENDS "$<TARGET_FILE:player-whisper>" "${translation_helper}")
         add_custom_command(TARGET player-qt POST_BUILD
             COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_BUNDLE_DIR:player-qt>/Contents/Helpers"
             COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:player-whisper>"
-                    "$<TARGET_BUNDLE_DIR:player-qt>/Contents/Helpers/player-whisper" VERBATIM)
+                    "$<TARGET_BUNDLE_DIR:player-qt>/Contents/Helpers/player-whisper"
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${translation_helper}"
+                    "$<TARGET_BUNDLE_DIR:player-qt>/Contents/Helpers/player-translate" VERBATIM)
         set(whisper_notice "${CMAKE_CURRENT_BINARY_DIR}/whisper-LICENSE.txt")
-        target_sources(player-qt PRIVATE "${whisper_notice}")
-        set_source_files_properties("${whisper_notice}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+        target_sources(player-qt PRIVATE "${whisper_notice}" "${translation_notice}")
+        set_source_files_properties("${whisper_notice}" "${translation_notice}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
         if(NOT PLAYER_QT_ICON)
             set(PLAYER_QT_ICON "${CMAKE_CURRENT_BINARY_DIR}/Player.icns")
             # The bundle shows the badged icon and also carries the clean one, which Player.app keeps.

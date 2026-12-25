@@ -12,13 +12,13 @@ PanelPopup {
     readonly property bool compact: availableWidth < 440
     readonly property bool recovering: onlineSubs.needsSignIn
     readonly property bool ready: !onlineSubs.busy && onlineSubs.configured && !recovering
-    property int selectedLanguage: onlineSubs.language
+    property int selectedLanguage: 0
     property bool submitted: false
     background: Rectangle { color: ui.background; border.color: ui.track; radius: 12 }
 
     onAboutToShow: {
         onlineSubs.initialize()
-        selectedLanguage = onlineSubs.language
+        selectedLanguage = prefs.subtitleSearchLanguage()
         query.text = onlineSubs.suggestion
         hash.checked = true
         matches.currentIndex = -1
@@ -46,9 +46,12 @@ PanelPopup {
     }
     Connections {
         target: onlineSubs
-        function onLanguageChanged() { panel.selectedLanguage = onlineSubs.language }
         function onAttached() { panel.close() }
         function onMediaChanged() { panel.close() }
+    }
+    Connections {
+        target: prefs
+        function onSubtitleLanguageChanged() { panel.selectedLanguage = prefs.subtitleSearchLanguage() }
     }
     contentItem: ScrollView {
         id: scroll
@@ -158,7 +161,7 @@ PanelPopup {
                 SettingsChoice {
                     width: panel.compact ? parent.width : parent.width - hash.width - parent.spacing
                     label: qsTr("Language")
-                    model: onlineSubs.languages; currentIndex: panel.selectedLanguage
+                    model: prefs.subtitleLanguages; currentIndex: panel.selectedLanguage
                     onChosen: index => panel.selectedLanguage = index
                 }
                 SettingsCheck { id: hash; width: Math.min(parent.width, implicitWidth); text: qsTr("Prefer file matches") }

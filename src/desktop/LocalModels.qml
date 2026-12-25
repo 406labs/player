@@ -6,9 +6,11 @@ SettingsCard {
     id: card
     required property string modelId
     required property string label
+    property bool translation: false
+    readonly property var manager: translation ? translationModels : transcriptionModels
     signal chosen(string modelId)
     signal reveal(Item section)
-    readonly property var catalog: transcriptionModels.items
+    readonly property var catalog: card.manager.items
     readonly property var choices: catalog.filter(item => !item.detector)
     readonly property var selected: choices.find(item => item.id === modelId)
     readonly property var detector: catalog.find(item => item.detector)
@@ -16,31 +18,33 @@ SettingsCard {
     property string pending: ""
 
     function chooseFile(model) {
-        const url = shell.chooseWhisperModel(model.name)
+        const url = shell.chooseLocalModel(model.name, card.translation)
         if (url.toString()) {
             pending = ""
-            transcriptionModels.link(model.id, url)
+            card.manager.link(model.id, url)
         }
     }
-    Component.onCompleted: transcriptionModels.refresh()
+    Component.onCompleted: card.manager.refresh()
     onModelIdChanged: { pending = ""; expanded = "" }
     Connections {
-        target: transcriptionModels
+        target: card.manager
         function onChanged() {
-            if (transcriptionModels.busy) card.pending = ""
+            if (card.manager.busy) card.pending = ""
         }
     }
 
-    SettingsText { heading: true; text: qsTr("Local transcription") }
+    SettingsText { heading: true; text: card.translation ? qsTr("Local translation") : qsTr("Local transcription") }
     SettingsText {
         secondary: true
-        text: card.selected.ready ? qsTr("Audio and subtitles stay on this computer.")
+        text: card.translation ? card.selected.name + " · " + card.selected.size
+            : card.selected.ready ? qsTr("Audio and subtitles stay on this computer.")
                                   : qsTr("Choose one Whisper model to generate subtitles offline.")
     }
     SettingsChoice {
-        objectName: "defaultTranscriptionModel"
+        objectName: card.translation ? "" : "defaultTranscriptionModel"
+        visible: !card.translation
         label: card.label
-        enabled: !transcriptionModels.busy
+        enabled: !card.manager.busy
         stacked: width < 370
         height: inputTop + 26
         model: card.choices.map(item => item.name + " · " + (item.ready ? qsTr("Ready") : item.size))
@@ -49,8 +53,11 @@ SettingsCard {
         onChosen: index => card.chosen(card.choices[index].id)
     }
     ModelFile { entry: card.selected }
-    Rectangle { width: parent.width; height: 1; color: ui.border }
-    ModelFile { entry: card.detector }
+    Rectangle { visible: !card.translation; width: parent.width; height: 1; color: ui.border }
+    Loader {
+        width: parent.width; visible: active; active: !card.translation
+        sourceComponent: ModelFile { entry: card.detector }
+    }
 
     component ModelFile: Column {
         id: row
@@ -59,10 +66,10 @@ SettingsCard {
         readonly property bool removing: entry.managed || !!entry.link
         readonly property bool needsSetup: !entry.ready && (!entry.detector || removing)
         readonly property bool expanded: card.expanded === entry.id
-        readonly property bool failed: !!transcriptionModels.error && transcriptionModels.errorId === entry.id
+        readonly property bool failed: !!card.manager.error && card.manager.errorId === entry.id
         // A video can be downloading a different Whisper model than the default.
-        readonly property bool transferring: transcriptionModels.busy &&
-            entry.detector === (transcriptionModels.activeId === card.detector.id)
+        readonly property bool transferring: card.manager.busy &&
+            (card.translation || entry.detector === (card.manager.activeId === card.detector.id))
         width: parent.width
         spacing: 8
         onHeightChanged: if (expanded || confirming || failed) Qt.callLater(() => card.reveal(row))
@@ -98,7 +105,7 @@ SettingsCard {
                 id: more
                 objectName: "modelDetails-" + row.entry.id
                 visible: !row.needsSetup
-                enabled: row.expanded || row.removing || !transcriptionModels.busy
+                enabled: row.expanded || row.removing || !card.manager.busy
                 anchors { right: parent.right; verticalCenter: parent.verticalCenter }
                 height: 25
                 text: row.expanded ? qsTr("Hide") : row.removing ? qsTr("Manage…") : qsTr("Set up…")
@@ -116,7 +123,7 @@ SettingsCard {
             visible: row.expanded || row.needsSetup
             SettingsText { text: row.entry.detail; secondary: true }
             SettingsText {
-                visible: row.removing && (row.entry.detector || !row.entry.ready)
+                visible: !!row.entry.candidate.toString() || (row.removing && (row.entry.detector || !row.entry.ready))
                 text: row.entry.availability
             }
             SettingsText {
@@ -130,7 +137,13 @@ SettingsCard {
             Flow {
                 width: parent.width; spacing: 6
                 visible: !row.confirming && !row.transferring
-                enabled: !row.entry.inUse && !transcriptionModels.busy
+                enabled: !row.entry.inUse && !card.manager.busy
+                SettingsButton {
+                    objectName: "foundModel-" + row.entry.id
+                    visible: !!row.entry.candidate.toString()
+                    height: 25; text: qsTr("Verify and use")
+                    onClicked: card.manager.link(row.entry.id, row.entry.candidate)
+                }
                 SettingsButton {
                     objectName: "downloadModel-" + row.entry.id
                     visible: !row.removing
@@ -148,7 +161,7 @@ SettingsCard {
                     visible: row.removing
                     height: 25; text: row.entry.link ? qsTr("Unlink") : qsTr("Remove…")
                     onClicked: {
-                        if (row.entry.link) transcriptionModels.remove(row.entry.id)
+                        if (row.entry.link) card.manager.remove(row.entry.id)
                         else card.pending = row.entry.id
                     }
                 }
@@ -164,26 +177,26 @@ SettingsCard {
                 SettingsButton { height: 25; text: qsTr("Cancel"); onClicked: card.pending = "" }
                 SettingsButton {
                     height: 25; primary: true
-                    enabled: !row.entry.inUse && !transcriptionModels.busy
+                    enabled: !row.entry.inUse && !card.manager.busy
                     text: row.removing ? qsTr("Remove download") : qsTr("Download")
                     onClicked: {
                         const id = row.entry.id
                         card.pending = ""
-                        if (row.removing) transcriptionModels.remove(id)
-                        else transcriptionModels.download(id, false)
+                        if (row.removing) card.manager.remove(id)
+                        else card.manager.download(id, false)
                     }
                 }
             }
         }
         TranscriptionProgress {
             id: transfer
-            objectName: "modelTransfer-" + (row.transferring ? transcriptionModels.activeId : row.entry.id)
+            objectName: "modelTransfer-" + (row.transferring ? card.manager.activeId : row.entry.id)
             visible: row.transferring
-            status: transcriptionModels.status
-            fraction: transcriptionModels.progress
+            status: card.manager.status
+            fraction: card.manager.progress
             onVisibleChanged: if (visible) Qt.callLater(() => card.reveal(transfer))
-            onCancelled: transcriptionModels.cancel()
+            onCancelled: card.manager.cancel()
         }
-        SettingsText { visible: row.failed; text: transcriptionModels.error }
+        SettingsText { visible: row.failed; text: card.manager.error }
     }
 }

@@ -5,16 +5,16 @@
 #include <QJsonObject>
 
 namespace WhisperProtocol {
-inline QString executable() {
+inline QString executable(const QString &name = QStringLiteral("player-whisper")) {
     QDir dir(QCoreApplication::applicationDirPath());
 #ifdef Q_OS_MACOS
     if (dir.dirName() == "MacOS" && dir.cdUp() && dir.dirName() == "Contents")
-        return dir.filePath("Helpers/player-whisper");
+        return dir.filePath("Helpers/" + name);
 #endif
 #ifdef Q_OS_WIN
-    return dir.filePath("player-whisper.exe");
+    return dir.filePath(name + ".exe");
 #else
-    return dir.filePath("player-whisper");
+    return dir.filePath(name);
 #endif
 }
 

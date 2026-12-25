@@ -20,10 +20,12 @@ def version(value):
 def check(app):
     contents = (app / "Contents").resolve()
     frameworks = contents / "Frameworks"
-    helper = contents / "Helpers" / "player-whisper"
-    if not helper.is_file() or not os.access(helper, os.X_OK):
-        raise SystemExit(f"Missing transcription helper: {helper}")
-    run("lipo", helper, "-verify_arch", *run("lipo", "-archs", next((contents / "MacOS").glob("Player*"))).split())
+    archs = run("lipo", "-archs", next((contents / "MacOS").glob("Player*"))).split()
+    helpers = [contents / "Helpers" / name for name in ("player-whisper", "player-translate")]
+    for helper in helpers:
+        if not helper.is_file() or not os.access(helper, os.X_OK):
+            raise SystemExit(f"Missing subtitle helper: {helper}")
+        run("lipo", helper, "-verify_arch", *archs)
     # Batch otool calls so inspecting all plugins is inexpensive.
     binaries = [str(p) for p in contents.rglob("*")
                 if not p.is_symlink() and p.is_file()
@@ -77,8 +79,8 @@ def check(app):
         return ", ".join(f"{Path(b).name} {needs[b]}" for b in found[:5]) + (f" and {len(found) - 5} more" if len(found) > 5 else "")
     if release and newer:
         raise SystemExit(f"Bundle requires macOS {needs[newer[0]]}, above the deployment target of {target}: {listed(newer)}")
-    # Check Player, the thumbnail extension and our helper even on local builds.
-    own = [b for b in newer if Path(b).parent.name == "MacOS" or Path(b) == helper]
+    # Check Player, the thumbnail extension and our helpers even on local builds.
+    own = [b for b in newer if Path(b).parent.name == "MacOS" or Path(b) in helpers]
     if own:
         raise SystemExit(f"Player was built for a newer macOS than its minimum of {target}: {listed(own)}")
     if newer:

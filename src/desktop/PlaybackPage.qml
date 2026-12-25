@@ -5,6 +5,7 @@ Column {
     spacing: 20
     property string audio: prefs.trackSummary(true)
     property string subs: prefs.trackSummary(false)
+    signal subtitles()
 
     SettingsText { title: true; text: qsTr("General") }
     SettingsCard {
@@ -23,11 +24,11 @@ Column {
             checked: prefs.rememberTrackChoices; onToggled: prefs.rememberTrackChoices = checked
         }
         SettingsText {
-            secondary: true
-            text: qsTr("Choosing an audio or subtitle track remembers its language and type for other files, including the next episode. Subtitles Off is remembered too. Each file’s saved choices take priority. Files without a matching track use their defaults.")
+            secondary: true; textFormat: Text.StyledText; linkColor: ui.accent
+            text: qsTr("Player remembers the language and type of the tracks you choose, including Subtitles Off. Each file’s saved choices take priority. Set your preferred language in <a href='subtitles'>Subtitles</a>.")
+            onLinkActivated: page.subtitles()
         }
         SettingsText { text: qsTr("Audio: %1").arg(page.audio || qsTr("File default")) }
-        SettingsText { text: qsTr("Subtitles: %1").arg(page.subs || qsTr("File default")) }
         SettingsText { secondary: true; font.pixelSize: 10; text: qsTr("Tracks without a language tag cannot be matched across files.") }
         SettingsButton {
             text: qsTr("Clear remembered choices")

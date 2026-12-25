@@ -1,4 +1,5 @@
 #include "TrackPreferences.h"
+#include "SubtitleLanguage.h"
 #include <QCoreApplication>
 #include <QLocale>
 #include <QRegularExpression>
@@ -43,6 +44,22 @@ void TrackPreferences::remember(bool audio, const QVariantMap &track) {
     else settings.setValue(settingsKey(audio), choice);
 }
 
+QString TrackPreferences::subtitleLanguage() {
+    QSettings settings;
+    // Read the former search preference until the viewer chooses a language
+    // (or Automatic) in Subtitles. An individual track never writes this key.
+    const auto code = settings.value("playbackSettings/subtitleLanguage",
+                                     settings.value("openSubtitles/language")).toString();
+    return SubtitleLanguage::choices().contains(code) ? code : QString();
+}
+
+QString TrackPreferences::defaultSubtitleLanguage() {
+    const auto language = subtitleLanguage();
+    QSettings settings;
+    if (!language.isEmpty() || !enabled(settings)) return language;
+    return settings.value(settingsKey(false)).toMap().value("language").toString();
+}
+
 int TrackPreferences::preferred(bool audio, const QVariantList &tracks, const QString &savedKey) {
     if (!audio && savedKey == "off") return 0;
     if (!savedKey.isEmpty()) {
@@ -53,9 +70,13 @@ int TrackPreferences::preferred(bool audio, const QVariantList &tracks, const QS
     }
 
     QSettings settings;
-    if (!enabled(settings)) return -1;
-    auto choice = settings.value(settingsKey(audio)).toMap();
+    auto choice = enabled(settings) ? settings.value(settingsKey(audio)).toMap() : QVariantMap{};
     if (!audio && choice.value("off").toBool()) return 0;
+    if (!audio) {
+        const auto language = subtitleLanguage().section('-', 0, 0);
+        if (!language.isEmpty() && choice.value("language") != language)
+            choice = preference({{"lang", language}});
+    }
     const auto name = choice.take("name").toString();
     if (choice.value("language").toString().isEmpty()) return -1;
 

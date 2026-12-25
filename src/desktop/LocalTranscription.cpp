@@ -4,7 +4,6 @@
 #include "WhisperProcess.h"
 #include <QJsonArray>
 #include <QSaveFile>
-#include <QTemporaryFile>
 #include <QFileInfo>
 #include <QStandardPaths>
 #include <QStorageInfo>
@@ -19,30 +18,6 @@ constexpr qint64 maxSamples = std::numeric_limits<int>::max() - 60 * samplesPerS
 QString checksum(const QJsonArray &fields) {
     const auto encoded = QJsonDocument(fields).toJson(QJsonDocument::Compact);
     return QString::fromLatin1(QCryptographicHash::hash(encoded, QCryptographicHash::Sha256).toHex());
-}
-
-QString copiedFile(const QString &folder, const QString &media, const GeneratedSubtitle &track, const QByteArray &srt) {
-    const QDir dir(folder);
-    QTemporaryFile staged(dir.filePath(".player-XXXXXX"));
-    // Linux may use an unnamed inode. Give it a name while open so a
-    // collision can be retried on Qt versions that close it on rename.
-    if (!staged.open() || staged.fileName().isEmpty() || staged.write(srt) != srt.size() || !staged.flush()) return {};
-    staged.close();
-    const auto base = QFileInfo(media).completeBaseName() + "." + track.title();
-    for (int i = 1; i <= 1000; ++i) {
-        const auto suffix = i == 1 ? QString() : QString(" (%1)").arg(i);
-        const auto destination = dir.filePath(base + suffix + "." + track.language + ".srt");
-        if (QFileInfo::exists(destination)) continue;
-        // Same-volume, no-replace rename. A concurrent writer can win the
-        // name between checking it and publishing our copy.
-        if (staged.rename(destination)) {
-            staged.setAutoRemove(false);
-            return QFileInfo(destination).canonicalFilePath();
-        }
-        const QFileInfo collision(destination);
-        if (!collision.exists() && !collision.isSymLink()) return {};
-    }
-    return {};
 }
 
 QString helperFailure(const QString &code, const QString &likely) {
@@ -385,7 +360,7 @@ void LocalTranscription::saveTo(const QUrl &folder) {
         failure = tr("The source or subtitles changed. Generate subtitles again.");
     } else {
         auto copy = last;
-        copy.path = folder.isLocalFile() ? copiedFile(folder.toLocalFile(), media, last, bytes) : QString();
+        copy.path = folder.isLocalFile() ? last.writeCopy(folder.toLocalFile(), media, bytes) : QString();
         if (copy.path.isEmpty()) failure = tr("Couldn’t save a copy. Choose a writable folder and retry.");
         else if (!copy.current(media) || !attach(copy, false))
             failure = tr("The copy was saved, but Player couldn’t switch to it. The cached track is still available.");

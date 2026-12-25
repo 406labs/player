@@ -3,6 +3,8 @@
 #include "AppIcon.h"
 #include "OpenSubtitlesChecks.h"
 #include "LocalTranscription.h"
+#include "LocalTranslation.h"
+#include "MediaExtraction.h"
 #include "ClipExport.h"
 #include "Segments.h"
 #include "FinderTracking.h"
@@ -282,6 +284,47 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             pointer(item, fraction, QEvent::MouseButtonPress);
             pointer(item, fraction, QEvent::MouseButtonRelease);
         };
+        const auto openSubmenu = [&](QQuickItem *row) {
+            // Qt can close the submenu on the next hover update if the last
+            // mouse move still points to a different row of the parent menu.
+            pointer(row, .5, QEvent::MouseMove);
+            click(row, .5);
+        };
+        const auto rightClickViewport = [&] {
+            const QPointF point = video->mapToScene({video->width() * .85, video->height() * .8});
+            for (auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+                QMouseEvent event(type, point, point, window.mapToGlobal(point), Qt::RightButton,
+                                  type == QEvent::MouseButtonPress ? Qt::RightButton : Qt::NoButton, Qt::NoModifier);
+                QCoreApplication::sendEvent(&window, &event);
+            }
+        };
+        const auto openSubtitleMenu = [&] {
+            auto *actions = root.findChild<QObject *>("playbackMenu");
+            if (!actions) return false;
+            if (!actions->property("visible").toBool()) rightClickViewport();
+            if (!until("right-click offers a Subtitles submenu", [&] {
+                auto *row = item("menuSubtitles");
+                return actions->property("opened").toBool() && row && row->isVisible() && row->isEnabled();
+            })) return false;
+            auto *row = item("menuSubtitles");
+            openSubmenu(row);
+            return until("subtitle actions share a submenu inside the window", [&] {
+                auto *submenu = row->property("subMenu").value<QObject *>();
+                auto *bg = submenu ? submenu->property("background").value<QQuickItem *>() : nullptr;
+                if (!bg || !submenu->property("opened").toBool() ||
+                    !root.boundingRect().contains(bg->mapRectToScene(bg->boundingRect()))) return false;
+                for (const char *name : {"menuOpenSubtitle", "menuFindSubtitles", "menuGenerate", "menuTranslate", "menuVisualSync"}) {
+                    auto *entry = item(name);
+                    if (!entry || entry->property("menu").value<QObject *>() != submenu) return false;
+                }
+                return item("menuOpenSubtitle")->isVisible() && item("menuFindSubtitles")->isVisible() &&
+                       item("menuVisualSync")->isVisible();
+            });
+        };
+        if (qEnvironmentVariableIsSet("PLAYER_QT_TRANSLATION_TEST")) {
+#include "TranslationChecks.inc"
+            return true;
+        }
         if (qEnvironmentVariableIsSet("PLAYER_QT_TRANSCRIPTION_TEST")) {
 #include "TranscriptionChecks.inc"
             return true;
@@ -1436,9 +1479,15 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
                 return menu->property("opened").toBool() && root.property("compact").toBool()
                     && bg && root.boundingRect().contains(bg->mapRectToScene(bg->boundingRect()))
                     && item("menuJump") && item("menuJump")->isEnabled()
-                    && off("menuEpisodes") && off("menuVisualSync") && off("menuClip");
+                    && off("menuEpisodes") && off("menuClip");
             })) return false;
             if (!output.isEmpty()) capture().save(output + ".pip-menu.png");
+            if (!openSubtitleMenu() || !off("menuVisualSync") || !item("menuFindSubtitles")->isEnabled()) return false;
+            if (!output.isEmpty()) capture().save(output + ".pip-subtitles.png");
+            keyPress(Qt::Key_Escape);
+            if (!until("Escape closes Subtitles and leaves the PiP menu open", [&] {
+                return menu->property("opened").toBool() && !item("menuVisualSync")->isVisible();
+            })) return false;
             QMetaObject::invokeMethod(menu, "close");
             if (!until("PiP menu closes and PiP stays", [&] {
                 return !menu->property("visible").toBool() && root.property("compact").toBool();
@@ -1925,20 +1974,6 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         };
         if (!playFromMiddle("video plays from the middle before the playback menu")) return false;
         auto *menu = root.findChild<QObject *>("playbackMenu");
-        const auto openSubmenu = [&](QQuickItem *row) {
-            // Qt can close the submenu on the next hover update if the last
-            // mouse move still points to a different row of the parent menu.
-            pointer(row, .5, QEvent::MouseMove);
-            click(row, .5);
-        };
-        const auto rightClickViewport = [&] {
-            const QPointF point = video->mapToScene({video->width() * .85, video->height() * .8});
-            for (auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
-                QMouseEvent event(type, point, point, window.mapToGlobal(point), Qt::RightButton,
-                                  type == QEvent::MouseButtonPress ? Qt::RightButton : Qt::NoButton, Qt::NoModifier);
-                QCoreApplication::sendEvent(&window, &event);
-            }
-        };
         rightClickViewport();
         if (!menu || !until("right click opens an undimmed playback menu inside the window", [&] {
             auto *bg = menu->property("background").value<QQuickItem *>();

@@ -57,8 +57,9 @@
                        dialog->property("modelId") == "small" && models->preferred() == "turbo" && !models->busy();
             })) return false;
             if (!closeDialog()) return false;
-            QMetaObject::invokeMethod(command, "triggered");
-            if (!until("context menu opens generation", showing)) return false;
+            if (!openSubtitleMenu() || !command->isVisible() || !command->isEnabled()) return false;
+            click(command, .5);
+            if (!until("Subtitles opens generation", showing)) return false;
             const auto previousSize = window.size();
             prefs->setProperty("appearance", QVariantMap{{"mode", 1}});
             window.resize(330, 235);

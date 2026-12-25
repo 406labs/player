@@ -31,6 +31,7 @@ public:
         bool current() const;
     };
     static QList<Model> catalog();
+    static QList<Model> translationCatalog();
     explicit TranscriptionModels(QNetworkAccessManager &network, QString directory = {}, QString helper = {},
                                  QList<Model> models = catalog());
     ~TranscriptionModels() override;

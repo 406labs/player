@@ -12,6 +12,7 @@
 #include <QRegularExpression>
 #include <QSettings>
 #include <QStorageInfo>
+#include <QTemporaryFile>
 #include <algorithm>
 #include <cmath>
 
@@ -314,9 +315,57 @@ QList<SubtitleCue> SubtitleTiming::parseSrt(const QByteArray &source) {
     return cues;
 }
 
+// FFmpeg normalizes ASS/SSA to standard ASS event columns. Preserve dialogue
+// text, styles and override tags when generating an adjusted track.
+QByteArray SubtitleTiming::styledSource(const QByteArray &ass, const SubtitleTiming *timing) {
+    QStringList output;
+    const auto lines = QString::fromUtf8(ass).remove('\r').split('\n');
+    const auto seconds = [](const QString &stamp) {
+        const auto fields = stamp.split(':');
+        return fields.size() == 3 ? fields[0].toDouble() * 3600 + fields[1].toDouble() * 60 + fields[2].toDouble() : -1.;
+    };
+    auto format = [](double t) {
+        const auto cs = qRound64(t * 100.);
+        return QString::asprintf("%lld:%02lld:%02lld.%02lld", cs / 360000, cs / 6000 % 60, cs / 100 % 60, cs % 100);
+    };
+    int count = 0;
+    for (const auto &line : lines) {
+        if (!line.startsWith("Dialogue:")) {
+            if (timing) output << line;
+            continue;
+        }
+        auto fields = line.split(',');
+        if (fields.size() < 10) continue;
+        const auto start = seconds(fields[1]), end = seconds(fields[2]);
+        if (start < 0 || end <= start) continue;
+        if (!timing) {
+            auto text = fields.mid(9).join(',').replace("\\N", "\n").replace("\\n", "\n").replace("\\h", " ");
+            text.remove(QRegularExpression(R"(\{[^}]*\})"));
+            output << QString::number(++count) << fields[1] + " --> " + fields[2] << text << "";
+        } else {
+            const double a = qMax(0., timing->videoTime(start, start));
+            const double b = timing->videoTime(end, start);
+            if (b <= 0 || b > 360000000 || !std::isfinite(b) || !std::isfinite(a)) continue;
+            fields[1] = format(a); fields[2] = format(qMax(a + .01, b));
+            if (timing->rate != 1) {
+                const auto dialogue = fields.mid(9).join(',');
+                fields.resize(9);
+                fields << SubtitleTiming::scaleEffects(dialogue, timing->rate);
+            }
+            output << fields.join(',');
+            ++count;
+        }
+    }
+    return count ? output.join('\n').toUtf8() : QByteArray{};
+}
+
 QByteArray SubtitleTiming::retimeSrt(const QByteArray &source, double start, double end) const {
+    return renderSrt(parseSrt(source), start, end);
+}
+
+QByteArray SubtitleTiming::renderSrt(const QList<SubtitleCue> &cues, double start, double end) const {
     QList<SubtitleCue> result;
-    for (auto cue : parseSrt(source)) {
+    for (auto cue : cues) {
         const double lower = qMax(start, videoTime(cue.start, cue.start));
         const double upper = qMin(end, videoTime(cue.end, cue.start));
         if (!(upper > lower) || upper - start > 360000000) continue;
@@ -442,7 +491,32 @@ void PlaybackRecord::setDelay(bool audio, const QString &key, double seconds) {
     }
 }
 
+QString GeneratedSubtitle::writeCopy(const QString &folder, const QString &media, const QByteArray &srt) const {
+    const QDir dir(folder);
+    QTemporaryFile staged(dir.filePath(".player-XXXXXX"));
+    // Linux may use an unnamed inode. Give it a name while open so a
+    // collision can be retried on Qt versions that close it on rename.
+    if (!staged.open() || staged.fileName().isEmpty() || staged.write(srt) != srt.size() || !staged.flush()) return {};
+    staged.close();
+    const auto base = QFileInfo(media).completeBaseName() + "." + title();
+    for (int i = 1; i <= 1000; ++i) {
+        const auto suffix = i == 1 ? QString() : QString(" (%1)").arg(i);
+        const auto destination = dir.filePath(base + suffix + "." + language + ".srt");
+        if (QFileInfo::exists(destination)) continue;
+        // Same-volume, no-replace rename. A concurrent writer can win the
+        // name between checking it and publishing our copy.
+        if (staged.rename(destination)) {
+            staged.setAutoRemove(false);
+            return QFileInfo(destination).canonicalFilePath();
+        }
+        const QFileInfo collision(destination);
+        if (!collision.exists() && !collision.isSymLink()) return {};
+    }
+    return {};
+}
+
 QString GeneratedSubtitle::title() const {
+    if (!translatedFrom.isEmpty()) return QStringLiteral("Translated");
     return enhanced ? QStringLiteral("Whisper Enhanced") : QStringLiteral("Whisper Standard");
 }
 
@@ -479,6 +553,7 @@ QMap<QString, GeneratedSubtitle> PlaybackRecord::generatedSubtitles() const {
         entry.externalAudio = fields.value("audio").toString();
         entry.detection = fields.value("detection").toString();
         entry.language = fields.value("language").toString();
+        entry.translatedFrom = fields.value("translatedFrom").toString();
         entry.path = fields.value("path").toString();
         entry.cache = fields.value("cache").toString();
         entry.sha = QByteArray::fromHex(fields.value("sha").toString().toLatin1());
@@ -506,7 +581,8 @@ void PlaybackRecord::rememberGenerated(const GeneratedSubtitle &track) {
     if (!externalSubtitles.contains(track.path)) externalSubtitles.append(track.path);
     entries.insert(track.id, QJsonObject{{"path", track.path}, {"cache", track.cache},
         {"sha", QString::fromLatin1(track.sha.toHex())}, {"source", track.source}, {"audio", track.externalAudio},
-        {"detection", track.detection}, {"language", track.language}, {"enhanced", track.enhanced}, {"warning", track.warning}});
+        {"translatedFrom", track.translatedFrom}, {"detection", track.detection},
+        {"language", track.language}, {"enhanced", track.enhanced}, {"warning", track.warning}});
     data.insert("generatedSubtitles", entries);
 }
 

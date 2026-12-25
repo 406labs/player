@@ -7,6 +7,27 @@ Column {
     signal reveal(Item section)
     SettingsText { title: true; text: qsTr("Subtitles") }
     SettingsCard {
+        SettingsChoice {
+            objectName: "languageChoice"
+            label: qsTr("Preferred language")
+            stacked: width < 340
+            model: [qsTr("Automatic")].concat(prefs.subtitleLanguages.slice())
+            currentIndex: prefs.subtitleLanguage + 1
+            onChosen: index => prefs.subtitleLanguage = index - 1
+        }
+        SettingsText {
+            secondary: true
+            text: prefs.subtitleLanguage < 0
+                ? qsTr("Automatic uses your last remembered subtitle language for playback, searches and translations.")
+                : qsTr("Used for playback, OpenSubtitles searches and translations. You can choose a different language each time.")
+        }
+        SettingsText {
+            objectName: "rememberedSubtitles"
+            visible: prefs.rememberTrackChoices
+            text: qsTr("Last playback choice: %1").arg(prefs.trackSummary(false) || qsTr("File default"))
+        }
+    }
+    SettingsCard {
         SettingsText { heading: true; text: qsTr("Subtitle appearance") }
         Item {
             width: parent.width; height: 20
@@ -60,6 +81,13 @@ Column {
         label: qsTr("Default model")
         modelId: transcriptionModels.preferred
         onChosen: id => transcriptionModels.preferred = id
+        onReveal: section => page.reveal(section)
+    }
+    LocalModels {
+        objectName: "localTranslationSettings"
+        translation: true
+        label: qsTr("Model")
+        modelId: translationModels.preferred
         onReveal: section => page.reveal(section)
     }
     SettingsText {
