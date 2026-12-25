@@ -188,6 +188,14 @@ Each preset has a short description in the submenu. In **Settings → Playback �
 
 Player remembers your choice and keeps your Custom levels when you switch presets. Player limits the loudest peaks so a boost doesn’t distort. At full volume, that can make loud passages quieter, so leave the volume a little lower for the strongest effect. The music visualizer keeps following the original sound.
 
+### Even loudness between videos
+
+Episodes from different releases can be much louder or quieter than each other. Turn on **Even out loudness between videos** in **Settings → Playback → Audio** to play each video at a similar level without touching the volume. It's off by default. It applies to videos only, including picture in picture and full screen. Music and the mini player keep their own levels, since the differences between songs on an album are usually intended.
+
+Player measures the average loudness of a video's audio once, in the background, and gives the whole video one fixed gain, so quiet and loud scenes keep their difference. Peaks that a raised video would push too far are limited, as with the equalizer. While a video plays, Player measures it if it hasn't before, then the next video: the one it would load or offer when this one ends, or with **Return to history** and **Never load next**, the one **N** opens. That video then starts at its level from its first second. A video that wasn't measured yet starts at its normal level and moves to the corrected one over about a second once its measurement finishes. Measuring reads the whole file, so it takes longer on a network drive. It never delays opening or seeking. Player remembers each measurement, so reopening a file costs nothing. Turning the setting off or on during playback moves to the new level over about a second, without restarting the video.
+
+**Night mode** in the equalizer narrows the gap between loud and quiet moments within one video. This setting evens out the difference between videos. They work together.
+
 ### Audio-only playback
 
 Choose **View → Mini Player** or click the picture-in-picture button on the playback bar. On narrow windows, look under **More**. The mini player stays above other windows and shows the cover, title, artist and time remaining. Use Previous, Play/Pause and Next or your media keys. Drag the cover or title to move the window.
