@@ -35,6 +35,8 @@
             if (!until("the panel says what it will do and how heavy it is", [&] {
                 return item("createSourceInput")->property("displayText").toString().startsWith("Audio") &&
                        item("createPlan")->isVisible() && item("createEffort")->property("text").toString().contains("two heavy jobs") &&
+                       item("createDownload")->isVisible() && item("createDownload")->property("text").toString().contains(creation->missing()["size"].toString()) &&
+                       item("createOptions")->mapToScene({}).y() < item("createPlan")->mapToScene({}).y() &&
                        !item("createLanguage")->isVisible();
             })) return false;
             if (!output.isEmpty()) capture().save(output + ".create.png");

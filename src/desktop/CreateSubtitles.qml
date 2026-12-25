@@ -108,7 +108,7 @@ PanelPopup {
                 Column {
                     objectName: "createForm"
                     visible: creation.available && !panel.resultOnly && !panel.consent
-                    width: parent.width; spacing: 13
+                    width: parent.width; spacing: 11
                     SettingsChoice {
                         id: target
                         objectName: "createTarget"
@@ -129,29 +129,39 @@ PanelPopup {
                         currentIndex: creation.sources.findIndex(item => item.key === creation.source)
                         onChosen: index => creation.source = creation.sources[index].key
                     }
-                    SettingsText { objectName: "createPlan"; visible: !creation.busy && !creation.issue; text: creation.plan }
-                    SettingsText {
-                        visible: !creation.busy && creation.missing.bytes > 0
-                        secondary: true
-                        text: qsTr("Needs a one-time download of %1.").arg(creation.missing.size)
-                    }
-                    NoticeCard {
-                        objectName: "createEffort"
-                        visible: !creation.busy && !!creation.effort && !creation.memoryWarning
-                        caution: true
-                        title: qsTr("Heavy work for your computer")
-                        text: creation.effort
-                    }
-                    NoticeCard {
-                        objectName: "createMemory"
-                        visible: !creation.busy && !!creation.memoryWarning
-                        title: qsTr("This may not fit in memory")
-                        text: creation.memoryWarning
+                    Button {
+                        id: toggle
+                        objectName: "createOptions"
+                        visible: !creation.busy
+                        padding: 0; leftPadding: 0; rightPadding: 6; height: 20
+                        text: qsTr("Options")
+                        Accessible.description: panel.options ? qsTr("Options expanded") : qsTr("Options collapsed")
+                        onClicked: {
+                            panel.options = !panel.options
+                            // In a small window they open below what's visible.
+                            if (panel.options) Qt.callLater(() => { body.forceLayout(); scroll.reveal(more) })
+                        }
+                        background: Rectangle {
+                            radius: 5; color: "transparent"
+                            border.color: toggle.visualFocus ? ui.accent : "transparent"
+                        }
+                        contentItem: Row {
+                            spacing: 4
+                            Glyph {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 12; height: 12; symbol: "later"; rotation: panel.options ? 90 : 0
+                                ink: toggle.hovered ? ui.text : ui.muted
+                            }
+                            SettingsText {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: implicitWidth; secondary: !toggle.hovered; text: toggle.text
+                            }
+                        }
                     }
                     Column {
                         id: more
                         visible: panel.options && !creation.busy
-                        width: parent.width; spacing: 13
+                        width: parent.width; spacing: 11
                         SettingsChoice {
                             id: spoken
                             objectName: "createLanguage"
@@ -242,16 +252,34 @@ PanelPopup {
                         }
                         SettingsText {
                             objectName: "createModelNote"
+                            x: quality.stacked ? 0 : target.labelWidth + 8; width: parent.width - x
                             visible: creation.transcribes && !creation.qualities.some(item => item.id === creation.model)
                             secondary: true
                             text: qsTr("Using %1.").arg(creation.modelName)
                         }
                         SettingsText {
                             objectName: "createSettings"
+                            x: quality.stacked ? 0 : target.labelWidth + 8; width: parent.width - x
                             secondary: true; textFormat: Text.StyledText; linkColor: ui.accent
-                            text: qsTr("Choose other models or use your own files in <a href='models'>Settings</a>.")
+                            text: qsTr("Use other models or your own files in <a href='models'>Settings</a>.")
                             onLinkActivated: { panel.close(); panel.settingsRequested() }
                         }
+                    }
+                    // Choices above, what comes of them below.
+                    Rectangle { visible: !creation.busy; width: parent.width; height: 1; color: ui.border }
+                    SettingsText { objectName: "createPlan"; visible: !creation.busy && !creation.issue; text: creation.plan }
+                    NoticeCard {
+                        objectName: "createEffort"
+                        visible: !creation.busy && !creation.issue && !!creation.effort && !creation.memoryWarning
+                        caution: true
+                        title: qsTr("Heavy work for your computer")
+                        text: creation.effort
+                    }
+                    NoticeCard {
+                        objectName: "createMemory"
+                        visible: !creation.busy && !creation.issue && !!creation.memoryWarning
+                        title: qsTr("This may not fit in memory")
+                        text: creation.memoryWarning
                     }
                     SettingsText {
                         objectName: "createIssue"
@@ -314,19 +342,15 @@ PanelPopup {
                 text: qsTr("Cancel")
                 onClicked: panel.consent = null
             }
-            SettingsButton {
-                objectName: "createOptions"
-                visible: !panel.consent
-                height: parent.height
-                text: panel.options ? qsTr("Hide options") : qsTr("Options")
-                Accessible.description: panel.options ? qsTr("Options expanded") : qsTr("Options collapsed")
-                onClicked: {
-                    panel.options = !panel.options
-                    // In a small window they open below what's visible.
-                    if (panel.options) Qt.callLater(() => { body.forceLayout(); scroll.reveal(more) })
-                }
+            SettingsText {
+                objectName: "createDownload"
+                visible: !panel.consent && !creation.issue && creation.missing.bytes > 0
+                anchors { left: parent.left; right: start.left; rightMargin: 12; verticalCenter: parent.verticalCenter }
+                secondary: true
+                text: qsTr("One-time download: %1").arg(creation.missing.size)
             }
             SettingsButton {
+                id: start
                 objectName: "createStart"
                 anchors.right: parent.right
                 height: parent.height
