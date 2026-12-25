@@ -290,6 +290,62 @@
                 player.setVideoPolicy(policy);
             }
 
+            // mpv ends the audio at a short loop's end ahead of the picture. Clearing the loop, dragging its end
+            // later or opening the clip editor brings the sound back, wherever in the pass it happens.
+            {
+                const auto audible = [&] {
+                    double audioTime = -1;
+                    return !player.paused && mpv_get_property(player.handle(), "audio-pts", MPV_FORMAT_DOUBLE, &audioTime) >= 0 &&
+                        audioTime >= 0;
+                };
+                const auto wait = [&](qint64 milliseconds) {
+                    QElapsedTimer waited;
+                    waited.start();
+                    return until("time passes during the short loop checks", [&] { return waited.elapsed() >= milliseconds; });
+                };
+                const auto soundAfter = [&](const char *name) {
+                    if (!wait(800)) return false;
+                    if (!audible()) {
+                        qCritical("FAIL %s: the video plays on without audio at %f", name, player.position);
+                        return false;
+                    }
+                    qInfo("PASS %s", name);
+                    return true;
+                };
+                // A loop of length milliseconds marked while playing, then left to repeat until a different point in its pass.
+                const auto shortLoop = [&](qint64 length, int run) {
+                    if (!pauseNow() || !settle("paused before a short loop", 2)) return false;
+                    player.togglePause();
+                    if (!wait(300) || !audible()) { qCritical("FAIL audio plays before the short loop"); return false; }
+                    if (!press() || !loop.pending() || !wait(length) || !press() || !loop.looping()) return false;
+                    return wait(1500 + run * 37);
+                };
+                for (int run = 0; run < 10; ++run) {
+                    if (!shortLoop(120 + 30 * run, run)) return false;
+                    if (!press() || loop.looping() || !soundAfter("clearing a short loop with L keeps the sound")) return false;
+                }
+                for (int run = 0; run < 10; ++run) {
+                    if (!shortLoop(150 + 30 * run, run)) return false;
+                    loop.grab(true);
+                    loop.drag(30);
+                    loop.finishAdjust();
+                    if (!loop.looping() || loop.end() < loop.start() + 3 || !soundAfter("dragging a short loop's end later keeps the sound"))
+                        return false;
+                    if (!press() || loop.looping()) return false;
+                }
+                for (int run = 0; run < 10; ++run) {
+                    if (!shortLoop(120 + 30 * run, run)) return false;
+                    clipEditor->toggle();
+                    if (!until("the clip editor opens over a short loop", [&] { return clipEditor->isEditing() && !loop.looping() && engineOff(); }))
+                        return false;
+                    clipEditor->toggle();
+                    if (!until("the clip editor closes after a short loop", [&] { return !clipEditor->isEditing() && player.paused; })) return false;
+                    player.togglePause();
+                    if (!soundAfter("playback resumed after the clip editor ended a short loop keeps the sound")) return false;
+                }
+                if (!pauseNow()) return false;
+            }
+
             // Leave a loop running over the saved position for the next file.
             if (!mark(5, 7, 6)) return false;
         }

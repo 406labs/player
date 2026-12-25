@@ -85,12 +85,15 @@ public:
     void judge(double target);
     // Clears the loop without a notice, as when another file opens.
     void reset();
+    // Clears the loop without a notice and keeps playing where playback is, with its sound.
+    void leave();
 signals:
     void changed();
 private:
     void notify(const QString &text, const QString &brief);
     void apply();
     void release();
+    void resume(double time);
     double now() const;
     Playback &player;
     LoopRange range;

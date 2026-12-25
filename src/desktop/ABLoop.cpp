@@ -36,6 +36,7 @@ void ABLoop::cycle() {
         break;
     case LoopRange::Stage::Off:
         release();
+        resume(time);
         notify(tr("Loop cleared"), tr("Loop cleared"));
         break;
     }
@@ -73,8 +74,22 @@ void ABLoop::finishAdjust() {
     pressed = -1;
     if (!looping()) return;
     // mpv loops only when playback crosses the end, so a playhead left outside would run on.
-    if (range.keeps(player.position)) return;
-    player.seekTo(range.start, false, false);
+    const double time = now();
+    if (range.keeps(time)) resume(time);
+    else player.seekTo(range.start, false, false);
+}
+
+void ABLoop::resume(double time) {
+    // mpv stops the audio at the loop's end a little before the picture gets there, and only a
+    // seek starts it again once the end has moved or gone. This one lands where playback is.
+    player.seekTo(time, false, false);
+}
+
+void ABLoop::leave() {
+    const bool running = looping();
+    const double time = now();
+    reset();
+    if (running) resume(time);
 }
 
 void ABLoop::judge(double target) {
