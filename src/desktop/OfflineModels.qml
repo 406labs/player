@@ -53,6 +53,32 @@ SettingsCard {
         manager: translationModels
         label: qsTr("Translation")
     }
+    Rectangle { width: parent.width; height: 1; color: ui.border }
+    Item {
+        width: parent.width; height: Math.max(total.height, manageAll.height)
+        SettingsText {
+            id: total
+            objectName: "modelStorageTotal"
+            anchors.verticalCenter: parent.verticalCenter
+            width: parent.width - (manageAll.visible ? manageAll.width + 10 : 0)
+            heading: true
+            text: qsTr("Total model storage · %1").arg(storage.total > 0 ? storage.size(storage.total) : qsTr("None"))
+        }
+        SettingsButton {
+            id: manageAll
+            objectName: "manageModels"
+            anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+            visible: storage.models.length > 0
+            height: 25; text: qsTr("Manage all…")
+            Accessible.name: qsTr("Manage all models")
+            onClicked: { card.pending = ""; storage.open() }
+        }
+    }
+    ModelStorage {
+        id: storage
+        objectName: "modelStorage"
+        parent: Overlay.overlay
+    }
 
     component Choice: Column {
         id: section

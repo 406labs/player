@@ -60,7 +60,10 @@ public:
     Q_INVOKABLE void download(const QString &id, bool enhanced);
     void download(const QStringList &ids);
     Q_INVOKABLE void link(const QString &id, const QUrl &url);
+    // Unlinks a file, or deletes it if Player downloaded it.
     Q_INVOKABLE void remove(const QString &id);
+    // Also deletes a linked file, if it's in Player's own model folder.
+    Q_INVOKABLE void erase(const QString &id);
     // Downloads the model that replaces this one, then removes the old
     // download. Linked files are never touched.
     Q_INVOKABLE void update(const QString &id);
@@ -85,6 +88,8 @@ private:
     QString managedPath(const Model &model) const;
     bool managed(const Model &model) const;
     bool installed(const Model &model) const;
+    // The linked file is a real one in Player's model folder.
+    bool housed(const Model &model) const;
     bool listed(const Model &model) const;
     // The older installed models this one would replace, newest first.
     QStringList predecessors(const Model &model) const;
@@ -94,7 +99,8 @@ private:
     QString roleOf(const QString &id) const;
     void notify();
     void remember(const QString &id, const File &file, bool linked);
-    bool discard(const Model &model);
+    bool discard(const Model &model, bool linkedToo = false);
+    void drop(const QString &id, bool linkedToo);
     void finishUpdate();
     void stop(const QString &reason = {});
     void nextDownload();

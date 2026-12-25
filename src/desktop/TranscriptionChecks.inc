@@ -119,6 +119,62 @@
                 const auto text = modelAction("modelUpdateConsent-large")->property("text").toString();
                 return text.contains("Hugging Face") && text.contains("Your linked file stays") && !models->busy();
             })) return false;
+            {
+                auto *storage = root.findChild<QObject *>("modelStorage");
+                auto *total = modelAction("modelStorageTotal");
+                if (!storage || !total) return false;
+                auto *manage = modelAction("manageModels"), *view = item("settingsScroll");
+                manage->forceActiveFocus(Qt::TabFocusReason);
+                if (!until("keyboard reaches the button for all models", [&] {
+                    const auto box = manage->mapRectToItem(view, manage->boundingRect());
+                    return box.top() >= 0 && box.bottom() <= view->height();
+                })) return false;
+                if (!output.isEmpty()) capture().save(output + ".models-total.png");
+                click(manage, .5);
+                const auto part = [&](const char *name) { return visualChild(storage->property("contentItem").value<QQuickItem *>(), name); };
+                if (!until("one dialog lists every model on this computer", [&] {
+                    return storage->property("opened").toBool() && part("eraseModel-large") && !part("eraseModel-turbo") &&
+                           part("modelUse-large")->property("text") == "Used by default" &&
+                           part("modelPurpose-large")->property("text") == "Speech recognition";
+                })) return false;
+                if (!until("a file kept elsewhere isn't Player's storage and can only be unlinked", [&] {
+                    return total->property("text").toString().endsWith("None") && part("eraseModel-large")->property("text") == "Unlink" &&
+                           part("modelStorageSummary")->property("text").toString().contains("somewhere else");
+                })) return false;
+                if (!output.isEmpty()) capture().save(output + ".storage.png");
+                // The same file in Player's own folder.
+                const auto folder = QDir::cleanPath(QFileInfo(QSettings().fileName()).dir().filePath("../models"));
+                const auto copy = folder + "/copy.bin";
+                if (!QDir().mkpath(folder) || !QFile::copy(originalFile, copy)) return false;
+                const QFileInfo file(copy);
+                QSettings saved;
+                saved.setValue("transcription/models/large/link", copy);
+                saved.setValue("transcription/models/large/stamp", QString::number(file.size()) + ":" +
+                               QString::number(file.lastModified().toMSecsSinceEpoch()));
+                models->refresh();
+                if (!until("a file in Player's folder counts and can be deleted", [&] {
+                    return !total->property("text").toString().endsWith("None") && part("eraseModel-large")->property("text") == "Delete…";
+                })) return false;
+                click(part("eraseModel-large"), .5);
+                if (!until("deleting asks first and says the old model is gone for good", [&] {
+                    auto *consent = part("eraseConsent-large");
+                    return consent->isVisible() && consent->property("text").toString().contains("Large v3 Q5 replaced it") && QFileInfo::exists(copy);
+                })) return false;
+                if (!output.isEmpty()) capture().save(output + ".storage-delete.png");
+                click(part("confirmErase-large"), .5);
+                if (!until("deleting frees the space and empties the list", [&] {
+                    return !QFileInfo::exists(copy) && QFileInfo::exists(originalFile) && !part("eraseModel-large") &&
+                           total->property("text").toString().endsWith("None") && !modelAction("manageModels")->isVisible();
+                })) return false;
+                QMetaObject::invokeMethod(storage, "close");
+                if (!until("the storage dialog closes", [&] { return !storage->property("visible").toBool(); })) return false;
+                saved.setValue("transcription/models/large/link", originalFile);
+                const QFileInfo again(originalFile);
+                saved.setValue("transcription/models/large/stamp", QString::number(again.size()) + ":" +
+                               QString::number(again.lastModified().toMSecsSinceEpoch()));
+                saved.setValue("transcription/models/large/digest", QByteArray(64, 'a'));
+                models->setPreferred("large");
+            }
             models->remove("large");
             models->setPreferred("turbo");
             if (!until("removing a replaced model leaves its file alone", [&] {

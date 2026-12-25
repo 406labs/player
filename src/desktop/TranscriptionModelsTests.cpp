@@ -180,6 +180,63 @@ int main(int argc, char **argv) {
     models.remove("silero");
     CHECK(models.resolve("silero").path.isEmpty());
 
+    // What each model takes up and who uses it. Only files in Player's own folder can be deleted.
+    {
+        const auto entry = [&](const QString &id) {
+            for (const auto &item : models.items()) if (item.toMap()["id"] == id) return item.toMap();
+            return QVariantMap{};
+        };
+        const auto put = [&](const QString &path) {
+            QFile::remove(path);
+            QFile model(path);
+            return model.open(QFile::WriteOnly) && model.write(bytes) == bytes.size();
+        };
+        const auto link = [&](const char *id, const QString &path) {
+            qputenv("PLAYER_TEST_MODEL_PROBE", id);
+            models.link(id, QUrl::fromLocalFile(path));
+            return until(idle) && models.resolve(id).path == path;
+        };
+        body = bytes;
+        models.download("turbo", false);
+        CHECK(until(idle) && entry("turbo")["stored"].toLongLong() == bytes.size() && entry("turbo")["erasable"].toBool());
+        CHECK(entry("small")["stored"].toLongLong() == 0 && !entry("small")["housed"].toBool());
+        const auto outside = dir.filePath("outside.bin"), inside = QDir(root).filePath("inside.bin");
+        CHECK(put(outside) && put(inside) && link("base", outside) && link("small", inside));
+        CHECK(entry("base")["stored"].toLongLong() == bytes.size() && !entry("base")["housed"].toBool() && !entry("base")["erasable"].toBool());
+        CHECK(entry("small")["housed"].toBool() && entry("small")["erasable"].toBool());
+        models.setPreferred("turbo");
+        CHECK(entry("turbo")["used"].toBool() && entry("small")["used"].toBool() && !entry("base")["used"].toBool());
+        models.erase("base");
+        CHECK(QFile::exists(outside) && models.resolve("base").path == outside && !models.error().isEmpty());
+        models.remove("base");
+        CHECK(QFile::exists(outside) && models.resolve("base").path.isEmpty() && models.error().isEmpty());
+        models.setInUse("small", false);
+        models.erase("small");
+        CHECK(QFile::exists(inside) && !models.resolve("small").path.isEmpty());
+        models.setInUse({}, false);
+        // A file that changed since it was checked might be something else.
+        QFile changed(inside);
+        CHECK(changed.open(QFile::Append) && changed.write("!") == 1);
+        changed.close();
+        CHECK(!entry("small")["erasable"].toBool());
+        models.erase("small");
+        CHECK(QFile::exists(inside));
+        CHECK(put(inside) && link("small", inside));
+        models.erase("small");
+        CHECK(!QFile::exists(inside) && models.resolve("small").path.isEmpty() && models.error().isEmpty());
+#ifndef Q_OS_WIN
+        CHECK(QFile::link(outside, inside) && link("small", inside) && !entry("small")["erasable"].toBool());
+        models.erase("small");
+        CHECK(QFile::exists(outside) && QFile::exists(inside));
+        models.remove("small");
+        CHECK(QFile::remove(inside));
+#endif
+        const auto downloaded = models.resolve("turbo").path;
+        models.erase("turbo");
+        CHECK(!downloaded.isEmpty() && !QFile::exists(downloaded) && models.resolve("turbo").path.isEmpty());
+        models.setPreferred("base");
+    }
+
     auto translation = ModelCatalog::translation();
     auto &index = translation.models.first();
     CHECK(index.id == "index" && index.url.host() == "huggingface.co" && index.url.path().endsWith(".gguf"));

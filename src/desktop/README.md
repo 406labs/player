@@ -266,6 +266,8 @@ The first time, Player lists the files it needs and their total size, and downlo
 
 Use **Already downloaded?** to link a file you have. Player checks its contents first. For speech recognition, **Matches Player’s download** means the file has the same SHA-256 checksum as the listed download, and **Compatible variant** means it’s a different multilingual GGML file from the same model family. Translation and Silero need the exact file. **Manage…** shows a file’s details. **Unlink** leaves it in place, and **Remove…** deletes only a download managed by Player. If a linked file has gone missing, Player says so before it downloads a replacement.
 
+**Total model storage** adds up the models in Player’s own folder. **Manage all…** lists every model with its size, what it’s for and whether Player uses it. **Delete…** asks first and then deletes the file for good, including a file you linked if it’s in Player’s folder. A linked file anywhere else can only be unlinked, and doesn’t count towards the total.
+
 A new version of Player can recommend a different model or replace an old one. The model you have keeps working. **Update…** appears under it with the new model’s name and size. Player downloads and checks the new model first, then deletes its own copy of the old one. A file you linked stays where it is. Subtitles you already have don’t change.
 
 #### What to expect from the results

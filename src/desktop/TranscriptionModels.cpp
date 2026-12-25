@@ -121,6 +121,12 @@ bool TranscriptionModels::installed(const Model &model) const {
     return !QSettings().value(key(model.id) + "link").toString().isEmpty() || managed(model);
 }
 
+bool TranscriptionModels::housed(const Model &model) const {
+    const auto linked = QSettings().value(key(model.id) + "link").toString();
+    const QFileInfo file(linked);
+    return !linked.isEmpty() && file.isFile() && !file.isSymLink() && file.canonicalPath() == QDir(directory).canonicalPath();
+}
+
 QStringList TranscriptionModels::predecessors(const Model &model) const {
     QStringList found;
     for (const auto &old : catalog.models) {
@@ -216,10 +222,19 @@ QVariantList TranscriptionModels::items() const {
         else if (managed) availability = tr("Changed. Remove before downloading again.");
         else if (candidate.isValid()) availability = tr("Found a local file. Verify it to use it.");
         else availability = tr("Available to download");
+        // What it takes up on this computer, and who uses it.
+        const bool housed = this->housed(m);
+        const qint64 stored = managed ? QFileInfo(managedPath(m)).size() : linked.isEmpty() ? 0 : QFileInfo(linked).size();
+        const bool used = m.detector ? extraPass() : m.id == preferred() || (!catalog.faster.isEmpty() && m.id == faster());
+        const auto use = inUse.contains(m.id) ? tr("Working now") : !used ? tr("Not used") : m.detector ? tr("In use")
+                       : m.id == preferred() ? tr("Used by default") : tr("Used for Faster");
         const auto bytes = ready && file.sha != m.sha ? QFileInfo(file.path).size() : m.bytes;
         list.append(QVariantMap{{"id", m.id}, {"name", m.name}, {"detail", m.detail}, {"size", sizeLabel(bytes)},
                                 {"candidate", candidate}, {"ready", ready}, {"managed", managed}, {"link", linked}, {"availability", availability},
                                 {"inUse", inUse.contains(m.id)}, {"detector", m.detector}, {"update", update},
+                                {"stored", stored}, {"storedSize", stored > 0 ? sizeLabel(stored) : QString()},
+                                {"housed", managed || housed}, {"erasable", managed || (housed && ready)},
+                                {"used", used}, {"use", use}, {"successor", latest == &m ? QString() : latest->name},
                                 {"role", role == "recommended" ? tr("Recommended") : role == "faster" ? tr("Faster") : QString()}});
     }
     return list;
@@ -309,24 +324,32 @@ void TranscriptionModels::link(const QString &id, const QUrl &url) {
     emit transferred();
 }
 
-// Forgets a model and deletes its file only if Player downloaded it.
-bool TranscriptionModels::discard(const Model &model) {
+// Forgets a model and deletes its file only if Player downloaded it, or if
+// asked to and the verified file is in Player's own folder.
+bool TranscriptionModels::discard(const Model &model, bool linkedToo) {
     QSettings prefs;
     const auto key = this->key(model.id);
     if (prefs.value(key + "link").toString().isEmpty()) {
         const auto path = managedPath(model);
         if (QFileInfo::exists(path) && (prefs.value(key + "digest").toByteArray() != model.sha ||
                                        QFileInfo(path).isSymLink() || !QFile::remove(path))) return false;
+    } else if (linkedToo) {
+        const auto path = resolve(model.id).path;
+        if (path.isEmpty() || !housed(model) || !QFile::remove(path)) return false;
     }
     prefs.remove(key.chopped(1));
     return true;
 }
 
-void TranscriptionModels::remove(const QString &id) {
+void TranscriptionModels::remove(const QString &id) { drop(id, false); }
+
+void TranscriptionModels::erase(const QString &id) { drop(id, true); }
+
+void TranscriptionModels::drop(const QString &id, bool linkedToo) {
     const auto *model = find(id);
     if (busy() || !model || inUse.contains(id)) return;
     active = id;
-    stop(discard(*model) ? QString() : tr("Couldn’t remove this model. Check its permissions and try again."));
+    stop(discard(*model, linkedToo) ? QString() : tr("Couldn’t remove this model. Check its permissions and try again."));
 }
 
 void TranscriptionModels::update(const QString &id) {
