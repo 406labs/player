@@ -14,20 +14,31 @@ QString quote(const QString &s) {
     return QString::fromUtf8(array.mid(1, array.size() - 2));
 }
 
-QString prompt(const Lines &lines, const QString &from, const QString &to) {
-    const auto language = from.isEmpty() ? QString() : from + " ";
-    if (lines.size() == 1)
-        return QStringLiteral("Translate this %1film subtitle into %2. Output only the translated dialogue "
-                              "without any explanation.\n\n").arg(language, to) + lines.first().text;
-    QStringList pairs;
-    for (const auto &line : lines) pairs << quote(line.id) + ':' + quote(line.text);
-    return QStringLiteral(
-        "Translate these %1movie subtitles into %2.\n\n[Source]\n{%3}\n\n[Constraints]\n"
-        "1. [Hard Constraint] Preserve the JSON object, all keys, and their order. Each entry is one subtitle. "
-        "Translate only its value. Keep every translation under its original key.\n"
-        "2. [Note] Use short, natural spoken dialogue. Use neighbouring lines for context. Retain names.\n\n"
-        "Return only the translated JSON object.").arg(language, to, pairs.join(','));
-}
+struct Request {
+    const QString &from, &to;
+    const Prompts &prompts;
+    const Generate &generate;
+
+    // A template can leave a placeholder out, and subtitles can contain "%1".
+    // QString::arg would mix those up.
+    QString fill(const QString &prompt, const QString &text) const {
+        const QStringList values{from.isEmpty() ? QString() : from + " ", to, text};
+        QString result;
+        for (qsizetype i = 0; i < prompt.size(); ++i) {
+            const int n = prompt[i] == '%' && i + 1 < prompt.size() ? prompt[i + 1].unicode() - '1' : -1;
+            if (n < 0 || n >= values.size()) result += prompt[i];
+            else { result += values[n]; ++i; }
+        }
+        return result;
+    }
+
+    QString ask(const Lines &lines) const {
+        if (lines.size() == 1) return fill(prompts.line, lines.first().text);
+        QStringList pairs;
+        for (const auto &line : lines) pairs << quote(line.id) + ':' + quote(line.text);
+        return fill(prompts.lines, pairs.join(','));
+    }
+};
 
 // QJsonObject sorts keys and collapses duplicates. Check the key sequence on
 // the wire before unescaping each value with Qt's JSON parser.
@@ -61,30 +72,30 @@ bool acceptable(const QString &input, const QString &output) {
     return input.count(' ') < 3 || input.compare(output, Qt::CaseInsensitive) != 0;
 }
 
-QStringList run(const Lines &lines, const QString &from, const QString &to, const Generate &generate) {
-    const auto request = prompt(lines, from, to);
+QStringList run(const Lines &lines, const Request &job) {
+    const auto request = job.ask(lines);
     const int limit = std::clamp<int>(int(request.toUtf8().size() + lines.size() * 14), 74, 960);
-    auto values = parse(generate(request, limit), lines);
+    auto values = parse(job.generate(request, limit), lines);
     if (lines.size() == 1) {
         const auto &text = lines.first().text;
         if (acceptable(text, values.first())) return values;
-        const auto retry = generate("Translate to " + to + " and give only the result:\n" + text, limit).simplified();
+        const auto retry = job.generate(job.fill(job.prompts.retry, text), limit).simplified();
         return {acceptable(text, retry) ? retry : QString()};
     }
     if (values.isEmpty()) {
         const auto mid = lines.size() / 2;
-        return run(lines.mid(0, mid), from, to, generate) + run(lines.mid(mid), from, to, generate);
+        return run(lines.mid(0, mid), job) + run(lines.mid(mid), job);
     }
     for (qsizetype i = 0; i < lines.size(); ++i) {
         if (!acceptable(lines[i].text, values[i]))
-            values[i] = run({lines[i]}, from, to, generate).first();
+            values[i] = run({lines[i]}, job).first();
     }
     return values;
 }
 }
 
 Result translate(const QList<QStringList> &source, const QString &from, const QString &to,
-                 const Generate &generate, const Progress &progress) {
+                 const Prompts &prompts, const Generate &generate, const Progress &progress) {
     Result result;
     for (qsizetype start = 0; start < source.size();) {
         Lines lines;
@@ -99,7 +110,7 @@ Result translate(const QList<QStringList> &source, const QString &from, const QS
             ++end;
         }
         if (lines.isEmpty()) return {};
-        const auto values = run(lines, from, to, generate);
+        const auto values = run(lines, {from, to, prompts, generate});
         qsizetype at = 0;
         for (auto i = start; i < end; ++i) {
             const auto parts = values.mid(at, source[i].size());

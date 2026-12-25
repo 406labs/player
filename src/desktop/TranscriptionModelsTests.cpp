@@ -44,11 +44,32 @@ int main(int argc, char **argv) {
             }
         });
     });
-    auto catalog = TranscriptionModels::catalog();
-    CHECK(catalog.size() == 5);
-    for (auto &item : catalog) {
+    // Anyone may have these files. To change a model, add an entry with a new
+    // id and set replacedBy on the old one. Extend this list, never edit it.
+    const QHash<QString, QByteArray> released{
+        {"base", "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898"},
+        {"small", "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb"},
+        {"turbo", "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2"},
+        {"large-q5", "d75795ecff3f83b5faa89d1900604ad8c780abd5739fae406de19f23ecd98ad1"},
+        {"large", "64d182b440b98d5203c4f9bd541544d84c605196c4f7b845dfa11fb23594d1e2"},
+        {"silero", "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"},
+        {"index", "044b313d29342bd3b2c77cbb64023ca0d209bd9b3247763f9d162767ef2d746a"}};
+    int entries = 0;
+    for (const auto &offered : {ModelCatalog::speech(), ModelCatalog::translation()}) {
+        const auto *recommended = offered.find(offered.recommended), *faster = offered.find(offered.faster);
+        CHECK(recommended && recommended->replacedBy.isEmpty() && !recommended->detector);
+        CHECK(offered.faster.isEmpty() || (faster && faster->replacedBy.isEmpty() && !faster->detector));
+        for (const auto &item : offered.models) {
+            CHECK(released.value(item.id) == item.sha && offered.find(item.id) == &item);
+            CHECK(!item.family.isEmpty() && item.bytes > 0 && offered.latest(item.id));
+            ++entries;
+        }
+    }
+    CHECK(entries == released.size());
+    auto catalog = ModelCatalog::speech();
+    for (auto &item : catalog.models) {
         CHECK(item.url.scheme() == "https" && item.sha.size() == 64 && item.bytes > 0);
-        item.url = QUrl(QString("http://127.0.0.1:%1/model").arg(server.serverPort()));
+        item.url = QUrl(QString("http://127.0.0.1:%1/%2").arg(server.serverPort()).arg(item.url.fileName()));
         item.bytes = bytes.size();
         item.sha = digest;
     }
@@ -93,9 +114,9 @@ int main(int argc, char **argv) {
     CHECK(until(idle) && models.resolve("silero").path == existing);
     {
         auto revised = catalog;
-        revised.first().sha = QByteArray(64, 'f');
-        revised.first().bytes *= 2;
-        revised.last().sha = QByteArray(64, 'e');
+        revised.models.first().sha = QByteArray(64, 'f');
+        revised.models.first().bytes *= 2;
+        revised.models.last().sha = QByteArray(64, 'e');
         TranscriptionModels other(network, root, helper, revised);
         const auto variant = other.items().first().toMap();
         CHECK(variant["ready"].toBool() && variant["availability"].toString().contains("Compatible variant"));
@@ -159,10 +180,10 @@ int main(int argc, char **argv) {
     models.remove("silero");
     CHECK(models.resolve("silero").path.isEmpty());
 
-    auto translation = TranscriptionModels::translationCatalog();
-    auto &index = translation.first();
+    auto translation = ModelCatalog::translation();
+    auto &index = translation.models.first();
     CHECK(index.id == "index" && index.url.host() == "huggingface.co" && index.url.path().endsWith(".gguf"));
-    index.url = catalog.first().url;
+    index.url = QUrl(QString("http://127.0.0.1:%1/index.gguf").arg(server.serverPort()));
     index.bytes = bytes.size();
     index.sha = digest;
     const auto translationRoot = dir.filePath("models/Translation");
@@ -188,5 +209,106 @@ int main(int argc, char **argv) {
     CHECK(restored.resolve("index").path == path && models.preferred() == "base");
     restored.remove("index");
     CHECK(!QFileInfo::exists(path) && QFileInfo::exists(existing));
+
+    // An app update recommends a new model.
+    const auto entry = [&](const QString &id, const QString &replacedBy = {}) {
+        ModelCatalog::Model model{id, id.toUpper(), {}, catalog.models.first().url, bytes.size(), digest, id};
+        model.replacedBy = replacedBy;
+        return model;
+    };
+    const ModelCatalog before1{"versions", {entry("one"), entry("quick")}, "one", "quick"};
+    const ModelCatalog after{"versions", {entry("three"), entry("one", "two"), entry("two", "three"), entry("quick")},
+                             "three", "quick"};
+    const auto shown = [](const TranscriptionModels &manager) {
+        QStringList ids;
+        for (const auto &item : manager.items()) ids << item.toMap()["id"].toString();
+        return ids.join(' ');
+    };
+    const auto offer = [](const TranscriptionModels &manager, const QString &id) {
+        for (const auto &item : manager.items())
+            if (item.toMap()["id"] == id) return item.toMap()["update"].toMap()["name"].toString();
+        return QString();
+    };
+    const auto versions = dir.filePath("models/Versions");
+    {
+        TranscriptionModels fresh(network, versions, helper, after);
+        CHECK(fresh.preferred() == "three" && shown(fresh) == "three quick" && offer(fresh, "three").isEmpty());
+    }
+    {
+        TranscriptionModels old(network, versions, helper, before1);
+        old.download("one", false);
+        CHECK(until([&] { return !old.busy(); }) && !old.resolve("one").path.isEmpty());
+    }
+    {
+        TranscriptionModels updated(network, versions, helper, after);
+        const auto done = [&] { return !updated.busy(); };
+        int switched = 0;
+        QObject::connect(&updated, &TranscriptionModels::preferredChanged, &app, [&] { ++switched; });
+        const auto kept = updated.resolve("one").path;
+        // The old model keeps working and stands in for the new one.
+        CHECK(updated.preferred() == "one" && QFileInfo::exists(kept) && shown(updated) == "one quick");
+        CHECK(offer(updated, "one") == "THREE" && offer(updated, "quick").isEmpty());
+        CHECK(updated.items().first().toMap()["role"] == "Recommended");
+        CHECK(updated.missing("one", false).value("bytes").toLongLong() == 0);
+        updated.setInUse("one", false);
+        updated.update("one");
+        CHECK(done());
+        updated.setInUse({}, false);
+        updated.update("quick");
+        updated.update("three");
+        CHECK(done());
+        body = bytes.left(3);
+        updated.update("one");
+        CHECK(until(done) && updated.errorId() == "one" && !updated.error().isEmpty());
+        CHECK(updated.preferred() == "one" && updated.resolve("one").path == kept);
+        body.clear();
+        updated.update("one");
+        CHECK(!done());
+        updated.cancel();
+        CHECK(done() && updated.preferred() == "one" && updated.resolve("one").path == kept && !switched);
+        body = bytes;
+        updated.update("one");
+        CHECK(until(done) && updated.error().isEmpty() && updated.preferred() == "three" && switched == 1);
+        CHECK(!QFileInfo::exists(kept) && shown(updated) == "three quick" && offer(updated, "three").isEmpty());
+        updated.remove("three");
+        CHECK(updated.preferred() == "three" && updated.resolve("three").path.isEmpty());
+        // A linked file is the user's own.
+        qputenv("PLAYER_TEST_MODEL_PROBE", "one");
+        updated.link("one", QUrl::fromLocalFile(wrong));
+        CHECK(until(done) && updated.errorId() == "one" && updated.preferred() == "three");
+        qputenv("PLAYER_TEST_MODEL_PROBE", "quick");
+        updated.link("quick", QUrl::fromLocalFile(wrong));
+        CHECK(until(done) && updated.resolve("quick").path == wrong);
+        updated.setPreferred("quick");
+        CHECK(QSettings().value("versions/choice") == "faster" && updated.preferred() == "quick");
+    }
+    {
+        // A specific old model linked by the user, and picked by name.
+        QSettings prefs;
+        const auto stamp = QString::number(QFileInfo(wrong).size()) + ":" +
+                           QString::number(QFileInfo(wrong).lastModified().toMSecsSinceEpoch());
+        prefs.setValue("versions/models/two/link", wrong);
+        prefs.setValue("versions/models/two/stamp", stamp);
+        prefs.setValue("versions/models/two/digest", digest);
+        TranscriptionModels updated(network, versions, helper, after);
+        const auto done = [&] { return !updated.busy(); };
+        updated.setPreferred("two");
+        CHECK(prefs.value("versions/choice") == "recommended" && updated.preferred() == "two" && offer(updated, "two") == "THREE");
+        updated.update("two");
+        CHECK(until(done) && updated.preferred() == "three" && QFileInfo::exists(wrong));
+        CHECK(shown(updated) == "three two quick" && offer(updated, "two").isEmpty());
+        updated.setPreferred("two");
+        CHECK(prefs.value("versions/choice") == "two" && updated.preferred() == "two");
+        updated.remove("two");
+        CHECK(updated.preferred() == "three" && QFileInfo::exists(wrong) && shown(updated) == "three quick");
+    }
+    // The model saved before choices had names.
+    for (const auto &[saved, choice] : {std::pair{"turbo", "turbo"}, {"small", "small"}, {"base", "base"}, {"gone", "turbo"}}) {
+        QSettings().remove("transcription");
+        QSettings().setValue("transcription/preferred", saved);
+        CHECK(TranscriptionModels(network, root, helper).preferred() == choice);
+    }
+    QSettings().setValue("transcription/preferred", "turbo");
+    CHECK(TranscriptionModels(network, root, helper).items().at(2).toMap()["role"] == "Recommended");
     return 0;
 }

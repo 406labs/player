@@ -1,6 +1,5 @@
 #include "LocalTranslation.h"
 #include "WhisperProtocol.h"
-#include "translation/TranslationModel.h"
 #include <QElapsedTimer>
 #include <QJsonArray>
 #include <QProcess>
@@ -41,12 +40,12 @@ int simulate() {
     const auto job = QJsonDocument::fromJson(input.readAll()).object();
     const auto model = readFile(job["model"].toString());
     const bool smoke = qEnvironmentVariable("PLAYER_QT_TRANSLATION_TEST") == "fixture";
-    const auto digest = smoke && model == "fixture" ? QByteArray(TranslationModel::digest)
+    const auto digest = smoke && model == "fixture" ? job["digest"].toString().toLatin1()
         : QCryptographicHash::hash(model, QCryptographicHash::Sha256).toHex();
     std::puts(R"({"event":"ready","backend":"cpu","family":"index"})");
     const auto mode = qgetenv("PLAYER_TEST_TRANSLATE");
     if (job["action"] == "translate") {
-        CHECK(!job.contains("audio") && !job.contains("media") && job["to"] == "Spanish");
+        CHECK(!job.contains("audio") && !job.contains("media") && !job["tuning"].toObject().isEmpty() && job["to"] == "Spanish");
         const auto path = job["source"].toString();
         const auto source = QJsonDocument::fromJson(readFile(path)).array();
         CHECK(!source.isEmpty());
@@ -82,14 +81,15 @@ int main(int argc, char **argv) {
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, temp.path());
     QCoreApplication::setOrganizationName("test");
 
-    const auto modelFile = temp.filePath(TranslationModel::file);
+    const auto modelFile = temp.filePath(ModelCatalog::translation().models.first().url.fileName());
     const auto wrong = temp.filePath("wrong.gguf");
     CHECK(writeFile(modelFile, "fixture") && writeFile(wrong, "different"));
     // The real helper should reject an unrelated file, even with a valid extension.
     QProcess probe;
     probe.start(app.arguments().value(1), QStringList{});
     CHECK(probe.waitForStarted());
-    probe.write(QJsonDocument(QJsonObject{{"action","probe"}, {"model", wrong}}).toJson());
+    probe.write(QJsonDocument(QJsonObject{{"action","probe"}, {"model", wrong}, {"family", "index"},
+        {"bytes", 9}, {"digest", QString(64, '0')}}).toJson());
     probe.closeWriteChannel();
     CHECK(probe.waitForFinished() && probe.exitCode() != 0);
     WhisperProtocol::Reader events;
@@ -104,11 +104,9 @@ int main(int argc, char **argv) {
     CHECK(QProcess::execute("ffmpeg", {"-nostdin", "-v", "error", "-f", "lavfi", "-i", "color=black:s=64x64:r=2:d=4",
         "-i", file, "-map", "0:v", "-map", "1:s", "-c:v", "ffv1", "-c:s", "ass", video}) == 0);
     QNetworkAccessManager network;
-    auto catalog = TranscriptionModels::translationCatalog();
-    CHECK(catalog.size() == 1 && catalog[0].url.fileName() == TranslationModel::file &&
-          catalog[0].sha == TranslationModel::digest && catalog[0].bytes == TranslationModel::bytes);
-    catalog[0].bytes = 7;
-    catalog[0].sha = QCryptographicHash::hash("fixture", QCryptographicHash::Sha256).toHex();
+    auto catalog = ModelCatalog::translation();
+    catalog.models[0].bytes = 7;
+    catalog.models[0].sha = QCryptographicHash::hash("fixture", QCryptographicHash::Sha256).toHex();
     const auto helper = app.applicationFilePath();
     qputenv("PLAYER_TEST_TRANSLATE", "normal");
     TranscriptionModels models(network, temp.path(), helper, catalog);

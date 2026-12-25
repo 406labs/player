@@ -249,6 +249,8 @@ Player restores punctuation in Latin, Cyrillic, Korean and Hebrew text. In other
 
 You only need one Whisper model. In **Settings → Subtitles → Local transcription**, pick a **Default model**. The menu marks models you already have as **Ready** and shows download sizes for the others. Choose **Download…** to review the size and confirm the download from Hugging Face. To prepare a different model for one video, open **Manage models…** in the generation panel. This keeps your saved default.
 
+A new version of Player can recommend a different model or replace an old one. The model you have keeps working. **Update…** appears under it with the new model’s name and size. Player downloads and checks the new model first, then deletes its own copy of the old one. A file you linked stays where it is. Subtitles you already have don’t change.
+
 If you have a local GGML file, select the matching model and use **Already downloaded?** to link it. Player checks the file’s contents and loads the model to verify its type. **Matches Player’s download** means the file has the same SHA-256 checksum as the listed download. **Compatible variant** means it’s a different multilingual file from the same model family.
 
 For **Enhanced mode**, choose **Set up…** to download or link the exact Silero v6.2.0 speech detector. Once a file is ready, choose **Manage…** to see its details. **Unlink** leaves your file in place. **Remove…** deletes only a download managed by Player.
@@ -439,6 +441,19 @@ On Ubuntu ARM64 in UTM with Mesa 26.2.4, virgl retained about one synchronizatio
 The Ubuntu VM exposed no hardware video decoder. Automatically probing hardware interop could crash the libmpv core thread on exit. Player skips that probe on the Linux renderers above. Warm Xvfb runs also exposed incomplete frames with the OpenGL video path on llvmpipe, which motivated the Linux software fallback.
 
 In the Windows VM, Mesa initially selected D3D12 on the Microsoft Basic Render Driver. The process exited before the first playback assertion. Selecting llvmpipe explicitly passed all 13 initial checks with the same executable. This validates functional behavior under software rendering. Playback efficiency and hardware decoding need separate tests on physical Windows machines.
+
+## Changing models
+
+[ModelCatalog.cpp](ModelCatalog.cpp) describes every speech and translation model: its download, checksum, languages, tuning and replacement. The list ships with the app, so each model is tested with the version that uses it.
+
+To move to a new model:
+
+1. **Compare it with the current one.** Use several languages and scenes, and scenes of a few minutes. [compare-models.py](compare-models.py) runs Player’s own transcription helper on each model and reports text differences, caption timing, speed and peak memory. A reference SRT is needed to tell which model is more accurate. For a translation model, check the results by reading them.
+2. **Add an entry with a new `id`.** Never point a released `id` at a different file, because everyone who has the old file would lose it. Set `family` to what the helper reports for the file, and tune the values in `tuning` for this model. Speech models have `speakerMargin`, and translation models have their prompts and chat markers.
+3. **Set `replacedBy` on the old entry.** It’s then only shown to people who have it, with an offer to update. If the new model takes over **Recommended** or **Faster**, change that `id` too, and always set `replacedBy` on the one it replaces. Settings save the choice and not the model, so it follows along.
+4. **Add the new checksum to the list in `TranscriptionModelsTests.cpp`** and update the models named in this guide.
+
+Weights that whisper.cpp or our llama.cpp version can already run need nothing else, as long as `identify()` in `WhisperHelper.cpp` knows the network’s shape. A different speech engine needs its own helper. It reads one JSON request from standard input, writes the events in [WhisperProtocol.h](WhisperProtocol.h) and leaves a timed `result.srt`. Word timing and speaker separation are Whisper-specific, so the new helper has to bring its own.
 
 ## Migration regression checks
 

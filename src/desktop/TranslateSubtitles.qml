@@ -20,7 +20,7 @@ PanelPopup {
         showResult = details || subtitleTranslation.resultSelected
         open()
     }
-    readonly property var modelFile: translationModels.items[0]
+    readonly property var modelFile: translationModels.items.find(item => item.id === translationModels.preferred)
     readonly property var languages: subtitleTranslation.languages
     readonly property var names: languages.map(item => item.name)
     readonly property bool busy: subtitleTranslation.busy || translationModels.busy

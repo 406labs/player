@@ -176,10 +176,10 @@ int decode(whisper_context *context, const std::vector<float> &audio, const QByt
 
 // The transcript is complete without this step, so a failure keeps it as it was.
 Segments separate(whisper_context *context, const std::vector<float> &audio, const QByteArray &language,
-                  const Segments &lines) {
+                  const QJsonObject &tuning, const Segments &lines) {
     try {
         auto annotated = lines;
-        WhisperListener listener(context, audio, language);
+        WhisperListener listener(context, audio, language, tuning["speakerMargin"].toDouble(4));
         annotate(annotated, language, listener, [](int percent) {
             send({{"event", "speakers"}, {"percent", percent}});
         });
@@ -205,8 +205,10 @@ int transcribe(whisper_context *context, QByteArray language, const QJsonObject 
     // Older vocabularies end one token earlier. For them the Cantonese
     // token reported by language detection would be the translate command.
     const int id = whisper_lang_id(language.constData());
-    if (id < 0 || whisper_token_lang(context, id) >= whisper_token_translate(context))
-        return fail("unsupported-language");
+    if (id < 0 || whisper_token_lang(context, id) >= whisper_token_translate(context)) {
+        send({{"event", "error"}, {"reason", "unsupported-language"}, {"likely", QString::fromLatin1(language)}});
+        return 1;
+    }
     const auto widths = beams(language, job["enhanced"].toBool());
     Detector detector(nullptr, whisper_vad_free);
     if (widths.size() == 2) {
@@ -224,7 +226,7 @@ int transcribe(whisper_context *context, QByteArray language, const QJsonObject 
         });
     }
     const int duration = int(audio.size() / 16);
-    const auto srt = render(layout(separate(context, audio, language, result.lines), duration));
+    const auto srt = render(layout(separate(context, audio, language, job["tuning"].toObject(), result.lines), duration));
     if (srt.isEmpty()) return fail("silence");
     if (!valid(srt, duration)) return fail("invalid");
     QSaveFile output("result.srt");
