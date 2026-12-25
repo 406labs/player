@@ -107,7 +107,7 @@ Column {
     SettingsCard {
         spacing: page.compact ? 8 : 12
         SettingsSlider {
-            label: qsTr("Crossfade"); field: "crossfade"
+            label: qsTr("Crossfade"); field: "crossfade"; stepped: true
             from: 0; to: 12; unit: qsTr(" s"); zeroText: qsTr("Off")
         }
         SettingsText {

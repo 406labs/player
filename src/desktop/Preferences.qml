@@ -79,8 +79,10 @@ Item {
         padding: 0
         modal: true
         focus: true
-        // A stray click outside must not discard an unsaved theme or sign-in.
-        closePolicy: Popup.CloseOnEscape
+        // A click outside closes Settings, unless it would discard what the open page holds unsaved,
+        // such as a theme being edited or a sign-in being typed.
+        closePolicy: pageLoader.item && pageLoader.item.unsaved ? Popup.CloseOnEscape
+                                                                 : Popup.CloseOnEscape | Popup.CloseOnPressOutside
         background: Rectangle { radius: dialog.filled ? 0 : 15; color: ui.background }
         contentItem: Item {}
         FocusScope {

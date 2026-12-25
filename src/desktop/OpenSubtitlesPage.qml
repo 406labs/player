@@ -7,6 +7,9 @@ Column {
     property bool changing: false
     property bool savingPassword: false
     readonly property bool enteringKey: changing || !onlineSubs.configured
+    // Settings stays open on a click outside while a key or sign-in is typed or a key is being checked.
+    readonly property bool unsaved: apiKey.text.length > 0 || password.text.length > 0 || onlineSubs.checkingKey ||
+        (username.visible && username.text !== onlineSubs.username)
     spacing: 14
     Component.onCompleted: onlineSubs.initialize()
     Component.onDestruction: {

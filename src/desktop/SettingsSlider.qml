@@ -6,6 +6,8 @@ Item {
     required property string label
     required property string field
     property bool controller: false
+    // Snaps the handle to each step and marks the steps on the track.
+    property bool stepped: false
     property alias from: slider.from
     property alias to: slider.to
     property alias step: slider.stepSize
@@ -24,6 +26,7 @@ Item {
         x: row.controller ? 146 : 158
         width: parent.width - x - 68; height: 20; padding: 0
         stepSize: 1
+        snapMode: row.stepped ? Slider.SnapAlways : Slider.NoSnap
         value: row.controller ? ui.layout[row.field] : prefs[row.field]
         onMoved: {
             if (row.controller) ui.change(row.field, value)
@@ -33,7 +36,7 @@ Item {
             x: 5; y: 8.5; width: slider.width - 10; height: 3; radius: 1.5; color: ui.track
             Rectangle { width: parent.width * slider.visualPosition; height: 3; radius: 1.5; color: ui.accent }
             Repeater {
-                model: row.controller ? Math.floor((slider.to - slider.from) / slider.stepSize) + 1 : 0
+                model: row.controller || row.stepped ? Math.floor((slider.to - slider.from) / slider.stepSize) + 1 : 0
                 Rectangle {
                     required property int index
                     x: index * parent.width / Math.max(1, Math.floor((slider.to - slider.from) / slider.stepSize))
