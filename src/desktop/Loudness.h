@@ -1,0 +1,89 @@
+#pragma once
+
+#include <QMap>
+#include <QObject>
+#include <QProcess>
+#include <QSet>
+#include <QStringList>
+#include <QTimer>
+#include <functional>
+#include <optional>
+
+// Evens out the loudness of videos. Each file's audio streams are measured once with
+// FFmpeg's EBU R128 scanner, and a fixed gain brings the selected one to a common level.
+namespace LoudnessScan {
+// Raise a measurement made with an older method, so the file is measured again.
+constexpr int method = 1;
+// The EBU R128 broadcast level, and the scanner's absolute gate: anything at or below it has no level.
+constexpr double reference = -23, silence = -70;
+// A near-silent track would otherwise sit in constant limiting.
+constexpr double boostCap = 10, cutFloor = -20;
+
+// ffprobe arguments that list a file's audio streams, one index per line.
+QStringList probeArguments(const QString &path);
+QList<int> parseStreams(const QByteArray &output);
+// ffmpeg arguments that measure every listed stream in one read of the file.
+QStringList measureArguments(const QString &path, const QList<int> &streams);
+// The integrated loudness of each stream, from ffmpeg's log. Empty unless every stream reported one.
+QMap<int, double> parseLevels(const QByteArray &log, const QList<int> &streams);
+// The gain in dB, rounded to a tenth, that brings a level to the reference.
+double gain(double lufs);
+
+// Kept per file in the settings, keyed by the identity playback records use, so a
+// renamed file keeps its levels. A new size, modification time or method is stale.
+std::optional<QMap<int, double>> stored(const QString &path);
+void store(const QString &path, const QMap<int, double> &levels);
+}
+
+class Loudness final : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(bool enabled READ enabled NOTIFY changed)
+    // For checks: the gain the playing video should have, what it has now, the file being
+    // measured and how many measurements have started.
+    Q_PROPERTY(double target MEMBER target NOTIFY changed)
+    Q_PROPERTY(double applied MEMBER applied NOTIFY changed)
+    Q_PROPERTY(QString measuring READ measuring NOTIFY changed)
+    Q_PROPERTY(int runs MEMBER runs NOTIFY changed)
+public:
+    // Applies a gain to the playing file. False when it has to wait for the next step;
+    // rewrite asks for it to be written even so.
+    using Apply = std::function<bool(double dB, bool rewrite)>;
+    explicit Loudness(Apply apply);
+    ~Loudness() override;
+    bool enabled() const { return on; }
+    void setEnabled(bool value);
+    // A file finished loading. Returns its starting gain, which the caller sets before the audio starts.
+    double opened(const QString &path, bool video, int stream);
+    // Playback began, so measuring can start soon without slowing the opening.
+    void started();
+    // The selected audio stream changed. Its gain applies at once, since the switch interrupts the sound.
+    double streamChanged(int stream);
+    // What Player would open next, measured after the playing file.
+    void setNext(const QString &path);
+    // Another file is about to open. A measurement it may need keeps running.
+    void leaving();
+    // Player returned to History, so nothing needs measuring.
+    void closed();
+    QString measuring() const { return running; }
+signals:
+    void changed();
+private:
+    void refresh();
+    void launch(const QString &path);
+    void finished();
+    void fail();
+    void cancel();
+    double storedGain() const;
+    void rampTo(double value);
+    void step();
+    Apply apply;
+    QProcess process;
+    QTimer settle, ramp, deadline;
+    QString current, next, running;
+    QList<int> streams;
+    // Files that failed while the current one played. They're tried again once one of them is current.
+    QSet<QString> failed;
+    int stream = -1, steps = 0, runs = 0;
+    double target = 0, applied = 0, from = 0;
+    bool on = false, video = false, playing = false, probing = false;
+};

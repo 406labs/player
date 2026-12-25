@@ -373,6 +373,8 @@ bool Playback::selectTrack(bool audio, int id) {
         endBlend();
         // The next track may follow this choice, so prepare it again.
         dropNext();
+        // The new track's level applies before the chain is written for the switch.
+        applyLoudness(loudness.streamChanged(loudnessStream(id)), false);
         active->equalizer->commit();
     }
     if (mpv_set_property_string(handle(), audio ? "aid" : "sid", value.constData()) < 0) return false;
@@ -644,7 +646,35 @@ int Playback::autoplayFollowing(QString *path) const {
 }
 void Playback::updateFollowing() {
     if (loaded && episode >= 0) sleep.setFollowing(autoplayFollowing(nullptr));
+    updateLoudnessNext();
 }
+void Playback::updateLoudnessNext() {
+    QString path;
+    if (loaded && hasVideo && episode >= 0) {
+        const auto policy = completionPolicy();
+        // Pressing Next under Return to history or Never load next should start corrected too.
+        if (policy == "always" || policy == "ask") autoplayFollowing(&path);
+        else if (nextIndex >= 0 && nextIndex < episodes.size()) path = QFileInfo(file).dir().filePath(episodes.at(nextIndex));
+    }
+    loudness.setNext(path);
+}
+int Playback::loudnessStream(int trackId) const {
+    for (const auto &track : std::as_const(audioTracks)) {
+        const auto fields = track.toMap();
+        if (fields["trackId"].toInt() == trackId)
+            return fields["external"].toString().isEmpty() ? fields.value("stream", -1).toInt() : -1;
+    }
+    return -1;
+}
+bool Playback::applyLoudness(double dB, bool rewrite) {
+    if (!loaded) return true;
+    const bool installed = active->equalizer->isInstalled();
+    const bool done = active->equalizer->setGain(dB, rewrite);
+    // mpv appends a new chain after the playing fades.
+    if (!installed && active->equalizer->isInstalled()) placeSleepFade();
+    return done;
+}
+void Playback::setEvenLoudness(bool enabled) { loudness.setEnabled(enabled); }
 void Playback::openEpisode(int index) {
     if (index >= 0 && index < episodes.size() && index != episode)
         open(QFileInfo(file).dir().filePath(episodes.at(index)));
@@ -856,6 +886,7 @@ void Playback::resetMedia() {
     restoreDecoder();
     holding = false;
     emit mediaChanging();
+    loudness.leaving();
     findingNext = noBlend = stepping = advanceAfterScan = false;
     // The next file loads without the fade. A minute timer stopping this file has nothing left to stop.
     sleepFade.reset();
@@ -896,6 +927,7 @@ void Playback::reveal() {
 void Playback::showHistory() {
     sleep.clear();
     resetMedia();
+    loudness.closed();
     useFirstDeck();
     silence(*active);
     emit restoreWindow();
@@ -957,6 +989,12 @@ void Playback::fileLoaded(std::optional<double> blendStart) {
         const int index = aspectRatios.indexOf(record.aspectRatio);
         if (index > 0) applyAspect(index);
     }
+    int selected = -1;
+    for (const auto &track : std::as_const(audioTracks))
+        if (track.toMap()["selected"].toBool()) selected = track.toMap()["trackId"].toInt();
+    // A measured video starts at its level, since the seek below replaces the sound buffered without it.
+    const double gain = loudness.opened(file, hasVideo, loudnessStream(selected));
+    if (!blendStart) active->equalizer->setGain(gain);
     const bool equalized = !blendStart && active->equalizer->begin(!audioTracks.isEmpty());
     if (!hasVideo) {
         // File tags are distinct from stream names and the filename used for navigation.
@@ -978,6 +1016,8 @@ void Playback::fileLoaded(std::optional<double> blendStart) {
     // Replace the audio mpv buffered before the equalizer was added.
     else if (equalized) seekTo(0, false, false);
     emit mediaReady();
+    loudness.started();
+    updateLoudnessNext();
     history.opened(file, duration, record.bookmarks.size(), navigation.chapterTitle(record.position),
                    !hasVideo, audioTitle, audioArtist);
     setPaused(false);
@@ -997,6 +1037,7 @@ void Playback::setPolicy(bool audio, const QString &value) {
     (audio ? audioCompletion : videoCompletion) = value;
     QSettings().setValue(audio ? "audioCompletion" : "videoCompletion", value);
     emit policyChanged();
+    updateLoudnessNext();
 }
 void Playback::clearCompletion() {
     completed = false;
@@ -1288,6 +1329,8 @@ void Playback::drain() {
             handleOther(deck, *event);
             continue;
         }
+        // A seek Player didn't send rebuilds the filters at their last written gain.
+        if (event->event_id == MPV_EVENT_PLAYBACK_RESTART && active->equalizer->gainPending()) active->equalizer->commit();
         if (event->event_id == MPV_EVENT_PLAYBACK_RESTART && backstepAfterRestart) {
             int seeking = 0;
             if (mpv_get_property(handle(), "seeking", MPV_FORMAT_FLAG, &seeking) >= 0 && !seeking) {
