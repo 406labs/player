@@ -24,7 +24,7 @@
 
 ![Player paused during an episode's intro, with the timeline preview labelled Intro and a Skip Intro button](site/media/skip-intro.webp)
 
-Open a file and start watching. There's no library to scan, no server to set up and no account to create. Player remembers where you stopped in every folder, skips opening titles, and lets you drag subtitles back into time. The same Qt Quick interface and mpv engine run on all three systems.
+Open a file and start watching. There's no library to scan, no server to set up and no account to create. Player remembers where you stopped in every folder, skips opening titles and lets you drag subtitles back into time. It can also create subtitles in your language on your computer, even for a video that has none. The same Qt Quick interface and mpv engine run on all three systems.
 
 ## Download
 
@@ -56,13 +56,14 @@ Player's packages aren't signed by a registered publisher, so macOS and Windows 
 - **Drag subtitles into time.** To align them by hand, press **⌘S** on a Mac or **Ctrl+S** on Windows and Linux. Find a line, drag it against the audio waveform until the words land on the voice, then export a synced SRT or styled ASS file. If the sound is out of step with the picture, drag the audio on the same timeline.
 - **Keep your languages.** Player remembers the audio and subtitle languages you choose for the next episode. Change the subtitle font, size, outline and position in **Settings → Subtitles**.
 - **Keep a scene.** Bookmark a moment with **B**. To save a clip, right-click and choose **Export clip** for the current subtitle line, the last 10, 20 or 60 seconds, or a range you trim.
+- **Repeat a line.** Press **L** where a passage starts and again where it ends. Player loops it until you press **L** a third time or seek outside it. Drag either end on the timeline to adjust it.
 - **Fall asleep to it.** **Playback → Sleep Timer** stops after a set time, up to three episodes or the whole folder, and saves your place.
 
 ![The sync timeline: subtitle lines placed on the audio waveform below a scene from Tears of Steel, with Audio and Subtitles offsets](site/media/subtitle-sync.webp)
 
 ## Create subtitles on your computer
 
-[Player Dev](#build-from-source) can make subtitles in the language you want, even if the video has none. Player 1.9.0 and earlier don't have this command.
+Player can make subtitles in the language you want, even if the video has none.
 
 1. Open a local video, right-click it and choose **Subtitles → Create subtitles…**.
 2. Check **Subtitles in** and **Made from**. Player can transcribe the audio, translate a text subtitle track, or do both.
@@ -91,7 +92,7 @@ The [guide](src/desktop/README.md) covers the rest: Picture in Picture, themes, 
 
 ## Upgrading
 
-Back up your profile and keep the previous app until you've checked your history, playback positions and preferences.
+Back up your profile and keep the previous app until you've checked your history, playback positions and preferences. Player 1.10.0 moves your profile to [a new folder](src/desktop/README.md) the first time it opens, and earlier versions start with an empty profile after that.
 
 <details>
 <summary>From an earlier version of Player</summary>

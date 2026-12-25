@@ -4,6 +4,37 @@ Player shows these notes in **Settings → Updates → What’s New** and **Help
 
 Give each version a `## X.Y.Z (YYYY-MM-DD)` heading, newest first, with the planned release date. Inside it, use `###` headings, paragraphs and single-level `-` lists with bold, code and links. Leave downloads and install steps to the GitHub release. Player also reads that page to preview an available update, skipping sections whose heading starts with Install, Upgrading or Download.
 
+## 1.10.0 (2026-12-25)
+
+### Create subtitles on your computer
+
+Right-click a video and choose **Subtitles → Create subtitles…** to get subtitles in the language you want, even if the video has none. Pick the language under **Subtitles in** and what to make them from under **Made from**. Player transcribes the audio, translates a text subtitle track, or transcribes and then translates. Click **Create** and keep watching. The new track appears next to the ones you had.
+
+When Whisper runs a question and its reply together, Player separates them, so each speaker gets their own caption or a line that starts with a dash.
+
+The first time, Player lists the models it needs and their size, and asks before downloading them. After that, everything works offline and your audio and subtitles stay on your computer. **Settings → Subtitles → Offline models** shows how much space they use, and **Manage models…** deletes the ones you don’t need. Speed depends on your computer, and transcribing then translating takes longest.
+
+### Loop a passage
+
+Press **L** to mark where a passage starts, **L** again to mark its end and start looping, and **L** once more to stop. The timeline highlights the passage, and you can drag either end to adjust it. Seeking outside the passage clears the loop. The same commands are in the **Playback** menu and the right-click menu.
+
+### Settings
+
+- Click outside Settings to close it. It stays open while a theme, a typed API key or a subtitle font hasn’t been applied yet.
+- The **Crossfade** slider snaps to whole seconds.
+- **Preferred language** is now in **Settings → Subtitles** and sets the default for new videos, created subtitles and OpenSubtitles searches.
+
+### Your profile moves to a new folder
+
+The first time 1.10.0 opens, it moves your settings, History, saved progress, downloaded subtitles and OpenSubtitles sign-in to a folder named `406labs/Player`, and updates the saved paths that point into it. Nothing stays in the old folder, so going back to 1.9.0 or earlier starts with an empty profile. Back up your profile before you update if you might go back.
+
+### Fixes
+
+- Chinese subtitles no longer appear as empty boxes on macOS or on Linux systems without Chinese fonts.
+- On Windows and Linux, going back to History from a full-screen video now leaves full screen, so the window controls and menu bar return.
+- History announces an available update each time Player opens, not only the first time it finds the version.
+- The prompt to load the next video keeps its wording while it closes.
+
 ## 1.9.0 (2026-12-22)
 
 ### Sleep timer
