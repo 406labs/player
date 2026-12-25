@@ -672,18 +672,28 @@ int Playback::loudnessStream(int trackId) const {
     }
     return -1;
 }
+namespace {
+// mpv's own A-B loop returns to the start once playback reaches the end, rebuilding the filters
+// at their written values. Writing a gain changed in place this long before then is in time.
+constexpr double loopLead = .6;
+}
+bool Playback::nearLoopEnd() const {
+    return abLoop.looping() && position < abLoop.end() && abLoop.end() - position < loopLead * speed();
+}
+bool Playback::shortLoop() const {
+    return abLoop.looping() && abLoop.end() - abLoop.start() < 3 * loopLead * speed();
+}
 bool Playback::applyLoudness(double dB, bool rewrite) {
     if (!loaded) return true;
-    // mpv's own A-B loop rebuilds the filters at their written values before Player hears of the
-    // seek, and the repeat would start at the old gain. While it loops, the gain moves once, written.
-    const bool looping = abLoop.looping();
-    if (looping && !rewrite) return false;
+    // Just before the loop returns, the gain holds at what was written, so the repeat starts there.
+    if (nearLoopEnd() && !shortLoop()) return false;
     const bool installed = active->equalizer->isInstalled();
     const bool done = active->equalizer->setGain(dB, rewrite);
-    if (looping) writeGain();
+    // A loop too short to hold in writes every step.
+    if (shortLoop()) writeGain();
     // mpv appends a new chain after the playing fades.
     if (!installed && active->equalizer->isInstalled()) placeSleepFade();
-    return done || looping;
+    return done || shortLoop();
 }
 void Playback::writeGain() {
     if (active->equalizer->gainPending()) active->equalizer->commit();
@@ -1400,6 +1410,7 @@ void Playback::drain() {
     }
     updateBlend();
     updateSleep();
+    if (loaded && nearLoopEnd()) writeGain();
     if (dirty) emit changed();
 }
 void Playback::updateSleep() {

@@ -271,11 +271,11 @@ void Loudness::rampTo(double value) {
 }
 
 void Loudness::step() {
-    ++steps;
-    const bool last = steps >= rampSteps;
-    // A step mpv refuses is left to the next one. Only the last one has to be written.
-    const double value = last ? target : std::round((from + (target - from) * steps / rampSteps) * 100) / 100;
-    if (apply(value, last)) applied = value;
-    if (last) ramp.stop();
+    const bool last = steps + 1 >= rampSteps;
+    const double value = last ? target : std::round((from + (target - from) * (steps + 1) / rampSteps) * 100) / 100;
+    // A step that can't be applied yet is tried again, so the level never jumps ahead.
+    if (!apply(value, last)) return;
+    applied = value;
+    if (++steps >= rampSteps) ramp.stop();
     emit changed();
 }

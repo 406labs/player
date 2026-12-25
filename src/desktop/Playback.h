@@ -293,6 +293,9 @@ private:
     bool applyLoudness(double dB, bool rewrite);
     // Writes a gain changed in place into the filters, so mpv rebuilding them keeps it.
     void writeGain();
+    // Whether mpv's A-B loop is about to return to its start, and whether it is too short to wait for.
+    bool nearLoopEnd() const;
+    bool shortLoop() const;
     // The sleep timer's fade, on the open file and on a track still fading out under it.
     struct SleepFade {
         // A fade at the end of the last file, rather than one where a minute timer fired.

@@ -55,8 +55,8 @@ class Loudness final : public QObject {
     Q_PROPERTY(QString measuring READ measuring NOTIFY changed)
     Q_PROPERTY(int runs MEMBER runs NOTIFY changed)
 public:
-    // Applies a gain to the playing file. False when it has to wait for the next step;
-    // rewrite asks for it to be written even so.
+    // Applies a gain to the playing file. False when it has to wait, and the same step is tried
+    // again on the next tick; rewrite asks for the last one to be written if mpv refuses it.
     using Apply = std::function<bool(double dB, bool rewrite)>;
     explicit Loudness(Apply apply);
     ~Loudness() override;

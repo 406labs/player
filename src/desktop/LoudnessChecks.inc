@@ -168,38 +168,39 @@
             }
             qInfo("PASS a measured video starts corrected and isn't measured again");
 
-            // mpv's own A-B loop rebuilds the filters without Player, so a gain that changes while it
-            // loops is written right away, and the repeat never plays at the old one.
+            // mpv's own A-B loop rebuilds the filters without Player, at their written values. A gain
+            // that changes while it loops still ramps, and is written before each return to the start.
             auto &loop = player.abLoop;
             player.seek(1);
             if (!until("a video plays before an A-B loop", [&] { return player.position > 1.2 && player.position < 3; })) return false;
             loop.cycle();
             if (!until("the loop's end comes later", [&] { return player.position > 7; })) return false;
             loop.cycle();
-            if (!until("the A-B loop runs", [&] { return loop.looping() && player.position < 7; })) return false;
-            // Read the filters the moment the ramp lands, before any repeat could write them.
-            QByteArray landed;
-            prefs->setProperty("evenLoudness", false);
-            if (!until("switching off in a loop ramps to the uncorrected level", [&] {
-                    if (applied() != 0) return false;
-                    landed = filters();
-                    return true;
-                })) return false;
-            if (landed.contains("volume@gain")) {
-                qCritical() << "FAIL the uncorrected level is written when the ramp lands in a loop" << landed;
-                return false;
-            }
-            prefs->setProperty("evenLoudness", true);
-            if (!until("switching on in a loop ramps to the corrected level", [&] {
-                    if (!same(applied(), raised)) return false;
-                    landed = filters();
-                    return true;
-                })) return false;
-            if (!landed.contains("volume=" + QByteArray::number(raised, 'f', 2) + "dB")) {
-                qCritical() << "FAIL the corrected level is written when the ramp lands in a loop" << landed;
-                return false;
-            }
-            qInfo("PASS a gain that lands in a loop is written into the filters");
+            if (!until("the A-B loop runs from its start", [&] { return loop.looping() && player.position < loop.start() + 1; })) return false;
+            const auto rampsInLoop = [&](bool on, double to, const char *name) {
+                bool between = false, written = false;
+                double landedAt = -1;
+                prefs->setProperty("evenLoudness", on);
+                const bool passed = until(name, [&] {
+                    between |= std::abs(applied() - to) > .5 && std::abs(applied() - (raised - to)) > .5;
+                    if (landedAt < 0 && same(applied(), to)) landedAt = player.position;
+                    // Read the filters just before the return, after the ramp landed in this pass.
+                    if (landedAt >= 0 && player.position > landedAt && loop.end() - player.position < .5) {
+                        const auto chain = filters();
+                        written = to == 0 ? !chain.contains("volume@gain") : chain.contains("volume=" + QByteArray::number(to, 'f', 2) + "dB");
+                        return true;
+                    }
+                    return false;
+                });
+                if (!passed) return false;
+                if (!between || !written) {
+                    qCritical() << "FAIL" << name << "ramp" << between << "written before the return" << written << filters();
+                    return false;
+                }
+                return true;
+            };
+            if (!rampsInLoop(false, 0, "switching off in a loop ramps and is written before the return") ||
+                !rampsInLoop(true, raised, "switching on in a loop ramps and is written before the return")) return false;
             loop.cycle();
             if (!until("the A-B loop clears", [&] { return !loop.active(); })) return false;
 
