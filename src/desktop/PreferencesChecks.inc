@@ -570,7 +570,7 @@
                 })) return false;
                 auto *reset = item("resetSubtitles");
                 reset->forceActiveFocus(Qt::TabFocusReason);
-                if (!until("the style and timing reset is reachable below model setup", [&] { return inView(reset); })) return false;
+                if (!until("the keyboard reaches the appearance reset", [&] { return inView(reset); })) return false;
             }
             auto number = [&](const char *key) {
                 double value = -1;

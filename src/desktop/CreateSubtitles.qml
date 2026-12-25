@@ -12,7 +12,6 @@ PanelPopup {
     focus: true
     background: Rectangle { color: ui.background; border.color: ui.track; radius: 12 }
 
-    property bool options: false
     property var consent: null
     // Opened from the message that says subtitles are ready.
     property bool showResult: false
@@ -40,7 +39,6 @@ PanelPopup {
     }
     onAboutToShow: {
         creation.refresh()
-        options = creation.needsLanguage
         consent = null
         scroll.contentItem.contentY = 0
     }
@@ -51,7 +49,6 @@ PanelPopup {
     Connections {
         target: creation
         function onChanged() {
-            if (creation.needsLanguage && panel.opened) panel.options = true
             // The question is about files that no longer match the choices.
             if (panel.consent && creation.missing.ids.join() !== panel.consent.ids.join()) panel.consent = null
         }
@@ -129,43 +126,14 @@ PanelPopup {
                         currentIndex: creation.sources.findIndex(item => item.key === creation.source)
                         onChosen: index => creation.source = creation.sources[index].key
                     }
-                    Button {
-                        id: toggle
-                        objectName: "createOptions"
-                        visible: !creation.busy
-                        padding: 0; leftPadding: 0; rightPadding: 6; height: 20
-                        text: qsTr("Options")
-                        Accessible.description: panel.options ? qsTr("Options expanded") : qsTr("Options collapsed")
-                        onClicked: {
-                            panel.options = !panel.options
-                            // In a small window they open below what's visible.
-                            if (panel.options) Qt.callLater(() => { body.forceLayout(); scroll.reveal(more) })
-                        }
-                        background: Rectangle {
-                            radius: 5; color: "transparent"
-                            border.color: toggle.visualFocus ? ui.accent : "transparent"
-                        }
-                        contentItem: Row {
-                            spacing: 4
-                            Glyph {
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: 12; height: 12; symbol: "later"; rotation: panel.options ? 90 : 0
-                                ink: toggle.hovered ? ui.text : ui.muted
-                            }
-                            SettingsText {
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: implicitWidth; secondary: !toggle.hovered; text: toggle.text
-                            }
-                        }
-                    }
                     Column {
                         id: more
-                        visible: panel.options && !creation.busy
+                        visible: !creation.busy && creation.asksLanguage
                         width: parent.width; spacing: 11
                         SettingsChoice {
                             id: spoken
                             objectName: "createLanguage"
-                            label: creation.transcribes ? qsTr("Spoken language") : qsTr("Subtitle language")
+                            label: creation.transcribes ? qsTr("Spoken language") : qsTr("Written in")
                             labelWidth: target.labelWidth; height: 28
                             model: (creation.transcribes ? [] : [qsTr("Auto")]).concat(panel.languages.map(item => item.name))
                             currentIndex: panel.languages.findIndex(item => item.code === creation.language) + (creation.transcribes ? 0 : 1)
@@ -260,6 +228,7 @@ PanelPopup {
                         SettingsText {
                             objectName: "createSettings"
                             x: quality.stacked ? 0 : target.labelWidth + 8; width: parent.width - x
+                            visible: creation.transcribes
                             secondary: true; textFormat: Text.StyledText; linkColor: ui.accent
                             text: qsTr("Use other models or your own files in <a href='models'>Settings</a>.")
                             onLinkActivated: { panel.close(); panel.settingsRequested() }
@@ -289,11 +258,11 @@ PanelPopup {
                 }
                 SubtitleResult {
                     service: subtitleTranslation; saveName: "translationSave"
-                    visible: !!subtitleTranslation.resultPath && !creation.busy && !panel.consent
+                    visible: panel.resultOnly && !!subtitleTranslation.resultPath
                 }
                 SubtitleResult {
                     service: transcription; saveName: "transcriptionSave"
-                    visible: !!transcription.resultPath && !creation.busy && !panel.consent
+                    visible: panel.resultOnly && !!transcription.resultPath
                 }
                 SettingsButton {
                     objectName: "createAnother"

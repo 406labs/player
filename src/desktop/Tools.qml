@@ -7,6 +7,7 @@ PanelPopup {
     required property bool transcriptEnabled
     signal downloadRequested()
     signal creationRequested()
+    signal creationSaveRequested()
     signal syncRequested(bool visual)
     signal audioSyncRequested()
     property string page: ""
@@ -135,6 +136,14 @@ PanelPopup {
                     visible: !tools.audio && playback.hasVideo
                     text: creation.suggestion ? qsTr("Create %1 subtitles…").arg(creation.suggestion) : qsTr("Create subtitles…")
                     onClicked: { tools.close(); tools.creationRequested() }
+                }
+                ActionRow {
+                    objectName: "saveCreated"
+                    readonly property bool unsaved: (!!subtitleTranslation.resultPath && !subtitleTranslation.saved) ||
+                                                    (!!transcription.resultPath && !transcription.saved)
+                    visible: !tools.audio && unsaved && !creation.busy
+                    text: qsTr("Save created subtitles…")
+                    onClicked: { tools.close(); tools.creationSaveRequested() }
                 }
                 ActionRow {
                     visible: !tools.audio

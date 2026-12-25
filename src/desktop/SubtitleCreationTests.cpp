@@ -183,8 +183,10 @@ int main(int argc, char **argv) {
     texts[2] = off;
     refresh();
     CHECK(creation.source() == "text-1"); // The language that's spoken.
+    CHECK(!creation.asksLanguage() && creation.sources()[1].toMap()["name"] == "German subtitles");
     creation.setTarget("ja");
-    CHECK(creation.source() == "audio" && !creation.plan().contains("translate"));
+    CHECK(creation.source() == "audio" && !creation.plan().contains("translate") && creation.asksLanguage());
+    CHECK(creation.sources().size() == 3); // Japanese subtitles can't become Japanese ones.
     creation.setSource("text-1");
     CHECK(!creation.issue().isEmpty());
     creation.start();
@@ -197,6 +199,13 @@ int main(int argc, char **argv) {
     texts = {text("spa", true)};
     refresh();
     CHECK(creation.suggestion().isEmpty());
+    texts = {text("und", true)};
+    refresh();
+    creation.reset();
+    CHECK(!creation.transcribes() && creation.asksLanguage() && creation.language() == "auto");
+    texts = {text("spa", true)};
+    refresh();
+    creation.reset();
 
     // The language to create, in order of preference.
     const auto target = [&](const char *key, const QVariant &value) {
@@ -256,6 +265,7 @@ int main(int argc, char **argv) {
     // The transcript is there already, so translating is all that's left.
     creation.setTarget("fr");
     CHECK(creation.source() == texts[0].toMap()["key"] && !creation.transcribes());
+    CHECK(creation.sources().size() == 2); // Not the Spanish translation.
     creation.start();
     creation.subtitleChosen();
     CHECK(until(idle) && created == 2 && texts.size() == 3 && shown() == "Spanish · Translated from Japanese");

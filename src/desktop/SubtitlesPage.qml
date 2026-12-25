@@ -19,10 +19,13 @@ Column {
             onChosen: index => prefs.subtitleLanguage = index - 1
         }
         SettingsText {
-            secondary: true
-            text: prefs.subtitleLanguage < 0
-                ? qsTr("Automatic uses your last remembered subtitle language for playback, searches and new subtitles.")
-                : qsTr("Used for playback, OpenSubtitles searches and translations. You can choose a different language each time.")
+            objectName: "languageNote"
+            secondary: true; textFormat: Text.StyledText; linkColor: ui.accent
+            text: (prefs.subtitleLanguage < 0
+                ? qsTr("Automatic uses your last remembered subtitle language for playback, new subtitles and %1 searches.")
+                : qsTr("Used for playback, new subtitles and %1 searches. You can choose a different language each time."))
+                .arg("<a href='online'>OpenSubtitles</a>")
+            onLinkActivated: page.downloads()
         }
         SettingsText {
             objectName: "rememberedSubtitles"
@@ -31,7 +34,23 @@ Column {
         }
     }
     SettingsCard {
-        SettingsText { heading: true; text: qsTr("Subtitle appearance") }
+        Item {
+            width: parent.width; height: Math.max(appearance.height, reset.height)
+            SettingsText {
+                id: appearance
+                anchors.verticalCenter: parent.verticalCenter
+                width: parent.width - reset.width - 10
+                heading: true; text: qsTr("Subtitle appearance")
+            }
+            SettingsButton {
+                id: reset
+                objectName: "resetSubtitles"
+                anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                height: 25; text: qsTr("Restore defaults")
+                Accessible.name: qsTr("Restore default subtitle appearance")
+                onClicked: prefs.resetSubtitles()
+            }
+        }
         Item {
             width: parent.width; height: 20
             SettingsText { text: qsTr("Font"); width: 148; anchors.verticalCenter: parent.verticalCenter }
@@ -84,14 +103,5 @@ Column {
         id: models
         objectName: "offlineModels"
         onReveal: section => page.reveal(section)
-    }
-    SettingsText {
-        secondary: true; textFormat: Text.StyledText; linkColor: ui.accent
-        text: qsTr("Set up subtitle downloads in <a href='online'>OpenSubtitles settings</a>.")
-        onLinkActivated: parent.downloads()
-    }
-    SettingsButton {
-        objectName: "resetSubtitles"; text: qsTr("Restore subtitle style and timing")
-        onClicked: { prefs.resetSubtitles(); subtitleSync.resetOptions() }
     }
 }

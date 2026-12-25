@@ -247,12 +247,14 @@ There are three ways to get there:
 
 Click **Create** and keep watching. The progress indicator shows the current step and, once Player can tell, about how much time is left. Click it for details or **×** to cancel. If you cancel during the second step, the transcribed track stays. Changing the video, or the audio track while Player is listening to it, also stops the job.
 
-The new track appears in the picker with a name that says how it was made, such as **Japanese · Transcribed** or **Spanish · Translated from Japanese**. Player switches to it unless you chose another track or turned subtitles off in the meantime. Open the result to **Save beside video** or **Choose folder…**. Player never overwrites a file, and your original subtitles don’t change. You can adjust timing in visual sync and export clips with the new subtitles.
+The new track appears in the picker with a name that says how it was made, such as **Japanese · Transcribed** or **Spanish · Translated from Japanese**. Player switches to it unless you chose another track or turned subtitles off in the meantime. Click **Subtitles ready**, or choose **Save created subtitles…** in the picker later, to save a copy with **Save beside video** or **Choose folder…**. Player never overwrites a file, and your original subtitles don’t change. You can adjust timing in visual sync and export clips with the new subtitles.
 
-**Options** has two more choices:
+Starting from audio adds two choices:
 
-- **Spoken language** or **Subtitle language.** Player reads the track’s language tag. Without one, it samples the audio and opens this list if the result is uncertain. If the tag is wrong, choose the language here. For audio, **Auto** ignores the tag and listens.
-- **Recommended** or **Faster.** Faster needs less memory and makes more mistakes. This applies to transcription.
+- **Spoken language.** Player reads the track’s language tag. Without one, it samples the audio and asks if the result is uncertain. If the tag is wrong, choose the language here. **Auto** ignores the tag and listens.
+- **Recommended** or **Faster.** Faster needs less memory and makes more mistakes.
+
+For subtitles without a language tag, **Written in** lets you say which language they’re in.
 
 #### Models
 
@@ -297,7 +299,7 @@ As a guide, these are results from one fast Mac, an M4 Pro with 24 GB of memory.
 | Translate a 46-minute episode, graphics processor | About 3 minutes | About 1.5 GB |
 | The same translation, main processor only | About 6 to 8 minutes | About 2.8 GB |
 
-If a job is too slow or runs out of memory, close other apps. To transcribe, you can also choose **Faster** in **Options**, which uses Small Q5. It’s less accurate but needs less memory. On the main processor alone, it took less than half as long as Turbo. Player warns you before it starts if a model probably won’t fit in the memory that’s free. You can cancel at any time and keep watching.
+If a job is too slow or runs out of memory, close other apps. To transcribe, you can also choose **Faster**, which uses Small Q5. It’s less accurate but needs less memory. On the main processor alone, it took less than half as long as Turbo. Player warns you before it starts if a model probably won’t fit in the memory that’s free. You can cancel at any time and keep watching.
 
 ### Timing, clips and episode skipping
 

@@ -348,6 +348,7 @@ FocusScope {
         transcriptEnabled: root.transcriptEnabled
         onDownloadRequested: downloads.open()
         onCreationRequested: root.openCreation()
+        onCreationSaveRequested: creationPanel.show(true)
         onSyncRequested: visual => root.openSync(visual)
         onAudioSyncRequested: root.toggleAudioSync()
         objectName: "tools"

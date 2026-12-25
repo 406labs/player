@@ -36,8 +36,7 @@
                 return item("createSourceInput")->property("displayText").toString().startsWith("Audio") &&
                        item("createPlan")->isVisible() && item("createEffort")->property("text").toString().contains("two heavy jobs") &&
                        item("createDownload")->isVisible() && item("createDownload")->property("text").toString().contains(creation->missing()["size"].toString()) &&
-                       item("createOptions")->mapToScene({}).y() < item("createPlan")->mapToScene({}).y() &&
-                       !item("createLanguage")->isVisible();
+                       item("createLanguage")->isVisible() && item("createModel")->mapToScene({}).y() < item("createPlan")->mapToScene({}).y();
             })) return false;
             if (!output.isEmpty()) capture().save(output + ".create.png");
             QMetaObject::invokeMethod(item("createStart"), "clicked");
@@ -52,13 +51,12 @@
             QMetaObject::invokeMethod(choice, "clicked");
             if (!until("subtitle picker reopens the same panel", showing)) return false;
             creation->setSource("audio");
-            QMetaObject::invokeMethod(item("createOptions"), "clicked");
             const auto quality = [&](int index) -> QQuickItem * {
                 for (auto *card : item("createQualities")->childItems())
                     if (card->objectName() == QString("createQuality%1").arg(index)) return card;
                 return nullptr;
             };
-            if (!until("Options reveals the spoken language and the model", [&] {
+            if (!until("audio asks for the spoken language and the quality", [&] {
                 return item("createLanguage")->isVisible() && item("createModel")->isVisible() && quality(1);
             })) return false;
             const auto usual = creation->model();
@@ -71,10 +69,10 @@
             keyPress(Qt::Key_Left);
             keyPress(Qt::Key_Return);
             if (!until("the arrow keys reach the other quality", [&] { return creation->model() == usual && quality(0)->hasActiveFocus(); })) return false;
-            item("createOptions")->forceActiveFocus(Qt::OtherFocusReason);
+            item("createTargetInput")->forceActiveFocus(Qt::OtherFocusReason);
             if (!output.isEmpty()) capture().save(output + ".options.png");
             QMetaObject::invokeMethod(item("createSettings"), "linkActivated", Q_ARG(QString, "models"));
-            if (!until("Options leads to the models in Settings", [&] {
+            if (!until("the panel leads to the models in Settings", [&] {
                 auto *models = item("offlineModels");
                 auto *scroll = item("settingsScroll");
                 if (dialog->property("visible").toBool() || !settingsDialog->property("opened").toBool() || !models || !scroll) return false;

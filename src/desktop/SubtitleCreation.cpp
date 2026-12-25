@@ -31,8 +31,8 @@ QString trackName(const QVariantMap &track) {
     const auto code = languageOf(track);
     const auto title = track.value("title").toString();
     if (track.value("generated").toBool()) return title;
-    if (code.isEmpty()) return track.value("label").toString();
-    return title.isEmpty() || title.compare(name(code), Qt::CaseInsensitive) == 0 ? name(code)
+    if (code.isEmpty()) return SubtitleCreation::tr("Subtitles · %1").arg(track.value("label").toString());
+    return title.isEmpty() || title.compare(name(code), Qt::CaseInsensitive) == 0 ? SubtitleCreation::tr("%1 subtitles").arg(name(code))
                                                                                   : name(code) + QStringLiteral(" · ") + title;
 }
 }
@@ -143,15 +143,21 @@ QVariantList SubtitleCreation::sources() const {
     QVariantList result;
     if (transcription.available()) {
         const auto code = languageOf(audio);
+        const auto detail = code.isEmpty() ? audio.value("title").toString() : name(code);
         result.append(QVariantMap{{"key", audioSource},
-            {"name", tr("Audio · %1").arg(code.isEmpty() ? audio.value("label").toString() : name(code))}});
+            {"name", detail.isEmpty() || detail.compare("audio", Qt::CaseInsensitive) == 0 ? tr("Audio") : tr("Audio · %1").arg(detail)}});
     }
+    QVariantList others;
     for (const auto &entry : subtitles) {
         const auto fields = entry.toMap();
-        if (LocalTranslation::issue(media, fields).isEmpty())
-            result.append(QVariantMap{{"key", fields.value("key")}, {"name", tr("Subtitles · %1").arg(trackName(fields))}});
+        if (!LocalTranslation::issue(media, fields).isEmpty()) continue;
+        // Subtitles already in the chosen language have nothing to translate,
+        // and a translation is better made from what it was translated from.
+        const bool useful = fields.value("key") == from || (languageOf(fields) != to && !fields.contains("translationId"));
+        auto &list = useful ? result : others;
+        list.append(QVariantMap{{"key", fields.value("key")}, {"name", trackName(fields)}});
     }
-    return result;
+    return result.isEmpty() ? others : result;
 }
 
 QVariantList SubtitleCreation::targets() const {
@@ -185,6 +191,10 @@ void SubtitleCreation::setSource(const QString &key) {
 
 QVariantList SubtitleCreation::languages() const {
     return transcribes() ? transcription.languages() : translation.languages();
+}
+
+bool SubtitleCreation::asksLanguage() const {
+    return !from.isEmpty() && (transcribes() || !SubtitleLanguage::translationCodes().contains(languageOf(track(from))));
 }
 
 QString SubtitleCreation::language() const {
@@ -248,7 +258,7 @@ QString SubtitleCreation::memoryWarning() const {
     const auto light = speech.faster();
     const auto *lighter = hearing > freeMemory ? speech.find(light) : nullptr;
     if (!lighter || lighter->memory >= hearing || lighter->unsupported.contains(language())) return text;
-    return text + QLatin1Char(' ') + tr("You can also choose Faster in Options.");
+    return text + QLatin1Char(' ') + tr("You can also choose Faster.");
 }
 
 QString SubtitleCreation::issue() const {

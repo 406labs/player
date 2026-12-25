@@ -89,7 +89,8 @@
             QMetaObject::invokeMethod(picker, "clicked");
             if (!until("the panel opens in Spanish from the picker", [&] {
                 return showing() && item("createTargetInput")->property("displayText") == "Spanish" &&
-                       item("createSourceInput")->property("displayText") == "Subtitles · English" &&
+                       item("createSourceInput")->property("displayText") == "English subtitles" &&
+                       !item("createLanguage")->isVisible() && !item("createModel")->isVisible() &&
                        item("createPlan")->property("text").toString().contains("translate the English subtitles into Spanish");
             })) return false;
             creation->setSource("audio");
@@ -242,8 +243,12 @@
             })) return false;
             if (!player.paused) player.togglePause();
             QMetaObject::invokeMethod(&root, "openCreation");
-            if (!until("a restored translation can be saved", [&] {
-                return showing() && item("translationSave")->isVisible() && item("createForm")->isVisible();
+            if (!until("the form has nothing about earlier subtitles", [&] {
+                return showing() && !item("translationSave")->isVisible() && item("createForm")->isVisible();
+            }) || !closeDialog()) return false;
+            QMetaObject::invokeMethod(item("saveCreated"), "clicked");
+            if (!until("the picker offers to save a restored translation", [&] {
+                return showing() && item("translationSave")->isVisible() && !item("createForm")->isVisible();
             }) || !closeDialog()) return false;
             for (const auto &entry : speech->items())
                 if (entry.toMap()["ready"].toBool()) return false;

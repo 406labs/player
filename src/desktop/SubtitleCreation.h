@@ -14,6 +14,7 @@ class SubtitleCreation final : public QObject {
     Q_PROPERTY(QString source READ source WRITE setSource NOTIFY changed)
     Q_PROPERTY(QVariantList languages READ languages NOTIFY changed)
     Q_PROPERTY(QString language READ language WRITE setLanguage NOTIFY changed)
+    Q_PROPERTY(bool asksLanguage READ asksLanguage NOTIFY changed)
     Q_PROPERTY(QVariantList qualities READ qualities NOTIFY changed)
     Q_PROPERTY(QString model READ model NOTIFY changed)
     Q_PROPERTY(QString modelName READ modelName NOTIFY changed)
@@ -39,6 +40,8 @@ public:
     void clear();
     void subtitleChosen();
 
+    // Text with a known language needs no question about it.
+    bool asksLanguage() const;
     bool available() const { return !sources().isEmpty(); }
     QVariantList targets() const;
     QString target() const { return to; }
