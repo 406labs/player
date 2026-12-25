@@ -557,12 +557,12 @@
                 model->forceActiveFocus(Qt::TabFocusReason);
                 keyPress(Qt::Key_Up);
                 if (!until("changing the default swaps the file actions without downloading", [&] {
-                    return QSettings().value("transcription/preferred") == "small" && control("downloadModel-small") &&
+                    return QSettings().value("transcription/choice") == "faster" && control("downloadModel-small") &&
                            !control("downloadModel-turbo") && !detector->isVisible();
                 })) return false;
                 keyPress(Qt::Key_Down);
                 if (!until("the recommended model can be restored", [&] {
-                    return QSettings().value("transcription/preferred") == "turbo" && control("linkModel-turbo");
+                    return QSettings().value("transcription/choice") == "recommended" && control("linkModel-turbo");
                 })) return false;
                 auto *reset = item("resetSubtitles");
                 reset->forceActiveFocus(Qt::TabFocusReason);
