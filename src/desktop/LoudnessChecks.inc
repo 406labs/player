@@ -177,14 +177,29 @@
             if (!until("the loop's end comes later", [&] { return player.position > 7; })) return false;
             loop.cycle();
             if (!until("the A-B loop runs", [&] { return loop.looping() && player.position < 7; })) return false;
+            // Read the filters the moment the ramp lands, before any repeat could write them.
+            QByteArray landed;
             prefs->setProperty("evenLoudness", false);
-            if (!until("switching off in a loop writes the uncorrected level once the ramp ends", [&] {
-                    return applied() == 0 && !filters().contains("volume@gain");
+            if (!until("switching off in a loop ramps to the uncorrected level", [&] {
+                    if (applied() != 0) return false;
+                    landed = filters();
+                    return true;
                 })) return false;
+            if (landed.contains("volume@gain")) {
+                qCritical() << "FAIL the uncorrected level is written when the ramp lands in a loop" << landed;
+                return false;
+            }
             prefs->setProperty("evenLoudness", true);
-            if (!until("switching on in a loop writes the corrected level once the ramp ends", [&] {
-                    return same(applied(), raised) && filters().contains("volume=" + QByteArray::number(raised, 'f', 2) + "dB");
+            if (!until("switching on in a loop ramps to the corrected level", [&] {
+                    if (!same(applied(), raised)) return false;
+                    landed = filters();
+                    return true;
                 })) return false;
+            if (!landed.contains("volume=" + QByteArray::number(raised, 'f', 2) + "dB")) {
+                qCritical() << "FAIL the corrected level is written when the ramp lands in a loop" << landed;
+                return false;
+            }
+            qInfo("PASS a gain that lands in a loop is written into the filters");
             loop.cycle();
             if (!until("the A-B loop clears", [&] { return !loop.active(); })) return false;
 
