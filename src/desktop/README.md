@@ -290,7 +290,7 @@ As a guide, these are results from one fast Mac, an M4 Pro with 24 GB of memory.
 | Translate a 46-minute episode, graphics processor | About 3 minutes | About 1.5 GB |
 | The same translation, main processor only | About 6 to 8 minutes | About 2.8 GB |
 
-If a job is too slow or runs out of memory, close other apps or choose **Small Q5**. It needs less memory, took less than half as long in the same test and is less accurate. You can cancel at any time and keep watching.
+If a job is too slow or runs out of memory, close other apps. When generating, you can also choose **Small Q5**, which is less accurate but needs less memory. On the main processor alone, it took less than half as long as Turbo. You can cancel at any time and keep watching.
 
 ### Timing, clips and episode skipping
 

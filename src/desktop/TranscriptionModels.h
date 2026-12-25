@@ -75,6 +75,7 @@ private:
     QString managedPath(const Model &model) const;
     bool managed(const Model &model) const;
     bool installed(const Model &model) const;
+    bool listed(const Model &model) const;
     // The older installed models this one would replace, newest first.
     QStringList predecessors(const Model &model) const;
     // The model to use for one offered today: itself, or an older one until

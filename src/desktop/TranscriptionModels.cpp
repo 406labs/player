@@ -70,7 +70,7 @@ QString TranscriptionModels::detector() const {
 QStringList TranscriptionModels::supporting(const QString &language) const {
     QStringList names;
     for (const auto &model : catalog.models)
-        if (!model.detector && model.replacedBy.isEmpty() && !model.unsupported.contains(language)) names << model.name;
+        if (!model.detector && listed(model) && !model.unsupported.contains(language)) names << model.name;
     return names;
 }
 
@@ -99,6 +99,12 @@ QStringList TranscriptionModels::predecessors(const Model &model) const {
         found += predecessors(old);
     }
     return found;
+}
+
+// Old models show only while they're on disk. Until one is updated it stands
+// in for its replacement.
+bool TranscriptionModels::listed(const Model &model) const {
+    return installed(model) || active == model.id || (model.replacedBy.isEmpty() && predecessors(model).isEmpty());
 }
 
 void TranscriptionModels::notify() {
@@ -156,9 +162,7 @@ QVariantList TranscriptionModels::items() const {
     QVariantList list;
     QSettings prefs;
     for (const auto &m : catalog.models) {
-        // Old models show only while they're on disk. Until one is updated
-        // it stands in for its replacement.
-        if (!m.replacedBy.isEmpty() ? !installed(m) && active != m.id : !installed(m) && active != m.id && !predecessors(m).isEmpty()) continue;
+        if (!listed(m)) continue;
         const auto linked = prefs.value(key(m.id) + "link").toString();
         const auto file = resolve(m.id);
         const bool ready = !file.path.isEmpty(), managed = this->managed(m);

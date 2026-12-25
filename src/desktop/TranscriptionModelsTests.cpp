@@ -249,6 +249,8 @@ int main(int argc, char **argv) {
         CHECK(updated.preferred() == "one" && QFileInfo::exists(kept) && shown(updated) == "one quick");
         CHECK(offer(updated, "one") == "THREE" && offer(updated, "quick").isEmpty());
         CHECK(updated.items().first().toMap()["role"] == "Recommended");
+        // Advice names only models the list shows.
+        CHECK(updated.supporting("yue") == QStringList({"ONE", "QUICK"}));
         CHECK(updated.missing("one", false).value("bytes").toLongLong() == 0);
         updated.setInUse("one", false);
         updated.update("one");
@@ -270,6 +272,7 @@ int main(int argc, char **argv) {
         updated.update("one");
         CHECK(until(done) && updated.error().isEmpty() && updated.preferred() == "three" && switched == 1);
         CHECK(!QFileInfo::exists(kept) && shown(updated) == "three quick" && offer(updated, "three").isEmpty());
+        CHECK(updated.supporting("yue") == QStringList({"THREE", "QUICK"}));
         updated.remove("three");
         CHECK(updated.preferred() == "three" && updated.resolve("three").path.isEmpty());
         // A linked file is the user's own.
