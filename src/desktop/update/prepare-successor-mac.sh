@@ -6,7 +6,7 @@ source_app=${1:?provide the qualified Player Dev.app}
 out=${2:?provide a fresh output directory}
 version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$source_app/Contents/Info.plist")
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-(beta|rc)\.[1-9][0-9]*)?$ ]] || { echo "Unsupported version." >&2; exit 1; }
-[[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$source_app/Contents/Info.plist")" == com.406labs.player.qt-prototype ]]
+[[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$source_app/Contents/Info.plist")" == com.406labs.player.dev ]]
 codesign --verify --deep --strict "$source_app"
 mkdir "$out"
 app="$out/Player.app"

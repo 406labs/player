@@ -142,6 +142,9 @@ if(BUILD_TESTING)
     add_executable(open-subtitles-tests OpenSubtitlesTests.cpp OpenSubtitlesData.cpp)
     target_link_libraries(open-subtitles-tests PRIVATE Qt6::Core)
     add_test(NAME open-subtitles COMMAND open-subtitles-tests)
+    add_executable(profile-tests ProfileTests.cpp Profile.cpp Profile.h)
+    target_link_libraries(profile-tests PRIVATE Qt6::Core)
+    add_test(NAME profile COMMAND profile-tests)
     add_executable(tvmaze-tests TVmazeTests.cpp TVmaze.cpp TVmaze.h)
     target_link_libraries(tvmaze-tests PRIVATE Qt6::Network Qt6::Gui)
     add_test(NAME tvmaze COMMAND tvmaze-tests)
@@ -184,7 +187,7 @@ add_executable(player-qt main.cpp AppIcon.cpp Playback.cpp Playback.h PlaybackEr
     SubtitleSync.cpp SubtitleSync.h DriftDetect.cpp DriftDetect.h ClipExport.cpp ClipExport.h ClipFormat.cpp ClipFormat.h
     AudioVisualizer.cpp AudioVisualizer.h AudioArtwork.cpp AudioPalette.cpp AudioPalette.h AudioSpectrum.cpp AudioSpectrum.h MediaExtraction.h
     Segments.cpp Segments.h
-    TVmaze.cpp TVmaze.h OpenSubtitles.cpp OpenSubtitles.h OpenSubtitlesStore.cpp OpenSubtitlesStore.h
+    TVmaze.cpp TVmaze.h OpenSubtitles.cpp OpenSubtitles.h OpenSubtitlesStore.cpp OpenSubtitlesStore.h Profile.cpp Profile.h
     OpenSubtitlesData.cpp OpenSubtitlesData.h
     FinderTracking.cpp FinderTracking.h Preferences.cpp Preferences.h VideoSurface.cpp VideoSurface.h Smoke.cpp Smoke.h
     MediaTypes.h WindowsIntegration.cpp WindowsIntegration.h DefaultPlayer.cpp DefaultPlayer.h LinuxIntegration.cpp LinuxIntegration.h)
@@ -405,7 +408,7 @@ if(APPLE)
         # Named apart from the installed Player. MacInfo.plist.in also marks the bundle as a
         # development build, and packaging Player.app removes both.
         set_target_properties(player-qt PROPERTIES MACOSX_BUNDLE TRUE MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/MacInfo.plist.in" OUTPUT_NAME "Player Dev"
-            MACOSX_BUNDLE_GUI_IDENTIFIER "com.406labs.player.qt-prototype"
+            MACOSX_BUNDLE_GUI_IDENTIFIER "com.406labs.player.dev"
             MACOSX_BUNDLE_BUNDLE_NAME "Player Dev"
             MACOSX_BUNDLE_BUNDLE_VERSION "1" MACOSX_BUNDLE_SHORT_VERSION_STRING "${PLAYER_QT_VERSION}")
         # Keep the helper in the build-tree app too. Relink when it changes

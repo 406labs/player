@@ -2,7 +2,7 @@ import QtQml
 import QtQuick
 import QtQuick.Window
 import QtQuick.Controls.Basic
-import PlayerPrototype 1.0
+import PlayerNative 1.0
 
 FocusScope {
     id: root

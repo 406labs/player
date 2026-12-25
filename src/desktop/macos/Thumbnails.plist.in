@@ -2,7 +2,7 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "https://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
     <key>CFBundleExecutable</key><string>PlayerThumbnails</string>
-    <key>CFBundleIdentifier</key><string>com.406labs.player.qt-prototype.thumbnails</string>
+    <key>CFBundleIdentifier</key><string>com.406labs.player.dev.thumbnails</string>
     <key>CFBundleName</key><string>Player Thumbnails</string>
     <key>CFBundlePackageType</key><string>XPC!</string>
     <key>CFBundleVersion</key><string>1</string>
