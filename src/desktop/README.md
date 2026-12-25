@@ -251,7 +251,7 @@ The new track appears in the picker with a name that says how it was made, such 
 
 **Options** has two more choices:
 
-- **Spoken language** or **Subtitle language.** Player reads the track’s language tag. Without one, it samples the audio and opens this list if the result is uncertain. Correct a wrong tag here.
+- **Spoken language** or **Subtitle language.** Player reads the track’s language tag. Without one, it samples the audio and opens this list if the result is uncertain. If the tag is wrong, choose the language here. For audio, **Auto** ignores the tag and listens.
 - **Recommended** or **Faster.** Faster needs less memory and makes more mistakes. This applies to transcription.
 
 #### Models

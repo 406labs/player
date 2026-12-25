@@ -11,7 +11,6 @@ class LocalTranscription final : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool available READ available NOTIFY changed)
     Q_PROPERTY(QString track READ track NOTIFY changed)
-    Q_PROPERTY(QString audioLanguage READ audioLanguage NOTIFY changed)
     Q_PROPERTY(QString unavailable READ unavailable NOTIFY changed)
     Q_PROPERTY(QVariantList languages READ languages CONSTANT)
     Q_PROPERTY(QString resultPath READ resultPath NOTIFY changed)
@@ -32,13 +31,12 @@ public:
     QString unavailable() const;
     QString track() const { return audio.value("label").toString(); }
     QVariantList languages() const;
-    QString audioLanguage() const;
     Q_INVOKABLE QString languageIssue(const QString &model, const QString &language) const;
     bool busy() const { return bool(job); }
     QString status() const;
     QString error() const { return failure; }
     double progress() const;
-    // The models have to be on disk already.
+    // The models have to be on disk already. "auto" listens to find the language.
     void start(const QString &model, bool enhanced, const QString &language, bool select = true);
     Q_INVOKABLE void cancel();
     void subtitleChosen();

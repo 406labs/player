@@ -89,17 +89,25 @@ void SubtitleCreation::subtitleChosen() {
 void SubtitleCreation::reset() {
     spoken.clear();
     picked.clear();
-    QSettings settings;
+    to = suggestedTarget();
+    from = suggestedSource();
+    emit changed();
+}
+
+QString SubtitleCreation::suggestedTarget() const {
+    const QSettings settings;
     const auto heard = languageOf(audio);
     for (const auto &choice : {TranscriptionLanguage::tag(TrackPreferences::defaultSubtitleLanguage()),
                                settings.value("translation/target").toString(),
                                TranscriptionLanguage::tag(QLocale::system().name()), QStringLiteral("en")}) {
-        if (!SubtitleLanguage::translationCodes().contains(choice) && (choice.isEmpty() || choice != heard)) continue;
-        to = choice;
-        break;
+        if (SubtitleLanguage::translationCodes().contains(choice) || (!choice.isEmpty() && choice == heard)) return choice;
     }
-    from = suggestedSource();
-    emit changed();
+    return QStringLiteral("en");
+}
+
+void SubtitleCreation::keepTarget() {
+    for (const auto &entry : targets()) if (entry.toMap().value("code") == to) return;
+    to = suggestedTarget();
 }
 
 void SubtitleCreation::refresh() {
@@ -170,6 +178,7 @@ void SubtitleCreation::setSource(const QString &key) {
     if (job || key == from) return;
     from = key;
     spoken.clear();
+    keepTarget();
     failure.clear();
     emit changed();
 }
@@ -187,6 +196,7 @@ QString SubtitleCreation::language() const {
 void SubtitleCreation::setLanguage(const QString &code) {
     if (job || code == language()) return;
     spoken = code;
+    keepTarget();
     failure.clear();
     askLanguage = false;
     emit changed();
@@ -310,6 +320,8 @@ void SubtitleCreation::begin(Step step) {
 
 void SubtitleCreation::check() {
     if (job) {
+        // Settings can start another transfer as soon as this one ends.
+        if (job->fetching && !job->fetching->busy()) job->fetching = nullptr;
         const auto done = progress();
         if (done < 0) since = -1;
         else if (since < 0 || done < since) { since = done; clock.start(); }
@@ -322,7 +334,6 @@ void SubtitleCreation::check() {
 void SubtitleCreation::advance() {
     if (!job || transcription.busy() || translation.busy() || speech.busy() || translators.busy()) return;
     const bool listens = job->source == audioSource;
-    job->fetching = nullptr;
     if (job->step == Step::Download) {
         for (auto *models : {&speech, &translators}) {
             if (models == &speech ? !listens : listens && job->from == job->to) continue;

@@ -173,7 +173,7 @@ PanelPopup {
                             visible: creation.transcribes; secondary: true
                             text: creation.qualities.some(item => item.id === creation.model)
                                 ? qsTr("Faster needs less memory and makes more mistakes.")
-                                : qsTr("Using %1, which is already set up.").arg(creation.modelName)
+                                : qsTr("Using %1.").arg(creation.modelName)
                         }
                         SettingsText {
                             objectName: "createSettings"

@@ -65,11 +65,6 @@ LocalTranscription::LocalTranscription(TranscriptionModels &catalog, const Playb
 
 LocalTranscription::~LocalTranscription() { stop(); }
 
-QString LocalTranscription::audioLanguage() const {
-    const auto tag = TranscriptionLanguage::tag(audio.value("lang").toString());
-    return tag.isEmpty() ? QStringLiteral("auto") : tag;
-}
-
 QString LocalTranscription::languageIssue(const QString &model, const QString &language) const {
     const auto *entry = models.find(model);
     if (!entry || !entry->unsupported.contains(language)) return {};
@@ -162,8 +157,7 @@ void LocalTranscription::start(const QString &id, bool enhanced, const QString &
         stop(tr("Choose the spoken language."));
         return;
     }
-    const auto spoken = language == "auto" ? audioLanguage() : language;
-    const auto issue = languageIssue(id, spoken);
+    const auto issue = languageIssue(id, language);
     if (!issue.isEmpty()) { stop(issue); return; }
     if (models.busy()) { stop(tr("Wait for the model to finish preparing.")); return; }
     const auto missing = models.missing(id, enhanced);
@@ -179,7 +173,7 @@ void LocalTranscription::start(const QString &id, bool enhanced, const QString &
     next->source = next->result.externalAudio.isEmpty() ? media : next->result.externalAudio;
     next->stream = audio.value("stream").toInt();
     if (next->result.source.isEmpty()) { stop(tr("Can’t read this video or audio track.")); return; }
-    next->language = spoken;
+    next->language = language;
     next->select = select;
     last = {};
     job = std::move(next);

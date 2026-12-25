@@ -113,6 +113,9 @@ private:
     // Whether the source has to be translated once it's text.
     bool translates() const;
     QString suggestedSource() const;
+    QString suggestedTarget() const;
+    // Another source or spoken language can leave the target impossible.
+    void keepTarget();
     void check();
     void advance();
     void transcribe();

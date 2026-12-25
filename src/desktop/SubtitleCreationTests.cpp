@@ -288,6 +288,13 @@ int main(int argc, char **argv) {
     CHECK(!creation.issue().isEmpty() && offers("yue"));
     creation.setTarget("yue");
     CHECK(creation.issue().isEmpty() && creation.transcribes());
+    creation.setLanguage("ja");
+    CHECK(creation.target() == "es" && creation.issue().isEmpty());
+    creation.setLanguage("yue");
+    creation.setTarget("yue");
+    creation.setSource(texts[0].toMap()["key"].toString());
+    CHECK(creation.target() == "es" && creation.issue().isEmpty());
+    creation.setSource("audio");
     // Settings keeps every model, and the panel its two choices.
     speech.setPreferred("base");
     CHECK(creation.qualities().size() == 2 && creation.model() == "turbo");
@@ -344,6 +351,14 @@ int main(int argc, char **argv) {
     creation.start();
     CHECK(until(idle) && created == 1 && texts.size() == 2);
 
+    // Auto listens, even when the track claims to be in another language.
+    fresh("jpn");
+    qputenv("PLAYER_TEST_CREATE", "normal");
+    creation.setLanguage("auto");
+    CHECK(creation.language() == "auto");
+    creation.start();
+    CHECK(until(idle) && created == 1 && texts.size() == 1 && shown() == "Spanish · Transcribed");
+
     // Only the files in the question are downloaded.
     fresh("jpn");
     qputenv("PLAYER_TEST_CREATE", "normal");
@@ -362,12 +377,28 @@ int main(int argc, char **argv) {
     creation.cancel();
     CHECK(idle() && !speech.busy() && translators.busy());
     CHECK(until([&] { return !translators.busy(); }) && !translators.resolve("index").path.isEmpty());
-    speech.download({"turbo"});
-    CHECK(until([&] { return !speech.busy(); }));
+    // Not even when the job's own download came from the same place.
+    speech.remove("small");
+    translators.remove("index");
+    creation.start(creation.missing()["ids"].toStringList());
+    translators.download({"index"});
+    CHECK(creation.busy() && speech.busy() && translators.busy());
+    bool own = false;
+    QObject::connect(&speech, &TranscriptionModels::changed, &creation, [&] {
+        if (own || speech.busy()) return;
+        own = true;
+        QMetaObject::invokeMethod(&speech, [&] {
+            speech.download({"small"});
+            if (creation.busy()) creation.cancel();
+        }, Qt::DirectConnection);
+    });
+    CHECK(until([&] { return own; }) && idle() && speech.busy());
+    CHECK(until([&] { return !speech.busy() && !translators.busy(); }) && !speech.resolve("small").path.isEmpty());
 
     // A linked file that's gone.
     fresh("spa");
     speech.remove("turbo");
+    speech.remove("small");
     CHECK(writeFile(dir.filePath("own.bin"), "test"));
     speech.link("turbo", QUrl::fromLocalFile(dir.filePath("own.bin")));
     CHECK(until([&] { return !speech.busy(); }) && speech.error().isEmpty() && creation.missing()["links"].toStringList().isEmpty());

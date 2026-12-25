@@ -157,22 +157,22 @@ int main(int argc, char **argv) {
     auto cantonese = japanese;
     cantonese["lang"] = "yue";
     task.setSource(video, true, 2, {cantonese});
-    task.start("base", false, "auto");
+    task.start("base", false, "yue");
     CHECK(idle() && !models.busy() && task.error().contains("Cantonese"));
     task.setSource(video, true, 2, {japanese});
     qputenv("PLAYER_TEST_LANGUAGE", "ja");
-    task.start("base", false, "auto");
+    task.start("base", false, "ja");
     task.cancel(); // During extraction or child start.
     CHECK(idle() && !successes);
     task.setSource(video, true, 200000, {japanese});
-    task.start("base", false, "auto");
+    task.start("base", false, "ja");
     CHECK(idle() && !task.error().isEmpty() && !successes);
     task.setSource(video, true, 2, {japanese});
     const auto marker = dir.filePath("running");
     qputenv("PLAYER_TEST_WAIT", marker.toUtf8());
     for (int i = 0; i < 3; ++i) {
         task.setSource(video, true, 2, {japanese});
-        task.start("base", false, "auto");
+        task.start("base", false, "ja");
         CHECK(until([&] { return QFileInfo(marker).size() > 0; }) && task.busy());
         QFile proof(marker);
         CHECK(proof.open(QFile::ReadOnly));
@@ -187,7 +187,7 @@ int main(int argc, char **argv) {
     qunsetenv("PLAYER_TEST_WAIT");
     qputenv("PLAYER_TEST_EXIT", "1");
     task.setSource(video, true, 2, {japanese});
-    task.start("base", false, "auto");
+    task.start("base", false, "ja");
     CHECK(until(idle) && !task.error().isEmpty() && !successes);
     qunsetenv("PLAYER_TEST_EXIT");
     japanese["lang"] = "eng";
