@@ -175,6 +175,52 @@
             timer.choose(SleepTimer::Minutes15);
             if (!until("a fade that reaches the end of the file stops there", [&] { return stoppedAt("1.mkv", true); }) || !stays("1.mkv")) return false;
 
+            // A loop that Player itself returns at the end of the file still stops when a minute timer expires.
+            {
+                auto &loop = player.abLoop;
+                timer.setMinute(60000);
+                const auto settled = [&](const char *name, double time) {
+                    player.seek(time);
+                    return until(name, [&] {
+                        double engineTime = -1;
+                        return player.paused && mpv_get_property(player.handle(), "time-pos", MPV_FORMAT_DOUBLE, &engineTime) >= 0 &&
+                            std::abs(engineTime - time) < .05;
+                    });
+                };
+                if (!play("1.mkv", 9)) return false;
+                player.togglePause();
+                if (!settled("paused at the loop start before the end of the file", 10)) return false;
+                loop.cycle();
+                if (!loop.pending() || !settled("paused just before the end of the file", 11.5)) return false;
+                player.togglePause();
+                if (!until("the waiting loop start holds the file at its end", [&] {
+                    int eof = 0;
+                    mpv_get_property(player.handle(), "eof-reached", MPV_FORMAT_FLAG, &eof);
+                    return eof && player.paused && loop.pending();
+                })) return false;
+                loop.cycle();
+                if (!loop.looping()) return false;
+                // Player's own return, as when mpv stops at the end of the file instead of looping.
+                for (const char *name : {"ab-loop-a", "ab-loop-b"}) mpv_set_property_string(player.handle(), name, "no");
+                timer.choose(SleepTimer::Minutes15);
+                player.togglePause();
+                {
+                    double last = player.position;
+                    bool reachedEnd = false;
+                    if (!until("Player returns the loop to its start at the end of the file", [&] {
+                        reachedEnd = reachedEnd || player.position > loop.end() - .4;
+                        const bool returned = reachedEnd && player.position < last - .5;
+                        last = player.position;
+                        return returned && loop.looping() && !player.paused;
+                    })) return false;
+                }
+                expireNow();
+                if (!until("an expired minute timer stops a loop that Player returns at the end of the file", [&] {
+                    return stoppedAt("1.mkv", false);
+                }) || !stays("1.mkv")) return false;
+                timer.setMinute(100);
+            }
+
             // Nothing that was under way when the timer stopped starts playback again.
             timer.setMinute(60000);
             if (!play("1.mkv", 8.6)) return false;

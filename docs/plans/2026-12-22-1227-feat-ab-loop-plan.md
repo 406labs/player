@@ -101,7 +101,7 @@ All four were closed by the owner on 2026-12-22.
 
 Open since the sleep timer (PR #212) merged, for the owner:
 
-- Q5. A minute timer's fade is an audio filter timed on the file's clock from where it starts. When mpv returns to A during those 5 s, the passage plays at full volume again and the fallback stops playback abruptly about 7 s after the fade began. A return made through `seekTo` (Player's own fallback, or the resume at A) restarts the fade from A instead. Should the loop keep the fade going across mpv's return, for example by clearing the loop when the fade starts?
+- Q5. A minute timer's fade is an audio filter timed on the file's clock from where it starts. When mpv returns to A during those 5 s, the passage plays at full volume again and the fallback stops playback abruptly about 7 s after the fade began. A return made through `seekTo` (Player's own fallback, or the resume at A) restarts the fade from A instead. Should the loop keep the fade going across mpv's return, for example by clearing the loop when the fade starts? Partly settled on PR #213: when Player itself returns the loop at the end of the file after a minute timer has expired, the file completes instead and the timer stops playback, since each return through `seekTo` would start the fade and its fallback over. mpv's own return is still open.
 - Q6. A file timer ("after this file") counts files that play to their end, which a running loop never does, and its fade over the last 5 s of the file plays on every pass of a loop that covers them. Should a running loop hold the timer off, as it does today, or should the timer end the loop?
 
 - Q1. Closed: default kept. Opening the clip editor clears the loop, and `L` does nothing while the editor is open (KTD8).

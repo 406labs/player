@@ -1006,9 +1006,10 @@ void Playback::finishPlayback() {
     if (!loaded || completed || scrubbing || (seekInProgress() && position < duration - .05)) return;
     int eof = 0;
     if (mpv_get_property(handle(), "eof-reached", MPV_FORMAT_FLAG, &eof) < 0 || !eof) return;
-    if (abLoop.looping()) {
+    if (abLoop.looping() && !sleep.expiring()) {
         // mpv returns to the loop start itself at the end of the file. Should it stop there
-        // instead, the loop goes on rather than the file completing.
+        // instead, the loop goes on rather than the file completing. An expired sleep timer
+        // stops here instead, since each return would start its fade over.
         seekTo(abLoop.start(), false, false);
         if (setPaused(false) >= 0) paused = false;
         emit changed();
