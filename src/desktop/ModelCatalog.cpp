@@ -32,7 +32,7 @@ ModelCatalog ModelCatalog::speech() {
     Model turbo{"turbo", "Large v3 Turbo Q5", text("Recommended balance of speed and accuracy."),
                 QUrl(source + "ggml-large-v3-turbo-q5_0.bin"), 574041195,
                 "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2", "turbo", confident};
-    Model large{"large-q5", "Large v3 Q5", text("Slower and needs more memory than Turbo. Results vary by language."),
+    Model large{"large-q5", "Large v3 Q5", text("A third of the size of full Large v3 and half the memory. Slower than Turbo."),
                 QUrl(source + "ggml-large-v3-q5_0.bin"), 1081140203,
                 "d75795ecff3f83b5faa89d1900604ad8c780abd5739fae406de19f23ecd98ad1", "large", confident};
     Model full{"large", "Large v3", text("Full size. Slower and more memory intensive. Results vary by language."),

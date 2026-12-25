@@ -236,7 +236,7 @@ Select the audio track you want to hear. Right-click the video and choose **Subt
 
 **Spoken language** starts on **Auto**. Player uses the audio track’s language tag when it recognizes it. Otherwise it samples the audio and asks you to choose a language if the result is uncertain. Override a wrong tag here. This creates a transcript in the spoken language. For example, a Japanese soundtrack produces Japanese subtitles even if your preferred subtitles are Spanish.
 
-Choose a model for this video, or set the default in **Settings → Subtitles → Local transcription**. **Large v3 Turbo Q5** is the default. Base Q5 is the fastest option and Small Q5 needs less memory than Turbo. Large v3 needs more space and time, and results vary by language. Q5 models use compressed weights. For Cantonese, choose Large v3 Turbo Q5 or Large v3.
+Choose a model for this video, or set the default in **Settings → Subtitles → Local transcription**. **Large v3 Turbo Q5** is the default. Base Q5 is the fastest option and Small Q5 needs less memory than Turbo. Large v3 Q5 needs more space, memory and time than Turbo and wasn’t more accurate in our tests, but results vary by language. Q5 models use compressed weights. For Cantonese, choose Large v3 Turbo Q5 or Large v3 Q5.
 
 Click the info button beside **Standard** and **Enhanced** to compare them, even while a job is running.
 
@@ -270,6 +270,27 @@ Click **Translate**. Before the first translation, Player offers to download [In
 Once the model is ready, the translation helper works offline with just the subtitle text. It needs no audio, Whisper model or account. Image-based and burned-in subtitles have no text to translate. Quality varies by language, and transcription mistakes can carry over. Lines marked with dashes, including the ones Player adds to generated subtitles, stay separate within their original cue. Player keeps the source text and shows a warning if an individual cue cannot be translated.
 
 Click the progress indicator to see details or **×** to cancel. Player adds a UTF-8 SRT with the source track’s timing corrections applied once. Switching tracks or turning subtitles off during translation preserves that choice. Open the result to **Save beside video** or **Choose folder…**. Player gives the copy a unique name and leaves existing files untouched.
+
+### What your computer needs
+
+Generating and translating subtitles is heavy work that runs entirely on your computer. How long it takes depends on your processor, graphics and free memory. Older or low-memory computers may take longer than the video itself, slow down other apps or be unable to finish.
+
+- **Generating only** is the lighter job, because it uses one model.
+- **Generating and then translating** takes longer and needs a second model. The two run one after the other, so their memory use doesn’t add up.
+- **Translating subtitles you already have** skips the audio.
+
+Macs can use the graphics processor. On Windows and Linux, Player uses only the main processor, which is slower.
+
+As a guide, these are results from one fast Mac, an M4 Pro with 24 GB of memory. Expect other computers to differ a lot, and note that Player doesn’t use the fastest instructions of Intel and AMD processors yet.
+
+| Job | Time | Memory |
+| --- | --- | --- |
+| Generate with Turbo, graphics processor | About 4 to 6 minutes per hour of video | About 1 GB |
+| Generate with Turbo, main processor only | About 23 minutes per hour of video | About 1.5 GB |
+| Translate a 46-minute episode, graphics processor | About 3 minutes | About 1.5 GB |
+| The same translation, main processor only | About 6 to 8 minutes | About 2.8 GB |
+
+If a job is too slow or runs out of memory, close other apps or choose **Small Q5**. It needs less memory, took less than half as long in the same test and is less accurate. You can cancel at any time and keep watching.
 
 ### Timing, clips and episode skipping
 
