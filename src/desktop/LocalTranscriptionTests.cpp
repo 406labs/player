@@ -103,8 +103,8 @@ int main(int argc, char **argv) {
     const auto helper = app.applicationFilePath();
     QTcpServer server;
     CHECK(server.listen(QHostAddress::LocalHost, 0));
-    auto catalog = TranscriptionModels::catalog();
-    auto &detector = catalog.last();
+    auto catalog = ModelCatalog::speech();
+    auto &detector = catalog.models.last();
     CHECK(detector.id == "silero");
     detector.url = QUrl(QString("http://127.0.0.1:%1/detector").arg(server.serverPort()));
     detector.bytes = 4;

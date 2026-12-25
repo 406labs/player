@@ -21,8 +21,6 @@ QString checksum(const QJsonArray &fields) {
 }
 
 QString helperFailure(const QString &code, const QString &likely) {
-    if (code == "unsupported-language")
-        return QObject::tr("For Cantonese, choose Large v3 Turbo Q5 or Large v3.");
     if (code == "language") {
         if (TranscriptionLanguage::codes().contains(likely))
             return QObject::tr("The audio may be %1. Choose a spoken language and try again.").arg(TranscriptionLanguage::name(likely));
@@ -45,6 +43,7 @@ QString helperFailure(const QString &code, const QString &likely) {
 struct LocalTranscription::Job {
     QString source, language, modelId;
     GeneratedSubtitle result;
+    QJsonObject tuning;
     TranscriptionModels::File model, detector;
     int stream = -1;
     bool select = true, downloading = false;
@@ -52,7 +51,7 @@ struct LocalTranscription::Job {
 
     QString recipe(const QString &resolved) const {
         return checksum({"whisper.cpp-1.9.6", "beam-dtw-layout-2", result.source, stream, resolved,
-                         QString::fromLatin1(model.sha), result.enhanced, QString::fromLatin1(detector.sha)});
+                         QString::fromLatin1(model.sha), result.enhanced, QString::fromLatin1(detector.sha), tuning});
     }
 };
 
@@ -82,9 +81,10 @@ QString LocalTranscription::audioLanguage() const {
 }
 
 QString LocalTranscription::languageIssue(const QString &model, const QString &language) const {
-    if (language == "yue" && (model == "base" || model == "small"))
-        return helperFailure("unsupported-language", {});
-    return {};
+    const auto *entry = models.find(model);
+    if (!entry || !entry->unsupported.contains(language)) return {};
+    return tr("%1 doesn’t understand %2. These models do: %3.").arg(entry->name, TranscriptionLanguage::name(language),
+                                                                    models.supporting(language).join(", "));
 }
 
 QVariantList LocalTranscription::languages() const {
@@ -178,7 +178,7 @@ void LocalTranscription::start(const QString &id, bool enhanced, const QString &
     if (models.busy()) { stop(tr("Wait for the model to finish preparing.")); return; }
     const auto missing = models.missing(id, enhanced);
     const auto ids = missing.value("ids").toStringList();
-    if (id == "silero" || missing.isEmpty() || (!ids.isEmpty() && ids != approved)) {
+    if (id == models.detector() || missing.isEmpty() || (!ids.isEmpty() && ids != approved)) {
         stop(tr("Download or link the required models in Settings."));
         return;
     }
@@ -204,7 +204,8 @@ void LocalTranscription::start(const QString &id, bool enhanced, const QString &
 
 void LocalTranscription::prepare() {
     job->model = models.resolve(job->modelId);
-    if (job->result.enhanced) job->detector = models.resolve("silero");
+    job->tuning = models.find(job->modelId)->tuning;
+    if (job->result.enhanced) job->detector = models.resolve(models.detector());
     if (!current()) { stop(tr("The video, audio or model changed. Try again.")); return; }
     models.setInUse(job->modelId, job->result.enhanced);
     if (!reuse()) extract();
@@ -271,9 +272,10 @@ void LocalTranscription::decode() {
         child = nullptr;
         process->deleteLater();
         const auto &result = process->events;
-        if (!error.isEmpty()) { stop(helperFailure(error, result.language)); return; }
+        const auto issue = error == "unsupported-language" ? languageIssue(job->modelId, result.language) : QString();
+        if (!error.isEmpty()) { stop(issue.isEmpty() ? helperFailure(error, result.language) : issue); return; }
         if (!current()) { stop(tr("The video, audio or model changed. Try again.")); return; }
-        if (result.family != job->modelId || !TranscriptionLanguage::codes().contains(result.language) ||
+        if (result.family != models.find(job->modelId)->family || !TranscriptionLanguage::codes().contains(result.language) ||
             (job->language != "auto" && job->language != result.language)) {
             stop(tr("The transcription result didn’t match the request. Try again."));
             return;
@@ -283,7 +285,7 @@ void LocalTranscription::decode() {
     });
     process->run(helper, {{"action", "transcribe"}, {"model", job->model.path},
         {"digest", QString::fromLatin1(job->model.sha)}, {"language", job->language}, {"enhanced", job->result.enhanced},
-        {"detector", job->detector.path}, {"detectorDigest", QString::fromLatin1(job->detector.sha)}});
+        {"tuning", job->tuning}, {"detector", job->detector.path}, {"detectorDigest", QString::fromLatin1(job->detector.sha)}});
     emit changed();
 }
 

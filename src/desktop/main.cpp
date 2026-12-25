@@ -615,7 +615,7 @@ int main(int argc, char **argv) {
     }
     const auto translationDir = smoke ? settings.filePath("models/Translation")
         : QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + "/Models/Translation";
-    TranscriptionModels translationModels(modelNetwork, translationDir, translator, TranscriptionModels::translationCatalog());
+    TranscriptionModels translationModels(modelNetwork, translationDir, translator, ModelCatalog::translation());
     LocalTranslation translation(translationModels, player.playbackRecord(), attach, translator,
                                  smoke ? settings.filePath("translations") : QString());
     QObject::connect(&player, &Playback::mediaChanging, &translation, &LocalTranslation::clear);

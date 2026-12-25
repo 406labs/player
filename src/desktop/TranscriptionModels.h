@@ -1,4 +1,5 @@
 #pragma once
+#include "ModelCatalog.h"
 #include <QCryptographicHash>
 #include <QNetworkAccessManager>
 #include <QTemporaryFile>
@@ -18,26 +19,25 @@ class TranscriptionModels final : public QObject {
     Q_PROPERTY(QString error READ error NOTIFY changed)
     Q_PROPERTY(double progress READ progress NOTIFY transferred)
 public:
-    struct Model {
-        QString id, name, detail;
-        QUrl url;
-        qint64 bytes;
-        QByteArray sha;
-    };
+    using Model = ModelCatalog::Model;
     struct File {
         QString path;
         QByteArray sha;
         QString stamp;
         bool current() const;
     };
-    static QList<Model> catalog();
-    static QList<Model> translationCatalog();
     explicit TranscriptionModels(QNetworkAccessManager &network, QString directory = {}, QString helper = {},
-                                 QList<Model> models = catalog());
+                                 ModelCatalog catalog = ModelCatalog::speech());
     ~TranscriptionModels() override;
     QVariantList items() const;
-    QString preferred() const { return selection; }
+    // The model to use now. After an app update recommends a new model, this
+    // stays on the one already on disk until the user updates it.
+    QString preferred() const;
     void setPreferred(const QString &id);
+    const Model *find(const QString &id) const { return catalog.find(id); }
+    QString detector() const;
+    // Models people can still get that understand a language.
+    QStringList supporting(const QString &language) const;
     bool busy() const { return !active.isEmpty(); }
     QString activeId() const { return active; }
     QString errorId() const { return failed; }
@@ -51,6 +51,9 @@ public:
     void download(const QStringList &ids);
     Q_INVOKABLE void link(const QString &id, const QUrl &url);
     Q_INVOKABLE void remove(const QString &id);
+    // Downloads the model that replaces this one, then removes the old
+    // download. Linked files are never touched.
+    Q_INVOKABLE void update(const QString &id);
     Q_INVOKABLE void cancel();
     Q_INVOKABLE void refresh();
 signals:
@@ -60,16 +63,29 @@ signals:
 private:
     QNetworkAccessManager &network;
     const QString directory, helper;
-    const QList<Model> models;
-    QString selection, active, message, failure, failed;
+    const ModelCatalog catalog;
+    // "recommended", "faster" or the id of a specific model.
+    QString choice, active, message, failure, failed, replacing, announced;
     QStringList queue, inUse;
     QNetworkReply *reply = nullptr;
     WhisperProcess *probe = nullptr;
     std::unique_ptr<QTemporaryFile> part;
     QCryptographicHash hash{QCryptographicHash::Sha256};
-    const Model *find(const QString &id) const;
+    QString key(const QString &id) const;
     QString managedPath(const Model &model) const;
+    bool managed(const Model &model) const;
+    bool installed(const Model &model) const;
+    bool listed(const Model &model) const;
+    // The older installed models this one would replace, newest first.
+    QStringList predecessors(const Model &model) const;
+    // The model to use for one offered today: itself, or an older one until
+    // it's updated. A file that's missing or changed comes last.
+    QString standIn(const QString &id) const;
+    QString roleOf(const QString &id) const;
+    void notify();
     void remember(const QString &id, const File &file, bool linked);
+    bool discard(const Model &model);
+    void finishUpdate();
     void stop(const QString &reason = {});
     void nextDownload();
     void receive();

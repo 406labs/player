@@ -12,7 +12,7 @@ SettingsCard {
     signal reveal(Item section)
     readonly property var catalog: card.manager.items
     readonly property var choices: catalog.filter(item => !item.detector)
-    readonly property var selected: choices.find(item => item.id === modelId)
+    readonly property var selected: choices.find(item => item.id === modelId) || choices[0]
     readonly property var detector: catalog.find(item => item.detector)
     property string expanded: ""
     property string pending: ""
@@ -42,12 +42,12 @@ SettingsCard {
     }
     SettingsChoice {
         objectName: card.translation ? "" : "defaultTranscriptionModel"
-        visible: !card.translation
+        visible: card.choices.length > 1
         label: card.label
         enabled: !card.manager.busy
         stacked: width < 370
         height: inputTop + 26
-        model: card.choices.map(item => item.name + " · " + (item.ready ? qsTr("Ready") : item.size))
+        model: card.choices.map(item => [item.role, item.name, item.ready ? qsTr("Ready") : item.size].filter(Boolean).join(" · "))
         currentIndex: card.choices.findIndex(item => item.id === card.modelId)
         displayText: card.selected.name + " · " + card.selected.size
         onChosen: index => card.chosen(card.choices[index].id)
@@ -63,6 +63,8 @@ SettingsCard {
         id: row
         required property var entry
         readonly property bool confirming: card.pending === entry.id
+        readonly property bool upgradable: !!entry.update.name && !entry.inUse && !transferring
+        readonly property bool upgrading: upgradable && card.pending === "update-" + entry.id
         readonly property bool removing: entry.managed || !!entry.link
         readonly property bool needsSetup: !entry.ready && (!entry.detector || removing)
         readonly property bool expanded: card.expanded === entry.id
@@ -72,7 +74,7 @@ SettingsCard {
             (card.translation || entry.detector === (card.manager.activeId === card.detector.id))
         width: parent.width
         spacing: 8
-        onHeightChanged: if (expanded || confirming || failed) Qt.callLater(() => card.reveal(row))
+        onHeightChanged: if (expanded || confirming || upgrading || failed) Qt.callLater(() => card.reveal(row))
 
         Item {
             width: parent.width
@@ -115,6 +117,34 @@ SettingsCard {
                 onClicked: {
                     card.pending = ""
                     card.expanded = row.expanded ? "" : row.entry.id
+                }
+            }
+        }
+        Column {
+            width: parent.width; spacing: 8
+            visible: row.upgradable
+            SettingsText { text: qsTr("%1 replaces this model.").arg(row.entry.update.name || ""); }
+            SettingsText {
+                objectName: "modelUpdateConsent-" + row.entry.id
+                secondary: true
+                text: !row.upgrading ? row.entry.update.detail || ""
+                    : (row.entry.link ? qsTr("Download %1 from Hugging Face (%2)? Your linked file stays where it is.")
+                                      : qsTr("Download %1 from Hugging Face (%2)? Player then removes its copy of the old model."))
+                        .arg(row.entry.update.name).arg(row.entry.update.size)
+            }
+            Flow {
+                width: parent.width; spacing: 6
+                SettingsButton { visible: row.upgrading; height: 25; text: qsTr("Cancel"); onClicked: card.pending = "" }
+                SettingsButton {
+                    objectName: "updateModel-" + row.entry.id
+                    height: 25; primary: row.upgrading
+                    enabled: !card.manager.busy
+                    text: row.upgrading ? qsTr("Download and replace") : qsTr("Update… (%1)").arg(row.entry.update.size || "")
+                    onClicked: {
+                        if (!row.upgrading) { card.pending = "update-" + row.entry.id; return }
+                        card.pending = ""
+                        card.manager.update(row.entry.id)
+                    }
                 }
             }
         }

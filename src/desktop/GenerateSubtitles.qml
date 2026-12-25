@@ -19,6 +19,7 @@ PanelPopup {
     property var consent: null
     readonly property var models: transcriptionModels.items.filter(item => !item.detector)
     readonly property var selected: models.find(item => item.id === modelId)
+    readonly property string detectorId: transcriptionModels.items.find(item => item.detector).id
     readonly property bool busy: transcription.busy || transcriptionModels.busy
     readonly property bool needsFiles: !selected || !selected.ready ||
         (enhanced && !transcriptionModels.items.some(item => item.detector && item.ready))
@@ -30,7 +31,7 @@ PanelPopup {
         if (languageIssue) return languageIssue
         if (transcription.error) return transcription.error
         const failed = transcriptionModels.errorId
-        return failed === modelId || (enhanced && failed === "silero") ? transcriptionModels.error : ""
+        return failed === modelId || (enhanced && failed === detectorId) ? transcriptionModels.error : ""
     }
     onAudioIdChanged: reset()
     function reset() {
@@ -76,6 +77,8 @@ PanelPopup {
         function onPreferredChanged() {
             if (!transcription.busy && !panel.consent) panel.modelId = transcriptionModels.preferred
         }
+        // An update can take the chosen model off the list.
+        function onChanged() { if (!panel.selected) panel.modelId = transcriptionModels.preferred }
     }
 
     Popup {

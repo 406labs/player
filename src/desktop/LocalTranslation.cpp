@@ -5,7 +5,6 @@
 #include "TranscriptionLanguage.h"
 #include "TranslationCues.h"
 #include "WhisperProcess.h"
-#include "translation/TranslationModel.h"
 #include <QSettings>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -13,7 +12,6 @@
 #include <utility>
 
 namespace {
-using TranslationModel::id;
 using SubtitleLanguage::translationCodes;
 
 QString helperError(const QString &reason) {
@@ -30,7 +28,7 @@ QString helperError(const QString &reason) {
 
 struct LocalTranslation::Job {
     QVariantMap track;
-    QString fingerprint, from, to;
+    QString fingerprint, from, to, modelId;
     TranscriptionModels::File model;
     bool downloading = false, select = true;
     TranslationCues cues;
@@ -49,7 +47,7 @@ LocalTranslation::LocalTranslation(TranscriptionModels &catalog, const PlaybackR
     connect(&models, &TranscriptionModels::changed, this, [this] {
         if (!job || !job->downloading || models.busy()) return;
         job->downloading = false;
-        if (!models.error().isEmpty() || models.resolve(id).path.isEmpty()) stop(models.error());
+        if (!models.error().isEmpty() || models.resolve(job->modelId).path.isEmpty()) stop(models.error());
         else prepare();
     });
 }
@@ -158,6 +156,7 @@ void LocalTranslation::start(const QString &from, const QString &to, bool downlo
         return;
     }
     if (models.busy()) { stop(tr("Wait for the model to finish preparing.")); return; }
+    const auto id = models.preferred();
     const bool missing = models.resolve(id).path.isEmpty();
     if (missing && !download) { stop(tr("Download or link a translation model first.")); return; }
     const auto source = GeneratedSubtitle::fingerprint(media, selected.value("external").toString());
@@ -168,6 +167,7 @@ void LocalTranslation::start(const QString &from, const QString &to, bool downlo
     job->fingerprint = source;
     job->from = from;
     job->to = to;
+    job->modelId = id;
     failure.clear();
     message.clear();
     last = {};
@@ -179,9 +179,9 @@ void LocalTranslation::start(const QString &from, const QString &to, bool downlo
 }
 
 void LocalTranslation::prepare() {
-    job->model = models.resolve(id);
+    job->model = models.resolve(job->modelId);
     if (!job->model.current()) { stop(helperError("changed")); return; }
-    models.setInUse(id, false);
+    models.setInUse(job->modelId, false);
     const auto args = MediaExtraction::input(media, job->track, false);
     if (args.isEmpty()) { stop(tr("The selected subtitle track is unavailable.")); return; }
     message = tr("Reading subtitles…");
@@ -203,19 +203,22 @@ void LocalTranslation::translate(const QByteArray &source) {
     }
     input.close();
     message = tr("Loading translation model…");
+    const auto &model = *models.find(job->modelId);
     process = new WhisperProcess(this);
     connect(process, &WhisperProcess::updated, this, [this] {
         if (!process->events.family.isEmpty())
             message = tr("Translating to %1…").arg(TranscriptionLanguage::name(job->to));
         emit changed();
     });
-    connect(process, &WhisperProcess::complete, this, [this](const QString &reason) {
+    connect(process, &WhisperProcess::complete, this, [this, family = model.family](const QString &reason) {
         if (!reason.isEmpty()) stop(helperError(reason));
-        else if (process->events.family != id || process->events.digest != job->model.sha) stop(helperError("changed"));
+        else if (process->events.family != family || process->events.digest != job->model.sha) stop(helperError("changed"));
         else finish();
     });
     const auto from = job->from == "auto" ? QString() : TranscriptionLanguage::name(job->from);
-    process->run(helper, {{"action", "translate"}, {"model", job->model.path}, {"from", from},
+    process->run(helper, {{"action", "translate"}, {"model", job->model.path}, {"family", model.family},
+                          {"digest", QString::fromLatin1(job->model.sha)}, {"bytes", model.bytes},
+                          {"tuning", model.tuning}, {"from", from},
                           {"to", TranscriptionLanguage::name(job->to)}, {"source", input.fileName()},
                           {"destination", job->stage->filePath("result.json")}});
     emit changed();

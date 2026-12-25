@@ -1,19 +1,15 @@
 #include "TranscriptionModels.h"
 #include "WhisperProcess.h"
-#include "translation/TranslationModel.h"
 #include <QDateTime>
 #include <QFileInfo>
 #include <QNetworkReply>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QStorageInfo>
+#include <algorithm>
 #include <utility>
 
 namespace {
-QString group(const QString &id) {
-    return (id == TranslationModel::id ? "translation/models/" : "transcription/models/") + id + "/";
-}
-
 QString stampFor(const QString &path) {
     const QFileInfo info(path);
     if (!info.isFile() || !info.isReadable() || info.size() <= 0) return {};
@@ -25,55 +21,96 @@ QString sizeLabel(qint64 bytes) {
 }
 }
 
-QList<TranscriptionModels::Model> TranscriptionModels::catalog() {
-    // Multilingual GGML weights and the Silero VAD (both MIT). Pin the
-    // upstream revision as well as the length and digest of each LFS object.
-    const QString source = "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/";
-    return {
-        {"base", "Base Q5", tr("Fastest, for rough captions."), QUrl(source + "ggml-base-q5_1.bin"), 59707625,
-         "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898"},
-        {"small", "Small Q5", tr("Uses less memory than Turbo, with more detail than Base."),
-         QUrl(source + "ggml-small-q5_1.bin"), 190085487,
-         "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb"},
-        {"turbo", "Large v3 Turbo Q5", tr("Recommended balance of speed and accuracy."),
-         QUrl(source + "ggml-large-v3-turbo-q5_0.bin"), 574041195,
-         "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2"},
-        {"large", "Large v3", tr("Full size. Slower and more memory intensive. Results vary by language."),
-         QUrl(source + "ggml-large-v3.bin"), 3095033483LL,
-         "64d182b440b98d5203c4f9bd541544d84c605196c4f7b845dfa11fb23594d1e2"},
-        {"silero", "Silero v6.2.0", tr("Checks repeated lines for speech in Enhanced mode."),
-         QUrl("https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin"),
-         885098, "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"}
-    };
-}
-
-QList<TranscriptionModels::Model> TranscriptionModels::translationCatalog() {
-    return {{TranslationModel::id, "Index Translate 2B · Q4_K_M",
-             tr("Translates text subtitles on this computer. Quality varies by language."),
-             QUrl(TranslationModel::url), TranslationModel::bytes, TranslationModel::digest}};
-}
-
 TranscriptionModels::TranscriptionModels(QNetworkAccessManager &network, QString directory, QString helper,
-                                         QList<Model> models)
+                                         ModelCatalog catalog)
     : network(network),
       directory(directory.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + "/Models" : directory),
-      helper(helper.isEmpty() ? WhisperProtocol::executable() : helper), models(std::move(models)) {
-    selection = QSettings().value("transcription/preferred").toString();
-    if (find(TranslationModel::id)) selection = TranslationModel::id;
-    else if (!find(selection) || selection == "silero") selection = "turbo";
+      helper(helper.isEmpty() ? WhisperProtocol::executable() : helper), catalog(std::move(catalog)) {
+    const QSettings prefs;
+    choice = prefs.value(this->catalog.area + "/choice").toString();
+    if (choice.isEmpty()) {
+        // Before choices had names, the model itself was saved.
+        choice = prefs.value(this->catalog.area + "/preferred").toString();
+        if (const auto role = roleOf(choice); !role.isEmpty()) choice = role;
+    }
+    const auto *model = find(choice);
+    if (choice != "recommended" && (choice != "faster" || this->catalog.faster.isEmpty()) && (!model || model->detector))
+        choice = "recommended";
+    announced = preferred();
 }
 
 TranscriptionModels::~TranscriptionModels() { stop(); }
 
-const TranscriptionModels::Model *TranscriptionModels::find(const QString &id) const {
-    for (const auto &model : models)
-        if (model.id == id) return &model;
-    return nullptr;
+QString TranscriptionModels::roleOf(const QString &id) const {
+    if (id.isEmpty()) return {};
+    return id == catalog.recommended ? "recommended" : id == catalog.faster ? "faster" : QString();
 }
 
+QString TranscriptionModels::standIn(const QString &id) const {
+    const auto candidates = QStringList{id} + predecessors(*find(id));
+    for (const auto &candidate : candidates)
+        if (!resolve(candidate).path.isEmpty()) return candidate;
+    return installed(*find(id)) || candidates.size() == 1 ? id : candidates[1];
+}
+
+QString TranscriptionModels::preferred() const {
+    if (choice == "recommended") return standIn(catalog.recommended);
+    if (choice == "faster") return standIn(catalog.faster);
+    // A model picked by name stays picked while its file is away, so
+    // Settings can show what's wrong with it.
+    return installed(*find(choice)) ? choice : standIn(catalog.latest(choice)->id);
+}
+
+QString TranscriptionModels::detector() const {
+    for (const auto &model : catalog.models)
+        if (model.detector) return model.id;
+    return {};
+}
+
+QStringList TranscriptionModels::supporting(const QString &language) const {
+    QStringList names;
+    for (const auto &model : catalog.models)
+        if (!model.detector && listed(model) && !model.unsupported.contains(language)) names << model.name;
+    return names;
+}
+
+QString TranscriptionModels::key(const QString &id) const { return catalog.area + "/models/" + id + "/"; }
+
 QString TranscriptionModels::managedPath(const Model &model) const {
-    const auto suffix = model.id == TranslationModel::id ? ".gguf" : ".bin";
-    return QDir(directory).filePath(model.id + "-" + QString::fromLatin1(model.sha.left(12)) + suffix);
+    return QDir(directory).filePath(model.id + "-" + QString::fromLatin1(model.sha.left(12)) + "." +
+                                    QFileInfo(model.url.fileName()).suffix());
+}
+
+bool TranscriptionModels::managed(const Model &model) const {
+    const QSettings prefs;
+    return prefs.value(key(model.id) + "link").toString().isEmpty() &&
+           prefs.value(key(model.id) + "digest").toByteArray() == model.sha && QFileInfo::exists(managedPath(model));
+}
+
+bool TranscriptionModels::installed(const Model &model) const {
+    return !QSettings().value(key(model.id) + "link").toString().isEmpty() || managed(model);
+}
+
+QStringList TranscriptionModels::predecessors(const Model &model) const {
+    QStringList found;
+    for (const auto &old : catalog.models) {
+        if (old.replacedBy != model.id) continue;
+        if (installed(old)) found.prepend(old.id);
+        found += predecessors(old);
+    }
+    return found;
+}
+
+// Old models show only while they're on disk. Until one is updated it stands
+// in for its replacement.
+bool TranscriptionModels::listed(const Model &model) const {
+    return installed(model) || active == model.id || (model.replacedBy.isEmpty() && predecessors(model).isEmpty());
+}
+
+void TranscriptionModels::notify() {
+    const auto current = preferred();
+    if (std::exchange(announced, current) != current) emit preferredChanged();
+    emit changed();
 }
 
 bool TranscriptionModels::File::current() const {
@@ -83,19 +120,19 @@ bool TranscriptionModels::File::current() const {
 TranscriptionModels::File TranscriptionModels::resolve(const QString &id) const {
     const auto *model = find(id);
     if (!model) return {};
-    const auto key = group(id);
+    const auto key = this->key(id);
     QSettings prefs;
     const auto linked = prefs.value(key + "link").toString();
     File file{linked.isEmpty() ? managedPath(*model) : linked, prefs.value(key + "digest").toByteArray(),
               prefs.value(key + "stamp").toString()};
-    const bool exact = linked.isEmpty() || id == "silero" || id == TranslationModel::id;
+    const bool exact = linked.isEmpty() || model->exact;
     if (!file.current() || file.sha.size() != 64 || (exact && model->sha != file.sha)) return {};
     return file;
 }
 
 void TranscriptionModels::remember(const QString &id, const File &file, bool linked) {
     QSettings prefs;
-    const auto key = group(id);
+    const auto key = this->key(id);
     if (linked) prefs.setValue(key + "link", file.path);
     else prefs.remove(key + "link");
     prefs.setValue(key + "stamp", file.stamp);
@@ -103,34 +140,40 @@ void TranscriptionModels::remember(const QString &id, const File &file, bool lin
 }
 
 void TranscriptionModels::setPreferred(const QString &id) {
-    if (id == selection || !find(id) || id == "silero") return;
-    selection = id;
-    QSettings().setValue("transcription/preferred", selection);
-    emit preferredChanged();
-    emit changed();
+    const auto *model = find(id);
+    if (!model || model->detector || id == preferred()) return;
+    const auto role = roleOf(catalog.latest(id)->id);
+    // Picking an old model that has a replacement on disk means that model.
+    choice = role.isEmpty() || standIn(catalog.latest(id)->id) != id ? id : role;
+    QSettings().setValue(catalog.area + "/choice", choice);
+    notify();
 }
 
 void TranscriptionModels::setInUse(const QString &model, bool enhanced) {
     inUse.clear();
     if (!model.isEmpty()) inUse.append(model);
-    if (enhanced) inUse.append("silero");
-    emit changed();
+    if (enhanced) inUse.append(detector());
+    notify();
 }
 
-void TranscriptionModels::refresh() { emit changed(); }
+void TranscriptionModels::refresh() { notify(); }
 
 QVariantList TranscriptionModels::items() const {
     QVariantList list;
     QSettings prefs;
-    for (const auto &m : models) {
-        const auto linked = prefs.value(group(m.id) + "link").toString();
+    for (const auto &m : catalog.models) {
+        if (!listed(m)) continue;
+        const auto linked = prefs.value(key(m.id) + "link").toString();
         const auto file = resolve(m.id);
-        const bool ready = !file.path.isEmpty();
-        const bool managed = linked.isEmpty() && prefs.value(group(m.id) + "digest").toByteArray() == m.sha &&
-                             QFileInfo::exists(managedPath(m));
+        const bool ready = !file.path.isEmpty(), managed = this->managed(m);
+        const auto *latest = catalog.latest(m.id);
+        const auto role = standIn(latest->id) == m.id ? roleOf(latest->id) : QString();
+        QVariantMap update;
+        if (latest != &m && !installed(*latest))
+            update = {{"name", latest->name}, {"size", sizeLabel(latest->bytes)}, {"detail", latest->detail}};
         // An existing upstream file is only a candidate until the helper verifies it.
         QUrl candidate;
-        if (m.id == TranslationModel::id && !ready && !managed && linked.isEmpty()) {
+        if (m.exact && !m.detector && !ready && !managed && linked.isEmpty()) {
             const QFileInfo existing(QDir(directory), m.url.fileName());
             if (existing.isFile() && existing.size() == m.bytes)
                 candidate = QUrl::fromLocalFile(existing.absoluteFilePath());
@@ -146,7 +189,8 @@ QVariantList TranscriptionModels::items() const {
         const auto bytes = ready && file.sha != m.sha ? QFileInfo(file.path).size() : m.bytes;
         list.append(QVariantMap{{"id", m.id}, {"name", m.name}, {"detail", m.detail}, {"size", sizeLabel(bytes)},
                                 {"candidate", candidate}, {"ready", ready}, {"managed", managed}, {"link", linked}, {"availability", availability},
-                                {"inUse", inUse.contains(m.id)}, {"detector", m.id == "silero"}});
+                                {"inUse", inUse.contains(m.id)}, {"detector", m.detector}, {"update", update},
+                                {"role", role == "recommended" ? tr("Recommended") : role == "faster" ? tr("Faster") : QString()}});
     }
     return list;
 }
@@ -155,8 +199,8 @@ QVariantMap TranscriptionModels::missing(const QString &id, bool enhanced) const
     qint64 bytes = 0;
     QStringList names, ids;
     if (!find(id)) return {};
-    for (const auto &m : models) {
-        if (m.id != id && !(enhanced && m.id == "silero")) continue;
+    for (const auto &m : catalog.models) {
+        if (m.id != id && !(enhanced && m.detector)) continue;
         if (!resolve(m.id).path.isEmpty()) continue;
         names.append(m.name + " (" + sizeLabel(m.bytes) + ")");
         ids.append(m.id);
@@ -174,12 +218,13 @@ void TranscriptionModels::stop(const QString &reason) {
     }
     WhisperProtocol::reap(std::exchange(probe, nullptr), this);
     part.reset();
-    failed = reason.isEmpty() ? QString() : active;
+    failed = reason.isEmpty() ? QString() : replacing.isEmpty() ? active : replacing;
     active.clear();
     queue.clear();
+    replacing.clear();
     message.clear();
     failure = reason;
-    emit changed();
+    notify();
     emit transferred();
 }
 
@@ -192,7 +237,7 @@ void TranscriptionModels::link(const QString &id, const QUrl &url) {
     const QString path = QFileInfo(url.toLocalFile()).absoluteFilePath();
     const auto stamp = stampFor(path);
     if (stamp.isEmpty()) { stop(tr("Choose a readable model file.")); return; }
-    if (!resolve(id).path.isEmpty() && QSettings().value(group(id) + "link").toString().isEmpty()) {
+    if (!resolve(id).path.isEmpty() && QSettings().value(key(id) + "link").toString().isEmpty()) {
         stop(tr("Remove the downloaded model before linking a different file."));
         return;
     }
@@ -201,48 +246,75 @@ void TranscriptionModels::link(const QString &id, const QUrl &url) {
     probe = new WhisperProcess(this);
     connect(probe, &WhisperProcess::complete, this, [this, model, path, stamp](const QString &error) {
         const auto &result = probe->events;
-        const auto *detected = find(result.family);
+        const bool matches = result.family == model->family;
+        const auto known = std::find_if(catalog.models.begin(), catalog.models.end(), [&](const Model &m) {
+            return m.family == result.family && (matches || m.replacedBy.isEmpty());
+        });
         if (error == "missing") stop(tr("The model helper is missing. Reinstall Player and try again."));
-        else if (model->id == TranslationModel::id &&
+        else if (model->exact && !model->detector &&
                  (!error.isEmpty() || result.digest != model->sha || stamp != stampFor(path)))
             stop(tr("Choose the original %1 file. Player couldn’t verify this copy.").arg(model->url.fileName()));
-        else if (model->id == "silero" && (error == "changed" || (error.isEmpty() && result.digest != model->sha)))
+        else if (model->detector && (error == "changed" || (error.isEmpty() && result.digest != model->sha)))
             stop(tr("Choose the %1 speech detector file (%2).").arg(model->name, model->url.fileName()));
-        else if (!error.isEmpty() || !detected || result.digest.size() != 64 || stamp != stampFor(path))
+        else if (!error.isEmpty() || known == catalog.models.end() || result.digest.size() != 64 || stamp != stampFor(path))
             stop(tr("This file couldn’t be verified. Choose a compatible %1 GGML file.").arg(model->name));
-        else if (detected != model)
-            stop(tr("This file belongs under %1. Choose a file for %2.").arg(detected->name, model->name));
+        else if (!matches)
+            stop(tr("This file belongs under %1. Choose a file for %2.").arg(known->name, model->name));
         else {
             remember(model->id, {path, result.digest, stamp}, true);
             stop();
         }
     });
     QJsonObject request{{"action", "probe"}, {"model", path}};
-    if (id == "silero") {
-        request["detector"] = true;
+    if (model->detector) request["detector"] = true;
+    if (model->exact) {
+        request["family"] = model->family;
         request["digest"] = QString::fromLatin1(model->sha);
+        request["bytes"] = model->bytes;
     }
     probe->run(helper, request);
-    emit changed();
+    notify();
     emit transferred();
+}
+
+// Forgets a model and deletes its file only if Player downloaded it.
+bool TranscriptionModels::discard(const Model &model) {
+    QSettings prefs;
+    const auto key = this->key(model.id);
+    if (prefs.value(key + "link").toString().isEmpty()) {
+        const auto path = managedPath(model);
+        if (QFileInfo::exists(path) && (prefs.value(key + "digest").toByteArray() != model.sha ||
+                                       QFileInfo(path).isSymLink() || !QFile::remove(path))) return false;
+    }
+    prefs.remove(key.chopped(1));
+    return true;
 }
 
 void TranscriptionModels::remove(const QString &id) {
     const auto *model = find(id);
     if (busy() || !model || inUse.contains(id)) return;
     active = id;
-    QSettings prefs;
-    const auto key = group(id);
-    if (prefs.value(key + "link").toString().isEmpty()) {
-        const auto path = managedPath(*model);
-        if (QFileInfo::exists(path) && (prefs.value(key + "digest").toByteArray() != model->sha ||
-                                       QFileInfo(path).isSymLink() || !QFile::remove(path))) {
-            stop(tr("Couldn’t remove this model. Check its permissions and try again."));
-            return;
-        }
+    stop(discard(*model) ? QString() : tr("Couldn’t remove this model. Check its permissions and try again."));
+}
+
+void TranscriptionModels::update(const QString &id) {
+    const auto *old = find(id), *next = catalog.latest(id);
+    if (busy() || !old || old == next || inUse.contains(id) || installed(*next)) return;
+    replacing = id;
+    queue = {next->id};
+    nextDownload();
+}
+
+void TranscriptionModels::finishUpdate() {
+    const auto &old = *find(replacing);
+    if (choice == old.id) {
+        const auto role = roleOf(catalog.latest(old.id)->id);
+        choice = role.isEmpty() ? catalog.latest(old.id)->id : role;
+        QSettings().setValue(catalog.area + "/choice", choice);
     }
-    prefs.remove(key.chopped(1));
-    stop();
+    // Delete only the exact file Player downloaded. Anything else stays in
+    // the list, where the user can remove it.
+    if (managed(old) && resolve(old.id).current() && !inUse.contains(old.id)) discard(old);
 }
 
 double TranscriptionModels::progress() const {
@@ -264,6 +336,7 @@ void TranscriptionModels::download(const QStringList &ids) {
 
 void TranscriptionModels::nextDownload() {
     if (queue.isEmpty()) {
+        if (!replacing.isEmpty()) finishUpdate();
         stop();
         return;
     }
@@ -317,7 +390,7 @@ void TranscriptionModels::nextDownload() {
         remember(active, {path, m.sha, stampFor(path)}, false);
         nextDownload();
     });
-    emit changed();
+    notify();
     emit transferred();
 }
 

@@ -56,6 +56,33 @@
                 return modelActionVisible("downloadModel-small") && !modelAction("modelConsent-turbo") &&
                        dialog->property("modelId") == "small" && models->preferred() == "turbo" && !models->busy();
             })) return false;
+            // Someone who linked a model that has since been replaced.
+            {
+                QSettings saved;
+                const QFileInfo file(originalFile);
+                saved.setValue("transcription/models/large/link", originalFile);
+                saved.setValue("transcription/models/large/stamp", QString::number(file.size()) + ":" +
+                               QString::number(file.lastModified().toMSecsSinceEpoch()));
+                saved.setValue("transcription/models/large/digest", QByteArray(64, 'a'));
+            }
+            models->refresh();
+            dialog->setProperty("modelId", "large");
+            if (!until("a replaced model stays ready and offers its update", [&] {
+                return modelActionVisible("updateModel-large") && modelActionVisible("modelDetails-large") &&
+                       models->preferred() == "turbo" && !models->busy();
+            })) return false;
+            if (!output.isEmpty()) capture().save(output + ".models-update.png");
+            click(modelAction("updateModel-large"), .5);
+            if (!until("an update waits for consent and promises to keep a linked file", [&] {
+                const auto text = modelAction("modelUpdateConsent-large")->property("text").toString();
+                return text.contains("Hugging Face") && text.contains("Your linked file stays") && !models->busy();
+            })) return false;
+            if (!output.isEmpty()) capture().save(output + ".models-update-consent.png");
+            models->remove("large");
+            if (!until("removing a replaced model returns to the preferred one", [&] {
+                return dialog->property("modelId") == "turbo" && modelActionVisible("downloadModel-turbo") &&
+                       QFileInfo::exists(originalFile);
+            })) return false;
             if (!closeDialog()) return false;
             if (!openSubtitleMenu() || !command->isVisible() || !command->isEnabled()) return false;
             click(command, .5);

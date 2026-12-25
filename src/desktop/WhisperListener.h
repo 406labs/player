@@ -8,8 +8,9 @@
 // Feeds Whisper's decoder a text it didn't choose and reads what it expects next.
 class WhisperListener final : public TranscriptionCues::Listener {
 public:
-    WhisperListener(whisper_context *context, const std::vector<float> &audio, const QByteArray &language)
-        : context(context), audio(audio), language(whisper_lang_id(language.constData())),
+    WhisperListener(whisper_context *context, const std::vector<float> &audio, const QByteArray &language,
+                    double margin)
+        : context(context), audio(audio), language(whisper_lang_id(language.constData())), threshold(margin),
           state(whisper_init_state(context), whisper_free_state) {}
 
     bool open(int start, int end) override {
@@ -31,8 +32,7 @@ public:
         return next.empty() ? -1e9 : logits[next.front()];
     }
 
-    // Base and Small expect a dash after almost any sentence.
-    double margin() const override { return whisper_model_n_audio_state(context) < 1280 ? 4 : 1; }
+    double margin() const override { return threshold; }
 
 private:
     using Tokens = std::vector<whisper_token>;
@@ -59,6 +59,7 @@ private:
     whisper_context *context;
     const std::vector<float> &audio;
     int language;
+    const double threshold;
     std::unique_ptr<whisper_state, decltype(&whisper_free_state)> state;
     int past = 0;
     const float *logits = nullptr;

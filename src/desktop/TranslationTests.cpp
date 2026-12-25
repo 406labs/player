@@ -1,5 +1,6 @@
 #include "TranscriptionCues.h"
 #include "TranslationCues.h"
+#include "ModelCatalog.h"
 #include "translation/TranslationEngine.h"
 #include <QCoreApplication>
 #include <QJsonDocument>
@@ -45,9 +46,11 @@ int main(int argc, char **argv) {
     CHECK(cues.request().contains("café"));
 
     using namespace TranslationEngine;
+    const auto tuning = ModelCatalog::translation().models.first().tuning;
+    const Prompts prompts{tuning["lines"].toString(), tuning["line"].toString(), tuning["retry"].toString()};
     int calls = 0, progress = 0;
     QString request;
-    auto result = translate({{"First", "Second"}, {"Third"}}, "English", "Spanish",
+    auto result = translate({{"First", "Second"}, {"Third"}}, "English", "Spanish", prompts,
         [&](const QString &prompt, int) {
             ++calls;
             request = prompt;
@@ -55,19 +58,28 @@ int main(int argc, char **argv) {
         }, [&](int n) { progress = n; });
     CHECK(progress == 100 && calls == 1 && result.retained == 0 && result.cues.size() == 2);
     CHECK(request.contains(R"("1.1":"First","1.2":"Second","2":"Third")"));
+    CHECK(request.startsWith("Translate these English movie subtitles into Spanish.\n\n[Source]\n{\"1.1\""));
+    // Subtitles can hold anything, including something like a placeholder,
+    // and a template can leave one out.
+    QStringList asked;
+    translate({{"%2 of %1"}}, "English", "Spanish", {"%3", "%1to %2: %3", "%2 100% %9 %3"}, [&](const QString &prompt, int) {
+        asked << prompt;
+        return QString();
+    }, [](int) {});
+    CHECK(asked == QStringList({"English to Spanish: %2 of %1", "Spanish 100% %9 %2 of %1"}));
     CHECK(result.cues[0].join(", ") == "Uno, Dos" && result.cues[1].first() == "Tres \"a\".");
     for (const QString &invalid : QStringList{
              R"({"2":"Dos","1":"Uno"})", R"({"1":"Uno","1":"Dos"})", R"({"1":"Uno"})",
              R"({"1":"Uno","2":"Dos","3":"Tres"})", R"({"1":"Uno","2":"Dos"} extra)", "broken"}) {
         calls = 0;
-        result = translate({{"A"}, {"B"}}, {}, "Spanish", [&](const QString &prompt, int) {
+        result = translate({{"A"}, {"B"}}, {}, "Spanish", prompts, [&](const QString &prompt, int) {
             if (++calls == 1) return invalid;
             return prompt.endsWith("A") ? QStringLiteral("Uno") : QStringLiteral("Dos");
         }, [](int) {});
         CHECK(calls == 3 && result.cues[0][0] == "Uno" && result.cues[1][0] == "Dos");
     }
     calls = 0;
-    result = translate({{"A", "B"}, {"C"}}, {}, "Spanish", [&](const QString &, int) {
+    result = translate({{"A", "B"}, {"C"}}, {}, "Spanish", prompts, [&](const QString &, int) {
         ++calls;
         return calls == 1 ? QStringLiteral(R"({"1.1":"Uno","1.2":"","2":"Tres"})") : QString();
     }, [](int) {});

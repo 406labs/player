@@ -55,7 +55,7 @@ add_library(transcription-cues STATIC TranscriptionCues.cpp TranscriptionDialogu
 target_link_libraries(transcription-cues PUBLIC playback-store)
 include(Whisper.cmake)
 include(Translation.cmake)
-add_library(transcription-models STATIC TranscriptionModels.cpp WhisperProcess.h)
+add_library(transcription-models STATIC TranscriptionModels.cpp ModelCatalog.cpp WhisperProcess.h)
 target_link_libraries(transcription-models PUBLIC Qt6::Network)
 add_library(local-transcription STATIC LocalTranscription.cpp LocalTranslation.cpp TranslationCues.cpp)
 target_link_libraries(local-transcription PUBLIC transcription-models transcription-cues)
