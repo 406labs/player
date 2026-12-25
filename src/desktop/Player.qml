@@ -385,7 +385,7 @@ FocusScope {
             horizontalPadding: 9
             // Video adds Aspect ratio and Save screenshot, and audio adds Equalizer. Tighter
             // rows keep the whole menu inside the default window.
-            verticalPadding: menu !== actions ? 5 : playback.hasVideo ? 3 : root.hasAudio ? 4 : 5
+            verticalPadding: menu !== actions ? 5 : playback.hasVideo ? 2 : root.hasAudio ? 3 : 5
             hoverEnabled: true
             opacity: enabled ? 1 : .45
             background: Rectangle {
