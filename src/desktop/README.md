@@ -243,7 +243,7 @@ Click the info button beside **Standard** and **Enhanced** to compare them, even
 - **Standard** runs once and aligns the captions to speech, including after pauses.
 - **Enhanced** runs twice and checks long gaps for missed dialogue. It uses Silero to check repeated lines for speech. It can take about twice as long and give the same result.
 
-Both modes finish with **Separating speakers…**. Whisper sometimes writes a question and its reply as one unpunctuated line. Player listens to those passages again, restores the punctuation, so the question and the reply can have their own captions. When a caption is too short to split, each speaker gets a line that starts with a dash. The words, their order and when they’re spoken stay the same. If Player can’t tell whether the speaker changed, it adds no dash. It doesn’t name speakers or change subtitles you already have. Generate a video’s subtitles again to use this on an older transcript.
+Both modes finish with **Separating speakers…**. Whisper sometimes writes a question and its reply as one unpunctuated line. Player listens to those passages again and restores the punctuation, so the question and the reply can have their own captions. When a caption is too short to split, each speaker gets a line that starts with a dash. The words, their order and when they’re spoken stay the same. If Player can’t tell whether the speaker changed, it adds no dash. It doesn’t name speakers or change subtitles you already have. Generate a video’s subtitles again to use this on an older transcript.
 
 Player restores punctuation in Latin, Cyrillic, Korean and Hebrew text. In other languages it only looks for speaker changes where Whisper left a sentence mark or, in Chinese, Japanese and Thai, a space.
 
