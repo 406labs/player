@@ -33,19 +33,34 @@ bool isDev();
 
 QSettings *open(const Identity &identity);
 QString location(const Identity &identity, QStandardPaths::StandardLocation type);
+// True when a profile holds no settings. Values the Windows installer writes and the
+// profile's own bookkeeping don't count.
 bool isEmpty(const Identity &identity);
 
-// Moves settings, data and caches from one profile into another that nothing has used yet,
-// and rewrites saved paths that point into the old folders. Nothing stays behind. A folder
-// that couldn't move is tried again on the next call. Returns false if any part failed.
-bool move(const Identity &from, const Identity &to);
-// Replaces the settings of one profile with a copy of another's. Data folders stay put.
+enum class Moved {
+    Done,
+    // The settings moved, but a folder didn't yet. The next call tries it again.
+    Pending,
+    // Nothing usable moved. The caller must not write settings before trying again or settle().
+    Failed,
+};
+// Moves settings, data and caches into a profile that hasn't settled yet, rewrites saved
+// paths that point into the old folders and removes what's left. Once a profile has
+// settled, a legacy profile that appears later, from an older Player, stays where it is.
+Moved move(const Identity &from, const Identity &to);
+// Lets a profile start without moving the legacy one, which stays where it is.
+bool settle(const Identity &identity);
+
+// Replaces one profile's settings and folders with a copy of another's, rewriting saved
+// paths into its own folders. Large files such as models are hard links where the disk
+// allows, so they take no extra space.
 bool copy(const Identity &from, const Identity &to);
+// True until Player Dev has its first copy, or settings of its own.
+bool wantsCopy(const Identity &identity);
 // The profile Player Dev copies: the release build's, or the legacy one before it moves.
 Identity source();
 
-// Downloaded transcription and translation models. Player Dev uses the release build's,
-// which saves downloading gigabytes twice.
+// Downloaded transcription and translation models of this edition.
 QString models();
 
 // The OpenSubtitles credential of this edition, and the ones to fall back on when it has

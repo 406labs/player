@@ -22,6 +22,8 @@ public:
     // the running Player take focus.
     // A cold start can take several seconds, so wait for the running Player to listen.
     bool forward(const QString &media, const QString &activation = {}, int waitMs = 15000);
+    // True after forward() when this process owns the session lock.
+    bool owner() const { return primary; }
     // Accepts files from later launches. Only the process that owns the session lock listens.
     bool listen(std::function<void(const QString &media, const QString &activation)> open);
 

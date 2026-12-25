@@ -171,4 +171,11 @@ bool SubtitleStore::load(QByteArray &data) {
     return false;
 }
 
-bool SubtitleStore::save(const QByteArray &data) { return write(Profile::credential(), data); }
+// Player also clears the legacy credential, which a move may have left behind when it couldn't
+// remove it, so a forgotten password or a removed key never survives there.
+bool SubtitleStore::save(const QByteArray &data) {
+    const bool saved = write(Profile::credential(), data);
+    if (saved && Profile::movesCredentials())
+        for (const auto &fallback : Profile::credentialFallbacks()) write(fallback, {});
+    return saved;
+}

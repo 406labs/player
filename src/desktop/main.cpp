@@ -32,10 +32,10 @@
 #include "linux/AudioPreviews.h"
 #include "MediaTypes.h"
 #endif
-#if defined(Q_OS_MACOS) || defined(Q_OS_LINUX)
-#include "SwiftPreferences.h"
 #include <QMessageBox>
 #include <QPushButton>
+#if defined(Q_OS_MACOS) || defined(Q_OS_LINUX)
+#include "SwiftPreferences.h"
 #endif
 #include <QApplication>
 #include <QKeyEvent>
@@ -501,6 +501,39 @@ int main(int argc, char **argv) {
 #endif
     const bool offscreen = smoke && !presentationTest;
     const QString media = args.positionalArguments().value(0);
+    // Player moves the profile earlier builds kept under the Qt prototype's names. Player Dev
+    // starts from a copy of Player's, or of that older profile while Player hasn't moved it.
+    // Returns false when Player should quit.
+    const auto prepareProfile = [&] {
+        if (dev) {
+            const bool again = args.isSet("copy-release-profile");
+            if ((again || Profile::wantsCopy(Profile::dev())) && !Profile::copy(Profile::source(), Profile::dev()))
+                qWarning("Couldn't copy all of Player's profile into Player Dev.");
+            return true;
+        }
+        for (;;) {
+            switch (Profile::move(Profile::legacy(), Profile::release())) {
+            case Profile::Moved::Done: return true;
+            case Profile::Moved::Pending:
+                qWarning("Some of the previous profile couldn't move. Player tries again on the next launch.");
+                return true;
+            case Profile::Moved::Failed: break;
+            }
+            // Nothing may write the new profile before the move, or the next launch couldn't tell.
+            QMessageBox box(QMessageBox::Warning, QObject::tr("Player"),
+                QObject::tr("Player couldn’t move your settings and history"));
+            box.setInformativeText(QObject::tr("This version keeps them in a new place. Quit other copies of Player, "
+                "make sure your disk has free space and try again. If you start without them, they stay where "
+                "they are and Player starts with default settings."));
+            auto *retry = box.addButton(QObject::tr("Try Again"), QMessageBox::AcceptRole);
+            auto *fresh = box.addButton(QObject::tr("Start Without Them"), QMessageBox::DestructiveRole);
+            box.addButton(QObject::tr("Quit"), QMessageBox::RejectRole);
+            box.setDefaultButton(retry);
+            box.exec();
+            if (box.clickedButton() == retry) continue;
+            return box.clickedButton() == fresh && Profile::settle(Profile::release());
+        }
+    };
 #if defined(Q_OS_MACOS) || defined(Q_OS_LINUX)
     const bool importing = args.isSet("import-profile");
     const bool rollback = args.isSet("rollback-profile");
@@ -511,6 +544,8 @@ int main(int argc, char **argv) {
             qCritical("Run one profile operation on its own with Player closed.");
             return 2;
         }
+        // The import and its journal belong in this version's profile.
+        if (!prepareProfile()) return 1;
         if (installed) return importInstalledProfile(LegacyProfile::installed());
         return migrateProfile(args.value("import-profile"), rollback);
     }
@@ -545,15 +580,9 @@ int main(int argc, char **argv) {
         if (!QFileInfo(media).isFile()) { qCritical("Smoke test requires a fixture file"); return 2; }
         if (benchmark) QSettings().setValue("playbackSettings/quality", 1);
     }
-    if (!smoke) {
-        // Player moves the profile earlier builds kept under the Qt prototype's names. Player Dev
-        // starts from a copy of Player's, or of that older profile while Player hasn't moved it.
-        if (!dev && !Profile::move(Profile::legacy(), Profile::release()))
-            qWarning("Some of the previous profile couldn't move. Player tries again on the next launch.");
-        if (dev && (Profile::isEmpty(Profile::dev()) || args.isSet("copy-release-profile"))
-            && !Profile::copy(Profile::source(), Profile::dev()))
-            qWarning("Couldn't copy Player's profile into Player Dev.");
-    }
+    // Only the window that owns this edition moves or copies its profile. One that opened
+    // because the running Player didn't answer leaves that to the next launch.
+    if (!smoke && instance->owner() && !prepareProfile()) return 1;
 #if defined(Q_OS_MACOS) || defined(Q_OS_LINUX)
     if (args.isSet("check-migration")) { qCritical("Migration rehearsal requires --headless"); return 2; }
     if (!smoke && !recoverInterruptedImport()) {
