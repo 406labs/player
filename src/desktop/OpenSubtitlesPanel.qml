@@ -62,10 +62,17 @@ PanelPopup {
             visible: panel.recovering
             width: scroll.width; spacing: 14
             Item {
-                width: parent.width; height: 21
-                SettingsText { title: true; text: qsTr("Sign in again") }
+                width: parent.width; height: 28
+                SettingsText { anchors.verticalCenter: parent.verticalCenter; title: true; text: qsTr("Sign in again") }
+                CloseButton {
+                    id: recoveryClose
+                    objectName: "closeOnlineRecovery"
+                    anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                    onClicked: panel.close()
+                }
                 SettingsButton {
-                    anchors.right: parent.right; enabled: !onlineSubs.busy
+                    anchors { right: recoveryClose.left; rightMargin: 6; verticalCenter: parent.verticalCenter }
+                    enabled: !onlineSubs.busy
                     text: qsTr("Settings…")
                     onClicked: panel.settingsRequested()
                 }
@@ -114,7 +121,6 @@ PanelPopup {
             }
             Row {
                 width: parent.width; spacing: 8; layoutDirection: Qt.RightToLeft
-                SettingsButton { text: qsTr("Close"); onClicked: panel.close() }
                 SettingsButton {
                     text: qsTr("Continue without account"); enabled: !onlineSubs.busy
                     onClicked: onlineSubs.signOut()
@@ -126,10 +132,17 @@ PanelPopup {
             visible: !panel.recovering
             width: scroll.width; spacing: 12
             Item {
-                width: parent.width; height: 21
-                SettingsText { title: true; text: qsTr("Find subtitles online") }
+                width: parent.width; height: 28
+                SettingsText { anchors.verticalCenter: parent.verticalCenter; title: true; text: qsTr("Find subtitles online") }
+                CloseButton {
+                    id: formClose
+                    objectName: "closeOnlineSubtitles"
+                    anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                    onClicked: panel.close()
+                }
                 SettingsButton {
-                    anchors.right: parent.right; enabled: !onlineSubs.busy
+                    anchors { right: formClose.left; rightMargin: 6; verticalCenter: parent.verticalCenter }
+                    enabled: !onlineSubs.busy
                     text: panel.compact ? qsTr("Settings…") : qsTr("OpenSubtitles settings…")
                     onClicked: panel.settingsRequested()
                 }
@@ -250,7 +263,6 @@ PanelPopup {
                 }
                 Row {
                     anchors.right: parent.right; spacing: 8
-                    SettingsButton { text: qsTr("Close"); onClicked: panel.close() }
                     SettingsButton {
                         objectName: "onlineDownload"
                         text: qsTr("Download & Use"); primary: true

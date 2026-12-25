@@ -46,7 +46,7 @@ PanelPopup {
                 text: popup.choosing ? qsTr("Choose Show on TVmaze") : popup.series.name || qsTr("TVmaze")
                 maximumLineCount: 1; elide: Text.ElideRight
             }
-            SettingsButton { text: qsTr("Done"); onClicked: popup.close() }
+            CloseButton { objectName: "closeHistoryDetails"; onClicked: popup.close() }
         }
         RowLayout {
             visible: popup.choosing

@@ -79,12 +79,18 @@ PanelPopup {
             Glyph { symbol: "keyboard"; ink: panel.accent; width: 36; height: 30 }
             Text {
                 anchors.verticalCenter: parent.verticalCenter
-                width: header.width - 48
+                width: header.width - 48 - done.width - 8
                 text: qsTr("Keyboard shortcuts")
                 font.pixelSize: panel.wide ? 20 : 17; font.weight: Font.DemiBold
                 color: ui.text; wrapMode: Text.Wrap
                 Accessible.role: Accessible.Heading
             }
+        }
+        CloseButton {
+            id: done
+            objectName: "closeShortcuts"
+            anchors { right: parent.right; verticalCenter: header.verticalCenter }
+            onClicked: panel.close()
         }
         Flickable {
             id: list
@@ -194,26 +200,13 @@ PanelPopup {
         Item {
             id: footer
             anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
-            height: Math.max(hint.height, done.height) + 20
+            height: hint.height + 20
             Rectangle { width: parent.width; height: 1; color: ui.border }
             Text {
                 id: hint
-                anchors { left: parent.left; right: done.left; rightMargin: 12; verticalCenter: done.verticalCenter }
+                anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
                 text: qsTr("Timing adjustments are 0.1 seconds.")
                 font.pixelSize: 13; color: ui.muted; wrapMode: Text.Wrap
-            }
-            Button {
-                id: done
-                objectName: "closeShortcuts"
-                anchors { right: parent.right; bottom: parent.bottom }
-                text: qsTr("Done")
-                horizontalPadding: 10; verticalPadding: 4
-                background: Rectangle {
-                    color: done.hovered ? ui.track : ui.field
-                    radius: 5; border.color: done.visualFocus ? panel.accent : ui.border
-                }
-                contentItem: Text { text: done.text; color: ui.text; font.pixelSize: 13 }
-                onClicked: panel.close()
             }
         }
     }

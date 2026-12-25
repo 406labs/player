@@ -2134,10 +2134,10 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         })) return false;
         if (!output.isEmpty()) capture().save(output + ".shortcuts.png");
         window.resize(420, 470);
-        if (!until("compact shortcut sheet scrolls with Done outside the list", [&] {
+        if (!until("compact shortcut sheet scrolls with its close button above the list", [&] {
             return !help->property("wide").toBool() && list->width() < 400 &&
-                list->property("contentHeight").toReal() > list->height() &&
-                done->mapToScene({0, 0}).y() >= list->mapToScene({0, list->height()}).y();
+                list->property("contentHeight").toReal() > list->height() && done->isVisible() &&
+                done->mapToScene({0, done->height()}).y() <= list->mapToScene({0, 0}).y();
         })) return false;
         if (!output.isEmpty()) capture().save(output + ".shortcuts-compact.png");
         click(done, .5);

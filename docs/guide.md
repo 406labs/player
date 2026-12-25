@@ -243,7 +243,7 @@ Hold the timeline to pause playback and drag to preview frames live. Playback st
 
 To repeat a passage, press **L** where it starts and **L** again where it ends; playback then returns to the start each time it reaches the end, and a third **L** stops the loop. The timeline highlights the passage. Drag either end of it to adjust it: each pixel moves that end by a tenth of a second, and its time shows while you drag. Seeking outside the passage, opening another file or returning to the history clears the loop; seeking inside it keeps it. **Playback → Mark Loop Start** and the right-click menu do the same as **L**. Double-click the video for full screen. Double-click the title bar to fill the available desktop; double-click it again to restore the previous window size. Shortcuts leave text entry alone.
 
-Press **⌘/** or choose **Help → Keyboard Shortcuts…** for the shortcut sheet. Press **⌘/** again, **Esc**, or **Done** to dismiss it.
+Press **⌘/** or choose **Help → Keyboard Shortcuts…** for the shortcut sheet. Press **⌘/** again, **Esc**, or the **×** in its corner to dismiss it.
 
 The native **Window** menu provides macOS window arrangement commands. On macOS 15 or later, use **Fn-Control-F** to fill, **Fn-Control-C** to center, and **Fn-Control-arrow keys** to tile the window.
 

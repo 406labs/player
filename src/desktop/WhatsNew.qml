@@ -11,7 +11,7 @@ PanelPopup {
     anchors.centerIn: parent
     padding: wide ? 28 : 16
     width: parent ? Math.min(parent.width - 16, 640) : 0
-    height: !parent ? 0 : Math.min(parent.height - 16, 720, notes.height + 2 * padding + heading.height + footer.height + 2 * gap)
+    height: !parent ? 0 : Math.min(parent.height - 16, 720, notes.height + 2 * padding + heading.height + gap)
     background: Rectangle { color: ui.background; border.color: ui.border; radius: 15 }
     onOpened: {
         list.contentY = 0
@@ -20,16 +20,22 @@ PanelPopup {
     contentItem: Item {
         Text {
             id: heading
-            width: parent.width
+            width: parent.width - done.width - 8
             text: qsTr("What’s new in Player")
             font.pixelSize: panel.wide ? 20 : 17; font.weight: Font.DemiBold
             color: ui.text; wrapMode: Text.Wrap
             Accessible.role: Accessible.Heading
         }
+        CloseButton {
+            id: done
+            objectName: "closeWhatsNew"
+            anchors { right: parent.right; top: parent.top; topMargin: panel.wide ? -2 : -5 }
+            onClicked: panel.close()
+        }
         Flickable {
             id: list
             objectName: "releaseList"
-            anchors { top: heading.bottom; bottom: footer.top; left: parent.left; right: parent.right; topMargin: panel.gap; bottomMargin: panel.gap }
+            anchors { top: heading.bottom; bottom: parent.bottom; left: parent.left; right: parent.right; topMargin: panel.gap }
             contentWidth: width; contentHeight: notes.height
             clip: true
             boundsBehavior: Flickable.StopAtBounds
@@ -128,21 +134,6 @@ PanelPopup {
                         }
                     }
                 }
-            }
-        }
-        Item {
-            id: footer
-            anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
-            height: done.height + panel.gap
-            Rectangle { width: parent.width; height: 1; color: ui.border }
-            SettingsButton {
-                id: done
-                objectName: "closeWhatsNew"
-                anchors { right: parent.right; bottom: parent.bottom }
-                height: 28; horizontalPadding: 14; implicitWidth: implicitContentWidth + 28
-                primary: true
-                text: qsTr("Done")
-                onClicked: panel.close()
             }
         }
     }
