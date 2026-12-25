@@ -51,9 +51,25 @@
             if (!until("subtitle picker reopens the same panel", showing)) return false;
             creation->setSource("audio");
             QMetaObject::invokeMethod(item("createOptions"), "clicked");
+            const auto quality = [&](int index) -> QQuickItem * {
+                for (auto *card : item("createQualities")->childItems())
+                    if (card->objectName() == QString("createQuality%1").arg(index)) return card;
+                return nullptr;
+            };
             if (!until("Options reveals the spoken language and the model", [&] {
-                return item("createLanguage")->isVisible() && item("createModel")->isVisible();
+                return item("createLanguage")->isVisible() && item("createModel")->isVisible() && quality(1);
             })) return false;
+            const auto usual = creation->model();
+            quality(1)->forceActiveFocus(Qt::TabFocusReason);
+            keyPress(Qt::Key_Space);
+            if (!until("a quality card changes the model and keeps the focus", [&] {
+                return creation->model() != usual && quality(1)->property("chosen").toBool() && !quality(0)->property("chosen").toBool() &&
+                       quality(1)->hasActiveFocus();
+            })) return false;
+            keyPress(Qt::Key_Left);
+            keyPress(Qt::Key_Return);
+            if (!until("the arrow keys reach the other quality", [&] { return creation->model() == usual && quality(0)->hasActiveFocus(); })) return false;
+            item("createOptions")->forceActiveFocus(Qt::OtherFocusReason);
             if (!output.isEmpty()) capture().save(output + ".options.png");
             QMetaObject::invokeMethod(item("createSettings"), "linkActivated", Q_ARG(QString, "models"));
             if (!until("Options leads to the models in Settings", [&] {

@@ -4,7 +4,9 @@ Rectangle {
     id: notice
     property string title
     required property string text
-    readonly property color warning: ui.dark ? "#ff928b" : "#a42319"
+    // Worth knowing before going on, but nothing is wrong.
+    property bool caution: false
+    readonly property color warning: caution ? (ui.dark ? "#ffc266" : "#7d4a00") : (ui.dark ? "#ff928b" : "#a42319")
     width: parent.width
     implicitHeight: copy.implicitHeight + 22
     radius: 8

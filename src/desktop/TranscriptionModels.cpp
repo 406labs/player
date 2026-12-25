@@ -81,11 +81,11 @@ QString TranscriptionModels::usable(const QString &language) const {
 
 QVariantList TranscriptionModels::offered() const {
     QVariantList list;
-    const auto add = [&](const QString &id, const QString &name) {
-        list.append(QVariantMap{{"id", id}, {"name", name}, {"detail", find(id)->name}});
+    const auto add = [&](const QString &id, const QString &name, const QString &detail) {
+        list.append(QVariantMap{{"id", id}, {"name", name}, {"detail", detail}});
     };
-    add(standIn(catalog.recommended), tr("Recommended"));
-    if (!catalog.faster.isEmpty()) add(faster(), tr("Faster"));
+    add(standIn(catalog.recommended), tr("Recommended"), tr("Best balance of speed and accuracy"));
+    if (!catalog.faster.isEmpty()) add(faster(), tr("Faster"), tr("Less memory, but more mistakes"));
     return list;
 }
 

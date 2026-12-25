@@ -113,7 +113,7 @@ PanelPopup {
                         id: target
                         objectName: "createTarget"
                         label: qsTr("Subtitles in")
-                        labelWidth: Math.max(implicitLabelWidth, from.implicitLabelWidth)
+                        labelWidth: Math.max(implicitLabelWidth, from.implicitLabelWidth, spoken.implicitLabelWidth)
                         enabled: !creation.busy; height: 28
                         model: creation.targets.map(item => item.name)
                         currentIndex: creation.targets.findIndex(item => item.code === creation.target)
@@ -135,22 +135,28 @@ PanelPopup {
                         secondary: true
                         text: qsTr("Needs a one-time download of %1.").arg(creation.missing.size)
                     }
-                    SettingsText { objectName: "createEffort"; visible: !creation.busy; secondary: true; text: creation.effort }
-                    Row {
+                    NoticeCard {
+                        objectName: "createEffort"
+                        visible: !creation.busy && !!creation.effort && !creation.memoryWarning
+                        caution: true
+                        title: qsTr("Heavy work for your computer")
+                        text: creation.effort
+                    }
+                    NoticeCard {
+                        objectName: "createMemory"
                         visible: !creation.busy && !!creation.memoryWarning
-                        width: parent.width; spacing: 6
-                        Glyph { id: alert; width: 16; height: 16; symbol: "alert"; ink: ui.text }
-                        SettingsText { objectName: "createMemory"; width: parent.width - alert.width - 6; text: creation.memoryWarning }
+                        title: qsTr("This may not fit in memory")
+                        text: creation.memoryWarning
                     }
                     Column {
                         id: more
                         visible: panel.options && !creation.busy
-                        width: parent.width; spacing: 10
+                        width: parent.width; spacing: 13
                         SettingsChoice {
                             id: spoken
                             objectName: "createLanguage"
                             label: creation.transcribes ? qsTr("Spoken language") : qsTr("Subtitle language")
-                            height: 28
+                            labelWidth: target.labelWidth; height: 28
                             model: (creation.transcribes ? [] : [qsTr("Auto")]).concat(panel.languages.map(item => item.name))
                             currentIndex: panel.languages.findIndex(item => item.code === creation.language) + (creation.transcribes ? 0 : 1)
                             onChosen: index => {
@@ -158,22 +164,87 @@ PanelPopup {
                                 creation.language = at < 0 ? "auto" : panel.languages[at].code
                             }
                         }
-                        SettingsSegments {
+                        Item {
+                            id: quality
                             objectName: "createModel"
                             visible: creation.transcribes
-                            label: qsTr("Model")
-                            compact: panel.width < 400
-                            options: creation.qualities.map(item => item.name)
-                            descriptions: creation.qualities.map(item => item.detail)
-                            current: creation.qualities.findIndex(item => item.id === creation.model)
-                            onChosen: index => creation.chooseModel(creation.qualities[index].id)
+                            readonly property bool stacked: panel.width < 400
+                            width: parent.width; height: cards.y + cards.height
+                            SettingsText {
+                                id: qualityLabel
+                                width: quality.stacked ? parent.width : target.labelWidth
+                                y: quality.stacked ? 0 : 9
+                                text: qsTr("Quality")
+                            }
+                            Row {
+                                id: cards
+                                objectName: "createQualities"
+                                x: quality.stacked ? 0 : target.labelWidth + 8
+                                y: quality.stacked ? qualityLabel.height + 6 : 0
+                                width: parent.width - x; spacing: 8
+                                // Both cards are as tall as the one with more text.
+                                readonly property real cardHeight: Math.max(0, ...Array.from(children, item => item.implicitHeight || 0))
+                                Repeater {
+                                    id: qualities
+                                    // A count keeps the cards, and the focus, when the choice changes.
+                                    model: creation.qualities.length
+                                    Button {
+                                        id: card
+                                        required property int index
+                                        readonly property var option: creation.qualities[index] || ({})
+                                        readonly property bool chosen: option.id === creation.model
+                                        objectName: "createQuality" + index
+                                        width: (cards.width - cards.spacing * (qualities.count - 1)) / qualities.count
+                                        height: cards.cardHeight
+                                        padding: 9; leftPadding: 10
+                                        hoverEnabled: true
+                                        text: option.name || ""
+                                        Accessible.role: Accessible.RadioButton
+                                        Accessible.name: qsTr("Quality") + " " + text
+                                        Accessible.description: option.detail || ""
+                                        Accessible.checked: chosen
+                                        onClicked: creation.chooseModel(option.id)
+                                        Keys.onPressed: event => {
+                                            if (event.key === Qt.Key_Left || event.key === Qt.Key_Right) {
+                                                const step = event.key === Qt.Key_Left ? -1 : 1
+                                                qualities.itemAt((index + step + qualities.count) % qualities.count).forceActiveFocus(Qt.TabFocusReason)
+                                                event.accepted = true
+                                            } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                                                card.clicked()
+                                                event.accepted = true
+                                            }
+                                        }
+                                        background: Rectangle {
+                                            radius: 8
+                                            color: card.chosen ? ui.surface(.12) : card.hovered ? ui.field : "transparent"
+                                            border.width: card.chosen || card.visualFocus ? 2 : 1
+                                            border.color: card.visualFocus ? ui.ink : card.chosen ? ui.accent : ui.track
+                                        }
+                                        contentItem: Column {
+                                            spacing: 4
+                                            Row {
+                                                width: parent.width; spacing: 6
+                                                Rectangle {
+                                                    id: dot
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    width: 14; height: 14; radius: 7
+                                                    color: card.chosen ? ui.accent : "transparent"
+                                                    border.color: card.chosen ? ui.accent : ui.muted
+                                                    Rectangle { anchors.centerIn: parent; visible: card.chosen; width: 6; height: 6; radius: 3; color: ui.accentInk }
+                                                }
+                                                SettingsText { width: parent.width - dot.width - 6; heading: true; text: card.text }
+                                            }
+                                            SettingsText { font.pixelSize: 12; secondary: true; text: card.option.detail || "" }
+                                        }
+                                    }
+                                }
+                            }
                         }
                         SettingsText {
                             objectName: "createModelNote"
-                            visible: creation.transcribes; secondary: true
-                            text: creation.qualities.some(item => item.id === creation.model)
-                                ? qsTr("Faster needs less memory and makes more mistakes.")
-                                : qsTr("Using %1.").arg(creation.modelName)
+                            visible: creation.transcribes && !creation.qualities.some(item => item.id === creation.model)
+                            secondary: true
+                            text: qsTr("Using %1.").arg(creation.modelName)
                         }
                         SettingsText {
                             objectName: "createSettings"

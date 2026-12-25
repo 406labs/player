@@ -230,9 +230,9 @@ QString SubtitleCreation::plan() const {
 QString SubtitleCreation::effort() const {
     if (from.isEmpty()) return {};
     if (transcribes() && translates())
-        return tr("This runs two heavy jobs, one after the other. Older or low-memory computers may be slow or unable to finish. "
+        return tr("Player runs two heavy jobs, one after the other. Older or low-memory computers may be slow or unable to finish. "
                   "Transcribing alone is lighter.");
-    return tr("This is heavy work for your computer. Older or low-memory computers may be slow or unable to finish.");
+    return tr("Older or low-memory computers may be slow or unable to finish.");
 }
 
 QString SubtitleCreation::memoryWarning() const {
@@ -242,7 +242,7 @@ QString SubtitleCreation::memoryWarning() const {
     const qint64 hearing = listener ? listener->memory : 0, translating = translator ? translator->memory : 0;
     const auto need = std::max(hearing, translating);
     if (need <= freeMemory) return {};
-    const auto text = tr("This may not fit in memory. It needs about %1 and about %2 is free. Close other apps first.")
+    const auto text = tr("It needs about %1 and about %2 is free. Close other apps first.")
                           .arg(sizeLabel(need), sizeLabel(freeMemory));
     // Suggest a smaller model only if it would help.
     const auto light = speech.faster();
