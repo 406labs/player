@@ -234,7 +234,12 @@ bool copyFolder(const QString &from, const QString &to) {
         // Qt rebuilds its compiled QML for each copy.
         if (entry.fileName() == QStringLiteral("qmlcache")) continue;
         if (QFileInfo::exists(target) || QFileInfo(target).isSymLink()) continue;
-        if (entry.isSymLink()) copied = QFile::link(entry.symLinkTarget(), target) && copied;
+        // On Windows QFile::link makes a shortcut, so a link there is left out.
+        if (entry.isSymLink()) {
+#ifndef Q_OS_WIN
+            copied = QFile::link(entry.symLinkTarget(), target) && copied;
+#endif
+        }
         else if (entry.isDir()) copied = copyFolder(entry.filePath(), target) && copied;
         else if (entry.size() >= linkFrom) hardLink(entry.filePath(), target);
         else copied = QFile::copy(entry.filePath(), target) && copied;

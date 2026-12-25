@@ -186,7 +186,9 @@ static int check(QSettings::Format format, const QString &suffix) {
     CHECK(read(devData + "/Subtitles/a b.srt") == "subtitle" && value(dev, "Capabilities/ApplicationName") == "Player Dev");
     for (const auto &identity : {from, to, dev, fresh}) erase(identity);
 
-    // A profile folder replaced with a link to another folder moves as the link.
+#ifndef Q_OS_WIN
+    // A profile folder replaced with a link to another folder moves as the link. On Windows,
+    // QFile::link makes a shortcut rather than a symlink.
     QTemporaryDir elsewhere;
     CHECK(elsewhere.isValid() && write(elsewhere.filePath("Subtitles/b.srt"), "linked"));
     CHECK(QDir().mkpath(QFileInfo(oldData).absolutePath()) && QFile::link(elsewhere.path(), oldData));
@@ -195,6 +197,7 @@ static int check(QSettings::Format format, const QString &suffix) {
     CHECK(read(newData + "/Subtitles/b.srt") == "linked" && !QFileInfo(oldData).isSymLink());
     CHECK(QFile::remove(newData));
     for (const auto &identity : {from, to, dev, fresh}) erase(identity);
+#endif
     return 0;
 }
 
