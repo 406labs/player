@@ -236,7 +236,8 @@ private:
     void protectBlend(bool reorder);
     void useFirstDeck();
     void beginFile(const QString &path);
-    void resetMedia();
+    // The file about to open, if any. A measurement of any other file stops.
+    void resetMedia(const QString &opening = {});
     bool rememberAspect = false;
     bool applyAspect(int index);
     void fileLoaded(std::optional<double> blendStart = {});

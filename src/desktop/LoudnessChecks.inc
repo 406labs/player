@@ -193,21 +193,24 @@
             if (!play(path("Episode 1.mkv"), "a video plays before opening another folder") ||
                 !until("opening another folder stops measuring the next file here", [&] {
                     return player.title == "Silent.mkv" && measuring().isEmpty();
-                }) || !settle(1500) || stored("Episode 2.mkv")) return false;
+                }) || !settle(1500)) return false;
+            if (stored("Episode 2.mkv")) { qCritical("FAIL opening another folder stores nothing for the next file here"); return false; }
 
             // Switching off or returning to History stops a measurement.
             QSettings().remove("loudness");
             whenMeasuring(path("Episode 2.mkv"), [&] { prefs->setProperty("evenLoudness", false); });
             if (!play(path("Episode 1.mkv"), "a video plays before switching off mid-measurement") ||
                 !until("switching off stops the measurement", [&] { return !loudness.enabled() && measuring().isEmpty(); }) ||
-                !settle(1500) || stored("Episode 2.mkv")) return false;
+                !settle(1500)) return false;
+            if (stored("Episode 2.mkv")) { qCritical("FAIL switching off mid-measurement stores nothing"); return false; }
             prefs->setProperty("evenLoudness", true);
             QSettings().remove("loudness");
             bool left = false;
             whenMeasuring(path("Episode 1.mkv"), [&] { left = true; player.showHistory(); });
             if (!play(path("Episode 1.mkv"), "a video plays before returning to History mid-measurement") ||
                 !until("History stops the measurement", [&] { return left && !player.loaded && measuring().isEmpty(); }) ||
-                !settle(1500) || stored("Episode 1.mkv")) return false;
+                !settle(1500)) return false;
+            if (stored("Episode 1.mkv")) { qCritical("FAIL returning to History mid-measurement stores nothing"); return false; }
 
             // A sleep fade that is already running stays last when the gain first adds the equalizer.
             auto &timer = player.sleep;

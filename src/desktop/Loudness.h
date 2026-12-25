@@ -60,8 +60,8 @@ public:
     double streamChanged(int stream);
     // What Player would open next, measured after the playing file.
     void setNext(const QString &path);
-    // Another file is about to open. A measurement it may need keeps running.
-    void leaving();
+    // Another file is about to open. Its own measurement keeps running; any other stops.
+    void leaving(const QString &opening);
     // Player returned to History, so nothing needs measuring.
     void closed();
     QString measuring() const { return running; }

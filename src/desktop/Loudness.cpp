@@ -170,7 +170,8 @@ void Loudness::setNext(const QString &path) {
     refresh();
 }
 
-void Loudness::leaving() {
+void Loudness::leaving(const QString &opening) {
+    if (running != opening) cancel();
     ramp.stop();
     settle.stop();
     current.clear();
@@ -181,7 +182,7 @@ void Loudness::leaving() {
 }
 
 void Loudness::closed() {
-    leaving();
+    leaving({});
     next.clear();
     refresh();
 }

@@ -883,12 +883,12 @@ void Playback::releaseFrame() {
     paused = hold;
     emit changed();
 }
-void Playback::resetMedia() {
+void Playback::resetMedia(const QString &opening) {
     save();
     restoreDecoder();
     holding = false;
     emit mediaChanging();
-    loudness.leaving();
+    loudness.leaving(opening);
     findingNext = noBlend = stepping = advanceAfterScan = false;
     // The next file loads without the fade. A minute timer stopping this file has nothing left to stop.
     sleepFade.reset();
@@ -945,7 +945,7 @@ void Playback::openAt(const QString &path, double seconds) {
         history.recheck(info.absolutePath());
         return;
     }
-    resetMedia();
+    resetMedia(info.canonicalFilePath());
     useFirstDeck();
     requestedStart = std::isfinite(seconds) ? seconds : -1;
     beginFile(info.canonicalFilePath());
@@ -1260,7 +1260,7 @@ void Playback::startBlend() {
     position = duration;
     sleep.finishFile();
     // Panels clean up through handle(), so change players after this.
-    resetMedia();
+    resetMedia(incoming.path);
     outgoing = std::exchange(active, incoming.deck);
     blendEnd = incoming.start + incoming.length + .1;
     blend = Blend{incoming.ending - incoming.length, incoming.start, incoming.length, incoming.linear};
