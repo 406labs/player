@@ -6,21 +6,23 @@ Give each version a `## X.Y.Z (YYYY-MM-DD)` heading, newest first, with the plan
 
 ## 1.10.0 (2026-12-25)
 
-### Generate subtitles on your computer
+### Create subtitles on your computer
 
-When a video has no usable subtitles, right-click and choose **Subtitles → Generate subtitles…** to transcribe the selected audio track in its spoken language. Leave **Spoken language** on **Auto** or pick it yourself. **Standard** works in one pass, and **Enhanced** takes a second pass to catch missed speech. Playback continues while Player works.
+Right-click a video and choose **Subtitles → Create subtitles…** to get subtitles in the language you want, even if the video has none. Pick the language under **Subtitles in** and what to make them from under **Made from**. Player transcribes the audio, translates a text subtitle track, or transcribes and then translates. Click **Create** and keep watching. The new track appears next to the ones you had.
 
-Set up a Whisper model first in **Settings → Subtitles → Local transcription**. Download one or link a file you already have. After setup, generation works offline and your audio stays on your computer.
+When Whisper runs a question and its reply together, Player separates them, so each speaker gets their own caption or a line that starts with a dash.
 
-### Translate subtitles
-
-Select a text subtitle track and choose **Translate subtitles to…** in the subtitle picker. It works with embedded tracks, external files and subtitles Player generated. Player keeps the original and adds the translation as a separate track with the same timing, so you can switch between them.
-
-The first time, download the Index translation model or link a copy you already have. Translation then works offline. **Settings → Subtitles → Preferred language** sets the default language for translations, new videos and OpenSubtitles searches.
+The first time, Player lists the models it needs and their size, and asks before downloading them. After that, everything works offline and your audio and subtitles stay on your computer. **Settings → Subtitles → Offline models** shows how much space they use, and **Manage models…** deletes the ones you don’t need. Speed depends on your computer, and transcribing then translating takes longest.
 
 ### Loop a passage
 
 Press **L** to mark where a passage starts, **L** again to mark its end and start looping, and **L** once more to stop. The timeline highlights the passage, and you can drag either end to adjust it. Seeking outside the passage clears the loop. The same commands are in the **Playback** menu and the right-click menu.
+
+### Settings
+
+- Click outside Settings to close it. It stays open while a theme, a typed API key or a subtitle font hasn’t been applied yet.
+- The **Crossfade** slider snaps to whole seconds.
+- **Preferred language** is now in **Settings → Subtitles** and sets the default for new videos, created subtitles and OpenSubtitles searches.
 
 ### Fixes
 
