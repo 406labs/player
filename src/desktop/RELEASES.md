@@ -4,6 +4,31 @@ Player shows these notes in **Settings → Updates → What’s New** and **Help
 
 Give each version a `## X.Y.Z (YYYY-MM-DD)` heading, newest first, with the planned release date. Inside it, use `###` headings, paragraphs and single-level `-` lists with bold, code and links. Leave downloads and install steps to the GitHub release. Player also reads that page to preview an available update, skipping sections whose heading starts with Install, Upgrading or Download.
 
+## 1.10.0 (2026-12-25)
+
+### Generate subtitles on your computer
+
+When a video has no usable subtitles, right-click and choose **Subtitles → Generate subtitles…** to transcribe the selected audio track in its spoken language. Leave **Spoken language** on **Auto** or pick it yourself. **Standard** works in one pass, and **Enhanced** takes a second pass to catch missed speech. Playback continues while Player works.
+
+Set up a Whisper model first in **Settings → Subtitles → Local transcription**. Download one or link a file you already have. After setup, generation works offline and your audio stays on your computer.
+
+### Translate subtitles
+
+Select a text subtitle track and choose **Translate subtitles to…** in the subtitle picker. It works with embedded tracks, external files and subtitles Player generated. Player keeps the original and adds the translation as a separate track with the same timing, so you can switch between them.
+
+The first time, download the Index translation model or link a copy you already have. Translation then works offline. **Settings → Subtitles → Preferred language** sets the default language for translations, new videos and OpenSubtitles searches.
+
+### Loop a passage
+
+Press **L** to mark where a passage starts, **L** again to mark its end and start looping, and **L** once more to stop. The timeline highlights the passage, and you can drag either end to adjust it. Seeking outside the passage clears the loop. The same commands are in the **Playback** menu and the right-click menu.
+
+### Fixes
+
+- Chinese subtitles no longer appear as empty boxes on macOS or on Linux systems without Chinese fonts.
+- On Windows and Linux, going back to History from a full-screen video now leaves full screen, so the window controls and menu bar return.
+- History announces an available update each time Player opens, not only the first time it finds the version.
+- The prompt to load the next video keeps its wording while it closes.
+
 ## 1.9.0 (2026-12-22)
 
 ### Sleep timer
