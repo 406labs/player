@@ -2,6 +2,7 @@
 #include "PlaybackErrors.h"
 #include "Crossfade.h"
 #include "History.h"
+#include "MediaTypes.h"
 #include "TVmaze.h"
 #include "Navigation.h"
 #include "TrackPreferences.h"
@@ -374,7 +375,7 @@ bool Playback::selectTrack(bool audio, int id) {
         // The next track may follow this choice, so prepare it again.
         dropNext();
         // The new track's level applies before the chain is written for the switch.
-        applyLoudness(loudness.streamChanged(loudnessStream(id)), false);
+        applyLoudness(loudness.streamChanged(loudnessStream(id)), true);
         active->equalizer->commit();
     }
     if (mpv_set_property_string(handle(), audio ? "aid" : "sid", value.constData()) < 0) return false;
@@ -656,7 +657,10 @@ void Playback::updateLoudnessNext() {
         const auto policy = completionPolicy();
         // Pressing Next under Return to history or Never load next should start corrected too.
         if (policy == "always" || policy == "ask") autoplayFollowing(&path);
-        else if (nextIndex >= 0 && nextIndex < episodes.size()) path = QFileInfo(file).dir().filePath(episodes.at(nextIndex));
+        // Next follows the whole folder, and a song after the video isn't worth reading.
+        else if (nextIndex >= 0 && nextIndex < episodes.size() &&
+                 !audioSuffixes().contains(QFileInfo(episodes.at(nextIndex)).suffix().toLower()))
+            path = QFileInfo(file).dir().filePath(episodes.at(nextIndex));
     }
     loudness.setNext(path);
 }
@@ -670,11 +674,19 @@ int Playback::loudnessStream(int trackId) const {
 }
 bool Playback::applyLoudness(double dB, bool rewrite) {
     if (!loaded) return true;
+    // mpv's own A-B loop rebuilds the filters at their written values before Player hears of the
+    // seek, and the repeat would start at the old gain. While it loops, the gain moves once, written.
+    const bool looping = abLoop.looping();
+    if (looping && !rewrite) return false;
     const bool installed = active->equalizer->isInstalled();
     const bool done = active->equalizer->setGain(dB, rewrite);
+    if (looping) writeGain();
     // mpv appends a new chain after the playing fades.
     if (!installed && active->equalizer->isInstalled()) placeSleepFade();
-    return done;
+    return done || looping;
+}
+void Playback::writeGain() {
+    if (active->equalizer->gainPending()) active->equalizer->commit();
 }
 void Playback::setEvenLoudness(bool enabled) { loudness.setEnabled(enabled); }
 void Playback::openEpisode(int index) {
@@ -1332,7 +1344,7 @@ void Playback::drain() {
             continue;
         }
         // A seek Player didn't send rebuilds the filters at their last written gain.
-        if (event->event_id == MPV_EVENT_PLAYBACK_RESTART && active->equalizer->gainPending()) active->equalizer->commit();
+        if (event->event_id == MPV_EVENT_PLAYBACK_RESTART) writeGain();
         if (event->event_id == MPV_EVENT_PLAYBACK_RESTART && backstepAfterRestart) {
             int seeking = 0;
             if (mpv_get_property(handle(), "seeking", MPV_FORMAT_FLAG, &seeking) >= 0 && !seeking) {

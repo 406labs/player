@@ -10,18 +10,25 @@
 
 namespace LoudnessScan {
 QStringList probeArguments(const QString &path) {
-    return {"-v", "error", "-protocol_whitelist", "file,pipe", "-select_streams", "a",
-            "-show_entries", "stream=index", "-of", "csv=p=0", path};
+    return {"-v", "error", "-protocol_whitelist", "file,pipe",
+            "-show_entries", "stream=index,codec_type:stream_disposition=attached_pic", "-of", "csv=p=0", path};
 }
 
 QList<int> parseStreams(const QByteArray &output) {
     QList<int> streams;
+    bool picture = false;
     for (const auto &line : output.split('\n')) {
+        // index, type, and whether a video stream is only cover art.
+        const auto fields = line.trimmed().split(',');
+        if (fields.size() < 2) continue;
         bool valid = false;
-        const int index = line.trimmed().toInt(&valid);
-        if (valid && index >= 0 && !streams.contains(index)) streams.append(index);
+        const int index = fields[0].toInt(&valid);
+        if (!valid || index < 0) continue;
+        if (fields[1] == "video" && fields.value(2) != "1") picture = true;
+        if (fields[1] == "audio" && !streams.contains(index)) streams.append(index);
     }
-    return streams;
+    // Music, with or without a cover, is never measured.
+    return picture ? streams : QList<int>{};
 }
 
 QStringList measureArguments(const QString &path, const QList<int> &streams) {
@@ -56,16 +63,18 @@ double gain(double lufs) {
     return std::round(qBound(cutFloor, reference - lufs, boostCap) * 10) / 10;
 }
 
-namespace {
-QString key(const QString &path) { return "loudness/" + PlaybackStore::identity(path); }
+std::optional<Snapshot> snapshot(const QString &path) {
+    const QFileInfo info(path);
+    if (!info.isFile()) return {};
+    return Snapshot{PlaybackStore::identity(path), info.size(), info.lastModified().toMSecsSinceEpoch()};
 }
 
 std::optional<QMap<int, double>> stored(const QString &path) {
-    const QFileInfo info(path);
-    if (!info.isFile()) return {};
-    const auto entry = QJsonDocument::fromJson(QSettings().value(key(path)).toByteArray()).object();
-    if (entry["method"].toInt() != method || entry["size"].toInteger(-1) != info.size() ||
-        entry["modified"].toInteger(-1) != info.lastModified().toMSecsSinceEpoch()) return {};
+    const auto file = snapshot(path);
+    if (!file) return {};
+    const auto entry = QJsonDocument::fromJson(QSettings().value("loudness/" + file->identity).toByteArray()).object();
+    if (entry["method"].toInt() != method || entry["size"].toInteger(-1) != file->size ||
+        entry["modified"].toInteger(-1) != file->modified) return {};
     QMap<int, double> levels;
     const auto saved = entry["levels"].toObject();
     for (auto it = saved.begin(); it != saved.end(); ++it) {
@@ -77,13 +86,11 @@ std::optional<QMap<int, double>> stored(const QString &path) {
     return levels;
 }
 
-void store(const QString &path, const QMap<int, double> &levels) {
-    const QFileInfo info(path);
+void store(const Snapshot &file, const QMap<int, double> &levels) {
     QJsonObject saved;
     for (auto it = levels.begin(); it != levels.end(); ++it) saved.insert(QString::number(it.key()), it.value());
-    const QJsonObject entry{{"method", method}, {"size", info.size()},
-                            {"modified", info.lastModified().toMSecsSinceEpoch()}, {"levels", saved}};
-    QSettings().setValue(key(path), QString::fromUtf8(QJsonDocument(entry).toJson(QJsonDocument::Compact)));
+    const QJsonObject entry{{"method", method}, {"size", file.size}, {"modified", file.modified}, {"levels", saved}};
+    QSettings().setValue("loudness/" + file.identity, QString::fromUtf8(QJsonDocument(entry).toJson(QJsonDocument::Compact)));
 }
 }
 
@@ -206,6 +213,8 @@ void Loudness::launch(const QString &path) {
     running = path;
     probing = true;
     ++runs;
+    // The file as it was before FFmpeg read it, so a replacement can't take its levels.
+    scanned = LoudnessScan::snapshot(path);
     deadline.start();
     process.start("ffprobe", LoudnessScan::probeArguments(path));
     emit changed();
@@ -223,11 +232,12 @@ void Loudness::finished() {
         return;
     }
     const auto levels = ok ? LoudnessScan::parseLevels(process.readAllStandardError(), streams) : QMap<int, double>{};
-    if (levels.isEmpty()) return fail();
+    // A file renamed, replaced or rewritten during the run keeps no level.
+    if (levels.isEmpty() || !scanned || LoudnessScan::snapshot(running) != scanned) return fail();
     const auto path = std::exchange(running, QString());
     deadline.stop();
     done.insert(path);
-    LoudnessScan::store(path, levels);
+    LoudnessScan::store(*scanned, levels);
     if (path == current && on && video) rampTo(storedGain());
     emit changed();
     refresh();

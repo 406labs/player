@@ -168,6 +168,37 @@
             }
             qInfo("PASS a measured video starts corrected and isn't measured again");
 
+            // mpv's own A-B loop rebuilds the filters without Player, so a gain that changes while it
+            // loops is written right away, and the repeat never plays at the old one.
+            auto &loop = player.abLoop;
+            player.seek(1);
+            if (!until("a video plays before an A-B loop", [&] { return player.position > 1.2 && player.position < 3; })) return false;
+            loop.cycle();
+            if (!until("the loop's end comes later", [&] { return player.position > 7; })) return false;
+            loop.cycle();
+            if (!until("the A-B loop runs", [&] { return loop.looping() && player.position < 7; })) return false;
+            prefs->setProperty("evenLoudness", false);
+            if (!until("switching off in a loop writes the uncorrected level once the ramp ends", [&] {
+                    return applied() == 0 && !filters().contains("volume@gain");
+                })) return false;
+            prefs->setProperty("evenLoudness", true);
+            if (!until("switching on in a loop writes the corrected level once the ramp ends", [&] {
+                    return same(applied(), raised) && filters().contains("volume=" + QByteArray::number(raised, 'f', 2) + "dB");
+                })) return false;
+            loop.cycle();
+            if (!until("the A-B loop clears", [&] { return !loop.active(); })) return false;
+
+            // Next never measures music: a song after the video in the folder is left alone.
+            player.setVideoPolicy("never");
+            const QDir mixed(folder.filePath("Mixed"));
+            const int beforeMixed = runs();
+            if (!play(mixed.filePath("01.mp4"), "a video plays before a song in the folder") || !settle(4000)) return false;
+            if (LoudnessScan::stored(mixed.filePath("02.m4a")) || runs() > beforeMixed + 1 || !measuring().isEmpty()) {
+                qCritical() << "FAIL Next never measures a song" << runs() - beforeMixed;
+                return false;
+            }
+            qInfo("PASS Next never measures a song");
+
             // Ask every time measures the file the prompt offers.
             QSettings().remove("loudness");
             player.setVideoPolicy("ask");

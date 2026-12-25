@@ -19,8 +19,9 @@ constexpr double reference = -23, silence = -70;
 // A near-silent track would otherwise sit in constant limiting.
 constexpr double boostCap = 10, cutFloor = -20;
 
-// ffprobe arguments that list a file's audio streams, one index per line.
+// ffprobe arguments that list a file's streams, with their type and whether a video stream is cover art.
 QStringList probeArguments(const QString &path);
+// The audio streams to measure. None unless the file has a real video stream.
 QList<int> parseStreams(const QByteArray &output);
 // ffmpeg arguments that measure every listed stream in one read of the file.
 QStringList measureArguments(const QString &path, const QList<int> &streams);
@@ -31,8 +32,17 @@ double gain(double lufs);
 
 // Kept per file in the settings, keyed by the identity playback records use, so a
 // renamed file keeps its levels. A new size, modification time or method is stale.
+struct Snapshot {
+    QString identity;
+    qint64 size = -1, modified = -1;
+    bool operator==(const Snapshot &other) const {
+        return identity == other.identity && size == other.size && modified == other.modified;
+    }
+    bool operator!=(const Snapshot &other) const { return !(*this == other); }
+};
+std::optional<Snapshot> snapshot(const QString &path);
 std::optional<QMap<int, double>> stored(const QString &path);
-void store(const QString &path, const QMap<int, double> &levels);
+void store(const Snapshot &file, const QMap<int, double> &levels);
 }
 
 class Loudness final : public QObject {
@@ -81,6 +91,7 @@ private:
     QTimer settle, ramp, deadline;
     QString current, next, running;
     QList<int> streams;
+    std::optional<LoudnessScan::Snapshot> scanned;
     // Files measured or failed while the current one played, so one that keeps changing, or
     // can't be measured, isn't read again and again. The next file to open starts afresh.
     QSet<QString> done;

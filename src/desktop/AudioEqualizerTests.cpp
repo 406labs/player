@@ -351,6 +351,24 @@ int main() {
         CHECK(filters().isEmpty() && !equalizer.isInstalled(), << filters());
         mpv_terminate_destroy(mpv);
     }
+    {
+        // mpv's own A-B loop rebuilds the filters at their last written values before Player hears of
+        // the seek. A gain changed during the first pass has to be written then, or the start of the
+        // first repeat plays at the old gain for as long as mpv buffered.
+        Player player(file("loop-out.wav"), false);
+        CHECK(mpv_set_property_string(player.mpv, "ab-loop-a", "0.5") >= 0 && mpv_set_property_string(player.mpv, "ab-loop-b", "3.5") >= 0 &&
+              mpv_set_property_string(player.mpv, "ab-loop-count", "1") >= 0);
+        player.equalizer.setGain(-1);
+        CHECK(player.play(file("two.wav"), {{1, [&] {
+            player.equalizer.setGain(-18);
+            player.equalizer.commit();
+        }}}));
+        const auto result = decode(file("loop-out.wav"));
+        // 3.5 s of the first pass, then the repeat from 0.5 s.
+        CHECK(within(result.tone(.3, 60), bass - 1) && within(result.tone(3, 60), bass - 18), << result.tone(.3, 60) << result.tone(3, 60));
+        for (double at : {3.55, 3.8, 4.2})
+            CHECK(within(result.tone(at, 60), bass - 18), << "the repeat starts at the old gain" << at << result.tone(at, 60) << bass);
+    }
     qInfo("Equalizer sound checks passed");
     return 0;
 }

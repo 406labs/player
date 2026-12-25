@@ -1,5 +1,8 @@
 #include "Loudness.h"
 #include <QCoreApplication>
+#include <QElapsedTimer>
+#include <QEventLoop>
+#include <QTimer>
 #include <QDebug>
 #include <QFile>
 #include <QProcess>
@@ -56,7 +59,8 @@ int main(int argc, char **argv) {
     const QByteArray one = "[Parsed_ebur128_0 @ 0x55] Summary:\n\n  Integrated loudness:\n    I:         -31.4 LUFS\n";
     CHECK(LoudnessScan::parseLevels(one, {1, 2}).isEmpty());
     CHECK(LoudnessScan::parseLevels(one, {3}) == (QMap<int, double>{{3, -31.4}}));
-    CHECK(LoudnessScan::parseStreams("1\n2\n\nx\n") == (QList<int>{1, 2}));
+    CHECK(LoudnessScan::parseStreams("0,video,0\n1,audio,0\n2,audio,0\n\nx\n") == (QList<int>{1, 2}));
+    CHECK(LoudnessScan::parseStreams("0,audio,0\n1,video,1\n").isEmpty());
 
     // A short video with a quiet tone and a loud one in two audio streams, and one with digital silence.
     CHECK(ffmpeg({"-f", "lavfi", "-i", "color=size=64x36:rate=5:duration=12",
@@ -78,10 +82,16 @@ int main(int argc, char **argv) {
     const auto silent = LoudnessScan::parseLevels(output("ffmpeg", LoudnessScan::measureArguments(file("Silence.mkv"), quiet), true), quiet);
     CHECK(silent.size() == 1 && LoudnessScan::gain(silent.first()) == 0, << silent);
     CHECK(LoudnessScan::parseStreams(output("ffprobe", LoudnessScan::probeArguments(file("Mute.mkv")), false)).isEmpty());
+    // Music has nothing to measure, even with cover art, which FFmpeg lists as a video stream.
+    CHECK(ffmpeg({"-f", "lavfi", "-i", "aevalsrc='0.1*sin(2*PI*440*t)':s=48000:d=4", "-c:a", "aac", file("Song.m4a")}));
+    CHECK(ffmpeg({"-f", "lavfi", "-i", "aevalsrc='0.1*sin(2*PI*440*t)':s=48000:d=4", "-f", "lavfi", "-i", "color=size=64x64:duration=1",
+                  "-map", "0", "-map", "1", "-frames:v", "1", "-c:a", "aac", "-c:v", "mjpeg", "-disposition:v", "attached_pic", file("Cover.m4a")}));
+    for (const char *song : {"Song.m4a", "Cover.m4a"})
+        CHECK(LoudnessScan::parseStreams(output("ffprobe", LoudnessScan::probeArguments(file(song)), false)).isEmpty(), << song);
 
     // Stored per file and stream.
     CHECK(!LoudnessScan::stored(file("Two.mkv")));
-    LoudnessScan::store(file("Two.mkv"), {{2, -14.0}});
+    LoudnessScan::store(*LoudnessScan::snapshot(file("Two.mkv")), {{2, -14.0}});
     const auto saved = LoudnessScan::stored(file("Two.mkv"));
     CHECK(saved && saved->contains(2) && !saved->contains(1) && saved->value(2) == -14.0);
     // A rename on the same volume keeps the entry.
@@ -94,7 +104,7 @@ int main(int argc, char **argv) {
     }
     CHECK(!LoudnessScan::stored(file("Renamed.mkv")));
     // So does an older method.
-    LoudnessScan::store(file("Silence.mkv"), silent);
+    LoudnessScan::store(*LoudnessScan::snapshot(file("Silence.mkv")), silent);
     CHECK(LoudnessScan::stored(file("Silence.mkv")));
     {
         QSettings settings;
@@ -104,6 +114,35 @@ int main(int argc, char **argv) {
             settings.setValue(key, settings.value(key).toString().replace(QString("\"method\":%1").arg(LoudnessScan::method), "\"method\":0"));
     }
     CHECK(!LoudnessScan::stored(file("Silence.mkv")));
+    {
+        // A file replaced while FFmpeg reads it keeps no level: the original's would otherwise be
+        // stored for the replacement. The original is long enough to still be read when it moves.
+        CHECK(ffmpeg({"-f", "lavfi", "-i", "color=size=64x36:rate=1:duration=1200",
+                      "-f", "lavfi", "-i", "aevalsrc='0.25*sin(2*PI*440*t)|0.25*sin(2*PI*440*t)':s=48000:d=1200",
+                      "-c:v", "mpeg4", "-c:a", "flac", file("Swap.mkv")}));
+        Loudness controller([](double, bool) { return true; });
+        controller.setEnabled(true);
+        controller.opened(file("Swap.mkv"), true, 1);
+        controller.started();
+        bool swapped = false;
+        QEventLoop loop;
+        QElapsedTimer clock, reading;
+        clock.start();
+        QTimer tick;
+        QObject::connect(&tick, &QTimer::timeout, &loop, [&] {
+            const bool running = controller.measuring() == file("Swap.mkv");
+            if (running && !reading.isValid()) reading.start();
+            // Past the stream list, while FFmpeg reads the twenty minutes of sound.
+            if (!swapped && running && reading.elapsed() > 300) {
+                swapped = QFile::rename(file("Swap.mkv"), file("Original.mkv")) && QFile::copy(file("Silence.mkv"), file("Swap.mkv"));
+            }
+            if ((swapped && !running) || clock.elapsed() > 60000) loop.quit();
+        });
+        tick.start(20);
+        loop.exec();
+        CHECK(swapped && controller.measuring().isEmpty(), << swapped << clock.elapsed());
+        CHECK(!LoudnessScan::stored(file("Swap.mkv")), << "the replacement got the original's level" << LoudnessScan::stored(file("Swap.mkv"))->value(1));
+    }
     qInfo("Loudness checks passed");
     return 0;
 }

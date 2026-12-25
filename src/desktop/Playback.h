@@ -291,6 +291,8 @@ private:
     // The selected audio stream of the file itself. An external track has none.
     int loudnessStream(int trackId) const;
     bool applyLoudness(double dB, bool rewrite);
+    // Writes a gain changed in place into the filters, so mpv rebuilding them keeps it.
+    void writeGain();
     // The sleep timer's fade, on the open file and on a track still fading out under it.
     struct SleepFade {
         // A fade at the end of the last file, rather than one where a minute timer fired.
