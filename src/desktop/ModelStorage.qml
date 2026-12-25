@@ -149,7 +149,7 @@ PanelPopup {
                             }
                         }
                         SettingsText {
-                            visible: !!row.entry.link && !row.entry.erasable
+                            visible: !!row.entry.link && (!row.entry.erasable || row.confirming)
                             secondary: true; wrapMode: Text.NoWrap; elide: Text.ElideMiddle
                             text: qsTr("Your file: %1").arg(row.entry.link || "")
                             ToolTip.text: row.entry.link || ""; ToolTip.delay: 350; ToolTip.visible: pathHover.hovered
@@ -160,8 +160,8 @@ PanelPopup {
                             visible: row.confirming
                             text: {
                                 const question = qsTr("Delete %1 and free %2?").arg(row.entry.name || "").arg(row.entry.storedSize || "")
-                                const after = row.entry.successor
-                                    ? qsTr("You can’t download it again, because %1 replaced it.").arg(row.entry.successor)
+                                const after = row.entry.variant ? qsTr("It isn’t the file Player downloads, so make sure you don’t need it.")
+                                    : row.entry.successor ? qsTr("You can’t download it again, because %1 replaced it.").arg(row.entry.successor)
                                     : qsTr("You can download it again later.")
                                 return [question, row.entry.used ? qsTr("Player uses this model.") : "", after].filter(Boolean).join(" ")
                             }

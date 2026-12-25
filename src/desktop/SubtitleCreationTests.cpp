@@ -367,8 +367,15 @@ int main(int argc, char **argv) {
     CHECK(asked == QStringList{"turbo"});
     creation.start(asked);
     CHECK(speech.busy() && !translators.busy());
+    // Nobody can take away the model for the next step, but its file can still disappear.
+    const auto next = translators.resolve("index").path;
     translators.remove("index");
+    translators.erase("index");
+    CHECK(QFile::exists(next) && !translators.resolve("index").path.isEmpty());
+    CHECK(QFile::remove(next));
     CHECK(until(idle) && creation.error().contains("missing") && !translators.busy() && translators.resolve("index").path.isEmpty());
+    translators.remove("index");
+    CHECK(translators.items().first().toMap()["inUse"] == false);
     // A download started in Settings is left alone.
     speech.remove("turbo");
     creation.start(creation.missing()["ids"].toStringList());

@@ -308,6 +308,14 @@ void SubtitleCreation::start(const QStringList &approved) {
     job->enhanced = speech.extraPass();
     job->track = track(from);
     job->approved = needed;
+    // Settings can't take away what a later step needs.
+    QStringList listening;
+    if (transcribes()) {
+        listening << job->model;
+        if (job->enhanced) listening << speech.detector();
+    }
+    speech.reserve(listening);
+    translators.reserve(translates() ? QStringList{translators.preferred()} : QStringList{});
     begin(Step::Download);
     advance();
 }
@@ -413,6 +421,8 @@ void SubtitleCreation::stop(const QString &reason) {
             if (retired->fetching && retired->fetching->busy()) retired->fetching->cancel();
         } else if (transcription.busy()) transcription.cancel();
         else if (translation.busy()) translation.cancel();
+        speech.reserve({});
+        translators.reserve({});
     }
     emit changed();
 }

@@ -149,6 +149,7 @@
                 const QFileInfo file(copy);
                 QSettings saved;
                 saved.setValue("transcription/models/large/link", copy);
+                saved.setValue("transcription/models/large/digest", models->find("large")->sha);
                 saved.setValue("transcription/models/large/stamp", QString::number(file.size()) + ":" +
                                QString::number(file.lastModified().toMSecsSinceEpoch()));
                 models->refresh();

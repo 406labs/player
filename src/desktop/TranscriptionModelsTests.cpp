@@ -206,6 +206,21 @@ int main(int argc, char **argv) {
         CHECK(entry("small")["housed"].toBool() && entry("small")["erasable"].toBool());
         models.setPreferred("turbo");
         CHECK(entry("turbo")["used"].toBool() && entry("small")["used"].toBool() && !entry("base")["used"].toBool());
+        models.setPreferred("small");
+        CHECK(entry("small")["use"] == "Used by default" && entry("turbo")["use"] == "Used for Recommended");
+        models.setPreferred("turbo");
+        CHECK(entry("turbo")["use"] == "Used by default" && entry("small")["use"] == "Used for Faster" && entry("base")["use"] == "Not used");
+        // Another entry linked to the same file doesn't count it twice, or delete it.
+        const auto shared = models.resolve("turbo").path;
+        CHECK(link("base", shared) && !entry("base")["housed"].toBool() && entry("turbo")["housed"].toBool());
+        models.erase("base");
+        CHECK(QFile::exists(shared) && link("base", outside));
+        models.reserve({"turbo"});
+        models.erase("turbo");
+        models.remove("turbo");
+        CHECK(QFile::exists(shared) && entry("turbo")["inUse"].toBool());
+        models.reserve({});
+        CHECK(!entry("turbo")["inUse"].toBool() && !entry("turbo")["variant"].toBool());
         models.erase("base");
         CHECK(QFile::exists(outside) && models.resolve("base").path == outside && !models.error().isEmpty());
         models.remove("base");

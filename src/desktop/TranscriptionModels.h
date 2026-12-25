@@ -56,6 +56,9 @@ public:
     double progress() const;
     File resolve(const QString &id) const;
     void setInUse(const QString &model, bool enhanced);
+    // Keeps the files of a job that hasn't reached them yet. They can still
+    // be downloaded.
+    void reserve(const QStringList &ids);
     Q_INVOKABLE QVariantMap missing(const QString &id, bool enhanced) const;
     Q_INVOKABLE void download(const QString &id, bool enhanced);
     void download(const QStringList &ids);
@@ -79,7 +82,7 @@ private:
     const ModelCatalog catalog;
     // "recommended", "faster" or the id of a specific model.
     QString choice, active, message, failure, failed, replacing, announced;
-    QStringList queue, inUse;
+    QStringList queue, inUse, reserved;
     QNetworkReply *reply = nullptr;
     WhisperProcess *probe = nullptr;
     std::unique_ptr<QTemporaryFile> part;
@@ -88,7 +91,9 @@ private:
     QString managedPath(const Model &model) const;
     bool managed(const Model &model) const;
     bool installed(const Model &model) const;
-    // The linked file is a real one in Player's model folder.
+    bool locked(const QString &id) const { return inUse.contains(id) || reserved.contains(id); }
+    // The linked file is a real one in Player's model folder, and no other
+    // model uses it.
     bool housed(const Model &model) const;
     bool listed(const Model &model) const;
     // The older installed models this one would replace, newest first.

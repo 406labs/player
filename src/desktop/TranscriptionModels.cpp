@@ -124,7 +124,13 @@ bool TranscriptionModels::installed(const Model &model) const {
 bool TranscriptionModels::housed(const Model &model) const {
     const auto linked = QSettings().value(key(model.id) + "link").toString();
     const QFileInfo file(linked);
-    return !linked.isEmpty() && file.isFile() && !file.isSymLink() && file.canonicalPath() == QDir(directory).canonicalPath();
+    if (linked.isEmpty() || !file.isFile() || file.isSymLink() || file.canonicalPath() != QDir(directory).canonicalPath()) return false;
+    for (const auto &other : catalog.models) {
+        if (other.id == model.id) continue;
+        const auto theirs = QSettings().value(key(other.id) + "link").toString();
+        if ((!theirs.isEmpty() && QFileInfo(theirs) == file) || QFileInfo(managedPath(other)) == file) return false;
+    }
+    return true;
 }
 
 QStringList TranscriptionModels::predecessors(const Model &model) const {
@@ -192,6 +198,12 @@ void TranscriptionModels::setInUse(const QString &model, bool enhanced) {
     notify();
 }
 
+void TranscriptionModels::reserve(const QStringList &ids) {
+    if (reserved == ids) return;
+    reserved = ids;
+    notify();
+}
+
 void TranscriptionModels::refresh() { notify(); }
 
 QVariantList TranscriptionModels::items() const {
@@ -225,16 +237,19 @@ QVariantList TranscriptionModels::items() const {
         // What it takes up on this computer, and who uses it.
         const bool housed = this->housed(m);
         const qint64 stored = managed ? QFileInfo(managedPath(m)).size() : linked.isEmpty() ? 0 : QFileInfo(linked).size();
-        const bool used = m.detector ? extraPass() : m.id == preferred() || (!catalog.faster.isEmpty() && m.id == faster());
-        const auto use = inUse.contains(m.id) ? tr("Working now") : !used ? tr("Not used") : m.detector ? tr("In use")
-                       : m.id == preferred() ? tr("Used by default") : tr("Used for Faster");
+        const auto use = locked(m.id) ? tr("Needed right now")
+                       : m.detector ? extraPass() ? tr("In use") : QString()
+                       : m.id == preferred() ? tr("Used by default")
+                       : m.id == standIn(catalog.recommended) ? tr("Used for Recommended")
+                       : !catalog.faster.isEmpty() && m.id == faster() ? tr("Used for Faster") : QString();
         const auto bytes = ready && file.sha != m.sha ? QFileInfo(file.path).size() : m.bytes;
         list.append(QVariantMap{{"id", m.id}, {"name", m.name}, {"detail", m.detail}, {"size", sizeLabel(bytes)},
                                 {"candidate", candidate}, {"ready", ready}, {"managed", managed}, {"link", linked}, {"availability", availability},
-                                {"inUse", inUse.contains(m.id)}, {"detector", m.detector}, {"update", update},
+                                {"inUse", locked(m.id)}, {"detector", m.detector}, {"update", update},
                                 {"stored", stored}, {"storedSize", stored > 0 ? sizeLabel(stored) : QString()},
                                 {"housed", managed || housed}, {"erasable", managed || (housed && ready)},
-                                {"used", used}, {"use", use}, {"successor", latest == &m ? QString() : latest->name},
+                                {"used", !use.isEmpty()}, {"use", use.isEmpty() ? tr("Not used") : use},
+                                {"variant", ready && file.sha != m.sha}, {"successor", latest == &m ? QString() : latest->name},
                                 {"role", role == "recommended" ? tr("Recommended") : role == "faster" ? tr("Faster") : QString()}});
     }
     return list;
@@ -279,7 +294,7 @@ void TranscriptionModels::cancel() { stop(); }
 
 void TranscriptionModels::link(const QString &id, const QUrl &url) {
     const auto *model = find(id);
-    if (busy() || !model || inUse.contains(id) || !url.isLocalFile()) return;
+    if (busy() || !model || locked(id) || !url.isLocalFile()) return;
     active = id;
     const QString path = QFileInfo(url.toLocalFile()).absoluteFilePath();
     const auto stamp = stampFor(path);
@@ -347,14 +362,14 @@ void TranscriptionModels::erase(const QString &id) { drop(id, true); }
 
 void TranscriptionModels::drop(const QString &id, bool linkedToo) {
     const auto *model = find(id);
-    if (busy() || !model || inUse.contains(id)) return;
+    if (busy() || !model || locked(id)) return;
     active = id;
     stop(discard(*model, linkedToo) ? QString() : tr("Couldn’t remove this model. Check its permissions and try again."));
 }
 
 void TranscriptionModels::update(const QString &id) {
     const auto *old = find(id), *next = catalog.latest(id);
-    if (busy() || !old || old == next || inUse.contains(id) || installed(*next)) return;
+    if (busy() || !old || old == next || locked(id) || installed(*next)) return;
     replacing = id;
     queue = {next->id};
     nextDownload();
@@ -369,7 +384,7 @@ void TranscriptionModels::finishUpdate() {
     }
     // Delete only the exact file Player downloaded. Anything else stays in
     // the list, where the user can remove it.
-    if (managed(old) && resolve(old.id).current() && !inUse.contains(old.id)) discard(old);
+    if (managed(old) && resolve(old.id).current() && !locked(old.id)) discard(old);
 }
 
 double TranscriptionModels::progress() const {
