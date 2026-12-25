@@ -4,12 +4,14 @@
 Run it before changing which model Player recommends or offers. For example:
 
   compare-models.py --helper build/player-whisper --out /tmp/models \\
-    --model turbo=ggml-large-v3-turbo-q5_0.bin --model large=ggml-large-v3.bin \\
+    --model turbo=ggml-large-v3-turbo-q5_0.bin --model large=ggml-large-v3-q5_0.bin \\
+    --tuning turbo='{"speakerMargin": 1}' --tuning large='{"speakerMargin": 1}' \\
     --sample drama:en:episode.mkv:600:300:episode.en.srt --sample film:ja:film.mkv:300:300
 
 A sample is NAME:LANGUAGE:MEDIA:START:SECONDS[:REFERENCE.srt]. Without a
 reference, the text is compared with the first model's, which shows how much
-two models disagree and not which one is right. Runs go one at a time so they
+two models disagree and not which one is right. Pass each model's tuning from
+ModelCatalog.cpp, or the speaker changes won't match what Player does. Runs go one at a time so they
 don't slow each other down. Transcripts stay in the output folder. The table
 and results.json hold no dialogue.
 """
@@ -35,7 +37,9 @@ def words(text, language):
     # Subtitle files add styling, sound descriptions and speaker names.
     text = re.sub(r"<[^>]*>|\{[^}]*\}|\[[^\]]*\]|\([^)]*\)|(?m:^-?\s*[A-Z][A-Z .']+:)", " ", text)
     text = unicodedata.normalize("NFKC", text).lower().replace("’", "'")
-    found = re.findall(r"[^\W_]+(?:'[^\W_]+)*", text)
+    # Keep combining marks, which carry the vowels in Hindi and Thai.
+    text = "".join(c if c == "'" or unicodedata.category(c)[0] in "LMN" else " " for c in text)
+    found = [word for word in (part.strip("'") for part in text.split()) if word]
     return list("".join(found)) if language in UNSPACED else found
 
 
@@ -98,16 +102,22 @@ def main():
     parser.add_argument("--helper", required=True, type=pathlib.Path)
     parser.add_argument("--out", required=True, type=pathlib.Path)
     parser.add_argument("--model", required=True, action="append", metavar="NAME=FILE")
+    parser.add_argument("--tuning", default=[], action="append", metavar="NAME=JSON")
     parser.add_argument("--sample", required=True, action="append")
     parser.add_argument("--cpu", action="store_true", help="leave the GPU out")
     options = parser.parse_args()
     models = [entry.split("=", 1) for entry in options.model]
+    tuning = {name: json.loads(text) for name, text in (entry.split("=", 1) for entry in options.tuning)}
+    if missing := [name for name, _ in models if name not in tuning]:
+        print(f"No tuning for {', '.join(missing)}: speaker changes may differ from Player's.", file=sys.stderr)
     rows = []
     for sample in options.sample:
         name, language, media, start, length, *reference = sample.split(":")
         start, length, baseline = float(start), float(length), None
         if reference:
             baseline = flatten([(t - start, s) for t, s in cues(reference[0]) if start <= t < start + length], language)
+            if not baseline:
+                sys.exit(f"{name}: the reference has no dialogue in this range")
         for label, model in models:
             folder = (options.out / name / label).resolve()
             folder.mkdir(parents=True, exist_ok=True)
@@ -116,11 +126,12 @@ def main():
             row = {"sample": name, "language": language, "model": label, "audio_seconds": length,
                    "against": "reference" if reference else models[0][0]}
             row |= transcribe(options.helper.resolve(), pathlib.Path(model).expanduser().resolve(), language, folder,
-                              {"cpu": True} if options.cpu else {})
+                              {"tuning": tuning.get(label, {}), "cpu": options.cpu})
             (folder / "audio.pcm").unlink()
             items = list(cues(folder / "result.srt"))
             text = flatten(items, language)
-            baseline = baseline or text
+            if baseline is None:
+                baseline = text
             row |= {"cues": len(items), **score(baseline, text)}
             rows.append(row)
             print(json.dumps(row), flush=True)

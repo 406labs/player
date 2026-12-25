@@ -75,9 +75,11 @@ private:
     QString managedPath(const Model &model) const;
     bool managed(const Model &model) const;
     bool installed(const Model &model) const;
-    // The installed model an update would replace with this one.
-    const Model *predecessor(const Model &model) const;
-    QString inUseFor(const QString &id) const;
+    // The older installed models this one would replace, newest first.
+    QStringList predecessors(const Model &model) const;
+    // The model to use for one offered today: itself, or an older one until
+    // it's updated. A file that's missing or changed comes last.
+    QString standIn(const QString &id) const;
     QString roleOf(const QString &id) const;
     void notify();
     void remember(const QString &id, const File &file, bool linked);

@@ -6,6 +6,7 @@
 #include <QSettings>
 #include <QStandardPaths>
 #include <QStorageInfo>
+#include <algorithm>
 #include <utility>
 
 namespace {
@@ -45,16 +46,19 @@ QString TranscriptionModels::roleOf(const QString &id) const {
     return id == catalog.recommended ? "recommended" : id == catalog.faster ? "faster" : QString();
 }
 
-QString TranscriptionModels::inUseFor(const QString &id) const {
-    const auto &model = *find(id);
-    if (installed(model)) return id;
-    if (!model.replacedBy.isEmpty()) return inUseFor(catalog.latest(id)->id);
-    const auto *old = predecessor(model);
-    return old ? old->id : id;
+QString TranscriptionModels::standIn(const QString &id) const {
+    const auto candidates = QStringList{id} + predecessors(*find(id));
+    for (const auto &candidate : candidates)
+        if (!resolve(candidate).path.isEmpty()) return candidate;
+    return installed(*find(id)) || candidates.size() == 1 ? id : candidates[1];
 }
 
 QString TranscriptionModels::preferred() const {
-    return inUseFor(choice == "recommended" ? catalog.recommended : choice == "faster" ? catalog.faster : choice);
+    if (choice == "recommended") return standIn(catalog.recommended);
+    if (choice == "faster") return standIn(catalog.faster);
+    // A model picked by name stays picked while its file is away, so
+    // Settings can show what's wrong with it.
+    return installed(*find(choice)) ? choice : standIn(catalog.latest(choice)->id);
 }
 
 QString TranscriptionModels::detector() const {
@@ -87,10 +91,14 @@ bool TranscriptionModels::installed(const Model &model) const {
     return !QSettings().value(key(model.id) + "link").toString().isEmpty() || managed(model);
 }
 
-const TranscriptionModels::Model *TranscriptionModels::predecessor(const Model &model) const {
-    for (const auto &old : catalog.models)
-        if (!old.replacedBy.isEmpty() && catalog.latest(old.id) == &model && installed(old)) return &old;
-    return nullptr;
+QStringList TranscriptionModels::predecessors(const Model &model) const {
+    QStringList found;
+    for (const auto &old : catalog.models) {
+        if (old.replacedBy != model.id) continue;
+        if (installed(old)) found.prepend(old.id);
+        found += predecessors(old);
+    }
+    return found;
 }
 
 void TranscriptionModels::notify() {
@@ -130,7 +138,7 @@ void TranscriptionModels::setPreferred(const QString &id) {
     if (!model || model->detector || id == preferred()) return;
     const auto role = roleOf(catalog.latest(id)->id);
     // Picking an old model that has a replacement on disk means that model.
-    choice = role.isEmpty() || inUseFor(catalog.latest(id)->id) != id ? id : role;
+    choice = role.isEmpty() || standIn(catalog.latest(id)->id) != id ? id : role;
     QSettings().setValue(catalog.area + "/choice", choice);
     notify();
 }
@@ -150,12 +158,12 @@ QVariantList TranscriptionModels::items() const {
     for (const auto &m : catalog.models) {
         // Old models show only while they're on disk. Until one is updated
         // it stands in for its replacement.
-        if (!m.replacedBy.isEmpty() ? !installed(m) && active != m.id : !installed(m) && active != m.id && predecessor(m)) continue;
+        if (!m.replacedBy.isEmpty() ? !installed(m) && active != m.id : !installed(m) && active != m.id && !predecessors(m).isEmpty()) continue;
         const auto linked = prefs.value(key(m.id) + "link").toString();
         const auto file = resolve(m.id);
         const bool ready = !file.path.isEmpty(), managed = this->managed(m);
         const auto *latest = catalog.latest(m.id);
-        const auto role = inUseFor(latest->id) == m.id ? roleOf(latest->id) : QString();
+        const auto role = standIn(latest->id) == m.id ? roleOf(latest->id) : QString();
         QVariantMap update;
         if (latest != &m && !installed(*latest))
             update = {{"name", latest->name}, {"size", sizeLabel(latest->bytes)}, {"detail", latest->detail}};
@@ -234,8 +242,9 @@ void TranscriptionModels::link(const QString &id, const QUrl &url) {
     probe = new WhisperProcess(this);
     connect(probe, &WhisperProcess::complete, this, [this, model, path, stamp](const QString &error) {
         const auto &result = probe->events;
+        const bool matches = result.family == model->family;
         const auto known = std::find_if(catalog.models.begin(), catalog.models.end(), [&](const Model &m) {
-            return m.family == result.family && m.replacedBy.isEmpty();
+            return m.family == result.family && (matches || m.replacedBy.isEmpty());
         });
         if (error == "missing") stop(tr("The model helper is missing. Reinstall Player and try again."));
         else if (model->exact && !model->detector &&
@@ -245,7 +254,7 @@ void TranscriptionModels::link(const QString &id, const QUrl &url) {
             stop(tr("Choose the %1 speech detector file (%2).").arg(model->name, model->url.fileName()));
         else if (!error.isEmpty() || known == catalog.models.end() || result.digest.size() != 64 || stamp != stampFor(path))
             stop(tr("This file couldn’t be verified. Choose a compatible %1 GGML file.").arg(model->name));
-        else if (result.family != model->family)
+        else if (!matches)
             stop(tr("This file belongs under %1. Choose a file for %2.").arg(known->name, model->name));
         else {
             remember(model->id, {path, result.digest, stamp}, true);
@@ -299,9 +308,9 @@ void TranscriptionModels::finishUpdate() {
         choice = role.isEmpty() ? catalog.latest(old.id)->id : role;
         QSettings().setValue(catalog.area + "/choice", choice);
     }
-    // The new model works either way, so a file that can't be deleted
-    // stays in the list with its own Remove button.
-    if (managed(old) && !inUse.contains(old.id)) discard(old);
+    // Delete only the exact file Player downloaded. Anything else stays in
+    // the list, where the user can remove it.
+    if (managed(old) && resolve(old.id).current() && !inUse.contains(old.id)) discard(old);
 }
 
 double TranscriptionModels::progress() const {

@@ -273,9 +273,14 @@ int main(int argc, char **argv) {
         updated.remove("three");
         CHECK(updated.preferred() == "three" && updated.resolve("three").path.isEmpty());
         // A linked file is the user's own.
-        qputenv("PLAYER_TEST_MODEL_PROBE", "one");
+        qputenv("PLAYER_TEST_MODEL_PROBE", "two");
         updated.link("one", QUrl::fromLocalFile(wrong));
         CHECK(until(done) && updated.errorId() == "one" && updated.preferred() == "three");
+        qputenv("PLAYER_TEST_MODEL_PROBE", "one");
+        updated.link("one", QUrl::fromLocalFile(wrong));
+        CHECK(until(done) && updated.error().isEmpty() && updated.preferred() == "one");
+        updated.remove("one");
+        CHECK(updated.preferred() == "three" && QFileInfo::exists(wrong));
         qputenv("PLAYER_TEST_MODEL_PROBE", "quick");
         updated.link("quick", QUrl::fromLocalFile(wrong));
         CHECK(until(done) && updated.resolve("quick").path == wrong);
@@ -301,6 +306,46 @@ int main(int argc, char **argv) {
         CHECK(prefs.value("versions/choice") == "two" && updated.preferred() == "two");
         updated.remove("two");
         CHECK(updated.preferred() == "three" && QFileInfo::exists(wrong) && shown(updated) == "three quick");
+    }
+    {
+        // A usable file wins over one that's missing, whichever is newer.
+        QSettings prefs;
+        prefs.remove("versions");
+        const auto link = [&](const QString &id, const QString &path) {
+            const QFileInfo info(wrong);
+            prefs.setValue("versions/models/" + id + "/link", path);
+            prefs.setValue("versions/models/" + id + "/digest", digest);
+            prefs.setValue("versions/models/" + id + "/stamp", QString::number(info.size()) + ":" +
+                           QString::number(info.lastModified().toMSecsSinceEpoch()));
+        };
+        TranscriptionModels updated(network, versions, helper, after);
+        link("one", dir.filePath("away.bin"));
+        CHECK(updated.preferred() == "one" && shown(updated) == "one quick");
+        link("two", wrong);
+        CHECK(updated.preferred() == "two" && shown(updated) == "one two quick");
+        link("three", dir.filePath("away.bin"));
+        CHECK(updated.preferred() == "two" && shown(updated) == "three one two quick");
+        // Picked by name, the missing one can be repaired.
+        updated.setPreferred("three");
+        CHECK(updated.preferred() == "three" && updated.resolve("three").path.isEmpty());
+        link("three", wrong);
+        CHECK(updated.preferred() == "three");
+    }
+    {
+        // Someone put their own file where Player's download was.
+        QSettings().remove("versions");
+        QDir(versions).removeRecursively();
+        TranscriptionModels old(network, versions, helper, before1);
+        old.download("one", false);
+        CHECK(until([&] { return !old.busy(); }));
+        const auto replaced = old.resolve("one").path;
+        QFile own(replaced);
+        CHECK(!replaced.isEmpty() && own.open(QFile::WriteOnly) && own.write("my own weights") == 14);
+        own.close();
+        TranscriptionModels updated(network, versions, helper, after);
+        updated.update("one");
+        CHECK(until([&] { return !updated.busy(); }) && updated.preferred() == "three" && shown(updated) == "three one quick");
+        CHECK(own.open(QFile::ReadOnly) && own.readAll() == "my own weights");
     }
     // The model saved before choices had names.
     for (const auto &[saved, choice] : {std::pair{"turbo", "turbo"}, {"small", "small"}, {"base", "base"}, {"gone", "turbo"}}) {

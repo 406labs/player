@@ -91,6 +91,7 @@ Column {
         translation: true
         label: qsTr("Model")
         modelId: translationModels.preferred
+        onChosen: id => translationModels.preferred = id
         onReveal: section => page.reveal(section)
     }
     SettingsText {
