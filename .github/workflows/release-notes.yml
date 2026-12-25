@@ -1,0 +1,33 @@
+name: Release notes
+
+# Release PRs skip the Player desktop build, so check here that the version
+# has a tag name and a section in RELEASES.md. It takes seconds.
+on:
+  pull_request:
+    paths:
+      - "src/desktop/VERSION.txt"
+      - "src/desktop/RELEASES.md"
+      - "src/desktop/update/release-*.sh"
+      - "src/desktop/update/test-release.sh"
+      - ".github/workflows/release-notes.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-notes-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  notes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the tag name and the notes
+        run: |
+          bash src/desktop/update/release-tag.sh
+          bash src/desktop/update/release-notes.sh > /dev/null
+          bash src/desktop/update/test-release.sh
