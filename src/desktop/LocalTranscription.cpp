@@ -51,7 +51,7 @@ struct LocalTranscription::Job {
     std::unique_ptr<QTemporaryDir> stage;
 
     QString recipe(const QString &resolved) const {
-        return checksum({"whisper.cpp-1.9.6", "beam-dtw-layout-1", result.source, stream, resolved,
+        return checksum({"whisper.cpp-1.9.6", "beam-dtw-layout-2", result.source, stream, resolved,
                          QString::fromLatin1(model.sha), result.enhanced, QString::fromLatin1(detector.sha)});
     }
 };
@@ -259,8 +259,11 @@ void LocalTranscription::decode() {
     connect(process, &WhisperProcess::updated, this, [this, process] {
         const auto &event = process->events;
         if (event.pass) {
-            message = job->result.enhanced ? tr("Transcribing · Pass %1 of 2").arg(event.pass) : tr("Transcribing…");
-            fraction = event.progress(job->result.enhanced);
+            // Separating speakers takes the last quarter of the bar.
+            const bool speakers = event.speakers >= 0;
+            message = speakers ? tr("Separating speakers…") :
+                job->result.enhanced ? tr("Transcribing · Pass %1 of 2").arg(event.pass) : tr("Transcribing…");
+            fraction = speakers ? .75 + event.speakers / 400.0 : .75 * event.progress(job->result.enhanced);
         } else if (job->language == "auto") message = tr("Identifying the spoken language…");
         emit changed();
     });

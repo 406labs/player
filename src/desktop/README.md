@@ -243,6 +243,10 @@ Click the info button beside **Standard** and **Enhanced** to compare them, even
 - **Standard** runs once and aligns the captions to speech, including after pauses.
 - **Enhanced** runs twice and checks long gaps for missed dialogue. It uses Silero to check repeated lines for speech. It can take about twice as long and give the same result.
 
+Both modes finish with **Separating speakers…**. Whisper sometimes writes a question and its reply as one unpunctuated line. Player listens to those passages again and restores the punctuation, so the question and the reply can have their own captions. When a caption is too short to split, each speaker gets a line that starts with a dash. The words, their order and when they’re spoken stay the same. If Player can’t tell whether the speaker changed, it adds no dash. It doesn’t name speakers or change subtitles you already have. Generate a video’s subtitles again to use this on an older transcript.
+
+Player restores punctuation in Latin, Cyrillic, Korean and Hebrew text. In other languages it only looks for speaker changes where Whisper left a sentence mark or, in Chinese, Japanese and Thai, a space.
+
 You only need one Whisper model. In **Settings → Subtitles → Local transcription**, pick a **Default model**. The menu marks models you already have as **Ready** and shows download sizes for the others. Choose **Download…** to review the size and confirm the download from Hugging Face. To prepare a different model for one video, open **Manage models…** in the generation panel. This keeps your saved default.
 
 If you have a local GGML file, select the matching model and use **Already downloaded?** to link it. Player checks the file’s contents and loads the model to verify its type. **Matches Player’s download** means the file has the same SHA-256 checksum as the listed download. **Compatible variant** means it’s a different multilingual file from the same model family.
@@ -261,7 +265,7 @@ Select an embedded text track, an external subtitle file or a completed Whisper 
 
 Click **Translate**. Before the first translation, Player offers to download [Index Translate 2B Q4_K_M](https://huggingface.co/IndexTeam/Index-Translate-2B-GGUF) (1.31 GB, Apache 2.0) directly from Hugging Face. You can also prepare it in **Settings → Subtitles → Local translation**. Use **Already downloaded?** to link `Index-Translate-2B.Q4_K_M.gguf`. Player checks the file against the expected digest. Unlinking keeps your file on disk.
 
-Once the model is ready, the translation helper works offline with just the subtitle text. It needs no audio, Whisper model or account. Image-based and burned-in subtitles have no text to translate. Quality varies by language, and transcription mistakes can carry over. Explicit dialogue breaks stay within their original cue. Player keeps the source text and shows a warning if an individual cue cannot be translated.
+Once the model is ready, the translation helper works offline with just the subtitle text. It needs no audio, Whisper model or account. Image-based and burned-in subtitles have no text to translate. Quality varies by language, and transcription mistakes can carry over. Lines marked with dashes, including the ones Player adds to generated subtitles, stay separate within their original cue. Player keeps the source text and shows a warning if an individual cue cannot be translated.
 
 Click the progress indicator to see details or **×** to cancel. Player adds a UTF-8 SRT with the source track’s timing corrections applied once. Switching tracks or turning subtitles off during translation preserves that choice. Open the result to **Save beside video** or **Choose folder…**. Player gives the copy a unique name and leaves existing files untouched.
 

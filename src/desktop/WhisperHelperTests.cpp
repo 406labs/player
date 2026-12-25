@@ -36,10 +36,12 @@ int main(int argc, char **argv) {
     CHECK(reader.progress(false) == .25 && reader.progress(true) == .125);
     CHECK(reader.feed("{\"event\":\"progress\",\"pass\":2,\"percent\":0}\n") && reader.progress(true) == .5);
     CHECK(reader.feed("{\"event\":\"progress\",\"pass\":2,\"percent\":100}\n") && reader.progress(true) == 1);
+    CHECK(reader.speakers < 0 && reader.feed("{\"event\":\"speakers\",\"percent\":40}\n") && reader.speakers == 40);
     CHECK(reader.feed("{\"event\":\"done\",\"language\":\"ja\"}\r\n") && reader.finished() && reader.language == "ja");
     CHECK(!reader.feed("{\"event\":\"done\"}\n"));
     for (const QByteArray &line : QList<QByteArray>{"[1]\n", "oops\n", "{\"event\":\"unknown\"}\n",
-            "{\"event\":\"progress\",\"pass\":1,\"percent\":101}\n", QByteArray(20000, 'x')}) {
+            "{\"event\":\"progress\",\"pass\":1,\"percent\":101}\n",
+            "{\"event\":\"speakers\",\"percent\":10}\n", QByteArray(20000, 'x')}) {
         WhisperProtocol::Reader invalid;
         CHECK(!invalid.feed(line));
     }
