@@ -270,6 +270,8 @@ private:
     QTimer seekTimeout, scrubTimer;
     QElapsedTimer lastScrubSeek;
     double seekTarget = 0;
+    // Set while the A–B loop seeks to where playback already is, which leaves a sleep fade as it was.
+    bool keepingSleepFade = false;
     bool scrubbing = false, resumeAfterScrub = false, scrubForward = true;
     bool holding = false, resumeAfterHold = false;
     double requestedStart = -1;

@@ -279,6 +279,38 @@
             keyPress(Qt::Key_Space);
             if (!until("Space during the fade returns to History", [&] { return stoppedAt("1.mkv", false); })) return false;
 
+            // A scrub during a minute timer's fade moves the fade to where it lands, later or earlier.
+            {
+                timer.setMinute(60000);
+                player.openAt(QFileInfo(originalFile).dir().filePath("Sync/Long.mkv"), 20);
+                if (!until("a long file plays for a scrub during the fade", [&] {
+                    return player.loaded && player.title == "Long.mkv" && !player.paused && player.position > 20;
+                })) return false;
+                const auto fadeStart = [&] {
+                    const auto chain = filters(player.handle());
+                    const int label = chain.indexOf("sleepfade");
+                    const int at = label < 0 ? -1 : chain.indexOf("st=", label);
+                    return at < 0 ? -1. : chain.mid(at + 3, chain.indexOf(':', at) - at - 3).toDouble();
+                };
+                timer.choose(SleepTimer::Minutes15);
+                expireNow();
+                if (!until("the minute timer's fade starts where playback is", [&] {
+                    return fading() && std::abs(fadeStart() - player.position) < 1;
+                })) return false;
+                for (const double target : {32., 10.}) {
+                    player.beginScrub();
+                    player.scrub(target);
+                    player.endScrub();
+                    if (!until(target > 20 ? "a scrub forward during the fade moves the fade there" : "a scrub back during the fade moves the fade there", [&] {
+                        return player.loaded && fading() && std::abs(fadeStart() - target) < .5 && std::abs(player.position - target) < 1.5;
+                    })) {
+                        qCritical() << "FAIL the fade starts at" << fadeStart() << "after a scrub to" << target;
+                        return false;
+                    }
+                }
+                if (!until("the moved fade still returns to History", [&] { return !player.loaded && !timer.active(); })) return false;
+            }
+
             // The warning, and what its buttons do, on a file long enough to show it everywhere.
             timer.setMinute(60000);
             player.openAt(QFileInfo(originalFile).dir().filePath("Sync/Long.mkv"), 1);

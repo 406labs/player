@@ -1,5 +1,6 @@
 #include "ABLoop.h"
 #include "Playback.h"
+#include <QScopedValueRollback>
 #include <QTimer>
 
 ABLoop::ABLoop(Playback &p) : QObject(&p), player(p) {
@@ -81,7 +82,9 @@ void ABLoop::finishAdjust() {
 
 void ABLoop::resume(double time) {
     // mpv stops the audio at the loop's end a little before the picture gets there, and only a
-    // seek starts it again once the end has moved or gone. This one lands where playback is.
+    // seek starts it again once the end has moved or gone. This one lands where playback is, so a
+    // sleep timer's fade carries on as it was.
+    QScopedValueRollback keep(player.keepingSleepFade, true);
     player.seekTo(time, false, false);
 }
 

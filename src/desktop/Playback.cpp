@@ -766,8 +766,8 @@ void Playback::seekTo(double seconds, bool forward, bool feedback) {
         seekTimeout.start();
         startedAt = qMin(startedAt, target);
         // A minute timer's fade starts over from where the seek lands, so it still fades before the pause.
-        // A seek to where playback already is, as the loop makes to keep its sound, leaves the fade on time.
-        if (sleepFade && !sleepFade->final && std::abs(target - position) > .25) fadeForSleep(target);
+        // The loop's seek to where playback already is, which keeps its sound, leaves the fade on time.
+        if (sleepFade && !sleepFade->final && !keepingSleepFade) fadeForSleep(target);
     }
     // Further skips in the same event turn accumulate from the requested time.
     position = target;
