@@ -290,7 +290,7 @@ bool fit(QList<Phrase> &parts, int duration) {
 
 bool endsSentence(const QString &word) {
     static const QRegularExpression endMark(R"([.?!…。？！؟۔।]["”'」』]?$)");
-    static const QRegularExpression abbreviation(R"(^(?:[A-Z]|[Mm][rs]|[Mm]rs|[Dd]r|[Jj]r|[Ss]t|[Vv]s|[Pp]rof|[Ss]ra?|[Ss]rta|[Dd]ra|[Uu]ds?|[Uu]\.[Ss]|[ap]\.m)\.$)");
+    static const QRegularExpression abbreviation(R"(^(?:[A-Z]|[Mm][rs]|[Mm]rs|[Dd]r|[Jj]r|[Ss]t|[Vv]s|[Pp]rof|Sra?|Srta|Dra|Uds?|[Uu]\.[Ss]|[ap]\.m)\.$)");
     return word.contains(endMark) && !word.contains(abbreviation);
 }
 

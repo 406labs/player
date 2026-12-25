@@ -33,7 +33,7 @@ int main(int argc, char **argv) {
     CHECK(cues.render(R"([["x"],["y","z"],["{\\an8}z"]])", "es", {}).isEmpty());
     CHECK(cues.render(R"([["x"],["y","z"],[""]])", "es", {}).isEmpty());
     // Speakers separated in a generated track stay separate in its translation.
-    TranscriptionCues::Segment exchange{0, 1200, " When do we leave? At noon.", 
+    TranscriptionCues::Segment exchange{0, 1200, " When do we leave? At noon.",
         {{" When", 100}, {" do", 300}, {" we", 500}, {" leave?", 700}, {" At", 900}, {" noon.", 1100}}};
     exchange.turns = {19};
     CHECK(cues.read(TranscriptionCues::render(TranscriptionCues::layout({exchange}, 3000))));

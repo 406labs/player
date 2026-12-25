@@ -52,6 +52,7 @@ QList<Unit> unitsOf(const Segments &lines, int line) {
     static const QRegularExpression phrases(R"([^\s。？！?!…]*[。？！?!…]+["”'」』）)]*|[^\s。？！?!…]+)",
                                             QRegularExpression::UseUnicodePropertiesOption);
     static const QRegularExpression dashes("^[-–—]+$"), attached(R"(^[-–—][\p{L}¿¡"“«「])");
+    static const QRegularExpression finished(R"([.?!…。？！؟۔।]["”'」』]?$)"), trailing(R"((?:\.\.|…)["”'」』]?$)");
     const auto &text = lines[line].text;
     QList<Unit> units;
     qsizetype dash = -1;
@@ -59,13 +60,15 @@ QList<Unit> unitsOf(const Segments &lines, int line) {
     while (matches.hasNext()) {
         const auto m = matches.next();
         // Whisper sometimes writes the dash itself. Keep it with its sentence.
-        if (has(m.captured(), dashes) && (units.isEmpty() || endsSentence(units.last().text))) {
+        const bool starts = units.isEmpty() || has(units.last().text, finished);
+        if (has(m.captured(), dashes) && starts) {
             dash = m.capturedStart();
             continue;
         }
         auto at = m.capturedStart();
         auto word = m.captured();
-        if (dash < 0 && has(word, attached) && (units.isEmpty() || endsSentence(units.last().text))) {
+        // After trailing dots, "—well" can be the same speaker picking up again.
+        if (dash < 0 && starts && has(word, attached) && (units.isEmpty() || !has(units.last().text, trailing))) {
             dash = at++;
             word.remove(0, 1);
         }
@@ -200,11 +203,8 @@ struct Passage {
             }
         }
         if (sentence || !i) sentenceAt = i;
-        if (!plain) unopen();
-        else if (spanish && (unit.text.startsWith(question) || unit.text.startsWith(exclamation))) {
-            opened = unit.text.first(1);
-            openedAt = i;
-        } else if (spanish && clause && opened.isEmpty()) {
+        if (!plain || enclosed(i)) unopen();
+        else if (spanish && clause && opened.isEmpty()) {
             const double word = std::max(listener.chance(' ' + unit.text), listener.chance(' ' + capitalized(unit.text)));
             const double asks = listener.chance(' ' + question), exclaims = listener.chance(' ' + exclamation);
             if (std::max(asks, exclaims) > word) {
@@ -219,12 +219,18 @@ struct Passage {
         // Whisper drops capitals and marks together. A line that kept some
         // capitals can need one only where a new sentence starts. Change just
         // that letter, because each token of the word has its own time.
+        const auto letter = initial(word);
+        if (plain && letter > 0) {
+            if (!listener.say(lead + word.first(letter))) return false;
+            lead.clear();
+            word = word.mid(letter);
+        }
         const auto capital = capitalized(word);
         if (plain && word != capital &&
             (sentence || text == text.toLower()) &&
             listener.chance(lead + capital) > listener.chance(lead + word) - (sentence ? 2 : 0)) {
             word = capital;
-            edits[unit.line].append({unit.at + initial(word), 1, word.mid(initial(word), 1)});
+            edits[unit.line].append({unit.at + letter, 1, word.first(1)});
         }
         if (!listener.say(lead + word)) return false;
         sentence = endsSentence(word);
@@ -243,20 +249,28 @@ struct Passage {
                 mark = option;
             }
         if (mark.isEmpty()) return true;
-        sentence = endsSentence(word + mark);
+        static const QRegularExpression abbreviation("^(?:sra?|srta|dra|uds?|avd?a?|prov|núm)\\.$");
+        sentence = endsSentence(word + mark) && !(spanish && has(word + mark, abbreviation));
         clause = true;
         if (!opened.isEmpty() && (mark == "?" || mark == "!")) {
             mark = opened == question ? "?" : "!";
             opened.clear();
         } else if (sentence && !opened.isEmpty()) {
             unopen();
-        } else if (spanish && (mark == "?" || mark == "!")) {
+        } else if (spanish && (mark == "?" || mark == "!") && !enclosed(i)) {
             auto from = sentenceAt;
             while (!bare(units[from])) ++from;
             edits[units[from].line].append({units[from].at, 0, mark == "?" ? question : exclamation});
         }
         edits[units[i].line].append({units[i].at + units[i].text.size(), 0, mark});
         return listener.say(mark);
+    }
+
+    // Whether Whisper wrote an opening mark of its own in this sentence.
+    bool enclosed(qsizetype last) const {
+        return std::any_of(units.cbegin() + sentenceAt, units.cbegin() + last + 1, [](const Unit &unit) {
+            return unit.text.contains(question) || unit.text.contains(exclamation);
+        });
     }
 
     void unopen() {
@@ -287,9 +301,8 @@ bool useful(const Segments &lines, int line) {
     const auto cues = layout({whole}, whole.end + 3000);
     for (int i = 0; i < cues.size(); ++i) {
         const auto units = unitsOf(cues, i);
-        if (units.size() > 1 && (script == Script::Unspaced ||
-            std::any_of(units.cbegin(), units.cend() - 1, [](const Unit &unit) { return endsSentence(unit.text); })))
-            return true;
+        for (int j = 1; j < units.size(); ++j)
+            if (script == Script::Unspaced || units[j].dash >= 0 || endsSentence(units[j-1].text)) return true;
     }
     return false;
 }
@@ -309,8 +322,11 @@ void annotate(Segments &lines, const QByteArray &language, Listener &listener, c
         for (int j = i + 1; j < count && lines[j].end - lines[first].start <= reach; ++j)
             if (wanted[j]) last = j;
         if (lines[last].end - lines[first].start > reach + 1500) continue;
-        // A passage that can't be followed keeps its text. Don't try the rest of it again.
-        if (!Passage{lines, done, listener, language}.hear(first, last)) i = last;
+        const auto hear = [&](int end) { return Passage{lines, done, listener, language}.hear(first, end); };
+        if (hear(last)) continue;
+        // A dense passage can outgrow the decoder. Try half of it, then leave it as it is.
+        const int half = i + (last - i) / 2;
+        if (half == last || !hear(half)) i = half;
     }
 }
 }
