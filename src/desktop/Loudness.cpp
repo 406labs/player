@@ -104,7 +104,7 @@ Loudness::Loudness(Apply apply) : apply(std::move(apply)) {
     connect(&deadline, &QTimer::timeout, this, [this] {
         const auto path = running;
         cancel();
-        failed.insert(path);
+        done.insert(path);
         refresh();
     });
     connect(&process, &QProcess::finished, this, &Loudness::finished);
@@ -141,7 +141,7 @@ double Loudness::opened(const QString &path, bool isVideo, int selected) {
     stream = selected;
     playing = false;
     next.clear();
-    failed.remove(path);
+    done.clear();
     target = applied = on && video ? storedGain() : 0;
     emit changed();
     refresh();
@@ -195,7 +195,7 @@ void Loudness::refresh() {
     }
     if (!playing || settle.isActive()) return;
     for (const auto &path : {video ? current : QString(), next}) {
-        if (path.isEmpty() || failed.contains(path) || LoudnessScan::stored(path)) continue;
+        if (path.isEmpty() || done.contains(path) || LoudnessScan::stored(path)) continue;
         launch(path);
         return;
     }
@@ -225,6 +225,7 @@ void Loudness::finished() {
     if (levels.isEmpty()) return fail();
     const auto path = std::exchange(running, QString());
     deadline.stop();
+    done.insert(path);
     LoudnessScan::store(path, levels);
     if (path == current && on && video) rampTo(storedGain());
     emit changed();
@@ -232,7 +233,7 @@ void Loudness::finished() {
 }
 
 void Loudness::fail() {
-    failed.insert(std::exchange(running, QString()));
+    done.insert(std::exchange(running, QString()));
     deadline.stop();
     emit changed();
     refresh();

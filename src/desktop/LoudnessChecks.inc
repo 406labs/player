@@ -124,12 +124,25 @@
             if (!until("switching on ramps back to the stored level", [&] {
                     return same(applied(), gainOf("Episode 3.mkv", 2)) && player.mediaPath() == playing;
                 })) return false;
+            // A seek Player didn't send, as an A–B loop return does, writes the gain the ramp left in place.
+            const auto current = "volume=" + QByteArray::number(applied(), 'f', 2) + "dB";
+            const char *rewind[] = {"seek", "1", "absolute", nullptr};
+            // The last step writes the filters only when mpv refused it, which leaves nothing to check.
+            if (filters().contains(current)) qInfo("SKIP the ramp's last step rewrote the filters");
+            else if (mpv_command(player.handle(), rewind) < 0 ||
+                     !until("a seek from elsewhere keeps the gain changed in place", [&] { return filters().contains(current); })) return false;
 
             // Silence and a video without audio play uncorrected, with no error, and silence is remembered.
             if (!play(path("Episode 4.mkv"), "a silent video plays") ||
                 !until("a silent video is measured as having no level", [&] { return stored("Episode 4.mkv") && target() == 0 && applied() == 0; }) ||
                 !play(sync.filePath("Silent.mkv"), "a video without audio plays") || !settle(2600)) return false;
             if (target() != 0 || !player.error.isEmpty()) { qCritical("FAIL a video without audio plays uncorrected"); return false; }
+            // A file that can't be measured isn't tried again while it plays.
+            const int unmeasurable = runs();
+            if (!settle(2600) || runs() != unmeasurable || !measuring().isEmpty()) {
+                qCritical("FAIL a file that can't be measured isn't tried again while it plays");
+                return false;
+            }
             const int silentRuns = runs();
             if (!play(path("Episode 4.mkv"), "the silent video opens again") || !settle(2600) || runs() != silentRuns) {
                 qCritical("FAIL a silent video isn't measured twice");
@@ -165,6 +178,7 @@
             player.respondToNext(true, false);
 
             // Opening the file being measured as the next one lets the measurement finish, and its level ramps in.
+            player.showHistory();
             QSettings().remove("loudness");
             player.setVideoPolicy("always");
             whenMeasuring(path("Episode 2.mkv"), [&] { player.openAt(path("Episode 2.mkv"), 0); });

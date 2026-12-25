@@ -81,8 +81,9 @@ private:
     QTimer settle, ramp, deadline;
     QString current, next, running;
     QList<int> streams;
-    // Files that failed while the current one played. They're tried again once one of them is current.
-    QSet<QString> failed;
+    // Files measured or failed while the current one played, so one that keeps changing, or
+    // can't be measured, isn't read again and again. The next file to open starts afresh.
+    QSet<QString> done;
     int stream = -1, steps = 0, runs = 0;
     double target = 0, applied = 0, from = 0;
     bool on = false, video = false, playing = false, probing = false;

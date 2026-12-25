@@ -649,8 +649,10 @@ void Playback::updateFollowing() {
     updateLoudnessNext();
 }
 void Playback::updateLoudnessNext() {
+    // A file still loading keeps what was wanted, so a measurement of it isn't cancelled first.
+    if (!loaded) return;
     QString path;
-    if (loaded && hasVideo && episode >= 0) {
+    if (hasVideo && episode >= 0) {
         const auto policy = completionPolicy();
         // Pressing Next under Return to history or Never load next should start corrected too.
         if (policy == "always" || policy == "ask") autoplayFollowing(&path);
