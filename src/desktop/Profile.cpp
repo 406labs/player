@@ -26,6 +26,17 @@ const QString movingKey = QStringLiteral("profile/moving");
 
 using Moves = QList<QPair<QString, QString>>;
 
+// On Windows, Player's default app registration lives in the same registry key as its
+// settings, and its installer writes it before Player first runs. It isn't a setting: it
+// never makes a profile look used, never moves or copies, and survives a copy.
+const QString registration = QStringLiteral("Capabilities/");
+
+QStringList keys(QSettings &settings) {
+    auto all = settings.allKeys();
+    all.removeIf([](const QString &key) { return key.startsWith(registration); });
+    return all;
+}
+
 // The folders each profile owns. Windows keeps roaming and local data apart.
 const QList<QStandardPaths::StandardLocation> folders{
     QStandardPaths::AppDataLocation, QStandardPaths::AppLocalDataLocation, QStandardPaths::CacheLocation};
@@ -143,7 +154,7 @@ void removeSettings(const Identity &identity) {
 }
 
 void copyKeys(QSettings &from, QSettings &to, const Moves &moves) {
-    for (const auto &key : from.allKeys()) to.setValue(key, rewrite(from.value(key), moves));
+    for (const auto &key : keys(from)) to.setValue(key, rewrite(from.value(key), moves));
 }
 }
 
@@ -186,7 +197,7 @@ QString location(const Identity &identity, QStandardPaths::StandardLocation type
 
 bool isEmpty(const Identity &identity) {
     std::unique_ptr<QSettings> settings(open(identity));
-    return settings->allKeys().isEmpty();
+    return keys(*settings).isEmpty();
 }
 
 bool move(const Identity &from, const Identity &to) {
@@ -195,13 +206,13 @@ bool move(const Identity &from, const Identity &to) {
     const auto moves = folderMoves(from, to);
     bool legacyFolders = false;
     for (const auto &move : moves) legacyFolders = legacyFolders || QFileInfo(move.first).isDir();
-    const bool legacySettings = !source->allKeys().isEmpty();
+    const bool legacySettings = !keys(*source).isEmpty();
     if (!legacySettings && !legacyFolders) {
         if (resuming) target->remove(movingKey);
         return true;
     }
     // A profile already in use stays as it is.
-    if (!resuming && !target->allKeys().isEmpty()) return true;
+    if (!resuming && !keys(*target).isEmpty()) return true;
     if (source->status() != QSettings::NoError || target->status() != QSettings::NoError) return false;
     target->setValue(movingKey, true);
     target->sync();
@@ -215,7 +226,7 @@ bool move(const Identity &from, const Identity &to) {
         copyKeys(*source, *target, spellings(moves));
         target->sync();
         if (target->status() != QSettings::NoError) return false;
-        source->clear();
+        for (const auto &key : keys(*source)) source->remove(key);
         source->sync();
         if (source->status() != QSettings::NoError) {
             // Never copy these settings again over ones Player has used since.
@@ -236,7 +247,7 @@ bool move(const Identity &from, const Identity &to) {
 bool copy(const Identity &from, const Identity &to) {
     std::unique_ptr<QSettings> source(open(from)), target(open(to));
     if (source->status() != QSettings::NoError) return false;
-    target->clear();
+    for (const auto &key : keys(*target)) target->remove(key);
     copyKeys(*source, *target, {});
     target->remove(movingKey);
     target->sync();

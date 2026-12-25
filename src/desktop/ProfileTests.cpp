@@ -53,6 +53,13 @@ static int check(QSettings::Format format, const QString &suffix) {
     const auto subtitle = oldData + "/Subtitles/a b.srt";
     const auto translation = oldCache + "/Translations/t.srt";
     CHECK(write(subtitle, "subtitle") && write(translation, "old translation") && write(oldModels + "/m.bin", "model"));
+    // The Windows installer registers Player under its settings key before the first launch.
+    {
+        std::unique_ptr<QSettings> settings(Profile::open(to));
+        settings->setValue("Capabilities/ApplicationName", "Player");
+        settings->sync();
+    }
+    CHECK(Profile::isEmpty(to));
     // A file already in the new profile wins over the one that moves.
     CHECK(write(newCache + "/Translations/t.srt", "new translation"));
     {
@@ -78,7 +85,7 @@ static int check(QSettings::Format format, const QString &suffix) {
         CHECK(!record.contains(oldData.toUtf8()) && !record.contains(QUrl::fromLocalFile(oldData).toEncoded()));
         const auto map = settings->value("map").toMap();
         CHECK(map.value("path").toString() == newCache + "/Translations/t.srt" && map.value("count").toInt() == 2);
-        CHECK(!settings->contains("profile/moving"));
+        CHECK(!settings->contains("profile/moving") && settings->value("Capabilities/ApplicationName") == "Player");
     }
     CHECK(read(newData + "/Subtitles/a b.srt") == "subtitle" && read(newModels + "/m.bin") == "model");
     CHECK(read(newCache + "/Translations/t.srt") == "new translation");
@@ -117,11 +124,17 @@ static int check(QSettings::Format format, const QString &suffix) {
         CHECK(!settings->contains("profile/moving") && settings->value("volume").toInt() == 70);
     }
 
-    // Player Dev gets a copy and the source keeps its own.
+    // Player Dev gets a copy and the source keeps its own. Registration stays with each edition.
+    {
+        std::unique_ptr<QSettings> settings(Profile::open(dev));
+        settings->setValue("Capabilities/ApplicationName", "Player Dev");
+        settings->sync();
+    }
     CHECK(Profile::isEmpty(dev) && Profile::copy(to, dev));
     {
         std::unique_ptr<QSettings> copied(Profile::open(dev)), source(Profile::open(to));
         CHECK(copied->value("volume").toInt() == 70 && copied->value("subtitle") == source->value("subtitle"));
+        CHECK(copied->value("Capabilities/ApplicationName") == "Player Dev");
         copied->setValue("volume", 5);
         copied->setValue("devOnly", true);
         copied->sync();
@@ -132,6 +145,7 @@ static int check(QSettings::Format format, const QString &suffix) {
     {
         std::unique_ptr<QSettings> copied(Profile::open(dev));
         CHECK(copied->value("volume").toInt() == 70 && !copied->contains("devOnly"));
+        CHECK(copied->value("Capabilities/ApplicationName") == "Player Dev");
     }
     for (const auto &identity : {from, to, dev}) erase(identity);
     return 0;
