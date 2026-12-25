@@ -1,7 +1,6 @@
 #include "WhisperProtocol.h"
 #include "TranscriptionLanguage.h"
-#include "TranscriptionCues.h"
-#include <whisper.h>
+#include "WhisperListener.h"
 
 #include <ggml-backend.h>
 #include <QCryptographicHash>
@@ -175,6 +174,21 @@ int decode(whisper_context *context, const std::vector<float> &audio, const QByt
     return 0;
 }
 
+// The transcript is complete without this step, so a failure keeps it as it was.
+Segments separate(whisper_context *context, const std::vector<float> &audio, const QByteArray &language,
+                  const Segments &lines) {
+    try {
+        auto annotated = lines;
+        WhisperListener listener(context, audio, language);
+        annotate(annotated, language, listener, [](int percent) {
+            send({{"event", "speakers"}, {"percent", percent}});
+        });
+        return annotated;
+    } catch (const std::exception &) {
+        return lines;
+    }
+}
+
 int transcribe(whisper_context *context, QByteArray language, const QJsonObject &job) {
     std::vector<float> audio;
     if (!loadSamples(audio)) return fail("audio");
@@ -210,7 +224,7 @@ int transcribe(whisper_context *context, QByteArray language, const QJsonObject 
         });
     }
     const int duration = int(audio.size() / 16);
-    const auto srt = render(layout(result.lines, duration));
+    const auto srt = render(layout(separate(context, audio, language, result.lines), duration));
     if (srt.isEmpty()) return fail("silence");
     if (!valid(srt, duration)) return fail("invalid");
     QSaveFile output("result.srt");

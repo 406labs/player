@@ -23,7 +23,7 @@ struct Reader {
     QByteArray pending;
     QString error, language, family, backend;
     QByteArray digest;
-    int pass = 0, percent = 0;
+    int pass = 0, percent = 0, speakers = -1;
     bool ended = false, warning = false;
     bool finished() const { return ended && pending.isEmpty(); }
     double progress(bool enhanced) const {
@@ -44,6 +44,9 @@ struct Reader {
                 pass = message["pass"].toInt();
                 percent = message["percent"].toInt(-1);
                 if (pass < 1 || pass > 2 || percent < 0 || percent > 100) return false;
+            } else if (type == "speakers") {
+                speakers = message["percent"].toInt(-1);
+                if (!pass || speakers < 0 || speakers > 100) return false;
             } else if (type == "ready") {
                 family = message["family"].toString();
                 backend = message["backend"].toString();

@@ -68,6 +68,8 @@ Player's packages aren't signed by a registered publisher, so macOS and Windows 
 2. Open a local video. If it has several audio tracks, press **A** until you hear the one you want.
 3. Right-click the video and choose **Subtitles → Generate subtitles…**. Leave **Spoken language** on **Auto** or pick the language yourself. Select **Standard**, then **Generate**.
 
+When two people speak within one caption, each gets a line that starts with a dash.
+
 You need an internet connection to download a model. After setup, generation works offline. Your audio and subtitles stay on your computer. You can play local files without a model.
 
 ## Translate subtitles on your computer

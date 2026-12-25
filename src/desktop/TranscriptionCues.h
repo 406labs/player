@@ -15,6 +15,8 @@ struct Segment {
     int start, end;
     QString text;
     QList<Token> tokens;
+    // Offsets into the text where a different speaker starts.
+    QList<int> turns = {};
 };
 using Segments = QList<Segment>;
 enum class Speech { Absent, Present, Unknown };
@@ -26,6 +28,7 @@ struct Enhanced {
 QList<int> beams(const QByteArray &language, bool enhanced);
 Enhanced enhance(const Segments &primary, const Segments &alternate,
                  const std::function<Speech(int, int)> &speech);
+bool endsSentence(const QString &word);
 Segments layout(const Segments &lines, int duration);
 QByteArray render(const Segments &lines);
 constexpr int maxBytes = 5'000'000;
