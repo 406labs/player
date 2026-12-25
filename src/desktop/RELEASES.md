@@ -24,6 +24,10 @@ Press **L** to mark where a passage starts, **L** again to mark its end and star
 - The **Crossfade** slider snaps to whole seconds.
 - **Preferred language** is now in **Settings → Subtitles** and sets the default for new videos, created subtitles and OpenSubtitles searches.
 
+### Your profile moves to a new folder
+
+The first time 1.10.0 opens, it moves your settings, History, saved progress, downloaded subtitles and OpenSubtitles sign-in to a folder named `406labs/Player`, and updates the saved paths that point into it. Nothing stays in the old folder, so going back to 1.9.0 or earlier starts with an empty profile. Back up your profile before you update if you might go back.
+
 ### Fixes
 
 - Chinese subtitles no longer appear as empty boxes on macOS or on Linux systems without Chinese fonts.

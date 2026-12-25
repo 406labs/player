@@ -92,7 +92,7 @@ The [guide](src/desktop/README.md) covers the rest: Picture in Picture, themes, 
 
 ## Upgrading
 
-Back up your profile and keep the previous app until you've checked your history, playback positions and preferences.
+Back up your profile and keep the previous app until you've checked your history, playback positions and preferences. Player 1.10.0 moves your profile to [a new folder](src/desktop/README.md) the first time it opens, and earlier versions start with an empty profile after that.
 
 <details>
 <summary>From an earlier version of Player</summary>
