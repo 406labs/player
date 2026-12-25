@@ -5,6 +5,8 @@ Column {
     spacing: 16
     signal downloads()
     signal reveal(Item section)
+    // The font applies when the field loses focus, so a click outside mustn't close Settings first.
+    readonly property bool unsaved: fontField.text.trim() !== prefs.subtitleFont
     SettingsText { title: true; text: qsTr("Subtitles") }
     SettingsCard {
         SettingsChoice {
@@ -33,6 +35,7 @@ Column {
             width: parent.width; height: 20
             SettingsText { text: qsTr("Font"); width: 148; anchors.verticalCenter: parent.verticalCenter }
             SettingsField {
+                id: fontField
                 objectName: "subtitleFont"
                 x: 154; width: parent.width - x
                 Accessible.name: qsTr("Font family")

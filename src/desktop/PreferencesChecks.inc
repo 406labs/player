@@ -266,6 +266,30 @@
                     return labelled("crossfadeValue", "5 s") && QSettings().value("playbackSettings/crossfade") == 5 &&
                         item("crossfadeHint")->property("text").toString().startsWith("Blends");
                 }) || !shot("crossfade")) return false;
+                {
+                    // Crossfade is stepped: the handle snaps to whole seconds while held, with a tick for each one.
+                    auto *slider = item("crossfadeSlider");
+                    const auto at = [&](double seconds) {
+                        return slider->mapToScene({5 + seconds / 12 * (slider->width() - 10), slider->height() / 2});
+                    };
+                    const auto ticks = [&] {
+                        const auto marks = slider->property("background").value<QQuickItem *>()->childItems();
+                        return std::count_if(marks.begin(), marks.end(), [](QQuickItem *mark) { return mark->width() == 1; });
+                    };
+                    mouse(at(5), QEvent::MouseButtonPress, Qt::LeftButton);
+                    for (double seconds = 5.2; seconds <= 7.4; seconds += .2) mouse(at(seconds), QEvent::MouseMove, Qt::LeftButton);
+                    if (!until("the crossfade handle snaps to whole seconds while dragged", [&] {
+                        return slider->property("pressed").toBool() && std::abs(slider->property("position").toDouble() - 7. / 12) < 1e-6 &&
+                            labelled("crossfadeValue", "7 s") && ticks() == 13;
+                    })) return false;
+                    mouse(at(7.4), QEvent::MouseButtonRelease, Qt::NoButton);
+                    if (!until("dragging crossfade saves whole seconds", [&] {
+                        return QSettings().value("playbackSettings/crossfade") == 7;
+                    })) return false;
+                    keyPress(Qt::Key_Left);
+                    keyPress(Qt::Key_Left);
+                    if (!until("crossfade returns to five seconds", [&] { return labelled("crossfadeValue", "5 s"); })) return false;
+                }
                 for (const char *policy : {"ask", "history", "never"}) {
                     player.setAudioPolicy(policy);
                     if (!until("crossfade names the setting it needs", [&] {
@@ -723,6 +747,51 @@
             if (!until("the close button returns focus to the video", [&] {
                 return !popup->isVisible() && video->hasActiveFocus();
             })) return false;
+            {
+                // A click outside closes Settings, except while the open page holds something unsaved.
+                const auto clickOutside = [&] {
+                    const QPointF point(4, window.height() / 2.);
+                    mouse(point, QEvent::MouseButtonPress, Qt::LeftButton);
+                    mouse(point, QEvent::MouseButtonRelease, Qt::NoButton);
+                };
+                const auto staysOpen = [&](const char *name, auto kept) {
+                    clickOutside();
+                    // Longer than the closing transition.
+                    QElapsedTimer settling;
+                    settling.start();
+                    while (settling.elapsed() < 400) { processSmokeEvents(); frame(); }
+                    if (popup->isVisible() && dialog->property("opened").toBool() && kept()) { qInfo("PASS %s", name); return true; }
+                    qCritical("FAIL %s", name);
+                    return false;
+                };
+                if (!QMetaObject::invokeMethod(&root, "openSettings")) return false;
+                click(item("appearanceSettings"), .5);
+                if (!until("Settings reopens with room around it", [&] {
+                    return dialog->property("opened").toBool() && !dialog->property("filled").toBool() && item("duplicateTheme");
+                })) return false;
+                click(item("duplicateTheme"), .5);
+                if (!until("a theme draft opens", [&] { return item("themeName") != nullptr; })) return false;
+                if (!staysOpen("a click outside keeps Settings and the theme draft", [&] { return item("themeName") != nullptr; })) return false;
+                click(item("cancelTheme"), .5);
+                click(item("subtitleSettings"), .5);
+                if (!until("the subtitle font field shows", [&] { return item("subtitleFont") != nullptr; })) return false;
+                item("subtitleFont")->setProperty("text", "Helvetica Neue");
+                if (!staysOpen("a click outside keeps a subtitle font that isn't applied yet", [&] {
+                    return item("subtitleFont")->property("text") == "Helvetica Neue";
+                })) return false;
+                item("subtitleFont")->setProperty("text", prefs->property("subtitleFont"));
+                click(item("onlineSettings"), .5);
+                if (!until("the API key field shows", [&] { return item("openSubtitlesKey") != nullptr; })) return false;
+                item("openSubtitlesKey")->setProperty("text", "typed key");
+                if (!staysOpen("a click outside keeps a typed API key", [&] {
+                    return item("openSubtitlesKey")->property("text") == "typed key";
+                })) return false;
+                item("openSubtitlesKey")->setProperty("text", QString());
+                clickOutside();
+                if (!until("a click outside closes Settings and returns focus to the video", [&] {
+                    return !popup->isVisible() && video->hasActiveFocus();
+                })) return false;
+            }
             QMetaObject::invokeMethod(&root, "toggleFullscreen");
             if (!until("fullscreen before opening Settings", [&] { return root.property("fullscreen").toBool(); })) return false;
             if (!QMetaObject::invokeMethod(&root, "openSettings")) return false;

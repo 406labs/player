@@ -7,6 +7,8 @@ Column {
     readonly property bool builtin: ui.selected < ui.builtins.length
     property int editing: -1
     property var draft: null
+    // Settings stays open on a click outside while a theme is being edited.
+    readonly property bool unsaved: !!draft
     property bool removing: false
     function edit(copy) {
         editing = copy || builtin ? ui.themes.length : ui.selected
