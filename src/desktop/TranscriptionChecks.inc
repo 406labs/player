@@ -176,8 +176,16 @@
                     return !QFileInfo::exists(copy) && QFileInfo::exists(originalFile) && !part("eraseModel-large") &&
                            total->property("text").toString().endsWith("None") && !modelAction("manageModels")->isVisible();
                 })) return false;
-                QMetaObject::invokeMethod(storage, "close");
-                if (!until("the storage dialog closes", [&] { return !storage->property("visible").toBool(); })) return false;
+                auto *settings = root.findChild<QObject *>("settingsDialog");
+                const QPointF outside(4, window.height() / 2.);
+                mouse(outside, QEvent::MouseButtonPress, Qt::LeftButton);
+                mouse(outside, QEvent::MouseButtonRelease, Qt::NoButton);
+                if (!until("a click outside closes the storage dialog", [&] { return !storage->property("visible").toBool(); })) return false;
+                if (!settings || settings->property("filled").toBool() || !settings->property("opened").toBool()) {
+                    qCritical("FAIL a click outside the storage dialog leaves Settings open");
+                    return false;
+                }
+                qInfo("PASS a click outside the storage dialog leaves Settings open");
                 saved.setValue("transcription/models/large/link", originalFile);
                 const QFileInfo again(originalFile);
                 saved.setValue("transcription/models/large/stamp", QString::number(again.size()) + ":" +
