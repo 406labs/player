@@ -52,10 +52,25 @@ Player's packages aren't signed by a registered publisher, so macOS and Windows 
 
 - **Pick up where you stopped.** History groups episodes by folder. **Continue Watching** opens the last one at the second you left it, and **See Files** lists every episode, including the ones you haven't played yet. Removed a card by mistake? Select **Undo** within five seconds.
 - **Skip the intro.** Player reads chapter markers and compares the audio of nearby episodes to find opening and closing titles. Press **I** to skip one, or let Player skip them on its own.
-- **Drag subtitles into time.** Press **⌘S** on a Mac or **Ctrl+S** on Windows and Linux. Find a line, drag it against the audio waveform until the words land on the voice, then export a synced SRT or styled ASS file. If the sound is out of step with the picture, drag the audio on the same timeline.
-- **Keep a scene.** Bookmark a moment with **B**, or mark a range and export a clip with FFmpeg.
+- **Fix late subtitles.** Player compares subtitles with the audio when a video opens. If they're out of sync or drifting, choose **Fix Subtitles**. You can undo it.
+- **Drag subtitles into time.** To align them by hand, press **⌘S** on a Mac or **Ctrl+S** on Windows and Linux. Find a line, drag it against the audio waveform until the words land on the voice, then export a synced SRT or styled ASS file. If the sound is out of step with the picture, drag the audio on the same timeline.
+- **Keep your languages.** Player remembers the audio and subtitle languages you choose for the next episode. Change the subtitle font, size, outline and position in **Settings → Subtitles**.
+- **Keep a scene.** Bookmark a moment with **B**. To save a clip, right-click and choose **Export clip** for the current subtitle line, the last 10, 20 or 60 seconds, or a range you trim.
+- **Fall asleep to it.** **Playback → Sleep Timer** stops after a set time, up to three episodes or the whole folder, and saves your place.
 
 ![The sync timeline: subtitle lines placed on the audio waveform below a scene from Tears of Steel, with Audio and Subtitles offsets](site/media/subtitle-sync.webp)
+
+## Generate subtitles on your computer
+
+[Player Dev](#build-from-source) transcribes the selected audio track in its original language, without translating it. Player 1.9.0 and earlier don't have this command.
+
+1. In **Settings → Subtitles → Local transcription**, set up [one Whisper model](src/desktop/README.md#generate-subtitles-on-your-computer). Choose **Download…** to get the default model from Hugging Face. If you have a compatible multilingual GGML file (`.bin`), select the matching model and click **Already downloaded?** to link it.
+2. Open a local video. If it has several audio tracks, press **A** until you hear the one you want.
+3. Choose **Generate subtitles…** from the video's right-click menu. Leave **Spoken language** on **Auto** or pick the language yourself. Select **Standard**, then **Generate**.
+
+You need an internet connection to download a model. After setup, generation works offline. Your audio and subtitles stay on your computer. You can play local files without a model.
+
+For an existing track in another language, **Find subtitles online…** searches [OpenSubtitles](src/desktop/README.md#integrations). Set it up in **Settings → OpenSubtitles** first.
 
 ## Listening to music
 
@@ -70,7 +85,7 @@ Player's packages aren't signed by a registered publisher, so macOS and Windows 
 - **Shape the sound.** Right-click a video or the visualizer and choose **Equalizer** for Flat, Bass boost, Vocal clarity, Night mode or Custom, where you set five bands yourself.
 - **Keep the music going.** Set audio to **Always load next** and video to **Ask every time**. Player skips videos between tracks in the same folder.
 
-The [guide](src/desktop/README.md) covers the rest: Picture in Picture, themes, audio tracks, Audio Sync, OpenSubtitles, TVmaze, Finder integration and every keyboard shortcut.
+The [guide](src/desktop/README.md) covers the rest: Picture in Picture, themes, the control bar, audio tracks, Audio Sync, OpenSubtitles, TVmaze, Finder and Dolphin integration and every keyboard shortcut.
 
 ## Upgrading
 

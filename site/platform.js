@@ -22,8 +22,8 @@
     if (!primary || !label || !meta || !systems) return;
     if (os === "mobile") {
       primary.href = "#download";
-      label.textContent = "See the downloads";
-      meta.textContent = "Player runs on Mac, Windows and Linux computers.";
+      label.textContent = "See downloads";
+      meta.textContent = "For Mac, Windows and Linux.";
       return;
     }
     if (!os) return;

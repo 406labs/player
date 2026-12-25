@@ -38,14 +38,14 @@
   <div class="hero-body" id="main">
     <div class="hero-copy">
       <h1 class="display" aria-label="Skip the intro."><span>Skip</span> <span>the</span> <span>intro.</span></h1>
-      <p class="lede">Player plays the series, films and music already on your computer. It remembers where you stopped in every folder, skips the opening titles and lets you drag subtitles back into time.</p>
+      <p class="lede">Play the series, films and music on your computer. No library to scan or server to set up.</p>
       <div class="get">
         <a class="slab" id="primary" href="{{url:macOS-arm64.dmg}}">
           <span id="primary-label">Download for Mac</span>
           <svg class="jitter" viewBox="0 0 300 14" preserveAspectRatio="none" aria-hidden="true"><path d="M2 8 C40 3 70 12 110 7 S180 2 220 9 S280 5 298 7"/></svg>
         </a>
         <p class="get-meta" id="primary-meta">Player {{version}} · Apple silicon · macOS 15 or later · {{size:macOS-arm64.dmg}}</p>
-        <p class="get-other"><a href="#windows">Windows</a> · <a href="#linux">Linux</a> · <a href="#download">All downloads</a> · Free, no account</p>
+        <p class="get-other"><a href="#windows">Windows</a> · <a href="#linux">Linux</a> · <a href="#download">All downloads</a> · Free,&nbsp;no&nbsp;account</p>
       </div>
     </div>
 
@@ -77,8 +77,7 @@
   <section class="act f-bone" id="resume" aria-labelledby="resume-title">
     <div class="act-copy">
       <h2 class="title" id="resume-title"><span>Pick up</span> <span>where you</span> <span>stopped.</span></h2>
-      <p>History groups episodes by folder. <strong>Continue Watching</strong> opens the last one at the second you left it, and <strong>See Files</strong> lists every episode in the folder, including the ones you haven’t played yet.</p>
-      <p>No library to scan and no server to set up. Open a file, or drag one onto the window.</p>
+      <p>History remembers your last episode and the exact second you left it, folder by folder.</p>
     </div>
     <figure class="print print-r">
       <img src="media/history.webp" width="1600" height="1200" alt="Player's History: Open Movie Anthology at season 1 episode 2, 19% watched; Tears of Steel in Blender Films; and a finished soundtrack track. Each card shows its folder, its progress and a Continue Watching or Play Next Track button." loading="lazy">
@@ -98,18 +97,14 @@
     </figure>
     <div class="act-copy">
       <h2 class="title" id="skip-title"><span>The intro,</span> <span>skipped.</span></h2>
-      <p>Player reads chapter markers and compares the audio of nearby episodes to find the opening and closing titles. Press <kbd>I</kbd> when one starts, or let Player skip it on its own.</p>
-      <p>The <strong>Episodes</strong> list shows what you’ve watched. Press <kbd>N</kbd> for the next episode or <kbd>P</kbd> for the previous one.</p>
-      <p>Turning the volume up for dialogue and down for the chase? Right-click the video and choose <strong>Equalizer → Night mode</strong>. It brings out quiet voices and softens loud scenes.</p>
+      <p>Skip opening and closing titles with a click, or let Player do it automatically.</p>
     </div>
   </section>
 
   <section class="act f-midnight" id="sync" aria-labelledby="sync-title">
     <div class="act-copy">
       <h2 class="title" id="sync-title"><span>Drag the</span> <span>subtitles</span> <span>into time.</span></h2>
-      <p>Subtitles in sync at the start but a few seconds late by the end? When Player spots the drift, click <strong>Fix Subtitles</strong> to line them up with the dialogue.</p>
-      <p>To adjust a line yourself, press <kbd>⌘S</kbd> on a Mac or <kbd>Ctrl+S</kbd> on Windows and Linux. Drag the line against the audio waveform until the words land on the voice. Export a synced SRT or a styled ASS file.</p>
-      <p>Player can also search OpenSubtitles for you once you turn it on.</p>
+      <p>Search for subtitles online, or <a href="https://github.com/406labs/player/blob/main/src/desktop/README.md#generate-subtitles-on-your-computer">transcribe dialogue offline</a> in the development build.</p>
     </div>
     <figure class="print print-wide">
       <img src="media/subtitle-sync.webp" width="1600" height="1010" alt="The sync timeline: a man with a cyborg eyepiece leaning over a brain in Tears of Steel, with the subtitle “This is pretty freaky.” on screen, and below it the audio waveform with each subtitle line placed on it as a block you can drag, and separate Audio and Subtitles offsets." loading="lazy">
@@ -135,19 +130,32 @@
     </div>
     <div class="act-copy">
       <h2 class="title" id="listen-title"><span>Keep the</span> <span>music</span> <span>playing.</span></h2>
-      <p>Filter History by audio and search by title or artist. <strong>View → Mini Player</strong> keeps the track and its controls in a small floating window while you work.</p>
-      <p>Right-click a visualizer (Horizon, Mixtape, Orbit or Jellyfish) and choose <strong>Equalizer → Custom</strong> to adjust five bands from bass to treble. Player keeps your settings when you switch between music and videos.</p>
-      <p>With <strong>Always load next</strong> on, you can crossfade from one track to the next for up to 12 seconds. Player leaves your files and their tags alone.</p>
+      <p>Crossfade between tracks and keep the controls within reach in the floating mini player.</p>
     </div>
-    <ul class="credits-list" aria-label="Also in Player">
-      <li><span>Screenshots</span><span>Press <kbd>C</kbd> while playing or paused to save the frame as a PNG without subtitles or controls</span></li>
-      <li><span>Bookmarks and clips</span><span>Mark a moment with <kbd>B</kbd> or export a clip with FFmpeg</span></li>
-      <li><span>Playback speed</span><span>Right-click to slow down or speed up a video or song</span></li>
-      <li><span>Picture in Picture</span><span>The video in a small window you can move and resize</span></li>
-      <li><span>Themes</span><span>Mono, Mineral, Graphite and Paper, light and dark, or your own</span></li>
-      <li><span>TVmaze</span><span>Posters, episode titles and missing episodes, off until you turn it on</span></li>
-    </ul>
   </section>
+
+  <details class="features f-ochre" id="features">
+    <summary>Full feature list</summary>
+    <dl>
+      <div><dt>History</dt><dd>Resume by folder, search what you’ve played and see which drive to reconnect.</dd></div>
+      <div><dt>Series</dt><dd>Follow progress by episode, skip intros and outros, and autoplay the next one.</dd></div>
+      <div><dt>TVmaze</dt><dd>Opt in to posters, cast, season progress and missing episodes.</dd></div>
+      <div><dt>Playback</dt><dd>Play at 0.25× to 4×, preview the timeline, step through frames or jump to chapters.</dd></div>
+      <div><dt>Languages</dt><dd>Keep your audio and subtitle languages from one episode to the next.</dd></div>
+      <div><dt>Sleep timer</dt><dd>Stop after a set time, up to three episodes or the whole folder.</dd></div>
+      <div><dt>Video</dt><dd>Switch to full screen or Picture in Picture, and correct the aspect ratio.</dd></div>
+      <div><dt>Subtitles</dt><dd>Set the font, size, outline and position. Search online once you set it up in Settings. Downloads use a daily allowance.</dd></div>
+      <div><dt>Sync</dt><dd>Fix late or drifting subtitles in one click, or align them by hand. Export SRT or styled ASS files.</dd></div>
+      <div><dt>Music</dt><dd>Keep the mini player on top, crossfade tracks and match the visualizer to the album cover.</dd></div>
+      <div><dt>Sound</dt><dd>Use Night mode to lift quiet dialogue and soften loud effects, or tune five bands.</dd></div>
+      <div><dt>Clips</dt><dd>Save the current subtitle line, the last 10, 20 or 60 seconds, or any range you trim.</dd></div>
+      <div><dt>Screenshots and bookmarks</dt><dd>Save a frame with or without subtitles. Name a moment and jump back to it.</dd></div>
+      <div><dt>Controls</dt><dd>Choose which buttons appear, their size and where the timeline sits.</dd></div>
+      <div><dt>Appearance</dt><dd>Choose from four themes in light or dark, or create your own.</dd></div>
+      <div><dt>Your computer</dt><dd>Use media keys, make Player the default and tag what you last watched in Finder or Dolphin.</dd></div>
+      <div><dt>Local transcription</dt><dd>In the <a href="https://github.com/406labs/player/blob/main/README.md#build-from-source">development build</a>, generate subtitles in the spoken language with Whisper. Audio and text stay on your computer.</dd></div>
+    </dl>
+  </details>
 
   <section class="act act-download f-cardinal" id="download" aria-labelledby="download-title">
     <div class="act-head">
@@ -157,55 +165,55 @@
     <div class="systems">
       <article class="system" id="mac" data-os="mac">
         <h3>Mac</h3>
-        <p class="req">macOS 15 or later, Apple silicon. Intel Macs aren’t supported.</p>
+        <p class="req">macOS 15 or later. Apple silicon only.</p>
         <a class="slab" href="{{url:macOS-arm64.dmg}}" data-pick="mac-arm64 mac-x86_64" data-label="Download for Mac" data-meta="Player {{version}} · Apple silicon · macOS 15 or later · {{size:macOS-arm64.dmg}}">Disk image (DMG)<span class="size">{{size:macOS-arm64.dmg}}</span></a>
       </article>
       <article class="system" id="windows" data-os="windows">
         <h3>Windows</h3>
-        <p class="req">Windows 11. Most PCs are x64; Snapdragon and other Arm laptops are ARM64.</p>
+        <p class="req">Windows 11. Most PCs use x64. Snapdragon PCs use ARM64.</p>
         <a class="slab" href="{{url:Windows-x86_64.msi}}" data-pick="windows-x86_64" data-label="Download for Windows" data-meta="Player {{version}} · Windows 11 · x64 installer · {{size:Windows-x86_64.msi}}">Installer, x64<span class="size">{{size:Windows-x86_64.msi}}</span></a>
         <a class="slab" href="{{url:Windows-arm64.msi}}" data-pick="windows-arm64" data-label="Download for Windows" data-meta="Player {{version}} · Windows 11 · ARM64 installer · {{size:Windows-arm64.msi}}">Installer, ARM64<span class="size">{{size:Windows-arm64.msi}}</span></a>
         <p class="alt">Portable ZIP: <a href="{{url:Windows-x86_64.zip}}">x64</a> · <a href="{{url:Windows-arm64.zip}}">ARM64</a></p>
       </article>
       <article class="system" id="linux" data-os="linux">
         <h3>Linux</h3>
-        <p class="req">The AppImage needs glibc {{glibc-x64}} or newer on x64 and 2.39 or newer on ARM64. Ubuntu 26.04 can also use the DEB.</p>
+        <p class="req">AppImage needs glibc {{glibc-x64}}+ on x64 or 2.39+ on ARM64.</p>
         <a class="slab" href="{{url:Linux-x86_64.AppImage}}" data-pick="linux-x86_64" data-label="Download for Linux" data-meta="Player {{version}} · AppImage for x64 · {{size:Linux-x86_64.AppImage}}">AppImage, x64<span class="size">{{size:Linux-x86_64.AppImage}}</span></a>
         <a class="slab" href="{{url:Linux-arm64.AppImage}}" data-pick="linux-arm64" data-label="Download for Linux" data-meta="Player {{version}} · AppImage for ARM64 · {{size:Linux-arm64.AppImage}}">AppImage, ARM64<span class="size">{{size:Linux-arm64.AppImage}}</span></a>
         <p class="alt">Ubuntu 26.04 DEB: <a href="{{url:Linux-x86_64.deb}}">x64</a> · <a href="{{url:Linux-arm64.deb}}">ARM64</a></p>
       </article>
     </div>
-    <p class="fine">Every package has a matching <code>.sha256</code> checksum on the <a href="{{notes}}">release page</a>. Player updates itself from <strong>Settings → Updates</strong>. For early previews, switch the update channel there to <strong>Beta</strong>; betas can have bugs, and they’re listed under <a href="https://github.com/406labs/player/releases">all releases</a>.</p>
+    <p class="fine">Find <code>.sha256</code> checksums on the <a href="{{notes}}">release page</a>. Update Player in <strong>Settings → Updates</strong>. Choose <strong>Beta</strong> for <a href="https://github.com/406labs/player/releases">early releases</a>, which may have bugs.</p>
   </section>
 
   <section class="act act-launch f-bone" id="first-launch" aria-labelledby="launch-title">
     <div class="act-head">
       <h2 class="title" id="launch-title"><span>The first</span> <span>time you</span> <span>open it</span></h2>
-      <p>Player’s packages aren’t signed by a registered publisher, so macOS and Windows warn you the first time. Here’s how to get past it, once.</p>
+      <p>macOS and Windows warn you because Player isn’t signed by a registered publisher.</p>
     </div>
     <div class="systems">
       <div class="step">
         <h3>Mac</h3>
         <ol>
           <li>Open the DMG and drag <strong>Player</strong> to <strong>Applications</strong>.</li>
-          <li>Open Player. When macOS says it can’t verify Player, choose <strong>Done</strong>.</li>
-          <li>Open <strong>System Settings → Privacy &amp; Security</strong>, scroll down and click <strong>Open Anyway</strong> next to Player, then confirm with your password.</li>
+          <li>Open Player. At the warning, choose <strong>Done</strong>.</li>
+          <li>In <strong>System Settings → Privacy &amp; Security</strong>, click <strong>Open Anyway</strong> next to Player and confirm.</li>
         </ol>
       </div>
       <div class="step">
         <h3>Windows</h3>
         <ol>
-          <li>Run the installer. It installs for your account, without an administrator prompt.</li>
+          <li>Run the installer for your account. No administrator access needed.</li>
           <li>If <strong>Windows protected your PC</strong> appears, click <strong>More info</strong>, then <strong>Run anyway</strong>.</li>
-          <li>For the portable ZIP, extract the whole folder somewhere you can write to and run <code>player.exe</code>.</li>
+          <li>For the portable version, extract the ZIP to a writable folder and run <code>player.exe</code>.</li>
         </ol>
       </div>
       <div class="step">
         <h3>Linux</h3>
         <ol>
-          <li>Make the AppImage executable: <code>chmod +x Player-*.AppImage</code>, then open it.</li>
-          <li>Keep it in a folder you can write to, so Player can update it.</li>
-          <li>On Ubuntu 26.04, install the DEB with <code>sudo apt install ./Player-*.deb</code> from its folder.</li>
+          <li>Run <code>chmod +x Player-*.AppImage</code>, then open the AppImage.</li>
+          <li>Keep it in a writable folder for updates.</li>
+          <li>On Ubuntu 26.04, run <code>sudo apt install ./Player-*.deb</code> from the DEB’s folder.</li>
         </ol>
       </div>
     </div>
@@ -213,18 +221,11 @@
 </main>
 
 <footer class="credits f-ink" aria-labelledby="credits-title">
-  <h2 class="title" id="credits-title">Requirements</h2>
-  <dl class="roll">
-    <div><dt>Mac</dt><dd>macOS 15 Sequoia or later, Apple silicon</dd></div>
-    <div><dt>Windows</dt><dd>Windows 11, x64 or ARM64</dd></div>
-    <div><dt>Ubuntu</dt><dd>26.04 (DEB)</dd></div>
-    <div><dt>Other Linux</dt><dd>AppImage with glibc {{glibc-x64}}+ on x64 or 2.39+ on ARM64</dd></div>
-    <div><dt>Account</dt><dd>None. Local playback works offline</dd></div>
-  </dl>
+  <h2 class="title" id="credits-title">Credits</h2>
   <dl class="roll roll-small">
     <div><dt>Playback engine</dt><dd>mpv and FFmpeg</dd></div>
     <div><dt>Original Linux port</dt><dd><a href="https://github.com/Piseis">Piseis</a></dd></div>
-    <div><dt>In the screenshots</dt><dd>Big Buck Bunny and Tears of Steel, © Blender Foundation, <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>. Elephants Dream soundtrack by Jan Morgenstern, © Blender Foundation, <a href="https://creativecommons.org/licenses/by/2.5/">CC BY 2.5</a></dd></div>
+    <div><dt>In the screenshots</dt><dd>Big Buck Bunny and Tears of Steel, © Blender Foundation, <a href="https://creativecommons.org/licenses/by/3.0/">CC&nbsp;BY&nbsp;3.0</a>. Elephants Dream soundtrack by Jan Morgenstern, © Blender Foundation, <a href="https://creativecommons.org/licenses/by/2.5/">CC&nbsp;BY&nbsp;2.5</a></dd></div>
     <div><dt>License</dt><dd><a href="https://github.com/406labs/player/blob/main/LICENSE">GPL-3.0-or-later</a></dd></div>
   </dl>
   <p class="the-end" aria-hidden="true">The End</p>
