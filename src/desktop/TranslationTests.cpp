@@ -1,3 +1,4 @@
+#include "TranscriptionCues.h"
 #include "TranslationCues.h"
 #include "translation/TranslationEngine.h"
 #include <QCoreApplication>
@@ -31,6 +32,12 @@ int main(int argc, char **argv) {
     CHECK(cues.render(R"([["x"],["y","z"],["x\n\n1 --> 2"]])", "es", {}).isEmpty());
     CHECK(cues.render(R"([["x"],["y","z"],["{\\an8}z"]])", "es", {}).isEmpty());
     CHECK(cues.render(R"([["x"],["y","z"],[""]])", "es", {}).isEmpty());
+    // Speakers separated in a generated track stay separate in its translation.
+    TranscriptionCues::Segment exchange{0, 1200, " When do we leave? At noon.", 
+        {{" When", 100}, {" do", 300}, {" we", 500}, {" leave?", 700}, {" At", 900}, {" noon.", 1100}}};
+    exchange.turns = {19};
+    CHECK(cues.read(TranscriptionCues::render(TranscriptionCues::layout({exchange}, 3000))));
+    CHECK(cues.request() == R"([["When do we leave?","At noon."]])");
     CHECK(cues.read(SubtitleTiming::styledSource(
         "Dialogue: 0,0:00:00.22,0:00:03.00,Default,,0,0,0,,{\\i1}- Yes, sir.\\N- Right.\n", nullptr)));
     CHECK(cues.request() == R"([["Yes, sir.","Right."]])");

@@ -11,6 +11,7 @@ struct Script : Listener {
     QString said;
     double certainty = 5;
     int opened = 0, failAt = -1;
+    bool strayed = false;
     qsizetype at = 0;
 
     explicit Script(const QString &said) : said(said) {}
@@ -18,13 +19,16 @@ struct Script : Listener {
     bool say(const QString &text) override {
         if (failAt >= 0 && at >= failAt) return false;
         // Going on without the dash that was expected.
-        if (text != " -" && QStringView(said).mid(at).startsWith(QString(" -"))) at += 2;
+        const auto rest = QStringView(said).mid(at);
+        if (!rest.startsWith(text) && rest.startsWith(QString(" -"))) at += 2;
+        strayed |= !QStringView(said).mid(at).startsWith(text);
         at += text.size();
         return true;
     }
     double chance(const QString &text) override {
         const auto rest = QStringView(said).mid(at);
-        return (text.isEmpty() ? rest.isEmpty() : rest.startsWith(text)) ? certainty : 0;
+        if (text.isEmpty() ? rest.isEmpty() : rest.startsWith(text)) return certainty;
+        return rest.startsWith(QString(" -")) && rest.mid(2).startsWith(text) ? certainty / 10 : 0;
     }
 };
 
@@ -50,7 +54,8 @@ int dialogue() {
         Segments lines{heard(line)};
         Script script(said);
         annotate(lines, language, script);
-        return lines.first();
+        if (script.strayed) qCritical() << "Read back a different text for" << line;
+        return script.strayed ? Segment{} : lines.first();
     };
     const auto exchange = run(" when do we leave at noon", " - When do we leave? - At noon.");
     CHECK(exchange.text == " When do we leave? At noon." && exchange.turns.size() == 1);
@@ -66,13 +71,35 @@ int dialogue() {
     CHECK(cues.size() == 1 && cues.first().text == "– When do we leave?\n– At noon.");
     CHECK(valid(render(cues), 3000));
 
-    // Two sentences from one person, a pause and a line wrap stay as they are.
+    // Two sentences from one person stay as they are.
     const auto alone = run(" when do we leave at noon", " - When do we leave? At noon.");
     CHECK(alone.text == exchange.text && alone.turns.isEmpty());
     CHECK(!layout({alone}, 3000).first().text.contains("–"));
     CHECK(run(" and then we went home", " - And then we went home").text == " And then we went home");
     const auto name = run(" ask mr ross again", " - Ask Mr. Ross again.");
     CHECK(name.text == " Ask Mr. Ross again." && name.turns.isEmpty());
+
+    CHECK(run(" us vs them", " - Us vs. them").text == " Us vs. them");
+    CHECK(run(" iyi mi", " - İyi mi?", "tr").text == " İyi mi?");
+
+    // A word split across tokens keeps each of its times under a capital.
+    Segments pieces{{0, 3000, " hello alexander", {{" hello", 300}, {" al", 900}, {"ex", 1200}, {"ander", 2500}}}};
+    const auto placed = layout(pieces, 4000);
+    Script names(" - Hello Alexander");
+    annotate(pieces, "en", names);
+    CHECK(pieces.first().text == " Hello Alexander" && pieces.first().tokens[1].bytes == " Al" &&
+          pieces.first().tokens[3].bytes == "ander");
+    const auto kept = layout(pieces, 4000);
+    CHECK(kept.size() == placed.size());
+    for (int i = 0; i < kept.size(); ++i) CHECK(kept[i].start == placed[i].start && kept[i].end == placed[i].end);
+
+    // A sentence can run over several lines, and the next one shows where it ends.
+    Segments several{heard(" when do we"), heard(" leave at noon", 700), heard(" Then we eat.", 1400)};
+    Script across(" - When do we leave? - At noon. Then we eat.");
+    annotate(several, "en", across);
+    CHECK(!across.strayed && across.opened == 1 && several[0].text == " When do we" && several[0].turns.isEmpty());
+    CHECK(several[1].text == " leave? At noon." && several[1].turns == QList<int>{8});
+    CHECK(several[2].text == " Then we eat.");
 
     // An uncertain change isn't marked, but its punctuation still helps.
     Segments doubtful{heard(" when do we leave at noon")};
@@ -87,6 +114,11 @@ int dialogue() {
     broken.failAt = 12;
     annotate(failed, "en", broken);
     CHECK(failed.first().text == " when do we leave at noon" && failed.first().turns.isEmpty());
+    Segments rest;
+    for (int i = 0; i < 25; ++i) rest.append(heard(" so it goes", i * 700));
+    broken.opened = 0;
+    annotate(rest, "en", broken);
+    CHECK(broken.opened == 1 && rest.last().text == " so it goes");
 
     // Sentences with their own cues don't need another listen.
     Segments slow{heard(" Wait."), heard(" We should talk about the contract first.", 3000)};
@@ -96,10 +128,26 @@ int dialogue() {
 
     const auto marked = run(" Really? Yeah.", " - Really? - Yeah.");
     CHECK(marked.text == " Really? Yeah." && layout({marked}, 2000).first().text == "– Really?\n– Yeah.");
-    const auto dashed = run(" - Really? - Yeah.", " - Really? Yeah.");
-    CHECK(dashed.text == " Really? Yeah." && dashed.turns == QList<int>{9});
+    // A dash Whisper wrote itself counts without asking.
+    Segments dashed{heard(" - Really? - Yeah.")};
+    Script silent("");
+    annotate(dashed, "en", silent);
+    CHECK(dashed.first().text == " Really? Yeah." && dashed.first().turns == QList<int>{9});
     const auto spanish = run(" cuándo nos vamos al mediodía", " - ¿Cuándo nos vamos? - Al mediodía.", "es");
     CHECK(spanish.text == " ¿Cuándo nos vamos? Al mediodía." && spanish.turns.size() == 1);
+    const auto open = run(" dónde está el sr garcía", " - ¿Dónde está el Sr. García?", "es");
+    CHECK(open.text == " ¿Dónde está el Sr. García?" && open.turns.isEmpty());
+    Segments split{heard(" Vale. Y entonces"), heard(" cuándo nos vamos", 800)};
+    Script unfinished(" - Vale. Y entonces cuándo nos vamos?");
+    annotate(split, "es", unfinished);
+    CHECK(split[0].text == " Vale. Y entonces" && split[1].text == " ¿cuándo nos vamos?");
+    for (const QString &own : {" -Really? -Yeah.", " - Really? —Yeah.", " —Really? - Yeah."}) {
+        const auto attached = run(own, " - Really? - Yeah.");
+        CHECK(attached.text.simplified() == "Really? Yeah." && layout({attached}, 2000).first().text == "– Really?\n– Yeah.");
+        // Too short to lay out by word, but the turns still show.
+        CHECK(layout({attached}, 300).first().text == "– Really?\n– Yeah.");
+    }
+    CHECK(run(" -20 degrees. Cold.", " - -20 degrees. Cold.").text == " -20 degrees. Cold.");
     const auto japanese = run("水?水だ", " - 水? - 水だ", "ja");
     CHECK(japanese.text == "水?水だ" && layout({japanese}, 2000).first().text == "– 水?\n– 水だ");
     const auto chinese = run("小姐 你醒了", " - 小姐 你醒了", "zh");
@@ -108,6 +156,12 @@ int dialogue() {
     // Lines stay narrow, whole sentences share a cue, and no word is lost or moved.
     auto wide = heard(" Where were you when the lights went out? At home with my family all night. Really? Yes.");
     for (const auto *next : {"At home", "Really", "Yes"}) wide.turns.append(int(wide.text.indexOf(next)));
+    // An aside set off by a dash doesn't look like another speaker.
+    auto aside = heard(" I was going to tell you - all of it later. Fine.");
+    aside.turns.append(int(aside.text.indexOf("Fine")));
+    for (const auto &cue : layout({aside}, 6000)) CHECK(!cue.text.contains("\n- "));
+    Segment thai{0, 1000, "ไปไหม?ไป", {{QString("ไปไหม?").toUtf8(), 200}, {QString("ไป").toUtf8(), 600}}, {6}};
+    CHECK(layout({thai}, 2000).first().text == "– ไปไหม?\n– ไป");
     QString joined;
     for (const auto &cue : layout({wide}, 6000)) {
         const auto rows = cue.text.split('\n');

@@ -43,7 +43,7 @@ Words wordsFor(const Segment &line) {
     Words words;
     int offset = 0, token = 0;
     bool space = false;
-    auto append = [&](const QString &text, qsizetype at) {
+    auto add = [&](const QString &text, qsizetype at) {
         int letters = 0, width = 0, start = -1, end = -1;
         float sum = 0;
         for (int i = 0; i < text.size();) {
@@ -65,6 +65,16 @@ Words wordsFor(const Segment &line) {
         words.append({text, space, width, letters, start, end, letters ? sum / letters : 0,
                       !words.isEmpty() && line.turns.contains(int(at))});
         space = false;
+    };
+    // A turn needs a word of its own even where no line could break.
+    auto append = [&](const QString &text, qsizetype at) {
+        qsizetype from = 0;
+        for (const int turn : line.turns)
+            if (turn > at + from && turn < at + text.size()) {
+                add(text.mid(from, turn - at - from), at + from);
+                from = turn - at;
+            }
+        add(text.mid(from), at + from);
     };
     static const QRegularExpression runs(R"(\s+|\S+)", QRegularExpression::UseUnicodePropertiesOption);
     auto it = runs.globalMatch(line.text);
@@ -145,6 +155,7 @@ int width(const Words &words, int first, int end) {
 }
 
 QString wrap(const Words &words, int first, int end, int limit = 42) {
+    static const QRegularExpression dash("^[-–—]");
     int split = -1;
     const int size = width(words, first, end);
     if (size > limit) {
@@ -155,7 +166,9 @@ QString wrap(const Words &words, int first, int end, int limit = 42) {
             left += prev.width + int(i-1 > first && prev.space);
             const int right = size - left - int(words[i].space);
             const double cost = (std::max(0, left - limit) + std::max(0, right - limit)) * 8 +
-                                std::abs(left - right) * .25 + (prev.sentence() || prev.clause() ? 0 : 3);
+                                std::abs(left - right) * .25 + (prev.sentence() || prev.clause() ? 0 : 3) +
+                                // A row starting with a dash would read as another speaker.
+                                (words[i].text.contains(dash) ? 1000 : 0);
             if (cost < best) { best = cost; split = i; }
         }
     }
@@ -277,7 +290,7 @@ bool fit(QList<Phrase> &parts, int duration) {
 
 bool endsSentence(const QString &word) {
     static const QRegularExpression endMark(R"([.?!…。？！؟۔।]["”'」』]?$)");
-    static const QRegularExpression abbreviation(R"(^(?:[A-Z]|[Mm][rs]|[Mm]rs|[Dd]r|[Jj]r|[Ss]t|[Uu]\.[Ss]|[ap]\.m)\.$)");
+    static const QRegularExpression abbreviation(R"(^(?:[A-Z]|[Mm][rs]|[Mm]rs|[Dd]r|[Jj]r|[Ss]t|[Vv]s|[Pp]rof|[Ss]ra?|[Ss]rta|[Dd]ra|[Uu]ds?|[Uu]\.[Ss]|[ap]\.m)\.$)");
     return word.contains(endMark) && !word.contains(abbreviation);
 }
 
@@ -288,8 +301,8 @@ Segments layout(const Segments &lines, int duration) {
         const int start = std::max(0, line.start), end = std::min(duration, line.end);
         const auto text = line.text.simplified();
         if (text.isEmpty() || start >= end) continue;
-        fallback.append({start, end, text, {}});
         auto words = wordsFor(line);
+        fallback.append({start, end, line.turns.isEmpty() ? text : dialogue(words, 0, int(words.size())), {}});
         if (!align(words, line)) {
             // Unreliable word times still permit wrapping a long line.
             const auto size = width(words, 0, int(words.size()));

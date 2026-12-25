@@ -51,7 +51,7 @@ QList<Unit> unitsOf(const Segments &lines, int line) {
     static const QRegularExpression words(R"(\S+)", QRegularExpression::UseUnicodePropertiesOption);
     static const QRegularExpression phrases(R"([^\s。？！?!…]*[。？！?!…]+["”'」』）)]*|[^\s。？！?!…]+)",
                                             QRegularExpression::UseUnicodePropertiesOption);
-    static const QRegularExpression dashes("^[-–—]+$");
+    static const QRegularExpression dashes("^[-–—]+$"), attached(R"(^[-–—][\p{L}¿¡"“«「])");
     const auto &text = lines[line].text;
     QList<Unit> units;
     qsizetype dash = -1;
@@ -63,7 +63,13 @@ QList<Unit> unitsOf(const Segments &lines, int line) {
             dash = m.capturedStart();
             continue;
         }
-        units.append({line, m.capturedStart(), m.captured(), dash});
+        auto at = m.capturedStart();
+        auto word = m.captured();
+        if (dash < 0 && has(word, attached) && (units.isEmpty() || endsSentence(units.last().text))) {
+            dash = at++;
+            word.remove(0, 1);
+        }
+        units.append({line, at, word, dash});
         dash = -1;
     }
     return units;
@@ -107,14 +113,10 @@ void apply(Segment &line, QList<Edit> edits, QList<int> turns) {
     line.turns = turns;
 }
 
-QString capitalized(const QString &word) {
-    for (qsizetype i = 0; i < word.size(); ++i)
-        if (word[i].isLetter()) {
-            auto result = word;
-            result[i] = word[i].toUpper();
-            return result;
-        } else if (word[i].isDigit()) break;
-    return word;
+// The letter a capital would go on, or -1 for a number or a mark.
+qsizetype initial(const QString &word) {
+    const auto it = std::find_if(word.cbegin(), word.cend(), [](QChar c) { return c.isLetterOrNumber(); });
+    return it != word.cend() && it->isLetter() ? it - word.cbegin() : -1;
 }
 
 const QString question = QChar(0xbf), exclamation = QChar(0xa1);
@@ -124,7 +126,8 @@ struct Passage {
     Segments &lines;
     QList<bool> &done;
     Listener &listener;
-    const bool spanish;
+    const QByteArray &language;
+    const bool spanish = language == "es";
     QList<Unit> units;
     QList<QList<Edit>> edits;
     QList<QList<int>> turns;
@@ -163,6 +166,13 @@ struct Passage {
         return true;
     }
 
+    QString capitalized(const QString &word) const {
+        const auto at = initial(word);
+        if (at < 0) return word;
+        const bool dotted = word[at] == 'i' && (language == "tr" || language == "az");
+        return QString(word).replace(at, 1, dotted ? QChar(0x130) : word[at].toUpper());
+    }
+
     // How likely the same speaker is to go on with this word.
     double expected(const Unit &unit, const QString &lead) {
         double best = listener.chance(lead + unit.text);
@@ -191,7 +201,10 @@ struct Passage {
         }
         if (sentence || !i) sentenceAt = i;
         if (!plain) unopen();
-        else if (spanish && clause && opened.isEmpty()) {
+        else if (spanish && (unit.text.startsWith(question) || unit.text.startsWith(exclamation))) {
+            opened = unit.text.first(1);
+            openedAt = i;
+        } else if (spanish && clause && opened.isEmpty()) {
             const double word = std::max(listener.chance(' ' + unit.text), listener.chance(' ' + capitalized(unit.text)));
             const double asks = listener.chance(' ' + question), exclaims = listener.chance(' ' + exclamation);
             if (std::max(asks, exclaims) > word) {
@@ -204,12 +217,14 @@ struct Passage {
         }
         auto word = unit.text;
         // Whisper drops capitals and marks together. A line that kept some
-        // capitals needs one only where a new sentence starts.
+        // capitals can need one only where a new sentence starts. Change just
+        // that letter, because each token of the word has its own time.
         const auto capital = capitalized(word);
         if (plain && word != capital &&
-            (sentence || (text == text.toLower() && listener.chance(lead + capital) > listener.chance(lead + word)))) {
+            (sentence || text == text.toLower()) &&
+            listener.chance(lead + capital) > listener.chance(lead + word) - (sentence ? 2 : 0)) {
             word = capital;
-            edits[unit.line].append({unit.at, word.size(), word});
+            edits[unit.line].append({unit.at + initial(word), 1, word.mid(initial(word), 1)});
         }
         if (!listener.say(lead + word)) return false;
         sentence = endsSentence(word);
@@ -230,11 +245,15 @@ struct Passage {
         if (mark.isEmpty()) return true;
         sentence = endsSentence(word + mark);
         clause = true;
-        if (sentence && !opened.isEmpty()) {
+        if (!opened.isEmpty() && (mark == "?" || mark == "!")) {
             mark = opened == question ? "?" : "!";
             opened.clear();
-        } else if (spanish && (mark == "?" || mark == "!") && bare(units[sentenceAt])) {
-            edits[units[sentenceAt].line].append({units[sentenceAt].at, 0, mark == "?" ? question : exclamation});
+        } else if (sentence && !opened.isEmpty()) {
+            unopen();
+        } else if (spanish && (mark == "?" || mark == "!")) {
+            auto from = sentenceAt;
+            while (!bare(units[from])) ++from;
+            edits[units[from].line].append({units[from].at, 0, mark == "?" ? question : exclamation});
         }
         edits[units[i].line].append({units[i].at + units[i].text.size(), 0, mark});
         return listener.say(mark);
@@ -290,7 +309,8 @@ void annotate(Segments &lines, const QByteArray &language, Listener &listener, c
         for (int j = i + 1; j < count && lines[j].end - lines[first].start <= reach; ++j)
             if (wanted[j]) last = j;
         if (lines[last].end - lines[first].start > reach + 1500) continue;
-        Passage{lines, done, listener, language == "es"}.hear(first, last);
+        // A passage that can't be followed keeps its text. Don't try the rest of it again.
+        if (!Passage{lines, done, listener, language}.hear(first, last)) i = last;
     }
 }
 }
