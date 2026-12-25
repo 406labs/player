@@ -26,7 +26,7 @@ std::optional<std::array<int, 5>> parts(const QString &version) {
 
 QNetworkRequest request(const QUrl &url) {
     QNetworkRequest req(url);
-    req.setRawHeader("User-Agent", "406labs-PlayerQt/" PLAYER_QT_VERSION);
+    req.setRawHeader("User-Agent", "406labs-Player/" PLAYER_QT_VERSION);
     req.setTransferTimeout(30000);
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
     req.setMaximumRedirectsAllowed(5);

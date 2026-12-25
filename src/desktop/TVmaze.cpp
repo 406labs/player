@@ -346,7 +346,7 @@ struct TVmaze::State {
         req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
         req.setAttribute(QNetworkRequest::CookieLoadControlAttribute, QNetworkRequest::Manual);
         req.setAttribute(QNetworkRequest::CookieSaveControlAttribute, QNetworkRequest::Manual);
-        req.setRawHeader("User-Agent", "PlayerQt/0.1 (https://github.com/406labs/player)");
+        req.setRawHeader("User-Agent", "Player (https://github.com/406labs/player)");
         QFile etag(body(url) + ".etag");
         if (QFileInfo::exists(body(url)) && etag.open(QIODevice::ReadOnly)) req.setRawHeader("If-None-Match", etag.read(512));
         active = network->get(req);

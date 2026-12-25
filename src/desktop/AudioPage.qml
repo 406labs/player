@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Window
-import PlayerPrototype 1.0
+import PlayerNative 1.0
 
 Column {
     id: page

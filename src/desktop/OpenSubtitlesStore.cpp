@@ -1,11 +1,15 @@
 #include "OpenSubtitlesStore.h"
+#include "Profile.h"
+
+namespace {
+enum class Found { Yes, No, Failed };
+}
 
 #if defined(Q_OS_MACOS)
 #include <Security/Security.h>
 
 namespace {
-CFMutableDictionaryRef keychainQuery(CFStringRef service = CFSTR("com.406labs.player.qt-prototype.opensubtitles"),
-                                     CFStringRef account = CFSTR("OpenSubtitles")) {
+CFMutableDictionaryRef keychainQuery(CFStringRef service, CFStringRef account = CFSTR("OpenSubtitles")) {
     auto query = CFDictionaryCreateMutable(nullptr, 0, &kCFTypeDictionaryKeyCallBacks,
                                            &kCFTypeDictionaryValueCallBacks);
     CFDictionarySetValue(query, kSecClass, kSecClassGenericPassword);
@@ -24,23 +28,22 @@ OSStatus readItem(CFMutableDictionaryRef query, QByteArray &data) {
     CFRelease(result);
     return errSecSuccess;
 }
+
+// Each edition keeps its own item. Swift Player's item has the same service as the release
+// build's but the account "credentials", so the two never meet.
+CFStringRef service(const QString &credential) { return (credential + ".opensubtitles").toCFString(); }
+
+Found read(const QString &credential, QByteArray &data) {
+    const auto name = service(credential);
+    const OSStatus status = readItem(keychainQuery(name), data);
+    CFRelease(name);
+    return status == errSecSuccess ? Found::Yes : status == errSecItemNotFound ? Found::No : Found::Failed;
 }
 
-bool SubtitleStore::load(QByteArray &data) {
-    return readItem(keychainQuery(), data) == errSecSuccess;
-}
-
-bool SubtitleStore::loadPlayer(QByteArray &data) {
-    data.clear();
-    for (auto service : {CFSTR("com.406labs.player.opensubtitles"), CFSTR("com.carlos.player.opensubtitles")}) {
-        const auto status = readItem(keychainQuery(service, CFSTR("credentials")), data);
-        if (status != errSecItemNotFound) return status == errSecSuccess && !data.isEmpty();
-    }
-    return true;
-}
-
-bool SubtitleStore::save(const QByteArray &data) {
-    auto query = keychainQuery();
+bool write(const QString &credential, const QByteArray &data) {
+    const auto name = service(credential);
+    auto query = keychainQuery(name);
+    CFRelease(name);
     if (data.isEmpty()) {
         const OSStatus status = SecItemDelete(query);
         CFRelease(query);
@@ -60,32 +63,47 @@ bool SubtitleStore::save(const QByteArray &data) {
     CFRelease(value);
     return status == errSecSuccess;
 }
+}
+
+bool SubtitleStore::loadPlayer(QByteArray &data) {
+    data.clear();
+    for (auto service : {CFSTR("com.406labs.player.opensubtitles"), CFSTR("com.carlos.player.opensubtitles")}) {
+        const auto status = readItem(keychainQuery(service, CFSTR("credentials")), data);
+        if (status != errSecItemNotFound) return status == errSecSuccess && !data.isEmpty();
+    }
+    return true;
+}
 
 #elif defined(Q_OS_WIN)
 #include <qt_windows.h>
 #include <wincred.h>
+#include <string>
 
-static wchar_t target[] = L"com.406labs.player.qt-prototype.opensubtitles";
+namespace {
+std::wstring target(const QString &credential) { return (credential + ".opensubtitles").toStdWString(); }
 
-bool SubtitleStore::load(QByteArray &data) {
+Found read(const QString &credential, QByteArray &data) {
     PCREDENTIALW record = nullptr;
-    if (!CredReadW(target, CRED_TYPE_GENERIC, 0, &record)) return false;
+    const auto name = target(credential);
+    if (!CredReadW(name.c_str(), CRED_TYPE_GENERIC, 0, &record)) return GetLastError() == ERROR_NOT_FOUND ? Found::No : Found::Failed;
     data = QByteArray(reinterpret_cast<const char *>(record->CredentialBlob), record->CredentialBlobSize);
     CredFree(record);
-    return true;
+    return Found::Yes;
 }
 
-bool SubtitleStore::save(const QByteArray &data) {
+bool write(const QString &credential, const QByteArray &data) {
+    auto name = target(credential);
     if (data.isEmpty())
-        return CredDeleteW(target, CRED_TYPE_GENERIC, 0) || GetLastError() == ERROR_NOT_FOUND;
+        return CredDeleteW(name.c_str(), CRED_TYPE_GENERIC, 0) || GetLastError() == ERROR_NOT_FOUND;
     if (data.size() > CRED_MAX_CREDENTIAL_BLOB_SIZE) return false;
     CREDENTIALW record{};
     record.Type = CRED_TYPE_GENERIC;
-    record.TargetName = target;
+    record.TargetName = name.data();
     record.CredentialBlobSize = DWORD(data.size());
     record.CredentialBlob = reinterpret_cast<BYTE *>(const_cast<char *>(data.constData()));
     record.Persist = CRED_PERSIST_LOCAL_MACHINE;
     return CredWriteW(&record, 0);
+}
 }
 
 #else
@@ -104,9 +122,10 @@ bool SubtitleStore::secretToolAvailable() {
     return tool.isFile() && tool.isExecutable();
 }
 
-static bool secretTool(QStringList args, QByteArray *result, const QByteArray &input = {}) {
+namespace {
+bool secretTool(const QString &credential, QStringList args, QByteArray *result, const QByteArray &input = {}) {
     // libsecret-tools accepts the secret on stdin, never in the process list.
-    args << "application" << "com.406labs.player.qt-prototype" << "service" << "opensubtitles";
+    args << "application" << credential << "service" << "opensubtitles";
     QProcess process;
     process.start(secretToolPath(), args);
     if (!process.waitForStarted(3000)) return false;
@@ -118,12 +137,45 @@ static bool secretTool(QStringList args, QByteArray *result, const QByteArray &i
     return true;
 }
 
-bool SubtitleStore::load(QByteArray &data) {
-    return secretTool({"lookup"}, &data);
+// secret-tool reports a missing secret and a locked store the same way.
+Found read(const QString &credential, QByteArray &data) {
+    if (!SubtitleStore::secretToolAvailable()) return Found::Failed;
+    return secretTool(credential, {"lookup"}, &data) && !data.isEmpty() ? Found::Yes : Found::No;
 }
 
-bool SubtitleStore::save(const QByteArray &data) {
-    if (data.isEmpty()) return secretTool({"clear"}, nullptr);
-    return secretTool({"store", "--label=Player Qt OpenSubtitles"}, nullptr, data);
+bool write(const QString &credential, const QByteArray &data) {
+    if (data.isEmpty()) return secretTool(credential, {"clear"}, nullptr);
+    const auto label = Profile::isDev() ? QStringLiteral("Player Dev OpenSubtitles") : QStringLiteral("Player OpenSubtitles");
+    return secretTool(credential, {"store", "--label=" + label}, nullptr, data);
+}
 }
 #endif
+
+// A missing credential falls back to the previous profile's: Player moves it into its own
+// item, and Player Dev copies the release build's.
+bool SubtitleStore::load(QByteArray &data) {
+    switch (read(Profile::credential(), data)) {
+    case Found::Yes: return true;
+    case Found::Failed: return false;
+    case Found::No: break;
+    }
+    for (const auto &fallback : Profile::credentialFallbacks()) {
+        switch (read(fallback, data)) {
+        case Found::Failed: return false;
+        case Found::No: continue;
+        case Found::Yes:
+            if (write(Profile::credential(), data) && Profile::movesCredentials()) write(fallback, {});
+            return true;
+        }
+    }
+    return false;
+}
+
+// Player also clears the legacy credential, which a move may have left behind when it couldn't
+// remove it, so a forgotten password or a removed key never survives there.
+bool SubtitleStore::save(const QByteArray &data) {
+    const bool saved = write(Profile::credential(), data);
+    if (saved && Profile::movesCredentials())
+        for (const auto &fallback : Profile::credentialFallbacks()) write(fallback, {});
+    return saved;
+}

@@ -2,7 +2,7 @@
 
 Player 1.0 uses the same Qt Quick interface and in-process libmpv engine on macOS, Windows and Linux. The [release checks](BETA.md) track the transition from Swift and GTK in [issue #33](https://github.com/406labs/player/issues/33).
 
-Player keeps the profile and credential identifiers from its Qt beta, so upgrades keep existing data. On Linux the `player` package replaces the beta's `player-qt-preview` package. A new profile can [import the original app’s data](#first-launch-and-rollback). Keep the original profile for rollback.
+Player keeps its settings, history, data and caches under `406labs/Player`. The first launch of a version with this layout moves everything from the earlier `PlayerPrototype/PlayerQt` profile, including the OpenSubtitles credentials, and rewrites saved paths that pointed into it. Nothing stays behind, so a version from before the move starts with an empty profile. When a file already exists in the new folder, the old one replaces it only if that file is shorter, as an interrupted move leaves it, and is removed only if both are the same size. Otherwise both stay. If the settings can't move, Player asks to try again, start without them or quit, and writes nothing to the new profile until then. On Linux the `player` package replaces the beta's `player-qt-preview` package. A new profile can [import the original app’s data](#first-launch-and-rollback). Keep the original profile for rollback.
 
 ## Installing on Windows
 
@@ -88,9 +88,11 @@ cmake --build .build/qt-player --parallel
 .build/qt-player/player
 ```
 
-A build made from source calls itself **Player Dev** and carries a `<>` badge in the bottom right corner of its icon. Player Dev and Player can run side by side. Opening another file with either one sends it to that edition's window. Both still use the same settings and history by default.
+A build made from source calls itself **Player Dev** and carries a `<>` badge in the bottom right corner of its icon. Player Dev and Player can run side by side. Opening another file with either one sends it to that edition's window. Each has its own profile: Player Dev keeps its settings, history, caches and OpenSubtitles credentials under `406labs/Player Dev`, so testing it never changes the copy you watch with. On its first launch Player Dev copies Player's settings, history and folders, and `--copy-release-profile` replaces them with a fresh copy (quit Player Dev first). Large files such as downloaded models are hard links where the disk allows, so the copy takes no extra space, and each edition can update or remove its models without affecting the other.
 
-Player Dev uses the Mac bundle ID `com.406labs.player.qt-prototype`, the Windows taskbar ID `406labs.Player.Dev` and the Linux desktop entry `player-dev.desktop`. Player keeps `com.406labs.player`, `406labs.Player` and `player.desktop`. The Windows installer and Linux DEB still use the same package names and installation paths as a release. To test alongside an installed copy, run the build directly.
+Settings live in `~/Library/Preferences/406labs/Player.ini` on macOS, under `HKEY_CURRENT_USER\Software\406labs\Player` on Windows and in `~/.config/406labs/Player.conf` on Linux, with `Player Dev` in place of `Player` for the development build. A Mac plist named after `406labs` would share its file with the original app's `com.406labs.player` preferences, so macOS uses an INI file. `player --version` still prints `PlayerQt X.Y.Z`, because installed AppImages check that text before they replace themselves with an update.
+
+Player Dev uses the Mac bundle ID `com.406labs.player.dev`, the Windows taskbar ID `406labs.Player.Dev` and the Linux desktop entry `player-dev.desktop`. Player keeps `com.406labs.player`, `406labs.Player` and `player.desktop`. The Windows installer and Linux DEB still use the same package names and installation paths as a release. To test alongside an installed copy, run the build directly.
 
 On Windows and Linux the CMake option `PLAYER_DEV_BUILD` decides this. It is on by default. Pass `-DPLAYER_DEV_BUILD=OFF` for a build that is Player in every respect. The [release workflow](../../.github/workflows/release.yml) does, for every Windows and Linux package it makes, pull requests included. [qualify.sh](qualify.sh) and [prepare-appimage.sh](update/prepare-appimage.sh) pass further arguments to CMake. On macOS the option changes nothing: the [local bundle](#macos-development-app) is always Player Dev, and packaging Player.app removes the name, the marker and the badged icon.
 
@@ -330,7 +332,7 @@ Qt never reads the original Player library automatically. To reuse a private cop
 
 ```sh
 python3 import-fingerprints.py "/path/to/copy/Library-v1" \
-  "$HOME/Library/Caches/PlayerPrototype/PlayerQt/signatures-v1" --limit-mb 100
+  "$HOME/Library/Caches/406labs/Player/signatures-v1" --limit-mb 100
 ```
 
 The importer adds learned themes first, then individual recordings that fit. Existing entries are skipped. Keep this cache private and separate from distributed builds.
@@ -359,7 +361,7 @@ To undo a completed or interrupted import, quit Player and run `"$player" --roll
 
 For preferences alone, set `PLAYER_QT_IMPORT_PREFERENCES` to a copy of the Swift preferences plist. This fills absent Qt keys for appearance, custom themes, controller layout, playback and subtitle options. Unset the variable after import.
 
-Player uses its own Qt settings under `PlayerPrototype/PlayerQt`. It remembers progress, bookmarks, track choices, per-track delays and external subtitle paths. On first use, set `PLAYER_QT_IMPORT_HISTORY` to a copy of Swift's History.json to seed the recent list. Set `PLAYER_QT_IMPORT_PLAYBACK` to a copy of the Playback directory for read-only lookup when opening media. Qt records take precedence. The reader tries Mac file identity where available and then path hashes. It reads attributes only on media inside the supplied copy directory. Unset both variables to stop looking up copies. Existing Qt records remain in place.
+Player uses its own Qt settings under `406labs/Player`. It remembers progress, bookmarks, track choices, per-track delays and external subtitle paths. On first use, set `PLAYER_QT_IMPORT_HISTORY` to a copy of Swift's History.json to seed the recent list. Set `PLAYER_QT_IMPORT_PLAYBACK` to a copy of the Playback directory for read-only lookup when opening media. Qt records take precedence. The reader tries Mac file identity where available and then path hashes. It reads attributes only on media inside the supplied copy directory. Unset both variables to stop looking up copies. Existing Qt records remain in place.
 
 History import uses local URLs. On macOS, Qt asks Finder to resolve saved file bookmarks without prompting or mounting volumes. Unresolved bookmarks keep their last known paths. A move across volumes or machines can change file identity. The importer does not guess matches by filename. Test with copies and a separate Qt profile before considering any upgrade.
 

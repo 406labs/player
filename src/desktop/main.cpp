@@ -1,4 +1,5 @@
 #include "AppIcon.h"
+#include "Profile.h"
 #include "Playback.h"
 #include "AudioVisualizer.h"
 #include "DesktopMedia.h"
@@ -31,10 +32,10 @@
 #include "linux/AudioPreviews.h"
 #include "MediaTypes.h"
 #endif
-#if defined(Q_OS_MACOS) || defined(Q_OS_LINUX)
-#include "SwiftPreferences.h"
 #include <QMessageBox>
 #include <QPushButton>
+#if defined(Q_OS_MACOS) || defined(Q_OS_LINUX)
+#include "SwiftPreferences.h"
 #endif
 #include <QApplication>
 #include <QKeyEvent>
@@ -62,6 +63,7 @@
 #include <QTimer>
 #include <QStandardPaths>
 #include <clocale>
+#include <cstdio>
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
 #endif
@@ -446,18 +448,20 @@ int main(int argc, char **argv) {
         qputenv("PATH", qgetenv("PATH") + ":/opt/homebrew/bin:/usr/local/bin");
 #endif
     std::setlocale(LC_NUMERIC, "C");
-    // Keep the existing Qt profile across the change in display name.
-    app.setOrganizationName("PlayerPrototype");
-    app.setApplicationName("PlayerQt");
-    // A build made from source names itself apart from the installed Player.
+    // A build made from source names itself apart from the installed Player, and keeps its
+    // own settings, history and caches.
     const bool dev = AppIcon::devBuild();
+    Profile::apply(dev ? Profile::dev() : Profile::release());
     app.setApplicationDisplayName(dev ? "Player Dev" : "Player");
 #ifdef Q_OS_LINUX
     app.setDesktopFileName(LinuxIntegration::desktopId());
 #endif
     app.setApplicationVersion(Updates::version());
     QCommandLineParser args;
-    args.addVersionOption();
+    // Installed AppImages run the update they downloaded with --version and replace themselves
+    // only when it prints "PlayerQt X.Y.Z", so this keeps the prototype's name.
+    const QCommandLineOption version({"v", "version"}, "Displays version information.");
+    args.addOption(version);
     args.addHelpOption();
     args.addOption({"headless", "Run the graphics smoke test with an offscreen scene."});
 #if defined(Q_OS_MACOS) || defined(Q_OS_LINUX)
@@ -469,9 +473,14 @@ int main(int argc, char **argv) {
     args.addOption({"soak", "Repeat the headless playback stress test for at least this many seconds.", "seconds"});
     args.addOption({"benchmark", "Measure event-driven headless playback after a four-second warmup.", "seconds"});
     args.addOption({"settings", "Open Settings at launch."});
+    if (dev) args.addOption({"copy-release-profile", "Replace Player Dev's settings and history with a copy of Player's."});
     args.addOption({"capture", "Save a smoke-test frame to this path.", "png"});
     args.addPositionalArgument("media", "Local media file.", "[media]");
     args.process(app);
+    if (args.isSet(version)) {
+        std::fputs(qPrintable("PlayerQt " + app.applicationVersion() + "\n"), stdout);
+        return 0;
+    }
     const bool smoke = args.isSet("headless");
     const int soakSeconds = args.value("soak").toInt();
     const int benchmark = args.value("benchmark").toInt();
@@ -492,6 +501,39 @@ int main(int argc, char **argv) {
 #endif
     const bool offscreen = smoke && !presentationTest;
     const QString media = args.positionalArguments().value(0);
+    // Player moves the profile earlier builds kept under the Qt prototype's names. Player Dev
+    // starts from a copy of Player's, or of that older profile while Player hasn't moved it.
+    // Returns false when Player should quit.
+    const auto prepareProfile = [&] {
+        if (dev) {
+            const bool again = args.isSet("copy-release-profile");
+            if ((again || Profile::wantsCopy(Profile::dev())) && !Profile::copy(Profile::source(), Profile::dev()))
+                qWarning("Couldn't copy all of Player's profile into Player Dev.");
+            return true;
+        }
+        for (;;) {
+            switch (Profile::move(Profile::legacy(), Profile::release())) {
+            case Profile::Moved::Done: return true;
+            case Profile::Moved::Pending:
+                qWarning("Some of the previous profile couldn't move. Player tries again on the next launch.");
+                return true;
+            case Profile::Moved::Failed: break;
+            }
+            // Nothing may write the new profile before the move, or the next launch couldn't tell.
+            QMessageBox box(QMessageBox::Warning, QObject::tr("Player"),
+                QObject::tr("Player couldn’t move your settings and history"));
+            box.setInformativeText(QObject::tr("This version keeps them in a new place. Quit other copies of Player, "
+                "make sure your disk has free space and try again. If you start without them, they stay where "
+                "they are and Player starts with default settings."));
+            auto *retry = box.addButton(QObject::tr("Try Again"), QMessageBox::AcceptRole);
+            auto *fresh = box.addButton(QObject::tr("Start Without Them"), QMessageBox::DestructiveRole);
+            box.addButton(QObject::tr("Quit"), QMessageBox::RejectRole);
+            box.setDefaultButton(retry);
+            box.exec();
+            if (box.clickedButton() == retry) continue;
+            return box.clickedButton() == fresh && Profile::settle(Profile::release());
+        }
+    };
 #if defined(Q_OS_MACOS) || defined(Q_OS_LINUX)
     const bool importing = args.isSet("import-profile");
     const bool rollback = args.isSet("rollback-profile");
@@ -502,6 +544,8 @@ int main(int argc, char **argv) {
             qCritical("Run one profile operation on its own with Player closed.");
             return 2;
         }
+        // The import and its journal belong in this version's profile.
+        if (!prepareProfile()) return 1;
         if (installed) return importInstalledProfile(LegacyProfile::installed());
         return migrateProfile(args.value("import-profile"), rollback);
     }
@@ -510,7 +554,11 @@ int main(int argc, char **argv) {
     std::unique_ptr<SingleInstance> instance;
     if (!smoke) {
         instance = std::make_unique<SingleInstance>(SingleInstance::userName(dev));
-        if (instance->forward(media, qEnvironmentVariable("XDG_ACTIVATION_TOKEN"))) return 0;
+        if (instance->forward(media, qEnvironmentVariable("XDG_ACTIVATION_TOKEN"))) {
+            if (!dev || !args.isSet("copy-release-profile")) return 0;
+            qCritical("Quit Player Dev before copying Player's profile.");
+            return 2;
+        }
         instance->listen([&app](const QString &path, const QString &activation) {
             app.open(path.isEmpty() ? QUrl() : QUrl::fromLocalFile(path), activation);
         });
@@ -532,6 +580,9 @@ int main(int argc, char **argv) {
         if (!QFileInfo(media).isFile()) { qCritical("Smoke test requires a fixture file"); return 2; }
         if (benchmark) QSettings().setValue("playbackSettings/quality", 1);
     }
+    // Only the window that owns this edition moves or copies its profile. One that opened
+    // because the running Player didn't answer leaves that to the next launch.
+    if (!smoke && instance->owner() && !prepareProfile()) return 1;
 #if defined(Q_OS_MACOS) || defined(Q_OS_LINUX)
     if (args.isSet("check-migration")) { qCritical("Migration rehearsal requires --headless"); return 2; }
     if (!smoke && !recoverInterruptedImport()) {
@@ -564,9 +615,9 @@ int main(int argc, char **argv) {
         }
     }
 #endif
-    qmlRegisterType<VideoSurface>("PlayerPrototype", 1, 0, "VideoSurface");
-    qmlRegisterType<AudioPalette>("PlayerPrototype", 1, 0, "AudioPalette");
-    qmlRegisterType<AudioVisualizer>("PlayerPrototype", 1, 0, "AudioVisualizer");
+    qmlRegisterType<VideoSurface>("PlayerNative", 1, 0, "VideoSurface");
+    qmlRegisterType<AudioPalette>("PlayerNative", 1, 0, "AudioPalette");
+    qmlRegisterType<AudioVisualizer>("PlayerNative", 1, 0, "AudioVisualizer");
     QOpenGLContext context;
     QOffscreenSurface surface;
     std::unique_ptr<QQuickRenderControl> control;
@@ -602,7 +653,7 @@ int main(int argc, char **argv) {
     QString testHelper;
     if (smoke && qEnvironmentVariable("PLAYER_QT_TRANSCRIPTION_TEST") == "fixture")
         testHelper = app.applicationDirPath() + "/local-transcription-tests";
-    TranscriptionModels transcriptionModels(modelNetwork, smoke ? settings.filePath("models") : QString(), testHelper);
+    TranscriptionModels transcriptionModels(modelNetwork, smoke ? settings.filePath("models") : Profile::models(), testHelper);
     const auto attach = [&](const GeneratedSubtitle &track, bool select) { return player.attachGenerated(track, select); };
     LocalTranscription transcription(transcriptionModels, player.playbackRecord(), attach,
         testHelper, smoke ? settings.filePath("transcriptions") : QString());
@@ -614,7 +665,7 @@ int main(int argc, char **argv) {
 #endif
     }
     const auto translationDir = smoke ? settings.filePath("models/Translation")
-        : QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + "/Models/Translation";
+        : Profile::models() + "/Translation";
     TranscriptionModels translationModels(modelNetwork, translationDir, translator, ModelCatalog::translation());
     LocalTranslation translation(translationModels, player.playbackRecord(), attach, translator,
                                  smoke ? settings.filePath("translations") : QString());

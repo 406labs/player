@@ -1,6 +1,6 @@
 import QtQuick
 import QtQuick.Window
-import PlayerPrototype 1.0
+import PlayerNative 1.0
 
 Item {
     id: scene
