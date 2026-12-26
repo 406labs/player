@@ -979,6 +979,25 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             if (!until("reset clears drift and scoped shifts", [&] {
                 return !sync->adjusted() && drift->property("text").toString() == "Fix drift…" && cueRects() == original;
             })) return false;
+            // The drawer reads the lines again on every rowsChanged, also while a track is being replaced.
+            bool staleRows = false;
+            const auto watch = QObject::connect(sync, &SubtitleSync::rowsChanged, sync, [&] {
+                staleRows |= !sync->hasCues() && !sync->rows().isEmpty();
+            });
+            player.cycleTrack(false);
+            const bool emptied = until("turning subtitles off empties the open drawer", [&] {
+                return !sync->hasTrack() && sync->rows().isEmpty() && cueRects().isEmpty();
+            });
+            player.cycleTrack(false);
+            const bool restored = emptied && until("turning subtitles on fills the open drawer again", [&] {
+                return sync->hasCues() && cueRects() == original;
+            });
+            QObject::disconnect(watch);
+            if (!restored) return false;
+            if (staleRows) {
+                qCritical("FAIL a track change announces lines that are already gone");
+                return false;
+            }
             sync->select(0);
             player.seek(4);
             if (!until("subtitle reset restores playback text", [&] {
