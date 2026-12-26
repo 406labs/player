@@ -166,6 +166,23 @@ for number in 1 2 3; do cp "$tmp/Episode 2.mkv" "$tmp/Sleep/$number.mkv"; done
 tone 400 14 "$tmp/Sleep/Tones/1.flac"
 tone 610 14 "$tmp/Sleep/Tones/2.flac"
 tone 520 14 "$tmp/Sleep/Tones/3.flac"
+# Videos at different loudness, one with a quiet and a loud stream, one silent, and a song.
+mkdir "$tmp/Loudness"
+loud() {
+  ffmpeg -nostdin -loglevel error -f lavfi -i 'color=gray:size=64x36:rate=5:duration=12' \
+    -f lavfi -i "aevalsrc=$1*sin(2*PI*440*t)|$1*sin(2*PI*440*t):s=48000:d=12" \
+    -c:v libx264 -preset ultrafast -pix_fmt yuv420p -c:a flac "$tmp/Loudness/$2"
+}
+loud 0.04 'Episode 1.mkv'
+loud 0.5 'Episode 2.mkv'
+ffmpeg -nostdin -loglevel error -i "$tmp/Loudness/Episode 1.mkv" -i "$tmp/Loudness/Episode 2.mkv" \
+  -map 0:v -map 0:a -map 1:a -metadata:s:a:0 title=Quiet -metadata:s:a:1 title=Loud -c copy "$tmp/Loudness/Episode 3.mkv"
+loud 0 'Episode 4.mkv'
+ffmpeg -nostdin -loglevel error -f lavfi -i 'aevalsrc=0.5*sin(2*PI*440*t):s=48000:d=12' -c:a aac "$tmp/Loudness/Theme.m4a"
+# A video followed by a song in one folder.
+mkdir "$tmp/Loudness/Mixed"
+ffmpeg -nostdin -loglevel error -i "$tmp/Loudness/Episode 1.mkv" -c:v copy -c:a aac "$tmp/Loudness/Mixed/01.mp4"
+cp "$tmp/Loudness/Theme.m4a" "$tmp/Loudness/Mixed/02.m4a"
 # A video behind an audio suffix.
 ffmpeg -nostdin -loglevel error -i "$tmp/Episode 2.mkv" -map 0:v -map 0:a:0 -c copy -f mp4 "$tmp/Blend/Hidden/2.m4a"
 # Source builds exercise the process handoff with a controlled decoder.

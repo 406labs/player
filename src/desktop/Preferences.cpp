@@ -129,6 +129,8 @@ Preferences::Preferences(Playback &player) : player(player) {
     if (equalizer != "bass" && equalizer != "vocal" && equalizer != "night" && equalizer != "custom") equalizer = "flat";
     for (size_t i = 0; i < custom.size(); ++i) custom[i] = qBound(-12, settings.value(bandKeys[i]).toInt(), 12);
     applyEqualizer();
+    evenLoudness = settings.value("evenLoudness", false).toBool();
+    player.setEvenLoudness(evenLoudness);
     rememberVolume = settings.value("rememberVolume", true).toBool();
     previews = settings.value("previews", true).toBool();
     rememberAspect = settings.value("rememberAspect", false).toBool();
@@ -158,6 +160,8 @@ Preferences::Preferences(Playback &player) : player(player) {
         settings.setValue("equalizer", equalizer);
         for (size_t i = 0; i < custom.size(); ++i) settings.setValue(bandKeys[i], custom[i]);
         applyEqualizer();
+        settings.setValue("evenLoudness", evenLoudness);
+        this->player.setEvenLoudness(evenLoudness);
         settings.setValue("previews", previews);
         settings.setValue("rememberAspect", rememberAspect);
         this->player.setRememberAspect(rememberAspect);
@@ -347,6 +351,7 @@ void Preferences::resetPlayback() {
     crossfade = 0;
     equalizer = "flat";
     custom = {};
+    evenLoudness = false;
     quality = 0;
     emit qualityChanged();
     rememberVolume = previews = rememberTrackChoices = true;
