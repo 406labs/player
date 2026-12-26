@@ -16,9 +16,9 @@
 // is blocked, including when the user force-quits before a timer can run.
 class UiWatchdog {
 public:
-    UiWatchdog(const QString &path, QQuickItem *settings) {
-        QObject::connect(&pulse, &QTimer::timeout, &pulse, [this, settings] {
-            page = settings && settings->isVisible() ? settings->property("page").toInt() : -1;
+    UiWatchdog(const QString &path, QQuickItem *root) {
+        QObject::connect(&pulse, &QTimer::timeout, &pulse, [this, root] {
+            page = root->property("settingsPage").toInt();
             ++beats;
         });
         pulse.start(250);

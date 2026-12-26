@@ -83,14 +83,14 @@
                 if (!output.isEmpty() && window.width() == 320) capture().save(output + ".equalizer-menu-small.png");
                 click(preset, .5);
                 if (!until("the preset applies without opening Settings or changing playback state", [&] {
-                    return !menu->property("visible").toBool() && !preset->isVisible() && !item("settingsWindow")->isVisible() &&
+                    return !menu->property("visible").toBool() && !preset->isVisible() && !pageShown("settingsWindow") &&
                         player.paused == paused && QSettings().value("playbackSettings/equalizer") == name;
                 })) return false;
+                if (QByteArray(name) != "custom")
+                    return until("a preset opens no equalizer dialog", [&] { return !pageShown("equalizerDialog"); });
+                if (!until("Custom creates its dialog", [&] { return pageShown("equalizerDialog"); })) return false;
                 // A Popup is not an item.
                 auto *dialog = root.findChild<QObject *>("equalizerDialog");
-                if (!dialog) return false;
-                if (QByteArray(name) != "custom")
-                    return until("a preset opens no equalizer dialog", [&] { return !dialog->property("visible").toBool(); });
                 auto *bands = visualChild(window.contentItem(), "dialogBands");
                 if (!until("Custom opens its bands in a dialog inside the player", [&] {
                     return dialog->property("opened").toBool() && bands && bands->isVisible() &&
@@ -118,8 +118,8 @@
             const auto choose = [&](const QString &name) {
                 const bool paused = player.paused;
                 const double before = player.position;
+                if (!callRoot("openSettings")) return false;
                 auto *popup = item("settingsWindow");
-                QMetaObject::invokeMethod(popup, "open");
                 click(item("audioSettings"), .5);
                 const auto button = "visualizer_" + name.toLatin1();
                 if (!until("Audio settings open during music", [&] {

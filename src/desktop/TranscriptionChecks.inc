@@ -3,6 +3,11 @@
             auto *task = qobject_cast<LocalTranscription *>(context->contextProperty("transcription").value<QObject *>());
             auto *models = qobject_cast<TranscriptionModels *>(context->contextProperty("transcriptionModels").value<QObject *>());
             auto *creation = qobject_cast<SubtitleCreation *>(context->contextProperty("creation").value<QObject *>());
+            if (!visitPage("openSettings", "settingsWindow") || !visitPage("openCreation", "createPanel")) return false;
+            rightClickViewport();
+            if (!until("the menu opens before its checks", [&] { return pageShown("playbackMenu"); }) ||
+                !QMetaObject::invokeMethod(root.findChild<QObject *>("playbackMenu"), "close") ||
+                !until("the menu closes before its checks", [&] { return !pageShown("playbackMenu"); })) return false;
             auto *dialog = root.findChild<QObject *>("createPanel");
             auto *choice = item("createInPicker");
             auto *command = item("menuCreate");

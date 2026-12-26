@@ -30,13 +30,13 @@
             if (!until("the hidden history search never keeps focus", [&] { return !item("historySearch")->hasActiveFocus(); }) ||
                 !spaceToggles("Space works after focusing the hidden search") || !playing("playing after the hidden search")) return false;
 
-            auto *menu = root.findChild<QObject *>("playbackMenu");
             const QPointF point = video->mapToScene({video->width() * .85, video->height() * .8});
             for (auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
                 QMouseEvent event(type, point, point, window.mapToGlobal(point), Qt::RightButton,
                                   type == QEvent::MouseButtonPress ? Qt::RightButton : Qt::NoButton, Qt::NoModifier);
                 QCoreApplication::sendEvent(&window, &event);
             }
+            auto *menu = root.findChild<QObject *>("playbackMenu");
             if (!menu || !until("right click opens the playback menu for the focus check", [&] { return menu->property("opened").toBool(); }))
                 return false;
             keyPress(Qt::Key_Escape);
@@ -55,8 +55,8 @@
 
             // Switching to another window clears active focus. Coming back must find the field the user left.
             root.setProperty("showEpisodes", true);
+            if (!until("episodes open for the window switch", [&] { return item("leftPanel") && item("leftPanel")->isEnabled(); })) return false;
             auto *search = item("episodeSearch");
-            if (!until("episodes open for the window switch", [&] { return item("leftPanel")->isEnabled(); })) return false;
             search->forceActiveFocus();
             QFocusEvent away(QEvent::FocusOut, Qt::ActiveWindowFocusReason);
             QCoreApplication::sendEvent(&window, &away);

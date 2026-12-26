@@ -809,7 +809,7 @@ int main(int argc, char **argv) {
     std::unique_ptr<UiWatchdog> watchdog;
     const auto stallLog = qEnvironmentVariable("PLAYER_QT_STALL_LOG");
     if (!stallLog.isEmpty())
-        watchdog = std::make_unique<UiWatchdog>(stallLog, ui->findChild<QQuickItem *>("settingsWindow"));
+        watchdog = std::make_unique<UiWatchdog>(stallLog, ui);
     if (offscreen) return runSmoke(context, surface, *control, *window, *ui, player, args.value("capture"), soakSeconds, benchmark);
     QObject::connect(&app, &QCoreApplication::aboutToQuit, &player, [&player] {
         player.settledPosition();

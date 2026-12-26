@@ -6,15 +6,16 @@ PanelPopup {
     objectName: "shortcutsPopup"
     required property color accent
     required property bool transcriptEnabled
-    readonly property bool mac: Qt.platform.os === "osx"
+    required property KeyNames names
+    readonly property bool mac: names.mac
     readonly property bool windows: Qt.platform.os === "windows"
-    readonly property string primary: mac ? "⌘ " : "Ctrl+"
-    readonly property string alt: mac ? "⌥ " : "Alt+"
-    readonly property string shift: mac ? "⇧ " : "Shift+"
-    readonly property string altShift: mac ? shift + alt : alt + shift
-    readonly property string resetSpeedKeys: alt + (mac ? "⌫" : qsTr("Backspace"))
-    readonly property string primaryShift: mac ? shift + primary : primary + shift
-    readonly property string primaryAlt: mac ? alt + primary : primary + alt
+    readonly property string primary: names.primary
+    readonly property string alt: names.alt
+    readonly property string shift: names.shift
+    readonly property string altShift: names.altShift
+    readonly property string resetSpeedKeys: names.resetSpeedKeys
+    readonly property string primaryShift: names.primaryShift
+    readonly property string primaryAlt: names.primaryAlt
     readonly property bool wide: width >= 726
     modal: true
     focus: true
