@@ -81,9 +81,9 @@ void AudioVisualizer::requestSamples(double at) {
     if (input.isEmpty() || at < 0) return;
     if (start >= 0 && at >= start && at < start + seconds - 1) return;
     pending = std::max(0., at - .2);
-    const QStringList args = QStringList{"-ss", QString::number(pending, 'f', 3)} + input +
-        QStringList{"-t", QString::number(seconds), "-vn", "-ac", "1", "-ar",
-                    QString::number(AudioSpectrum::sampleRate), "-f", "s16le", "pipe:1"};
+    const auto track = MediaExtraction::selectedTrack(playback->audioTracks);
+    const auto args = MediaExtraction::timedAudio(input, MediaExtraction::origin(track, playback->startTime()),
+                                                  AudioSpectrum::sampleRate, pending, seconds) << "pipe:1";
     MediaExtraction::extract(this, decoder, args, [this](const QByteArray &pcm) {
         // Also remember a failed range. Missing FFmpeg must not trigger a retry every frame.
         samples = pcm;

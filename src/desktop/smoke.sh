@@ -99,6 +99,10 @@ cp "$tmp/Season 2/Audio only.m4a" "$tmp/Music/Unplayed.m4a"
 ffmpeg -nostdin -loglevel error -f lavfi -i 'sine=frequency=110:duration=15' \
   -f lavfi -i 'color=orange:size=96x96:rate=1:duration=1' -map 0:a -map 1:v \
   -af "volume=0:enable='between(t,6,10)'" -metadata title=Daybreak -metadata artist="Elia West" -c:a libmp3lame -c:v mjpeg -disposition:v attached_pic "$tmp/Music/Tagged.mp3"
+# A stream that lost its connection from 4 to 5.5 s, with tones at 1 and 8 s.
+mkdir "$tmp/Dropout"
+ffmpeg -nostdin -loglevel error -f lavfi -i 'aevalsrc=0.8*sin(2*PI*1000*t)*(between(t\,1\,1.4)+between(t\,8\,8.4)):s=48000:d=12' -c:a aac -f mp4 "$tmp/stream.part"
+ffmpeg -nostdin -loglevel error -i "$tmp/stream.part" -c copy -bsf:a 'noise=drop=gte(pts*tb\,4)*lt(pts*tb\,5.5)' "$tmp/Dropout/Stream.m4a"
 # Short tones at known times for the waveform checks. FLAC keeps them exact.
 mkdir "$tmp/Sync"
 tones() {
