@@ -143,6 +143,9 @@ if(BUILD_TESTING)
     add_executable(media-extraction-tests MediaExtractionTests.cpp)
     target_link_libraries(media-extraction-tests PRIVATE Qt6::Core)
     add_test(NAME media-extraction COMMAND media-extraction-tests)
+    add_executable(waveform-buffer-tests WaveformBufferTests.cpp)
+    target_link_libraries(waveform-buffer-tests PRIVATE Qt6::Core)
+    add_test(NAME waveform-buffer COMMAND waveform-buffer-tests)
     add_executable(ab-loop-tests ABLoopTests.cpp)
     target_link_libraries(ab-loop-tests PRIVATE Qt6::Core)
     add_test(NAME ab-loop COMMAND ab-loop-tests)
@@ -192,7 +195,7 @@ endif()
 add_executable(player-qt main.cpp AppIcon.cpp Playback.cpp Playback.h PlaybackErrors.cpp PlaybackErrors.h History.cpp History.h Navigation.cpp Navigation.h ABLoop.cpp ABLoop.h
     DesktopMedia.cpp DesktopMedia.h DesktopMenus.cpp DesktopMenus.h MenuBarStrip.cpp MenuBarStrip.h EditCommands.cpp EditCommands.h SingleInstance.cpp SingleInstance.h
     WindowPlacement.cpp WindowPlacement.h
-    AudioWaveform.cpp AudioWaveform.h
+    AudioWaveform.cpp AudioWaveform.h WaveformBuffer.h
     AudioEqualizer.cpp AudioEqualizer.h Crossfade.cpp Crossfade.h SleepTimer.cpp SleepTimer.h Loudness.cpp Loudness.h
     SubtitleSync.cpp SubtitleSync.h DriftDetect.cpp DriftDetect.h ClipExport.cpp ClipExport.h ClipFormat.cpp ClipFormat.h ClipWatch.cpp ClipWatch.h
     AudioVisualizer.cpp AudioVisualizer.h AudioArtwork.cpp AudioPalette.cpp AudioPalette.h AudioSpectrum.cpp AudioSpectrum.h MediaExtraction.h
