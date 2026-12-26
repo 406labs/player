@@ -24,6 +24,7 @@
 #include <QElapsedTimer>
 #include <QEnterEvent>
 #include <QGuiApplication>
+#include <QCursor>
 #include <QIcon>
 #include <QJSValue>
 #include <QOffscreenSurface>
@@ -2186,6 +2187,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         if (!until("video from home", [&] { return player.loaded && player.hasVideo && player.episode == 0; })) return false;
 #include "PlaybackKeysChecks.inc"
 #include "WheelVolumeChecks.inc"
+#include "IdleCursorChecks.inc"
         {
             // The press that gives the keys back shares the picture with the double click.
             const auto center = video->mapToScene(video->boundingRect().center());
