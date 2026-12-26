@@ -160,6 +160,11 @@ void AudioWaveform::publish() {
 
 void AudioWaveform::finish(Outcome outcome) {
     publish();
+    // Without any sound in the file there, as before a late start, the piece is silent.
+    if (outcome == Outcome::Finished && reading->fresh && reading->piece.start < player.duration) {
+        reading->bins = QList<double>(qRound64(reading->piece.length / WaveformBuffer::step));
+        publish();
+    }
     const auto done = *std::exchange(reading, std::nullopt);
     if (outcome == Outcome::Finished && !done.fresh) {
         // The track can end before the piece does. What follows is known to be silent.
