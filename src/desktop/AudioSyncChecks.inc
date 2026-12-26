@@ -513,9 +513,22 @@
             player.open(QFileInfo(originalFile).dir().filePath("Sync/Long.mkv"));
             if (!until("long file opens", [&] { return player.loaded && player.title == "Long.mkv" && player.audioTracks.size() == 1; })) return false;
             // Pan toward the tone at 100 s while the first range, from 105 s, is still decoding.
-            audioWave->waveform(120, 10);
-            if (!until("a distant section starts decoding", [&] { return audioWave->status().startsWith("Reading"); })) return false;
-            audioWave->waveform(108, 10);
+            // Decoding can finish between two looks at the status, so pan as soon as it's announced.
+            {
+                bool announced = false, panned = false;
+                QObject watch;
+                QObject::connect(audioWave, &AudioWaveform::changed, &watch, [&] {
+                    if (announced || !audioWave->status().startsWith("Reading")) return;
+                    announced = true;
+                    QTimer::singleShot(0, &watch, [&] {
+                        if (!audioWave->status().startsWith("Reading")) return;
+                        audioWave->waveform(108, 10);
+                        panned = true;
+                    });
+                });
+                audioWave->waveform(120, 10);
+                if (!until("a distant section starts decoding", [&] { return panned; })) return false;
+            }
             if (!until("panning during a decode still loads a full range beside the view", [&] { return soundAt(*audioWave, 100.); })) return false;
             audioWave->stop();
             player.open(QFileInfo(originalFile).dir().filePath("Sync/Bursts.mkv"));
