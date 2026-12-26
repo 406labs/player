@@ -610,7 +610,8 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
                     && video->height() == rail->y();
             })) return false;
             if (!until("visual sync decodes the selected audio waveform", [&] {
-                return audioWave->peaks(0, 12, 120).size() == 120;
+                // Sounds are drawn as they arrive. The status clears once the view is complete.
+                return audioWave->peaks(0, 12, 120).size() == 120 && audioWave->status().isEmpty();
             })) return false;
             // Scroll past our 12-second fixture. An empty decode must not discard
             // the audio we can still use when the user scrolls back.

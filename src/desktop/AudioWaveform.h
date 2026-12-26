@@ -1,10 +1,14 @@
 #pragma once
 
+#include "MediaExtraction.h"
+#include "WaveformBuffer.h"
+#include <QElapsedTimer>
 #include <QObject>
 #include <QProcess>
 #include <QTimer>
 #include <QVariant>
 #include <optional>
+#include <utility>
 
 class Playback;
 
@@ -33,22 +37,25 @@ private:
     void cancel();
     void decode();
     void refresh();
+    void receive(const QByteArray &data);
+    void publish();
+    void finish(MediaExtraction::Outcome outcome);
+    void say(const QString &text);
+    std::pair<double, double> view() const;
+    bool visible() const;
 
-    struct Range {
-        double start, length;
-        bool covers(double from, double to) const {
-            return (start == 0 || from >= start) && to <= start + length;
-        }
-    };
-    struct Buffer {
-        Range range;
-        QList<double> bins, onsets;
+    struct Reading {
+        WaveformBuffer::Piece piece;
+        bool fresh; // Starts a new buffer, which is added with its first samples.
+        QByteArray rest;
+        QList<double> bins; // Not in the buffer yet.
     };
     Playback &player;
     QProcess *process = nullptr;
     QTimer debounce;
     QString key, message;
-    QList<Buffer> cache;
-    std::optional<Range> pending;
+    QList<WaveformBuffer> cache; // The last one is on screen.
+    std::optional<Reading> reading;
+    QElapsedTimer published;
     double delay = 0, desiredStart = 0, desiredSpan = 0;
 };

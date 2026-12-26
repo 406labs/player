@@ -95,4 +95,37 @@ void extract(QObject *owner, QProcess *&slot, const QStringList &args, Done done
     QTimer::singleShot(timeoutMs, task, [task] { if (task->state() != QProcess::NotRunning) task->kill(); });
     task->start("ffmpeg", QStringList{"-nostdin", "-v", "error", "-threads", "1", "-protocol_whitelist", "file,pipe"} + args);
 }
+
+enum class Outcome { Finished, Failed, TimedOut };
+
+// Hands over the output as it arrives. A slow source can take as long as it needs, but
+// the child is stopped once nothing has arrived for the given time.
+template<typename Data, typename Done>
+void stream(QObject *owner, QProcess *&slot, const QStringList &args, Data data, Done done, int idleMs) {
+    stop(slot);
+    auto *task = slot = new QProcess(owner);
+    auto *idle = new QTimer(task);
+    idle->setSingleShot(true);
+    auto finish = [task, idle, &slot, data, done](Outcome outcome) {
+        idle->stop();
+        const auto rest = task->readAllStandardOutput();
+        if (!rest.isEmpty()) data(rest);
+        stop(slot);
+        done(outcome);
+    };
+    task->setStandardErrorFile(QProcess::nullDevice());
+    QObject::connect(task, &QProcess::errorOccurred, owner, [finish](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart) finish(Outcome::Failed);
+    });
+    QObject::connect(task, &QProcess::finished, owner, [finish](int code, QProcess::ExitStatus status) {
+        finish(code == 0 && status == QProcess::NormalExit ? Outcome::Finished : Outcome::Failed);
+    });
+    QObject::connect(task, &QProcess::readyReadStandardOutput, owner, [task, idle, data] {
+        idle->start();
+        data(task->readAllStandardOutput());
+    });
+    QObject::connect(idle, &QTimer::timeout, owner, [finish] { finish(Outcome::TimedOut); });
+    idle->start(idleMs);
+    task->start("ffmpeg", QStringList{"-nostdin", "-v", "error", "-threads", "1", "-protocol_whitelist", "file,pipe"} + args);
+}
 }
