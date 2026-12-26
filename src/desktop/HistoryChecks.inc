@@ -310,10 +310,15 @@
             if (!output.isEmpty()) capture().save(output + ".history-unplugged.png");
             {
                 std::unique_ptr<QQuickImageResponse> response;
+                std::atomic<QThread *> finisher{nullptr};
                 {
                     HistoryStills stills; // Waits for its decoder on destruction.
                     response.reset(stills.requestImageResponse(onlyCard()["still"].toString().section('/', 3), {}));
+                    QObject::connect(response.get(), &QQuickImageResponse::finished, response.get(),
+                                     [&] { finisher = QThread::currentThread(); }, Qt::DirectConnection);
                 }
+                // Qt deletes the response on this signal, so no other thread may still be emitting it.
+                if (!until("a still finishes on its response's own thread", [&] { return finisher == response->thread(); })) return false;
                 std::unique_ptr<QQuickTextureFactory> texture(response->textureFactory());
                 if (!texture || texture->image().width() <= 1) {
                     qCritical("FAIL A card loses its still while its drive is unplugged");
