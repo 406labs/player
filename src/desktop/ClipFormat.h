@@ -27,6 +27,10 @@ struct ClipFormat {
     // the picture needs. Reading then starts lead seconds before the clip, and FFmpeg drops the rest.
     bool indexed = true;
     double lead = 0;
+    // Encodes sound at a steady quality instead of a fixed bitrate. FFmpeg 9.1's AAC encoder can retry a
+    // sound that starts after silence forever when it has a bitrate to keep. Older ones exceed AAC's
+    // frame size without a bitrate.
+    bool steadyQuality = false;
 
     static bool supportsText(const QString &codec);
     // FFmpeg turns ASS styles into <font> tags sized for the original video, which an SRT
@@ -40,6 +44,9 @@ struct ClipFormat {
     // Prints a packet when there is a keyframe between lead and the start of the clip.
     QStringList keyframeCheck() const;
     static bool foundKeyframe(const QByteArray &output);
+    // Lists the AAC encoder's options, which show whether it needs steadyQuality.
+    static QStringList encoderCheck();
+    static bool needsSteadyQuality(const QByteArray &output);
     QStringList arguments(const QDir &stage) const;
     // Publish the whole directory only after all output files have been verified.
     QString publish(QTemporaryDir &stage) const;

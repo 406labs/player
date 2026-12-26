@@ -102,6 +102,13 @@ bool ClipFormat::foundKeyframe(const QByteArray &output) {
     return false;
 }
 
+QStringList ClipFormat::encoderCheck() { return {"-hide_banner", "-h", "encoder=aac"}; }
+
+bool ClipFormat::needsSteadyQuality(const QByteArray &output) {
+    // The default method since 9.1.
+    return output.contains(" nmr ");
+}
+
 QStringList ClipFormat::arguments(const QDir &stage) const {
     const auto from = seconds(range.start - lead);
     QStringList args = {"-nostdin", "-hide_banner", "-loglevel", "error", "-nostats", "-progress", "pipe:1",
@@ -121,7 +128,10 @@ QStringList ClipFormat::arguments(const QDir &stage) const {
         } else args << "-vn";
         if (audio) {
             args << "-map" << QString("%1:%2").arg(external ? 1 : 0).arg(audioStream)
-                 << "-c:a" << "aac" << "-b:a" << "192k";
+                 << "-c:a" << "aac";
+            // At this quality mono and stereo take about as much space as at 192 kbit/s, or up to twice as much.
+            if (steadyQuality) args << "-q:a" << "4";
+            else args << "-b:a" << "192k";
         } else args << "-an";
         args << "-sn" << "-dn" << "-movflags" << "+faststart" << "-n" << stage.filePath(file);
     };

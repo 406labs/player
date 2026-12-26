@@ -19,6 +19,7 @@ QByteArray ffmpeg(const QStringList &args) {
 // Exports as ClipExport does, extending the lead until a keyframe follows it.
 void exportClip(ClipFormat &clip, const QString &folder) {
     clip.lead = 0;
+    clip.steadyQuality = ClipFormat::needsSteadyQuality(ffmpeg(ClipFormat::encoderCheck()));
     while (clip.extendLead())
         if (ClipFormat::foundKeyframe(ffmpeg(clip.keyframeCheck()))) break;
     ffmpeg(clip.arguments(QDir(folder)));
@@ -46,6 +47,45 @@ double noiseStart(const QString &file) {
         if (std::abs(int(sample)) > 6000) return at / 2 / 48000.;
     }
     return -1;
+}
+
+// Sounds that start after silence, which FFmpeg 9.1 can encode forever at a fixed bitrate.
+void checkSilence() {
+    QTemporaryDir dir;
+    for (const QString sound : {"random(0)*2-1", "sin(2*PI*1000*t)", "0.3*sin(2*PI*440*t)+0.3*sin(2*PI*554*t)", "0.05*(random(0)*2-1)"}) {
+        for (const char *layout : {"mono", "stereo"}) {
+            for (int rate : {44100, 48000}) {
+                const QString source = dir.filePath("silence.mkv");
+                ffmpeg({"-y", "-f", "lavfi", "-i", "color=black:s=64x36:r=25:d=3", "-f", "lavfi", "-i",
+                        QString("aevalsrc='if(gte(t,1),%1,0)':s=%2:d=3,aformat=channel_layouts=%3").arg(sound).arg(rate).arg(layout),
+                        "-c:v", "mpeg2video", "-c:a", "flac", source});
+                for (auto mode : {ClipFormat::Joined, ClipFormat::Audio}) {
+                    QTemporaryDir stage(dir.filePath("clip-XXXXXX"));
+                    ClipFormat clip;
+                    clip.source = source;
+                    clip.range = {3, 0, 2};
+                    clip.name = "Clip";
+                    clip.videoStream = 0;
+                    clip.audioStream = 1;
+                    clip.mode = mode;
+                    exportClip(clip, stage.path());
+                    const auto pcm = ffmpeg({"-i", stage.filePath(clip.outputs().first()), "-map", "0:a:0", "-ac", "1", "-ar", "48000",
+                                             "-f", "f32le", "pipe:1"});
+                    // A second of silence, then the sound. Half a second is too short to cause it.
+                    double before = 0, after = 0;
+                    const auto samples = pcm.size() / 4;
+                    for (qsizetype i = 0; i < samples; ++i) {
+                        float sample;
+                        std::memcpy(&sample, pcm.constData() + i * 4, 4);
+                        if (i < 48000 * .95) before = qMax(before, double(std::abs(sample)));
+                        else if (i > 48000 * 1.05) after = qMax(after, double(std::abs(sample)));
+                    }
+                    if (std::abs(samples / 48000. - 2) > .05 || before > .01 || after < .03)
+                        qFatal("%s, %s at %d Hz: %g seconds, %g then %g", qPrintable(sound), layout, rate, samples / 48000., before, after);
+                }
+            }
+        }
+    }
 }
 
 void checkContainers() {
@@ -171,7 +211,12 @@ int main(int argc, char **argv) {
     check(!seek.extendLead() && seek.lead == 0, "audio needs no keyframe");
     check(ClipFormat::foundKeyframe("#sar 0: 1/1\n0,      -5310,       1890,     3600,      138, 0x42213647\n") &&
           !ClipFormat::foundKeyframe("#tb 0: 1/90000\n#sar 0: 1/1\n"), "keyframe check output");
+    check(ClipFormat::needsSteadyQuality("     nmr             2            E...A...... Noise-to-mask ratio\n") &&
+          !ClipFormat::needsSteadyQuality("     twoloop         0            E...A...... Two loop searching method\n"), "encoder check output");
     if (QStandardPaths::findExecutable("ffmpeg").isEmpty()) qInfo("Skipping clip exports. FFmpeg unavailable.");
-    else checkContainers();
+    else {
+        checkSilence();
+        checkContainers();
+    }
     return 0;
 }

@@ -137,6 +137,9 @@ if(BUILD_TESTING)
     add_executable(clip-format-tests ClipFormatTests.cpp ClipFormat.cpp)
     target_link_libraries(clip-format-tests PRIVATE Qt6::Core)
     add_test(NAME clip-format COMMAND clip-format-tests)
+    add_executable(clip-watch-tests ClipWatchTests.cpp ClipWatch.cpp ClipWatch.h)
+    target_link_libraries(clip-watch-tests PRIVATE Qt6::Core)
+    add_test(NAME clip-watch COMMAND clip-watch-tests)
     add_executable(ab-loop-tests ABLoopTests.cpp)
     target_link_libraries(ab-loop-tests PRIVATE Qt6::Core)
     add_test(NAME ab-loop COMMAND ab-loop-tests)
@@ -188,7 +191,7 @@ add_executable(player-qt main.cpp AppIcon.cpp Playback.cpp Playback.h PlaybackEr
     WindowPlacement.cpp WindowPlacement.h
     AudioWaveform.cpp AudioWaveform.h
     AudioEqualizer.cpp AudioEqualizer.h Crossfade.cpp Crossfade.h SleepTimer.cpp SleepTimer.h Loudness.cpp Loudness.h
-    SubtitleSync.cpp SubtitleSync.h DriftDetect.cpp DriftDetect.h ClipExport.cpp ClipExport.h ClipFormat.cpp ClipFormat.h
+    SubtitleSync.cpp SubtitleSync.h DriftDetect.cpp DriftDetect.h ClipExport.cpp ClipExport.h ClipFormat.cpp ClipFormat.h ClipWatch.cpp ClipWatch.h
     AudioVisualizer.cpp AudioVisualizer.h AudioArtwork.cpp AudioPalette.cpp AudioPalette.h AudioSpectrum.cpp AudioSpectrum.h MediaExtraction.h
     Segments.cpp Segments.h
     TVmaze.cpp TVmaze.h OpenSubtitles.cpp OpenSubtitles.h OpenSubtitlesStore.cpp OpenSubtitlesStore.h Profile.cpp Profile.h

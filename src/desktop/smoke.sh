@@ -88,6 +88,10 @@ ffmpeg -nostdin -loglevel error -i "$tmp/Episode 2.mkv" -vn -c:a copy "$tmp/Seas
 # A recording without a keyframe index, whose only keyframes are 12 seconds apart.
 mkdir "$tmp/Broadcast"
 ffmpeg -nostdin -loglevel error -i "$tmp/Season 2/Intro.mkv" -map 0:v -map 0:a:0 -c copy "$tmp/Broadcast/Recording.ts"
+# The noise that starts after silence can keep the encoder of FFmpeg 9.1 busy forever.
+mkdir "$tmp/Lossless"
+ffmpeg -nostdin -loglevel error -i "$tmp/Episode 2.mkv" -f lavfi -i 'aevalsrc=if(gte(t\,5)\,random(0)*2-1\,0):s=48000:d=12' \
+  -map 0:v -map 1:a -c:v copy -c:a flac "$tmp/Lossless/Mono.mkv"
 mkdir "$tmp/Music"
 cp "$tmp/Season 2/Audio only.m4a" "$tmp/Music/Prelude.m4a"
 cp "$tmp/Episode 2.mkv" "$tmp/Music/Scene.mkv"

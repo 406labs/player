@@ -2569,6 +2569,20 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
                 return player.loaded && player.hasVideo && std::abs(player.duration - 2) < .15;
             })) return false;
             clips.dismiss();
+            const QDir lossless(QFileInfo(originalFile).dir().filePath("Lossless"));
+            player.open(lossless.filePath("Mono.mkv"));
+            if (!until("sound after silence loaded", [&] { return player.loaded && player.hasVideo && player.title == "Mono.mkv"; })) return false;
+            if (!player.paused) player.togglePause();
+            player.seek(6.);
+            if (!until("sound after silence reached", [&] { return std::abs(player.position - 6.) < .1; })) return false;
+            clips.quickExport("last2", ClipFormat::Joined, lossless.path());
+            if (!until("clip with sound after silence exported", [&] {
+                return !clips.running() && !clips.property("output").toString().isEmpty();
+            })) {
+                qCritical() << clips.property("error");
+                return false;
+            }
+            clips.dismiss();
         }
 #include "AudioSyncChecks.inc"
 #include "CrossfadeChecks.inc"
