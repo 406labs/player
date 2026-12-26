@@ -11,8 +11,7 @@
 #include <unistd.h>
 #include <vector>
 
-// Starts the program with standard error going to errors. Returns -1 if it can't start.
-static pid_t start(const QString &program, const QStringList &arguments, int errors) {
+pid_t SpawnedProcess::start(const QString &program, const QStringList &arguments, int output, int errors) {
     // The same encoding QProcess uses for a path and its arguments.
     std::vector<QByteArray> encoded{QFile::encodeName(program)};
     for (const auto &argument : arguments) encoded.push_back(QFile::encodeName(argument));
@@ -22,18 +21,24 @@ static pid_t start(const QString &program, const QStringList &arguments, int err
 
     posix_spawn_file_actions_t files;
     posix_spawn_file_actions_init(&files);
-    posix_spawn_file_actions_adddup2(&files, errors, STDERR_FILENO);
+    const auto connect = [&files](int file, int target) {
+        if (file < 0) posix_spawn_file_actions_addopen(&files, target, "/dev/null", O_WRONLY, 0);
+        else posix_spawn_file_actions_adddup2(&files, file, target);
+    };
+    connect(output, STDOUT_FILENO);
+    connect(errors, STDERR_FILENO);
     posix_spawn_file_actions_addopen(&files, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
-    posix_spawn_file_actions_addopen(&files, STDOUT_FILENO, "/dev/null", O_WRONLY, 0);
     posix_spawnattr_t options;
     posix_spawnattr_init(&options);
-    // Player ignores SIGPIPE once it has used a QProcess, and a program would inherit that.
-    sigset_t defaults;
-    sigemptyset(&defaults);
-    sigaddset(&defaults, SIGPIPE);
+    // Player ignores SIGPIPE once it has used a QProcess, and a thread can block signals.
+    // A program would inherit both.
+    sigset_t defaults, blocked;
+    sigfillset(&defaults);
+    sigemptyset(&blocked);
     posix_spawnattr_setsigdefault(&options, &defaults);
+    posix_spawnattr_setsigmask(&options, &blocked);
     // Only the three files above reach the program.
-    posix_spawnattr_setflags(&options, POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_CLOEXEC_DEFAULT);
+    posix_spawnattr_setflags(&options, POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_CLOEXEC_DEFAULT);
     pid_t pid = -1;
     const int failure = posix_spawn(&pid, argv[0], &files, &options, argv.data(), *_NSGetEnviron());
     posix_spawnattr_destroy(&options);
@@ -48,7 +53,7 @@ SpawnedProcess::Result SpawnedProcess::run(const QString &program, const QString
     if (pipe(errors)) return result;
     for (int end : errors) fcntl(end, F_SETFD, FD_CLOEXEC);
     fcntl(errors[0], F_SETFL, O_NONBLOCK);
-    const pid_t pid = start(program, arguments, errors[1]);
+    const pid_t pid = start(program, arguments, -1, errors[1]);
     close(errors[1]);
     if (pid < 0) {
         close(errors[0]);

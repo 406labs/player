@@ -7,8 +7,8 @@ DesktopMedia::DesktopMedia(Playback &player, QWindow &window, bool enabled) : pl
     // Headless runs must never claim system playback or keep the display awake.
     if (!enabled) return;
     backend = DesktopMediaBackend::create(*this, window);
-    still.setStandardErrorFile(QProcess::nullDevice());
-    connect(&still, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
+    still.setStandardErrorFile(MediaProcess::nullDevice());
+    connect(&still, &MediaProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
         const QImage image = status == QProcess::NormalExit && code == 0
             ? QImage::fromData(still.readAllStandardOutput(), "JPEG") : QImage();
         if (image.isNull()) return;

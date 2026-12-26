@@ -195,7 +195,7 @@ Playback::Playback(PreviewImages *provider, History &recent, bool headless) : hi
     connect(&refine, &QTimer::timeout, this, [this] {
         if (previewApproximate || previewUsec != desiredUsec) startPreview(false);
     });
-    connect(&decoder, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
+    connect(&decoder, &MediaProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
         const auto data = decoder.readAllStandardOutput();
         if (desiredUsec < 0) return;
         if (decodingFile == file && status == QProcess::NormalExit && code == 0) {

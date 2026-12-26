@@ -1,7 +1,7 @@
 #pragma once
+#include "MediaProcess.h"
 #include <QCoreApplication>
 #include <QFileInfo>
-#include <QProcess>
 #include <QTimer>
 #include <QVariant>
 #include <QtEndian>
@@ -100,14 +100,14 @@ inline bool cancelled(QIODevice &mono, QIODevice &difference) {
     return level(difference, enough) >= enough;
 }
 
-inline void stop(QProcess *&process) {
+inline void stop(MediaProcess *&process) {
     if (!process) return;
     process->disconnect();
     if (process->state() != QProcess::NotRunning) {
         // A Loader may destroy its item before the child reports termination.
         process->setParent(QCoreApplication::instance());
-        QObject::connect(process, &QProcess::finished, process, &QObject::deleteLater);
-        QObject::connect(process, &QProcess::errorOccurred, process, [process](QProcess::ProcessError error) {
+        QObject::connect(process, &MediaProcess::finished, process, &QObject::deleteLater);
+        QObject::connect(process, &MediaProcess::errorOccurred, process, [process](QProcess::ProcessError error) {
             if (error == QProcess::FailedToStart) process->deleteLater();
         });
         process->kill();
@@ -118,23 +118,23 @@ inline void stop(QProcess *&process) {
 // One bounded, cancellable child for each source. Disconnected completions cannot
 // publish old results after a file/track change.
 template<typename Done>
-void extract(QObject *owner, QProcess *&slot, const QStringList &args, Done done, int timeoutMs = 45000) {
+void extract(QObject *owner, MediaProcess *&slot, const QStringList &args, Done done, int timeoutMs = 45000) {
     stop(slot);
-    auto *task = slot = new QProcess(owner);
+    auto *task = slot = new MediaProcess(owner);
     auto finish = [task, &slot, done](bool ok) {
         slot = nullptr;
         task->disconnect();
         task->deleteLater();
         done(ok ? task->readAllStandardOutput() : QByteArray());
     };
-    task->setStandardErrorFile(QProcess::nullDevice());
-    QObject::connect(task, &QProcess::errorOccurred, owner, [finish](QProcess::ProcessError error) {
+    task->setStandardErrorFile(MediaProcess::nullDevice());
+    QObject::connect(task, &MediaProcess::errorOccurred, owner, [finish](QProcess::ProcessError error) {
         if (error == QProcess::FailedToStart) finish(false);
     });
-    QObject::connect(task, &QProcess::finished, owner, [finish](int code, QProcess::ExitStatus status) {
+    QObject::connect(task, &MediaProcess::finished, owner, [finish](int code, QProcess::ExitStatus status) {
         finish(code == 0 && status == QProcess::NormalExit);
     });
-    QObject::connect(task, &QProcess::readyReadStandardOutput, task, [task] {
+    QObject::connect(task, &MediaProcess::readyReadStandardOutput, task, [task] {
         if (task->bytesAvailable() > 24 * 1024 * 1024) task->kill();
     });
     QTimer::singleShot(timeoutMs, task, [task] { if (task->state() != QProcess::NotRunning) task->kill(); });
@@ -146,9 +146,9 @@ enum class Outcome { Finished, Failed, TimedOut };
 // Hands over the output as it arrives. A slow source can take as long as it needs, but
 // the child is stopped once nothing has arrived for the given time.
 template<typename Data, typename Done>
-void stream(QObject *owner, QProcess *&slot, const QStringList &args, Data data, Done done, int idleMs) {
+void stream(QObject *owner, MediaProcess *&slot, const QStringList &args, Data data, Done done, int idleMs) {
     stop(slot);
-    auto *task = slot = new QProcess(owner);
+    auto *task = slot = new MediaProcess(owner);
     auto *idle = new QTimer(task);
     idle->setSingleShot(true);
     auto finish = [task, idle, &slot, data, done](Outcome outcome) {
@@ -158,14 +158,14 @@ void stream(QObject *owner, QProcess *&slot, const QStringList &args, Data data,
         stop(slot);
         done(outcome);
     };
-    task->setStandardErrorFile(QProcess::nullDevice());
-    QObject::connect(task, &QProcess::errorOccurred, owner, [finish](QProcess::ProcessError error) {
+    task->setStandardErrorFile(MediaProcess::nullDevice());
+    QObject::connect(task, &MediaProcess::errorOccurred, owner, [finish](QProcess::ProcessError error) {
         if (error == QProcess::FailedToStart) finish(Outcome::Failed);
     });
-    QObject::connect(task, &QProcess::finished, owner, [finish](int code, QProcess::ExitStatus status) {
+    QObject::connect(task, &MediaProcess::finished, owner, [finish](int code, QProcess::ExitStatus status) {
         finish(code == 0 && status == QProcess::NormalExit ? Outcome::Finished : Outcome::Failed);
     });
-    QObject::connect(task, &QProcess::readyReadStandardOutput, owner, [task, idle, data] {
+    QObject::connect(task, &MediaProcess::readyReadStandardOutput, owner, [task, idle, data] {
         idle->start();
         data(task->readAllStandardOutput());
     });

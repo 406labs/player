@@ -1,8 +1,8 @@
 #pragma once
+#include "MediaProcess.h"
 
 #include <QMap>
 #include <QObject>
-#include <QProcess>
 #include <QSet>
 #include <QStringList>
 #include <QTimer>
@@ -87,7 +87,7 @@ private:
     void rampTo(double value);
     void step();
     Apply apply;
-    QProcess process;
+    MediaProcess process;
     QTimer settle, ramp, deadline;
     QString current, next, running;
     QList<int> streams;

@@ -47,7 +47,7 @@ private:
     QElapsedTimer positionClock;
     double position = -1, time = 0, progress = 0;
     QStringList input;
-    QProcess *decoder = nullptr;
+    MediaProcess *decoder = nullptr;
     QByteArray samples;
     double start = -1, pending = -1, lastSampleTime = -1;
     AudioSpectrum spectrum;

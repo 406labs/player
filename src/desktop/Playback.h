@@ -5,8 +5,8 @@
 #include "Navigation.h"
 #include "SleepTimer.h"
 #include "ABLoop.h"
+#include "MediaProcess.h"
 #include <QObject>
-#include <QProcess>
 #include <QQuickImageProvider>
 #include <QMutex>
 #include <QCache>
@@ -385,7 +385,7 @@ private:
     bool ready = false;
     QCache<qint64, QImage> thumbnails{48};
     QTimer refine;
-    QProcess decoder;
+    MediaProcess decoder;
     bool decodingDraft = false;
     double demuxerStart = 0;
     qint64 desiredUsec = -1, decodingUsec = -1;

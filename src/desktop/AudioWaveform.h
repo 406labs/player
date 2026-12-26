@@ -2,9 +2,9 @@
 
 #include "MediaExtraction.h"
 #include "WaveformBuffer.h"
+#include "MediaProcess.h"
 #include <QElapsedTimer>
 #include <QObject>
-#include <QProcess>
 #include <QTimer>
 #include <QVariant>
 #include <optional>
@@ -51,7 +51,7 @@ private:
         QList<double> bins; // Not in the buffer yet.
     };
     Playback &player;
-    QProcess *process = nullptr;
+    MediaProcess *process = nullptr;
     QTimer debounce;
     QString key, message;
     QList<WaveformBuffer> cache; // The last one is on screen.

@@ -1,9 +1,8 @@
 #pragma once
+#include "MediaProcess.h"
 #include "PlaybackStore.h"
 #include "TranscriptionModels.h"
 #include <functional>
-
-class QProcess;
 
 class LocalTranslation final : public QObject {
     Q_OBJECT
@@ -55,7 +54,7 @@ private:
     QVariantMap selected;
     GeneratedSubtitle last;
     std::unique_ptr<Job> job;
-    QProcess *extractor = nullptr;
+    MediaProcess *extractor = nullptr;
     WhisperProcess *process = nullptr;
     void stop(const QString &reason = {});
     void prepare();
