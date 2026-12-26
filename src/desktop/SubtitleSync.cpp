@@ -75,10 +75,13 @@ void SubtitleSync::setActive(bool value) {
 void SubtitleSync::clear() {
     stop(extractor);
     removeRendered(false);
-    cues.clear(); source.clear(); ass.clear();
+    // The signals below reach views that look lines up by index, so the
+    // indexes go together with the lines they point at.
+    cues.clear(); searchText.clear(); starts.clear(); visibleRows.clear();
+    source.clear(); ass.clear();
     key.clear(); label.clear(); search.clear(); message.clear();
     forgetShifts(false);
-    searchText.clear(); anchor.reset();
+    anchor.reset();
     cancelDetection();
     interactive = false;
     clearFix();
