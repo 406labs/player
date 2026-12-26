@@ -278,7 +278,13 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     find_package(Qt6 REQUIRED COMPONENTS DBus)
     target_sources(player-qt PRIVATE DesktopMediaLinux.cpp DefaultPlayerLinux.cpp LinuxAppearance.cpp LinuxAppearance.h linux/AudioPreviews.cpp
         FinderTagsLinux.cpp)
-    target_link_libraries(player-qt PRIVATE Qt6::DBus)
+    # mpv and ALSA only find Player's version of PipeWire's functions if the executable exports them.
+    add_library(pipewire-stop INTERFACE)
+    target_sources(pipewire-stop INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/linux/PipeWireStop.cpp")
+    target_link_libraries(pipewire-stop INTERFACE ${CMAKE_DL_LIBS})
+    target_link_options(pipewire-stop INTERFACE
+        LINKER:--export-dynamic-symbol=pw_thread_loop_start LINKER:--export-dynamic-symbol=pw_thread_loop_stop)
+    target_link_libraries(player-qt PRIVATE Qt6::DBus pipewire-stop)
     add_executable(player-audio-thumbnailer linux/AudioThumbnailer.cpp)
     target_link_libraries(player-audio-thumbnailer PRIVATE audio-thumbnail)
     if(BUILD_TESTING)
@@ -326,6 +332,11 @@ GPL-3.0-or-later. See /usr/share/common-licenses/GPL-3 for the full license.
         add_executable(linux-integration-tests linux/IntegrationTests.cpp LinuxIntegration.cpp LinuxIntegration.h linux/AudioPreviews.cpp)
         target_link_libraries(linux-integration-tests PRIVATE audio-thumbnail)
         add_test(NAME linux-integration COMMAND linux-integration-tests "${CMAKE_CURRENT_SOURCE_DIR}" "${desktop_entry}" ${dev_mode})
+        add_executable(pipewire-stop-tests linux/PipeWireStopTests.cpp)
+        target_link_libraries(pipewire-stop-tests PRIVATE pipewire-stop)
+        add_test(NAME pipewire-stop COMMAND pipewire-stop-tests)
+        # Exits 77 where PipeWire or its plugins aren't installed.
+        set_tests_properties(pipewire-stop PROPERTIES SKIP_RETURN_CODE 77)
         # The sysfs reader only runs on Linux, and its fixtures use Linux names.
         add_executable(power-supply-tests PowerSupplyTests.cpp)
         target_link_libraries(power-supply-tests PRIVATE Qt6::Core)
