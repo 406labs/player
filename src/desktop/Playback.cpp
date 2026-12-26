@@ -159,7 +159,10 @@ Playback::Playback(PreviewImages *provider, History &recent, bool headless) : hi
     checkpoint->setObjectName("progressCheckpoint");
     checkpoint->setInterval(15000);
     connect(checkpoint, &QTimer::timeout, this, [this] {
-        if (loaded && !paused && !seekInProgress()) save();
+        // A pause is saved by mpv's answer to it. Without one, it's saved here.
+        if (!loaded || completed || (paused && !pausing) || seekInProgress()) return;
+        settledPosition();
+        save();
     });
     // Match PlayerModel.lastSave. A deadline from the previous file can
     // erase a watched marker within the first frames of a replay.
@@ -956,11 +959,8 @@ void Playback::togglePause() {
     const int result = setPaused(!current);
     if (result < 0) { fail(mpv_error_string(result)); return; }
     paused = !current;
-    if (paused) {
-        save();
-        // Saves again with the time mpv stopped at.
-        askForPosition();
-    }
+    // Its answer is the time mpv stopped at, and saves it.
+    if (paused) askForPosition();
     emit changed();
     emit indicatorRequested(paused ? "pause" : "play", paused ? tr("Paused") : tr("Playing"), -1);
 }
@@ -1058,11 +1058,12 @@ void Playback::seekAnswered(const mpv_event &event) {
         return;
     }
     if (kind == positionReply) {
-        if (event.error < 0 || completed) return;
+        if (completed) return;
         const bool settled = !seekInProgress();
         // An answer from before the pause isn't where it stopped.
         if (!active->pauses) pausing = false;
-        positionChanged(*static_cast<double *>(static_cast<mpv_event_property *>(event.data)->data));
+        // Without a time, as when the file has just ended, Player's own is saved.
+        if (event.error >= 0) positionChanged(*static_cast<double *>(static_cast<mpv_event_property *>(event.data)->data));
         if (settled && paused) save();
         emit changed();
         return;
