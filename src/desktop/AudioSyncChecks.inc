@@ -30,7 +30,7 @@
             if (!audioWave || !panel || !plot || !lane) return false;
             if (!toggle("toggleVisualSync", "Ctrl+S") || !until("visual subtitle sync draws each sound where it plays", [&] {
                 return panel->opacity() == 1 && sync->rows().size() == 2 && std::abs(player.position - 6.) < .01 &&
-                    soundAt(*audioWave, 2.4) && soundAt(*audioWave, 6.4) && soundAt(*audioWave, 9.4);
+                    audioWave->status().isEmpty() && soundAt(*audioWave, 2.4) && soundAt(*audioWave, 6.4) && soundAt(*audioWave, 9.4);
             })) return false;
             player.setDelay(true, .2);
             if (!soundAt(*audioWave, 2.6) || !soundAt(*audioWave, 6.6) || soundAt(*audioWave, 6.4) || !audioWave->status().isEmpty()) {
