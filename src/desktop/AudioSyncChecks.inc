@@ -361,12 +361,14 @@
             press(6.);
             move(5.5, Qt::AltModifier);
             clipEditor->toggle();
-            // Check at once. Reaching the end of the file would pause it anyway.
-            if (!clipEditor->isEditing() || panel->property("gesture").toBool() || !enginePaused() || !player.paused) {
-                qCritical("FAIL opening the clip editor during a drag leaves playback paused");
+            if (!clipEditor->isEditing() || panel->property("gesture").toBool() || !player.paused) {
+                qCritical("FAIL opening the clip editor ends the drag and pauses playback");
                 return false;
             }
-            qInfo("PASS opening the clip editor during a drag leaves playback paused");
+            // mpv follows a moment later. Reaching the end of the file would pause it anyway, so don't wait for that.
+            if (!until("opening the clip editor during a drag leaves playback paused", [&] {
+                return enginePaused() && player.paused && player.position < 11;
+            }, nullptr, 1000)) return false;
             release(5.5);
             if (!audioSync() || !until("audio sync returns after the clip editor", [&] { return panel->opacity() == 1; })) return false;
             if (player.paused) player.togglePause();
