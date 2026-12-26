@@ -20,15 +20,25 @@
                     item("audioCover") && item("audioCover")->isVisible();
             })) return false;
             click(item("play"), .5);
-            if (!until("pause the full audio view", [&] { return player.paused; })) return false;
+            // The exact position arrives a moment after the pause.
+            const double reported = player.position;
+            if (!stopped("pause the full audio view")) return false;
             const double position = player.position;
+            qInfo("The paused position settled at %.5f after %.5f", position, reported);
             click(pip, .5);
             if (!until("mini player preserves paused position, cover, title and artist", [&] {
                 return mini() && player.paused && std::abs(player.position - position) < .05 &&
                     item("audioCover")->isVisible() && item("audioTitle")->property("text") == "Daybreak" &&
                     item("audioArtist")->isVisible() && item("audioArtist")->property("text") == "Elia West" &&
                     item("miniPlay")->property("symbol") == "play";
-            })) return false;
+            })) {
+                const auto *cover = item("audioCover"), *title = item("audioTitle"), *artist = item("audioArtist");
+                qCritical() << "mini player" << mini() << window.size() << "paused" << player.paused << "position" << player.position << "expected" << position
+                            << "cover" << (cover && cover->isVisible()) << "title" << (title ? title->property("text") : QVariant())
+                            << "artist" << (artist && artist->isVisible()) << (artist ? artist->property("text") : QVariant())
+                            << "button" << (item("miniPlay") ? item("miniPlay")->property("symbol") : QVariant());
+                return false;
+            }
             if (!output.isEmpty()) capture().save(output + ".mini-player.png");
             {
                 // The wheel works over the whole mini player, which shows the volume where the time was.
