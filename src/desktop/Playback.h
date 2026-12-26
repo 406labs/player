@@ -116,6 +116,8 @@ public:
     Q_INVOKABLE void openAt(const QString &path, double seconds);
     Q_INVOKABLE void showHistory();
     Q_INVOKABLE void reveal();
+    // The time to mark or save. Right after a pause, position is still the last time mpv showed.
+    Q_INVOKABLE double settledPosition();
     Q_INVOKABLE void saveScreenshot(const QString &folder, bool withSubtitles = false);
     Q_INVOKABLE void refreshEpisodes() { if (loaded) scanFolder(); }
     Q_INVOKABLE void respondToNext(bool playNext, bool remember);
@@ -202,11 +204,18 @@ signals:
 private:
     struct Deck {
         std::unique_ptr<mpv_handle, decltype(&mpv_terminate_destroy)> client{mpv_create(), mpv_terminate_destroy};
+        // Reads the time for a mark. It has its own events, so waiting for one here leaves the client's alone.
+        std::unique_ptr<mpv_handle, decltype(&mpv_destroy)> reader{nullptr, mpv_destroy};
+        uint64_t reads = 0;
         std::unique_ptr<AudioEqualizer> equalizer;
         // Playlist entries identify events left over from an earlier file.
         qint64 requested = -1, started = -1;
         // Fade edits whose events are still to come.
         int edits = 0;
+        // Whether this player is paused, by the last request while mpv has yet to answer any.
+        bool paused = true;
+        int pauses = 0;
+        bool ended = false;
         // No sound output opened, so mpv plays into its null output.
         bool outputLost = false;
         bool wantsNull = false;
@@ -244,9 +253,9 @@ private:
     void reopenOutput(Deck &deck);
     void updateOutput();
     int setPaused(bool value);
-    static bool filter(Deck &deck, const char *action, const QByteArray &value);
+    static bool filter(Deck &deck, const char *action, const QByteArray &value, bool wait = true);
     // Puts a fade at the end of the chain, after the equalizer and its limiter.
-    static bool fadeLast(Deck &deck, const char *label, const QByteArray &value);
+    static bool fadeLast(Deck &deck, const char *label, const QByteArray &value, bool wait = true);
     void prepareNext(const QString &path);
     void nextLoaded();
     void cueNext(double left);
@@ -286,8 +295,9 @@ private:
     void decoderSettled(const mpv_event &event);
     // Playback was asked to start during that seek, so it starts after it.
     bool resumeAfterDecoder = false;
-    // Whether the viewer has playback paused, or nothing when mpv can't tell.
-    std::optional<bool> pausedNow() const;
+    // Whether the viewer has playback paused.
+    bool pausedNow() const;
+    bool atEnd() const;
     QByteArray savedDecoder;
     bool backstepAfterRestart = false;
     // False when mpv can't decode the audio track. The one that was playing then plays on.
@@ -314,6 +324,20 @@ private:
     bool completed = false;
     unsigned scanId = 0;
     void seekTo(double seconds, bool forward, bool feedback = true);
+    // How far mpv is with the latest seek. Each one has a number, so an answer to an earlier one is ignored.
+    // While a seek is underway, a call that waits for mpv can hold up this thread until mpv gives up on
+    // the picture it wants drawn.
+    enum class SeekState { Landed, Sent, Accepted, Started } seekState = SeekState::Landed;
+    uint32_t seekNumber = 0;
+    int sendSeek(double target);
+    void seekAnswered(const mpv_event &event);
+    void askForPosition();
+    void askIfEnded(Deck &deck);
+    void positionChanged(double seconds);
+    // The time playback has reached, or the last one known during a seek.
+    double exactPosition();
+    // Set from a pause until position has the time mpv stopped at.
+    bool pausing = false;
     void observePosition(double seconds);
     bool seekInProgress() const { return scrubbing || seekTimeout.isActive(); }
     void cancelScrubAndSeek();

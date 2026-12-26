@@ -22,7 +22,7 @@ PanelPopup {
         editing = index
         const item = index >= 0 ? nav.bookmarks[index] : null
         time.text = item ? nav.timestamp(item.time, true)
-                         : bookmark && playback.position > 0 ? nav.timestamp(playback.position, true) : ""
+                         : bookmark && playback.settledPosition() > 0 ? nav.timestamp(playback.position, true) : ""
         label.text = item && item.label ? item.label : ""
         error.text = ""
         open()

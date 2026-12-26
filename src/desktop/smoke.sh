@@ -199,6 +199,9 @@ rm "$tmp/Blend/estimated.wav"
 mkdir "$tmp/Output"
 ffmpeg -nostdin -loglevel error -stream_loop 4 -i "$tmp/Episode 2.mkv" -map 0:v -map 0:a:0 -c copy "$tmp/Output/Video.mkv"
 ffmpeg -nostdin -loglevel error -i "$tmp/Output/Video.mkv" -map 0:v -c copy "$tmp/Output/Silent.mkv"
+# Sound at 3-5 s, then silence.
+ffmpeg -nostdin -loglevel error -i "$tmp/Episode 2.mkv" -f lavfi -i 'aevalsrc=0.5*sin(2*PI*440*t)*between(t\,3\,5):s=48000:d=12' \
+  -map 0:v -map 1:a -c:v copy -c:a flac "$tmp/Output/Order.mkv"
 tone 400 20 "$tmp/Output/1.flac"
 tone 610 20 "$tmp/Output/2.flac"
 # Audio tracks nothing can decode: AC-3 relabelled as AC-4, and Vorbis whose headers are damaged.

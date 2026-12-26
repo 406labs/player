@@ -807,7 +807,10 @@ int main(int argc, char **argv) {
     if (!stallLog.isEmpty())
         watchdog = std::make_unique<UiWatchdog>(stallLog, ui->findChild<QQuickItem *>("settingsWindow"));
     if (offscreen) return runSmoke(context, surface, *control, *window, *ui, player, args.value("capture"), soakSeconds, benchmark);
-    QObject::connect(&app, &QCoreApplication::aboutToQuit, &player, &Playback::save);
+    QObject::connect(&app, &QCoreApplication::aboutToQuit, &player, [&player] {
+        player.settledPosition();
+        player.save();
+    });
     shell.showWindow();
     if (args.isSet("settings")) QMetaObject::invokeMethod(ui, "openSettings");
     if (presentationTest) return runPresentationSmoke(*window, *ui, player);

@@ -53,6 +53,7 @@
 #include <cmath>
 #include <condition_variable>
 #include <cstdlib>
+#include <cstring>
 #include <mutex>
 #include <thread>
 #include "PlaybackSoak.h"
@@ -241,6 +242,20 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         if (!output.isEmpty()) capture().save(output + ".failed.png");
         qCritical().noquote() << "FAIL" << name << player.error << "time" << player.position << "/" << player.duration;
         return false;
+    };
+    // mpv takes a pause a moment after Player sends it, and only then reports the time it stopped at.
+    const auto stopped = [&](const char *name) {
+        double last = -1;
+        QElapsedTimer still;
+        return until(name, [&] {
+            int paused = 0;
+            double time = -1;
+            mpv_get_property(player.handle(), "pause", MPV_FORMAT_FLAG, &paused);
+            mpv_get_property(player.handle(), "time-pos", MPV_FORMAT_DOUBLE, &time);
+            if (!still.isValid() || !paused || time != last || std::abs(player.position - time) > .001) still.start();
+            last = time;
+            return player.paused && still.elapsed() > 100;
+        });
     };
     const auto waitForSlide = [&](const char *name, auto check) {
         SlideClock clock;
@@ -2572,6 +2587,28 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             if (!player.addSubtitles(cjk.filePath("Chinese.srt")) ||
                 !differentGlyphs("external Chinese SRT with a Latin font")) return false;
             qualityPrefs->resetSubtitles();
+        }
+        {
+            // A busy window hears late where playback stopped. A clip marked there still starts at that time.
+            auto &clips = *qobject_cast<ClipExport *>(qmlContext(&root)->contextProperty("clips").value<QObject *>());
+            for (int i = 0; i < 4; ++i) {
+                player.seek(3);
+                player.togglePause();
+                if (!until("playback runs before a clip mark", [&] { return !player.paused && player.position > 3.2; })) return false;
+                QThread::msleep(60);
+                player.togglePause();
+                clips.markStart();
+                if (!stopped("playback stops at a clip mark")) return false;
+                // Opening the editor shows the marks.
+                clips.toggle();
+                const double start = clips.start();
+                clips.toggle();
+                if (std::abs(start - player.position) > .001) {
+                    qWarning("FAIL a clip marked right after a pause starts where playback stopped: %.3f, not %.3f", start, player.position);
+                    return false;
+                }
+            }
+            qInfo("PASS a clip marked right after a pause starts where playback stopped");
         }
         {
             // The clip has a picture only if the export starts reading before the keyframe it needs.
