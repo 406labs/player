@@ -153,6 +153,11 @@ public:
     Q_INVOKABLE void holdFrame();
     Q_INVOKABLE void releaseFrame();
     void setEqualizer(const AudioEqualizer::Sound &value);
+    double playingGain() const { return active->equalizer->playingGain(); }
+    // Whether every track that is heard has reached this sound.
+    bool soundPlaying(const AudioEqualizer::Sound &value) const {
+        return active->equalizer->playing() == value && (!outgoing || outgoing->equalizer->playing() == value);
+    }
     void setEvenLoudness(bool enabled);
     // Seconds that consecutive audio tracks overlap. 0 plays them one after another.
     void setCrossfade(int seconds);
@@ -310,8 +315,8 @@ private:
     // A gain that applies at once, as for a new audio track.
     void setLoudness(double dB);
     bool setGain(double dB, bool rewrite);
-    // Writes a gain changed in place into the filters, so mpv rebuilding them keeps it.
-    void writeGain();
+    // Writes changes made in place into the filters, so mpv rebuilding them keeps them.
+    void commitEqualizer();
     // Whether mpv's A-B loop is about to return to its start, and whether it is too short to wait for.
     bool nearLoopEnd() const;
     bool shortLoop() const;

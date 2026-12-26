@@ -291,15 +291,16 @@
                     mpv_free(value);
                     return text;
                 };
+                const auto plays = [&](const char *name) { return player.soundPlaying(AudioEqualizer::preset(name)); };
                 const auto music = [&](const char *name) { return QFileInfo(originalFile).dir().filePath(name); };
                 if (!filters().isEmpty()) { qCritical("FAIL a flat track plays without filters"); return false; }
                 const double before = player.position;
                 colorPrefs->setProperty("equalizer", "bass");
-                if (!filters().contains("f=60:t=o:w=2:g=6") || player.paused || std::abs(player.position - before) > .2) {
+                if (filters().isEmpty() || player.paused || std::abs(player.position - before) > .2) {
                     qCritical() << "FAIL a preset applies to the playing track" << filters() << player.position << before;
                     return false;
                 }
-                if (!until("playback continues with a preset", [&] { return player.position > before + .3 && !player.paused; })) return false;
+                if (!until("playback continues with a preset", [&] { return plays("bass") && player.position > before + .3 && !player.paused; })) return false;
                 if (!choosePreset("vocal")) return false;
                 player.seek(3.);
                 if (!filters().contains("f=3500:t=o:w=2:g=4")) { qCritical() << "FAIL a seek keeps the current levels" << filters(); return false; }
@@ -336,27 +337,21 @@
                     return player.loaded && player.hasVideo && player.audioTracks.size() == 2 && player.position > .1 && !player.paused &&
                         filters().contains("f=3500:t=o:w=2:g=4");
                 }) || !choosePreset("night")) return false;
-                const auto nightActive = [&] {
-                    const auto chain = filters();
-                    return chain.contains("f=3500:t=o:w=2:g=4") && chain.count("acompressor") == 1 &&
-                        chain.indexOf("acompressor") < chain.indexOf("alimiter");
-                };
-                if (!until("Night mode adds compression before the limiter during video playback", nightActive) ||
-                    !choosePreset("vocal") || !until("Vocal clarity keeps the bands without compression", [&] {
-                        return filters().contains("f=3500:t=o:w=2:g=4") && !filters().contains("acompressor");
-                    }) || !choosePreset("night")) return false;
+                const auto placed = filters();
+                if (!until("Night mode adds compression during video playback", [&] { return plays("night"); }) ||
+                    !choosePreset("vocal") || !until("Vocal clarity keeps the bands without compression", [&] { return plays("vocal"); }) ||
+                    !choosePreset("night") || !until("Night mode comes back", [&] { return plays("night"); })) return false;
+                if (filters() != placed) { qCritical() << "FAIL presets change without replacing the filters" << placed << filters(); return false; }
                 player.seek(1.);
                 if (!until("Night mode survives a video seek", [&] {
-                    return player.position > 1.1 && !player.paused && nightActive();
-                }) || !choosePreset("flat") || !until("Flat removes Night mode immediately", [&] {
-                    return filters().isEmpty();
-                })) return false;
+                    return player.position > 1.1 && !player.paused && plays("night") && filters() != placed;
+                }) || !choosePreset("flat") || !until("Flat turns off Night mode without a seek", [&] { return plays("flat"); })) return false;
                 player.seek(2.);
                 if (!until("Flat leaves video playback unfiltered after a seek", [&] {
                     return player.position > 2.2 && !player.paused && filters().isEmpty();
                 }) || !choosePreset("bass")) return false;
                 if (!until("Bass boost applies to the playing video without a seek", [&] {
-                    return filters().contains("f=60:t=o:w=2:g=6") && player.position > 2.2 && !player.paused;
+                    return plays("bass") && player.position > 2.2 && !player.paused;
                 }) || !choosePreset("flat") || !space() || !until("pause video in Flat", [&] {
                     return player.paused;
                 })) return false;

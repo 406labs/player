@@ -71,15 +71,13 @@
             const int usual = player.volume();
             player.setVolume(40);
             prefs->setProperty("equalizer", "night");
-            if (!until("Night mode compresses both tracks in a blend", [&] {
-                return everywhere(both, "af", "acompressor");
-            })) return false;
-            prefs->setProperty("equalizer", "bass");
-            if (!until("volume and equalizer reach both tracks", [&] {
-                return everywhere(both, "volume", "40") && everywhere(both, "af", "f=60:t=o:w=2:g=6") &&
-                    !text(both[0], "af").contains("acompressor") && !text(both[1], "af").contains("acompressor");
+            if (!until("volume and the equalizer reach both tracks while paused", [&] {
+                return everywhere(both, "volume", "40") && everywhere(both, "af", "@equalizer");
             })) return false;
             player.togglePause();
+            if (!until("Night mode compresses both tracks in a blend", [&] { return sounding() == 2 && player.soundPlaying(AudioEqualizer::preset("night")); })) return false;
+            prefs->setProperty("equalizer", "bass");
+            if (!until("a new preset reaches both tracks", [&] { return sounding() == 2 && player.soundPlaying(AudioEqualizer::preset("bass")); })) return false;
             if (!until("resuming continues both tracks", [&] { return sounding() == 2 && time(both[1]) > ending + .5; }) ||
                 !alone("the previous track stops at its end")) return false;
             if (player.title != "2 Second.flac" || player.paused || player.position < 3) { qCritical() << "FAIL the next track keeps playing" << player.position; return false; }

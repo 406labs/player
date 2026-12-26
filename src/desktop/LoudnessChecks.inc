@@ -130,7 +130,7 @@
             if (!until("the gain comes before Night mode's compressor and the limiter", [&] {
                     const auto chain = filters();
                     const auto gain = chain.indexOf("volume@gain"), compressor = chain.indexOf("acompressor");
-                    return gain > 0 && compressor > gain && chain.indexOf("alimiter") > compressor;
+                    return gain > 0 && compressor > gain && chain.indexOf("alimiter") > compressor && player.soundPlaying(AudioEqualizer::preset("night"));
                 })) return false;
             const int volume = player.volume();
             player.setVolume(35);
@@ -157,13 +157,16 @@
             if (!until("switching on ramps back to the stored level", [&] {
                     return same(applied(), gainOf("Episode 3.mkv", 2)) && player.mediaPath() == playing;
                 })) return false;
-            // A seek Player didn't send, as an A–B loop return does, writes the gain the ramp left in place.
+            // A seek Player didn't send, as an A–B loop return does, brings back the gain the ramp left in place.
             const auto current = "volume=" + QByteArray::number(applied(), 'f', 2) + "dB";
             const char *rewind[] = {"seek", "1", "absolute", nullptr};
             // The last step writes the filters only when mpv refused it, which leaves nothing to check.
-            if (filters().contains(current)) qInfo("SKIP the ramp's last step rewrote the filters");
+            const auto placed = filters();
+            if (placed.contains(current)) qInfo("SKIP the ramp's last step rewrote the filters");
             else if (mpv_command(player.handle(), rewind) < 0 ||
-                     !until("a seek from elsewhere keeps the gain changed in place", [&] { return filters().contains(current); })) return false;
+                     !until("a seek from elsewhere restores the gain without replacing the filters", [&] {
+                         return player.position > 1.2 && player.position < 2.5 && same(player.playingGain(), applied()) && filters() == placed;
+                     })) return false;
 
             // Silence and a video without audio play uncorrected, with no error, and silence is remembered.
             if (!play(path("Episode 4.mkv"), "a silent video plays") ||

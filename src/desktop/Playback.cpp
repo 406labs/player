@@ -705,7 +705,7 @@ bool Playback::applyLoudness(double dB, bool rewrite) {
     if (nearLoopEnd() && !shortLoop()) return false;
     const bool done = setGain(dB, rewrite);
     // A loop too short to hold in writes every step.
-    if (shortLoop()) writeGain();
+    if (shortLoop()) commitEqualizer();
     return done || shortLoop();
 }
 void Playback::setLoudness(double dB) {
@@ -719,8 +719,8 @@ bool Playback::setGain(double dB, bool rewrite) {
     if (!installed && active->equalizer->isInstalled()) placeSleepFade();
     return done;
 }
-void Playback::writeGain() {
-    if (active->equalizer->gainPending()) active->equalizer->commit();
+void Playback::commitEqualizer() {
+    if (active->equalizer->uncommitted()) active->equalizer->commit();
 }
 void Playback::setEvenLoudness(bool enabled) { loudness.setEnabled(enabled); }
 void Playback::openEpisode(int index) {
@@ -1461,8 +1461,8 @@ void Playback::drain() {
             handleOther(deck, *event);
             continue;
         }
-        // A seek Player didn't send rebuilds the filters at their last written gain.
-        if (event->event_id == MPV_EVENT_PLAYBACK_RESTART) writeGain();
+        // A seek Player didn't send rebuilds the filters as they were last written.
+        if (event->event_id == MPV_EVENT_PLAYBACK_RESTART) deck.equalizer->rebuilt();
         if (event->event_id == MPV_EVENT_PLAYBACK_RESTART && backstepAfterRestart) {
             int seeking = 0;
             if (mpv_get_property(handle(), "seeking", MPV_FORMAT_FLAG, &seeking) >= 0 && !seeking) {
@@ -1517,9 +1517,10 @@ void Playback::drain() {
         }
     }
     updateOutput();
+    for (const auto &deck : decks) deck->equalizer->settle();
     updateBlend();
     updateSleep();
-    if (loaded && nearLoopEnd()) writeGain();
+    if (loaded && nearLoopEnd()) commitEqualizer();
     if (dirty) emit changed();
 }
 void Playback::updateSleep() {

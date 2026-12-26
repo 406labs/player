@@ -102,7 +102,9 @@ struct Player {
             // This output takes sound at once, so playing before the seek would leave the start in twice.
             if (event->event_id == MPV_EVENT_SEEK) sought = true;
             if (event->event_id == MPV_EVENT_PLAYBACK_RESTART && sought) mpv_set_property_string(mpv, "pause", "no");
+            if (event->event_id == MPV_EVENT_PLAYBACK_RESTART) equalizer.rebuilt();
             if (event->event_id == MPV_EVENT_AUDIO_RECONFIG) equalizer.outputChanged();
+            equalizer.settle();
             if (event->event_id == MPV_EVENT_END_FILE) return step == steps.end();
             if (step != steps.end() && position() >= step->first) {
                 at.push_back(position());
@@ -268,17 +270,18 @@ int main(int argc, char **argv) {
 
     CHECK(AudioEqualizer::preset("unknown").flat());
     {
-        // Repeat a quiet and a loud passage. Switch off compression halfway
-        // through without changing the vocal EQ or the playback volume.
+        // Repeat a quiet and a loud passage. Switch off compression after the first
+        // pair without changing the vocal EQ or the playback volume. The last pair
+        // comes after the change has settled.
         const auto night = AudioEqualizer::preset("night"), vocal = AudioEqualizer::preset("vocal");
         CHECK(night.levels == vocal.levels && night.compress && !vocal.compress);
-        CHECK(generate("'if(lt(mod(t,3),1.5),0.02,0.5)*sin(2*PI*3500*t)'", "dialogue.wav"));
+        CHECK(ffmpeg({"-f", "lavfi", "-i", QString("aevalsrc='if(lt(mod(t,3),1.5),0.02,0.5)*sin(2*PI*3500*t)':s=%1:d=9").arg(rate), "-c:a", "pcm_s16le", file("dialogue.wav")}));
         Player player(file("night.wav"), true);
         player.equalizer.setSound(night);
         CHECK(player.play(file("dialogue.wav"), {{3, [&] { player.equalizer.setSound(vocal); }}}));
         const auto result = decode(file("night.wav")), original = decode(file("dialogue.wav"));
         const double quiet = result.tone(1, 3500), loud = result.tone(2.6, 3500);
-        const double normalQuiet = result.tone(4.2, 3500), normalLoud = result.tone(5.7, 3500);
+        const double normalQuiet = result.tone(7.2, 3500), normalLoud = result.tone(8.7, 3500);
         CHECK(within(normalQuiet - original.tone(1, 3500), normalLoud - original.tone(2.6, 3500)));
         CHECK(normalQuiet > original.tone(1, 3500) + 3);
         CHECK(within(quiet - normalQuiet, 3) && loud < normalLoud - 3, << quiet << normalQuiet << loud << normalLoud);
@@ -296,14 +299,15 @@ int main(int argc, char **argv) {
             return text;
         };
         // Starts flat with no filters, adds Bass boost, then changes one band.
-        CHECK(player.play(file("two.wav"), {{1.5, [&] { before = output(); player.equalizer.setSound({{6, 0, 0, 0, 0}}); }},
-                                            {3, [&] { after = output(); player.equalizer.setSound({{-6, 0, 0, 0, 0}}); }}}));
+        CHECK(ffmpeg({"-stream_loop", "1", "-i", file("two.wav"), "-c", "copy", file("twice.wav")}));
+        CHECK(player.play(file("twice.wav"), {{1.5, [&] { before = output(); player.equalizer.setSound({{6, 0, 0, 0, 0}}); }},
+                                              {6, [&] { after = output(); player.equalizer.setSound({{-6, 0, 0, 0, 0}}); }}}));
         const auto result = decode(file("live.wav"));
-        CHECK(result.samples.size() == source.samples.size(), << result.samples.size() << source.samples.size());
+        CHECK(result.samples.size() == 2 * source.samples.size(), << result.samples.size() << source.samples.size());
         CHECK(!before.isEmpty() && before == after, << before << after);
-        // Each change lands between its step and about half a second later.
-        const double raised = player.at[1] - .1, lowered = 5.8;
-        CHECK(player.at[1] - player.at[0] > .8 && player.at[1] < 4.8, << "steps ran too late to measure" << player.at[0] << player.at[1]);
+        // Each change lands within a few seconds of its step.
+        const double raised = player.at[1] - .1, lowered = 11.8;
+        CHECK(player.at[1] - player.at[0] > .8 && player.at[1] < 8, << "steps ran too late to measure" << player.at[0] << player.at[1]);
         CHECK(within(result.tone(1, 60), bass) && within(result.tone(raised, 60), bass + 6) && within(result.tone(lowered, 60), bass - 6),
               << result.tone(1, 60) << result.tone(raised, 60) << result.tone(lowered, 60) << bass);
         CHECK(within(result.tone(raised, 3500), presence) && within(result.tone(lowered, 3500), presence));
@@ -363,32 +367,29 @@ int main(int argc, char **argv) {
               result.tone(end - 1.4, 80) < original.tone(5, 80) - 9, << result.tone(end - 1.4, 80) << original.tone(5, 80));
     }
     {
-        // mpv refuses a level change until new filters have received audio. That takes
-        // a moment, so try until one change comes too soon and has to be written instead.
-        mpv_handle *mpv = mpv_create();
-        mpv_set_option_string(mpv, "ao", "null");
-        CHECK(mpv_initialize(mpv) >= 0);
-        const auto two = file("two.wav").toUtf8();
-        const char *load[] = {"loadfile", two.constData(), "replace", "-1", "pause=yes", nullptr};
-        CHECK(mpv_command(mpv, load) >= 0);
-        QElapsedTimer opening;
-        opening.start();
-        while (mpv_wait_event(mpv, .1)->event_id != MPV_EVENT_PLAYBACK_RESTART) CHECK(opening.elapsed() < 20000);
-        bool written = false;
-        for (int attempt = 0; attempt < 50 && !written; ++attempt) {
-            const char *remove[] = {"af", "set", "", nullptr};
-            CHECK(mpv_command(mpv, remove) >= 0);
-            AudioEqualizer equalizer(mpv);
-            equalizer.begin(true);
-            equalizer.setSound({{2, 0, 0, 0, 0}});
-            equalizer.setSound({{4, 0, 0, 0, 0}});
-            char *filters = mpv_get_property_string(mpv, "af");
-            written = QByteArray(filters).contains("f=60:t=o:w=2:g=4");
-            mpv_free(filters);
-            mpv_wait_event(mpv, .05);
-        }
-        mpv_terminate_destroy(mpv);
-        CHECK(written);
+        // Every choice is reached without a break, starting with no filters. Two quick
+        // changes come before those have received audio, and the last one counts.
+        CHECK(ffmpeg({"-f", "lavfi", "-i", QString("aevalsrc='0.2*sin(2*PI*313*t)':s=%1:d=17").arg(rate), "-c:a", "pcm_s16le", file("steady.wav")}));
+        CHECK(ffmpeg({"-i", file("steady.wav"), "-c:a", "flac", "-frame_size", "4096", file("steady.flac")}));
+        const auto steady = decode(file("steady.wav"));
+        Player player(file("switch.wav"), false);
+        const auto choose = [&](const char *name) { return [&, name] { player.equalizer.setSound(AudioEqualizer::preset(name)); }; };
+        CHECK(player.play(file("steady.flac"), {{.5, [&] { choose("bass")(); choose("vocal")(); }},
+                                                {3.5, choose("night")}, {6.5, choose("vocal")}, {9.5, choose("night")}, {12.5, choose("flat")}}));
+        const auto result = decode(file("switch.wav"));
+        CHECK(player.at.back() < 13.5, << "steps ran too late to measure" << player.at.back());
+        // Replaced filters lose the sound they hold, which shortens the file and breaks the wave.
+        CHECK(result.samples.size() == steady.samples.size(), << result.samples.size() << steady.samples.size());
+        CHECK(result.jump() < steady.jump() * 1.6, << result.jump() << steady.jump());
+        // Bands move one after another, which adds up to 1 dB on the way. The plain and the
+        // compressed sound at once would add 6 dB.
+        CHECK(result.peak() < steady.peak() * 1.25, << result.peak() << steady.peak());
+        const double before = steady.tone(1, 313), vocal = result.tone(player.at[1] - .1, 313), night = result.tone(player.at[2] - .1, 313);
+        CHECK(vocal < before - 1 && vocal > before - 2, << vocal << before);
+        // The tone is 6 dB above the threshold, so half of that comes off and 3 dB goes on.
+        CHECK(night > vocal + .1 && night < vocal + 1, << night << vocal);
+        // Flat again, the filters are still there and change nothing.
+        CHECK(result.samples.mid(16 * rate) == steady.samples.mid(16 * rate));
     }
     {
         // pcm starts a new file when reloaded, so this one holds only what follows.
@@ -399,6 +400,16 @@ int main(int argc, char **argv) {
         const auto result = decode(file("reload.wav"));
         const double end = double(result.samples.size()) / rate;
         CHECK(end > 1 && within(result.tone(end - .5, 60), bass - 6), << end << result.tone(end - .5, 60) << bass);
+    }
+    {
+        // A sound chosen after the filters started flat outlives a rebuild too.
+        Player player(file("reload.wav"), false);
+        bool uncommitted = false;
+        CHECK(player.play(file("two.wav"), {{1, [&] { player.equalizer.setSound({{-6, 0, 0, 0, 0}}); }},
+                                            {2, [&] { uncommitted = player.equalizer.uncommitted(); player.command({"ao-reload"}); }}}));
+        const auto result = decode(file("reload.wav"));
+        const double end = double(result.samples.size()) / rate;
+        CHECK(uncommitted && end > 1 && within(result.tone(end - .5, 60), bass - 6), << end << result.tone(end - .5, 60) << bass);
     }
     {
         // A gain alone installs the filters and moves every frequency together.
@@ -432,15 +443,15 @@ int main(int argc, char **argv) {
             ++step;
             player.equalizer.setGain(step * .5, step == 20);
         };
-        // A change in place waits for the paced filter, so the steps here land about a third of a second apart.
-        CHECK(ffmpeg({"-f", "lavfi", "-i", QString("aevalsrc='0.1*sin(2*PI*60*t)+0.1*sin(2*PI*3500*t)':s=%1:d=12").arg(rate), "-c:a", "pcm_s16le", file("long.wav")}));
+        // A change in place waits for the paced filter, so the steps here land a third to half a second apart.
+        CHECK(ffmpeg({"-f", "lavfi", "-i", QString("aevalsrc='0.1*sin(2*PI*60*t)+0.1*sin(2*PI*3500*t)':s=%1:d=18").arg(rate), "-c:a", "pcm_s16le", file("long.wav")}));
         CHECK(player.play(file("long.wav"), [&] {
             std::vector<std::pair<double, std::function<void()>>> steps;
             for (int i = 0; i < 20; ++i) steps.push_back({1.5 + i * .05, ramp});
             return steps;
         }()));
         const auto result = decode(file("ramp.wav"));
-        CHECK(step == 20 && player.at.back() < 11, << "steps ran too late to measure" << player.at.back());
+        CHECK(step == 20 && player.at.back() < 17, << "steps ran too late to measure" << player.at.back());
         const double last = player.at.back() + .5;
         CHECK(within(result.tone(.5, 60), bass) && within(result.tone(last, 60), bass + 10) && within(result.tone(last, 3500), presence + 10),
               << result.tone(.5, 60) << result.tone(last, 60) << bass << player.at.back());
@@ -457,6 +468,18 @@ int main(int argc, char **argv) {
         const double end = double(result.samples.size()) / rate;
         CHECK(within(result.tone(0, 60), original.tone(0, 60) - 3, 1), << result.tone(0, 60));
         CHECK(within(result.tone(end - .5, 80), original.tone(5, 80) - 12), << result.tone(end - .5, 80) << original.tone(5, 80));
+    }
+    {
+        // A seek from elsewhere returns the filters to their last written levels, so they are
+        // moved again.
+        Player player(file("other-seek.wav"), false);
+        player.equalizer.setGain(-3);
+        CHECK(player.play(file("seek.wav"), {{1, [&] { player.equalizer.setGain(-6); player.equalizer.setSound({{-6, 0, 0, 0, 0}}); }},
+                                             {3, [&] { player.command({"seek", "1", "absolute+exact"}); }}}));
+        const auto result = decode(file("other-seek.wav")), original = decode(file("seek.wav"));
+        const double end = double(result.samples.size()) / rate;
+        const double moved = result.tone(end - .15, 80) - original.tone(5, 80);
+        CHECK(within(result.tone(.5, 60), original.tone(1, 60) - 3) && moved < -10 && moved > -13, << moved);
     }
     {
         // A gain back at 0 dB keeps the filters until a commit removes them. A new sound keeps the gain.
@@ -479,14 +502,20 @@ int main(int argc, char **argv) {
         CHECK(!equalizer.begin(true) && filters().isEmpty());
         equalizer.setGain(4);
         CHECK(filters().contains("volume@gain=precision=double:volume=4.00dB"), << filters());
+        // A new sound moves the filters that are there. The next commit writes it.
+        const auto placed = filters();
+        const auto night = [&](int level) { return filters().contains("volume='if(isnan(volume)," + QByteArray::number(level) + ",volume+clip(" + QByteArray::number(level) + "-volume,-512/sample_rate,512/sample_rate))'[change]"); };
         equalizer.setSound(AudioEqualizer::preset("night"));
-        CHECK(filters().contains("volume=4.00dB") && filters().contains("acompressor"), << filters());
+        CHECK(filters() == placed && night(0) && equalizer.uncommitted(), << filters());
+        equalizer.commit();
+        CHECK(filters().contains("volume=4.00dB") && night(1) && !equalizer.uncommitted(), << filters());
         equalizer.setSound({{3, 0, 0, 0, 0}});
-        CHECK(filters().contains("volume=4.00dB") && !filters().contains("acompressor"), << filters());
+        equalizer.commit();
+        CHECK(filters().contains("volume=4.00dB") && filters().contains("w=2:g=3") && night(0), << filters());
         equalizer.setSound({});
         // The gain stays in place until the next seek.
         for (int attempt = 0; attempt < 50 && !equalizer.setGain(0); ++attempt) mpv_wait_event(mpv, .05);
-        CHECK(equalizer.gain() == 0 && equalizer.gainPending() && !filters().isEmpty(), << filters());
+        CHECK(equalizer.gain() == 0 && equalizer.uncommitted() && !filters().isEmpty(), << filters());
         equalizer.commit();
         CHECK(filters().isEmpty() && !equalizer.isInstalled(), << filters());
         mpv_terminate_destroy(mpv);
