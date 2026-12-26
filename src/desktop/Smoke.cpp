@@ -23,9 +23,11 @@
 #include <QFileInfo>
 #include <QAnimationDriver>
 #include <QPointer>
+#include <QAccessible>
 #include <QCoreApplication>
 #include <QProcess>
 #include <QDir>
+#include <QDragEnterEvent>
 #include <QElapsedTimer>
 #include <QEnterEvent>
 #include <QGuiApplication>
@@ -36,6 +38,7 @@
 #include <QOffscreenSurface>
 #include <QMouseEvent>
 #include <QMap>
+#include <QMimeData>
 #include <QWheelEvent>
 #include <QPointingDevice>
 #include <QKeyEvent>
@@ -2200,6 +2203,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             return !help->property("visible").toBool() && toggle->property("enabled").toBool();
         })) return false;
 #include "HistoryChecks.inc"
+#include "EmptyHistoryChecks.inc"
 #include "WhatsNewChecks.inc"
         // A build made from source says so, and only such a build does.
         const QString appName = AppIcon::devBuild() ? "Player Dev" : "Player";

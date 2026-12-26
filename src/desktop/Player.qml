@@ -139,6 +139,8 @@ FocusScope {
     DropArea {
         id: dropTarget
         anchors.fill: parent
+        property bool playable: false
+        onEntered: drag => playable = drag.hasUrls && playback.canOpen(drag.urls)
         onDropped: drop => {
             if (drop.hasUrls && drop.urls.length === 1)
                 playback.openDroppedFile(drop.urls[0])
@@ -146,7 +148,7 @@ FocusScope {
     }
     Rectangle {
         anchors.fill: parent; anchors.margins: 6; z: 10; radius: 10
-        visible: dropTarget.containsDrag; color: "#222b6573"; border.color: root.accent; border.width: 2
+        visible: dropTarget.containsDrag && !home.empty; color: "#222b6573"; border.color: root.accent; border.width: 2
     }
 
     component PanelMotion: QtObject {
@@ -302,6 +304,7 @@ FocusScope {
         enabled: visible
         canAnnounce: root.Window.active && !root.keysBlocked && !playback.error.length
         accent: root.accent
+        dragging: dropTarget.containsDrag && dropTarget.playable
         onPlayFile: path => playback.open(path)
         onSettingsRequested: settings.open()
         onUpdatesRequested: root.openAbout()
@@ -1042,7 +1045,7 @@ FocusScope {
             else shell.restore()
         }
     }
-    Shortcut { sequences: [StandardKey.Open]; enabled: !root.keysBlocked && !next.visible; onActivated: playback.chooseFile() }
+    Shortcut { objectName: "openFile"; sequences: [StandardKey.Open]; enabled: !root.keysBlocked && !next.visible; onActivated: playback.chooseFile() }
     readonly property bool canToggleSync: loaded && !compact && !keysBlocked && !next.visible
     // An audio-only file has no picture to match.
     readonly property bool canSyncAudio: canToggleSync && playback.hasVideo

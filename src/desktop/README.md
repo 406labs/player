@@ -33,11 +33,11 @@ Player runs without a sandbox, so media keys, display sleep, the system keyring 
 
 ## Default video and audio player
 
-Installing Player leaves your defaults alone. Under **Playback** in the Settings sidebar, choose **Video** or **Audio**, then **Make default**. Video covers MP4, MKV, MOV, WebM and AVI. Audio covers MP3, M4A, FLAC, OGG and WAV. The offer on History applies only to video.
+Installing Player leaves your defaults alone. Under **Playback** in the Settings sidebar, choose **Video** or **Audio**, then **Make default**. Video covers MP4, MKV, MOV, WebM and AVI. Audio covers MP3, M4A, FLAC, OGG and WAV. The offer above History’s cards applies only to video. An empty History asks about video and audio together, and names only what isn’t set yet.
 
-On macOS, put the release app in Applications and confirm any changes macOS requests. On Windows, choose Player for the video types you want in Default apps. Only the registered copy offers this option. On Linux, the DEB and the AppImage use `xdg-mime` from `xdg-utils`.
+On macOS, put the release app in Applications and confirm any changes macOS requests. It can ask once for each of the ten formats. Declining one stops the questions and keeps the ones you accepted. On Windows, choose Player for the video types you want in Default apps. Only the registered copy offers this option. On Linux, the DEB and the AppImage use `xdg-mime` from `xdg-utils`.
 
-**Not now** hides the offer for 14 days. **Don’t ask again** hides it permanently. You can still change the default in Settings.
+**Not now** hides both offers for 14 days. **Don’t ask again** hides them permanently. You can still change the default in Settings.
 
 ### File previews and badges
 
@@ -99,6 +99,8 @@ On Windows and Linux the CMake option `PLAYER_DEV_BUILD` decides this. It is on 
 On first launch the window opens at 1120 × 740 when space allows. Player remembers its last normal size and position, even if you quit in fullscreen, maximized, PiP or the mini player. On Wayland the desktop chooses the position. If the saved display is gone or its layout changed, Player fits the window on the main display.
 
 On **History**, the heading, search field, cards and expanded files scroll together beneath the fixed toolbar. Use Command+F on macOS or Ctrl+F elsewhere to return to search.
+
+Before the first file, and after you remove the last one, History shows a slot that waits for a file. Drop a video or audio file anywhere in the window, or choose **Open file**. The tile sinks into the slot while you hold a file that Player can open over the window. It moves at once when the system asks for reduced motion.
 
 When History contains both videos and audio, choose **All**, **Videos** or **Audio**. Search works within the selected view. History groups files by folder, with separate cards for audio and video. Removing a folder’s audio keeps its videos in History, and vice versa.
 

@@ -721,6 +721,7 @@ int main(int argc, char **argv) {
     };
     DefaultPlayer defaultPlayer(defaultsFor(DefaultPlayer::Kind::Video));
     DefaultPlayer defaultAudioPlayer(defaultsFor(DefaultPlayer::Kind::Audio));
+    DefaultOffer defaultOffer(defaultPlayer, defaultAudioPlayer);
     LinuxIntegration appMenu(desktop ? LinuxIntegration::userLocations() : LinuxIntegration::Locations{});
     appMenu.ensure();
     // Making Player the default also adds it to the menu.
@@ -757,6 +758,7 @@ int main(int argc, char **argv) {
     engine.rootContext()->setContextProperty("appMenu", &appMenu);
     engine.rootContext()->setContextProperty("defaultPlayer", &defaultPlayer);
     engine.rootContext()->setContextProperty("defaultAudioPlayer", &defaultAudioPlayer);
+    engine.rootContext()->setContextProperty("defaultOffer", &defaultOffer);
     engine.rootContext()->setContextProperty("onlineSubs", &onlineSubs);
     engine.rootContext()->setContextProperty("transcriptionModels", &transcriptionModels);
     engine.rootContext()->setContextProperty("transcription", &transcription);
