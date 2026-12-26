@@ -282,8 +282,8 @@ Rectangle {
         ScrollBar.vertical: ScrollBar { width: 7 }
         function toTop() { cancelFlick(); contentY = 0 }
 
-        // The history is capped at 50 entries. Measure each card so an expanded
-        // folder never changes the estimated height of unrelated cards.
+        // The history is capped at 50 entries. Each keeps its own place and height here,
+        // but only the cards near the viewport are loaded.
         Column {
             id: page
             width: cards.width
@@ -424,24 +424,114 @@ Rectangle {
                 }
             }
             Repeater {
+                id: cardSlots
                 objectName: "historyCards"
                 model: home.results.length
-                delegate: cardDelegate
+                delegate: CardSlot {}
             }
+        }
+    }
+    // Known card heights, by everything that decides them. Another width wraps every text again.
+    property var cardHeights: ({})
+    onWidthChanged: cardHeights = ({})
+    property real usualCardHeight: 190
+    // The card that has the keyboard, or -1. It stays the same while another window has it.
+    property int focusedCard: -1
+    readonly property Item focusItem: Window.activeFocusItem
+    onFocusItemChanged: {
+        if (!focusItem) return
+        let item = focusItem
+        while (item && item.parent !== page) item = item.parent
+        focusedCard = item?.index ?? -1
+    }
+    // Learn the heights of the other cards one by one, so scrolling to them doesn't move the list.
+    Timer {
+        interval: 16; repeat: true
+        running: !cards.moving && next() >= 0
+        function next() {
+            for (let i = 0; i < cardSlots.count; ++i) if (cardSlots.itemAt(i)?.guessed) return i
+            return -1
+        }
+        onTriggered: cardSlots.itemAt(next())?.measure()
+    }
+    component CardSlot: Item {
+        id: slot
+        required property int index
+        readonly property var modelData: home.results[index]
+        readonly property var group: modelData.group
+        readonly property var tv: {
+            const rev = tvmaze.revision
+            return !group.audio && tvmaze.enabled ? tvmaze.metadata(group.path, group.filenames, group.finished) : ({})
+        }
+        property Item card: null
+        property real space: home.usualCardHeight
+        property bool guessed: true
+        x: home.inset; width: cards.width - 2 * home.inset
+        height: card ? card.height : space
+        // Tab goes on to the next card, or around to the first or last. A screen reader can go to any of them.
+        readonly property bool wanted: index === 0 || index === cardSlots.count - 1 || shell.screenReader
+            || home.focusedCard >= 0 && Math.abs(index - home.focusedCard) <= 1
+            || y > 0 && y + space > cards.contentY - 240 && y < cards.contentY + cards.height + 240
+        readonly property string shape: JSON.stringify([width, home.narrow, tvmaze.options.posters, tv, group.audio, group.title,
+            group.show, group.artist, group.format, group.episodeLabel, group.chapter, group.duration > 0, group.place, group.placeText,
+            group.expanded ? group.files.length : -1, home.filtering ? modelData.rows.length : 0, group.history.length])
+        onWantedChanged: if (wanted) load(); else Qt.callLater(slot.unload)
+        onShapeChanged: recall()
+        Component.onCompleted: { recall(); if (wanted) load() }
+        // Calls that were put off can still arrive after the list has changed.
+        property bool gone: false
+        Component.onDestruction: gone = true
+        function recall() {
+            const known = home.cardHeights[shape]
+            guessed = !card && known === undefined
+            if (known !== undefined) space = known
+        }
+        // Returns how far off the space was.
+        function create() {
+            card = cardDelegate.createObject(slot, {slot: slot})
+            card.layOut()
+            return card.height - space
+        }
+        function load() {
+            if (card) return
+            const change = create()
+            if (guessed) Qt.callLater(slot.keepPlace, change)
+        }
+        function unload() {
+            if (!card || wanted || gone) return
+            remember()
+            card.destroy()
+            card = null
+        }
+        function remember() {
+            if (!card || gone) return
+            card.layOut()
+            home.cardHeights[shape] = space = card.height
+            home.usualCardHeight = card.summaryHeight
+            guessed = false
+        }
+        function measure() {
+            if (card) return remember()
+            const change = create()
+            unload()
+            keepPlace(change)
+        }
+        // A card above the viewport that turns out taller or shorter doesn't move what's on screen.
+        function keepPlace(change) {
+            if (!change || gone || y + height - change > cards.contentY) return
+            page.forceLayout()
+            cards.contentY += change
         }
     }
     Component {
         id: cardDelegate
         Rectangle {
             id: card
-            required property int index
-            readonly property var modelData: home.results[index]
-            readonly property var group: modelData.group
+            required property CardSlot slot
+            readonly property var modelData: slot.modelData
+            readonly property var group: slot.group
             readonly property bool multipleTracks: group.audio && group.history.length > 1
-            readonly property var tv: {
-                const rev = tvmaze.revision
-                return !group.audio && tvmaze.enabled ? tvmaze.metadata(group.path, group.filenames, group.finished) : ({})
-            }
+            readonly property var tv: slot.tv
             readonly property string nextFile: {
                 const rev = tvmaze.revision
                 if (group.audio || !tvmaze.options.order || !group.watched || !group.available) return group.next
@@ -452,12 +542,14 @@ Rectangle {
             readonly property int paddingX: home.narrow ? 13 : 22
             readonly property int paddingY: home.narrow ? 12 : 17
             readonly property int summaryHeight: Math.max(body.implicitHeight, group.audio ? art.width : 0) + 2 * paddingY
-            x: home.inset; width: cards.width - 2 * home.inset
+            width: slot.width
             height: summaryHeight + (fileList.visible ? fileList.height : 0)
+            onHeightChanged: if (!slot.gone) Qt.callLater(slot.remember)
+            function layOut() { body.ensurePolished() }
             radius: 16; color: ui.surface(.035)
             // Cards start at y = 0 until the column places them below the header.
-            readonly property bool nearby: home.visible && y > 0 && y + summaryHeight > cards.contentY - 240
-                && y < cards.contentY + cards.height + 240
+            readonly property bool nearby: home.visible && slot.y > 0 && slot.y + summaryHeight > cards.contentY - 240
+                && slot.y < cards.contentY + cards.height + 240
             function request() {
                 if (nearby && group && !group.audio && tvmaze.enabled) tvmaze.request(group.path)
             }
@@ -697,7 +789,7 @@ Rectangle {
                 group: card.group
                 rows: group.expanded ? group.files
                     : home.filtering && (!group.audio || card.multipleTracks) ? card.modelData.rows : []
-                viewport: cards
+                viewport: cards; cardY: card.slot.y
                 onOptions: entry => home.showOptions(entry)
             }
             Rectangle { anchors.fill: parent; radius: parent.radius; color: "transparent"; border.color: ui.surface(.13) }
