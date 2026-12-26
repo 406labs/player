@@ -26,9 +26,10 @@ ClipExport::ClipExport(Playback &player) : player(player) {
     previewTimer.setInterval(30);
     connect(&previewTimer, &QTimer::timeout, this, &ClipExport::updatePreview);
     connect(&process, &QProcess::readyReadStandardOutput, this, [this] {
-        if (probing) return;
+        if (phase != Export) return;
         while (process.canReadLine()) {
             const auto line = process.readLine();
+            watch.progress(line);
             if (!line.startsWith("out_time_us=")) continue;
             const double span = qMax(end() - start(), job.scanEnd);
             const double next = qMin(.99, line.mid(12).toDouble() / 1000000 / span);
@@ -50,8 +51,12 @@ ClipExport::ClipExport(Playback &player) : player(player) {
         finish(false);
     });
     connect(&process, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
-        if (probing && !cancelling) return run();
+        if (phase != Export && !cancelling && !stuck) return next();
         finish(code == 0 && status == QProcess::NormalExit);
+    });
+    connect(&watch, &ClipWatch::stuck, this, [this] {
+        stuck = true;
+        process.kill();
     });
 }
 
@@ -449,20 +454,27 @@ void ClipExport::launch(const QString &directory) {
     emit changed();
     emit availabilityChanged();
     job.lead = 0;
-    probing = false;
-    run();
+    job.steadyQuality = stuck = false;
+    phase = CheckEncoder;
+    process.start("ffmpeg", ClipFormat::encoderCheck());
+    watch.start();
 }
 
-void ClipExport::run() {
-    const bool found = probing && ClipFormat::foundKeyframe(process.readAllStandardOutput());
-    probing = !found && job.extendLead();
+void ClipExport::next() {
+    const auto printed = process.readAllStandardOutput();
+    if (phase == CheckEncoder) job.steadyQuality = ClipFormat::needsSteadyQuality(printed);
+    const bool found = phase == CheckKeyframe && ClipFormat::foundKeyframe(printed);
+    phase = !found && job.extendLead() ? CheckKeyframe : Export;
     log.clear();
-    process.start("ffmpeg", probing ? job.keyframeCheck() : job.arguments(QDir(staging->path())));
+    process.start("ffmpeg", phase == CheckKeyframe ? job.keyframeCheck() : job.arguments(QDir(staging->path())));
+    watch.start();
 }
 
 void ClipExport::finish(bool success) {
     if (!running()) return;
+    watch.stop();
     if (cancelling) error = tr("Export cancelled.");
+    else if (stuck) error = tr("Could not export the clip. FFmpeg stopped responding. Try a slightly different start or end.");
     else if (!success) error = tr("Could not export the clip. %1").arg(QString::fromUtf8(log).trimmed());
     else if (!job.subtitle.isEmpty()) {
         const QString kind = job.styled ? ".ass" : ".srt";
