@@ -1,5 +1,6 @@
 #include "FingerprintLibrary.h"
 #include "MediaExtraction.h"
+#include "MediaProcess.h"
 #include <QBuffer>
 #include <QCryptographicHash>
 #include <QDeadlineTimer>
@@ -7,7 +8,6 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QProcess>
 #include <QRegularExpression>
 #include <QSet>
 #include <algorithm>
@@ -260,8 +260,8 @@ public:
 
     QByteArray run(const QString &program, const QStringList &args, qint64 timeout = 60000) const {
         if (stopped() || timeout <= 0) return {};
-        QProcess process;
-        process.setStandardErrorFile(QProcess::nullDevice());
+        MediaProcess process;
+        process.setStandardErrorFile(MediaProcess::nullDevice());
         process.start(program,args);
         if (!process.waitForStarted(3000)) return {};
         QDeadlineTimer limit(timeout);

@@ -114,8 +114,8 @@ Loudness::Loudness(Apply apply) : apply(std::move(apply)) {
         done.insert(path);
         refresh();
     });
-    connect(&process, &QProcess::finished, this, &Loudness::finished);
-    connect(&process, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+    connect(&process, &MediaProcess::finished, this, &Loudness::finished);
+    connect(&process, &MediaProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
         if (error == QProcess::FailedToStart && !running.isEmpty()) fail();
     });
 }

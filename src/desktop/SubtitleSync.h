@@ -3,8 +3,8 @@
 #include "AudioWaveform.h"
 #include "DriftDetect.h"
 #include "PlaybackStore.h"
+#include "MediaProcess.h"
 #include <QObject>
-#include <QProcess>
 #include <QTemporaryDir>
 #include <optional>
 
@@ -136,7 +136,7 @@ private:
     void suggest();
     void offerFix(const SubtitleTiming &next, const QString &summary);
     void clearFix();
-    QProcess *listener = nullptr;
+    MediaProcess *listener = nullptr;
     unsigned detection = 0;
     // listening: any detection is running. interactive: the drawer asked and shows it.
     bool detectingDrift = false, listening = false, interactive = false, fixing = false;
@@ -151,6 +151,6 @@ private:
     QStringList searchText;
     QVariantList visibleRows;
     QMultiMap<double,int> starts;
-    QProcess *extractor = nullptr;
+    MediaProcess *extractor = nullptr;
     const AudioWaveform &wave;
 };
