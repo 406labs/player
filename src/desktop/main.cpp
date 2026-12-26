@@ -27,6 +27,9 @@
 #include "WindowsIntegration.h"
 #include "SingleInstance.h"
 #include "WindowPlacement.h"
+#ifdef Q_OS_MACOS
+#include "macos/AppNap.h"
+#endif
 #ifdef Q_OS_LINUX
 #include "LinuxAppearance.h"
 #include "linux/AudioPreviews.h"
@@ -414,6 +417,11 @@ int main(int argc, char **argv) {
     // Keep the smoke process out of the Dock, including during QApplication startup.
     const auto arguments = QList<QByteArray>(argv + 1, argv + argc);
     if (arguments.contains("--headless")) qputenv("QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM", "1");
+#ifdef Q_OS_MACOS
+    // About half a minute after launch, App Nap would stretch every short wait to about 100 ms,
+    // in mpv too. The window you watch in isn't slowed like that, so neither are the checks.
+    if (arguments.contains("--headless")) preventAppNap();
+#endif
 #ifdef Q_OS_WIN
     // player.exe is a GUI program, so Qt would send log messages to the debugger.
     // Headless runs report their checks through the log, so keep it on stderr.

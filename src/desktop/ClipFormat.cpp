@@ -77,6 +77,9 @@ QStringList ClipFormat::outputs() const {
 }
 
 namespace {
+// Sound that is finished before the picture and then copied into the same file.
+const QString joinedSound = ".sound.m4a";
+
 QString seconds(double time) { return QString::number(time, 'f', 6); }
 }
 
@@ -109,65 +112,72 @@ bool ClipFormat::needsSteadyQuality(const QByteArray &output) {
     return output.contains(" nmr ");
 }
 
-QStringList ClipFormat::arguments(const QDir &stage) const {
-    const auto from = seconds(range.start - lead);
-    QStringList args = {"-nostdin", "-hide_banner", "-loglevel", "error", "-nostats", "-progress", "pipe:1",
-                        "-filter_threads", "1", "-ss", from, "-i", source};
-    const bool external = mode != Video && !externalAudio.isEmpty();
-    if (external) args << "-ss" << from << "-i" << externalAudio;
-    // A distinct, unseeked input keeps captions that span the start of the cut.
-    if (!subtitle.isEmpty()) args << "-i" << subtitle;
-
+QList<QStringList> ClipFormat::exports(const QDir &stage) const {
+    const QStringList common = {"-nostdin", "-hide_banner", "-loglevel", "error", "-nostats", "-progress", "pipe:1",
+                                "-filter_threads", "1"};
+    const QStringList unlabeled = {"-map_metadata", "-1", "-map_chapters", "-1"};
+    const QStringList from = {"-ss", seconds(range.start - lead)};
     // The filters end the clip instead of -t. Close to the end of a file, -t can leave FFmpeg waiting forever
     // for sound that it has read but no longer needs.
-    const QString trim = "trim=end=" + seconds(range.end - range.start + lead);
-    QStringList soundFilters = {'a' + trim};
-    // FFmpeg doesn't name the layout of TTA sound with one or five channels, and its AAC encoder rejects
-    // that. These are the layouts TTA can have, so the filter names those two and leaves the rest alone.
-    if (audioCodec == "tta")
-        soundFilters << "aformat=channel_layouts=mono|stereo|2.1|quad|5.0|5.1|6.1(back)|7.1(wide-side)";
+    const QString end = "end=" + seconds(range.end - range.start + lead);
+    const QString sound = stage.filePath(mode == Joined ? joinedSound : name + ".m4a");
+    QList<QStringList> runs;
+
     if (mode != Video) {
+        QStringList filters = {"atrim=" + end};
+        // FFmpeg doesn't name the layout of TTA sound with one or five channels, and its AAC encoder rejects
+        // that. These are the layouts TTA can have, so the filter names those two and leaves the rest alone.
+        if (audioCodec == "tta")
+            filters << "aformat=channel_layouts=mono|stereo|2.1|quad|5.0|5.1|6.1(back)|7.1(wide-side)";
+        // The loopback decoder fails without any sound, so a clip from a silent stretch gets a single sample.
+        filters << "apad=whole_len=1";
         // Apple's players close a gap in the sound, which puts the rest early, so fill it with silence. FFmpeg
         // rebuilds these filters when a recording changes channel layout, and would miss a gap in the same place.
         // As in MediaExtraction::timedAudio, a loopback decoder feeds a second filter that is never rebuilt.
-        // A file without a picture starts at its first sound, so there a late start needs silence too.
-        args << "-map" << QString("%1:%2").arg(external ? 1 : 0).arg(audioStream) << "-af" << soundFilters.join(',')
-             << "-c:a" << "pcm_f32le" << "-f" << "null" << "-" << "-dec" << "0:0" << "-filter_complex"
-             << QString("[dec:0]aresample=async=1%1[sound]").arg(mode == Joined ? "" : ":first_pts=0");
-    }
-
-    auto media = [&](bool video, bool audio, const QString &file) {
+        // This has to be a run of its own. FFmpeg pauses the second filter while sound is ahead of another output,
+        // such as the picture, and if silence is left in it then, the whole export can wait forever.
+        auto args = common + from + QStringList{"-i", externalAudio.isEmpty() ? source : externalAudio,
+            "-map", QString("0:%1").arg(audioStream), "-af", filters.join(','), "-c:a", "pcm_f32le", "-f", "null", "-",
+            "-dec", "0:0", "-filter_complex", "[dec:0]aresample=async=1:first_pts=0[sound]"};
         if (lead > 0) args << "-ss" << seconds(lead);
-        args << "-map_metadata" << "-1" << "-map_chapters" << "-1";
-        if (video) {
-            args << "-map" << QString("0:%1").arg(videoStream) << "-c:v" << "libx264" << "-preset" << "fast"
-                 << "-crf" << "18" << "-threads" << "2" << "-vf" << trim + ",scale=trunc(iw/2)*2:trunc(ih/2)*2"
-                 << "-pix_fmt" << "yuv420p";
-        } else args << "-vn";
-        if (audio) {
-            args << "-map" << "[sound]" << "-c:a" << "aac";
-            // At this quality mono and stereo take about as much space as at 192 kbit/s, or up to twice as much.
-            if (steadyQuality) args << "-q:a" << "4";
-            else args << "-b:a" << "192k";
-        } else args << "-an";
-        args << "-sn" << "-dn" << "-movflags" << "+faststart" << "-n" << stage.filePath(file);
-    };
-    if (mode != Audio) media(true, mode == Joined, name + ".mp4");
-    if (mode == Audio || mode == Separate) media(false, true, name + ".m4a");
+        args << unlabeled << "-map" << "[sound]" << "-c:a" << "aac";
+        // At this quality mono and stereo take about as much space as at 192 kbit/s, or up to twice as much.
+        if (steadyQuality) args << "-q:a" << "4";
+        else args << "-b:a" << "192k";
+        runs << args + QStringList{"-movflags", "+faststart", "-n", sound};
+    }
+    if (mode == Audio && subtitle.isEmpty()) return runs;
+
+    auto args = common;
+    int inputs = 0;
+    if (mode != Audio) args << from << "-i" << source, ++inputs;
+    if (mode == Joined) args << "-i" << sound, ++inputs;
+    // A distinct, unseeked input keeps captions that span the start of the cut.
+    if (!subtitle.isEmpty()) args << "-i" << subtitle;
+    if (mode != Audio) {
+        // Output -ss would also cut the start of the finished sound, which the lead isn't part of.
+        const QString cut = lead > 0 ? QString("trim=start=%1:%2,setpts=PTS-%1/TB").arg(seconds(lead), end) : "trim=" + end;
+        args << unlabeled << "-map" << QString("0:%1").arg(videoStream) << "-c:v" << "libx264" << "-preset" << "fast"
+             << "-crf" << "18" << "-threads" << "2" << "-vf" << cut + ",scale=trunc(iw/2)*2:trunc(ih/2)*2"
+             << "-pix_fmt" << "yuv420p";
+        if (mode == Joined) args << "-map" << "1:0" << "-c:a" << "copy";
+        else args << "-an";
+        args << "-sn" << "-dn" << "-movflags" << "+faststart" << "-n" << stage.filePath(name + ".mp4");
+    }
     if (!subtitle.isEmpty()) {
         const QString stream = subtitleStream < 0 ? "s:0" : QString::number(subtitleStream);
-        args << "-t" << seconds(scanEnd) << "-map" << QString("%1:%2").arg(external ? 2 : 1).arg(stream)
-             << "-map_metadata" << "-1" << "-map_chapters" << "-1" << "-vn" << "-an" << "-dn"
-             << "-c:s" << (copySrt ? "copy" : styled ? "ass" : "srt")
+        args << "-t" << seconds(scanEnd) << "-map" << QString("%1:%2").arg(inputs).arg(stream) << unlabeled
+             << "-vn" << "-an" << "-dn" << "-c:s" << (copySrt ? "copy" : styled ? "ass" : "srt")
              << "-n" << stage.filePath(styled ? ".subtitle-source.ass" : ".subtitle-source.srt");
     }
-    return args;
+    return runs << args;
 }
 
 QString ClipFormat::publish(QTemporaryDir &stage) const {
     if (!stage.isValid()) return {};
     for (const QString &file : outputs())
         if (QFileInfo(stage.filePath(file)).size() <= 0) return {};
+    if (QFile::exists(stage.filePath(joinedSound)) && !QFile::remove(stage.filePath(joinedSound))) return {};
     QDir parent = QFileInfo(stage.path()).dir();
     for (int i = 1; i <= 10000; ++i) {
         const QString path = parent.filePath(i == 1 ? name : name + QString(" (%1)").arg(i));

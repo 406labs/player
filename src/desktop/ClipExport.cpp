@@ -31,8 +31,10 @@ ClipExport::ClipExport(Playback &player) : player(player) {
             const auto line = process.readLine();
             watch.progress(line);
             if (!line.startsWith("out_time_us=")) continue;
-            const double span = qMax(end() - start(), job.scanEnd);
-            const double next = qMin(.99, line.mid(12).toDouble() / 1000000 / span);
+            const bool last = runs.isEmpty();
+            const double span = last ? qMax(end() - start(), job.scanEnd) : end() - start();
+            const double part = qBound(0., line.mid(12).toDouble() / 1000000 / span, 1.);
+            const double next = finished + ((last ? .99 : soundShare) - finished) * part;
             if (next <= progress) continue;
             progress = next;
             emit progressChanged();
@@ -51,8 +53,9 @@ ClipExport::ClipExport(Playback &player) : player(player) {
         finish(false);
     });
     connect(&process, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
-        if (phase != Export && !cancelling && !stuck) return next();
-        finish(code == 0 && status == QProcess::NormalExit);
+        const bool success = code == 0 && status == QProcess::NormalExit;
+        if (!cancelling && !stuck && (phase != Export || (success && !runs.isEmpty()))) return next();
+        finish(success);
     });
     connect(&watch, &ClipWatch::stuck, this, [this] {
         stuck = true;
@@ -463,10 +466,14 @@ void ClipExport::launch(const QString &directory) {
 void ClipExport::next() {
     const auto printed = process.readAllStandardOutput();
     if (phase == CheckEncoder) job.steadyQuality = ClipFormat::needsSteadyQuality(printed);
-    const bool found = phase == CheckKeyframe && ClipFormat::foundKeyframe(printed);
-    phase = !found && job.extendLead() ? CheckKeyframe : Export;
+    if (phase != Export) {
+        const bool found = phase == CheckKeyframe && ClipFormat::foundKeyframe(printed);
+        phase = !found && job.extendLead() ? CheckKeyframe : Export;
+        if (phase == Export) runs = job.exports(QDir(staging->path()));
+        finished = 0;
+    } else finished = soundShare;
     log.clear();
-    process.start("ffmpeg", phase == CheckKeyframe ? job.keyframeCheck() : job.arguments(QDir(staging->path())));
+    process.start("ffmpeg", phase == CheckKeyframe ? job.keyframeCheck() : runs.takeFirst());
     watch.start();
 }
 

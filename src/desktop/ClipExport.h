@@ -84,6 +84,10 @@ private:
     bool editing = false, armed = false, cancelling = false, quick = false, stuck = false;
     // Two short checks can come before the export itself.
     enum { CheckEncoder, CheckKeyframe, Export } phase = Export;
+    // The runs after the current one. Sound takes about a tenth of the time when a picture follows.
+    QList<QStringList> runs;
+    static constexpr double soundShare = .1;
+    double finished = 0;
     QTimer previewTimer;
     QElapsedTimer elapsed;
     SubtitleTiming timing;
