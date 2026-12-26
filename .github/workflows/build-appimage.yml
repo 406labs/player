@@ -38,13 +38,14 @@ jobs:
           key: appimage-deps-${{ matrix.os }}-${{ hashFiles('src/desktop/update/prepare-appimage.sh', 'src/desktop/update/appimage-requirements.txt') }}
       # Player's compiled objects, mostly whisper.cpp and llama.cpp. Like the libraries, only
       # pushes to main save them, and tags compile everything.
+      # The slash ends the runner name, so ubuntu-24.04 never restores ubuntu-24.04-arm's objects.
       - name: Restore Player's compiled objects
         if: ${{ !startsWith(github.ref, 'refs/tags/') }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/appimage-ccache
-          key: appimage-ccache-${{ matrix.os }}-${{ github.sha }}
-          restore-keys: appimage-ccache-${{ matrix.os }}-
+          key: appimage-ccache-${{ matrix.os }}/${{ github.sha }}
+          restore-keys: appimage-ccache-${{ matrix.os }}/
       - name: Build on the oldest supported Ubuntu
         env:
           IMAGE: ${{ matrix.oldest }}
@@ -87,7 +88,7 @@ jobs:
         if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         with:
           path: ${{ runner.temp }}/appimage-ccache
-          key: appimage-ccache-${{ matrix.os }}-${{ github.sha }}
+          key: appimage-ccache-${{ matrix.os }}/${{ github.sha }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: player-AppImage-${{ runner.arch }}
