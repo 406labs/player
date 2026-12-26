@@ -146,7 +146,7 @@ bool AudioEqualizer::write(const Sound &start) {
 
 bool AudioEqualizer::begin(bool hasAudio) {
     active = hasAudio;
-    installed = false;
+    installed = awaiting = false;
     mix.clear();
     if (!active) return false;
     format = property("audio-out-params/format");
@@ -180,6 +180,14 @@ void AudioEqualizer::setSound(const Sound &value) {
 }
 
 void AudioEqualizer::settle() {
+    if (active && awaiting) {
+        const auto from = property("audio-params/channels"), to = property("audio-out-params/channels");
+        if (!from.isEmpty() && !to.isEmpty()) {
+            awaiting = false;
+            mix = mixdown(from, to);
+            if (!mix.isEmpty()) write(sound);
+        }
+    }
     if (!installed || !pending) return;
     // A band moves without a jump only once it has heard some of the sound. Until then,
     // the next call tries again.
@@ -232,6 +240,9 @@ void AudioEqualizer::outputChanged() {
     format = property("audio-out-params/format");
     const auto from = property("audio-params/channels"), to = property("audio-out-params/channels");
     if (!from.isEmpty() && !to.isEmpty()) mix = mixdown(from, to);
+    // mpv sends this before it knows a new track's layout. If it then keeps the output open, it
+    // never reports the layout, so settle() looks for it. A mix already in place can stay.
+    awaiting = from.isEmpty() && mix.isEmpty() && !property("current-tracks/audio/id").isEmpty();
     // Real surround, or another track, can make the filters unnecessary. Any other
     // change here doesn't hide a removal.
     if (installed && writtenMix != mix) commit();

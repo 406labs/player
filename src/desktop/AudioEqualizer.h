@@ -25,7 +25,8 @@ public:
 
     explicit AudioEqualizer(mpv_handle *mpv) : mpv(mpv) {}
     // Moves filters already playing to the new sound without a break. New ones start flat
-    // and move once they have received audio, so call settle() until then.
+    // and move once they have received audio, so call settle() until then. It also mixes a
+    // new track whose layout mpv didn't know in time for outputChanged().
     void setSound(const Sound &value);
     void settle();
     // The sound the filters are set to now, which mpv's list of filters doesn't show.
@@ -79,5 +80,5 @@ private:
     QByteArray format;
     double volume = 1, appliedCeiling = 1, writtenCeiling = 1;
     double level = 0, appliedGain = 0, writtenGain = 0;
-    bool active = false, installed = false, pending = false;
+    bool active = false, installed = false, pending = false, awaiting = false;
 };
