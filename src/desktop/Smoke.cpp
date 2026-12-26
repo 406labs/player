@@ -58,6 +58,9 @@
 #include <thread>
 #include "PlaybackSoak.h"
 #include "RenderBenchmark.h"
+#ifdef Q_OS_MACOS
+#include "macos/Dock.h"
+#endif
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
 #include <QEventLoop>
@@ -195,6 +198,10 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
     if (!video || !rail) return 2;
     auto *functions = gl.functions();
     qInfo("Qt %s, GL %s, renderer %s", qVersion(), functions->glGetString(GL_VERSION), functions->glGetString(GL_RENDERER));
+#ifdef Q_OS_MACOS
+    if (shownInDock()) { qCritical("FAIL a headless run stays out of the Dock"); return 1; }
+    qInfo("PASS a headless run stays out of the Dock");
+#endif
     std::unique_ptr<QOpenGLFramebufferObject> target;
     const auto frame = [&] {
         gl.makeCurrent(&surface);
