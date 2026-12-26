@@ -175,8 +175,25 @@ jobs:
         with:
           path: .ccache
           key: ccache-${{ matrix.os }}/${{ github.sha }}
-      - name: Rehearse Windows portable upgrade and recovery
+      # The upgrade rehearsal and the installer checks take about 3 minutes and test the
+      # packaging and update scripts. Pull requests run them only when they change those.
+      - name: Decide whether to rehearse Windows upgrades
+        id: upgrades
         if: runner.os == 'Windows'
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          check=true
+          if [[ $EVENT == pull_request ]]; then
+            # A pull request checks out its merge into the base, whose first parent is the base.
+            git fetch --quiet --no-tags --depth=2 origin "$GITHUB_SHA"
+            changed=$(git diff --name-only HEAD^1 HEAD)
+            grep -qE '^(src/desktop/(qualify\.sh|update/(windows|prepare-msi|qualify-msi|rehearse)|Update|Installation)|\.github/workflows/(build-player|release)\.yml)' <<< "$changed" || check=false
+          fi
+          echo "check=$check" >> "$GITHUB_OUTPUT"
+      - name: Rehearse Windows portable upgrade and recovery
+        if: steps.upgrades.outputs.check == 'true'
         shell: pwsh
         working-directory: src/desktop
         run: python update/rehearse.py preview Windows "$env:RUNNER_ARCH"
@@ -191,13 +208,17 @@ jobs:
         run: |
           dotnet tool install --global wix --version 5.0.2
           "$env:USERPROFILE\.dotnet\tools" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
-      - name: Build and qualify the Windows Installer package
+      # Every build packages the MSI, since the update package needs it.
+      - name: Build the Windows Installer package
         if: runner.os == 'Windows'
         shell: pwsh
         working-directory: src/desktop
-        run: |
-          ./update/prepare-msi.ps1 -Build build -Payload preview/Player -Output preview/Player-local.msi -Arch $env:RUNNER_ARCH
-          ./update/qualify-msi.ps1 -Build build -Preview preview -Arch $env:RUNNER_ARCH
+        run: ./update/prepare-msi.ps1 -Build build -Payload preview/Player -Output preview/Player-local.msi -Arch $env:RUNNER_ARCH
+      - name: Install, upgrade and remove the Windows Installer package
+        if: steps.upgrades.outputs.check == 'true'
+        shell: pwsh
+        working-directory: src/desktop
+        run: ./update/qualify-msi.ps1 -Build build -Preview preview -Arch $env:RUNNER_ARCH
       - name: Verify and name update package
         shell: bash
         working-directory: src/desktop
