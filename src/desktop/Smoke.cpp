@@ -15,6 +15,11 @@
 #include "Navigation.h"
 #include "Preferences.h"
 #include "ReleaseNotes.h"
+#ifdef Q_OS_MACOS
+#include "macos/MenuChecks.h"
+#include <QApplication>
+#include <QMenu>
+#endif
 #include <QFileInfo>
 #include <QAnimationDriver>
 #include <QPointer>
@@ -2208,6 +2213,9 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         })) return false;
         player.open(originalFile);
         if (!until("video from home", [&] { return player.loaded && player.hasVideo && player.episode == 0; })) return false;
+#ifdef Q_OS_MACOS
+#include "MacMenuChecks.inc"
+#endif
 #include "PlaybackKeysChecks.inc"
 #include "WheelVolumeChecks.inc"
 #include "IdleCursorChecks.inc"
