@@ -1,0 +1,81 @@
+name: Build AppImage
+
+# Builds the AppImages on the oldest Ubuntu each supports, then checks them on
+# clean Ubuntu and Fedora systems.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  appimage:
+    name: AppImage on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # Each builds on the oldest Ubuntu it supports. Qt's ARM64 binaries need glibc 2.38.
+        include:
+          - os: ubuntu-24.04
+            oldest: ubuntu:22.04
+          - os: ubuntu-24.04-arm
+            oldest: ubuntu:24.04
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build on the oldest supported Ubuntu
+        env:
+          IMAGE: ${{ matrix.oldest }}
+        run: |
+          bash src/desktop/update/pull-ci-image.sh "$IMAGE"
+          docker run --rm -v "$PWD:/player" -w /player/src/desktop "$IMAGE" \
+            bash update/prepare-appimage.sh dist -DPLAYER_DEV_BUILD=OFF
+      - name: Check a clean Ubuntu 22.04
+        if: matrix.oldest == 'ubuntu:22.04'
+        run: |
+          docker run --rm -v "$PWD:/player:ro" -w /player/src/desktop -e DEBIAN_FRONTEND=noninteractive \
+            ubuntu:22.04 bash -ec '
+              bash update/apt-update.sh
+              apt-get install -y --no-install-recommends \
+                xvfb xauth weston fonts-dejavu-core dbus gnome-keyring python3-gi \
+                libgl1-mesa-dri libgl1 libegl1 libgbm1 libasound2 libharfbuzz0b libfribidi0 libfontconfig1 \
+                libsm6 libx11-xcb1 libxcb-dri3-0 libwayland-client0
+              bash update/qualify-appimage.sh dist/*.AppImage
+            '
+      - name: Check a clean Ubuntu 24.04
+        run: |
+          bash src/desktop/update/pull-ci-image.sh ubuntu:24.04
+          docker run --rm -v "$PWD:/player:ro" -w /player/src/desktop -e DEBIAN_FRONTEND=noninteractive \
+            ubuntu:24.04 bash -ec '
+              bash update/apt-update.sh
+              apt-get install -y --no-install-recommends \
+                xvfb xauth weston fonts-dejavu-core dbus-daemon gnome-keyring python3-gi \
+                libgl1-mesa-dri libgl1 libegl1 libgbm1 libasound2t64 libharfbuzz0b libfribidi0 libfontconfig1 \
+                libsm6 libx11-xcb1 libxcb-dri3-0 libwayland-client0
+              bash update/qualify-appimage.sh dist/*.AppImage
+              # A release carries the launcher as checked in. A build made from source says Player Dev.
+              image=$(realpath dist/*.AppImage)
+              (cd "$(mktemp -d)" && "$image" --appimage-extract >/dev/null && cmp squashfs-root/player.desktop /player/src/desktop/player.desktop)
+            '
+      - name: Check the current Fedora, mounting the AppImage as a desktop does
+        run: |
+          bash src/desktop/update/pull-ci-image.sh fedora:latest
+          docker run --rm -v "$PWD:/player:ro" -w /player/src/desktop \
+            --device /dev/fuse --cap-add SYS_ADMIN --security-opt apparmor=unconfined fedora:latest bash -ec '
+              dnf install -y --setopt=install_weak_deps=False \
+                xorg-x11-server-Xvfb xorg-x11-xauth weston dejavu-sans-fonts dbus-daemon gnome-keyring python3-gobject-base \
+                mesa-dri-drivers mesa-libGL mesa-libEGL mesa-libgbm alsa-lib harfbuzz fribidi fontconfig \
+                libSM libX11-xcb libwayland-client libxcb fuse3 findutils
+              bash update/qualify-appimage.sh dist/*.AppImage
+            '
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: player-AppImage-${{ runner.arch }}
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+          path: src/desktop/dist/*
+

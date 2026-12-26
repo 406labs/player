@@ -1,5 +1,9 @@
 name: Player desktop
 
+# Pull requests build Ubuntu and Windows on x64, where GitHub has the most
+# runners. mac-pr.yml adds the Mac build when a change touches Mac code, and
+# appimage-pr.yml adds the AppImages when a change touches their packaging.
+# Pushes to main, tags and manual runs build and check every platform.
 on:
   # A release PR that only bumps the version and adds notes skips this. The
   # release-notes workflow checks those files, and the push to main and the
@@ -11,6 +15,7 @@ on:
       - "!src/desktop/VERSION.txt"
       - "!src/desktop/RELEASES.md"
       - ".github/workflows/release.yml"
+      - ".github/workflows/build-player.yml"
   push:
     branches: [main]
     tags: ["v*"]
@@ -29,264 +34,49 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  preview:
-    name: Player on ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-15, ubuntu-24.04, ubuntu-24.04-arm, windows-2025, windows-11-arm]
-    # GitHub gives up on a Mac job after about 15 minutes without a free runner.
-    # mac-fallback.yml then reruns it, and reruns use a paid Blacksmith Mac.
-    runs-on: ${{ matrix.os == 'macos-15' && github.run_attempt > 1 && 'blacksmith-6vcpu-macos-15' || matrix.os }}
-    timeout-minutes: 60
-    env:
-      PLAYER_QT_SOAK_SECONDS: "90"
-      HOMEBREW_NO_AUTO_UPDATE: "1"
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Match the tag to the packaged version
-        if: github.ref_type == 'tag'
-        shell: bash
-        run: test "$GITHUB_REF_NAME" = "$(bash src/desktop/update/release-tag.sh)"
-      - name: Qualify macOS bundle
-        if: runner.os == 'macOS'
-        # Hosted Macs use Apple's software OpenGL renderer. Avoid emulating
-        # mpv's GPU filters on the CPU while exercising the real Qt scene.
-        env:
-          PLAYER_QT_SOFTWARE_VIDEO: "1"
-          MACOSX_DEPLOYMENT_TARGET: "15.0"
-        working-directory: src/desktop
-        run: |
-          # Blacksmith's image is months old, and so is its Homebrew package list.
-          # Refresh it so both runners package the same Qt and codecs.
-          if [[ $RUNNER_NAME == blacksmith-* ]]; then brew update; fi
-          brew install qtdeclarative qtsvg mpv ffmpeg chromaprint
-          bash qualify.sh build preview
-      - name: Qualify Ubuntu DEB
-        if: runner.os == 'Linux'
-        working-directory: src/desktop
-        # Match the VM's Qt and mpv packages. Xvfb uses software OpenGL.
-        run: |
-          bash update/pull-ci-image.sh ubuntu:26.04
-          docker run --rm -v "$PWD:/src" -w /src -e PLAYER_QT_SOAK_SECONDS -e RUNNER_ARCH \
-            -e DEBIAN_FRONTEND=noninteractive ubuntu:26.04 bash -ec '
-              bash update/apt-update.sh
-              apt-get install -y --no-install-recommends \
-                ca-certificates curl python3 cmake build-essential qt6-declarative-dev libqt6opengl6-dev \
-                libmpv-dev libchromaprint-dev libssl-dev ffmpeg libavformat-dev libavcodec-dev libswscale-dev libswresample-dev qt6-qpa-plugins \
-                qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts \
-                qml6-module-qtquick-templates qml6-module-qtquick-window qml6-module-qtqml-workerscript \
-                libgl1-mesa-dri libxcb-cursor0 xvfb xauth fonts-dejavu-core fonts-noto-cjk dbus-daemon dpkg-dev file
-              bash qualify.sh build preview -DPLAYER_DEV_BUILD=OFF
-              python3 update/rehearse.py preview Linux "$RUNNER_ARCH"
-            '
-      - name: Install and remove the DEB in a clean Ubuntu container
-        if: runner.os == 'Linux'
-        working-directory: src/desktop
-        run: |
-          docker run --rm -v "$PWD:/src:ro" -w /src -e DEBIAN_FRONTEND=noninteractive \
-            ubuntu:26.04 bash -ec '
-              bash update/apt-update.sh
-              apt-get install -y --no-install-recommends /src/preview/*.deb \
-                xvfb xauth fonts-dejavu-core desktop-file-utils python3-nautilus gir1.2-gdkpixbuf-2.0
-              desktop-file-validate /usr/share/applications/player.desktop
-              # A release installs the launcher as checked in. A build made from source says Player Dev.
-              cmp /usr/share/applications/player.desktop player.desktop
-              test -s /usr/share/icons/hicolor/512x512/apps/player.png
-              test -s /usr/share/player/NotoSansCJK-Regular.ttc
-              test -x /usr/bin/player-audio-thumbnailer
-              /usr/bin/player-whisper --version
-              /usr/bin/player-translate --version
-              grep -Fq llama.cpp /usr/share/doc/player/copyright
-              grep -Fq whisper.cpp /usr/share/doc/player/copyright
-              test -s /usr/share/thumbnailers/player-audio.thumbnailer
-              python3 -B linux/test_emblem.py /usr/share/applications/player.desktop /usr/share/nautilus-python/extensions
-              xvfb-run -a bash smoke.sh /usr/bin/player
-              apt-get remove -y player
-              test ! -e /usr/bin/player
-              test ! -e /usr/bin/player-audio-thumbnailer
-              test ! -e /usr/bin/player-whisper
-              test ! -e /usr/bin/player-translate
-              test ! -e /usr/share/thumbnailers/player-audio.thumbnailer
-              test ! -e /usr/share/applications/player.desktop
-              test ! -e /usr/share/nautilus-python/extensions/player_emblem.py
-            '
-      # Setting up MSYS2 syncs pacman's databases. The sync sometimes fails for reasons
-      # unrelated to the change: a mirror stalls, or on windows-11-arm the first start
-      # imports MSYS2's signing keys but stops before it trusts them. Retry once from a
-      # fresh installation, which runs the first start again. Reusing the folder keeps
-      # the package cache, whose key includes the path.
-      - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
-        id: msys2
-        if: runner.os == 'Windows'
-        continue-on-error: true
-        with: &msys2
-          msystem: ${{ runner.arch == 'ARM64' && 'CLANGARM64' || 'CLANG64' }}
-          update: true
-          pacboy: >-
-            clang:p llvm:p cmake:p ninja:p qt6-declarative:p qt6-svg:p
-            mpv:p ffmpeg:p chromaprint:p mesa:p openssl:p
-      - name: Remove the failed MSYS2 installation
-        if: steps.msys2.outcome == 'failure'
-        shell: pwsh
-        run: |
-          "::warning::MSYS2 setup failed. Retrying from a fresh installation in 60 seconds."
-          $root = Join-Path $env:RUNNER_TEMP msys64
-          Get-Process | Where-Object { $_.Path -like "$root\*" } | Stop-Process -Force
-          if (Test-Path $root) { Remove-Item -Recurse -Force $root }
-          Start-Sleep -Seconds 60
-      - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
-        if: steps.msys2.outcome == 'failure'
-        with: *msys2
-      - name: Qualify Windows ZIP
-        if: runner.os == 'Windows'
-        shell: msys2 {0}
-        working-directory: src/desktop
-        run: bash qualify.sh build preview -DPLAYER_DEV_BUILD=OFF
-      - name: Rehearse Windows portable upgrade and recovery
-        if: runner.os == 'Windows'
-        shell: pwsh
-        working-directory: src/desktop
-        run: python update/rehearse.py preview Windows "$env:RUNNER_ARCH"
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        if: runner.os == 'Windows'
-        with:
-          dotnet-version: 8.0.x
-      - name: Install WiX Toolset v5
-        if: runner.os == 'Windows'
-        shell: pwsh
-        # v5 predates the Open Source Maintenance Fee that WiX v6 introduced.
-        run: |
-          dotnet tool install --global wix --version 5.0.2
-          "$env:USERPROFILE\.dotnet\tools" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
-      - name: Build and qualify the Windows Installer package
-        if: runner.os == 'Windows'
-        shell: pwsh
-        working-directory: src/desktop
-        run: |
-          ./update/prepare-msi.ps1 -Build build -Payload preview/Player -Output preview/Player-local.msi -Arch $env:RUNNER_ARCH
-          ./update/qualify-msi.ps1 -Build build -Preview preview -Arch $env:RUNNER_ARCH
-      - name: Verify and name update package
-        shell: bash
-        working-directory: src/desktop
-        # Windows and Linux builds are Player Dev unless configured as a release. The Mac
-        # bundle is always Player Dev, and packaging Player.app below checks what it removes.
-        run: |
-          if [[ $RUNNER_OS != macOS ]]; then grep -q '^PLAYER_DEV_BUILD:BOOL=OFF' build/CMakeCache.txt; fi
-          bash update/prepare-release.sh preview "$RUNNER_OS" "$RUNNER_ARCH" dist
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        if: runner.os == 'macOS'
-        with:
-          python-version: "3.13"
-      - name: Package Player.app, the macOS release
-        if: runner.os == 'macOS'
-        # Packaging checks the bundled libraries again, as strictly as qualification did.
-        env:
-          MACOSX_DEPLOYMENT_TARGET: "15.0"
-        working-directory: src/desktop
-        run: |
-          bash update/prepare-successor-mac.sh "preview/Player Dev.app" successor
-          python3 update/rehearse.py successor macOS "$RUNNER_ARCH" --successor
-          python3 -m pip install --require-hashes -r update/dmg-requirements.txt
-          bash update/prepare-dmg.sh successor
-          cp successor/*.zip successor/*.dmg successor/*.sha256 dist/
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: player-${{ runner.os }}-${{ runner.arch }}
-          if-no-files-found: error
-          retention-days: 7
-          compression-level: 0
-          path: src/desktop/dist/*
+  player:
+    uses: ./.github/workflows/build-player.yml
+    with:
+      platforms: >-
+        ${{ github.event_name == 'pull_request'
+          && '["ubuntu-24.04", "windows-2025"]'
+          || '["ubuntu-24.04", "ubuntu-24.04-arm", "windows-2025", "windows-11-arm"]' }}
+      full: ${{ github.event_name != 'pull_request' }}
+
+  # The Mac build is its own job, so mac-fallback.yml's rerun repeats only the Mac.
+  mac:
+    if: github.event_name != 'pull_request'
+    uses: ./.github/workflows/build-player.yml
+    with:
+      platforms: '["macos-15"]'
 
   appimage:
-    name: AppImage on ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        # Each builds on the oldest Ubuntu it supports. Qt's ARM64 binaries need glibc 2.38.
-        include:
-          - os: ubuntu-24.04
-            oldest: ubuntu:22.04
-          - os: ubuntu-24.04-arm
-            oldest: ubuntu:24.04
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Build on the oldest supported Ubuntu
-        env:
-          IMAGE: ${{ matrix.oldest }}
-        run: |
-          bash src/desktop/update/pull-ci-image.sh "$IMAGE"
-          docker run --rm -v "$PWD:/player" -w /player/src/desktop "$IMAGE" \
-            bash update/prepare-appimage.sh dist -DPLAYER_DEV_BUILD=OFF
-      - name: Check a clean Ubuntu 22.04
-        if: matrix.oldest == 'ubuntu:22.04'
-        run: |
-          docker run --rm -v "$PWD:/player:ro" -w /player/src/desktop -e DEBIAN_FRONTEND=noninteractive \
-            ubuntu:22.04 bash -ec '
-              bash update/apt-update.sh
-              apt-get install -y --no-install-recommends \
-                xvfb xauth weston fonts-dejavu-core dbus gnome-keyring python3-gi \
-                libgl1-mesa-dri libgl1 libegl1 libgbm1 libasound2 libharfbuzz0b libfribidi0 libfontconfig1 \
-                libsm6 libx11-xcb1 libxcb-dri3-0 libwayland-client0
-              bash update/qualify-appimage.sh dist/*.AppImage
-            '
-      - name: Check a clean Ubuntu 24.04
-        run: |
-          bash src/desktop/update/pull-ci-image.sh ubuntu:24.04
-          docker run --rm -v "$PWD:/player:ro" -w /player/src/desktop -e DEBIAN_FRONTEND=noninteractive \
-            ubuntu:24.04 bash -ec '
-              bash update/apt-update.sh
-              apt-get install -y --no-install-recommends \
-                xvfb xauth weston fonts-dejavu-core dbus-daemon gnome-keyring python3-gi \
-                libgl1-mesa-dri libgl1 libegl1 libgbm1 libasound2t64 libharfbuzz0b libfribidi0 libfontconfig1 \
-                libsm6 libx11-xcb1 libxcb-dri3-0 libwayland-client0
-              bash update/qualify-appimage.sh dist/*.AppImage
-              # A release carries the launcher as checked in. A build made from source says Player Dev.
-              image=$(realpath dist/*.AppImage)
-              (cd "$(mktemp -d)" && "$image" --appimage-extract >/dev/null && cmp squashfs-root/player.desktop /player/src/desktop/player.desktop)
-            '
-      - name: Check the current Fedora, mounting the AppImage as a desktop does
-        run: |
-          bash src/desktop/update/pull-ci-image.sh fedora:latest
-          docker run --rm -v "$PWD:/player:ro" -w /player/src/desktop \
-            --device /dev/fuse --cap-add SYS_ADMIN --security-opt apparmor=unconfined fedora:latest bash -ec '
-              dnf install -y --setopt=install_weak_deps=False \
-                xorg-x11-server-Xvfb xorg-x11-xauth weston dejavu-sans-fonts dbus-daemon gnome-keyring python3-gobject-base \
-                mesa-dri-drivers mesa-libGL mesa-libEGL mesa-libgbm alsa-lib harfbuzz fribidi fontconfig \
-                libSM libX11-xcb libwayland-client libxcb fuse3 findutils
-              bash update/qualify-appimage.sh dist/*.AppImage
-            '
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: player-AppImage-${{ runner.arch }}
-          if-no-files-found: error
-          retention-days: 7
-          compression-level: 0
-          path: src/desktop/dist/*
+    if: github.event_name != 'pull_request'
+    uses: ./.github/workflows/build-appimage.yml
 
   verify:
-    needs: [preview, appimage]
+    needs: [player, mac, appimage]
+    # A pull request builds only some platforms, so it checks the release scripts
+    # but not the complete asset set.
+    if: ${{ !failure() && !cancelled() }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Test the release scripts
+        run: |
+          bash src/desktop/update/test-release.sh
+          bash src/desktop/update/release-notes.sh
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: github.event_name != 'pull_request'
         with:
           pattern: player-*
           merge-multiple: true
           path: dist
       - name: Check the complete updater asset set
-        run: |
-          bash src/desktop/update/test-release.sh
-          bash src/desktop/update/release-notes.sh
-          bash src/desktop/update/verify-release.sh dist
+        if: github.event_name != 'pull_request'
+        run: bash src/desktop/update/verify-release.sh dist
 
   draft:
     if: (github.event_name == 'push' && github.ref_type == 'tag') || (github.event_name == 'workflow_dispatch' && inputs.draft)
