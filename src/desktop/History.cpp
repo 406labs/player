@@ -223,7 +223,9 @@ QQuickImageResponse *HistoryStills::requestImageResponse(const QString &id, cons
     auto *response = new StillResponse;
     pool.start([this, id, response] {
         if (!closing) response->extract(id, frames, failures);
-        emit response->finished();
+        // Qt deletes the response as soon as it handles this signal. Emitting it here would leave this
+        // thread inside the signal of a deleted object, so let the response's own thread emit it.
+        QMetaObject::invokeMethod(response, &QQuickImageResponse::finished, Qt::QueuedConnection);
     });
     return response;
 }
