@@ -193,12 +193,12 @@ void LocalTranscription::prepare() {
     if (!reuse()) extract();
 }
 
-void LocalTranscription::extract() {
+void LocalTranscription::extract(bool difference) {
     if (!std::isfinite(seconds) || seconds <= 0 || seconds * samplesPerSecond > maxSamples) {
         stop(tr("This video has an unknown duration or is too long to transcribe."));
         return;
     }
-    job->stage = std::make_unique<QTemporaryDir>(QDir::tempPath() + "/player-speech-XXXXXX");
+    if (!difference) job->stage = std::make_unique<QTemporaryDir>(QDir::tempPath() + "/player-speech-XXXXXX");
     if (!job->stage->isValid()) { stop(tr("Can’t create a temporary folder for the audio.")); return; }
     const QStorageInfo storage(job->stage->path());
     if (storage.isValid() && storage.bytesAvailable() >= 0 && storage.bytesAvailable() < seconds * samplesPerSecond * 2 + 1048576) {
@@ -214,11 +214,12 @@ void LocalTranscription::extract() {
     connect(ffmpeg, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
         if (error == QProcess::FailedToStart) stop(tr("Couldn’t start FFmpeg. Check the Player installation."));
     });
-    connect(ffmpeg, &QProcess::finished, this, [this, ffmpeg](int code, QProcess::ExitStatus status) {
+    const QString output = difference ? "difference.pcm" : "audio.pcm";
+    connect(ffmpeg, &QProcess::finished, this, [this, ffmpeg, difference, output](int code, QProcess::ExitStatus status) {
         child = nullptr;
         ffmpeg->deleteLater();
         if (!current()) { stop(tr("The video, audio or model changed. Try again.")); return; }
-        const auto size = QFileInfo(job->stage->filePath("audio.pcm")).size();
+        const auto size = QFileInfo(job->stage->filePath(output)).size();
         QFile log(job->stage->filePath("ffmpeg.log"));
         if (log.open(QFile::ReadOnly)) log.seek(qMax<qint64>(0, log.size() - 65536));
         const bool unread = log.readAll().contains("Error during demuxing");
@@ -226,6 +227,22 @@ void LocalTranscription::extract() {
         if (status != QProcess::NormalExit || code || unread || size < 2 || size % 2 || size > 2 * maxSamples) {
             stop(tr("Couldn’t prepare this audio track. Check the source and available disk space."));
             return;
+        }
+        QFile mono(job->stage->filePath("audio.pcm")), other(job->stage->filePath("difference.pcm"));
+        // Sound that is inverted in one channel is only in the difference.
+        if (!difference && mono.open(QFile::ReadOnly) && MediaExtraction::faint(mono)) {
+            mono.close();
+            extract(true);
+            return;
+        }
+        if (difference) {
+            const bool inverted = mono.open(QFile::ReadOnly) && other.open(QFile::ReadOnly) && MediaExtraction::cancelled(mono, other);
+            mono.close();
+            other.close();
+            if (inverted ? !mono.remove() || !other.rename(mono.fileName()) : !other.remove()) {
+                stop(tr("Couldn’t prepare this audio track. Check the source and available disk space."));
+                return;
+            }
         }
         decode();
     });
@@ -235,7 +252,8 @@ void LocalTranscription::extract() {
     // tells that apart from a track that ends early.
     ffmpeg->start("ffmpeg", QStringList{"-nostdin", "-v", "error", "-threads", "2", "-protocol_whitelist", "file"} +
         MediaExtraction::timedAudio({"-i", job->source, "-map", QString("0:%1").arg(job->stream)},
-                                    MediaExtraction::origin(audio, origin), samplesPerSecond, 0, seconds) + QStringList{"audio.pcm"});
+                                    MediaExtraction::origin(audio, origin), samplesPerSecond, 0, seconds,
+                                    difference ? MediaExtraction::difference(samplesPerSecond) : QString()) + QStringList{output});
     emit changed();
 }
 

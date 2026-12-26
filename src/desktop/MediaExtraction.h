@@ -4,6 +4,8 @@
 #include <QProcess>
 #include <QTimer>
 #include <QVariant>
+#include <QtEndian>
+#include <cmath>
 #include <optional>
 
 namespace MediaExtraction {
@@ -69,6 +71,33 @@ inline QString loudest(int rate) {
 // Both, as two channels.
 inline QString sumAndDifference(int rate) {
     return mixed(rate) + "aeval=(val(0)+val(nb_in_channels-1))/2|(val(0)-val(nb_in_channels-1))/2:c=stereo";
+}
+// Only what mono leaves out.
+inline QString difference(int rate) {
+    return mixed(rate) + "aeval=(val(0)-val(nb_in_channels-1))/2:c=mono";
+}
+
+// The level of the loudest few seconds of mono PCM, from 0 to 1. Stops reading at a level that is enough.
+inline double level(QIODevice &pcm, double enough = 1) {
+    double loudest = 0;
+    while (loudest < enough) {
+        const auto part = pcm.read(65536);
+        if (part.size() < 2) break;
+        double power = 0;
+        for (qsizetype i = 0; i + 2 <= part.size(); i += 2) {
+            const double sample = qFromLittleEndian<qint16>(part.constData() + i) / 32768.;
+            power += sample * sample;
+        }
+        loudest = std::max(loudest, std::sqrt(power / (part.size() / 2)));
+    }
+    return loudest;
+}
+// Whether mono PCM is so quiet that its difference is worth decoding too.
+inline bool faint(QIODevice &mono) { return level(mono, .03) < .03; }
+// Lossy codecs leave a trace of inverted sound in mono, more than 20 dB below the difference.
+inline bool cancelled(QIODevice &mono, QIODevice &difference) {
+    const double enough = std::max(.001, 10 * level(mono));
+    return level(difference, enough) >= enough;
 }
 
 inline void stop(QProcess *&process) {

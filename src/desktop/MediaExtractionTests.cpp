@@ -1,5 +1,6 @@
 #include "MediaExtraction.h"
 #include <QDebug>
+#include <QBuffer>
 #include <QTemporaryDir>
 #include <QtEndian>
 #include <cmath>
@@ -140,6 +141,14 @@ int main(int argc, char **argv) {
             peaks[1] = qMax(peaks[1], std::abs(both.at(2 * i + 1)));
             peaks[2] = qMax(peaks[2], std::abs(loudest.at(i)));
         }
+        auto left = run("ffmpeg", QStringList{"-nostdin", "-v", "error"} +
+            MediaExtraction::timedAudio({"-i", file, "-map", "0:a:0"}, 0, rate) + QStringList{"pipe:1"});
+        auto right = run("ffmpeg", QStringList{"-nostdin", "-v", "error"} +
+            MediaExtraction::timedAudio({"-i", file, "-map", "0:a:0"}, 0, rate, 0, 0, MediaExtraction::difference(rate)) + QStringList{"pipe:1"});
+        CHECK(right.size() == left.size());
+        QBuffer first(&left), second(&right);
+        CHECK(first.open(QIODevice::ReadOnly) && second.open(QIODevice::ReadOnly));
+        CHECK(MediaExtraction::faint(first) == (mono == 0) && first.seek(0) && MediaExtraction::cancelled(first, second) == (mono == 0));
         CHECK(std::abs(peaks[0] - mono) < .01 && std::abs(peaks[1] - difference) < .01 && std::abs(peaks[2] - qMax(mono, difference)) < .01);
     }
     // A switch from stereo to 5.1 keeps its times.
