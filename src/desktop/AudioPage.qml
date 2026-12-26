@@ -119,6 +119,19 @@ Column {
         }
     }
     SettingsCard {
+        spacing: page.compact ? 8 : 12
+        SettingsCheck {
+            objectName: "evenLoudness"
+            text: qsTr("Even out loudness between videos")
+            checked: prefs.evenLoudness; onToggled: prefs.evenLoudness = checked
+        }
+        SettingsText {
+            objectName: "evenLoudnessHint"
+            secondary: true
+            text: qsTr("Plays each video at a similar level. Player measures videos in the background; music isn’t changed.")
+        }
+    }
+    SettingsCard {
         id: equalizer
         spacing: page.compact ? 8 : 12
         Item {

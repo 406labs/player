@@ -324,6 +324,7 @@ Press **Ctrl+,** or choose **Settings…** from the menu. Changes apply immediat
 - **Playback behavior:** remember the volume between launches, and choose what happens when a file finishes (the same choice as in the menu).
 - **Audio and subtitle choices:** remember the language and type of the tracks you pick for other files, see what is remembered, and clear it.
 - **Intros and outros:** automatic skipping, the fingerprint storage limit (25 MB to 1,000 MB, or Don't save) with the space used, and **Clear stored fingerprints**, which keeps intros and outros you dismissed.
+- **Even out loudness between videos** (Player 1.0, in **Settings → Playback → Audio**) plays each video at a similar level, measured in the background; music isn't changed. See the [desktop guide](../src/desktop/README.md#even-loudness-between-videos).
 - **Restore playback defaults** resets everything on the Playback page; Appearance is unchanged.
 
 Settings are stored separately from the macOS app's.

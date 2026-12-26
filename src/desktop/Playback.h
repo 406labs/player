@@ -1,5 +1,6 @@
 #pragma once
 #include "AudioEqualizer.h"
+#include "Loudness.h"
 #include "PlaybackStore.h"
 #include "Navigation.h"
 #include "SleepTimer.h"
@@ -84,6 +85,7 @@ public:
     Navigation navigation{*this};
     SleepTimer sleep;
     ABLoop abLoop{*this};
+    Loudness loudness{[this](double dB, bool rewrite) { return applyLoudness(dB, rewrite); }};
     const QString &mediaPath() const { return file; }
     SubtitleTiming timing() const { return record.subtitleTiming(subtitleKey); }
     QString videoPolicy() const { return videoCompletion; }
@@ -149,6 +151,7 @@ public:
     Q_INVOKABLE void holdFrame();
     Q_INVOKABLE void releaseFrame();
     void setEqualizer(const AudioEqualizer::Sound &value);
+    void setEvenLoudness(bool enabled);
     // Seconds that consecutive audio tracks overlap. 0 plays them one after another.
     void setCrossfade(int seconds);
     Q_INVOKABLE void requestPreview(double seconds);
@@ -243,7 +246,8 @@ private:
     void protectBlend(bool reorder);
     void useFirstDeck();
     void beginFile(const QString &path);
-    void resetMedia();
+    // The file about to open, if any. A measurement of any other file stops.
+    void resetMedia(const QString &opening = {});
     bool rememberAspect = false;
     bool applyAspect(int index);
     void fileLoaded(std::optional<double> blendStart = {});
@@ -292,6 +296,20 @@ private:
     // How many files autoplay would open after this one, and the first of them.
     int autoplayFollowing(QString *path) const;
     void updateFollowing();
+    // The video to measure after this one: what autoplay loads or offers, or else what Next opens.
+    void updateLoudnessNext();
+    // The selected audio stream of the file itself. An external track has none.
+    int loudnessStream(int trackId) const;
+    // One step of a loudness ramp. False when the step has to wait.
+    bool applyLoudness(double dB, bool rewrite);
+    // A gain that applies at once, as for a new audio track.
+    void setLoudness(double dB);
+    bool setGain(double dB, bool rewrite);
+    // Writes a gain changed in place into the filters, so mpv rebuilding them keeps it.
+    void writeGain();
+    // Whether mpv's A-B loop is about to return to its start, and whether it is too short to wait for.
+    bool nearLoopEnd() const;
+    bool shortLoop() const;
     // The sleep timer's fade, on the open file and on a track still fading out under it.
     struct SleepFade {
         // A fade at the end of the last file, rather than one where a minute timer fired.

@@ -1,7 +1,102 @@
 #include "ClipFormat.h"
 #include <QCoreApplication>
 #include <QFile>
+#include <QProcess>
+#include <QStandardPaths>
+#include <cmath>
+#include <cstring>
 #include <limits>
+
+namespace {
+QByteArray ffmpeg(const QStringList &args) {
+    QProcess process;
+    process.start("ffmpeg", QStringList{"-nostdin", "-v", "error"} + args);
+    if (!process.waitForFinished(60000) || process.exitCode() != 0)
+        qFatal("FFmpeg failed: %s %s", qPrintable(args.join(' ')), process.readAllStandardError().constData());
+    return process.readAllStandardOutput();
+}
+
+// Exports as ClipExport does, extending the lead until a keyframe follows it.
+void exportClip(ClipFormat &clip, const QString &folder) {
+    clip.lead = 0;
+    while (clip.extendLead())
+        if (ClipFormat::foundKeyframe(ffmpeg(clip.keyframeCheck()))) break;
+    ffmpeg(clip.arguments(QDir(folder)));
+}
+
+// Every frame shows its number as eight black or white blocks.
+QList<int> frameNumbers(const QString &file) {
+    const auto pixels = ffmpeg({"-i", file, "-map", "0:v:0", "-vf", "format=gray", "-f", "rawvideo", "pipe:1"});
+    QList<int> numbers;
+    for (qsizetype at = 0; at + 128 * 16 <= pixels.size(); at += 128 * 16) {
+        int number = 0;
+        for (int bit = 0; bit < 8; ++bit)
+            if (uchar(pixels[at + 8 * 128 + bit * 16 + 8]) > 128) number |= 1 << bit;
+        numbers << number;
+    }
+    return numbers;
+}
+
+// When the loud noise starts, in seconds, or -1.
+double noiseStart(const QString &file) {
+    const auto sound = ffmpeg({"-i", file, "-map", "0:a:0", "-ac", "1", "-ar", "48000", "-f", "s16le", "pipe:1"});
+    for (qsizetype at = 0; at + 2 <= sound.size(); at += 2) {
+        qint16 sample;
+        std::memcpy(&sample, sound.constData() + at, 2);
+        if (std::abs(int(sample)) > 6000) return at / 2 / 48000.;
+    }
+    return -1;
+}
+
+void checkContainers() {
+    QTemporaryDir dir;
+    QString filter = "null";
+    for (int bit = 0; bit < 8; ++bit)
+        filter += QString(",drawbox=x=%1:y=0:w=16:h=16:color=white:t=fill:enable='bitand(n,%2)'").arg(bit * 16).arg(1 << bit);
+    const QString noise = "aevalsrc='(random(0)-0.5)*(0.01+0.99*gte(t,8.2))':s=48000:d=10";
+    ffmpeg({"-f", "lavfi", "-i", noise, "-c:a", "flac", dir.filePath("other.flac")});
+    // Keyframes 2 seconds apart, and further apart than the first lead.
+    for (int distance : {50, 175}) {
+        const QString master = dir.filePath(QString("%1.mkv").arg(distance));
+        ffmpeg({"-f", "lavfi", "-i", "color=black:s=128x16:r=25:d=10", "-f", "lavfi", "-i", noise, "-vf", filter,
+                "-c:v", "mpeg2video", "-q:v", "2", "-bf", "2", "-g", QString::number(distance), "-sc_threshold", "1000000000",
+                "-pix_fmt", "yuv420p", "-c:a", "mp2", master});
+        for (const QString suffix : {"mkv", "ts", "m2ts", "mpg"}) {
+            const QString source = dir.filePath(QString("%1.%2").arg(distance).arg(suffix));
+            if (source != master) ffmpeg({"-i", master, "-c", "copy", source});
+            for (double start : {0., .52, 6.52, 7.92}) {
+                for (auto mode : {ClipFormat::Joined, ClipFormat::Separate}) {
+                    // Only the last clip has the sound that shows whether other audio is in sync.
+                    if (mode == ClipFormat::Separate && start < 7) continue;
+                    QTemporaryDir stage(dir.filePath("clip-XXXXXX"));
+                    ClipFormat clip;
+                    clip.source = source;
+                    clip.indexed = suffix == "mkv";
+                    clip.range = {10, start, start + 1.6};
+                    clip.name = "Clip";
+                    clip.videoStream = 0;
+                    clip.audioStream = 1;
+                    clip.mode = mode;
+                    if (mode == ClipFormat::Separate) {
+                        clip.externalAudio = dir.filePath("other.flac");
+                        clip.audioStream = 0;
+                    }
+                    exportClip(clip, stage.path());
+                    const auto frames = frameNumbers(stage.filePath("Clip.mp4"));
+                    const double heard = noiseStart(stage.filePath(mode == ClipFormat::Joined ? "Clip.mp4" : "Clip.m4a"));
+                    const double expected = start + 1.6 > 8.2 ? 8.2 - start : -1;
+                    const int first = int(std::lround(start * 25));
+                    // The first timestamps in a file can put the picture up to a frame after the sound.
+                    if (frames.size() < 39 || frames.size() > 41 || std::abs(frames.first() - first) > 1 ||
+                        std::abs(frames.last() - first - 39) > 1 || std::abs(heard - expected) > .045)
+                        qFatal("Clip from %s at %g: %lld frames, %d to %d, noise at %g instead of %g", qPrintable(QFileInfo(source).fileName()),
+                               start, qlonglong(frames.size()), frames.value(0, -1), frames.isEmpty() ? -1 : frames.last(), heard, expected);
+                }
+            }
+        }
+    }
+}
+}
 
 int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
@@ -63,5 +158,20 @@ int main(int argc, char **argv) {
     clip.subtitleStream = -1;
     const auto audio = clip.arguments(QDir(dir.path()));
     check(audio.contains("2:s:0") && !audio.contains("-c:v"), "external caption stream and audio only");
+
+    ClipFormat seek;
+    seek.videoStream = 0;
+    seek.range = {100, 40, 50};
+    check(!seek.extendLead() && seek.lead == 0, "indexed files need no lead");
+    seek.indexed = false;
+    check(seek.extendLead() && seek.lead == 3 && seek.extendLead() && seek.lead == 12, "lead grows until a keyframe is found");
+    check(!seek.extendLead() && seek.lead == 40 && !seek.extendLead(), "lead stops at the start of the file");
+    seek.lead = 0;
+    seek.mode = ClipFormat::Audio;
+    check(!seek.extendLead() && seek.lead == 0, "audio needs no keyframe");
+    check(ClipFormat::foundKeyframe("#sar 0: 1/1\n0,      -5310,       1890,     3600,      138, 0x42213647\n") &&
+          !ClipFormat::foundKeyframe("#tb 0: 1/90000\n#sar 0: 1/1\n"), "keyframe check output");
+    if (QStandardPaths::findExecutable("ffmpeg").isEmpty()) qInfo("Skipping clip exports. FFmpeg unavailable.");
+    else checkContainers();
     return 0;
 }

@@ -85,6 +85,9 @@ INTRO
 ffmpeg -nostdin -loglevel error -stream_loop 2 -i "$tmp/Episode 2.mkv" -f ffmetadata -i "$tmp/intro.txt" \
   -map 0 -map_chapters 1 -t 32 -c copy "$tmp/Season 2/Intro.mkv"
 ffmpeg -nostdin -loglevel error -i "$tmp/Episode 2.mkv" -vn -c:a copy "$tmp/Season 2/Audio only.m4a"
+# A recording without a keyframe index, whose only keyframes are 12 seconds apart.
+mkdir "$tmp/Broadcast"
+ffmpeg -nostdin -loglevel error -i "$tmp/Season 2/Intro.mkv" -map 0:v -map 0:a:0 -c copy "$tmp/Broadcast/Recording.ts"
 mkdir "$tmp/Music"
 cp "$tmp/Season 2/Audio only.m4a" "$tmp/Music/Prelude.m4a"
 cp "$tmp/Episode 2.mkv" "$tmp/Music/Scene.mkv"
@@ -169,6 +172,23 @@ ffmpeg -nostdin -loglevel error -stream_loop 4 -i "$tmp/Episode 2.mkv" -map 0:v 
 ffmpeg -nostdin -loglevel error -i "$tmp/Output/Video.mkv" -map 0:v -c copy "$tmp/Output/Silent.mkv"
 tone 400 20 "$tmp/Output/1.flac"
 tone 610 20 "$tmp/Output/2.flac"
+# Videos at different loudness, one with a quiet and a loud stream, one silent, and a song.
+mkdir "$tmp/Loudness"
+loud() {
+  ffmpeg -nostdin -loglevel error -f lavfi -i 'color=gray:size=64x36:rate=5:duration=12' \
+    -f lavfi -i "aevalsrc=$1*sin(2*PI*440*t)|$1*sin(2*PI*440*t):s=48000:d=12" \
+    -c:v libx264 -preset ultrafast -pix_fmt yuv420p -c:a flac "$tmp/Loudness/$2"
+}
+loud 0.04 'Episode 1.mkv'
+loud 0.5 'Episode 2.mkv'
+ffmpeg -nostdin -loglevel error -i "$tmp/Loudness/Episode 1.mkv" -i "$tmp/Loudness/Episode 2.mkv" \
+  -map 0:v -map 0:a -map 1:a -metadata:s:a:0 title=Quiet -metadata:s:a:1 title=Loud -c copy "$tmp/Loudness/Episode 3.mkv"
+loud 0 'Episode 4.mkv'
+ffmpeg -nostdin -loglevel error -f lavfi -i 'aevalsrc=0.5*sin(2*PI*440*t):s=48000:d=12' -c:a aac "$tmp/Loudness/Theme.m4a"
+# A video followed by a song in one folder.
+mkdir "$tmp/Loudness/Mixed"
+ffmpeg -nostdin -loglevel error -i "$tmp/Loudness/Episode 1.mkv" -c:v copy -c:a aac "$tmp/Loudness/Mixed/01.mp4"
+cp "$tmp/Loudness/Theme.m4a" "$tmp/Loudness/Mixed/02.m4a"
 # A video behind an audio suffix.
 ffmpeg -nostdin -loglevel error -i "$tmp/Episode 2.mkv" -map 0:v -map 0:a:0 -c copy -f mp4 "$tmp/Blend/Hidden/2.m4a"
 # Source builds exercise the process handoff with a controlled decoder.

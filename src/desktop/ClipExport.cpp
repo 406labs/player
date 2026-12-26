@@ -26,6 +26,7 @@ ClipExport::ClipExport(Playback &player) : player(player) {
     previewTimer.setInterval(30);
     connect(&previewTimer, &QTimer::timeout, this, &ClipExport::updatePreview);
     connect(&process, &QProcess::readyReadStandardOutput, this, [this] {
+        if (probing) return;
         while (process.canReadLine()) {
             const auto line = process.readLine();
             if (!line.startsWith("out_time_us=")) continue;
@@ -49,6 +50,7 @@ ClipExport::ClipExport(Playback &player) : player(player) {
         finish(false);
     });
     connect(&process, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
+        if (probing && !cancelling) return run();
         finish(code == 0 && status == QProcess::NormalExit);
     });
 }
@@ -203,6 +205,9 @@ void ClipExport::markEnd() {
 void ClipExport::prepare() {
     job = {};
     job.source = player.mediaPath();
+    char *container = mpv_get_property_string(player.handle(), "file-format");
+    job.indexed = !QByteArrayList{"mpegts", "mpeg"}.contains(QByteArray(container));
+    mpv_free(container);
     job.range.duration = player.duration;
     job.range.start = markedStart >= 0 ? markedStart : qBound(0., player.position, qMax(0., duration() - 1));
     job.range.end = markedEnd > start() ? markedEnd : qMin(duration(), start() + 30);
@@ -443,7 +448,16 @@ void ClipExport::launch(const QString &directory) {
     emit progressChanged();
     emit changed();
     emit availabilityChanged();
-    process.start("ffmpeg", job.arguments(QDir(staging->path())));
+    job.lead = 0;
+    probing = false;
+    run();
+}
+
+void ClipExport::run() {
+    const bool found = probing && ClipFormat::foundKeyframe(process.readAllStandardOutput());
+    probing = !found && job.extendLead();
+    log.clear();
+    process.start("ffmpeg", probing ? job.keyframeCheck() : job.arguments(QDir(staging->path())));
 }
 
 void ClipExport::finish(bool success) {

@@ -30,7 +30,8 @@ bool AudioEqualizer::send(const char *filter, const char *option, const QByteArr
 bool AudioEqualizer::write() {
     const double limit = ceiling();
     // Double precision returns the original samples when every band is at zero.
-    QByteArray chain = "@equalizer:lavfi=[aformat=sample_fmts=dblp";
+    QByteArray chain = "@equalizer:lavfi=[aformat=sample_fmts=dblp,volume@gain=precision=double:volume=" +
+                       QByteArray::number(level, 'f', 2) + "dB";
     const auto &levels = sound.levels;
     for (size_t i = 0; i < levels.size(); ++i)
         chain += ",equalizer@band" + QByteArray::number(int(i)) + "=f=" + QByteArray::number(centers[i]) +
@@ -47,6 +48,7 @@ bool AudioEqualizer::write() {
     if (mpv_command(mpv, args) < 0) return false;
     written = sound;
     applied = levels;
+    appliedGain = writtenGain = level;
     appliedCeiling = writtenCeiling = limit;
     return installed = true;
 }
@@ -54,15 +56,28 @@ bool AudioEqualizer::write() {
 bool AudioEqualizer::begin(bool hasAudio) {
     active = hasAudio;
     installed = false;
-    if (!active || sound.flat()) return false;
+    if (!active || !needed()) return false;
     return write();
+}
+
+bool AudioEqualizer::setGain(double dB, bool rewrite) {
+    level = dB;
+    if (!active) return true;
+    if (!installed) return !needed() || write();
+    if (level == appliedGain) return true;
+    // A gain back at 0 dB keeps the filters until the next commit, where removing them can't be heard.
+    if (send("volume@gain", "volume", QByteArray::number(level, 'f', 2) + "dB")) {
+        appliedGain = level;
+        return true;
+    }
+    return rewrite && write();
 }
 
 void AudioEqualizer::setSound(const Sound &value) {
     sound = value;
     if (!active) return;
     if (!installed) {
-        if (!sound.flat()) write();
+        if (needed()) write();
         return;
     }
     // Night mode and Vocal clarity share all five gains. Only replacing the
@@ -96,8 +111,8 @@ bool AudioEqualizer::setVolume(int percent) {
 
 void AudioEqualizer::commit() {
     if (!installed) return;
-    if (!sound.flat()) {
-        if (!(written == sound) || writtenCeiling != ceiling()) write();
+    if (needed()) {
+        if (!(written == sound) || writtenGain != level || writtenCeiling != ceiling()) write();
         return;
     }
     const char *args[] = {"af", "remove", "@equalizer", nullptr};
@@ -105,5 +120,5 @@ void AudioEqualizer::commit() {
 }
 
 void AudioEqualizer::outputChanged() {
-    if (installed && (!(written == sound) || writtenCeiling != ceiling())) write();
+    if (installed && (!(written == sound) || writtenGain != level || writtenCeiling != ceiling())) write();
 }

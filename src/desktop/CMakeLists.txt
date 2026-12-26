@@ -111,6 +111,10 @@ if(BUILD_TESTING)
     target_include_directories(crossfade-tests PRIVATE "${MPV_INCLUDE_DIR}")
     target_link_libraries(crossfade-tests PRIVATE Qt6::Core "${MPV_LIBRARY}")
     add_test(NAME crossfade COMMAND crossfade-tests)
+    # Runs the FFmpeg the app uses, so a build without the loudness scanner fails here.
+    add_executable(loudness-tests LoudnessTests.cpp Loudness.cpp Loudness.h)
+    target_link_libraries(loudness-tests PRIVATE playback-store)
+    add_test(NAME loudness COMMAND loudness-tests)
     add_executable(sleep-timer-tests SleepTimerTests.cpp SleepTimer.cpp SleepTimer.h)
     target_link_libraries(sleep-timer-tests PRIVATE Qt6::Core)
     add_test(NAME sleep-timer COMMAND sleep-timer-tests)
@@ -183,7 +187,7 @@ add_executable(player-qt main.cpp AppIcon.cpp Playback.cpp Playback.h PlaybackEr
     DesktopMedia.cpp DesktopMedia.h DesktopMenus.cpp DesktopMenus.h MenuBarStrip.cpp MenuBarStrip.h EditCommands.cpp EditCommands.h SingleInstance.cpp SingleInstance.h
     WindowPlacement.cpp WindowPlacement.h
     AudioWaveform.cpp AudioWaveform.h
-    AudioEqualizer.cpp AudioEqualizer.h Crossfade.cpp Crossfade.h SleepTimer.cpp SleepTimer.h
+    AudioEqualizer.cpp AudioEqualizer.h Crossfade.cpp Crossfade.h SleepTimer.cpp SleepTimer.h Loudness.cpp Loudness.h
     SubtitleSync.cpp SubtitleSync.h DriftDetect.cpp DriftDetect.h ClipExport.cpp ClipExport.h ClipFormat.cpp ClipFormat.h
     AudioVisualizer.cpp AudioVisualizer.h AudioArtwork.cpp AudioPalette.cpp AudioPalette.h AudioSpectrum.cpp AudioSpectrum.h MediaExtraction.h
     Segments.cpp Segments.h
@@ -362,13 +366,17 @@ if(APPLE)
     target_sources(player-qt PRIVATE DefaultPlayerMac.mm)
     target_link_libraries(player-qt PRIVATE "-framework UniformTypeIdentifiers")
     target_link_libraries(player-qt PRIVATE "-framework MediaPlayer" "-framework Foundation" "-framework AppKit")
-    target_sources(player-qt PRIVATE DesktopMediaMac.mm macos/FinderIcon.mm FinderTags.cpp)
+    target_sources(player-qt PRIVATE DesktopMediaMac.mm macos/FinderIcon.mm FinderTags.cpp
+        macos/SpawnedProcess.cpp)
     set(finder_scripts "${CMAKE_CURRENT_SOURCE_DIR}/macos")
     qt_add_resources(player-qt finder PREFIX "/" BASE "${finder_scripts}" FILES "${finder_scripts}/FinderProgress.applescript")
     if(BUILD_TESTING)
         add_executable(finder-tags-tests FinderTagsTests.cpp FinderTags.cpp)
         target_link_libraries(finder-tags-tests PRIVATE Qt6::Core "-framework CoreFoundation")
         add_test(NAME finder-tags COMMAND finder-tags-tests)
+        add_executable(spawned-process-tests macos/SpawnedProcessTests.cpp macos/SpawnedProcess.cpp)
+        target_link_libraries(spawned-process-tests PRIVATE Qt6::Core)
+        add_test(NAME spawned-process COMMAND spawned-process-tests)
         add_test(NAME finder-progress COMMAND /usr/bin/osascript "${finder_scripts}/FinderProgressTests.applescript"
             "${finder_scripts}/FinderProgress.applescript")
         add_executable(remote-commands-tests macos/RemoteCommandsTests.mm)
