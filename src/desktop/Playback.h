@@ -343,6 +343,8 @@ private:
     void cancelScrubAndSeek();
     void previewScrub();
     QTimer seekTimeout, scrubTimer;
+    QTimer texturesTimeout;
+    double interpolationThreshold = .01;
     QElapsedTimer lastScrubSeek;
     double seekTarget = 0;
     // Set while the A–B loop seeks to where playback already is, which leaves a sleep fade as it was.

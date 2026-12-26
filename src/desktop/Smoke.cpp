@@ -40,6 +40,7 @@
 #include <QPointingDevice>
 #include <QKeyEvent>
 #include <QOpenGLContext>
+#include <QOpenGLExtraFunctions>
 #include <QOpenGLFramebufferObject>
 #include <QOpenGLFunctions>
 #include <QQmlContext>
@@ -2256,7 +2257,25 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
                 const auto ratio = window.effectiveDevicePixelRatio();
                 return picture->framebuffer == QSize(int(video->width() * ratio), int(video->height() * ratio));
             };
+            // mpv scales the picture in textures with 16 bits per channel. Nothing else here uses those.
+            const auto scalingTextures = [&] {
+                gl.makeCurrent(&surface);
+                int count = 0;
+                for (GLuint id = 1; id < 4096; ++id) {
+                    if (!functions->glIsTexture(id)) continue;
+                    GLint red = 0;
+                    functions->glBindTexture(GL_TEXTURE_2D, id);
+                    if (functions->glGetError() != GL_NO_ERROR) continue;
+                    gl.extraFunctions()->glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_RED_SIZE, &red);
+                    count += red == 16;
+                }
+                functions->glBindTexture(GL_TEXTURE_2D, 0);
+                return count;
+            };
             if (!picture || !until("a video has a framebuffer of its size", whole)) return false;
+            const bool scales = scalingTextures() > 0;
+            qInfo("mpv holds %d scaling textures", scalingTextures());
+            if (!scales && !softwareVideo && scale() == highScale) { qCritical("FAIL a High Quality video is scaled in textures"); return false; }
             player.showHistory();
             if (!until("History releases the video framebuffer", [&] {
                 return item("historyHome")->isVisible() && picture->framebuffer == QSize(1, 1);
@@ -2267,6 +2286,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             frame();
             if (picture->framebuffer != QSize(1, 1)) { qCritical() << "FAIL History resized the video framebuffer" << picture->framebuffer; return false; }
             window.resize(size);
+            if (scales && !until("History frees mpv's scaling textures", [&] { return !scalingTextures(); })) return false;
             player.open(originalFile);
             const auto waiting = capture().pixelColor(int(video->width() / 2), int(video->height() / 4));
             if (player.loaded || !whole() || waiting != QColor(Qt::black)) {
