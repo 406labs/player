@@ -5,8 +5,18 @@
 #include <complex>
 
 AudioSpectrum AudioSpectrum::measure(const QByteArray &pcm, int center) {
+    auto result = measure(pcm, center, 0);
+    const auto other = measure(pcm, center, 1);
+    for (size_t i = 0; i < result.bands.size(); ++i) result.bands[i] = std::max(result.bands[i], other.bands[i]);
+    result.bass = std::max(result.bass, other.bass);
+    result.mid = std::max(result.mid, other.mid);
+    result.level = std::max(result.level, other.level);
+    return result;
+}
+
+AudioSpectrum AudioSpectrum::measure(const QByteArray &pcm, int center, int channel) {
     AudioSpectrum result;
-    if (center < 0 || center >= pcm.size() / 2) return result;
+    if (center < 0 || center >= pcm.size() / 4) return result;
     using Sample = std::complex<float>;
     constexpr float tau = 6.28318530718f;
     static const auto taper = [] {
@@ -21,8 +31,8 @@ AudioSpectrum AudioSpectrum::measure(const QByteArray &pcm, int center) {
     float power = 0;
     for (int i = 0, j = 0; i < window; ++i) {
         const int index = center + i - window / 2;
-        if (index >= 0 && index < pcm.size() / 2) {
-            const float v = qFromLittleEndian<qint16>(pcm.constData() + 2 * index) / 32768.f;
+        if (index >= 0 && index < pcm.size() / 4) {
+            const float v = qFromLittleEndian<qint16>(pcm.constData() + 4 * index + 2 * channel) / 32768.f;
             bins[j] = v * taper[i];
             power += v * v;
         }

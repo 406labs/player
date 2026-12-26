@@ -356,7 +356,8 @@ bool SubtitleSync::listen() {
     });
     QTimer::singleShot(300000, process, [process] { if (process->state() != QProcess::NotRunning) process->kill(); });
     process->start("ffmpeg", QStringList{"-nostdin", "-v", "error", "-threads", "1", "-protocol_whitelist", "file,pipe"} +
-        timedAudio(args, origin(track, player.startTime()), DriftDetect::sampleRate, 0, 0, "highpass=f=300,lowpass=f=3400") +
+        timedAudio(args, origin(track, player.startTime()), DriftDetect::sampleRate, 0, 0,
+                   "highpass=f=300,lowpass=f=3400," + sumAndDifference(DriftDetect::sampleRate), 2) +
         QStringList{"pipe:1"});
     return true;
 }
