@@ -57,7 +57,56 @@
                 mpv_free(active);
                 return restored;
             })) return false;
-            if (!space()) return false;
+            if (startingDecoder.startsWith("videotoolbox")) {
+                // Changing the decoder back makes mpv seek. Sound that starts before then is cut off again.
+                const auto held = [&] {
+                    int flag = 0;
+                    return mpv_get_property(player.handle(), "pause", MPV_FORMAT_FLAG, &flag) >= 0 && flag;
+                };
+                const auto stepBack = [&] {
+                    if (!player.paused) player.togglePause();
+                    const double from = player.position;
+                    navigation->frame(-1);
+                    return until("a step back before resuming", [&] {
+                        char *active = mpv_get_property_string(player.handle(), "hwdec-current");
+                        const bool software = !QByteArray(active).startsWith("videotoolbox");
+                        mpv_free(active);
+                        int seeking = 1;
+                        return software && player.paused && player.position < from &&
+                            mpv_get_property(player.handle(), "seeking", MPV_FORMAT_FLAG, &seeking) >= 0 && !seeking;
+                    });
+                };
+                if (!stepBack()) return false;
+                player.togglePause();
+                if (player.paused || !held()) {
+                    qCritical("FAIL resuming after a step back waits for the decoder");
+                    return false;
+                }
+                const double before = player.position;
+                if (!until("playback resumes once the decoder is back", [&] { return !held() && !player.paused && player.position > before + .1; })) return false;
+                // Pausing meanwhile keeps it paused, and so does stepping again.
+                if (!stepBack()) return false;
+                player.togglePause();
+                player.togglePause();
+                QElapsedTimer waited;
+                waited.start();
+                if (!player.paused || !until("a pause replaces a waiting resume", [&] { return waited.elapsed() > 600; }) || !player.paused || !held()) return false;
+                player.togglePause();
+                if (!until("playback resumes after that", [&] { return !held() && !player.paused; }) || !stepBack()) return false;
+                player.togglePause();
+                navigation->frame(-1);
+                waited.start();
+                if (!until("a step replaces a waiting resume", [&] { return waited.elapsed() > 600; }) || !player.paused || !held()) return false;
+                // A drag that starts meanwhile plays on when it ends.
+                player.togglePause();
+                if (!until("playback resumes after the step", [&] { return !held() && !player.paused; }) || !stepBack()) return false;
+                player.togglePause();
+                player.beginScrub();
+                player.scrub(origin);
+                player.endScrub();
+                if (!until("a drag during a waiting resume plays on", [&] { return !held() && !player.paused && player.position > origin + .05; })) return false;
+            } else if (!space()) return false;
+            if (!player.paused) player.togglePause();
             player.seek(origin);
             navigation->markCurrent();
             navigation->mark(5.05, "  second   cue ");
