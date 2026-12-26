@@ -209,10 +209,11 @@ int surroundChecks() {
         CHECK(within(result.tone(.3, 440), expected) && within(result.tone(end - .3, 880), expected), << result.tone(.3, 440) << result.tone(end - .3, 880) << expected);
     }
     {
-        // The filters follow the output and the track while playing.
-        CHECK(ffmpeg({"-i", file("full.wav"), "-f", "lavfi", "-i", "sine=r=48000:d=2,aformat=channel_layouts=stereo:sample_fmts=flt", "-map", "0:a", "-map", "1:a", "-c:a", "pcm_f32le", "-t", "1.2", file("tracks.mov")}));
+        // The filters follow the output and the track while playing. The file outlasts these
+        // checks, since mpv 0.41 can stop playing when a track changes in a short file that loops.
+        CHECK(ffmpeg({"-stream_loop", "-1", "-i", file("full.wav"), "-f", "lavfi", "-i", "sine=r=48000,aformat=channel_layouts=stereo", "-map", "0:a", "-map", "1:a", "-c:a", "pcm_s16le", "-t", "60", file("tracks.mov")}));
         mpv_handle *mpv = mpv_create();
-        for (const auto &[name, value] : {std::pair{"ao", "null"}, {"ao-null-channel-layouts", "stereo"}, {"loop-file", "inf"}, {"aid", "1"}}) mpv_set_option_string(mpv, name, value);
+        for (const auto &[name, value] : {std::pair{"ao", "null"}, {"ao-null-channel-layouts", "stereo"}, {"aid", "1"}}) mpv_set_option_string(mpv, name, value);
         CHECK(mpv_initialize(mpv) >= 0);
         const auto path = file("tracks.mov").toUtf8();
         const char *load[] = {"loadfile", path.constData(), nullptr};
