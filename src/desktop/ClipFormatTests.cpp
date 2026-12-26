@@ -11,7 +11,12 @@ namespace {
 QByteArray ffmpeg(const QStringList &args) {
     QProcess process;
     process.start("ffmpeg", QStringList{"-nostdin", "-v", "error"} + args);
-    if (!process.waitForFinished(60000) || process.exitCode() != 0)
+    const bool finished = process.waitForFinished(60000);
+    if (!finished) {
+        process.kill();
+        process.waitForFinished();
+    }
+    if (!finished || process.exitCode() != 0)
         qFatal("FFmpeg failed: %s %s", qPrintable(args.join(' ')), process.readAllStandardError().constData());
     return process.readAllStandardOutput();
 }
@@ -85,6 +90,31 @@ void checkSilence() {
                 }
             }
         }
+    }
+}
+
+// A clip close to the end of its file. TTA has a second of sound in every packet, so FFmpeg has read all of
+// it before the clip ends. That made it hang now and then, so export the clip a few times.
+void checkFileEnd() {
+    QTemporaryDir dir;
+    const QString source = dir.filePath("end.mkv");
+    ffmpeg({"-f", "lavfi", "-i", "color=black:s=64x36:r=25:d=4", "-f", "lavfi", "-i", "aevalsrc=0.1*sin(2*PI*100*t):c=stereo:s=48000:d=4",
+            "-c:v", "mpeg2video", "-c:a", "tta", source});
+    for (int i = 0; i < 20; ++i) {
+        QTemporaryDir stage(dir.filePath("clip-XXXXXX"));
+        ClipFormat clip;
+        clip.source = source;
+        clip.range = {4, 1, 1.5};
+        clip.name = "Clip";
+        clip.videoStream = 0;
+        clip.audioStream = 1;
+        clip.mode = ClipFormat::Joined;
+        exportClip(clip, stage.path());
+        const auto file = stage.filePath("Clip.mp4");
+        const auto picture = ffmpeg({"-i", file, "-map", "0:v", "-f", "rawvideo", "-pix_fmt", "gray", "pipe:1"}).size() / (64 * 36);
+        const auto sound = ffmpeg({"-i", file, "-map", "0:a", "-ac", "1", "-f", "f32le", "pipe:1"}).size() / 4;
+        if (picture < 12 || picture > 14 || std::abs(sound - 24000) > 1100)
+            qFatal("Clip near the end has %lld frames and %lld samples", qlonglong(picture), qlonglong(sound));
     }
 }
 
@@ -216,6 +246,7 @@ int main(int argc, char **argv) {
     if (QStandardPaths::findExecutable("ffmpeg").isEmpty()) qInfo("Skipping clip exports. FFmpeg unavailable.");
     else {
         checkSilence();
+        checkFileEnd();
         checkContainers();
     }
     return 0;
