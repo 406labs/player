@@ -866,13 +866,11 @@ void Playback::restoreDecoder() {
     if (savedDecoder.isEmpty()) return;
     // The equalizer may have changed while inspecting frames.
     active->equalizer->commit();
-    const auto mode = std::exchange(savedDecoder, {});
-    const char *value = mode.constData();
-    // The reply comes before the seek that follows the change, and after anything an earlier step left behind.
-    if (mpv_set_property_async(handle(), decoderReply, "hwdec", MPV_FORMAT_STRING, &value) < 0) {
-        savedDecoder = mode;
-        return;
-    }
+    // mpv puts its seek in place of one that waits, so the change has to reach it before any seek that follows.
+    if (mpv_set_property_string(handle(), "hwdec", savedDecoder.constData()) < 0) return;
+    savedDecoder.clear();
+    // The reply comes after anything an earlier step left behind.
+    mpv_get_property_async(handle(), decoderReply, "hwdec", MPV_FORMAT_STRING);
     decoderSeek = DecoderSeek::Requested;
     decoderTimeout.start();
 }
@@ -1589,8 +1587,6 @@ void Playback::drain() {
             handleOther(deck, *event);
             continue;
         }
-        if (event->event_id == MPV_EVENT_SET_PROPERTY_REPLY && event->reply_userdata == decoderReply && decoderSeek == DecoderSeek::Requested)
-            decoderSeek = DecoderSeek::Started;
         // A seek Player didn't send rebuilds the filters as they were last written.
         if (event->event_id == MPV_EVENT_PLAYBACK_RESTART) deck.equalizer->rebuilt();
         if (event->event_id == MPV_EVENT_PLAYBACK_RESTART && backstepAfterRestart) {
@@ -1601,8 +1597,11 @@ void Playback::drain() {
             }
         }
         if (event->event_id == MPV_EVENT_PLAYBACK_RESTART && decoderSeek == DecoderSeek::Started) askForSeeking();
-        if (event->event_id == MPV_EVENT_GET_PROPERTY_REPLY && event->reply_userdata == decoderReply && decoderSeek == DecoderSeek::Started)
-            decoderSettled(*event);
+        if (event->event_id == MPV_EVENT_GET_PROPERTY_REPLY && event->reply_userdata == decoderReply) {
+            const bool changed = qstrcmp(static_cast<mpv_event_property *>(event->data)->name, "hwdec") == 0;
+            if (changed && decoderSeek == DecoderSeek::Requested) decoderSeek = DecoderSeek::Started;
+            else if (!changed && decoderSeek == DecoderSeek::Started) decoderSettled(*event);
+        }
         if (event->event_id == MPV_EVENT_FILE_LOADED) {
             // A player that was preparing the next track can become active with its load still queued.
             if (deck.started == deck.requested) fileLoaded();

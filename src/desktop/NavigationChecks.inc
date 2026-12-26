@@ -105,6 +105,15 @@
                 player.scrub(origin);
                 player.endScrub();
                 if (!until("a drag during a waiting resume plays on", [&] { return !held() && !player.paused && player.position > origin + .05; })) return false;
+                // mpv can drop a seek for the one that comes with the decoder, and Player's own position wouldn't show it.
+                if (!stepBack()) return false;
+                player.togglePause();
+                player.seek(8.);
+                if (!until("a seek during a waiting resume isn't lost", [&] {
+                    double engine = 0;
+                    return !held() && !player.paused && mpv_get_property(player.handle(), "time-pos", MPV_FORMAT_DOUBLE, &engine) >= 0 &&
+                        engine > 8.05 && engine < 10.;
+                })) return false;
             } else if (!space()) return false;
             if (!player.paused) player.togglePause();
             player.seek(origin);
