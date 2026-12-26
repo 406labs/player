@@ -1,8 +1,19 @@
 #!/bin/sh
 set -eu
 binary=${1:?usage: smoke.sh path/to/player [capture.png]}
+here=$(cd "$(dirname "$0")" && pwd)
+# A Mac bundle, run directly or through the launcher stage-macos.sh writes.
+app=
+case "$binary" in
+    *.app/Contents/MacOS/*) app=${binary%/Contents/MacOS/*} ;;
+    */test-player) app="$(dirname "$binary")/Player Dev.app" ;;
+esac
 tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
+cleanup() {
+    rm -rf "$tmp"
+    if [ -n "$app" ]; then sh "$here/macos/unregister-thumbnails.sh" "$app"; fi
+}
+trap cleanup EXIT
 cat > "$tmp/chapters.txt" <<'CHAPTERS'
 ;FFMETADATA1
 [CHAPTER]

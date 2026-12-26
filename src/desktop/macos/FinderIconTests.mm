@@ -46,13 +46,18 @@ static bool same(const QImage &image, const QImage &expected) {
 }
 
 // The bundle this build produces: named and marked as a development build, showing the
-// badged icon and still carrying the clean one that Player.app ships.
+// badged icon and still carrying the clean one that Player.app ships. It has no Quick Look
+// extension, which macOS would list in System Settings once the build runs.
 static bool devBundle(NSString *path) {
     NSDictionary *info = [NSDictionary dictionaryWithContentsOfFile:[path stringByAppendingPathComponent:@"Contents/Info.plist"]];
     if (![info[@"PlayerDevBuild"] isEqual:@YES] || ![info[@"CFBundleName"] isEqual:@"Player Dev"]
             || ![info[@"CFBundleExecutable"] isEqual:@"Player Dev"] || ![info[@"CFBundleIconFile"] isEqual:@"PlayerDev.icns"]
             || ![info[@"LSMinimumSystemVersion"] length]) {
         qWarning() << "Unexpected development bundle identity";
+        return false;
+    }
+    if ([NSFileManager.defaultManager fileExistsAtPath:[path stringByAppendingPathComponent:@"Contents/PlugIns/PlayerThumbnails.appex"]]) {
+        qWarning() << "The development bundle contains the Quick Look extension";
         return false;
     }
     NSString *resources = [path stringByAppendingPathComponent:@"Contents/Resources"];

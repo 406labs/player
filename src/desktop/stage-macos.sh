@@ -10,6 +10,10 @@ app="$out/Player Dev.app"
 # Only package the clean contents, never the developer's theme metadata.
 mkdir "$app"
 ditto "$source_app/Contents" "$app/Contents"
+# The build leaves the Quick Look extension beside the app, so that running a development
+# build doesn't add it to System Settings.
+extension="$app/Contents/PlugIns/PlayerThumbnails.appex"
+ditto "$(dirname "$source_app")/PlayerThumbnails.appex" "$extension"
 helpers="$app/Contents/Helpers"
 mkdir -p "$helpers"
 for tool in ffmpeg ffprobe; do
@@ -19,7 +23,7 @@ done
 install_name_tool -add_rpath "$(brew --prefix qtsvg)/lib" "$app/Contents/MacOS/Player Dev"
 macdeployqt "$app" -qmldir="$here" -no-strip -no-codesign -libpath="$(brew --prefix)/lib" \
     -executable="$helpers/ffmpeg" -executable="$helpers/ffprobe" -executable="$helpers/player-whisper" -executable="$helpers/player-translate" \
-    -executable="$app/Contents/PlugIns/PlayerThumbnails.appex/Contents/MacOS/PlayerThumbnails"
+    -executable="$extension/Contents/MacOS/PlayerThumbnails"
 python3 "$here/check-macos.py" "$app"
 # macdeployqt rewrites load paths. Sign after the last binary modification.
 bash "$here/sign-macos.sh" "$app"

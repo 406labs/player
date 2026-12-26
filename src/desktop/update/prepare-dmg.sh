@@ -21,6 +21,7 @@ print(next(e["mount-point"] for e in entities if "mount-point" in e))
 ')
 }
 detach_image() {
+    sh "$here/../macos/unregister-thumbnails.sh" "$volume/Player.app"
     hdiutil detach "$volume" || return 1
     volume=
 }

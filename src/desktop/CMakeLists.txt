@@ -422,10 +422,13 @@ if(APPLE)
         add_test(NAME remote-commands COMMAND remote-commands-tests)
     endif()
     if(PLAYER_QT_MAC_BUNDLE)
+        # Built beside the app, and stage-macos.sh puts it inside. Launching an app that
+        # contains it adds a Quick Look entry to System Settings for good, so development
+        # builds go without. Build directories from before that still have a copy inside.
+        file(REMOVE_RECURSE "${CMAKE_CURRENT_BINARY_DIR}/Player Dev.app/Contents/PlugIns/PlayerThumbnails.appex")
         add_executable(PlayerThumbnails MACOSX_BUNDLE macos/ThumbnailProvider.mm)
         set_target_properties(PlayerThumbnails PROPERTIES AUTOMOC OFF OBJCXX_STANDARD 17 BUNDLE_EXTENSION appex
-            MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/macos/Thumbnails.plist.in"
-            RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/Player Dev.app/Contents/PlugIns")
+            MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/macos/Thumbnails.plist.in")
         target_compile_options(PlayerThumbnails PRIVATE -fobjc-arc -fapplication-extension)
         target_link_options(PlayerThumbnails PRIVATE -Wl,-e,_NSExtensionMain -fapplication-extension)
         add_library(thumbnail-codec STATIC macos/Thumbnail.mm)
