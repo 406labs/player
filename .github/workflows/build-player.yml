@@ -1,0 +1,231 @@
+name: Build Player
+
+# Builds, tests and packages Player on each listed runner. Called by the
+# workflows that decide which platforms a change needs.
+on:
+  workflow_call:
+    inputs:
+      platforms:
+        description: JSON list of runner labels
+        type: string
+        required: true
+      full:
+        description: Run the extended checks that main and tags need
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    name: Player on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(inputs.platforms) }}
+    # GitHub gives up on a Mac job after about 15 minutes without a free runner.
+    # mac-fallback.yml then reruns it, and reruns use a paid Blacksmith Mac.
+    runs-on: ${{ matrix.os == 'macos-15' && github.run_attempt > 1 && 'blacksmith-6vcpu-macos-15' || matrix.os }}
+    timeout-minutes: 60
+    env:
+      # The 90-second playback soak runs on main and tags, not on pull requests.
+      PLAYER_QT_SOAK_SECONDS: ${{ inputs.full && '90' || '' }}
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      # ccache keeps compiled objects between runs, mostly whisper.cpp and llama.cpp.
+      # CMake reads the launcher variables when it first configures a build.
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_BASEDIR: ${{ github.workspace }}
+      # Hash the compiler itself, since every run installs a fresh copy.
+      CCACHE_COMPILERCHECK: content
+      CCACHE_MAXSIZE: 500M
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Only pushes to main save the cache, so pull requests start from main's objects
+      # and don't push each other's out of the repository's 10 GB cache.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: ccache-${{ matrix.os }}-${{ github.sha }}
+          restore-keys: ccache-${{ matrix.os }}-
+      - name: Match the tag to the packaged version
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: test "$GITHUB_REF_NAME" = "$(bash src/desktop/update/release-tag.sh)"
+      - name: Qualify macOS bundle
+        if: runner.os == 'macOS'
+        # Hosted Macs use Apple's software OpenGL renderer. Avoid emulating
+        # mpv's GPU filters on the CPU while exercising the real Qt scene.
+        env:
+          PLAYER_QT_SOFTWARE_VIDEO: "1"
+          MACOSX_DEPLOYMENT_TARGET: "15.0"
+        working-directory: src/desktop
+        run: |
+          # Blacksmith's image is months old, and so is its Homebrew package list.
+          # Refresh it so both runners package the same Qt and codecs.
+          if [[ $RUNNER_NAME == blacksmith-* ]]; then brew update; fi
+          brew install qtdeclarative qtsvg mpv ffmpeg chromaprint ccache
+          ccache --zero-stats
+          bash qualify.sh build preview
+          ccache --show-stats
+      - name: Qualify Ubuntu DEB
+        if: runner.os == 'Linux'
+        working-directory: src/desktop
+        # Match the VM's Qt and mpv packages. Xvfb uses software OpenGL.
+        run: |
+          bash update/pull-ci-image.sh ubuntu:26.04
+          mkdir -p "$CCACHE_DIR"
+          docker run --rm -v "$PWD:/src" -w /src -e PLAYER_QT_SOAK_SECONDS -e RUNNER_ARCH \
+            -v "$CCACHE_DIR:/ccache" -e CCACHE_DIR=/ccache -e CCACHE_BASEDIR=/src \
+            -e CCACHE_COMPILERCHECK -e CCACHE_MAXSIZE -e CMAKE_C_COMPILER_LAUNCHER -e CMAKE_CXX_COMPILER_LAUNCHER \
+            -e DEBIAN_FRONTEND=noninteractive ubuntu:26.04 bash -ec '
+              bash update/apt-update.sh
+              apt-get install -y --no-install-recommends \
+                ca-certificates curl python3 cmake build-essential ccache qt6-declarative-dev libqt6opengl6-dev \
+                libmpv-dev libchromaprint-dev libssl-dev ffmpeg libavformat-dev libavcodec-dev libswscale-dev libswresample-dev qt6-qpa-plugins \
+                qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts \
+                qml6-module-qtquick-templates qml6-module-qtquick-window qml6-module-qtqml-workerscript \
+                libgl1-mesa-dri libxcb-cursor0 xvfb xauth fonts-dejavu-core fonts-noto-cjk dbus-daemon dpkg-dev file
+              ccache --zero-stats
+              bash qualify.sh build preview -DPLAYER_DEV_BUILD=OFF
+              ccache --show-stats
+              python3 update/rehearse.py preview Linux "$RUNNER_ARCH"
+            '
+          # The container wrote the cache as root. Saving it runs as the runner's user.
+          sudo chown -R "$(id -u):$(id -g)" "$CCACHE_DIR"
+      - name: Install and remove the DEB in a clean Ubuntu container
+        if: runner.os == 'Linux'
+        working-directory: src/desktop
+        # The build step already ran every smoke check on this package. Pull requests
+        # only check that the installed copy plays, for 10 seconds. Main and tags run
+        # every check again, including the menu, consent and model setup checks.
+        env:
+          INSTALLED_SOAK: ${{ !inputs.full && '10' || '' }}
+        run: |
+          docker run --rm -v "$PWD:/src:ro" -w /src -e DEBIAN_FRONTEND=noninteractive -e INSTALLED_SOAK \
+            ubuntu:26.04 bash -ec '
+              bash update/apt-update.sh
+              apt-get install -y --no-install-recommends /src/preview/*.deb \
+                xvfb xauth fonts-dejavu-core desktop-file-utils python3-nautilus gir1.2-gdkpixbuf-2.0
+              desktop-file-validate /usr/share/applications/player.desktop
+              # A release installs the launcher as checked in. A build made from source says Player Dev.
+              cmp /usr/share/applications/player.desktop player.desktop
+              test -s /usr/share/icons/hicolor/512x512/apps/player.png
+              test -s /usr/share/player/NotoSansCJK-Regular.ttc
+              test -x /usr/bin/player-audio-thumbnailer
+              /usr/bin/player-whisper --version
+              /usr/bin/player-translate --version
+              grep -Fq llama.cpp /usr/share/doc/player/copyright
+              grep -Fq whisper.cpp /usr/share/doc/player/copyright
+              test -s /usr/share/thumbnailers/player-audio.thumbnailer
+              python3 -B linux/test_emblem.py /usr/share/applications/player.desktop /usr/share/nautilus-python/extensions
+              PLAYER_QT_SOAK_SECONDS="$INSTALLED_SOAK" xvfb-run -a bash smoke.sh /usr/bin/player
+              apt-get remove -y player
+              test ! -e /usr/bin/player
+              test ! -e /usr/bin/player-audio-thumbnailer
+              test ! -e /usr/bin/player-whisper
+              test ! -e /usr/bin/player-translate
+              test ! -e /usr/share/thumbnailers/player-audio.thumbnailer
+              test ! -e /usr/share/applications/player.desktop
+              test ! -e /usr/share/nautilus-python/extensions/player_emblem.py
+            '
+      # Setting up MSYS2 syncs pacman's databases. The sync sometimes fails for reasons
+      # unrelated to the change: a mirror stalls, or on windows-11-arm the first start
+      # imports MSYS2's signing keys but stops before it trusts them. Retry once from a
+      # fresh installation, which runs the first start again. Reusing the folder keeps
+      # the package cache, whose key includes the path.
+      - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
+        id: msys2
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        with: &msys2
+          msystem: ${{ runner.arch == 'ARM64' && 'CLANGARM64' || 'CLANG64' }}
+          update: true
+          pacboy: >-
+            clang:p llvm:p cmake:p ninja:p ccache:p qt6-declarative:p qt6-svg:p
+            mpv:p ffmpeg:p chromaprint:p mesa:p openssl:p
+      - name: Remove the failed MSYS2 installation
+        if: steps.msys2.outcome == 'failure'
+        shell: pwsh
+        run: |
+          "::warning::MSYS2 setup failed. Retrying from a fresh installation in 60 seconds."
+          $root = Join-Path $env:RUNNER_TEMP msys64
+          Get-Process | Where-Object { $_.Path -like "$root\*" } | Stop-Process -Force
+          if (Test-Path $root) { Remove-Item -Recurse -Force $root }
+          Start-Sleep -Seconds 60
+      - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
+        if: steps.msys2.outcome == 'failure'
+        with: *msys2
+      - name: Qualify Windows ZIP
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        working-directory: src/desktop
+        run: |
+          ccache --zero-stats
+          bash qualify.sh build preview -DPLAYER_DEV_BUILD=OFF
+          ccache --show-stats
+      # Every platform has compiled by now. A failed build still saves what it compiled.
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        with:
+          path: .ccache
+          key: ccache-${{ matrix.os }}-${{ github.sha }}
+      - name: Rehearse Windows portable upgrade and recovery
+        if: runner.os == 'Windows'
+        shell: pwsh
+        working-directory: src/desktop
+        run: python update/rehearse.py preview Windows "$env:RUNNER_ARCH"
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        if: runner.os == 'Windows'
+        with:
+          dotnet-version: 8.0.x
+      - name: Install WiX Toolset v5
+        if: runner.os == 'Windows'
+        shell: pwsh
+        # v5 predates the Open Source Maintenance Fee that WiX v6 introduced.
+        run: |
+          dotnet tool install --global wix --version 5.0.2
+          "$env:USERPROFILE\.dotnet\tools" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+      - name: Build and qualify the Windows Installer package
+        if: runner.os == 'Windows'
+        shell: pwsh
+        working-directory: src/desktop
+        run: |
+          ./update/prepare-msi.ps1 -Build build -Payload preview/Player -Output preview/Player-local.msi -Arch $env:RUNNER_ARCH
+          ./update/qualify-msi.ps1 -Build build -Preview preview -Arch $env:RUNNER_ARCH
+      - name: Verify and name update package
+        shell: bash
+        working-directory: src/desktop
+        # Windows and Linux builds are Player Dev unless configured as a release. The Mac
+        # bundle is always Player Dev, and packaging Player.app below checks what it removes.
+        run: |
+          if [[ $RUNNER_OS != macOS ]]; then grep -q '^PLAYER_DEV_BUILD:BOOL=OFF' build/CMakeCache.txt; fi
+          bash update/prepare-release.sh preview "$RUNNER_OS" "$RUNNER_ARCH" dist
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: runner.os == 'macOS'
+        with:
+          python-version: "3.13"
+      - name: Package Player.app, the macOS release
+        if: runner.os == 'macOS'
+        # Packaging checks the bundled libraries again, as strictly as qualification did.
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "15.0"
+        working-directory: src/desktop
+        run: |
+          bash update/prepare-successor-mac.sh "preview/Player Dev.app" successor
+          python3 update/rehearse.py successor macOS "$RUNNER_ARCH" --successor
+          python3 -m pip install --require-hashes -r update/dmg-requirements.txt
+          bash update/prepare-dmg.sh successor
+          cp successor/*.zip successor/*.dmg successor/*.sha256 dist/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: player-${{ runner.os }}-${{ runner.arch }}
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+          path: src/desktop/dist/*
+

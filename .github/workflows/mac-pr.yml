@@ -1,0 +1,29 @@
+name: Player desktop on macOS
+
+# Pull requests build the Mac only when they touch Mac code or its packaging.
+# GitHub has few Mac runners, and every other change builds on Ubuntu and
+# Windows in release.yml. Pushes to main and tags always build the Mac there.
+on:
+  pull_request:
+    paths:
+      - "src/desktop/**/*.mm"
+      - "src/desktop/**/*[Mm]ac*"
+      - "src/desktop/macos/**"
+      - "src/desktop/update/*dmg*"
+      - "src/desktop/update/*.swift"
+      - ".github/workflows/mac-pr.yml"
+      - ".github/workflows/build-player.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-pr-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mac:
+    uses: ./.github/workflows/build-player.yml
+    with:
+      platforms: '["macos-15"]'
+      full: false
