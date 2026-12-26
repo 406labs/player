@@ -9,6 +9,7 @@
 #include <QSettings>
 #include <QTemporaryDir>
 #include <QThread>
+#include <atomic>
 
 #define CHECK(test) do { if (!(test)) { qCritical() << __LINE__ << #test; return 1; } } while (false)
 
@@ -30,9 +31,11 @@ static int emptyHistory() {
         QStringList others{"v1", "v2", "a1", "a2"}, asked, declines;
         int requests = 0;
         bool settingsOnly = false, unknown = false;
+        std::atomic<bool> slow = false;
         DefaultPlayer::System system(Kind kind) {
             return {kind, kind == Kind::Video ? QStringList{"v1", "v2"} : QStringList{"a1", "a2"},
                 [this](const QString &type) -> std::optional<bool> {
+                    while (slow) QThread::msleep(1);
                     if (unknown && type.startsWith('a')) return std::nullopt;
                     return !others.contains(type);
                 },
@@ -158,8 +161,12 @@ static int emptyHistory() {
         Desk desk;
         Copy copy(desk);
         CHECK(copy.open());
+        // A quick check can finish before refresh() returns, so hold this one.
+        desk.slow = true;
         copy.audio.refresh();
-        CHECK(copy.offer.offered() && !copy.offer.canChange());
+        const bool waits = copy.offer.offered() && !copy.offer.canChange();
+        desk.slow = false;
+        CHECK(waits);
         CHECK(copy.ready() && copy.offer.audio());
         copy.audio.makeDefault();
         CHECK(copy.ready() && copy.offer.offered() && copy.offer.video() && !copy.offer.audio());
