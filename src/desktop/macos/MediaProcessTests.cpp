@@ -2,6 +2,8 @@
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QEventLoop>
+#include <QFileInfo>
+#include <QTemporaryDir>
 #include <QThread>
 #include <QTimer>
 #include <atomic>
@@ -92,6 +94,89 @@ static int behaves(bool wait) {
     QElapsedTimer elapsed;
     elapsed.start();
     CHECK(run("/bin/sh", script("sleep 5 & echo started"), wait).output == "started\n" && elapsed.elapsed() < 4000);
+    return 0;
+}
+
+// What it's given to read, and where it runs and writes.
+static int channels(bool wait) {
+    QTemporaryDir dir;
+    const auto read = [&](const QString &name) {
+        QFile file(dir.filePath(name));
+        return file.open(QFile::ReadOnly) ? file.readAll() : QByteArray("missing");
+    };
+    const auto end = [&](MediaProcess &process) {
+        return wait ? process.waitForFinished() : until([&] { return process.state() == QProcess::NotRunning; });
+    };
+    for (const int size : {0, 20, 5000000}) {
+        Log log;
+        MediaProcess process;
+        follow(process, log);
+        process.start("cat", {}, QIODevice::ReadWrite);
+        CHECK(process.processId() > 0);
+        process.write(QByteArray(size, 'x'));
+        process.write("end");
+        process.closeWriteChannel();
+        process.write("late");
+        CHECK(end(process) && process.processId() == 0);
+        CHECK(log.events == "rf" && log.code == 0 && log.output == QByteArray(size, 'x') + "end");
+    }
+    // It ends, or closes its input, without reading what it's sent. SIGPIPE mustn't reach Player.
+    CHECK(std::signal(SIGPIPE, SIG_DFL) != SIG_ERR);
+    for (const auto *text : {"exit 3", "exec <&-; sleep 0.3; exit 3"}) {
+        Log log;
+        MediaProcess process;
+        follow(process, log);
+        process.start("/bin/sh", script(text), QIODevice::ReadWrite);
+        process.write(QByteArray(5000000, 'x'));
+        if (!wait) QThread::msleep(50);
+        process.write("more");
+        process.closeWriteChannel();
+        CHECK(end(process) && log.events == "f" && log.code == 3);
+    }
+    // One that waits for more input can be killed.
+    MediaProcess waiting;
+    waiting.start("cat", {}, QIODevice::ReadWrite);
+    CHECK(!waiting.waitForFinished(50));
+    waiting.kill();
+    CHECK(end(waiting) && waiting.exitStatus() == QProcess::CrashExit);
+
+    MediaProcess files;
+    files.setWorkingDirectory(dir.path());
+    files.setStandardOutputFile(dir.filePath("output"));
+    files.setStandardErrorFile(dir.filePath("errors"));
+    for (const auto *word : {"longer", "short"}) {
+        files.start("/bin/sh", script(QString("echo %1; echo why >&2; pwd -P > folder").arg(word)));
+        CHECK(end(files) && files.exitCode() == 0);
+        CHECK(read("output") == QByteArray(word) + '\n' && read("errors") == "why\n");
+        CHECK(read("folder").trimmed() == QFile::encodeName(QFileInfo(dir.path()).canonicalFilePath()));
+        CHECK(files.readAllStandardOutput().isEmpty() && files.readAllStandardError().isEmpty());
+    }
+    for (const bool folder : {true, false}) {
+        Log log;
+        MediaProcess process;
+        follow(process, log);
+        if (folder) process.setWorkingDirectory(dir.filePath("none"));
+        else process.setStandardErrorFile(dir.filePath("none/errors"));
+        process.start("/usr/bin/true", {});
+        CHECK(!process.waitForStarted() && log.events == "e" && log.error == QProcess::FailedToStart);
+    }
+
+    MediaProcess lines;
+    QByteArrayList got;
+    QByteArray errors;
+    QObject::connect(&lines, &MediaProcess::readyReadStandardOutput, &lines, [&] { while (lines.canReadLine()) got << lines.readLine(); });
+    QObject::connect(&lines, &MediaProcess::readyReadStandardError, &lines, [&] { errors += lines.readAllStandardError(); });
+    lines.start("/bin/sh", script("printf 'a\\nb'; echo one >&2; sleep 0.1; printf 'c\\n\\nrest'; echo two >&2"));
+    CHECK(end(lines) && got == QByteArrayList({"a\n", "bc\n", "\n"}) && errors == "one\ntwo\n");
+    CHECK(!lines.canReadLine() && lines.readLine() == "rest" && lines.readLine().isEmpty());
+    // The receiver of the last errors deletes it.
+    auto *gone = new MediaProcess;
+    bool deleted = false;
+    QObject::connect(gone, &QObject::destroyed, gone, [&] { deleted = true; });
+    QObject::connect(gone, &MediaProcess::readyReadStandardError, gone, [&] { delete gone; });
+    gone->start("/bin/sh", script("echo x >&2; echo y"));
+    if (wait) gone->waitForFinished();
+    CHECK(until([&] { return deleted; }) && noChildren());
     return 0;
 }
 
@@ -221,11 +306,11 @@ int main(int argc, char **argv) {
     // The event loop opens files of its own on first use.
     CHECK(run("/usr/bin/true", {}, false).events == "f");
     const int before = openFiles();
-    if (behaves(false) || behaves(true) || inherits() || stops() || repeats()) return 1;
+    if (behaves(false) || behaves(true) || channels(false) || channels(true) || inherits() || stops() || repeats()) return 1;
     // Worker threads have no event loop.
     int result = 1;
     pthread_t thread;
-    CHECK(!pthread_create(&thread, nullptr, [](void *out) -> void * { *static_cast<int *>(out) = behaves(true); return nullptr; }, &result));
+    CHECK(!pthread_create(&thread, nullptr, [](void *out) -> void * { *static_cast<int *>(out) = behaves(true) || channels(true); return nullptr; }, &result));
     CHECK(!pthread_join(thread, nullptr) && !result);
     QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     CHECK(forks == 0);

@@ -1,5 +1,4 @@
 #include "ClipWatch.h"
-#include <QProcess>
 #if defined(Q_OS_MACOS)
 #include <libproc.h>
 #include <vector>
@@ -41,7 +40,7 @@ quint64 readPosition(qint64 pid) {
 }
 }
 
-ClipWatch::ClipWatch(const QProcess &process, int interval, int limit) : process(process), limit(limit) {
+ClipWatch::ClipWatch(const MediaProcess &process, int interval, int limit) : process(process), limit(limit) {
     timer.setInterval(interval);
     connect(&timer, &QTimer::timeout, this, &ClipWatch::check);
 }

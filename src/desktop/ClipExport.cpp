@@ -25,7 +25,7 @@ ClipExport::ClipExport(Playback &player) : player(player) {
     });
     previewTimer.setInterval(30);
     connect(&previewTimer, &QTimer::timeout, this, &ClipExport::updatePreview);
-    connect(&process, &QProcess::readyReadStandardOutput, this, [this] {
+    connect(&process, &MediaProcess::readyReadStandardOutput, this, [this] {
         if (phase != Export) return;
         while (process.canReadLine()) {
             const auto line = process.readLine();
@@ -40,10 +40,10 @@ ClipExport::ClipExport(Playback &player) : player(player) {
             emit progressChanged();
         }
     });
-    connect(&process, &QProcess::readyReadStandardError, this, [this] {
+    connect(&process, &MediaProcess::readyReadStandardError, this, [this] {
         log = (log + process.readAllStandardError()).right(2000);
     });
-    connect(&process, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+    connect(&process, &MediaProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
         if (error != QProcess::FailedToStart) return;
 #ifdef Q_OS_LINUX
         log = tr("FFmpeg could not start. Install FFmpeg with your package manager and try again.").toUtf8();
@@ -52,7 +52,7 @@ ClipExport::ClipExport(Playback &player) : player(player) {
 #endif
         finish(false);
     });
-    connect(&process, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
+    connect(&process, &MediaProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
         const bool success = code == 0 && status == QProcess::NormalExit;
         if (!cancelling && !stuck && (phase != Export || (success && !runs.isEmpty()))) return next();
         finish(success);

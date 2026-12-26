@@ -207,15 +207,15 @@ void LocalTranscription::extract(bool difference) {
     }
     message = tr("Preparing audio…");
     fraction = -1;
-    auto *ffmpeg = child = new QProcess(this);
+    auto *ffmpeg = child = new MediaProcess(this);
     ffmpeg->setWorkingDirectory(job->stage->path());
     ffmpeg->setStandardErrorFile(job->stage->filePath("ffmpeg.log"));
-    ffmpeg->setStandardOutputFile(QProcess::nullDevice());
-    connect(ffmpeg, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+    ffmpeg->setStandardOutputFile(MediaProcess::nullDevice());
+    connect(ffmpeg, &MediaProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
         if (error == QProcess::FailedToStart) stop(tr("Couldn’t start FFmpeg. Check the Player installation."));
     });
     const QString output = difference ? "difference.pcm" : "audio.pcm";
-    connect(ffmpeg, &QProcess::finished, this, [this, ffmpeg, difference, output](int code, QProcess::ExitStatus status) {
+    connect(ffmpeg, &MediaProcess::finished, this, [this, ffmpeg, difference, output](int code, QProcess::ExitStatus status) {
         child = nullptr;
         ffmpeg->deleteLater();
         if (!current()) { stop(tr("The video, audio or model changed. Try again.")); return; }
