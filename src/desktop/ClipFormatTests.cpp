@@ -54,6 +54,60 @@ double noiseStart(const QString &file) {
     return -1;
 }
 
+// The level of the tone in each channel.
+QList<double> levels(const QString &file, int channels) {
+    const auto sound = ffmpeg({"-i", file, "-map", "0:a:0", "-f", "f32le", "pipe:1"});
+    QList<double> power(channels);
+    for (qsizetype i = 0; i < sound.size() / 4; ++i) {
+        float sample;
+        std::memcpy(&sample, sound.constData() + i * 4, 4);
+        power[i % channels] += double(sample) * sample;
+    }
+    // Half a second at 48 kHz, give or take an AAC frame.
+    if (sound.size() < 22900 * 4 * channels || sound.size() > 25100 * 4 * channels)
+        qFatal("%s has %lld bytes of sound for %d channels", qPrintable(file), qlonglong(sound.size()), channels);
+    for (double &channel : power) channel = std::sqrt(2 * channel / (sound.size() / 4 / channels));
+    return power;
+}
+
+void checkLayouts() {
+    QTemporaryDir dir;
+    struct Sound { const char *codec, *layout; int channels; };
+    for (const Sound &sound : {Sound{"tta", "mono", 1}, {"tta", "stereo", 2}, {"tta", "5.0", 5}, {"tta", "5.1", 6},
+                               {"flac", "mono", 1}, {"pcm_s16le", "mono", 1}, {"aac", "mono", 1}}) {
+        const QString source = dir.filePath(QString("%1-%2.mkv").arg(sound.codec).arg(sound.channels));
+        const QString external = dir.filePath(QString("%1-%2.mka").arg(sound.codec).arg(sound.channels));
+        // A different level in every channel shows whether they are kept apart and in order. They need
+        // different tones too, or the encoder merges pairs, and 5.1's bass channel is the fourth.
+        QStringList tones;
+        for (int i = 1; i <= sound.channels; ++i) tones << QString("0.%1*sin(2*PI*%2*t)").arg(i).arg(i == 4 ? 80 : i * 100);
+        ffmpeg({"-f", "lavfi", "-i", "color=black:s=64x36:r=25:d=2", "-f", "lavfi", "-i",
+                QString("aevalsrc=%1:c=%2:s=48000:d=2").arg(tones.join('|'), sound.layout),
+                "-c:v", "mpeg2video", "-c:a", sound.codec, source});
+        ffmpeg({"-i", source, "-map", "0:a", "-c", "copy", external});
+        for (auto mode : {ClipFormat::Joined, ClipFormat::Audio, ClipFormat::Separate}) {
+            for (bool other : {false, true}) {
+                QTemporaryDir stage(dir.filePath("clip-XXXXXX"));
+                ClipFormat clip;
+                clip.source = source;
+                clip.range = {2, 1, 1.5};
+                clip.name = "Clip";
+                clip.videoStream = 0;
+                clip.audioStream = other ? 0 : 1;
+                clip.audioCodec = sound.codec;
+                clip.mode = mode;
+                if (other) clip.externalAudio = external;
+                exportClip(clip, stage.path());
+                const auto heard = levels(stage.filePath(mode == ClipFormat::Joined ? "Clip.mp4" : "Clip.m4a"), sound.channels);
+                for (int i = 0; i < sound.channels; ++i)
+                    // Older encoders are up to a tenth off at this bitrate, with more than two channels.
+                    if (std::abs(heard[i] / ((i + 1) * .1) - 1) > .2 || (i && heard[i] < heard[i - 1] + .05))
+                        qFatal("%s %s: channel %d has a level of %g", sound.codec, sound.layout, i, heard[i]);
+            }
+        }
+    }
+}
+
 // Sounds that start after silence, which FFmpeg 9.1 can encode forever at a fixed bitrate.
 void checkSilence() {
     QTemporaryDir dir;
@@ -115,6 +169,72 @@ void checkFileEnd() {
         const auto sound = ffmpeg({"-i", file, "-map", "0:a", "-ac", "1", "-f", "f32le", "pipe:1"}).size() / 4;
         if (picture < 12 || picture > 14 || std::abs(sound - 24000) > 1100)
             qFatal("Clip near the end has %lld frames and %lld samples", qlonglong(picture), qlonglong(sound));
+    }
+}
+
+// Each second of these files has its own tone. Reading a clip's samples in a row, without their times, is what
+// Apple's players do, so a gap has to be there as silence.
+void checkGaps() {
+    QTemporaryDir dir;
+    const auto drop = [&](const QStringList &input, const char *when, const QString &file) {
+        ffmpeg(input + QStringList{"-map", "0", "-c", "copy", "-bsf:a", QString("noise=drop='%1'").arg(when), file});
+    };
+    const auto tones = [](const char *layout, int from, int to) {
+        return QStringList{"-f", "lavfi", "-i", "color=black:s=64x36:r=25:d=" + QString::number(to - from), "-f", "lavfi", "-i",
+                           QString("aevalsrc='0.4*sin(2*PI*(400+100*floor(t+%1))*t)':s=48000:d=%2,pan=%3")
+                               .arg(from).arg(to - from).arg(layout), "-c:v", "mpeg2video", "-c:a", "ac3"};
+    };
+    const QString whole = dir.filePath("whole.mkv"), gaps = dir.filePath("gaps.mkv"), change = dir.filePath("change.mkv");
+    ffmpeg(tones("stereo|FL=c0|FR=c0", 0, 12) << whole);
+    drop({"-i", whole}, "between(pts*tb,3,5)+between(pts*tb,7,8)", gaps);
+    // The sound changes from stereo to 5.1 in the gap.
+    ffmpeg(tones("stereo|FL=c0|FR=c0", 0, 4) << dir.filePath("1.mkv"));
+    ffmpeg(tones("5.1|FC=c0", 4, 12) << dir.filePath("2.mkv"));
+    QFile list(dir.filePath("list"));
+    if (!list.open(QIODevice::WriteOnly) || list.write("file 1.mkv\nfile 2.mkv\n") < 0) qFatal("No list of files");
+    list.close();
+    drop({"-f", "concat", "-i", list.fileName()}, "between(pts*tb,3,5)", change);
+
+    struct Case { QString source, external; double start, end; QList<int> tones; };
+    const QList<Case> cases = {
+        {whole, {}, 2, 6, {2, 3, 4, 5}}, {gaps, {}, 2, 10, {2, -1, -1, 5, 6, -1, 8, 9}}, {gaps, {}, 4, 8, {-1, 5, 6, -1}},
+        {gaps, {}, 1, 5, {1, 2, -1, -1}}, {change, {}, 2, 8, {2, -1, -1, 5, 6, 7}}, {whole, gaps, 2, 10, {2, -1, -1, 5, 6, -1, 8, 9}}};
+    for (const auto &test : cases) {
+        for (auto mode : {ClipFormat::Joined, ClipFormat::Audio, ClipFormat::Separate}) {
+            QTemporaryDir stage(dir.filePath("clip-XXXXXX"));
+            ClipFormat clip;
+            clip.source = test.source;
+            clip.externalAudio = test.external;
+            clip.range = {12, test.start, test.end};
+            clip.name = "Clip";
+            clip.videoStream = 0;
+            clip.audioStream = 1;
+            clip.mode = mode;
+            exportClip(clip, stage.path());
+            const QString file = stage.filePath(mode == ClipFormat::Joined ? "Clip.mp4" : "Clip.m4a");
+            const auto pcm = ffmpeg({"-i", file, "-map", "0:a", "-ac", "1", "-ar", "48000", "-f", "f32le", "pipe:1"});
+            // With a picture, the sound can start late.
+            const auto first = ffmpeg({"-i", file, "-map", "0:a", "-ar", "48000", "-frames:a", "1", "-f", "framecrc", "pipe:1"});
+            const qsizetype late = first.mid(first.lastIndexOf("\n0,") + 1).split(',').value(2).trimmed().toLongLong();
+            for (int second = 0; second < test.tones.size(); ++second) {
+                // The middle half of the second, away from the edges of tones and gaps.
+                double power = 0, real = 0, imaginary = 0;
+                const double step = 2 * M_PI * (400 + 100 * test.tones[second]) / 48000;
+                for (qsizetype n = 0; n < 24000; ++n) {
+                    const qsizetype at = second * 48000 + 12000 + n - late;
+                    float sample = 0;
+                    if (at >= 0 && at < pcm.size() / 4) std::memcpy(&sample, pcm.constData() + at * 4, 4);
+                    power += double(sample) * sample;
+                    real += sample * std::cos(step * n);
+                    imaginary += sample * std::sin(step * n);
+                }
+                // How much of the sound is the expected tone.
+                const double match = power > 0 ? 2 * (real * real + imaginary * imaginary) / (24000 * power) : 0;
+                if (test.tones[second] < 0 ? power > 1 : power < 100 || match < .9)
+                    qFatal("%s from %g: second %d of %s has a power of %g and matches by %g", qPrintable(QFileInfo(test.source).fileName()),
+                           test.start, second, qPrintable(QFileInfo(file).fileName()), power, match);
+            }
+        }
     }
 }
 
@@ -243,8 +363,17 @@ int main(int argc, char **argv) {
           !ClipFormat::foundKeyframe("#tb 0: 1/90000\n#sar 0: 1/1\n"), "keyframe check output");
     check(ClipFormat::needsSteadyQuality("     nmr             2            E...A...... Noise-to-mask ratio\n") &&
           !ClipFormat::needsSteadyQuality("     twoloop         0            E...A...... Two loop searching method\n"), "encoder check output");
+    ClipFormat sound;
+    sound.audioStream = 0;
+    sound.mode = ClipFormat::Audio;
+    sound.audioCodec = "flac";
+    check(!sound.arguments(QDir()).join(' ').contains("aformat"), "codecs that name their layouts need no filter");
+    sound.audioCodec = "tta";
+    check(sound.arguments(QDir()).join(' ').contains("aformat"), "TTA layouts get a name");
     if (QStandardPaths::findExecutable("ffmpeg").isEmpty()) qInfo("Skipping clip exports. FFmpeg unavailable.");
     else {
+        checkLayouts();
+        checkGaps();
         checkSilence();
         checkFileEnd();
         checkContainers();

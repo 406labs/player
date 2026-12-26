@@ -32,7 +32,8 @@ struct Result {
     double score = 0, runnerUp = 0;
 };
 
-// Mean power per 25 ms frame of band-limited 16-bit mono PCM, fed in pieces.
+// Mean power per 25 ms frame of band-limited 16-bit PCM, fed in pieces. Its two channels are
+// the mono sum and what it cancels out, and each frame comes from the louder one.
 class Energy {
 public:
     void feed(const QByteArray &pcm);

@@ -39,7 +39,7 @@ inline std::optional<double> origin(const QVariantMap &track, double mediaStart)
 // FFmpeg counts TS and MPG files from the start of the mapped track, but mpv from the
 // earliest one, so times come from the container's own timestamps, less mpv's origin.
 inline QStringList timedAudio(const QStringList &input, std::optional<double> origin, int rate,
-                              double from = 0, double length = 0, const QString &filters = {}) {
+                              double from = 0, double length = 0, const QString &filters = {}, int channels = 1) {
     const auto shift = QString::number(origin.value_or(0) + from, 'f', 6);
     QStringList args{"-copyts"};
     if (!origin) args << "-start_at_zero";
@@ -50,9 +50,25 @@ inline QStringList timedAudio(const QStringList &input, std::optional<double> or
     const auto limit = length > 0 ? QStringList{"-t", QString::number(length, 'f', 3)} : QStringList();
     return args + input + QStringList{"-vn", "-sn", "-dn", "-af",
             QString("asetpts=PTS-(%1)/TB,atrim=start=0").arg(shift) + (filters.isEmpty() ? QString() : "," + filters),
-            "-ac", "1", "-ar", QString::number(rate), "-c:a", "pcm_s16le"} + limit + QStringList{"-f", "null", "-",
+            "-ac", QString::number(channels), "-ar", QString::number(rate), "-c:a", "pcm_s16le"} + limit + QStringList{"-f", "null", "-",
         "-dec", "0:0", "-filter_complex", "[dec:0]aresample=async=1:first_pts=0[timed]", "-map", "[timed]"} + limit +
         QStringList{"-f", "s16le"};
+}
+
+// Averaging two channels to mono silences sound that is inverted in one of them, although it
+// can be heard. These filters for timedAudio keep it. They mix the track to two channels, or
+// one if it's mono, at the levels -ac 1 uses. Half their sum is then the usual mono sample,
+// and half their difference is what mono leaves out.
+inline QString mixed(int rate) {
+    return QString("aresample=%1,aformat=sample_fmts=s16:channel_layouts=mono|stereo,").arg(rate);
+}
+// The larger of the two at each sample, which has no sign, so only for peaks.
+inline QString loudest(int rate) {
+    return mixed(rate) + "aeval=(abs(val(0))+abs(val(nb_in_channels-1)))/2:c=mono";
+}
+// Both, as two channels.
+inline QString sumAndDifference(int rate) {
+    return mixed(rate) + "aeval=(val(0)+val(nb_in_channels-1))/2|(val(0)-val(nb_in_channels-1))/2:c=stereo";
 }
 
 inline void stop(QProcess *&process) {
