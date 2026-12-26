@@ -1,12 +1,14 @@
 #include "FinderTracking.h"
 #include "Playback.h"
 #include <QCoreApplication>
-#include <QElapsedTimer>
 #include <QFile>
 #include <QSettings>
 #include <iterator>
 #if defined(Q_OS_MACOS) || defined(Q_OS_LINUX)
 #include "FinderTags.h"
+#endif
+#ifdef Q_OS_MACOS
+#include "macos/SpawnedProcess.h"
 #endif
 #ifdef Q_OS_LINUX
 #include <QDBusConnection>
@@ -148,22 +150,18 @@ void FinderTracking::progress(const QString &path, int percent) {
         if (denied || (lastPath == path && lastPercent == percent)) return;
 #ifdef Q_OS_LINUX
         const bool ok = FinderTags::comment(path, percent), blocked = false;
-#else
+#elif defined(Q_OS_MACOS)
         QFile script(":/FinderProgress.applescript");
-        QProcess writer;
-        if (script.open(QFile::ReadOnly))
-            writer.start("/usr/bin/osascript", {"-e", QString::fromUtf8(script.readAll()), path, QString::number(percent) + "%"});
-        const bool started = writer.waitForStarted();
+        SpawnedProcess::Result written;
         // Finder can take most of a minute to answer on a busy Mac. Don't hold up quitting for that long.
-        QElapsedTimer elapsed;
-        elapsed.start();
-        while (writer.state() != QProcess::NotRunning && elapsed.elapsed() < (quitting ? 8000 : 90000))
-            writer.waitForFinished(250);
-        const bool finished = started && writer.state() == QProcess::NotRunning;
-        if (writer.state() != QProcess::NotRunning) { writer.kill(); writer.waitForFinished(500); }
-        const bool ok = finished && writer.exitStatus() == QProcess::NormalExit && writer.exitCode() == 0;
-        const bool blocked = writer.readAllStandardError().contains("-1743");
+        if (script.open(QFile::ReadOnly))
+            written = SpawnedProcess::run("/usr/bin/osascript",
+                                          {"-e", QString::fromUtf8(script.readAll()), path, QString::number(percent) + "%"},
+                                          [this] { return quitting ? 8000 : 90000; });
+        const bool ok = written.ok, blocked = written.error.contains("-1743");
         if (blocked) denied = true;
+#else
+        const bool ok = false, blocked = false;
 #endif
         if (ok) { lastPath = path; lastPercent = percent; }
         QMetaObject::invokeMethod(this, [this, generation, ok, blocked] {
