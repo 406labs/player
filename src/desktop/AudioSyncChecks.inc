@@ -518,6 +518,21 @@
             audioWave->waveform(108, 10);
             if (!until("panning during a decode still loads a full range beside the view", [&] { return soundAt(*audioWave, 100.); })) return false;
             audioWave->stop();
+            {
+                const auto level = [&] { return item("audioVisualizer")->property("level").toFloat(); };
+                player.open(QFileInfo(originalFile).dir().filePath("Dropout/Stream.m4a"));
+                if (!until("a recording with a gap drives the visualizer", [&] {
+                    return player.loaded && player.title == "Stream.m4a" && item("audioVisualizer") && level() > .1f;
+                })) return false;
+                player.seek(6.);
+                bool early = false;
+                if (!until("the visualizer stays in time with the sound after the gap", [&] {
+                    // The first frames after the seek still show the tone before it.
+                    if (player.position < 6.2) return false;
+                    early |= player.position < 7.7 && level() > .1f;
+                    return player.position > 7.9 && level() > .1f && !early;
+                })) return false;
+            }
             player.open(QFileInfo(originalFile).dir().filePath("Sync/Bursts.mkv"));
             if (!until("reopening the file restores its audio offset", [&] {
                 return player.loaded && player.hasVideo && std::abs(player.audioDelay + .4) < .001 && std::abs(engineDelay() + .4) < .001;
