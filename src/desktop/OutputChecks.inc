@@ -1,6 +1,28 @@
         {
             // The only sound output goes away and comes back. mpv's file writer stands in for it: it fails
             // while its folder is missing. Its output is untimed, so songs stay paused or are left early.
+
+            // If mpv gets stuck in a sound output, this thread waits for it and until() never gives up.
+            struct TimeLimit {
+                std::mutex mutex;
+                std::condition_variable finished;
+                bool done = false;
+                std::thread watch{[this] {
+                    std::unique_lock lock(mutex);
+                    if (finished.wait_for(lock, std::chrono::minutes(2), [this] { return done; })) return;
+                    qCritical("FAIL the sound output checks took over two minutes. The one after the last PASS is stuck, "
+                              "probably because mpv is still opening or closing a sound output.");
+                    std::_Exit(1);
+                }};
+                ~TimeLimit() {
+                    {
+                        const std::lock_guard lock(mutex);
+                        done = true;
+                    }
+                    finished.notify_one();
+                    watch.join();
+                }
+            } timeLimit;
             const QDir folder(QFileInfo(originalFile).dir().filePath("Output"));
             const auto text = [](mpv_handle *mpv, const char *name) {
                 char *value = mpv_get_property_string(mpv, name);

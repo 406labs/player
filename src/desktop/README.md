@@ -482,6 +482,8 @@ On Ubuntu ARM64 in UTM with Mesa 26.2.4, virgl retained about one synchronizatio
 
 The Ubuntu VM exposed no hardware video decoder. Automatically probing hardware interop could crash the libmpv core thread on exit. Player skips that probe on the Linux renderers above. Warm Xvfb runs also exposed incomplete frames with the OpenGL video path on llvmpipe, which motivated the Linux software fallback.
 
+Where PipeWire is installed but can’t be reached, PipeWire up to 1.6.8 can lose the request to stop a thread that is only just starting. mpv then waits forever, and Player with it ([#305](https://github.com/406labs/player/issues/305)). On Linux, Player replaces the two PipeWire functions involved and lets the thread start first. See `linux/PipeWireStop.cpp`, which can go once the supported distributions have a fixed PipeWire.
+
 In the Windows VM, Mesa initially selected D3D12 on the Microsoft Basic Render Driver. The process exited before the first playback assertion. Selecting llvmpipe explicitly passed all 13 initial checks with the same executable. This validates functional behavior under software rendering. Playback efficiency and hardware decoding need separate tests on physical Windows machines.
 
 ## Changing models

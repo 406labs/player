@@ -47,7 +47,12 @@
 #include <QTemporaryDir>
 #include <QThread>
 #include <QTimer>
+#include <chrono>
 #include <cmath>
+#include <condition_variable>
+#include <cstdlib>
+#include <mutex>
+#include <thread>
 #include "PlaybackSoak.h"
 #include "RenderBenchmark.h"
 #ifdef Q_OS_WIN
