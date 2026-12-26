@@ -203,7 +203,8 @@ int main(int argc, char **argv) {
         CHECK(proof.open(QFile::ReadOnly));
         const auto staged = QString::fromUtf8(proof.readAll());
         CHECK(QFileInfo(staged).isDir());
-        CHECK(proof.remove());
+        // The helper may not have closed it yet, and Windows keeps open files.
+        CHECK(until([&] { return proof.remove() || !proof.exists(); }));
         if (i == 0) task.cancel();
         if (i == 1) task.setSource(video, true, 2, {english});
         if (i == 2) task.clear();
