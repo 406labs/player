@@ -87,6 +87,9 @@ void ABLoop::resume(double time) {
     // seek starts it again once the end has moved or gone. This one lands where playback is, so a
     // sleep timer's fade carries on as it was.
     QScopedValueRollback keep(player.keepingSleepFade, true);
+    // The seek that began the loop can count as underway after it has landed and the audio has ended
+    // again. It went to the same place, and seekTo() would take this one for a repeat of it.
+    player.seekTimeout.stop();
     player.seekTo(time, false, false);
 }
 
