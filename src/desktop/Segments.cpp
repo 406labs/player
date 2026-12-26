@@ -1,5 +1,6 @@
 #include "Segments.h"
 #include "Playback.h"
+#include <QDir>
 #include <QLocale>
 #include <QSettings>
 #include <QStandardPaths>
@@ -9,7 +10,14 @@ Segments::Segments(Playback &p, bool headless) : player(p) {
     queue.setMaxThreadCount(1);
     if (!headless) {
         auto root = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
-        if (!root.isEmpty()) cache = root + "/signatures-v1";
+        if (!root.isEmpty()) {
+            cache = root + "/signatures-v2";
+            // The first version ignored gaps in the audio, so its times can be wrong.
+            queue.start([old = root + "/signatures-v1"] {
+                EpisodeAudio::trim(old, 0);
+                QDir().rmdir(old);
+            });
+        }
     }
     QSettings settings;
     autoIntro = settings.value("segments/intro", false).toBool();
@@ -115,9 +123,10 @@ void Segments::detect() {
     update();
     const int kinds = ((result.opening.second ? 0 : 1) | (result.ending.second ? 0 : 2)) & ~dismissed;
     if (!found || player.duration < 100 || !kinds || ((!limit || cache.isEmpty()) && player.episodes.size()<2)) return;
-    queue.start([this, request, path, audio, kinds, duration = player.duration, files = player.episodes, budget = limit] {
+    queue.start([this, request, path, audio, kinds, duration = player.duration, start = player.startTime(),
+                 files = player.episodes, budget = limit] {
         if (request != generation) return;
-        auto matches = EpisodeAudio::analyze(path, audio, duration, files, budget ? cache : QString(), generation, request, kinds);
+        auto matches = EpisodeAudio::analyze(path, audio, duration, files, budget ? cache : QString(), generation, request, kinds, start);
         auto count = EpisodeAudio::trim(cache, budget * 1000000LL);
         QMetaObject::invokeMethod(this, [this, matches, request, count] {
             if (request != generation) return;

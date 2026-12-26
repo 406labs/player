@@ -16,7 +16,8 @@ struct Track {
     QString language;
 };
 QString dismissalKey(const QString &path);
+// start is the timestamp playback counts this file from, as mpv reports it.
 Result analyze(const QString &path, Track track, double duration, const QStringList &files,
-               const QString &cache, const std::atomic_uint &generation, unsigned request, int kinds = 3);
+               const QString &cache, const std::atomic_uint &generation, unsigned request, int kinds = 3, double start = 0);
 qint64 trim(const QString &cache, qint64 limit);
 }
