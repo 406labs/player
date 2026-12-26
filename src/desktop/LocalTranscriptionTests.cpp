@@ -1,6 +1,7 @@
 #include "LocalTranscription.h"
 #include "TranscriptionLanguage.h"
 #include <QCoreApplication>
+#include <QDebug>
 #include <QElapsedTimer>
 #include <QFileInfo>
 #include <QJsonDocument>
@@ -11,6 +12,7 @@
 #include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QThread>
+#include <QTime>
 #include <QtEndian>
 
 #define CHECK(test) do { if (!(test)) { qCritical("Failure at %d: %s", __LINE__, #test); return 1; } } while (0)
@@ -25,6 +27,28 @@ int waitForCancellation() {
     marker.close();
     QThread::sleep(15); // Fail if the parent never cancels the helper.
     return 1;
+}
+
+// Writes one line per sound, so that a test can check when each one was heard.
+int transcribeSounds(const QByteArray &data) {
+    const auto stamp = [](int ms) { return QTime::fromMSecsSinceStartOfDay(ms).toString("HH:mm:ss,zzz"); };
+    QByteArray srt;
+    int from = -1, lines = 0;
+    const int frame = 320; // 10 ms
+    for (int i = 0; i <= data.size() / frame; ++i) {
+        int peak = 0;
+        for (int j = i * frame; j < qMin<qsizetype>((i + 1) * frame, data.size()); j += 2)
+            peak = qMax(peak, qAbs(int(qFromLittleEndian<qint16>(data.constData() + j))));
+        if (peak > 3000 && from < 0) from = i;
+        else if (peak <= 3000 && from >= 0) {
+            srt += QString("%1\n%2 --> %3\nSound.\n\n").arg(++lines).arg(stamp(from * 10), stamp(i * 10)).toUtf8();
+            from = -1;
+        }
+    }
+    QFile result("result.srt");
+    CHECK(result.open(QFile::WriteOnly) && result.write(srt) == srt.size());
+    std::printf("{\"event\":\"done\",\"language\":\"en\"}\n");
+    return 0;
 }
 
 int simulateHelper() {
@@ -55,6 +79,7 @@ int simulateHelper() {
         std::printf("{\"event\":\"done\",\"language\":\"en\"}\n");
         return 0;
     }
+    if (qEnvironmentVariableIsSet("PLAYER_TEST_SOUNDS")) return transcribeSounds(pcm.readAll());
     const auto data = pcm.read(32000);
     // A half second of silence then the selected channel. The first stream
     // would have a different value and no leading silence.
@@ -259,5 +284,31 @@ int main(int argc, char **argv) {
     CHECK(until(idle) && successes == 8 && !selected && task.resultTitle() == "Japanese · Transcribed with extra pass");
     task.show();
     CHECK(selected && task.resultLanguage() == "ja");
+
+    // When each sound in a file was heard, in tenths of a second.
+    qputenv("PLAYER_TEST_SOUNDS", "1");
+    const auto sounds = [&](const QString &file, double seconds, int stream = 0) {
+        QList<int> result;
+        task.setSource(file, true, seconds, {QVariantMap{{"trackId", 1}, {"stream", stream}, {"selected", true}}});
+        task.start("base", false, "en");
+        if (!until(idle) || !task.error().isEmpty()) {
+            qCritical() << QFileInfo(file).fileName() << task.error();
+            return result;
+        }
+        QFile srt(task.resultPath());
+        if (!srt.open(QFile::ReadOnly)) return result;
+        for (const auto &line : QString::fromUtf8(srt.readAll()).split('\n'))
+            if (line.contains(" --> ")) result.append(qRound(QTime::fromString(line.left(12), "HH:mm:ss,zzz").msecsSinceStartOfDay() / 100.));
+        return result;
+    };
+    const auto ffmpeg = [](const QStringList &args) {
+        return QProcess::execute("ffmpeg", QStringList{"-nostdin", "-v", "error", "-y"} + args) == 0;
+    };
+    // Half-second tones at 1, 4 and 7 s, with one damaged packet at 2.1 s.
+    const auto intact = dir.filePath("intact.mkv"), damaged = dir.filePath("damaged.mkv");
+    CHECK(ffmpeg({"-f", "lavfi", "-i", "aevalsrc=0.5*sin(2*PI*440*t)*between(mod(t\\,3)\\,1\\,1.5):s=48000:d=9", "-c:a", "aac", intact}));
+    CHECK(ffmpeg({"-i", intact, "-c", "copy", "-bsf:a", "noise=amount=if(eq(n\\,100)\\,1\\,0)", damaged}));
+    CHECK(sounds(intact, 9) == (QList<int>{10, 40, 70}));
+    CHECK(sounds(damaged, 9) == (QList<int>{10, 40, 70}));
     return 0;
 }
