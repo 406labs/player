@@ -601,6 +601,8 @@ QString PlaybackStore::trackKey(bool audio, int id, int ffIndex, const QString &
     return "embedded:" + QString::number(ffIndex < 0 ? id : ffIndex) + ":" + codec + ":" + parts.join(QStringLiteral(" \u00b7 "));
 }
 
+QString PlaybackStore::identity(const QString &file) { return digest(identities(file).first()); }
+
 PlaybackRecord PlaybackStore::load(const QString &file) const {
     PlaybackRecord record;
     if (file.isEmpty()) return record;

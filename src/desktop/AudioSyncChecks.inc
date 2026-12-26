@@ -30,7 +30,7 @@
             if (!audioWave || !panel || !plot || !lane) return false;
             if (!toggle("toggleVisualSync", "Ctrl+S") || !until("visual subtitle sync draws each sound where it plays", [&] {
                 return panel->opacity() == 1 && sync->rows().size() == 2 && std::abs(player.position - 6.) < .01 &&
-                    soundAt(*audioWave, 2.4) && soundAt(*audioWave, 6.4) && soundAt(*audioWave, 9.4);
+                    audioWave->status().isEmpty() && soundAt(*audioWave, 2.4) && soundAt(*audioWave, 6.4) && soundAt(*audioWave, 9.4);
             })) return false;
             player.setDelay(true, .2);
             if (!soundAt(*audioWave, 2.6) || !soundAt(*audioWave, 6.6) || soundAt(*audioWave, 6.4) || !audioWave->status().isEmpty()) {
@@ -477,6 +477,12 @@
             if (!undoKey() || !until("Undo works without subtitles and stops at the file boundary", [&] {
                 return offsetIs(0) && !sync->canUndo();
             })) return false;
+            player.open(QFileInfo(originalFile).dir().filePath("Sync/Switch.ts"));
+            if (!until("a recording that switches to 5.1 opens", [&] { return player.loaded && player.title == "Switch.ts" && player.audioTracks.size() == 1; })) return false;
+            if (!player.paused) player.togglePause();
+            if (!audioSync() || !until("sounds keep their times across a late start and a layout change", [&] {
+                return panel->opacity() == 1 && soundAt(*audioWave, 2.4) && soundAt(*audioWave, 6.4) && soundAt(*audioWave, 9.4);
+            })) return false;
             player.open(QFileInfo(originalFile).dir().filePath("Sync/Bursts.mkv"));
             if (!until("the first file returns", [&] { return player.loaded && player.title == "Bursts.mkv" && player.audioTracks.size() == 2; })) return false;
             player.setDelay(true, -.4);
@@ -512,6 +518,21 @@
             audioWave->waveform(108, 10);
             if (!until("panning during a decode still loads a full range beside the view", [&] { return soundAt(*audioWave, 100.); })) return false;
             audioWave->stop();
+            {
+                const auto level = [&] { return item("audioVisualizer")->property("level").toFloat(); };
+                player.open(QFileInfo(originalFile).dir().filePath("Dropout/Stream.m4a"));
+                if (!until("a recording with a gap drives the visualizer", [&] {
+                    return player.loaded && player.title == "Stream.m4a" && item("audioVisualizer") && level() > .1f;
+                })) return false;
+                player.seek(6.);
+                bool early = false;
+                if (!until("the visualizer stays in time with the sound after the gap", [&] {
+                    // The first frames after the seek still show the tone before it.
+                    if (player.position < 6.2) return false;
+                    early |= player.position < 7.7 && level() > .1f;
+                    return player.position > 7.9 && level() > .1f && !early;
+                })) return false;
+            }
             player.open(QFileInfo(originalFile).dir().filePath("Sync/Bursts.mkv"));
             if (!until("reopening the file restores its audio offset", [&] {
                 return player.loaded && player.hasVideo && std::abs(player.audioDelay + .4) < .001 && std::abs(engineDelay() + .4) < .001;

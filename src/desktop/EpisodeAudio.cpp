@@ -1,4 +1,5 @@
 #include "FingerprintLibrary.h"
+#include "MediaExtraction.h"
 #include <QCryptographicHash>
 #include <QDeadlineTimer>
 #include <QDir>
@@ -22,7 +23,6 @@ bool Theme::extends(const Theme &shorter) const {
 Span Theme::match(const Window &current, bool ending) const {
     const auto &source = current.source;
     const auto &reference = members.first();
-    if (!reference.accepts(source.track)) return {};
     for (const auto &m : members) {
         if (m.hash != source.hash) continue;
         const auto s = shifted(m.interval,current.offset-scanStart(ending,m.duration));
@@ -63,8 +63,7 @@ static Candidate lookup(Library &library, const Window &current, bool ending, bo
     for (auto &theme : library.themes) {
         if (current.words.isEmpty()) {
             for (const auto &m : std::as_const(theme.members)) {
-                if (m.sameFile(current.source) && m.accepts(current.source.track) &&
-                    current.source.valid(m.interval,ending)) {
+                if (m.sameFile(current.source) && current.source.valid(m.interval,ending)) {
                     candidates.append(Candidate{&theme,m.interval,m.visual});
                     break;
                 }
@@ -121,6 +120,26 @@ static Candidate stretched(Library &library, const Window &current, bool ending)
     return adjacent && current.source.valid(best.second.span,ending) ? best.second : Candidate{};
 }
 
+struct Episode {
+    QString series, id; // Empty when the name has no episode number.
+};
+static Episode episode(const QString &path) {
+    static const QRegularExpression pattern(R"((?:[ ._-]s(\d{1,2})e(\d+)|[ ._-](\d{1,2})x(\d+)| - (\d+)|episode[ ._-]*(\d+)))",QRegularExpression::CaseInsensitiveOption);
+    const auto name = QFileInfo(path).fileName();
+    const auto m = pattern.match(name);
+    if (!m.hasMatch()) return {};
+    const auto title = name.left(m.capturedStart()).toLower();
+    const auto season = m.captured(1)+m.captured(3);
+    const int number = (m.captured(2)+m.captured(4)+m.captured(5)+m.captured(6)).toInt();
+    // Releases spell the title differently. A bare number needs it to be unique.
+    return {title+"|"+season,(season.isEmpty() ? title : QString::number(season.toInt()))+"|"+QString::number(number)};
+}
+// Another copy or dub of an episode shares its scenes, not just its themes.
+static bool sameEpisode(const QString &a, const QString &b) {
+    const auto id = episode(a).id;
+    return !id.isEmpty() && id == episode(b).id;
+}
+
 struct Evidence {
     Window window;
     QList<Match> forward, reverse;
@@ -133,10 +152,10 @@ public:
     Consensus(const Window &primary,bool ending) : primary(primary), ending(ending) {}
     bool consider(const Window &ref) {
         const auto &s = ref.source;
-        if (ref.words.isEmpty() || s.path == primary.source.path || !s.accepts(primary.source.track) ||
+        if (ref.words.isEmpty() || s.path == primary.source.path || sameEpisode(s.path,primary.source.path) ||
             s.hash == primary.source.hash || sameRecording(primary.words,ref.words)) return false;
         for (const auto &e : std::as_const(evidence))
-            if (e.window.source.path == s.path || e.window.source.hash == s.hash ||
+            if (e.window.source.path == s.path || sameEpisode(e.window.source.path,s.path) || e.window.source.hash == s.hash ||
                 sameRecording(e.window.words,ref.words)) return false;
         auto f = matches(primary.words,ref.words,ending,primary.end(),ref.end());
         if (f.isEmpty()) return false;
@@ -259,24 +278,24 @@ public:
 
     Recording probe(const QString &path, const Track &requested) const {
         const auto doc = QJsonDocument::fromJson(run("ffprobe",{"-v","error","-protocol_whitelist","file,pipe",
-            "-select_streams","a","-show_entries","stream=index:stream_tags=language:format=duration","-of","json",path})).object();
+            "-select_streams","a","-show_entries","stream=index:stream_tags=language:format=duration,start_time","-of","json",path})).object();
         const auto duration = doc["format"].toObject()["duration"].toString().toDouble();
         const auto streams = doc["streams"].toArray();
         if (!std::isfinite(duration) || duration<100 || streams.isEmpty()) return {};
         auto language = [&](int i) { return streams[i].toObject()["tags"].toObject()["language"].toString(); };
+        // The tag only picks which track to compare. Tags are often wrong or
+        // missing, so a mismatch never rules out a file. The audio decides.
         const auto tag = normalized(requested.language);
+        QList<int> matching;
+        for (int i=0; !tag.isEmpty() && i<streams.size(); ++i)
+            if (normalized(language(i))==tag) matching.append(i);
         int ordinal = requested.ordinal;
-        if (!tag.isEmpty()) {
-            QList<int> matching;
-            for (int i=0; i<streams.size(); ++i)
-                if (normalized(language(i))==tag) matching.append(i);
-            if (matching.size()==1) ordinal = matching.first();
-            else if (streams.size()==1 && normalized(language(0)).isEmpty()) ordinal = 0;
-            else if (!matching.contains(ordinal)) return {};
-        }
-        if (ordinal<0 || ordinal>=streams.size()) return {};
+        if (!matching.isEmpty() && !matching.contains(ordinal)) ordinal = matching.first();
+        if (ordinal<0 || ordinal>=streams.size()) ordinal = 0;
         const int stream = streams[ordinal].toObject()["index"].toInt(-1);
-        return Recording::fromFile(path,{stream,ordinal,int(streams.size()),language(ordinal)},duration);
+        auto recording = Recording::fromFile(path,{stream,ordinal,int(streams.size()),language(ordinal)},duration);
+        recording.start = doc["format"].toObject()["start_time"].toString().toDouble();
+        return recording;
     }
 
     Window decode(Recording r, const Library &library, bool ending) const {
@@ -284,9 +303,9 @@ public:
         auto saved = library.cached(r);
         if (!saved.words.isEmpty()) return saved;
         const double offset = scanStart(ending,r.duration);
-        const auto pcm = run("ffmpeg",{"-v","error","-nostdin","-ss",QString::number(offset,'f',6),"-threads","1",
-            "-protocol_whitelist","file,pipe","-i",r.path,"-map","0:"+QString::number(r.track.stream),
-            "-t",ending ? "600" : "900","-vn","-ac","1","-ar","11025","-f","s16le","pipe:1"});
+        const auto pcm = run("ffmpeg",QStringList{"-v","error","-nostdin","-threads","1","-protocol_whitelist","file,pipe"} +
+            MediaExtraction::timedAudio({"-i",r.path,"-map","0:"+QString::number(r.track.stream)},r.start,11025,
+                                        offset,ending ? 600 : 900) + QStringList{"pipe:1"});
         if (pcm.isEmpty() || stopped()) return {};
         auto words = fingerprint(pcm);
         if (words.size()<=180 || stopped() || !r.sameFile(Recording::fromFile(r.path,r.track,r.duration))) return {};
@@ -347,7 +366,9 @@ public:
         }
         library.remember(current);
         Consensus consensus(current,ending);
-        QSet<QString> tried{source.path};
+        // A file can have several tracks in the cache, and only one may match.
+        QSet<QString> tried;
+        auto id = [](const Recording &r) { return QString::number(r.track.stream)+"|"+r.path; };
         auto finish = [&]() {
             auto &theme = consensus.learned;
             auto r = theme.members.first();
@@ -376,16 +397,15 @@ public:
         for (const auto &file : library.observations()) {
             if (stopped()) return {};
             const auto ref = library.read(file);
-            if (ref.words.isEmpty() || tried.contains(ref.source.path) || !ref.source.accepts(source.track)) continue;
-            tried.insert(ref.source.path);
+            if (ref.words.isEmpty()) continue;
+            tried.insert(id(ref.source));
             if (consensus.consider(ref)) return finish();
         }
         for (const auto &path : std::as_const(local)) {
             if (stopped()) return {};
-            if (tried.contains(path)) continue;
             if (!metadata.contains(path)) metadata.insert(path,probe(path,source.track));
             const auto ref = metadata.value(path);
-            if (ref.path.isEmpty() || !ref.usable(ending)) continue;
+            if (ref.path.isEmpty() || tried.contains(id(ref)) || !ref.usable(ending)) continue;
             auto window = decode(ref,library,ending);
             if (stopped()) return {};
             if (consensus.consider(window)) return finish();
@@ -403,22 +423,19 @@ private:
 };
 
 Result analyze(const QString &path, Track track, double duration, const QStringList &files,
-               const QString &cache, const std::atomic_uint &generation, unsigned request, int kinds) {
+               const QString &cache, const std::atomic_uint &generation, unsigned request, int kinds, double start) {
     if (generation.load()!=request || !std::isfinite(duration) || duration<100) return {};
-    const auto source = Recording::fromFile(path,track,duration);
+    auto source = Recording::fromFile(path,track,duration);
+    source.start = start;
     if (source.path.isEmpty()) return {};
     const QFileInfo current(path);
     const int index = files.indexOf(current.fileName());
-    static const QRegularExpression episode(R"((?:[ ._-]s(\d{1,2})e\d+|[ ._-](\d{1,2})x\d+| - \d+|episode[ ._-]*\d+))",QRegularExpression::CaseInsensitiveOption);
-    auto group = [](const QString &name) {
-        auto m = episode.match(name);
-        return m.hasMatch() ? name.left(m.capturedStart()).toLower()+"|"+m.captured(1)+m.captured(2) : QString();
-    };
     QStringList nearby;
-    const auto series = group(current.fileName());
+    const auto series = episode(path).series;
     for (int delta=1; index>=0 && delta<files.size() && nearby.size()<3; ++delta) {
         for (int other : {index-delta,index+delta}) {
-            if (other<0 || other>=files.size() || group(files[other])!=series) continue;
+            if (other<0 || other>=files.size() || episode(files[other]).series!=series ||
+                sameEpisode(files[other],path)) continue;
             auto ref = QFileInfo(current.dir(),files[other]).canonicalFilePath();
             if (!ref.isEmpty() && ref!=source.path && !nearby.contains(ref)) nearby.append(ref);
         }

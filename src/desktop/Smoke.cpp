@@ -48,7 +48,12 @@
 #include <QTemporaryDir>
 #include <QThread>
 #include <QTimer>
+#include <chrono>
 #include <cmath>
+#include <condition_variable>
+#include <cstdlib>
+#include <mutex>
+#include <thread>
 #include "PlaybackSoak.h"
 #include "RenderBenchmark.h"
 #ifdef Q_OS_WIN
@@ -606,7 +611,8 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
                     && video->height() == rail->y();
             })) return false;
             if (!until("visual sync decodes the selected audio waveform", [&] {
-                return audioWave->peaks(0, 12, 120).size() == 120;
+                // Sounds are drawn as they arrive. The status clears once the view is complete.
+                return audioWave->peaks(0, 12, 120).size() == 120 && audioWave->status().isEmpty();
             })) return false;
             // Scroll past our 12-second fixture. An empty decode must not discard
             // the audio we can still use when the user scrolls back.
@@ -980,6 +986,25 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             if (!until("reset clears drift and scoped shifts", [&] {
                 return !sync->adjusted() && drift->property("text").toString() == "Fix drift…" && cueRects() == original;
             })) return false;
+            // The drawer reads the lines again on every rowsChanged, also while a track is being replaced.
+            bool staleRows = false;
+            const auto watch = QObject::connect(sync, &SubtitleSync::rowsChanged, sync, [&] {
+                staleRows |= !sync->hasCues() && !sync->rows().isEmpty();
+            });
+            player.cycleTrack(false);
+            const bool emptied = until("turning subtitles off empties the open drawer", [&] {
+                return !sync->hasTrack() && sync->rows().isEmpty() && cueRects().isEmpty();
+            });
+            player.cycleTrack(false);
+            const bool restored = emptied && until("turning subtitles on fills the open drawer again", [&] {
+                return sync->hasCues() && cueRects() == original;
+            });
+            QObject::disconnect(watch);
+            if (!restored) return false;
+            if (staleRows) {
+                qCritical("FAIL a track change announces lines that are already gone");
+                return false;
+            }
             sync->select(0);
             player.seek(4);
             if (!until("subtitle reset restores playback text", [&] {
@@ -2546,9 +2571,51 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
                 !differentGlyphs("external Chinese SRT with a Latin font")) return false;
             qualityPrefs->resetSubtitles();
         }
+        {
+            // The clip has a picture only if the export starts reading before the keyframe it needs.
+            const QDir broadcast(QFileInfo(originalFile).dir().filePath("Broadcast"));
+            auto &clips = *qobject_cast<ClipExport *>(qmlContext(&root)->contextProperty("clips").value<QObject *>());
+            player.open(broadcast.filePath("Recording.ts"));
+            if (!until("recording loaded", [&] { return player.loaded && player.hasVideo && player.title == "Recording.ts"; })) return false;
+            if (!player.paused) player.togglePause();
+            player.seek(22.);
+            if (!until("recording between keyframes", [&] { return std::abs(player.position - 22.) < .1; })) return false;
+            clips.quickExport("last2", ClipFormat::Joined, broadcast.path());
+            clips.cancel();
+            if (!until("cancelling while the export looks for a keyframe leaves nothing", [&] {
+                return !clips.running() && clips.property("error").toString() == "Export cancelled." &&
+                       broadcast.entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot) == QStringList{"Recording.ts"};
+            })) return false;
+            clips.dismiss();
+            clips.quickExport("last2", ClipFormat::Joined, broadcast.path());
+            if (!until("clip from a recording exported", [&] { return !clips.running(); })) return false;
+            const QDir clip(clips.property("output").toString());
+            player.open(clip.filePath(clip.dirName() + ".mp4"));
+            if (!until("clip from a recording has its picture", [&] {
+                return player.loaded && player.hasVideo && std::abs(player.duration - 2) < .15;
+            })) return false;
+            clips.dismiss();
+            const QDir lossless(QFileInfo(originalFile).dir().filePath("Lossless"));
+            player.open(lossless.filePath("Mono.mkv"));
+            if (!until("sound after silence loaded", [&] { return player.loaded && player.hasVideo && player.title == "Mono.mkv"; })) return false;
+            if (!player.paused) player.togglePause();
+            player.seek(6.);
+            if (!until("sound after silence reached", [&] { return std::abs(player.position - 6.) < .1; })) return false;
+            clips.quickExport("last2", ClipFormat::Joined, lossless.path());
+            if (!until("clip with sound after silence exported", [&] {
+                return !clips.running() && !clips.property("output").toString().isEmpty();
+            })) {
+                qCritical() << clips.property("error");
+                return false;
+            }
+            clips.dismiss();
+        }
 #include "AudioSyncChecks.inc"
 #include "CrossfadeChecks.inc"
 #include "SleepTimerChecks.inc"
+#include "OutputChecks.inc"
+#include "UndecodableChecks.inc"
+#include "LoudnessChecks.inc"
         return true;
     };
     VideoSurface::Counters counters;

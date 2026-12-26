@@ -18,6 +18,8 @@ class Preferences final : public QObject {
     Q_PROPERTY(QString audioIntensity MEMBER audioIntensity NOTIFY playbackChanged)
     Q_PROPERTY(int crossfade MEMBER crossfade NOTIFY playbackChanged)
     Q_PROPERTY(QString equalizer MEMBER equalizer NOTIFY playbackChanged)
+    // Brings each video to a common loudness, measured in the background.
+    Q_PROPERTY(bool evenLoudness MEMBER evenLoudness NOTIFY playbackChanged)
     // Custom keeps its own levels while a preset is in use.
     Q_PROPERTY(QVariantList customBands READ customBands NOTIFY playbackChanged)
     Q_PROPERTY(bool softwareVideo MEMBER softwareVideo NOTIFY softwareVideoChanged)
@@ -89,6 +91,7 @@ private:
     QSettings settings;
     QString screenshotOverride, clipOverride;
     bool rememberVolume, previews, rememberTrackChoices, rememberAspect;
+    bool evenLoudness = false;
     QString audioView, audioColors, audioIntensity;
     int crossfade = 0;
     QString equalizer;

@@ -270,7 +270,10 @@ FocusScope {
     Rectangle {
         id: errorBanner
         objectName: "errorBanner"
-        visible: playback.error.length > 0
+        // The reason there is no sound waits for other problems to be read.
+        readonly property bool outputNotice: !playback.error.length && playback.outputNotice.length > 0
+        readonly property string notice: outputNotice ? playback.outputNotice : playback.error
+        visible: notice.length > 0
         z: 5
         anchors { top: parent.top; topMargin: 12; horizontalCenter: parent.horizontalCenter }
         width: Math.min(480, parent.width - 24)
@@ -281,7 +284,7 @@ FocusScope {
         color: Qt.tint(ui.background, Qt.alpha(tone, ui.dark ? .16 : .09))
         border.color: Qt.alpha(tone, ui.dark ? .42 : .34)
         Accessible.role: Accessible.AlertMessage
-        Accessible.name: playback.error
+        Accessible.name: notice
         Glyph {
             id: alertGlyph
             symbol: "alert"; ink: errorBanner.tone
@@ -292,15 +295,15 @@ FocusScope {
             id: message
             anchors { left: alertGlyph.right; leftMargin: 10; right: dismiss.left; rightMargin: 8; verticalCenter: parent.verticalCenter }
             textFormat: Text.PlainText; wrapMode: Text.Wrap
-            text: playback.error; color: ui.text; font.pixelSize: 13; lineHeight: 1.15
+            text: errorBanner.notice; color: ui.text; font.pixelSize: 13; lineHeight: 1.15
         }
         IconButton {
             id: dismiss
             objectName: "dismissError"
-            symbol: "close"; label: qsTr("Dismiss error")
+            symbol: "close"; label: errorBanner.outputNotice ? qsTr("Dismiss") : qsTr("Dismiss error")
             width: 28; height: 28
             anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
-            onClicked: playback.dismissError()
+            onClicked: errorBanner.outputNotice ? playback.dismissOutputNotice() : playback.dismissError()
         }
     }
     Episodes {

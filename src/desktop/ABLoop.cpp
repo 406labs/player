@@ -50,6 +50,8 @@ void ABLoop::apply() {
     // Exact doubles, so an end read from the playhead is never rounded to just before it.
     for (auto [name, value] : {std::pair{"ab-loop-a", range.start}, {"ab-loop-b", range.end}})
         mpv_set_property(owner, name, MPV_FORMAT_DOUBLE, &value);
+    // mpv returns to the start without Player, with the equalizer as last written.
+    player.commitEqualizer();
 }
 
 void ABLoop::release() {

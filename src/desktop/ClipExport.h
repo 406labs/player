@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ClipFormat.h"
+#include "ClipWatch.h"
 #include "PlaybackStore.h"
 #include <QElapsedTimer>
 #include <QProcess>
@@ -80,12 +81,15 @@ private:
     int selectedSubtitle = 0;
     QString audioTitle, error, output;
     double markedStart = -1, markedEnd = -1, step = 1./30., progress = 0;
-    bool editing = false, armed = false, cancelling = false, quick = false;
+    bool editing = false, armed = false, cancelling = false, quick = false, stuck = false;
+    // Two short checks can come before the export itself.
+    enum { CheckEncoder, CheckKeyframe, Export } phase = Export;
     QTimer previewTimer;
     QElapsedTimer elapsed;
     SubtitleTiming timing;
     std::unique_ptr<QTemporaryDir> staging;
     QProcess process;
+    ClipWatch watch{process};
     QByteArray log;
     bool editable() const;
     ClipRange surrounding() const;
@@ -107,5 +111,7 @@ private:
     bool configure(QString name, int mode, int subtitle);
     bool apply(QString name, int mode, int subtitle);
     void launch(const QString &directory);
+    // Goes on to the next step, with what the last one printed.
+    void next();
     void finish(bool success);
 };

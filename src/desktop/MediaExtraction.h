@@ -4,6 +4,7 @@
 #include <QProcess>
 #include <QTimer>
 #include <QVariant>
+#include <optional>
 
 namespace MediaExtraction {
 inline QVariantMap selectedTrack(const QVariantList &tracks) {
@@ -18,6 +19,40 @@ inline QStringList input(const QString &media, const QVariantMap &track, bool au
     const int stream = track.value("stream", -1).toInt();
     if (!QFileInfo(source).isFile() || (external.isEmpty() && stream < 0)) return {};
     return {"-i", source, "-map", external.isEmpty() ? QString("0:%1").arg(stream) : audio ? "0:a:0" : "0:s:0"};
+}
+
+// Where playback starts counting, in the timestamps of the file with the selected track.
+// An external file counts from its own start, which mpv doesn't report.
+inline std::optional<double> origin(const QVariantMap &track, double mediaStart) {
+    return track["external"].toString().isEmpty() ? std::optional(mediaStart) : std::nullopt;
+}
+
+// FFmpeg arguments that write one track as raw mono samples on the playback clock. Raw
+// samples carry no times, so a late start or a gap becomes silence, and each sample's place
+// gives its time: sample n plays at from + n / rate. Append the output file or pipe:1.
+//
+// FFmpeg rebuilds its filters when a recording changes channel layout or sample rate, and
+// first_pts=0 would then add silence from the beginning again. So the first output only
+// converts the sound to one format, and a loopback decoder (FFmpeg 7) returns it to a
+// second filter that is never rebuilt.
+//
+// FFmpeg counts TS and MPG files from the start of the mapped track, but mpv from the
+// earliest one, so times come from the container's own timestamps, less mpv's origin.
+inline QStringList timedAudio(const QStringList &input, std::optional<double> origin, int rate,
+                              double from = 0, double length = 0, const QString &filters = {}) {
+    const auto shift = QString::number(origin.value_or(0) + from, 'f', 6);
+    QStringList args{"-copyts"};
+    if (!origin) args << "-start_at_zero";
+    if (from > 0) {
+        if (origin) args << "-seek_timestamp" << "1";
+        args << "-ss" << shift << "-noaccurate_seek";
+    }
+    const auto limit = length > 0 ? QStringList{"-t", QString::number(length, 'f', 3)} : QStringList();
+    return args + input + QStringList{"-vn", "-sn", "-dn", "-af",
+            QString("asetpts=PTS-(%1)/TB,atrim=start=0").arg(shift) + (filters.isEmpty() ? QString() : "," + filters),
+            "-ac", "1", "-ar", QString::number(rate), "-c:a", "pcm_s16le"} + limit + QStringList{"-f", "null", "-",
+        "-dec", "0:0", "-filter_complex", "[dec:0]aresample=async=1:first_pts=0[timed]", "-map", "[timed]"} + limit +
+        QStringList{"-f", "s16le"};
 }
 
 inline void stop(QProcess *&process) {
@@ -58,6 +93,39 @@ void extract(QObject *owner, QProcess *&slot, const QStringList &args, Done done
         if (task->bytesAvailable() > 24 * 1024 * 1024) task->kill();
     });
     QTimer::singleShot(timeoutMs, task, [task] { if (task->state() != QProcess::NotRunning) task->kill(); });
+    task->start("ffmpeg", QStringList{"-nostdin", "-v", "error", "-threads", "1", "-protocol_whitelist", "file,pipe"} + args);
+}
+
+enum class Outcome { Finished, Failed, TimedOut };
+
+// Hands over the output as it arrives. A slow source can take as long as it needs, but
+// the child is stopped once nothing has arrived for the given time.
+template<typename Data, typename Done>
+void stream(QObject *owner, QProcess *&slot, const QStringList &args, Data data, Done done, int idleMs) {
+    stop(slot);
+    auto *task = slot = new QProcess(owner);
+    auto *idle = new QTimer(task);
+    idle->setSingleShot(true);
+    auto finish = [task, idle, &slot, data, done](Outcome outcome) {
+        idle->stop();
+        const auto rest = task->readAllStandardOutput();
+        if (!rest.isEmpty()) data(rest);
+        stop(slot);
+        done(outcome);
+    };
+    task->setStandardErrorFile(QProcess::nullDevice());
+    QObject::connect(task, &QProcess::errorOccurred, owner, [finish](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart) finish(Outcome::Failed);
+    });
+    QObject::connect(task, &QProcess::finished, owner, [finish](int code, QProcess::ExitStatus status) {
+        finish(code == 0 && status == QProcess::NormalExit ? Outcome::Finished : Outcome::Failed);
+    });
+    QObject::connect(task, &QProcess::readyReadStandardOutput, owner, [task, idle, data] {
+        idle->start();
+        data(task->readAllStandardOutput());
+    });
+    QObject::connect(idle, &QTimer::timeout, owner, [finish] { finish(Outcome::TimedOut); });
+    idle->start(idleMs);
     task->start("ffmpeg", QStringList{"-nostdin", "-v", "error", "-threads", "1", "-protocol_whitelist", "file,pipe"} + args);
 }
 }

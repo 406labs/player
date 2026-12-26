@@ -1,0 +1,120 @@
+#include "MediaExtraction.h"
+#include <QDebug>
+#include <QTemporaryDir>
+#include <QtEndian>
+#include <cmath>
+
+#define CHECK(test) do { if (!(test)) { qCritical("Failure at %d: %s", __LINE__, #test); return 1; } } while (0)
+
+namespace {
+constexpr int rate = 8000;
+
+QByteArray run(const QString &program, const QStringList &args) {
+    QProcess process;
+    process.setProcessChannelMode(QProcess::ForwardedErrorChannel);
+    process.start(program, args);
+    if (!process.waitForFinished(60000) || process.exitStatus() != QProcess::NormalExit || process.exitCode()) return {};
+    return process.readAllStandardOutput();
+}
+
+bool ffmpeg(const QStringList &args) {
+    QProcess process;
+    process.setProcessChannelMode(QProcess::ForwardedChannels);
+    process.start("ffmpeg", QStringList{"-nostdin", "-v", "error", "-y"} + args);
+    return process.waitForFinished(60000) && process.exitStatus() == QProcess::NormalExit && !process.exitCode();
+}
+
+// 0.3 s tones at 1, 3, 5… seconds, starting from the given time.
+QString tones(double from, double length) {
+    return QString("aevalsrc=0.5*sin(2*PI*700*t)*between(mod(t+%1\\,2)\\,1\\,1.3):s=48000:d=%2").arg(from).arg(length);
+}
+
+struct Timeline {
+    QList<double> sounds;
+    double length = 0;
+};
+
+Timeline read(const QString &file, std::optional<double> origin, double from = 0, double length = 0, const QString &filters = {}) {
+    const auto pcm = run("ffmpeg", QStringList{"-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe"} +
+        MediaExtraction::timedAudio({"-i", file, "-map", "0:a:0"}, origin, rate, from, length, filters) + QStringList{"pipe:1"});
+    Timeline result;
+    result.length = double(pcm.size()) / 2 / rate;
+    int quiet = 10;
+    for (qsizetype i = 0; i + 160 <= pcm.size(); i += 160) { // 10 ms
+        int peak = 0;
+        for (int j = 0; j < 160; j += 2) peak = qMax(peak, std::abs(int(qFromLittleEndian<qint16>(pcm.constData() + i + j))));
+        if (peak < 2500) { ++quiet; continue; }
+        if (quiet >= 10) result.sounds.append(from + i / 2. / rate);
+        quiet = 0;
+    }
+    return result;
+}
+
+bool heard(const Timeline &timeline, const QList<double> &times) {
+    bool same = timeline.sounds.size() == times.size();
+    for (qsizetype i = 0; same && i < times.size(); ++i) same = std::abs(timeline.sounds.at(i) - times.at(i)) < .06;
+    if (!same) qCritical() << "Heard" << timeline.sounds << "instead of" << times;
+    return same;
+}
+
+double start(const QString &file) {
+    return run("ffprobe", {"-v", "error", "-show_entries", "format=start_time", "-of", "csv=p=0", file}).trimmed().toDouble();
+}
+
+// A recording that switches between stereo and 5.1, as broadcasts do. TS files can be joined.
+bool record(const QString &file, const QList<QPair<int, double>> &parts) {
+    QFile whole(file);
+    if (!whole.open(QFile::WriteOnly)) return false;
+    double at = 0;
+    for (const auto &[channels, length] : parts) {
+        const auto part = file + ".part.ts";
+        if (!ffmpeg({"-f", "lavfi", "-i", tones(at, length), "-af", channels == 6 ? "pan=5.1|FC=c0|FL=0.3*c0|FR=0.3*c0" : "pan=stereo|FL=c0|FR=c0",
+                     "-c:a", "ac3", "-output_ts_offset", QString::number(at), part})) return false;
+        QFile input(part);
+        if (!input.open(QFile::ReadOnly) || whole.write(input.readAll()) <= 0) return false;
+        at += length;
+    }
+    return true;
+}
+}
+
+int main(int argc, char **argv) {
+    QCoreApplication app(argc, argv);
+    QTemporaryDir dir;
+    CHECK(dir.isValid());
+    const QList<double> all{1, 3, 5, 7, 9, 11};
+
+    const auto steady = dir.filePath("steady.ts"), once = dir.filePath("once.ts"), often = dir.filePath("often.ts");
+    CHECK(record(steady, {{2, 4}, {2, 8}}) && record(once, {{2, 4}, {6, 8}}) && record(often, {{6, 3.5}, {2, 2}, {6, 2}, {2, 4.5}}));
+    for (const auto &file : {steady, once, often}) {
+        const auto whole = read(file, start(file));
+        CHECK(heard(whole, all) && std::abs(whole.length - 12) < .1);
+        CHECK(heard(read(file, start(file), 0, 0, "highpass=f=300,lowpass=f=3400"), all));
+        const auto section = read(file, start(file), 2, 6);
+        CHECK(heard(section, {3, 5, 7}) && std::abs(section.length - 6) < .1);
+    }
+
+    // Matroska keeps the switch, and this one starts counting at 5 s.
+    const auto moved = dir.filePath("moved.mkv");
+    CHECK(ffmpeg({"-i", once, "-c", "copy", "-output_ts_offset", "5", moved}) && start(moved) > 4);
+    CHECK(heard(read(moved, start(moved)), all) && heard(read(moved, start(moved), 6, 4), {7, 9}));
+
+    // The picture starts first. Playback counts from it in every container.
+    for (const auto &name : {"late.mkv", "late.mp4", "late.ts", "late.mpg"}) {
+        const auto file = dir.filePath(name);
+        CHECK(ffmpeg({"-f", "lavfi", "-i", "color=black:s=64x64:r=25:d=12", "-itsoffset", "1.6", "-f", "lavfi", "-i", tones(0, 10),
+                      "-c:v", "mpeg2video", "-c:a", "mp2", file}));
+        CHECK(heard(read(file, start(file)), {2.6, 4.6, 6.6, 8.6, 10.6}));
+        CHECK(heard(read(file, start(file), 5, 5), {6.6, 8.6}));
+    }
+
+    // Nothing recorded from 4.5 to 6.5 s.
+    const auto gap = dir.filePath("gap.mkv");
+    CHECK(ffmpeg({"-i", moved, "-c", "copy", "-bsf:a", "noise=drop=gte(pts*tb\\,4.5)*lte(pts*tb\\,6.5)", gap}));
+    CHECK(heard(read(gap, start(gap)), {1, 3, 7, 9, 11}));
+
+    // An external track counts from its own start.
+    CHECK(MediaExtraction::origin({{"external", ""}}, 3) == 3. && !MediaExtraction::origin({{"external", moved}}, 3));
+    CHECK(heard(read(moved, {}), all) && heard(read(moved, {}, 6, 4), {7, 9}));
+    return 0;
+}

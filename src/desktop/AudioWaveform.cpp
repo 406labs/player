@@ -4,6 +4,7 @@
 #include <QtEndian>
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 using namespace MediaExtraction;
 
@@ -32,7 +33,7 @@ void AudioWaveform::stop() {
 void AudioWaveform::cancel() {
     debounce.stop();
     MediaExtraction::stop(process);
-    pending.reset();
+    reading.reset();
 }
 
 void AudioWaveform::clear() {
@@ -41,6 +42,23 @@ void AudioWaveform::clear() {
     key.clear();
     message.clear();
     emit changed();
+}
+
+void AudioWaveform::say(const QString &text) {
+    if (message == text) return;
+    message = text;
+    emit changed();
+}
+
+// The part of the file on screen. Its audio offset only moves the drawing.
+std::pair<double, double> AudioWaveform::view() const {
+    const double from = qMax(0., desiredStart - delay);
+    return {from, qMax(from, desiredStart - delay + desiredSpan)};
+}
+
+bool AudioWaveform::visible() const {
+    const auto [from, to] = view();
+    return !cache.isEmpty() && cache.constLast().covers(from, to);
 }
 
 void AudioWaveform::waveform(double start, double span) {
@@ -60,80 +78,106 @@ void AudioWaveform::waveform(double start, double span) {
         emit changed();
         return;
     }
-    // Keep the most recently used buffer visible while fetching the next one.
-    const double from = desiredStart - delay, to = from + desiredSpan;
-    for (auto i = cache.size(); i > 0; --i) {
-        const auto range = cache.at(i - 1).range;
-        if (!range.covers(from, to)) continue;
-        const bool reused = i != cache.size();
-        if (reused) cache.move(i - 1, cache.size() - 1);
-        if (range.covers(from - desiredSpan, to + desiredSpan)) {
-            cancel();
-            const bool notify = reused || !message.isEmpty();
-            message.clear();
-            if (notify) emit changed();
-            return;
-        }
-        if (reused) emit changed();
-        break;
+    const auto [from, to] = view();
+    // The most recently used buffer is drawn and extended. Prefer one with the whole view.
+    qsizetype found = -1;
+    for (auto i = cache.size() - 1; i >= 0; --i) {
+        if (cache.at(i).covers(from, to)) { found = i; break; }
+        if (found < 0 && cache.at(i).touches(from, to)) found = i;
     }
-    if (pending && pending->covers(from, to)) return;
-    cancel();
-    // Covers one visible range on either side.
-    pending = Range{std::floor(qMax(0., from - desiredSpan) / 15.) * 15.,
-                    std::clamp(desiredSpan * 3 + 15, 60., 390.)};
+    const bool last = found >= 0 && found == cache.size() - 1;
+    if (last && visible()) say({});
+    if (reading) {
+        // Carry on if the view is in the piece being read, together with what it extends.
+        const auto &piece = reading->piece;
+        const bool useful = reading->fresh ? found < 0 && from >= piece.start && to <= piece.end() :
+            last && (visible() || (piece.before ? from >= piece.start && to <= cache.constLast().end()
+                                                : from >= cache.constLast().start && to <= piece.end()));
+        if (useful) return;
+        cancel();
+    }
+    if (found >= 0 && !last) {
+        cache.move(found, cache.size() - 1);
+        emit changed();
+        if (visible()) say({});
+    }
+    const auto piece = WaveformBuffer::next(found < 0 ? nullptr : &cache.constLast(), from, to);
+    if (!piece) return;
+    reading = Reading{*piece, found < 0, {}, {}};
     debounce.start(120);
 }
 
 void AudioWaveform::decode() {
-    if (!pending) return;
-    const auto args = input(player.mediaPath(), selectedTrack(player.audioTracks), true);
+    if (!reading) return;
+    const auto track = selectedTrack(player.audioTracks);
+    const auto args = input(player.mediaPath(), track, true);
     if (args.isEmpty()) {
-        pending.reset();
-        message = tr("Select a local audio track.");
-        emit changed();
+        reading.reset();
+        say(tr("Select a local audio track."));
         return;
     }
-    const auto range = *pending;
-    message = tr("Reading audio…");
+    if (!visible()) say(tr("Reading audio…"));
+    published.start();
+    const auto &piece = reading->piece;
+    // Storage can be slow, and in some containers FFmpeg reads the picture too to reach the sound.
+    MediaExtraction::stream(this, process, timedAudio(args, origin(track, player.startTime()), 8000, piece.start, piece.length)
+            << "-flush_packets" << "1" << "pipe:1",
+        [this](const QByteArray &data) {
+            receive(data);
+            if (published.elapsed() >= 200) publish();
+        },
+        [this](Outcome outcome) { finish(outcome); }, 20000);
+}
+
+// One absolute peak per 10 ms.
+void AudioWaveform::receive(const QByteArray &data) {
+    reading->rest += data;
+    const auto &samples = reading->rest;
+    qsizetype offset = 0;
+    for (; offset + 160 <= samples.size(); offset += 160) {
+        double value = 0;
+        for (int j = 0; j < 160; j += 2)
+            value = qMax(value, std::abs(int(qFromLittleEndian<qint16>(samples.constData() + offset + j))) / 32768.);
+        reading->bins.append(value);
+    }
+    reading->rest.remove(0, offset);
+}
+
+// Shows what has arrived. Sound before the buffer can only join it once it's complete.
+void AudioWaveform::publish() {
+    published.start();
+    if (reading->piece.before || reading->bins.isEmpty()) return;
+    if (reading->fresh) {
+        cache.append(WaveformBuffer{reading->piece.start, {}, {}});
+        if (cache.size() > 4) cache.removeFirst();
+        reading->fresh = false;
+    }
+    cache.last().append(reading->bins);
+    reading->bins.clear();
+    if (visible()) message.clear();
     emit changed();
-    extract(this, process, QStringList{"-ss", QString::number(range.start, 'f', 3)} + args +
-            // Raw samples carry no times. Fill a late start or gap with silence so that
-            // each sample's place gives its time.
-            QStringList{"-t", QString::number(range.length), "-vn", "-af", "aresample=async=1:first_pts=0", "-ac", "1", "-ar", "8000", "-f", "s16le", "pipe:1"},
-            [this, range](const QByteArray &data) {
-        pending.reset();
-        Buffer buffer{range, {}, {}};
-        auto &bins = buffer.bins;
-        bins.reserve(data.size() / 160);
-        // One absolute peak per 10 ms. Keep only these and the loud edges for snapping.
-        double peak = 0;
-        for (qsizetype offset = 0; offset + 160 <= data.size(); offset += 160) {
-            double value = 0;
-            for (int j = 0; j < 160; j += 2)
-                value = qMax(value, std::abs(int(qFromLittleEndian<qint16>(data.constData() + offset + j))) / 32768.);
-            bins.append(value);
-            peak = qMax(peak, value);
-        }
-        int quiet = 5;
-        for (int i = 0; i < bins.size(); ++i) {
-            if (bins.at(i) < qMax(.025, peak * .18)) ++quiet;
-            else {
-                if (quiet >= 5) buffer.onsets.append(range.start + .01 * i);
-                quiet = 0;
-            }
-        }
-        if (bins.isEmpty()) {
-            message = tr("No audio waveform in this range. Try another section or audio track.");
-        } else {
-            cache.append(std::move(buffer));
-            if (cache.size() > 4) cache.removeFirst();
-            message.clear();
-            // The view may have moved toward the edge of this buffer meanwhile.
-            if (desiredSpan > 0) waveform(desiredStart, desiredSpan);
-        }
+}
+
+void AudioWaveform::finish(Outcome outcome) {
+    publish();
+    const auto done = *std::exchange(reading, std::nullopt);
+    if (outcome == Outcome::Finished && !done.fresh) {
+        // The track can end before the piece does. What follows is known to be silent.
+        auto &buffer = cache.last();
+        const auto length = qRound64((done.piece.before ? buffer.start - done.piece.start : done.piece.end() - buffer.end()) / WaveformBuffer::step);
+        if (done.piece.before) {
+            auto bins = done.bins;
+            bins.resize(length);
+            buffer.prepend(bins);
+        } else if (length > 0) buffer.append(QList<double>(length));
         emit changed();
-    }, 10000);
+        // Read the margins next, or catch up with a view that moved meanwhile.
+        if (desiredSpan > 0) waveform(desiredStart, desiredSpan);
+        return;
+    }
+    if (visible()) return;
+    say(outcome == Outcome::TimedOut ? tr("Reading the audio is taking too long. Check the drive or network connection.")
+                                     : tr("No audio waveform in this range. Try another section or audio track."));
 }
 
 QVariantList AudioWaveform::peaks(double start, double span, int count) const {
@@ -143,7 +187,7 @@ QVariantList AudioWaveform::peaks(double start, double span, int count) const {
     const auto &bins = buffer.bins;
     count = std::clamp(count, 1, 2000);
     const double step = span * 100 / count;
-    const double begin = (start - buffer.range.start - player.audioDelay) * 100;
+    const double begin = (start - buffer.start - player.audioDelay) * 100;
     for (int i = 0; i < count; ++i) {
         double peak = 0;
         const auto from = int(std::clamp(std::floor(begin + i * step), 0., double(bins.size())));

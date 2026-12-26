@@ -1,5 +1,6 @@
 #pragma once
 #include "AudioEqualizer.h"
+#include "Loudness.h"
 #include "PlaybackStore.h"
 #include "Navigation.h"
 #include "SleepTimer.h"
@@ -9,6 +10,7 @@
 #include <QQuickImageProvider>
 #include <QMutex>
 #include <QCache>
+#include <QSet>
 #include <QElapsedTimer>
 #include <QTemporaryDir>
 #include <QTimer>
@@ -55,6 +57,7 @@ class Playback : public QObject {
     Q_PROPERTY(QString videoPolicy READ videoPolicy WRITE setVideoPolicy NOTIFY policyChanged)
     Q_PROPERTY(QString audioPolicy READ audioPolicy WRITE setAudioPolicy NOTIFY policyChanged)
     Q_PROPERTY(QString error MEMBER error NOTIFY changed)
+    Q_PROPERTY(QString outputNotice READ outputNotice NOTIFY outputNoticeChanged)
     Q_PROPERTY(double position MEMBER position NOTIFY changed)
     Q_PROPERTY(double duration MEMBER duration NOTIFY changed)
     Q_PROPERTY(bool paused MEMBER paused NOTIFY changed)
@@ -83,7 +86,10 @@ public:
     Navigation navigation{*this};
     SleepTimer sleep;
     ABLoop abLoop{*this};
+    Loudness loudness{[this](double dB, bool rewrite) { return applyLoudness(dB, rewrite); }};
     const QString &mediaPath() const { return file; }
+    // The file's own timestamp at position 0.
+    double startTime() const { return demuxerStart; }
     SubtitleTiming timing() const { return record.subtitleTiming(subtitleKey); }
     QString videoPolicy() const { return videoCompletion; }
     QString audioPolicy() const { return audioCompletion; }
@@ -114,6 +120,10 @@ public:
     Q_INVOKABLE void refreshEpisodes() { if (loaded) scanFolder(); }
     Q_INVOKABLE void respondToNext(bool playNext, bool remember);
     Q_INVOKABLE void dismissError() { fail({}); }
+    // Says why there's no sound: it has nowhere to play, until an output returns, or mpv can't decode it.
+    // Either can be dismissed.
+    QString outputNotice() const;
+    Q_INVOKABLE void dismissOutputNotice();
     void save();
     Q_INVOKABLE void chooseFile();
     Q_INVOKABLE void openDroppedFile(const QUrl &url);
@@ -145,6 +155,12 @@ public:
     Q_INVOKABLE void holdFrame();
     Q_INVOKABLE void releaseFrame();
     void setEqualizer(const AudioEqualizer::Sound &value);
+    double playingGain() const { return active->equalizer->playingGain(); }
+    // Whether every track that is heard has reached this sound.
+    bool soundPlaying(const AudioEqualizer::Sound &value) const {
+        return active->equalizer->playing() == value && (!outgoing || outgoing->equalizer->playing() == value);
+    }
+    void setEvenLoudness(bool enabled);
     // Seconds that consecutive audio tracks overlap. 0 plays them one after another.
     void setCrossfade(int seconds);
     Q_INVOKABLE void requestPreview(double seconds);
@@ -181,6 +197,7 @@ signals:
     void progressSaved(const QString &path, int percent);
     void policyChanged();
     void completionChanged();
+    void outputNoticeChanged();
     void restoreWindow();
 private:
     struct Deck {
@@ -190,6 +207,9 @@ private:
         qint64 requested = -1, started = -1;
         // Fade edits whose events are still to come.
         int edits = 0;
+        // No sound output opened, so mpv plays into its null output.
+        bool outputLost = false;
+        bool wantsNull = false;
     };
     // The next track, loaded and paused in a silent player.
     struct Next {
@@ -218,6 +238,11 @@ private:
     int loadInto(Deck &deck, const QString &path, const QByteArray &options);
     void silence(Deck &deck);
     void handleOther(Deck &deck, const mpv_event &event);
+    // A read that waits for mpv can block the window for hundreds of milliseconds while a file opens.
+    void askForOutput(Deck &deck);
+    void outputChanged(Deck &deck, const mpv_event &event);
+    void reopenOutput(Deck &deck);
+    void updateOutput();
     int setPaused(bool value);
     static bool filter(Deck &deck, const char *action, const QByteArray &value);
     // Puts a fade at the end of the chain, after the equalizer and its limiter.
@@ -235,7 +260,8 @@ private:
     void protectBlend(bool reorder);
     void useFirstDeck();
     void beginFile(const QString &path);
-    void resetMedia();
+    // The file about to open, if any. A measurement of any other file stops.
+    void resetMedia(const QString &opening = {});
     bool rememberAspect = false;
     bool applyAspect(int index);
     void fileLoaded(std::optional<double> blendStart = {});
@@ -249,7 +275,15 @@ private:
     void restoreDecoder();
     QByteArray savedDecoder;
     bool backstepAfterRestart = false;
+    // False when mpv can't decode the audio track. The one that was playing then plays on.
     bool selectTrack(bool audio, int id);
+    // Selects, remembers and announces the viewer's choice.
+    bool pickTrack(bool audio, int id);
+    void announceUndecodable(const QVariantMap &track);
+    // Audio tracks of this file whose decoder didn't start.
+    QSet<int> undecodable;
+    // Set while none of this file's audio can be decoded.
+    QString undecodableNotice;
     void refreshTracks();
     PlaybackStore store;
     PlaybackRecord record;
@@ -284,6 +318,20 @@ private:
     // How many files autoplay would open after this one, and the first of them.
     int autoplayFollowing(QString *path) const;
     void updateFollowing();
+    // The video to measure after this one: what autoplay loads or offers, or else what Next opens.
+    void updateLoudnessNext();
+    // The selected audio stream of the file itself. An external track has none.
+    int loudnessStream(int trackId) const;
+    // One step of a loudness ramp. False when the step has to wait.
+    bool applyLoudness(double dB, bool rewrite);
+    // A gain that applies at once, as for a new audio track.
+    void setLoudness(double dB);
+    bool setGain(double dB, bool rewrite);
+    // Writes changes made in place into the filters, so mpv rebuilding them keeps them.
+    void commitEqualizer();
+    // Whether mpv's A-B loop is about to return to its start, and whether it is too short to wait for.
+    bool nearLoopEnd() const;
+    bool shortLoop() const;
     // The sleep timer's fade, on the open file and on a track still fading out under it.
     struct SleepFade {
         // A fade at the end of the last file, rather than one where a minute timer fired.
@@ -329,6 +377,11 @@ private:
     bool advanceAfterScan = false;
     // Whether Previous or Next is waiting for the folder.
     bool stepping = false;
+    // Outputs change in bursts, and mpv can move to another one by itself.
+    QTimer outputSettling{this}, devicesSettling{this};
+    bool outputMissing = false, noticeDismissed = false;
+    // Where the sound stopped.
+    double silentFrom = 0;
     PreviewImages *images;
     QString file;
     bool ready = false;

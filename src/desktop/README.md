@@ -41,7 +41,7 @@ On macOS, put the release app in Applications and confirm any changes macOS requ
 
 ### File previews and badges
 
-Enable thumbnails in your file manager to see video frames and album covers. On Windows and Ubuntu, Player shows existing artwork first. For audio without a cover, it draws a waveform from up to the first 12 seconds. The file manager caches the preview separately. Player never embeds the waveform or changes the audio file, its tags or its icon. The file manager controls which views and icon sizes show previews.
+Enable thumbnails in your file manager to see video frames and album covers. On Windows and Ubuntu, Player shows existing artwork first. For audio without a cover, or with one that is damaged or over 35 megapixels, it draws a waveform from up to the first 12 seconds. The file manager caches the preview separately. Player never embeds the waveform or changes the audio file, its tags or its icon. The file manager controls which views and icon sizes show previews.
 
 - **Ubuntu Files** uses the desktop thumbnailers. The DEB installs Player’s audio thumbnailer and a Nautilus extension. When Player opens MP3s by default, launching Player or loading the extension gives its audio thumbnailer priority through a link under `$XDG_DATA_HOME/thumbnailers` (usually `~/.local/share/thumbnailers`). The extension removes Player’s link when you switch MP3 defaults.
 
@@ -80,7 +80,7 @@ The build fetches pinned [whisper.cpp](https://github.com/ggml-org/whisper.cpp) 
 
 On Linux and Windows the translation helper uses OpenSSL 3 or newer when its development files are available, to speed up SHA-256 verification of large models. Other builds use Qt for the same check.
 
-From the repository root, with CMake, a C++17 compiler, Qt 6.4+ Quick, Network, Concurrent, OpenGL and Widgets development files, libchromaprint, libmpv (mpv 0.38 or later), and both ffmpeg and ffprobe on PATH, run
+From the repository root, with CMake, a C++17 compiler, Qt 6.4+ Quick, Network, Concurrent, OpenGL and Widgets development files, libchromaprint, libmpv (mpv 0.38 or later), and both ffmpeg and ffprobe (FFmpeg 7.0 or later) on PATH, run
 
 ```sh
 cmake -S src/desktop -B .build/qt-player -DCMAKE_BUILD_TYPE=Release
@@ -152,6 +152,8 @@ Right-click and choose **Playback speed** to see the current value to three deci
 
 Playback speed changes the whole video or audio track. If only the subtitles drift, use **Fix drift…** in the sync panel to adjust their timing.
 
+Press **A** or choose **Audio tracks** to change the audio track. Some recordings have a track that Player can’t decode, such as AC-4 from US television. **A** passes over it. Choosing it from the list says so, and the track you were hearing plays on. When none of a video’s tracks can be decoded, the picture plays without sound and Player names the format.
+
 If a video looks stretched or squashed, choose **View → Aspect Ratio** or right-click the video and choose **Aspect ratio**. Press **R** to cycle through Default, 16:9, 4:3, 16:10, 1.85:1, 2.35:1 and 1:1. **Default** uses the file’s own ratio. To keep a correction when you reopen a video, turn on **Settings → Video → Remember aspect ratio for each video**. It’s off by default.
 
 The left sidebar slides in beside the video and playback controls. For files with chapters, select **Chapters** to search by title or jump to a chapter. **Current chapter** clears the filter and returns to the playing chapter. On narrow windows the panel can cover part of the video to leave room for the controls.
@@ -186,7 +188,15 @@ Each preset has a short description in the submenu. In **Settings → Playback �
 
 **Custom** opens your saved bands in a dialog. In the mini player or picture in picture, the dialog opens in its own window. You can also adjust the bands in **Settings → Playback → Audio** with **Custom** selected. Tune bass (60 Hz), low mids (250 Hz), mids (1 kHz), presence (3.5 kHz) and treble (10 kHz) by up to 12 dB either way. Drag a band, or focus it and use the arrow keys to move it 1 dB at a time. **Reset bands** returns every band to 0 dB.
 
-Player remembers your choice and keeps your Custom levels when you switch presets. Player limits the loudest peaks so a boost doesn’t distort. At full volume, that can make loud passages quieter, so leave the volume a little lower for the strongest effect. The music visualizer keeps following the original sound.
+Player remembers your choice and keeps your Custom levels when you switch presets. Player limits the loudest peaks so a boost doesn’t distort. At full volume, that can make loud passages quieter, so leave the volume a little lower for the strongest effect. Surround audio on fewer speakers, such as 5.1 on headphones, adds up to more than the file’s own level, so its loudest peaks are limited on **Flat** too. Real surround output keeps all its channels. The music visualizer keeps following the original sound.
+
+### Even loudness between videos
+
+Episodes from different releases can be much louder or quieter than each other. Turn on **Even out loudness between videos** in **Settings → Playback → Audio** to play each video at a similar level without touching the volume. It's off by default. It applies to videos only, including picture in picture and full screen. Music and the mini player keep their own levels, since the differences between songs on an album are usually intended.
+
+Player measures the average loudness of a video's audio once, in the background, and gives the whole video one fixed gain, so quiet and loud scenes keep their difference. Peaks that a raised video would push too far are limited, as with the equalizer. While a video plays, Player measures it if it hasn't before, then the next video: the one it would load or offer when this one ends, or with **Return to history** and **Never load next**, the one **N** opens. That video then starts at its level from its first second. A video that wasn't measured yet starts at its normal level and moves to the corrected one over about a second once its measurement finishes. Measuring reads the whole file, so it takes longer on a network drive. It never delays opening or seeking. Player remembers each measurement, so reopening a file costs nothing. Turning the setting off or on during playback moves to the new level over about a second, without restarting the video.
+
+**Night mode** in the equalizer narrows the gap between loud and quiet moments within one video. This setting evens out the difference between videos. They work together.
 
 ### Audio-only playback
 
@@ -201,6 +211,8 @@ Choose the visualizer's colors above the previews. **Original** keeps each scene
 **Visualizer intensity** sets how strongly every visualizer reacts to the music: **Gentle** for subtler motion, **Normal** (the default) or **Intense** for a stronger response. It does not change the volume. Mixtape’s meters are off while paused, so the change shows there when playback resumes.
 
 **Crossfade** on the same page blends the end of each track into the start of the next. Choose up to 12 seconds, or **Off** (the default). It works when **When a track finishes** is set to **Always load next**. The next track’s title appears as the blend starts, and the previous one counts as played. Pause, volume and the equalizer affect both tracks, and seeking stops the previous one. Short tracks blend for at most half their length. Above 89% volume, or while the equalizer raises a band, the sound dips slightly in the middle of a blend so that two loud tracks don’t distort. Videos never blend.
+
+When there’s no sound output, such as after unplugging the only headset, Player says so until one returns or you dismiss the notice. A video plays on, and its sound comes back with the output. Music and other audio pauses where the sound stopped and waits for you to press play. It doesn’t start by itself, since the next output may be a room’s speakers.
 
 Player shows the title, artist and embedded cover when available. Untagged files use the filename and a record icon. The visualizer responds to the selected track even when muted and stops when you pause. It analyzes short sections locally with FFmpeg. Video files keep their normal picture.
 
@@ -307,7 +319,7 @@ If a job is too slow or runs out of memory, close other apps. To transcribe, you
 
 Press **Ctrl+S** (Command+S on macOS) to open or close the sync timeline below the video. The **Audio Sync** and **Visual Subtitle Sync** menu commands open the same panel with the corresponding track selected. Right-click the video and choose **Subtitles → Subtitle and audio sync…** to open it with subtitles selected. Click either offset to switch tracks without moving the picture or losing your zoom and scroll position.
 
-- **Audio** — Pause on a moment you can hear, such as a door closing. Drag the sound in the waveform to the playhead. Playback pauses during the drag. Clicking the waveform seeks. Each file and audio track keeps its own offset. Audio Sync works without subtitles and requires a video.
+- **Audio** — Pause on a moment you can hear, such as a door closing. Drag the sound in the waveform to the playhead. Playback pauses during the drag. Clicking the waveform seeks. On a slow drive or network, the waveform fills in as Player reads the file. Each file and audio track keeps its own offset. Audio Sync works without subtitles and requires a video.
 - **Subtitles** — Drag a block to shift the subtitle track. Hold Ctrl as you start dragging to shift that line and all later lines. You can still adjust subtitles on a silent video. Picture-based subtitles have no editable blocks.
 
 Left and Right still skip 10 seconds, or 5 seconds with Shift, while the timeline is open. Use [ and ] to move subtitles and Shift with [ and ] to move audio, 0.1 seconds per press. With the timeline focused, Ctrl (Command on macOS) with Left or Right shifts subtitles from the selected line onward by 0.1 seconds, or 0.01 seconds with Shift as well. With audio selected, the same keys move the audio.
@@ -318,13 +330,13 @@ Scroll to pan or hold Ctrl while scrolling to zoom around the pointer. **Center 
 
 Press **Ctrl+F** to find a subtitle line. Type words in any order. Search ignores accents and tolerates small typos. Press Return or Shift+Return to center the next or previous match without seeking. Escape clears the search. **Export…** saves synced SRT or preserves ASS styling for styled subtitles. Use an `.srt` filename to save a plain copy of a styled track.
 
-Right-click video for **Export clip** to save the subtitle line on screen or the one that just ended, the last 10, 20 or 60 seconds, or the range between bookmarks straight to the clips folder set in **Settings → Video → Screenshots and clips**, in the output you pick. **Custom…** opens the editor: drag to trim or start from the same ranges, preview the selection and choose an output folder. FFmpeg writes supported video and audio together or separately and can include a cropped subtitle sidecar, ASS with its styles for ASS and SSA tracks and SRT for other text. The clip appears in the destination after successful export. Cancelling discards staged files.
+Right-click video for **Export clip** to save the subtitle line on screen or the one that just ended, the last 10, 20 or 60 seconds, or the range between bookmarks straight to the clips folder set in **Settings → Video → Screenshots and clips**, in the output you pick. **Custom…** opens the editor: drag to trim or start from the same ranges, preview the selection and choose an output folder. FFmpeg writes supported video and audio together or separately and can include a cropped subtitle sidecar, ASS with its styles for ASS and SSA tracks and SRT for other text. The clip appears in the destination after successful export. Cancelling discards staged files. MPEG-TS and MPEG-PS files (`.ts`, `.m2ts`, `.mpg`) don't list their keyframes, so for a clip with video Player first checks where FFmpeg has to start reading. With FFmpeg 9.1 or later, clip sound uses a steady quality instead of 192 kbit/s, because that encoder can get stuck on a sound that starts after silence. If FFmpeg neither reads nor writes anything for five minutes, Player stops the export and shows an error.
 
-The player checks chapter names and can compare audio with nearby episodes. Dashed sections on the timeline mark intros and outros. The cuts shrink to fit short segments within their detected times. Click **Skip Intro** or **Skip Outro** or press **I** during the segment to skip it. Automatic skipping defaults to off. Restore a dismissed segment from the video menu or seek back to watch an automatically skipped section.
+The player checks chapter names and can compare audio with nearby episodes. Language tags only choose which audio track to compare, so a mislabeled episode still matches. Two files with the same episode number, such as an original and a dub, don’t count as evidence for each other, because they share whole scenes. Dashed sections on the timeline mark intros and outros. The cuts shrink to fit short segments within their detected times. Click **Skip Intro** or **Skip Outro** or press **I** during the segment to skip it. Automatic skipping defaults to off. Restore a dismissed segment from the video menu or seek back to watch an automatically skipped section.
 
-Qt uses Chromaprint to compare the selected audio track with nearby episodes and previously saved recordings. Once enough distinct recordings agree, Qt remembers the shared theme and can recognize it in a single episode. When a matching episode is still in the folder, Qt can also compare frames near the boundaries of short openings. Uncertain matches stay unmarked.
+Qt uses Chromaprint to compare the selected audio track with nearby episodes and previously saved recordings. Once enough distinct recordings agree, Qt remembers the shared theme and can recognize it in a single episode. Audio that starts late or has a gap keeps its place in the video, with silence for the missing part. When a matching episode is still in the folder, Qt can also compare frames near the boundaries of short openings. Uncertain matches stay unmarked.
 
-The local cache holds fingerprints, file paths and track metadata. It contains no playable audio. Set the cache budget to zero to avoid retaining fingerprints. Older Qt `.sig` files still count toward the budget and can be cleared in Settings. The new matcher uses `.window` and `.theme` files.
+The local cache holds fingerprints, file paths and track metadata. It contains no playable audio. Set the cache budget to zero to avoid retaining fingerprints. The matcher keeps `.window` and `.theme` files in `signatures-v2`. Earlier versions ignored gaps in the audio, so some of their times are wrong. Qt deletes their `signatures-v1` folder at launch and learns the themes again.
 
 ### Optional fingerprint import
 
@@ -332,7 +344,7 @@ Qt never reads the original Player library automatically. To reuse a private cop
 
 ```sh
 python3 import-fingerprints.py "/path/to/copy/Library-v1" \
-  "$HOME/Library/Caches/406labs/Player/signatures-v1" --limit-mb 100
+  "$HOME/Library/Caches/406labs/Player/signatures-v2" --limit-mb 100
 ```
 
 The importer adds learned themes first, then individual recordings that fit. Existing entries are skipped. Keep this cache private and separate from distributed builds.
@@ -423,7 +435,7 @@ src/desktop/smoke-wayland.sh .build/qt-player/player /tmp/player-wayland.png
 
 To try the sleep timer without waiting, set `PLAYER_QT_SLEEP_MINUTE_MS` to the length of a minute in milliseconds, for example `1000`, before launching Player.
 
-The smoke scripts create two numbered H.264 files with chapters, two silent audio tracks, an SRT sidecar, a nested file, an untagged M4A and an MP3 with tags and cover art. They pass `--headless` with temporary settings, null audio output and Qt's offscreen renderer. The suite checks decoded pixels, track menus and timing, transport, scrubbing, previews, PiP, fullscreen, navigation, settings, history and completion. CTest covers record import, persistence, track matching, clip formats, decoded audio fingerprints, OpenSubtitles data, TVmaze fixtures and, on macOS, tags on temporary files and how saved progress rewrites a Finder comment. Smoke tests use mock subtitle responses, temporary credentials and no Finder automation. The capture path is optional. The Wayland script runs a private compositor.
+The smoke scripts create two numbered H.264 files with chapters, two silent audio tracks, an SRT sidecar, a nested file, an untagged M4A and an MP3 with tags and cover art. They pass `--headless` with temporary settings, null audio output and Qt's offscreen renderer. The suite checks decoded pixels, track menus and timing, transport, scrubbing, previews, PiP, fullscreen, navigation, settings, history and completion. CTest covers record import, persistence, track matching, clip formats, decoded audio fingerprints, OpenSubtitles data, TVmaze fixtures and, on macOS, tags on temporary files, how saved progress rewrites a Finder comment and that starting the script for it never forks Player, which would interrupt the sound. Smoke tests use mock subtitle responses, temporary credentials and no Finder automation. The capture path is optional. The Wayland script runs a private compositor.
 
 ## Checking each port against macOS
 
@@ -471,6 +483,8 @@ All six portable CTest suites passed on all three systems. The seventh, a macOS-
 On Ubuntu ARM64 in UTM with Mesa 26.2.4, virgl retained about one synchronization descriptor per frame during OpenGL video playback, even with Settings closed. At the open file limit, the render thread stalled waiting for the virtual GPU. On virgl Player keeps Qt Quick on OpenGL and uses libmpv’s CPU renderer for video. GPU scaling options do not apply to this path.
 
 The Ubuntu VM exposed no hardware video decoder. Automatically probing hardware interop could crash the libmpv core thread on exit. Player skips that probe on the Linux renderers above. Warm Xvfb runs also exposed incomplete frames with the OpenGL video path on llvmpipe, which motivated the Linux software fallback.
+
+Where PipeWire is installed but can’t be reached, PipeWire up to 1.6.8 can lose the request to stop a thread that is only just starting. mpv then waits forever, and Player with it ([#305](https://github.com/406labs/player/issues/305)). On Linux, Player replaces the two PipeWire functions involved and lets the thread start first. See `linux/PipeWireStop.cpp`, which can go once the supported distributions have a fixed PipeWire.
 
 In the Windows VM, Mesa initially selected D3D12 on the Microsoft Basic Render Driver. The process exited before the first playback assertion. Selecting llvmpipe explicitly passed all 13 initial checks with the same executable. This validates functional behavior under software rendering. Playback efficiency and hardware decoding need separate tests on physical Windows machines.
 

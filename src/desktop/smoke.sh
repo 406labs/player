@@ -85,6 +85,13 @@ INTRO
 ffmpeg -nostdin -loglevel error -stream_loop 2 -i "$tmp/Episode 2.mkv" -f ffmetadata -i "$tmp/intro.txt" \
   -map 0 -map_chapters 1 -t 32 -c copy "$tmp/Season 2/Intro.mkv"
 ffmpeg -nostdin -loglevel error -i "$tmp/Episode 2.mkv" -vn -c:a copy "$tmp/Season 2/Audio only.m4a"
+# A recording without a keyframe index, whose only keyframes are 12 seconds apart.
+mkdir "$tmp/Broadcast"
+ffmpeg -nostdin -loglevel error -i "$tmp/Season 2/Intro.mkv" -map 0:v -map 0:a:0 -c copy "$tmp/Broadcast/Recording.ts"
+# The noise that starts after silence can keep the encoder of FFmpeg 9.1 busy forever.
+mkdir "$tmp/Lossless"
+ffmpeg -nostdin -loglevel error -i "$tmp/Episode 2.mkv" -f lavfi -i 'aevalsrc=if(gte(t\,5)\,random(0)*2-1\,0):s=48000:d=12' \
+  -map 0:v -map 1:a -c:v copy -c:a flac "$tmp/Lossless/Mono.mkv"
 mkdir "$tmp/Music"
 cp "$tmp/Season 2/Audio only.m4a" "$tmp/Music/Prelude.m4a"
 cp "$tmp/Episode 2.mkv" "$tmp/Music/Scene.mkv"
@@ -92,6 +99,10 @@ cp "$tmp/Season 2/Audio only.m4a" "$tmp/Music/Unplayed.m4a"
 ffmpeg -nostdin -loglevel error -f lavfi -i 'sine=frequency=110:duration=15' \
   -f lavfi -i 'color=orange:size=96x96:rate=1:duration=1' -map 0:a -map 1:v \
   -af "volume=0:enable='between(t,6,10)'" -metadata title=Daybreak -metadata artist="Elia West" -c:a libmp3lame -c:v mjpeg -disposition:v attached_pic "$tmp/Music/Tagged.mp3"
+# A stream that lost its connection from 4 to 5.5 s, with tones at 1 and 8 s.
+mkdir "$tmp/Dropout"
+ffmpeg -nostdin -loglevel error -f lavfi -i 'aevalsrc=0.8*sin(2*PI*1000*t)*(between(t\,1\,1.4)+between(t\,8\,8.4)):s=48000:d=12' -c:a aac -f mp4 "$tmp/stream.part"
+ffmpeg -nostdin -loglevel error -i "$tmp/stream.part" -c copy -bsf:a 'noise=drop=gte(pts*tb\,4)*lt(pts*tb\,5.5)' "$tmp/Dropout/Stream.m4a"
 # Short tones at known times for the waveform checks. FLAC keeps them exact.
 mkdir "$tmp/Sync"
 tones() {
@@ -105,6 +116,13 @@ ffmpeg -nostdin -loglevel error -i "$tmp/Sync/Bursts.mkv" -map 0:v -c copy "$tmp
 # The audio stream starts 0.4 s after the video, so its tone at 6 s plays at 6.4 s.
 ffmpeg -nostdin -loglevel error -i "$tmp/Sync/Silent.mkv" -itsoffset 0.4 -f lavfi -i "$(tones 6 | sed 's/d=12$/d=11.5/')" \
   -map 0:v -map 1:a -c:v copy -c:a flac "$tmp/Sync/Late.mkv"
+# A recording whose sound starts 0.4 s after the picture and switches from stereo to 5.1
+# at 4 s. TS files can be joined. Its tones play at 2.4, 6.4 and 9.4 s.
+ffmpeg -nostdin -loglevel error -f lavfi -i 'color=red:size=64x36:rate=25:duration=4' -itsoffset 0.4 -f lavfi -i "$(tones 2 | sed 's/d=12$/d=3.6/')" \
+  -c:v mpeg2video -c:a ac3 -ac 2 -f mpegts "$tmp/stereo.part"
+ffmpeg -nostdin -loglevel error -f lavfi -i 'color=red:size=64x36:rate=25:duration=8' -f lavfi -i "$(tones 2.4 5.4 | sed 's/d=12$/d=8/')" \
+  -af 'pan=5.1|FC=c0|FL=c0|FR=c0' -c:v mpeg2video -c:a ac3 -output_ts_offset 4 -f mpegts "$tmp/surround.part"
+cat "$tmp/stereo.part" "$tmp/surround.part" > "$tmp/Sync/Switch.ts"
 # Longer than one decoded buffer, with a single tone before the part being viewed.
 ffmpeg -nostdin -loglevel error -f lavfi -i 'color=red:size=64x36:rate=1:duration=240' -f lavfi -i "$(tones 100 | sed 's/d=12$/d=240/')" \
   -c:v libx264 -preset ultrafast -pix_fmt yuv420p -c:a flac "$tmp/Sync/Long.mkv"
@@ -173,6 +191,44 @@ tone 610 20 "$tmp/Blend/Estimated/2 Next.flac"
 cp "$tmp/Blend/Estimated/1 Jingle.mp3" "$tmp/Sleep/Estimated/Jingle.mp3"
 ffmpeg -nostdin -loglevel error -i "$tmp/Blend/estimated.wav" -c:a aac -q:a 1 "$tmp/Sleep/Estimated/Jingle.aac"
 rm "$tmp/Blend/estimated.wav"
+# A sound output that goes away and comes back.
+mkdir "$tmp/Output"
+ffmpeg -nostdin -loglevel error -stream_loop 4 -i "$tmp/Episode 2.mkv" -map 0:v -map 0:a:0 -c copy "$tmp/Output/Video.mkv"
+ffmpeg -nostdin -loglevel error -i "$tmp/Output/Video.mkv" -map 0:v -c copy "$tmp/Output/Silent.mkv"
+tone 400 20 "$tmp/Output/1.flac"
+tone 610 20 "$tmp/Output/2.flac"
+# Audio tracks nothing can decode: AC-3 relabelled as AC-4, and Vorbis whose headers are damaged.
+mkdir "$tmp/Undecodable"
+undecodable() {
+  name=$1
+  shift
+  ffmpeg -nostdin -loglevel error -i "$tmp/Episode 2.mkv" -map 0:a:0 -map 0:a:0 -map 0:a:0 -map 0:v? -t 12 \
+    -metadata:s:a title= -metadata:s:a:0 language=eng -metadata:s:a:1 language=spa -metadata:s:a:2 language=fra "$@" -y "$tmp/undecodable.${name##*.}"
+  LC_ALL=C sed -e 's/ac-3/ac-4/g' -e 's/vorbis/vorbiz/g' "$tmp/undecodable.${name##*.}" > "$tmp/Undecodable/$name"
+  rm "$tmp/undecodable.${name##*.}"
+}
+undecodable First.mp4 -c:v copy -c:a ac3 -c:a:2 aac
+undecodable Middle.mp4 -c:v copy -c:a aac -c:a:1 ac3
+undecodable None.mp4 -c:v copy -c:a ac3
+undecodable Damaged.mkv -c:v copy -c:a aac -c:a:0 vorbis -strict -2
+undecodable Song.m4a -vn -c:a aac -c:a:1 ac3
+# Videos at different loudness, one with a quiet and a loud stream, one silent, and a song.
+mkdir "$tmp/Loudness"
+loud() {
+  ffmpeg -nostdin -loglevel error -f lavfi -i 'color=gray:size=64x36:rate=5:duration=12' \
+    -f lavfi -i "aevalsrc=$1*sin(2*PI*440*t)|$1*sin(2*PI*440*t):s=48000:d=12" \
+    -c:v libx264 -preset ultrafast -pix_fmt yuv420p -c:a flac "$tmp/Loudness/$2"
+}
+loud 0.04 'Episode 1.mkv'
+loud 0.5 'Episode 2.mkv'
+ffmpeg -nostdin -loglevel error -i "$tmp/Loudness/Episode 1.mkv" -i "$tmp/Loudness/Episode 2.mkv" \
+  -map 0:v -map 0:a -map 1:a -metadata:s:a:0 title=Quiet -metadata:s:a:1 title=Loud -c copy "$tmp/Loudness/Episode 3.mkv"
+loud 0 'Episode 4.mkv'
+ffmpeg -nostdin -loglevel error -f lavfi -i 'aevalsrc=0.5*sin(2*PI*440*t):s=48000:d=12' -c:a aac "$tmp/Loudness/Theme.m4a"
+# A video followed by a song in one folder.
+mkdir "$tmp/Loudness/Mixed"
+ffmpeg -nostdin -loglevel error -i "$tmp/Loudness/Episode 1.mkv" -c:v copy -c:a aac "$tmp/Loudness/Mixed/01.mp4"
+cp "$tmp/Loudness/Theme.m4a" "$tmp/Loudness/Mixed/02.m4a"
 # A video behind an audio suffix.
 ffmpeg -nostdin -loglevel error -i "$tmp/Episode 2.mkv" -map 0:v -map 0:a:0 -c copy -f mp4 "$tmp/Blend/Hidden/2.m4a"
 # Source builds exercise the process handoff with a controlled decoder.

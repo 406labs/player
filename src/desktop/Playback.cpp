@@ -2,6 +2,7 @@
 #include "PlaybackErrors.h"
 #include "Crossfade.h"
 #include "History.h"
+#include "MediaTypes.h"
 #include "TVmaze.h"
 #include "Navigation.h"
 #include "TrackPreferences.h"
@@ -29,6 +30,37 @@ QImage PreviewImages::requestImage(const QString &, QSize *size, const QSize &) 
 
 static constexpr uint64_t editReply = 1;
 static constexpr uint64_t screenshotReply = 2;
+static constexpr uint64_t devicesReply = 3;
+static constexpr uint64_t outputReply = 4;
+
+// The names of the codecs mpv can decode. They come with its FFmpeg, so one player speaks for all.
+static const QSet<QString> &decoders(mpv_handle *mpv) {
+    static const auto codecs = [mpv] {
+        QSet<QString> names;
+        mpv_node list{};
+        if (mpv_get_property(mpv, "decoder-list", MPV_FORMAT_NODE, &list) < 0) return names;
+        for (int i = 0; list.format == MPV_FORMAT_NODE_ARRAY && i < list.u.list->num; ++i) {
+            const auto &decoder = list.u.list->values[i];
+            for (int j = 0; decoder.format == MPV_FORMAT_NODE_MAP && j < decoder.u.list->num; ++j)
+                if (qstrcmp(decoder.u.list->keys[j], "codec") == 0 && decoder.u.list->values[j].format == MPV_FORMAT_STRING)
+                    names.insert(QString::fromUtf8(decoder.u.list->values[j].u.string));
+        }
+        mpv_free_node_contents(&list);
+        return names;
+    }();
+    return codecs;
+}
+static QVariantList decodable(const QVariantList &tracks) {
+    QVariantList playable;
+    for (const auto &track : tracks)
+        if (track.toMap()["decodable"].toBool()) playable.append(track);
+    return playable;
+}
+static int selectedTrack(const QVariantList &tracks) {
+    for (const auto &track : tracks)
+        if (track.toMap()["selected"].toBool()) return track.toMap()["trackId"].toInt();
+    return -1;
+}
 
 static QString subtitleFallback() {
 #ifdef Q_OS_MACOS
@@ -54,6 +86,8 @@ Playback::Deck *Playback::addDeck() {
             {"keep-open", "yes"}, {"load-scripts", "no"}, {"ytdl", "no"},
             {"config", "no"}, {"audio-display", "no"}, {"input-default-bindings", "no"},
             {"sub-auto", "fuzzy"}, {"video-timing-offset", "0"},
+            // Without this mpv drops the audio track when no sound output opens.
+            {"audio-fallback-to-null", "yes"},
             {"screenshot-format", "png"}, {"screenshot-template", "%F - %wH-%wM-%wS.%wT - %n"}})
         mpv_set_option_string(mpv, name, value);
     if (first) {
@@ -73,6 +107,8 @@ Playback::Deck *Playback::addDeck() {
     deck.equalizer->setVolume(level);
     deck.equalizer->setSound(sound);
     if (mpv_initialize(mpv) < 0) { decks.pop_back(); return nullptr; }
+    // Read the list now, since a call can wait for the picture once a file plays.
+    decoders(mpv);
     mpv_observe_property(mpv, 0, "time-pos", MPV_FORMAT_DOUBLE);
     mpv_observe_property(mpv, 0, "duration", MPV_FORMAT_DOUBLE);
     mpv_observe_property(mpv, 0, "video-out-params/aspect", MPV_FORMAT_DOUBLE);
@@ -141,6 +177,15 @@ Playback::Playback(PreviewImages *provider, History &recent, bool headless) : hi
             observePosition(time);
             emit changed();
         }
+    });
+    outputSettling.setSingleShot(true);
+    outputSettling.setInterval(1000);
+    connect(&outputSettling, &QTimer::timeout, this, &Playback::updateOutput);
+    devicesSettling.setObjectName("outputDevices");
+    devicesSettling.setSingleShot(true);
+    devicesSettling.setInterval(300);
+    connect(&devicesSettling, &QTimer::timeout, this, [this] {
+        for (const auto &deck : decks) reopenOutput(*deck);
     });
     scrubTimer.setSingleShot(true);
     connect(&scrubTimer, &QTimer::timeout, this, &Playback::previewScrub);
@@ -346,17 +391,44 @@ void Playback::cycleTrack(bool audio) {
         for (int i = 0; i < tracks.size(); ++i)
             if (tracks[i].toMap()["selected"].toBool()) next = i + 1;
     }
-    if (next == tracks.size() && !audio) chooseTrack(false, 0);
-    else chooseTrack(audio, tracks[next % tracks.size()].toMap()["trackId"].toInt());
+    if (!audio) {
+        chooseTrack(false, next == tracks.size() ? 0 : tracks[next].toMap()["trackId"].toInt());
+        return;
+    }
+    // Pass over the tracks mpv can't decode. A choice that fails changes the list, so walk a copy.
+    const auto order = tracks.mid(next) + tracks.mid(0, next);
+    QVariantMap failed;
+    for (const auto &entry : order) {
+        const auto track = entry.toMap();
+        // Back at the only track that plays.
+        if (track["selected"].toBool() && !failed.isEmpty()) break;
+        if (track["decodable"].toBool() && pickTrack(true, track["trackId"].toInt())) return;
+        if (failed.isEmpty()) failed = track;
+    }
+    announceUndecodable(failed);
 }
 void Playback::chooseTrack(bool audio, int id) {
     if (!loaded) return;
+    for (const auto &entry : std::as_const(audioTracks)) {
+        const auto track = entry.toMap();
+        if (!audio || track["trackId"].toInt() != id) continue;
+        if (!track["decodable"].toBool() || !pickTrack(true, id)) announceUndecodable(track);
+        return;
+    }
+    if (!audio) pickTrack(false, id);
+}
+void Playback::announceUndecodable(const QVariantMap &track) {
+    const auto format = audioFormat(track["codec"].toString());
+    const auto label = track["label"].toString();
+    emit indicatorRequested("audio", tr("Player can’t decode %1").arg(format.isEmpty() ? label : tr("%1 (%2)").arg(label, format)), -1);
+}
+bool Playback::pickTrack(bool audio, int id) {
     const auto &tracks = audio ? audioTracks : subtitleTracks;
     int index = 0;
     while (index < tracks.size() && tracks[index].toMap()["trackId"].toInt() != id) ++index;
-    if ((audio || id) && index == tracks.size()) return;
+    if ((audio || id) && index == tracks.size()) return false;
     const auto choice = id ? tracks.at(index).toMap() : QVariantMap{};
-    if (!selectTrack(audio, id)) return;
+    if (!selectTrack(audio, id)) return false;
     if (!audio) emit subtitleChosen();
     TrackPreferences::remember(audio, choice);
     if (audio) record.audioKey = audioKey;
@@ -366,19 +438,30 @@ void Playback::chooseTrack(bool audio, int id) {
         (audio ? tr("Audio %1/%2 · %3") : tr("Subtitles %1/%2 · %3"))
             .arg(index + 1).arg(tracks.size()).arg(choice["label"].toString());
     emit indicatorRequested(audio ? "audio" : "cc", label, -1);
+    return true;
 }
 bool Playback::selectTrack(bool audio, int id) {
     const auto value = id ? QByteArray::number(id) : QByteArray("no");
+    const int previous = audio ? selectedTrack(audioTracks) : -1;
     if (audio) {
         endBlend();
         // The next track may follow this choice, so prepare it again.
         dropNext();
+        // The new track's level applies before the chain is written for the switch.
+        setLoudness(loudness.streamChanged(loudnessStream(id)));
         active->equalizer->commit();
+        // Choosing the same track again changes nothing in mpv.
+        reopenOutput(*active);
     }
     if (mpv_set_property_string(handle(), audio ? "aid" : "sid", value.constData()) < 0) return false;
     if (!audio && id) mpv_set_property_string(handle(), "sub-visibility", "yes");
     refreshTracks();
-    return true;
+    // mpv opened the decoder before it returned, and deselected the track if that failed.
+    if (!audio || !id || selectedTrack(audioTracks) == id) return true;
+    undecodable.insert(id);
+    // Bring back what was playing.
+    if (previous < 0 || previous == id || !selectTrack(true, previous)) refreshTracks();
+    return false;
 }
 int Playback::externalTrack(const QString &path) const {
     if (path.isEmpty()) return -1;
@@ -452,7 +535,7 @@ void Playback::restoreTracks() {
     refreshTracks();
     for (bool audio : {true, false}) {
         const auto &key = audio ? record.audioKey : record.subtitleKey;
-        const int id = TrackPreferences::preferred(audio, audio ? audioTracks : subtitleTracks, key);
+        const int id = TrackPreferences::preferred(audio, audio ? decodable(audioTracks) : subtitleTracks, key);
         // A blend has already started with the right audio track.
         if (audio && std::any_of(audioTracks.cbegin(), audioTracks.cend(), [id](const QVariant &track) {
             const auto fields = track.toMap();
@@ -460,6 +543,9 @@ void Playback::restoreTracks() {
         })) continue;
         if (id >= 0) selectTrack(audio, id);
     }
+    // Not every mpv moves on by itself when it can't decode its first choice.
+    for (const auto &track : decodable(audioTracks))
+        if (selectedTrack(audioTracks) < 0) selectTrack(true, track.toMap()["trackId"].toInt());
 }
 void Playback::applyTiming(bool audio, const QString &key) {
     double &delay = audio ? audioDelay : subtitleDelay;
@@ -482,6 +568,7 @@ void Playback::refreshTracks() {
 Playback::Tracks Playback::listTracks(const mpv_node &tracks) const {
     Tracks found;
     const auto generated = record.generatedSubtitles();
+    const auto &codecs = decoders(handle());
     if (tracks.format == MPV_FORMAT_NODE_ARRAY) {
         for (int i = 0; i < tracks.u.list->num; ++i) {
             const auto &track = tracks.u.list->values[i];
@@ -535,6 +622,7 @@ Playback::Tracks Playback::listTracks(const mpv_node &tracks) const {
             metadata.insert("lang", language);
             if (name.isEmpty()) name = tr("Track %1").arg(id);
             if (!language.isEmpty() && !metadata.contains("generated")) name += " · " + language;
+            if (type == "audio") metadata.insert("decodable", selected || codecs.isEmpty() || codecs.contains(codec));
             auto &list = type == "audio" ? found.audio : found.subtitles;
             metadata.insert("trackId", id);
             metadata.insert("key", key);
@@ -550,6 +638,12 @@ void Playback::readTracks(const mpv_node &tracks) {
     hasVideo = found.video;
     audioTracks = found.audio;
     subtitleTracks = found.subtitles;
+    // FFmpeg has a decoder for these, but it refused the track.
+    if (!undecodable.isEmpty()) for (auto &row : audioTracks) {
+        auto fields = row.toMap();
+        if (!fields["selected"].toBool() && undecodable.contains(fields["trackId"].toInt())) fields["decodable"] = false;
+        row = fields;
+    }
     const QString audio = found.audioKey;
     QString subtitle = found.subtitleKey;
     if (found.rendered) {
@@ -644,7 +738,67 @@ int Playback::autoplayFollowing(QString *path) const {
 }
 void Playback::updateFollowing() {
     if (loaded && episode >= 0) sleep.setFollowing(autoplayFollowing(nullptr));
+    updateLoudnessNext();
 }
+void Playback::updateLoudnessNext() {
+    // A file still loading keeps what was wanted, so a measurement of it isn't cancelled first.
+    if (!loaded) return;
+    QString path;
+    if (hasVideo && episode >= 0) {
+        const auto policy = completionPolicy();
+        // Pressing Next under Return to history or Never load next should start corrected too.
+        if (policy == "always" || policy == "ask") autoplayFollowing(&path);
+        // Next follows the whole folder, and a song after the video isn't worth reading.
+        else if (nextIndex >= 0 && nextIndex < episodes.size() &&
+                 !audioSuffixes().contains(QFileInfo(episodes.at(nextIndex)).suffix().toLower()))
+            path = QFileInfo(file).dir().filePath(episodes.at(nextIndex));
+    }
+    loudness.setNext(path);
+}
+int Playback::loudnessStream(int trackId) const {
+    for (const auto &track : std::as_const(audioTracks)) {
+        const auto fields = track.toMap();
+        if (fields["trackId"].toInt() == trackId)
+            return fields["external"].toString().isEmpty() ? fields.value("stream", -1).toInt() : -1;
+    }
+    return -1;
+}
+namespace {
+// mpv's own A-B loop returns to the start once playback reaches the end, rebuilding the filters
+// at their written values. Writing a gain changed in place this long before then is in time.
+constexpr double loopLead = .6;
+}
+bool Playback::nearLoopEnd() const {
+    return abLoop.looping() && position < abLoop.end() && abLoop.end() - position < loopLead * speed();
+}
+bool Playback::shortLoop() const {
+    return abLoop.looping() && abLoop.end() - abLoop.start() < 3 * loopLead * speed();
+}
+bool Playback::applyLoudness(double dB, bool rewrite) {
+    if (!loaded) return true;
+    // Just before the loop returns, a ramp holds at what was written, so the repeat starts there.
+    // The ramp tries the same step again on its next tick.
+    if (nearLoopEnd() && !shortLoop()) return false;
+    const bool done = setGain(dB, rewrite);
+    // A loop too short to hold in writes every step.
+    if (shortLoop()) commitEqualizer();
+    return done || shortLoop();
+}
+void Playback::setLoudness(double dB) {
+    // A new audio track sets its gain at once; the commit that follows writes it for mpv's rebuild.
+    if (loaded) setGain(dB, true);
+}
+bool Playback::setGain(double dB, bool rewrite) {
+    const bool installed = active->equalizer->isInstalled();
+    const bool done = active->equalizer->setGain(dB, rewrite);
+    // mpv appends a new chain after the playing fades.
+    if (!installed && active->equalizer->isInstalled()) placeSleepFade();
+    return done;
+}
+void Playback::commitEqualizer() {
+    if (active->equalizer->uncommitted()) active->equalizer->commit();
+}
+void Playback::setEvenLoudness(bool enabled) { loudness.setEnabled(enabled); }
 void Playback::openEpisode(int index) {
     if (index >= 0 && index < episodes.size() && index != episode)
         open(QFileInfo(file).dir().filePath(episodes.at(index)));
@@ -730,6 +884,11 @@ void Playback::togglePause() {
         // Player seeks to the start itself, so its position follows the return at once.
         seekTo(abLoop.start(), false, false);
     }
+    if (current && active->outputLost) {
+        // The output may be back without any device having changed. Until that's clear, let it play.
+        outputSettling.start();
+        for (const auto &deck : decks) reopenOutput(*deck);
+    }
     const int result = setPaused(!current);
     if (result < 0) { fail(mpv_error_string(result)); return; }
     paused = !current;
@@ -763,7 +922,7 @@ void Playback::seekTo(double seconds, bool forward, bool feedback) {
         const char *args[] = {"seek", time.constData(), "absolute+exact", nullptr};
         const int result = mpv_command(handle(), args);
         if (result < 0) { fail(mpv_error_string(result)); return; }
-        seekTarget = target;
+        seekTarget = silentFrom = target;
         seekTimeout.start();
         startedAt = qMin(startedAt, target);
         // A minute timer's fade starts over from where the seek lands, so it still fades before the pause.
@@ -851,11 +1010,12 @@ void Playback::releaseFrame() {
     paused = hold;
     emit changed();
 }
-void Playback::resetMedia() {
+void Playback::resetMedia(const QString &opening) {
     save();
     restoreDecoder();
     holding = false;
     emit mediaChanging();
+    loudness.leaving(opening);
     findingNext = noBlend = stepping = advanceAfterScan = false;
     // The next file loads without the fade. A minute timer stopping this file has nothing left to stop.
     sleepFade.reset();
@@ -884,6 +1044,8 @@ void Playback::resetMedia() {
     renderedSubtitleId = -1;
     audioTracks.clear();
     subtitleTracks.clear();
+    undecodable.clear();
+    if (!std::exchange(undecodableNotice, {}).isEmpty()) emit outputNoticeChanged();
     requestedStart = -1;
     episode = previousIndex = nextIndex = -1;
     episodes.clear();
@@ -896,6 +1058,7 @@ void Playback::reveal() {
 void Playback::showHistory() {
     sleep.clear();
     resetMedia();
+    loudness.closed();
     useFirstDeck();
     silence(*active);
     emit restoreWindow();
@@ -911,7 +1074,7 @@ void Playback::openAt(const QString &path, double seconds) {
         history.recheck(info.absolutePath());
         return;
     }
-    resetMedia();
+    resetMedia(info.canonicalFilePath());
     useFirstDeck();
     requestedStart = std::isfinite(seconds) ? seconds : -1;
     beginFile(info.canonicalFilePath());
@@ -929,6 +1092,8 @@ void Playback::load() {
     if (const int result = loadInto(*active, file, {}); result < 0) fail(mpv_error_string(result));
 }
 int Playback::loadInto(Deck &deck, const QString &path, const QByteArray &options) {
+    // mpv can keep an output from file to file, the null one included.
+    reopenOutput(deck);
     // Hold the new file until its selected tracks, timing and start time are restored.
     const auto name = path.toUtf8();
     const auto settings = "pause=yes,aid=auto,sid=auto,sub-visibility=yes,audio-delay=0,sub-delay=0,sub-speed=1,af=" + options;
@@ -958,6 +1123,16 @@ void Playback::fileLoaded(std::optional<double> blendStart) {
         const int index = aspectRatios.indexOf(record.aspectRatio);
         if (index > 0) applyAspect(index);
     }
+    const int selected = selectedTrack(audioTracks);
+    if (selected < 0 && !audioTracks.isEmpty()) {
+        QStringList codecs;
+        for (const auto &track : std::as_const(audioTracks)) codecs.append(track.toMap()["codec"].toString());
+        undecodableNotice = undecodableAudio(codecs);
+        emit outputNoticeChanged();
+    }
+    // A measured video starts at its level, since the seek below replaces the sound buffered without it.
+    const double gain = loudness.opened(file, hasVideo, loudnessStream(selected));
+    if (!blendStart) active->equalizer->setGain(gain);
     const bool equalized = !blendStart && active->equalizer->begin(!audioTracks.isEmpty());
     if (!hasVideo) {
         // MP3s that don't store their length and raw AAC files only have an estimate, which
@@ -986,10 +1161,14 @@ void Playback::fileLoaded(std::optional<double> blendStart) {
     // Replace the audio mpv buffered before the equalizer was added.
     else if (equalized) seekTo(0, false, false);
     emit mediaReady();
+    loudness.started();
+    updateLoudnessNext();
     history.opened(file, duration, record.bookmarks.size(), navigation.chapterTitle(record.position),
                    !hasVideo, audioTitle, audioArtist);
     setPaused(false);
     paused = false;
+    silentFrom = position;
+    if (active->outputLost) outputSettling.start();
     emit changed();
 }
 void Playback::save() {
@@ -1005,6 +1184,7 @@ void Playback::setPolicy(bool audio, const QString &value) {
     (audio ? audioCompletion : videoCompletion) = value;
     QSettings().setValue(audio ? "audioCompletion" : "videoCompletion", value);
     emit policyChanged();
+    updateLoudnessNext();
 }
 void Playback::clearCompletion() {
     completed = false;
@@ -1125,7 +1305,7 @@ void Playback::nextLoaded() {
     }
     // Suffixes such as .ogg can hide a video, which only the first player can show.
     if (found.video) { dropNext(); noBlend = true; return; }
-    const int id = TrackPreferences::preferred(true, found.audio, saved.audioKey);
+    const int id = TrackPreferences::preferred(true, decodable(found.audio), saved.audioKey);
     for (const auto &track : std::as_const(found.audio)) {
         const auto fields = track.toMap();
         if (id < 0 ? !fields["selected"].toBool() : fields["trackId"].toInt() != id) continue;
@@ -1242,7 +1422,7 @@ void Playback::startBlend() {
     position = duration;
     sleep.finishFile();
     // Panels clean up through handle(), so change players after this.
-    resetMedia();
+    resetMedia(incoming.path);
     outgoing = std::exchange(active, incoming.deck);
     blendEnd = incoming.start + incoming.length + .1;
     blend = Blend{incoming.ending - incoming.length, incoming.start, incoming.length, incoming.linear};
@@ -1264,6 +1444,74 @@ void Playback::protectBlend(bool reorder) {
     blend->linear = linear;
     fadeLast(*outgoing, "@fadeout", Crossfade::fadeOut(blend->fadeOutStart, blend->length, linear));
     fadeLast(*active, "@fadein", Crossfade::fadeIn(blend->fadeInStart, blend->length, linear));
+}
+QString Playback::outputNotice() const {
+    if (!undecodableNotice.isEmpty()) return undecodableNotice;
+    if (!loaded || !outputMissing || noticeDismissed) return {};
+    return audioOnly() ? tr("Paused because there’s no sound output. Connect speakers or headphones, then press play.")
+                       : tr("There’s no sound output. The sound comes back when you connect speakers or headphones.");
+}
+void Playback::dismissOutputNotice() {
+    if (undecodableNotice.isEmpty()) noticeDismissed = true;
+    undecodableNotice.clear();
+    emit outputNoticeChanged();
+}
+void Playback::askForOutput(Deck &deck) {
+    // Where the sound stops, should this turn out to be a loss.
+    if (&deck == active && !deck.outputLost) silentFrom = position;
+    for (const char *name : {"ao", "current-ao"}) mpv_get_property_async(deck.client.get(), outputReply, name, MPV_FORMAT_STRING);
+}
+void Playback::outputChanged(Deck &deck, const mpv_event &event) {
+    const auto *property = static_cast<mpv_event_property *>(event.data);
+    const QByteArray output(event.error < 0 || property->format != MPV_FORMAT_STRING ? "" : *static_cast<char **>(property->data));
+    if (qstrcmp(property->name, "ao") == 0) {
+        // Headless runs ask for the null output.
+        deck.wantsNull = output == "null";
+        return;
+    }
+    // mpv has no output for a moment whenever it changes, and none for a file without sound.
+    if (output.isEmpty()) return;
+    auto *mpv = deck.client.get();
+    const bool lost = output == "null" && !deck.wantsNull;
+    if (lost == deck.outputLost) return;
+    deck.outputLost = lost;
+    // The new output starts without the sound buffered since the cue.
+    if (next && next->deck == &deck) uncueNext();
+    // Watch the devices only while one is needed, so others can come and go unnoticed.
+    if (lost) mpv_observe_property(mpv, devicesReply, "audio-device-list", MPV_FORMAT_NODE);
+    else mpv_unobserve_property(mpv, devicesReply);
+    if (&deck != active) return;
+    if (lost) {
+        outputSettling.start();
+    } else {
+        outputSettling.stop();
+        noticeDismissed = false;
+        // Continue where the sound stopped. A song would otherwise skip what mpv had buffered.
+        if (loaded && audioOnly() && !completed && !scrubbing) seekTo(silentFrom, false, false);
+    }
+}
+void Playback::reopenOutput(Deck &deck) {
+    if (!deck.outputLost) return;
+    const char *args[] = {"ao-reload", nullptr};
+    mpv_command_async(deck.client.get(), 0, args);
+}
+void Playback::updateOutput() {
+    // A track that isn't selected, such as one mpv can't decode, is silent for another reason.
+    const bool missing = loaded && active->outputLost && !audioKey.isEmpty() && (outputMissing || !outputSettling.isActive());
+    // Nobody wants to miss part of a song or an audiobook. A video still has its picture.
+    if (missing && !outputSettling.isActive() && audioOnly() && !paused && !scrubbing && !holding) {
+        // A minute timer's fade ends in a pause anyway.
+        if (sleepFade && !sleepFade->final) return stopForSleep();
+        seekTo(silentFrom, false, false);
+        if (setPaused(true) >= 0) paused = true;
+        save();
+        emit changed();
+        // A pause nobody asked for always says why.
+        if (std::exchange(noticeDismissed, false)) emit outputNoticeChanged();
+    }
+    if (missing == outputMissing) return;
+    outputMissing = missing;
+    emit outputNoticeChanged();
 }
 void Playback::handleOther(Deck &deck, const mpv_event &event) {
     const bool preparing = next && next->deck == &deck;
@@ -1309,10 +1557,21 @@ void Playback::drain() {
         if (event->event_id == MPV_EVENT_START_FILE) deck.started = static_cast<mpv_event_start_file *>(event->data)->playlist_entry_id;
         if (event->event_id == MPV_EVENT_GET_PROPERTY_REPLY && event->reply_userdata == editReply) --deck.edits;
         if (event->event_id == MPV_EVENT_AUDIO_RECONFIG && !deck.edits) deck.equalizer->outputChanged();
+        if (event->event_id == MPV_EVENT_AUDIO_RECONFIG) askForOutput(deck);
+        if (event->event_id == MPV_EVENT_GET_PROPERTY_REPLY && event->reply_userdata == outputReply) {
+            outputChanged(deck, *event);
+            continue;
+        }
+        if (event->event_id == MPV_EVENT_PROPERTY_CHANGE && event->reply_userdata == devicesReply) {
+            devicesSettling.start();
+            continue;
+        }
         if (&deck != active) {
             handleOther(deck, *event);
             continue;
         }
+        // A seek Player didn't send rebuilds the filters as they were last written.
+        if (event->event_id == MPV_EVENT_PLAYBACK_RESTART) deck.equalizer->rebuilt();
         if (event->event_id == MPV_EVENT_PLAYBACK_RESTART && backstepAfterRestart) {
             int seeking = 0;
             if (mpv_get_property(handle(), "seeking", MPV_FORMAT_FLAG, &seeking) >= 0 && !seeking) {
@@ -1366,8 +1625,11 @@ void Playback::drain() {
             dirty = true;
         }
     }
+    updateOutput();
+    for (const auto &deck : decks) deck->equalizer->settle();
     updateBlend();
     updateSleep();
+    if (loaded && nearLoopEnd()) commitEqualizer();
     if (dirty) emit changed();
 }
 void Playback::updateSleep() {

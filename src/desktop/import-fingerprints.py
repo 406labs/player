@@ -65,7 +65,7 @@ def convert(source):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("library", type=Path, help="Copied Library-v1 directory")
-    parser.add_argument("destination", type=Path, help="Qt signatures-v1 directory")
+    parser.add_argument("destination", type=Path, help="Qt signatures-v2 directory")
     parser.add_argument("--limit-mb", type=int, required=True)
     args = parser.parse_args()
     if not args.library.is_dir() or args.library.resolve() in (args.destination.resolve(), *args.destination.resolve().parents):

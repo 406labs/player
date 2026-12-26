@@ -1,0 +1,31 @@
+#pragma once
+
+#include <QHash>
+#include <QObject>
+#include <QTimer>
+
+class QProcess;
+
+// Notices when FFmpeg is stuck. A slow export still reads its files or moves on, even from a slow
+// drive, so only one that does neither for the whole limit counts.
+class ClipWatch final : public QObject {
+    Q_OBJECT
+public:
+    // Counts checks instead of time, so a computer that slept doesn't end an export.
+    explicit ClipWatch(const QProcess &process, int interval = 5000, int limit = 60);
+    void start();
+    void stop() { timer.stop(); }
+    // FFmpeg repeats its progress even when nothing changes.
+    void progress(const QByteArray &line);
+signals:
+    void stuck();
+private:
+    void check();
+    const QProcess &process;
+    const int limit;
+    int idle = 0;
+    bool moved = false;
+    quint64 position = 0;
+    QHash<QByteArray, QByteArray> values;
+    QTimer timer;
+};

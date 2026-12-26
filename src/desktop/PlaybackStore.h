@@ -76,6 +76,8 @@ public:
     PlaybackRecord load(const QString &file) const;
     bool save(const QString &file, const PlaybackRecord &record) const;
     static bool canRoundTrip(const QByteArray &bytes);
+    // A digest of the file's current identity, which survives renames and same-volume moves.
+    static QString identity(const QString &file);
     static QString trackKey(bool audio, int id, int ffIndex, const QString &codec,
                             const QString &title, const QString &language,
                             const QString &externalFile = {});

@@ -203,8 +203,15 @@
                     item("audioCompletionChoice") && !item("videoCompletionChoice") &&
                     visualizerGridFits() && item("visualizer_horizon")->property("chosen").toBool() &&
                     prefs->property("audioColors") == "original" && item("audioColors")->property("current").toInt() == 0 &&
-                    item("visualizerIntensity") && item("visualizerIntensity")->property("current").toInt() == 1;
+                    item("visualizerIntensity") && item("visualizerIntensity")->property("current").toInt() == 1 &&
+                    item("evenLoudness") && !item("evenLoudness")->property("checked").toBool() && !player.loudness.enabled();
             }) || !shot("audio-settings")) return false;
+            // The card sits below the visualizer, outside the default window.
+            QMetaObject::invokeMethod(item("evenLoudness"), "click");
+            if (!until("evening out loudness is saved and reaches playback", [&] {
+                return item("evenLoudness")->property("checked").toBool() && prefs->property("evenLoudness").toBool() &&
+                    player.loudness.enabled() && QSettings().value("playbackSettings/evenLoudness").toBool();
+            })) return false;
             QMetaObject::invokeMethod(item("audioCompletionChoice"), "chosen", Q_ARG(int, 1));
             if (!until("audio autoplay changes without affecting video", [&] {
                 return player.audioPolicy() == "always" && player.videoPolicy() == "never" &&
@@ -353,7 +360,7 @@
                 })) return false;
                 keyPress(Qt::Key_Return);
                 if (!until("Enter applies the previewed preset", [&] {
-                    return prefs->property("equalizer") == "night" && filters().contains("acompressor") &&
+                    return prefs->property("equalizer") == "night" && player.soundPlaying(AudioEqualizer::preset("night")) &&
                         labelled("equalizerHint", "Lift quiet dialogue and soften loud effects.");
                 })) return false;
                 if (!choose("segmentCustom") || !until("Custom shows five bands at zero and scrolls them into view", [&] {
@@ -385,7 +392,7 @@
                 if (!choose("segmentBass boost") || !until("a preset hides the Custom bands", [&] {
                     return prefs->property("equalizer") == "bass" && !band("Bass")->isVisible();
                 }) || !choose("segmentNight mode") || !until("Night mode in Audio settings compresses the open video", [&] {
-                    return prefs->property("equalizer") == "night" && filters().contains("acompressor") &&
+                    return prefs->property("equalizer") == "night" && player.soundPlaying(AudioEqualizer::preset("night")) &&
                         sound("segmentNight mode")->property("active").toBool();
                 }) || !shot("equalizer-night")) return false;
                 {
@@ -412,7 +419,7 @@
                     qInfo("PASS crossfade and the equalizer load saved values and repair invalid ones");
                 }
                 if (!choose("segmentCustom") || !until("Custom returns with its own levels and no compression", [&] {
-                    return opened() && !filters().contains("acompressor") && band("Bass")->isVisible() &&
+                    return opened() && player.soundPlaying(AudioEqualizer::Sound{{6, 0, 0, 0, -3}}) && band("Bass")->isVisible() &&
                         bandsShow({"+6 dB", "0 dB", "0 dB", "0 dB", QStringLiteral("−3 dB")});
                 })) return false;
                 const auto size = window.size();
@@ -523,6 +530,7 @@
                     && QSettings().value("playbackSettings/audioColors") == "original"
                     && QSettings().value("playbackSettings/audioIntensity") == "normal"
                     && QSettings().value("playbackSettings/crossfade") == 0 && QSettings().value("playbackSettings/equalizer") == "flat"
+                    && !QSettings().value("playbackSettings/evenLoudness").toBool() && !player.loudness.enabled()
                     && QSettings().value("playbackSettings/equalizerMids") == 0;
             })) return false;
             click(item("subtitleSettings"), .5);
@@ -705,7 +713,9 @@
             click(item("audioSettings"), .5);
             if (!until("compact settings fit both visualizer rows and the last integration", [&] {
                 auto *last = item("tvmazeSettings");
-                return last && last->mapToScene({0,last->height()}).y() <= window.height() && visualizerGridFits();
+                auto *hint = item("evenLoudnessHint");
+                return last && last->mapToScene({0,last->height()}).y() <= window.height() && visualizerGridFits() &&
+                    hint && hint->isVisible() && hint->height() >= 16 && hint->width() > 200;
             }) || !shot("audio-compact")) return false;
             click(item("onlineSettings"), .5);
             if (!until("OpenSubtitles has no duplicate language preference", [&] {

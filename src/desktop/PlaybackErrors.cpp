@@ -1,5 +1,6 @@
 #include "PlaybackErrors.h"
 #include <QCoreApplication>
+#include <QHash>
 #include <mpv/client.h>
 
 QString playbackFailure(int mpvError, const QString &fileName) {
@@ -18,4 +19,21 @@ QString playbackFailure(int mpvError, const QString &fileName) {
         return QCoreApplication::translate("Playback", "Player couldn’t play %1: %2.")
             .arg(name, QString::fromUtf8(mpv_error_string(mpvError)));
     }
+}
+
+QString audioFormat(const QString &codec) {
+    static const QHash<QString, QString> names{
+        {"ac4", "AC-4"}, {"mpegh_3d_audio", "MPEG-H 3D Audio"}, {"apple_apac", "Apple Positional Audio"},
+        {"aac", "AAC"}, {"ac3", "Dolby Digital"}, {"eac3", "Dolby Digital Plus"}, {"truehd", "Dolby TrueHD"},
+        {"dts", "DTS"}, {"mp3", "MP3"}, {"opus", "Opus"}, {"vorbis", "Vorbis"}, {"flac", "FLAC"}, {"alac", "ALAC"}};
+    return names.value(codec, codec);
+}
+
+QString undecodableAudio(const QStringList &codecs) {
+    QStringList formats;
+    for (const auto &codec : codecs) formats.append(audioFormat(codec));
+    formats.removeAll(QString());
+    formats.removeDuplicates();
+    const auto text = QCoreApplication::translate("Playback", "There’s no sound because Player can’t decode this video’s audio%1.");
+    return text.arg(formats.isEmpty() ? QString() : " (" + formats.join(", ") + ")");
 }

@@ -1,4 +1,5 @@
 #include "LocalTranscription.h"
+#include "MediaExtraction.h"
 #include "TranscriptionLanguage.h"
 #include "TranscriptionCues.h"
 #include "WhisperProcess.h"
@@ -50,7 +51,7 @@ struct LocalTranscription::Job {
     std::unique_ptr<QTemporaryDir> stage;
 
     QString recipe(const QString &resolved) const {
-        return checksum({"whisper.cpp-1.9.6", "beam-dtw-layout-2", result.source, stream, resolved,
+        return checksum({"whisper.cpp-1.9.6", "beam-dtw-layout-3", result.source, stream, resolved,
                          QString::fromLatin1(model.sha), result.enhanced, QString::fromLatin1(detector.sha), tuning});
     }
 };
@@ -83,7 +84,8 @@ QVariantList LocalTranscription::languages() const {
     return result;
 }
 
-void LocalTranscription::setSource(const QString &video, bool hasVideo, double duration, const QVariantList &tracks) {
+void LocalTranscription::setSource(const QString &video, bool hasVideo, double duration, const QVariantList &tracks,
+                                   double start) {
     QVariantMap selected;
     for (const auto &track : tracks) {
         const auto fields = track.toMap();
@@ -92,7 +94,7 @@ void LocalTranscription::setSource(const QString &video, bool hasVideo, double d
         selected = fields;
     }
     const auto path = hasVideo ? video : QString();
-    if (media == path && audio == selected && duration == seconds) return;
+    if (media == path && audio == selected && duration == seconds && start == origin) return;
     if (media != path || audio.value("trackId") != selected.value("trackId") ||
         audio.value("stream") != selected.value("stream") || audio.value("external") != selected.value("external")) {
         last = {};
@@ -101,6 +103,7 @@ void LocalTranscription::setSource(const QString &video, bool hasVideo, double d
     audio = selected;
     media = path;
     seconds = duration;
+    origin = start;
     emit changed();
 }
 
@@ -206,7 +209,7 @@ void LocalTranscription::extract() {
     fraction = -1;
     auto *ffmpeg = child = new QProcess(this);
     ffmpeg->setWorkingDirectory(job->stage->path());
-    ffmpeg->setStandardErrorFile(QProcess::nullDevice());
+    ffmpeg->setStandardErrorFile(job->stage->filePath("ffmpeg.log"));
     ffmpeg->setStandardOutputFile(QProcess::nullDevice());
     connect(ffmpeg, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
         if (error == QProcess::FailedToStart) stop(tr("Couldn’t start FFmpeg. Check the Player installation."));
@@ -216,18 +219,23 @@ void LocalTranscription::extract() {
         ffmpeg->deleteLater();
         if (!current()) { stop(tr("The video, audio or model changed. Try again.")); return; }
         const auto size = QFileInfo(job->stage->filePath("audio.pcm")).size();
-        if (status != QProcess::NormalExit || code || size < 2 || size % 2 || size > 2 * maxSamples) {
+        QFile log(job->stage->filePath("ffmpeg.log"));
+        if (log.open(QFile::ReadOnly)) log.seek(qMax<qint64>(0, log.size() - 65536));
+        const bool unread = log.readAll().contains("Error during demuxing");
+        log.close(); // Windows can't remove the folder while it's open.
+        if (status != QProcess::NormalExit || code || unread || size < 2 || size % 2 || size > 2 * maxSamples) {
             stop(tr("Couldn’t prepare this audio track. Check the source and available disk space."));
             return;
         }
         decode();
     });
-    // Keep stream offsets and timestamp gaps on the video clock. An mpv
-    // track id is local to the track type, not an FFmpeg stream index.
-    ffmpeg->start("ffmpeg", {"-nostdin", "-v", "error", "-xerror", "-threads", "2", "-protocol_whitelist", "file",
-        "-copyts", "-start_at_zero", "-i", job->source, "-map", QString("0:%1").arg(job->stream), "-vn", "-sn", "-dn",
-        "-af", "aresample=16000:async=1:first_pts=0", "-ac", "1", "-ar", "16000", "-t", QString::number(seconds, 'f', 3),
-        "-f", "s16le", "audio.pcm"});
+    // An mpv track id is local to the track type, not an FFmpeg stream index.
+    // FFmpeg skips a damaged packet, as playback does, and the filter fills its place.
+    // It exits normally when the source can't be read to the end too, and only its log
+    // tells that apart from a track that ends early.
+    ffmpeg->start("ffmpeg", QStringList{"-nostdin", "-v", "error", "-threads", "2", "-protocol_whitelist", "file"} +
+        MediaExtraction::timedAudio({"-i", job->source, "-map", QString("0:%1").arg(job->stream)},
+                                    MediaExtraction::origin(audio, origin), samplesPerSecond, 0, seconds) + QStringList{"audio.pcm"});
     emit changed();
 }
 
