@@ -55,8 +55,7 @@ struct SoakSample {
 inline bool runPlaybackSoak(QQuickWindow &window, QQuickItem &root, Playback &player, int seconds,
                             const std::function<void()> &frame, const std::function<bool()> &orientedVideo) {
     auto *shell = qmlContext(&root)->contextProperty("shell").value<QObject *>();
-    auto *settings = root.findChild<QQuickItem *>("settingsWindow");
-    if (!shell || !settings) return false;
+    if (!shell) return false;
     player.setVideoPolicy("never");
     QElapsedTimer clock;
     clock.start();
@@ -108,7 +107,7 @@ inline bool runPlaybackSoak(QQuickWindow &window, QQuickItem &root, Playback &pl
             processSmokeEvents();
             if (!orientedVideo()) return fail("resize");
         }
-        if (!QMetaObject::invokeMethod(settings, "open")) return fail("open settings");
+        if (!QMetaObject::invokeMethod(&root, "openSettings")) return fail("open settings");
         for (auto name : {"controllerSettings", "generalSettings", "videoSettings", "audioSettings",
                           "subtitleSettings", "onlineSettings", "tvmazeSettings", "appearanceSettings"}) {
             auto *item = root.findChild<QQuickItem *>(name);
@@ -123,7 +122,7 @@ inline bool runPlaybackSoak(QQuickWindow &window, QQuickItem &root, Playback &pl
             if (!wait(name, [&] { return item->property("chosen").toBool(); })) return false;
             ++switches;
         }
-        if (!QMetaObject::invokeMethod(settings, "close")) return fail("close settings");
+        if (!QMetaObject::invokeMethod(&root, "closeSettings")) return fail("close settings");
         if (!toggle("toggleFullscreen", "fullscreen", true) || !advance(3.2)
             || !toggle("toggleFullscreen", "fullscreen", false)
             || !toggle("toggleCompact", "compact", true) || !advance(1.)

@@ -22,12 +22,12 @@
                     groups.first().toMap()["history"].toList().size() == 2 &&
                     groups.first().toMap()["available"].toBool();
             })) return false;
-            auto *unavailable = root.findChild<QObject *>("folderUnavailable");
             auto *style = qmlContext(&root)->contextProperty("ui").value<QObject *>();
-            if (!unavailable || !style) return false;
             const auto savedAppearance = qualityPrefs->property("appearance");
             const auto savedSize = window.size();
             emit history.revealFailed();
+            auto *unavailable = root.findChild<QObject *>("folderUnavailable");
+            if (!unavailable || !style) return false;
             for (int mode : {2, 1}) {
                 qualityPrefs->setProperty("appearance", QVariantMap{{"mode", mode}, {"selected", 3}});
                 if (mode == 1) window.resize(320, 200);

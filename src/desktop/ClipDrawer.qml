@@ -14,17 +14,21 @@ Rectangle {
     height: Math.max(0, Math.min(form.implicitHeight + 24, availableHeight * .76))
     Rectangle { width: parent.width; height: 1; color: ui.border }
     MouseArea { anchors.fill: parent; onPressed: drawer.forceActiveFocus() }
+    function prepare() {
+        strip.editEnd = false
+        nameField.text = clips.name
+        outputMode.currentIndex = 0
+        caption.currentIndex = clips.selectedSubtitle
+        scroll.contentY = 0
+        strip.fit()
+    }
+    function refreshRange() { first.refresh(); last.refresh() }
+    // The first clip is ready before the editor exists to hear about it.
+    Component.onCompleted: if (clips.editing) { prepare(); refreshRange() }
     Connections {
         target: clips
-        function onPrepared() {
-            strip.editEnd = false
-            nameField.text = clips.name
-            outputMode.currentIndex = 0
-            caption.currentIndex = clips.selectedSubtitle
-            scroll.contentY = 0
-            strip.fit()
-        }
-        function onRangeChanged() { first.refresh(); last.refresh() }
+        function onPrepared() { drawer.prepare() }
+        function onRangeChanged() { drawer.refreshRange() }
         function onSubtitleSuggested(subtitle) { caption.currentIndex = subtitle }
     }
     component Hint: Text {

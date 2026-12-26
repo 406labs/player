@@ -290,7 +290,39 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             }
         return count;
     };
+    // Pages are created when they first open, so one that was never opened isn't there at all.
+    const auto pageShown = [&](const char *name) {
+        auto *page = root.findChild<QObject *>(name);
+        return page && page->property("visible").toBool();
+    };
+    const auto callRoot = [&](const char *function) { return QMetaObject::invokeMethod(&root, function); };
+    // Opens and closes a page, for checks that look inside it before they use it.
+    const auto visitPage = [&](const char *function, const char *name) {
+        return callRoot(function) && until("a page opens before its checks", [&] { return pageShown(name); }) &&
+            QMetaObject::invokeMethod(root.findChild<QObject *>(name), "close") &&
+            until("the page closes before its checks", [&] { return !pageShown(name); });
+    };
     auto test = [&] {
+        {
+            int waiting = 0;
+            for (auto *slot : root.findChildren<QQuickItem *>()) {
+                if (!QByteArray(slot->metaObject()->className()).startsWith("OnDemand")) continue;
+                ++waiting;
+                if (auto *page = slot->property("item").value<QObject *>()) {
+                    qCritical() << "FAIL a page is created before it opens" << page;
+                    return false;
+                }
+            }
+            for (const char *name : {"playbackMenu", "settingsWindow", "whatsNew", "shortcutsPopup", "createPanel", "onlinePanel",
+                                     "equalizerWindow", "visualSync", "clipDrawer", "leftPanel", "folderUnavailable",
+                                     "locateMismatch", "clearHistoryDialog"}) {
+                if (!root.findChild<QObject *>(name)) continue;
+                qCritical() << "FAIL a page is created before it opens" << name;
+                return false;
+            }
+            if (waiting < 14) { qCritical() << "FAIL only" << waiting << "pages wait to be opened"; return false; }
+            qInfo("PASS pages aren't created until they open");
+        }
         History &history = player.history;
         const auto originalFile = QFileInfo(QCoreApplication::arguments().last()).canonicalFilePath();
         if (!until("playback and correctly oriented video pixels", [&] { return player.position > .1 && orientedVideo(); })) return false;
@@ -333,9 +365,9 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             }
         };
         const auto openSubtitleMenu = [&] {
+            if (!pageShown("playbackMenu")) rightClickViewport();
             auto *actions = root.findChild<QObject *>("playbackMenu");
             if (!actions) return false;
-            if (!actions->property("visible").toBool()) rightClickViewport();
             if (!until("right-click offers a Subtitles submenu", [&] {
                 auto *row = item("menuSubtitles");
                 return actions->property("opened").toBool() && row && row->isVisible() && row->isEnabled();
@@ -616,10 +648,9 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             auto *audioWave = qobject_cast<AudioWaveform *>(qmlContext(&root)->contextProperty("audioWave").value<QObject *>());
             if (!sync || !audioWave) return false;
             auto *side = item("syncPane");
-            auto *bottom = item("visualSync");
             auto *viewport = item("videoViewport");
             const bool transcript = root.property("transcriptEnabled").toBool();
-            if (!bottom || !viewport || (transcript && !side)) return false;
+            if (!viewport || (transcript && !side)) return false;
             // The offscreen window has no platform shortcut dispatcher.
             const auto toggleSync = [&](bool visual) {
                 auto *shortcut = root.findChild<QObject *>(visual ? "toggleVisualSync" : "toggleSubtitleTiming");
@@ -629,7 +660,9 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             };
             const auto originalSize = video->size();
             pointer(video, .12, QEvent::MouseMove);
-            if (!toggleSync(true) || !waitForSlide("drawer animates over stable video backing", [&] {
+            if (!toggleSync(true)) return false;
+            auto *bottom = item("visualSync");
+            if (!bottom || !waitForSlide("drawer animates over stable video backing", [&] {
                 return bottom->opacity() > 0 && bottom->opacity() < 1 && viewport->height() < originalSize.height()
                     && video->size() == originalSize;
             })) return false;
@@ -1354,11 +1387,11 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             return player.episodes == QStringList{"Episode 2.mkv", "Episode 10.mkv"} && player.episode == 0;
         })) return false;
         const auto beforeSidebar = video->size();
-        auto *left = item("leftPanel");
         auto *pictureArea = item("videoViewport");
         player.chooseAspect(6);
         if (!until("square picture before sidebar", [&] { return pictureFits(1); })) return false;
         click(item("episodesButton"), .5);
+        auto *left = item("leftPanel");
         if (!waitForSlide("left sidebar moves video and controls together with a stable backing", [&] {
             return left && left->opacity() > 0 && left->opacity() < 1 && pictureArea->x() > 0
                 && pictureArea->x() == rail->x() && video->size() == beforeSidebar;
@@ -1520,13 +1553,13 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             if (!until("PiP returns to its default size", [&] { return window.size() == QSize(400, 225); })) return false;
         }
         {
-            auto *menu = root.findChild<QObject *>("playbackMenu");
             const QPointF point = video->mapToScene({video->width() * .5, video->height() * .35});
             for (auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
                 QMouseEvent event(type, point, point, window.mapToGlobal(point), Qt::RightButton,
                                   type == QEvent::MouseButtonPress ? Qt::RightButton : Qt::NoButton, Qt::NoModifier);
                 QCoreApplication::sendEvent(&window, &event);
             }
+            auto *menu = root.findChild<QObject *>("playbackMenu");
             const auto off = [&](const char *name) { auto *row = item(name); return row && !row->isEnabled(); };
             if (!menu || !until("right click in PiP opens the playback menu inside the window", [&] {
                 auto *bg = menu->property("background").value<QQuickItem *>();
@@ -2027,8 +2060,8 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             return until(name, [&] { return !player.paused && player.position > 4 && player.position < 6; });
         };
         if (!playFromMiddle("video plays from the middle before the playback menu")) return false;
-        auto *menu = root.findChild<QObject *>("playbackMenu");
         rightClickViewport();
+        auto *menu = root.findChild<QObject *>("playbackMenu");
         if (!menu || !until("right click opens an undimmed playback menu inside the window", [&] {
             auto *bg = menu->property("background").value<QQuickItem *>();
             return menu->property("opened").toBool() && !menu->property("dim").toBool()
@@ -2165,8 +2198,8 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             return item("menuJump")->property("highlighted").toBool();
         })) return false;
         if (!output.isEmpty()) capture().save(output + ".menu.png");
-        auto *help = root.findChild<QObject *>("shortcutsPopup");
         click(item("menuHelp"), .5);
+        auto *help = root.findChild<QObject *>("shortcutsPopup");
         if (!help || !until("menu opens shortcut help and blocks playback keys", [&] {
             return !menu->property("visible").toBool() && help->property("visible").toBool()
                 && !toggle->property("enabled").toBool();

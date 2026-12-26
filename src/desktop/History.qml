@@ -13,7 +13,7 @@ Rectangle {
     signal updatesRequested()
     color: ui.background
     readonly property bool editing: visible && search.activeFocus
-    readonly property bool modalOpen: details.visible || options.visible || confirm.visible || unavailable.visible || mismatch.visible
+    readonly property bool modalOpen: details.shown || options.visible || confirm.shown || unavailable.shown || mismatch.shown
     readonly property bool narrow: width < 600
     readonly property bool compact: height < 400
     readonly property int inset: Math.max(narrow ? 12 : 32, (width - 960) / 2)
@@ -65,9 +65,10 @@ Rectangle {
         target: historyModel
         function onRevealFailed() { unavailable.open() }
         function onRelocateFailed(folder, file) {
-            mismatch.folder = folder
-            mismatch.file = file
-            mismatch.open()
+            const dialog = mismatch.load()
+            dialog.folder = folder
+            dialog.file = file
+            dialog.open()
         }
     }
     Connections {
@@ -548,7 +549,7 @@ Rectangle {
                     Action {
                         visible: !card.group.audio && tvmaze.enabled
                         glyph: "info"; plain: true; hint: qsTr("Series details and TVmaze match")
-                        onClicked: details.show(card.group.path)
+                        onClicked: details.load().show(card.group.path)
                     }
                     Item { Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.preferredWidth: 0 }
                     Text {
@@ -727,7 +728,7 @@ Rectangle {
             onClicked: historyModel.undoRemoval()
         }
     }
-    HistoryDetails { id: details }
+    OnDemand { id: details; HistoryDetails {} }
     PanelPopup {
         id: options
         objectName: "historyOptions"
@@ -853,30 +854,36 @@ Rectangle {
             }
         }
     }
-    HistoryDialog {
+    OnDemand {
         id: unavailable
-        objectName: "folderUnavailable"
-        title: qsTr("Cannot open this folder")
-        message: qsTr("Check that the folder still exists and you have permission to open it.")
+        HistoryDialog {
+            objectName: "folderUnavailable"
+            title: qsTr("Cannot open this folder")
+            message: qsTr("Check that the folder still exists and you have permission to open it.")
+        }
     }
-    HistoryDialog {
+    OnDemand {
         id: mismatch
-        objectName: "locateMismatch"
-        property string folder: ""
-        property string file: ""
-        title: qsTr("“%1” doesn’t have this folder’s files").arg(folder)
-        message: qsTr("Choose the folder that now holds “%1”.").arg(file)
+        HistoryDialog {
+            objectName: "locateMismatch"
+            property string folder: ""
+            property string file: ""
+            title: qsTr("“%1” doesn’t have this folder’s files").arg(folder)
+            message: qsTr("Choose the folder that now holds “%1”.").arg(file)
+        }
     }
-    HistoryDialog {
+    OnDemand {
         id: confirm
-        objectName: "clearHistoryDialog"
-        title: home.mediaFilter === 2 ? qsTr("Clear audio history?")
-            : home.mediaFilter === 1 ? qsTr("Clear video history?") : qsTr("Clear history?")
-        message: qsTr("Your files, bookmarks and playback positions will be kept.")
-        destructiveAction: qsTr("Clear history")
-        onAccepted: {
-            if (home.mediaFilter) historyModel.clearType(home.mediaFilter === 2)
-            else historyModel.clear()
+        HistoryDialog {
+            objectName: "clearHistoryDialog"
+            title: home.mediaFilter === 2 ? qsTr("Clear audio history?")
+                : home.mediaFilter === 1 ? qsTr("Clear video history?") : qsTr("Clear history?")
+            message: qsTr("Your files, bookmarks and playback positions will be kept.")
+            destructiveAction: qsTr("Clear history")
+            onAccepted: {
+                if (home.mediaFilter) historyModel.clearType(home.mediaFilter === 2)
+                else historyModel.clear()
+            }
         }
     }
 }

@@ -1,5 +1,6 @@
         {
             auto *service = qobject_cast<OpenSubtitles *>(qmlContext(&root)->contextProperty("onlineSubs").value<QObject *>());
+            if (!visitPage("openDownloads", "onlinePanel")) return false;
             auto *panel = root.findChild<QObject *>("onlinePanel");
             auto *settings = item("settingsWindow");
             if (!service || !panel || !settings) return false;
@@ -186,10 +187,9 @@
             fixture.emptySearch = true;
             click(onlineItem("onlineSearchButton"), .5);
             if (!until("empty online search never starts or suggests local generation", [&] {
-                auto *local = root.findChild<QObject *>("createPanel");
                 auto *task = qmlContext(&root)->contextProperty("creation").value<QObject *>();
-                return !service->busy() && onlineItem("onlineEmpty")->isVisible() && local &&
-                    !local->property("visible").toBool() && task && !task->property("busy").toBool();
+                return !service->busy() && onlineItem("onlineEmpty")->isVisible() &&
+                    !pageShown("createPanel") && task && !task->property("busy").toBool();
             })) return false;
             fixture.emptySearch = false;
             const auto beforeRedirect = fixture.requests.size();
