@@ -7,6 +7,7 @@ Column {
     required property var group
     required property var rows
     required property Flickable viewport
+    required property real cardY
     readonly property int rowHeight: group.audio ? 52 : 36
     signal options(var entry)
     visible: group.expanded || rows.length > 0
@@ -32,7 +33,7 @@ Column {
             objectName: "historyFiles"
             width: parent.width; height: Math.min(parent.height, files.viewport.height)
             y: Math.max(0, Math.min(parent.height - height,
-                files.viewport.contentY - files.parent.y - files.y - extent.y))
+                files.viewport.contentY - files.cardY - files.y - extent.y))
             contentY: y
             interactive: false; keyNavigationEnabled: false; clip: true
             model: files.rows

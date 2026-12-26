@@ -18,6 +18,7 @@
 #include "ReleaseNotes.h"
 #ifdef Q_OS_MACOS
 #include "macos/MenuChecks.h"
+#include <QAccessible>
 #include <QApplication>
 #include <QMenu>
 #endif
@@ -2238,6 +2239,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         })) return false;
 #include "HistoryChecks.inc"
 #include "WhatsNewChecks.inc"
+#include "HistoryCardsChecks.inc"
         // A build made from source says so, and only such a build does.
         const QString appName = AppIcon::devBuild() ? "Player Dev" : "Player";
 #ifdef Q_OS_LINUX
