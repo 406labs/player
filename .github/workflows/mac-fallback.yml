@@ -4,7 +4,7 @@ name: Mac runner fallback
 # A Mac job that started and then failed is left alone.
 on:
   workflow_run:
-    workflows: ["Player desktop"]
+    workflows: ["Player desktop", "Player desktop on macOS"]
     types: [completed]
 
 permissions:
@@ -30,7 +30,7 @@ jobs:
           HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
         run: |
           job=$(gh api "repos/$REPO/actions/runs/$RUN_ID/attempts/1/jobs?per_page=100" --jq '
-            .jobs[] | select(.name == "Player on macos-15" and .conclusion == "cancelled"
+            .jobs[] | select((.name | endswith("Player on macos-15")) and .conclusion == "cancelled"
               and (.runner_name // "") == "" and (.steps // [] | length) == 0) | .id')
           if [[ -z $job ]]; then
             echo "The Mac job got a runner. Nothing to rerun."

@@ -1,0 +1,22 @@
+name: Player AppImage
+
+# Pull requests build the AppImages only when they touch the AppImage packaging.
+# Pushes to main and tags always build them in release.yml.
+on:
+  pull_request:
+    paths:
+      - "src/desktop/update/*appimage*"
+      - "src/desktop/linux/test_desktop.py"
+      - ".github/workflows/appimage-pr.yml"
+      - ".github/workflows/build-appimage.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: appimage-pr-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  appimage:
+    uses: ./.github/workflows/build-appimage.yml

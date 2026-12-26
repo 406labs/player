@@ -270,7 +270,7 @@ FocusScope {
     Rectangle {
         id: errorBanner
         objectName: "errorBanner"
-        // A missing sound output waits for other problems to be read.
+        // The reason there is no sound waits for other problems to be read.
         readonly property bool outputNotice: !playback.error.length && playback.outputNotice.length > 0
         readonly property string notice: outputNotice ? playback.outputNotice : playback.error
         visible: notice.length > 0
