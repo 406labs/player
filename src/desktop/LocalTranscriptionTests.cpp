@@ -287,9 +287,9 @@ int main(int argc, char **argv) {
 
     // When each sound in a file was heard, in tenths of a second.
     qputenv("PLAYER_TEST_SOUNDS", "1");
-    const auto sounds = [&](const QString &file, double seconds, int stream = 0) {
+    const auto sounds = [&](const QString &file, double seconds, int stream = 0, double start = 0) {
         QList<int> result;
-        task.setSource(file, true, seconds, {QVariantMap{{"trackId", 1}, {"stream", stream}, {"selected", true}}});
+        task.setSource(file, true, seconds, {QVariantMap{{"trackId", 1}, {"stream", stream}, {"selected", true}}}, start);
         task.start("base", false, "en");
         if (!until(idle) || !task.error().isEmpty()) {
             qCritical() << QFileInfo(file).fileName() << task.error();
@@ -302,7 +302,11 @@ int main(int argc, char **argv) {
         return result;
     };
     const auto ffmpeg = [](const QStringList &args) {
-        return QProcess::execute("ffmpeg", QStringList{"-nostdin", "-v", "error", "-y"} + args) == 0;
+        // FFmpeg 9.1's AAC encoder can hang on sound that starts after silence.
+        QProcess process;
+        process.setProcessChannelMode(QProcess::ForwardedChannels);
+        process.start("ffmpeg", QStringList{"-nostdin", "-v", "error", "-y"} + args);
+        return process.waitForFinished(60000) && process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0;
     };
     // Half-second tones at 1, 4 and 7 s, with one damaged packet at 2.1 s.
     const auto intact = dir.filePath("intact.mkv"), damaged = dir.filePath("damaged.mkv");
@@ -310,5 +314,19 @@ int main(int argc, char **argv) {
     CHECK(ffmpeg({"-i", intact, "-c", "copy", "-bsf:a", "noise=amount=if(eq(n\\,100)\\,1\\,0)", damaged}));
     CHECK(sounds(intact, 9) == (QList<int>{10, 40, 70}));
     CHECK(sounds(damaged, 9) == (QList<int>{10, 40, 70}));
+    // The same tones, switching from stereo to 5.1 at 3 s.
+    const auto switched = dir.filePath("switched.mkv"), stereo = dir.filePath("stereo.mkv"), surround = dir.filePath("surround.mkv");
+    CHECK(ffmpeg({"-t", "3", "-i", intact, "-ac", "2", "-c:a", "ac3", stereo}));
+    CHECK(ffmpeg({"-ss", "3", "-i", intact, "-af", "pan=5.1|FC=c0", "-c:a", "ac3", surround}));
+    QFile list(dir.filePath("parts.txt"));
+    CHECK(list.open(QFile::WriteOnly) && list.write("file stereo.mkv\nfile surround.mkv\n") > 0);
+    list.close();
+    CHECK(ffmpeg({"-f", "concat", "-i", list.fileName(), "-c", "copy", switched}));
+    CHECK(sounds(switched, 9) == (QList<int>{10, 40, 70}));
+    // In a TS file whose sound starts 2 s after the picture, playback counts from the picture.
+    const auto late = dir.filePath("late.ts");
+    CHECK(ffmpeg({"-f", "lavfi", "-i", "color=black:s=64x64:r=25:d=11", "-itsoffset", "2", "-i", intact,
+                  "-c:v", "mpeg2video", "-c:a", "mp2", "-muxdelay", "0", "-muxpreload", "0", "-output_ts_offset", "10", late}));
+    CHECK(sounds(late, 11, 1, 10) == (QList<int>{30, 60, 90}));
     return 0;
 }

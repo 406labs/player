@@ -80,7 +80,7 @@ The build fetches pinned [whisper.cpp](https://github.com/ggml-org/whisper.cpp) 
 
 On Linux and Windows the translation helper uses OpenSSL 3 or newer when its development files are available, to speed up SHA-256 verification of large models. Other builds use Qt for the same check.
 
-From the repository root, with CMake, a C++17 compiler, Qt 6.4+ Quick, Network, Concurrent, OpenGL and Widgets development files, libchromaprint, libmpv (mpv 0.38 or later), and both ffmpeg and ffprobe on PATH, run
+From the repository root, with CMake, a C++17 compiler, Qt 6.4+ Quick, Network, Concurrent, OpenGL and Widgets development files, libchromaprint, libmpv (mpv 0.38 or later), and both ffmpeg and ffprobe (FFmpeg 7.0 or later) on PATH, run
 
 ```sh
 cmake -S src/desktop -B .build/qt-player -DCMAKE_BUILD_TYPE=Release

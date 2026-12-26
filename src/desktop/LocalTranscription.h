@@ -25,7 +25,8 @@ public:
     LocalTranscription(TranscriptionModels &models, const PlaybackRecord &record, Attach attach,
                        QString helper = {}, QString cache = {});
     ~LocalTranscription() override;
-    void setSource(const QString &video, bool hasVideo, double duration, const QVariantList &tracks);
+    void setSource(const QString &video, bool hasVideo, double duration, const QVariantList &tracks,
+                   double start = 0);
     void clear();
     bool available() const { return unavailable().isEmpty(); }
     QString unavailable() const;
@@ -64,7 +65,7 @@ private:
     GeneratedSubtitle last;
     QString media, message, failure;
     QVariantMap audio;
-    double seconds = 0, fraction = -1;
+    double seconds = 0, origin = 0, fraction = -1;
     bool undecided = false;
     std::unique_ptr<Job> job;
     QProcess *child = nullptr;

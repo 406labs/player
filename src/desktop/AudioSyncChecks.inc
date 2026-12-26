@@ -477,6 +477,12 @@
             if (!undoKey() || !until("Undo works without subtitles and stops at the file boundary", [&] {
                 return offsetIs(0) && !sync->canUndo();
             })) return false;
+            player.open(QFileInfo(originalFile).dir().filePath("Sync/Switch.ts"));
+            if (!until("a recording that switches to 5.1 opens", [&] { return player.loaded && player.title == "Switch.ts" && player.audioTracks.size() == 1; })) return false;
+            if (!player.paused) player.togglePause();
+            if (!audioSync() || !until("sounds keep their times across a late start and a layout change", [&] {
+                return panel->opacity() == 1 && soundAt(*audioWave, 2.4) && soundAt(*audioWave, 6.4) && soundAt(*audioWave, 9.4);
+            })) return false;
             player.open(QFileInfo(originalFile).dir().filePath("Sync/Bursts.mkv"));
             if (!until("the first file returns", [&] { return player.loaded && player.title == "Bursts.mkv" && player.audioTracks.size() == 2; })) return false;
             player.setDelay(true, -.4);
