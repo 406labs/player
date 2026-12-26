@@ -452,6 +452,8 @@ if(APPLE)
             add_test(NAME thumbnails COMMAND thumbnail-tests)
         endif()
         add_dependencies(player-qt PlayerThumbnails)
+        set(PLAYER_QT_MAC_LIBRARIES "/Applications/Player.app" CACHE PATH
+            "Release of Player whose libraries the bundle uses when Homebrew's need a newer macOS than Player does")
         # macos/DeploymentTarget.cmake names one for every build directory, old or new, so only
         # a project that includes this one can have emptied it.
         if(NOT CMAKE_OSX_DEPLOYMENT_TARGET)
@@ -465,13 +467,23 @@ if(APPLE)
             MACOSX_BUNDLE_BUNDLE_VERSION "1" MACOSX_BUNDLE_SHORT_VERSION_STRING "${PLAYER_QT_VERSION}")
         # Keep the helper in the build-tree app too. Relink when it changes
         # so incremental development builds never retain an older executable.
-        set_property(TARGET player-qt APPEND PROPERTY LINK_DEPENDS "$<TARGET_FILE:player-whisper>" "${translation_helper}")
+        set_property(TARGET player-qt APPEND PROPERTY LINK_DEPENDS "$<TARGET_FILE:player-whisper>" "${translation_helper}" "$<TARGET_FILE:PlayerThumbnails>")
         add_custom_command(TARGET player-qt POST_BUILD
             COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_BUNDLE_DIR:player-qt>/Contents/Helpers"
             COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:player-whisper>"
                     "$<TARGET_BUNDLE_DIR:player-qt>/Contents/Helpers/player-whisper"
             COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${translation_helper}"
                     "$<TARGET_BUNDLE_DIR:player-qt>/Contents/Helpers/player-translate" VERBATIM)
+        # The linker leaves a bundle that loads Homebrew's libraries, so it would only open on
+        # this Mac. Every build finishes it, and fails unless it opens on Player's minimum macOS.
+        find_program(PLAYER_PYTHON NAMES python3 REQUIRED)
+        add_custom_target(player-bundle ALL
+            COMMAND "${PLAYER_PYTHON}" "${CMAKE_CURRENT_SOURCE_DIR}/bundle-macos.py" "$<TARGET_BUNDLE_DIR:player-qt>" "${PLAYER_QT_MAC_LIBRARIES}"
+            COMMENT "Bundling the libraries of Player Dev.app" VERBATIM)
+        add_dependencies(player-bundle player-qt)
+        if(BUILD_TESTING)
+            add_test(NAME mac-bundle COMMAND "${PLAYER_PYTHON}" "${CMAKE_CURRENT_SOURCE_DIR}/macos/test_bundle.py")
+        endif()
         set(whisper_notice "${CMAKE_CURRENT_BINARY_DIR}/whisper-LICENSE.txt")
         target_sources(player-qt PRIVATE "${whisper_notice}" "${translation_notice}")
         set_source_files_properties("${whisper_notice}" "${translation_notice}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)

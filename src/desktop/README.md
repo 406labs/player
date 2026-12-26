@@ -381,16 +381,24 @@ On macOS the build dependencies are available with `brew install cmake qtdeclara
 
 ### macOS development app
 
-For a Finder-launchable local build, use a separate build directory. The bundle is called Player Dev, so it is never mistaken for the installed Player. It has its own bundle identifier and uses the Mac's installed Qt, libmpv and FFmpeg. CMake generates the Mono icon with a `<>` badge inside its bottom right corner, and the app keeps that badge in every theme. The badge stays within the icon's tile, because macOS draws an icon with any other outline shrunk on a grey plate. The bundle also holds the clean icon, which Player.app ships. The optional `PLAYER_QT_ICON` variable accepts an absolute path to an alternate ICNS file, which is used as it is.
+For a Finder-launchable local build, use a separate build directory. The bundle is called Player Dev, so it is never mistaken for the installed Player. It has its own bundle identifier and carries its own Qt, libmpv and FFmpeg. CMake generates the Mono icon with a `<>` badge inside its bottom right corner, and the app keeps that badge in every theme. The badge stays within the icon's tile, because macOS draws an icon with any other outline shrunk on a grey plate. The bundle also holds the clean icon, which Player.app ships. The optional `PLAYER_QT_ICON` variable accepts an absolute path to an alternate ICNS file, which is used as it is.
 
-Player supports macOS 15.0 and later. Every Mac build compiles Player's own code for 15.0 unless `CMAKE_OSX_DEPLOYMENT_TARGET` or `MACOSX_DEPLOYMENT_TARGET` names another version, and the bundle declares that version as its minimum. A build directory configured before this default existed picks it up the next time CMake runs. Staging checks every bundled executable and library against it. Release builds set `MACOSX_DEPLOYMENT_TARGET`, and staging then fails if anything in the bundle needs a newer macOS. Without it, staging only warns, because Homebrew builds its libraries for the Mac they are installed on. Such a local bundle opens on this Mac but is verified nowhere else, so don't distribute it.
+Player supports macOS 15.0 and later, and so does every Mac bundle built from this source. Player's own code compiles for 15.0 unless `CMAKE_OSX_DEPLOYMENT_TARGET` or `MACOSX_DEPLOYMENT_TARGET` names another version, and the bundle declares that version as its minimum. A build directory configured before this default existed picks it up the next time CMake runs.
+
+Homebrew builds its libraries for the Mac they are installed on, so each build ends by [bundling libraries](bundle-macos.py) that run on the declared minimum:
+
+- On macOS 15, as on the release runners, it bundles Homebrew's libraries with macdeployqt.
+- On a newer macOS it copies the libraries of the Player release in `/Applications/Player.app`, which come from those runners. Nothing is downloaded. To use another copy, pass `-DPLAYER_QT_MAC_LIBRARIES=/path/to/Player.app`.
+
+The libraries stay in place between builds, so a later build only signs and checks the bundle again, which takes a few seconds. The [check](check-macos.py) fails the build if anything in the bundle needs a newer macOS than Player's minimum or loads a library from outside it. The build also starts Player and its helpers once, which fails if a library doesn't fit.
+
+On a newer macOS, Homebrew can move ahead of the latest release. The build warns when the release has older libraries, and fails when Player can't run with them, for example after Homebrew updates Qt to a new minor version. Install a release built with the newer libraries, or build without `PLAYER_QT_MAC_BUNDLE` for a program that runs only on this Mac.
 
 Finder custom icons add metadata that `codesign --verify --strict` rejects. Verify release builds before opening them. The staging script copies only the bundle's Contents directory so local theme metadata stays out of the signed package.
 
 ```sh
 cmake -S src/desktop -B .build/qt-macos -DCMAKE_BUILD_TYPE=Release -DPLAYER_QT_MAC_BUNDLE=ON
 cmake --build .build/qt-macos --parallel
-codesign --force --sign - ".build/qt-macos/Player Dev.app"
 open ".build/qt-macos/Player Dev.app"
 ```
 
