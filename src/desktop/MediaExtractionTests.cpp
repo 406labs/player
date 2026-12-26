@@ -52,9 +52,9 @@ Timeline read(const QString &file, std::optional<double> origin, double from = 0
     return result;
 }
 
-QList<double> samples(const QString &file, const QString &filters = {}, int channels = 1) {
+QList<double> samples(const QString &file, const QString &filters = {}, int channels = 1, double from = 0, double length = 0) {
     const auto pcm = run("ffmpeg", QStringList{"-nostdin", "-v", "error"} +
-        MediaExtraction::timedAudio({"-i", file, "-map", "0:a:0"}, 0, rate, 0, 0, filters, channels) + QStringList{"pipe:1"});
+        MediaExtraction::timedAudio({"-i", file, "-map", "0:a:0"}, 0, rate, from, length, filters, channels) + QStringList{"pipe:1"});
     QList<double> result;
     for (qsizetype i = 0; i + 2 <= pcm.size(); i += 2) result.append(qFromLittleEndian<qint16>(pcm.constData() + i) / 32768.);
     return result;
@@ -116,12 +116,22 @@ int main(int argc, char **argv) {
                       "-c:v", "mpeg2video", "-c:a", "mp2", file}));
         CHECK(heard(read(file, start(file)), {2.6, 4.6, 6.6, 8.6, 10.6}));
         CHECK(heard(read(file, start(file), 5, 5), {6.6, 8.6}));
+        // FFmpeg succeeds without any sound in the section, with a moment of silence.
+        const auto before = read(file, start(file), .2, 1);
+        CHECK(before.length > 0 && before.length < .01 && before.sounds.isEmpty());
     }
 
     // Nothing recorded from 4.5 to 6.5 s.
     const auto gap = dir.filePath("gap.mkv");
     CHECK(ffmpeg({"-i", moved, "-c", "copy", "-bsf:a", "noise=drop=gte(pts*tb\\,4.5)*lte(pts*tb\\,6.5)", gap}));
     CHECK(heard(read(gap, start(gap)), {1, 3, 7, 9, 11}));
+
+    // A section that ends within a sound has the same samples there as the whole file.
+    const auto plain = dir.filePath("plain.wav");
+    CHECK(ffmpeg({"-f", "lavfi", "-i", tones(0, 4), plain}));
+    const auto whole = samples(plain).mid(rate / 2, rate * .75), section = samples(plain, {}, 1, .5, .75);
+    CHECK(section.size() == whole.size() && section.size() == rate * .75);
+    for (qsizetype i = 0; i < whole.size(); ++i) CHECK(std::abs(section.at(i) - whole.at(i)) < .0005);
 
     // Sound that is inverted in one channel is heard, but mono silences it. Every other track
     // keeps the samples it has in mono.
