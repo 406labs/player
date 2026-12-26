@@ -76,11 +76,15 @@ class Shell : public QObject {
     Q_PROPERTY(bool miniPlayer READ miniPlayer NOTIFY modeChanged)
     Q_PROPERTY(bool fullscreen READ fullscreen NOTIFY fullscreenChanged)
     Q_PROPERTY(bool shiftHeld READ shiftHeld NOTIFY shiftHeldChanged)
+    // Player.qml decides when the pointer rests over the picture. An override cursor
+    // applies at once, also while the pointer stays still, unlike an item's cursorShape.
+    Q_PROPERTY(bool pointerHidden READ pointerHidden WRITE setPointerHidden NOTIFY pointerHiddenChanged)
 signals:
     void modeChanged();
     void pointerActivity(bool inside);
     void fullscreenChanged();
     void shiftHeldChanged();
+    void pointerHiddenChanged();
 public:
     Shell(QQuickWindow &window, Playback &player, bool hidden) : window(window), player(player), hidden(hidden) {
         if (!hidden) {
@@ -113,6 +117,7 @@ public:
             if (mode == Mode::Pip) fitPip(this->window.screen(), this->window.width());
         });
         connect(qApp, &QCoreApplication::aboutToQuit, this, [this] {
+            setPointerHidden(false);
             if (compact()) saveFloatingPosition();
             if (!this->hidden) {
                 if (this->window.isVisible()) rememberWindow();
@@ -130,6 +135,14 @@ public:
     bool miniPlayer() const { return mode == Mode::MiniPlayer; }
     bool fullscreen() const { return window.windowState() == Qt::WindowFullScreen; }
     bool shiftHeld() const { return shiftDown; }
+    bool pointerHidden() const { return pointerBlank; }
+    void setPointerHidden(bool hide) {
+        if (hide == pointerBlank) return;
+        pointerBlank = hide;
+        if (hide) QGuiApplication::setOverrideCursor(Qt::BlankCursor);
+        else QGuiApplication::restoreOverrideCursor();
+        emit pointerHiddenChanged();
+    }
     Q_INVOKABLE QUrl chooseLocalModel(const QString &model, bool translation) {
         if (hidden) return {};
         const auto filter = translation ? tr("GGUF models (*.gguf)") : tr("GGML models (*.bin)");
@@ -308,6 +321,9 @@ private:
         case QEvent::Leave:
             emit pointerActivity(false);
             break;
+        case QEvent::Hide:
+            setPointerHidden(false);
+            break;
         case QEvent::MouseMove:
         case QEvent::MouseButtonPress:
         case QEvent::MouseButtonDblClick:
@@ -387,6 +403,7 @@ private:
     QQuickWindow &window;
     Playback &player;
     bool hidden;
+    bool pointerBlank = false;
     Qt::WindowState previousState = Qt::WindowNoState;
     Qt::Edges dragEdges;
     QPoint dragStart;
