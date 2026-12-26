@@ -13,5 +13,5 @@ DefaultPlayer::System DefaultPlayer::platform(Kind kind) {
     return {kind, types, WindowsIntegration::chosenFor, [registration](const QStringList &, Completion done) {
         const auto url = registration.settingsUrl();
         done(!url.isEmpty() && QDesktopServices::openUrl(QUrl(url)));
-    }};
+    }, true};
 }

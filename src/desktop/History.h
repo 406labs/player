@@ -33,6 +33,7 @@ private:
 class History final : public QObject {
     Q_OBJECT
     Q_PROPERTY(QVariantList groups READ groups NOTIFY changed)
+    Q_PROPERTY(bool empty READ empty NOTIFY changed)
     Q_PROPERTY(QString removedName READ removedName NOTIFY removalChanged)
     Q_PROPERTY(QString folderName READ folderName NOTIFY folderChanged)
     Q_PROPERTY(QVariantMap records READ records NOTIFY folderChanged)
@@ -47,6 +48,7 @@ public:
     void updateProgress(const QString &path, double position, double duration, int bookmarkCount = 0,
                         const QString &chapter = {});
     QVariantList groups() const;
+    bool empty() const { return entries.isEmpty(); }
     QString removedName() const { return removalName; }
     QString folderName() const { return activeFolder.isEmpty() ? QString() : QDir(activeFolder).dirName(); }
     QVariantMap records() const { return episodeRecords; }
