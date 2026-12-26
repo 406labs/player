@@ -80,7 +80,7 @@ bash "$here/update/apt-update.sh"
 # expect, then the test tools. FFmpeg links what Ubuntu's own FFmpeg does. libplacebo's
 # Vulkan stubs need Vulkan's headers even without Vulkan.
 dependencies=(
-    build-essential ca-certificates cmake curl file nasm ninja-build patchelf pkg-config python3-venv squashfs-tools
+    build-essential ca-certificates ccache cmake curl file nasm ninja-build patchelf pkg-config python3-venv squashfs-tools
     hwdata libexpat1-dev libffi-dev libbrotli-dev
     libbz2-dev liblzma-dev libmp3lame-dev libssl-dev libx264-dev zlib1g-dev libvulkan-dev
     libaom-dev libbluray-dev libbs2b-dev libcaca-dev libcdio-paranoia-dev libcodec2-dev libdc1394-dev
@@ -241,9 +241,18 @@ if [[ ! -e $built ]]; then
 fi
 
 build=$work/build
+# A caller can keep Player's compiled objects between runs in APPIMAGE_CCACHE, a ccache
+# folder. Paths inside this run's temporary folder count as relative, so they match.
+launcher=()
+if [[ -n ${APPIMAGE_CCACHE:-} ]]; then
+    export CCACHE_DIR=$APPIMAGE_CCACHE CCACHE_BASEDIR=$work CCACHE_COMPILERCHECK=content CCACHE_MAXSIZE=500M
+    launcher=(-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache)
+    ccache --zero-stats
+fi
 cmake -S "$here" -B "$build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON "-DCMAKE_PREFIX_PATH=$qtdir;$deps" \
-    "${player_compiler[@]}" "$@"
+    "${player_compiler[@]}" "${launcher[@]}" "$@"
 cmake --build "$build" --parallel "$jobs"
+if [[ -n ${APPIMAGE_CCACHE:-} ]]; then ccache --show-stats; fi
 ctest --test-dir "$build" --output-on-failure --parallel "$jobs"
 
 app=$work/AppDir
