@@ -92,6 +92,39 @@
             }
             qInfo("PASS a stored stream's level applies at once");
 
+            // A track chosen just before mpv's A-B loop returns gets its own gain in the filters at once,
+            // and keeps it through the repeat.
+            {
+                auto &loop = player.abLoop;
+                int quietTrack = -1;
+                for (const auto &track : std::as_const(player.audioTracks))
+                    if (track.toMap()["title"] == "Quiet") quietTrack = track.toMap()["trackId"].toInt();
+                const auto quietGain = "volume=" + QByteArray::number(gainOf("Episode 3.mkv", 1), 'f', 2) + "dB";
+                player.seek(1);
+                if (!until("an episode plays before a loop with two tracks", [&] { return player.position > 1.2 && player.position < 2; })) return false;
+                loop.cycle();
+                const double loopStart = loop.start();
+                if (!until("the two-track loop's end comes later", [&] { return player.position > loopStart + 3; })) return false;
+                loop.cycle();
+                if (!until("the two-track loop runs", [&] { return loop.looping() && player.position < loopStart + 1; })) return false;
+                if (!until("playback nears the loop's end", [&] { return player.position < loop.end() && loop.end() - player.position < .5; })) return false;
+                player.chooseTrack(true, quietTrack);
+                const auto atSwitch = filters();
+                if (!atSwitch.contains(quietGain) || !same(applied(), gainOf("Episode 3.mkv", 1))) {
+                    qCritical() << "FAIL a track chosen just before the loop returns gets its gain in the filters" << applied() << atSwitch;
+                    return false;
+                }
+                if (!until("the loop returns after the track change", [&] { return player.position < loopStart + 1; }) ||
+                    !until("the repeat keeps the new track's gain", [&] {
+                        return player.position > loopStart + 1.5 && filters().contains(quietGain) && same(applied(), gainOf("Episode 3.mkv", 1));
+                    })) return false;
+                player.chooseTrack(true, loudTrack);
+                loop.cycle();
+                if (!until("the two-track loop clears on the loud track", [&] {
+                        return !loop.active() && same(applied(), gainOf("Episode 3.mkv", 2));
+                    })) return false;
+            }
+
             // Night mode works on the corrected sound, ahead of the limiter. Volume and mute leave the gain alone.
             prefs->setProperty("equalizer", "night");
             if (!until("the gain comes before Night mode's compressor and the limiter", [&] {

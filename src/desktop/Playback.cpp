@@ -375,7 +375,7 @@ bool Playback::selectTrack(bool audio, int id) {
         // The next track may follow this choice, so prepare it again.
         dropNext();
         // The new track's level applies before the chain is written for the switch.
-        applyLoudness(loudness.streamChanged(loudnessStream(id)), true);
+        setLoudness(loudness.streamChanged(loudnessStream(id)));
         active->equalizer->commit();
     }
     if (mpv_set_property_string(handle(), audio ? "aid" : "sid", value.constData()) < 0) return false;
@@ -685,15 +685,24 @@ bool Playback::shortLoop() const {
 }
 bool Playback::applyLoudness(double dB, bool rewrite) {
     if (!loaded) return true;
-    // Just before the loop returns, the gain holds at what was written, so the repeat starts there.
+    // Just before the loop returns, a ramp holds at what was written, so the repeat starts there.
+    // The ramp tries the same step again on its next tick.
     if (nearLoopEnd() && !shortLoop()) return false;
-    const bool installed = active->equalizer->isInstalled();
-    const bool done = active->equalizer->setGain(dB, rewrite);
+    const bool done = setGain(dB, rewrite);
     // A loop too short to hold in writes every step.
     if (shortLoop()) writeGain();
+    return done || shortLoop();
+}
+void Playback::setLoudness(double dB) {
+    // A new audio track sets its gain at once; the commit that follows writes it for mpv's rebuild.
+    if (loaded) setGain(dB, true);
+}
+bool Playback::setGain(double dB, bool rewrite) {
+    const bool installed = active->equalizer->isInstalled();
+    const bool done = active->equalizer->setGain(dB, rewrite);
     // mpv appends a new chain after the playing fades.
     if (!installed && active->equalizer->isInstalled()) placeSleepFade();
-    return done || shortLoop();
+    return done;
 }
 void Playback::writeGain() {
     if (active->equalizer->gainPending()) active->equalizer->commit();

@@ -290,7 +290,11 @@ private:
     void updateLoudnessNext();
     // The selected audio stream of the file itself. An external track has none.
     int loudnessStream(int trackId) const;
+    // One step of a loudness ramp. False when the step has to wait.
     bool applyLoudness(double dB, bool rewrite);
+    // A gain that applies at once, as for a new audio track.
+    void setLoudness(double dB);
+    bool setGain(double dB, bool rewrite);
     // Writes a gain changed in place into the filters, so mpv rebuilding them keeps it.
     void writeGain();
     // Whether mpv's A-B loop is about to return to its start, and whether it is too short to wait for.
