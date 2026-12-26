@@ -129,6 +129,9 @@ cat "$tmp/stereo.part" "$tmp/surround.part" > "$tmp/Sync/Switch.ts"
 # Longer than one decoded buffer, with a single tone before the part being viewed.
 ffmpeg -nostdin -loglevel error -f lavfi -i 'color=red:size=64x36:rate=1:duration=240' -f lavfi -i "$(tones 100 | sed 's/d=12$/d=240/')" \
   -c:v libx264 -preset ultrafast -pix_fmt yuv420p -c:a flac "$tmp/Sync/Long.mkv"
+# The same with sound that can't be decoded from 140 s. FFmpeg only reports that if it doesn't
+# also read much of the good part, so the picture needs keyframes to seek to.
+ffmpeg -nostdin -loglevel error -i "$tmp/Sync/Long.mkv" -c:v libx264 -preset ultrafast -g 1 -c:a copy -bsf:a "noise=amount='if(gte(pts*tb,140),1,0)'" "$tmp/Sync/Damaged.mkv"
 # Six minutes of speech-band bursts at irregular times. The subtitles were
 # timed for a release 2.5% slower, so each line belongs at 0.975 × its time − 1 s.
 awk -v srt="$tmp/Sync/Drift.srt" -v expr="$tmp/drift-expr.txt" 'function stamp(s) {
