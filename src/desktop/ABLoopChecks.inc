@@ -320,6 +320,26 @@
                     if (!press() || !loop.pending() || !wait(length) || !press() || !loop.looping()) return false;
                     return wait(1500 + run * 37);
                 };
+                {
+                    // Player's thread is busy from the moment the loop begins until mpv has ended its audio, so
+                    // Player still counts the seek to the loop's start as underway when L clears the loop.
+                    if (!pauseNow() || !settle("paused before a loop on a busy computer", 2)) return false;
+                    player.togglePause();
+                    if (!wait(300) || !press() || !loop.pending() || !wait(300) || !press() || !loop.looping()) return false;
+                    QElapsedTimer busy;
+                    busy.start();
+                    bool silent = false;
+                    while (!silent && busy.elapsed() < 10000) {
+                        frame();
+                        QThread::msleep(5);
+                        const double time = engine("time-pos");
+                        int seeking = 1;
+                        silent = !audible() && time >= loop.start() - .05 && time < loop.end() - .1 &&
+                            mpv_get_property(player.handle(), "seeking", MPV_FORMAT_FLAG, &seeking) >= 0 && !seeking;
+                    }
+                    if (!silent) { qCritical("FAIL mpv ends a short loop's audio ahead of the picture"); return false; }
+                    if (!press() || loop.looping() || !soundAfter("clearing a short loop on a busy computer keeps the sound")) return false;
+                }
                 for (int run = 0; run < 10; ++run) {
                     if (!shortLoop(120 + 30 * run, run)) return false;
                     if (!press() || loop.looping() || !soundAfter("clearing a short loop with L keeps the sound")) return false;
