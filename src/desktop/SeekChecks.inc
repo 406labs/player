@@ -23,9 +23,17 @@
             })) return false;
             dragTo(.8);
             dragTo(.5);
+            // Playback resumes at once. Nearly stop mpv's clock, so a late look still finds it where it was released.
+            const auto pace = [&](double rate) {
+                return mpv_set_property(player.handle(), "speed", MPV_FORMAT_DOUBLE, &rate) >= 0;
+            };
+            if (!pace(.01)) return false;
             pointer(timeline, .5, QEvent::MouseButtonRelease);
             if (!until("release commits final drag direction and resumes", [&] {
                 return !player.paused && engineAt(6., false) && card("skipBack", "0:06 / 0:12", true);
+            })) return false;
+            if (!pace(1) || !until("playback goes on from where the drag ended", [&] {
+                return !player.paused && player.position > 6.3;
             })) return false;
             player.togglePause();
             player.seek(1);
