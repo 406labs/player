@@ -72,23 +72,41 @@
                            QDir::Dirs | QDir::Hidden | QDir::NoDotAndDotDot).isEmpty();
             })) return false;
             clips.dismiss();
-            bool cancelledAtProgress = false;
-            QElapsedTimer stopping;
-            const auto connection = QObject::connect(&clips, &ClipExport::progressChanged, &clips, [&] {
-                if (!clips.running() || cancelledAtProgress || clips.property("progress").toDouble() <= 0) return;
-                cancelledAtProgress = true;
-                stopping.start();
-                clips.cancel();
-            });
-            clips.exportTo(destination.path(), "In progress", 3, 1);
-            const bool stopped = until("cancelling a running export discards all staged files promptly", [&] {
-                return cancelledAtProgress && !clips.running() && stopping.elapsed() < 10000 &&
-                       clips.property("error").toString() == "Export cancelled." &&
-                       !QFileInfo::exists(destination.filePath("In progress")) &&
-                       QDir(destination.path()).entryList({".player-clip-*"}, QDir::Dirs | QDir::Hidden).isEmpty();
-            });
-            QObject::disconnect(connection);
-            if (!stopped) return false;
+            // The sound comes first, up to a tenth of the progress, and then the picture.
+            for (double reached : {0., .1}) {
+                bool cancelledAtProgress = false;
+                QElapsedTimer stopping;
+                const auto connection = QObject::connect(&clips, &ClipExport::progressChanged, &clips, [&] {
+                    if (!clips.running() || cancelledAtProgress || clips.property("progress").toDouble() <= reached) return;
+                    cancelledAtProgress = true;
+                    stopping.start();
+                    clips.cancel();
+                });
+                clips.exportTo(destination.path(), "In progress", reached > 0 ? 0 : 3, 1);
+                const bool stopped = until("cancelling a running export discards all staged files promptly", [&] {
+                    return cancelledAtProgress && !clips.running() && stopping.elapsed() < 10000 &&
+                           clips.property("error").toString() == "Export cancelled." &&
+                           !QFileInfo::exists(destination.filePath("In progress")) &&
+                           QDir(destination.path()).entryList({".player-clip-*"}, QDir::Dirs | QDir::Hidden).isEmpty();
+                });
+                QObject::disconnect(connection);
+                if (!stopped) return false;
+                clips.dismiss();
+            }
+            QList<double> steps;
+            const auto moving = QObject::connect(&clips, &ClipExport::progressChanged, &clips, [&] { steps << clips.property("progress").toDouble(); });
+            clips.exportTo(destination.path(), "Together", 0, 0);
+            const bool together = until("export with picture and sound together finished", [&] { return !clips.running(); });
+            QObject::disconnect(moving);
+            if (!together) return false;
+            if (!std::is_sorted(steps.cbegin(), steps.cend()) || steps.value(0) != 0 || steps.last() != 1 ||
+                QDir(destination.filePath("Together")).entryList(QDir::Files | QDir::Hidden) != QStringList{"Together.mp4"}) {
+                qCritical() << "FAIL one file with picture and sound" << steps << clips.property("error")
+                            << QDir(destination.filePath("Together")).entryList(QDir::Files | QDir::Hidden);
+                return false;
+            }
+            qInfo("PASS one file with picture and sound");
+            clips.dismiss();
             clips.toggle();
             clips.dismiss();
             player.seek(4.);
