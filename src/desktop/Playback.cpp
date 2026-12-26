@@ -948,7 +948,7 @@ void Playback::fileLoaded(std::optional<double> blendStart) {
     mpv_free(path);
     if (!current || loaded) return;
     loaded = true;
-    endFound = false;
+    endFound = estimatedLength = false;
     mpv_get_property(handle(), "duration", MPV_FORMAT_DOUBLE, &duration);
     mpv_get_property(handle(), "video-out-params/aspect", MPV_FORMAT_DOUBLE, &videoAspect);
     demuxerStart = 0;
@@ -960,10 +960,13 @@ void Playback::fileLoaded(std::optional<double> blendStart) {
     }
     const bool equalized = !blendStart && active->equalizer->begin(!audioTracks.isEmpty());
     if (!hasVideo) {
-        // Some audio files, such as MP3s that don't store their length, only have an
-        // estimate, which mpv corrects once its demuxer reaches the end. Reading this far
-        // ahead finds the end before the crossfade or the sleep timer's fade is placed.
-        mpv_set_property_string(handle(), "file-local-options/demuxer-readahead-secs", "30");
+        // MP3s that don't store their length and raw AAC files only have an estimate, which
+        // mpv corrects once its demuxer reaches the end. Reading this far ahead finds the end
+        // before the crossfade or the sleep timer's fade is placed. Other formats store it.
+        char *format = mpv_get_property_string(handle(), "file-format");
+        estimatedLength = format && (qstrcmp(format, "mp3") == 0 || qstrcmp(format, "aac") == 0);
+        mpv_free(format);
+        if (estimatedLength) mpv_set_property_string(handle(), "file-local-options/demuxer-readahead-secs", "30");
         // File tags are distinct from stream names and the filename used for navigation.
         auto tag = [this](const char *key) {
             char *value = mpv_get_property_string(handle(), key);
@@ -1166,11 +1169,10 @@ void Playback::dropNext() {
     silence(*next->deck);
     next.reset();
 }
-// An audio file's length is final once mpv's demuxer has read to its end. It stays final
-// when a seek or a track change makes the demuxer read again. Video files store their
-// length, and keep mpv's usual short read-ahead.
+// An estimated length is final once mpv's demuxer has read to the end. It stays final
+// when a seek or a track change makes the demuxer read again.
 bool Playback::endKnown() {
-    if (hasVideo || endFound) return true;
+    if (!estimatedLength || endFound) return true;
     mpv_node state;
     // Without the cache state, rely on the length mpv reports, as before.
     if (mpv_get_property(active->client.get(), "demuxer-cache-state", MPV_FORMAT_NODE, &state) < 0) return endFound = true;
