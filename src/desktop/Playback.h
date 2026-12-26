@@ -55,6 +55,7 @@ class Playback : public QObject {
     Q_PROPERTY(QString videoPolicy READ videoPolicy WRITE setVideoPolicy NOTIFY policyChanged)
     Q_PROPERTY(QString audioPolicy READ audioPolicy WRITE setAudioPolicy NOTIFY policyChanged)
     Q_PROPERTY(QString error MEMBER error NOTIFY changed)
+    Q_PROPERTY(QString outputNotice READ outputNotice NOTIFY outputNoticeChanged)
     Q_PROPERTY(double position MEMBER position NOTIFY changed)
     Q_PROPERTY(double duration MEMBER duration NOTIFY changed)
     Q_PROPERTY(bool paused MEMBER paused NOTIFY changed)
@@ -114,6 +115,9 @@ public:
     Q_INVOKABLE void refreshEpisodes() { if (loaded) scanFolder(); }
     Q_INVOKABLE void respondToNext(bool playNext, bool remember);
     Q_INVOKABLE void dismissError() { fail({}); }
+    // Says that sound has nowhere to play, until an output returns or it is dismissed.
+    QString outputNotice() const;
+    Q_INVOKABLE void dismissOutputNotice();
     void save();
     Q_INVOKABLE void chooseFile();
     Q_INVOKABLE void openDroppedFile(const QUrl &url);
@@ -181,6 +185,7 @@ signals:
     void progressSaved(const QString &path, int percent);
     void policyChanged();
     void completionChanged();
+    void outputNoticeChanged();
     void restoreWindow();
 private:
     struct Deck {
@@ -190,6 +195,8 @@ private:
         qint64 requested = -1, started = -1;
         // Fade edits whose events are still to come.
         int edits = 0;
+        // No sound output opened, so mpv plays into its null output.
+        bool outputLost = false;
     };
     // The next track, loaded and paused in a silent player.
     struct Next {
@@ -218,6 +225,9 @@ private:
     int loadInto(Deck &deck, const QString &path, const QByteArray &options);
     void silence(Deck &deck);
     void handleOther(Deck &deck, const mpv_event &event);
+    void outputChanged(Deck &deck);
+    void reopenOutput(Deck &deck);
+    void updateOutput();
     int setPaused(bool value);
     static bool filter(Deck &deck, const char *action, const QByteArray &value);
     // Puts a fade at the end of the chain, after the equalizer and its limiter.
@@ -327,6 +337,11 @@ private:
     bool advanceAfterScan = false;
     // Whether Previous or Next is waiting for the folder.
     bool stepping = false;
+    // Outputs change in bursts, and mpv can move to another one by itself.
+    QTimer outputSettling{this}, devicesSettling{this};
+    bool outputMissing = false, noticeDismissed = false;
+    // Where the sound stopped.
+    double silentFrom = 0;
     PreviewImages *images;
     QString file;
     bool ready = false;

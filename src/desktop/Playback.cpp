@@ -29,6 +29,7 @@ QImage PreviewImages::requestImage(const QString &, QSize *size, const QSize &) 
 
 static constexpr uint64_t editReply = 1;
 static constexpr uint64_t screenshotReply = 2;
+static constexpr uint64_t devicesReply = 3;
 
 static QString subtitleFallback() {
 #ifdef Q_OS_MACOS
@@ -54,6 +55,8 @@ Playback::Deck *Playback::addDeck() {
             {"keep-open", "yes"}, {"load-scripts", "no"}, {"ytdl", "no"},
             {"config", "no"}, {"audio-display", "no"}, {"input-default-bindings", "no"},
             {"sub-auto", "fuzzy"}, {"video-timing-offset", "0"},
+            // Without this mpv drops the audio track when no sound output opens.
+            {"audio-fallback-to-null", "yes"},
             {"screenshot-format", "png"}, {"screenshot-template", "%F - %wH-%wM-%wS.%wT - %n"}})
         mpv_set_option_string(mpv, name, value);
     if (first) {
@@ -141,6 +144,15 @@ Playback::Playback(PreviewImages *provider, History &recent, bool headless) : hi
             observePosition(time);
             emit changed();
         }
+    });
+    outputSettling.setSingleShot(true);
+    outputSettling.setInterval(1000);
+    connect(&outputSettling, &QTimer::timeout, this, &Playback::updateOutput);
+    devicesSettling.setObjectName("outputDevices");
+    devicesSettling.setSingleShot(true);
+    devicesSettling.setInterval(300);
+    connect(&devicesSettling, &QTimer::timeout, this, [this] {
+        for (const auto &deck : decks) reopenOutput(*deck);
     });
     scrubTimer.setSingleShot(true);
     connect(&scrubTimer, &QTimer::timeout, this, &Playback::previewScrub);
@@ -374,6 +386,8 @@ bool Playback::selectTrack(bool audio, int id) {
         // The next track may follow this choice, so prepare it again.
         dropNext();
         active->equalizer->commit();
+        // Choosing the same track again changes nothing in mpv.
+        reopenOutput(*active);
     }
     if (mpv_set_property_string(handle(), audio ? "aid" : "sid", value.constData()) < 0) return false;
     if (!audio && id) mpv_set_property_string(handle(), "sub-visibility", "yes");
@@ -730,6 +744,11 @@ void Playback::togglePause() {
         // Player seeks to the start itself, so its position follows the return at once.
         seekTo(abLoop.start(), false, false);
     }
+    if (current && active->outputLost) {
+        // The output may be back without any device having changed. Until that's clear, let it play.
+        outputSettling.start();
+        for (const auto &deck : decks) reopenOutput(*deck);
+    }
     const int result = setPaused(!current);
     if (result < 0) { fail(mpv_error_string(result)); return; }
     paused = !current;
@@ -763,7 +782,7 @@ void Playback::seekTo(double seconds, bool forward, bool feedback) {
         const char *args[] = {"seek", time.constData(), "absolute+exact", nullptr};
         const int result = mpv_command(handle(), args);
         if (result < 0) { fail(mpv_error_string(result)); return; }
-        seekTarget = target;
+        seekTarget = silentFrom = target;
         seekTimeout.start();
         startedAt = qMin(startedAt, target);
         // A minute timer's fade starts over from where the seek lands, so it still fades before the pause.
@@ -929,6 +948,8 @@ void Playback::load() {
     if (const int result = loadInto(*active, file, {}); result < 0) fail(mpv_error_string(result));
 }
 int Playback::loadInto(Deck &deck, const QString &path, const QByteArray &options) {
+    // mpv can keep an output from file to file, the null one included.
+    reopenOutput(deck);
     // Hold the new file until its selected tracks, timing and start time are restored.
     const auto name = path.toUtf8();
     const auto settings = "pause=yes,aid=auto,sid=auto,sub-visibility=yes,audio-delay=0,sub-delay=0,sub-speed=1,af=" + options;
@@ -982,6 +1003,8 @@ void Playback::fileLoaded(std::optional<double> blendStart) {
                    !hasVideo, audioTitle, audioArtist);
     setPaused(false);
     paused = false;
+    silentFrom = position;
+    if (active->outputLost) outputSettling.start();
     emit changed();
 }
 void Playback::save() {
@@ -1240,6 +1263,69 @@ void Playback::protectBlend(bool reorder) {
     fadeLast(*outgoing, "@fadeout", Crossfade::fadeOut(blend->fadeOutStart, blend->length, linear));
     fadeLast(*active, "@fadein", Crossfade::fadeIn(blend->fadeInStart, blend->length, linear));
 }
+QString Playback::outputNotice() const {
+    if (!loaded || !outputMissing || noticeDismissed) return {};
+    return audioOnly() ? tr("Paused because there’s no sound output. Connect speakers or headphones, then press play.")
+                       : tr("There’s no sound output. The sound comes back when you connect speakers or headphones.");
+}
+void Playback::dismissOutputNotice() {
+    noticeDismissed = true;
+    emit outputNoticeChanged();
+}
+void Playback::outputChanged(Deck &deck) {
+    auto *mpv = deck.client.get();
+    const auto text = [mpv](const char *name) {
+        char *value = mpv_get_property_string(mpv, name);
+        const QByteArray copy(value);
+        mpv_free(value);
+        return copy;
+    };
+    const auto output = text("current-ao");
+    // mpv has no output for a moment whenever it changes, and none for a file without sound.
+    if (output.isEmpty()) return;
+    // Headless runs ask for the null output.
+    const bool lost = output == "null" && text("ao") != "null";
+    if (lost == deck.outputLost) return;
+    deck.outputLost = lost;
+    // The new output starts without the sound buffered since the cue.
+    if (next && next->deck == &deck) uncueNext();
+    // Watch the devices only while one is needed, so others can come and go unnoticed.
+    if (lost) mpv_observe_property(mpv, devicesReply, "audio-device-list", MPV_FORMAT_NODE);
+    else mpv_unobserve_property(mpv, devicesReply);
+    if (&deck != active) return;
+    if (lost) {
+        silentFrom = position;
+        outputSettling.start();
+    } else {
+        outputSettling.stop();
+        noticeDismissed = false;
+        // Continue where the sound stopped. A song would otherwise skip what mpv had buffered.
+        if (loaded && audioOnly() && !completed && !scrubbing) seekTo(silentFrom, false, false);
+    }
+}
+void Playback::reopenOutput(Deck &deck) {
+    if (!deck.outputLost) return;
+    const char *args[] = {"ao-reload", nullptr};
+    mpv_command_async(deck.client.get(), 0, args);
+}
+void Playback::updateOutput() {
+    // A track that isn't selected, such as one mpv can't decode, is silent for another reason.
+    const bool missing = loaded && active->outputLost && !audioKey.isEmpty() && (outputMissing || !outputSettling.isActive());
+    // Nobody wants to miss part of a song or an audiobook. A video still has its picture.
+    if (missing && !outputSettling.isActive() && audioOnly() && !paused && !scrubbing && !holding) {
+        // A minute timer's fade ends in a pause anyway.
+        if (sleepFade && !sleepFade->final) return stopForSleep();
+        seekTo(silentFrom, false, false);
+        if (setPaused(true) >= 0) paused = true;
+        save();
+        emit changed();
+        // A pause nobody asked for always says why.
+        if (std::exchange(noticeDismissed, false)) emit outputNoticeChanged();
+    }
+    if (missing == outputMissing) return;
+    outputMissing = missing;
+    emit outputNoticeChanged();
+}
 void Playback::handleOther(Deck &deck, const mpv_event &event) {
     const bool preparing = next && next->deck == &deck;
     if (event.event_id == MPV_EVENT_FILE_LOADED) {
@@ -1284,6 +1370,11 @@ void Playback::drain() {
         if (event->event_id == MPV_EVENT_START_FILE) deck.started = static_cast<mpv_event_start_file *>(event->data)->playlist_entry_id;
         if (event->event_id == MPV_EVENT_GET_PROPERTY_REPLY && event->reply_userdata == editReply) --deck.edits;
         if (event->event_id == MPV_EVENT_AUDIO_RECONFIG && !deck.edits) deck.equalizer->outputChanged();
+        if (event->event_id == MPV_EVENT_AUDIO_RECONFIG) outputChanged(deck);
+        if (event->event_id == MPV_EVENT_PROPERTY_CHANGE && event->reply_userdata == devicesReply) {
+            devicesSettling.start();
+            continue;
+        }
         if (&deck != active) {
             handleOther(deck, *event);
             continue;
@@ -1341,6 +1432,7 @@ void Playback::drain() {
             dirty = true;
         }
     }
+    updateOutput();
     updateBlend();
     updateSleep();
     if (dirty) emit changed();
