@@ -220,10 +220,16 @@
                 };
                 if (!play("1 First.flac", 12) || !loopKey() || !loop.pending()) return false;
                 player.seek(16.8);
+                // On a busy computer the last look can come after the end, where the track waits paused.
+                const auto waits = [&] {
+                    return player.paused && player.position > player.duration - .1 && player.title == "1 First.flac" &&
+                        player.audibleHandles().size() == 1 && !text(player.handle(), "af").contains("fade");
+                };
                 if (!until("a loop start marked near the end of a track holds off the blend", [&] {
-                    return loop.pending() && player.position > 19.4 && single();
+                    return loop.pending() && player.position > 19.4 && (single() || waits());
                 })) return false;
                 if (!loopKey() || !loop.looping()) return false;
+                if (player.paused) player.togglePause();
                 double last = player.position;
                 int returns = 0;
                 bool alone = true;

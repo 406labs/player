@@ -9,6 +9,7 @@
 #include <QTemporaryDir>
 #include <QThread>
 #include <cstdio>
+#include <utility>
 
 #define CHECK(test) do { if (!(test)) { qCritical("Failure at %d: %s", __LINE__, #test); return 1; } } while (0)
 
@@ -83,6 +84,17 @@ int main(int argc, char **argv) {
 
     int downloads = 0;
     QByteArray body = "test";
+    // While holding, downloads wait for their last byte, so they can't finish before a check looks.
+    bool holding = false;
+    QList<QTcpSocket *> held;
+    const auto finish = [&](QTcpSocket *client) {
+        client->write(body.last(1));
+        client->disconnectFromHost();
+    };
+    const auto release = [&] {
+        holding = false;
+        for (auto *client : std::exchange(held, {})) finish(client);
+    };
     QTcpServer server;
     CHECK(server.listen(QHostAddress::LocalHost, 0));
     QObject::connect(&server, &QTcpServer::newConnection, &app, [&] {
@@ -90,8 +102,9 @@ int main(int argc, char **argv) {
         QObject::connect(client, &QTcpSocket::readyRead, client, [&, client] {
             client->readAll();
             ++downloads;
-            client->write("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\n\r\n" + body);
-            client->disconnectFromHost();
+            client->write("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\n\r\n" + body.chopped(1));
+            if (holding) held.append(client);
+            else finish(client);
         });
     });
     const auto local = [&](ModelCatalog catalog, const QString &suffix) {
@@ -405,11 +418,13 @@ int main(int argc, char **argv) {
         if (own || speech.busy()) return;
         own = true;
         QMetaObject::invokeMethod(&speech, [&] {
+            holding = true;
             speech.download({"small"});
             if (creation.busy()) creation.cancel();
         }, Qt::DirectConnection);
     });
     CHECK(until([&] { return own; }) && idle() && speech.busy());
+    release();
     CHECK(until([&] { return !speech.busy() && !translators.busy(); }) && !speech.resolve("small").path.isEmpty());
 
     // A linked file that's gone.
