@@ -18,7 +18,7 @@ Rectangle {
     signal updatesRequested()
     color: ui.background
     readonly property bool editing: visible && search.activeFocus
-    readonly property bool modalOpen: details.visible || options.visible || confirm.visible || unavailable.visible || mismatch.visible
+    readonly property bool modalOpen: details.shown || options.visible || confirm.shown || unavailable.shown || mismatch.shown
     readonly property bool narrow: width < 600
     readonly property bool compact: height < 400
     readonly property int inset: Math.max(narrow ? 12 : 32, (width - 960) / 2)
@@ -70,9 +70,10 @@ Rectangle {
         target: historyModel
         function onRevealFailed() { unavailable.open() }
         function onRelocateFailed(folder, file) {
-            mismatch.folder = folder
-            mismatch.file = file
-            mismatch.open()
+            const dialog = mismatch.load()
+            dialog.folder = folder
+            dialog.file = file
+            dialog.open()
         }
     }
     Connections {
@@ -513,16 +514,27 @@ Rectangle {
                     anchors.fill: parent
                     fillMode: card.group.audio ? Image.PreserveAspectFit : Image.PreserveAspectCrop
                     asynchronous: true; cache: false
-                    source: card.nearby && art.visible && remote.status !== Image.Ready ? card.group.still : ""
+                    source: card.nearby && art.visible && !remote.shown ? card.group.still : ""
                     visible: status === Image.Ready && sourceSize.width > 1
                 }
-                Rectangle { anchors.fill: parent; color: ui.background; visible: remote.status === Image.Ready }
+                Rectangle { anchors.fill: parent; color: ui.background; visible: remote.shown }
                 Image {
                     id: remote
                     anchors.fill: parent; objectName: "historyArtwork"
                     asynchronous: true
                     fillMode: Image.PreserveAspectCrop
                     source: card.nearby && !home.narrow ? card.tv.poster || card.tv.still || "" : ""
+                    // The widest the picture gets, and height in steps, so resizing the window rarely decodes it again.
+                    sourceSize: Qt.size(tvmaze.options.posters ? 144 : 190, 64 * Math.ceil(height / 64))
+                    // Stays true while the same picture is decoded again for a new height or display.
+                    property bool shown: false
+                    onSourceChanged: keep(false)
+                    onStatusChanged: if (status === Image.Ready || status === Image.Error) keep(status === Image.Ready)
+                    function keep(on) {
+                        shown = on
+                        // Qt 6.8 and later can leave the old picture up until then.
+                        if (remote.retainWhileLoading !== undefined) remote.retainWhileLoading = on
+                    }
                 }
                 // Round just the two outside corners without clipping the poster's right edge.
                 Repeater {
@@ -569,7 +581,7 @@ Rectangle {
                     Action {
                         visible: !card.group.audio && tvmaze.enabled
                         glyph: "info"; plain: true; hint: qsTr("Series details and TVmaze match")
-                        onClicked: details.show(card.group.path)
+                        onClicked: details.load().show(card.group.path)
                     }
                     Item { Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.preferredWidth: 0 }
                     Text {
@@ -748,7 +760,7 @@ Rectangle {
             onClicked: historyModel.undoRemoval()
         }
     }
-    HistoryDetails { id: details }
+    OnDemand { id: details; HistoryDetails {} }
     PanelPopup {
         id: options
         objectName: "historyOptions"
@@ -874,30 +886,36 @@ Rectangle {
             }
         }
     }
-    HistoryDialog {
+    OnDemand {
         id: unavailable
-        objectName: "folderUnavailable"
-        title: qsTr("Cannot open this folder")
-        message: qsTr("Check that the folder still exists and you have permission to open it.")
+        HistoryDialog {
+            objectName: "folderUnavailable"
+            title: qsTr("Cannot open this folder")
+            message: qsTr("Check that the folder still exists and you have permission to open it.")
+        }
     }
-    HistoryDialog {
+    OnDemand {
         id: mismatch
-        objectName: "locateMismatch"
-        property string folder: ""
-        property string file: ""
-        title: qsTr("“%1” doesn’t have this folder’s files").arg(folder)
-        message: qsTr("Choose the folder that now holds “%1”.").arg(file)
+        HistoryDialog {
+            objectName: "locateMismatch"
+            property string folder: ""
+            property string file: ""
+            title: qsTr("“%1” doesn’t have this folder’s files").arg(folder)
+            message: qsTr("Choose the folder that now holds “%1”.").arg(file)
+        }
     }
-    HistoryDialog {
+    OnDemand {
         id: confirm
-        objectName: "clearHistoryDialog"
-        title: home.mediaFilter === 2 ? qsTr("Clear audio history?")
-            : home.mediaFilter === 1 ? qsTr("Clear video history?") : qsTr("Clear history?")
-        message: qsTr("Your files, bookmarks and playback positions will be kept.")
-        destructiveAction: qsTr("Clear history")
-        onAccepted: {
-            if (home.mediaFilter) historyModel.clearType(home.mediaFilter === 2)
-            else historyModel.clear()
+        HistoryDialog {
+            objectName: "clearHistoryDialog"
+            title: home.mediaFilter === 2 ? qsTr("Clear audio history?")
+                : home.mediaFilter === 1 ? qsTr("Clear video history?") : qsTr("Clear history?")
+            message: qsTr("Your files, bookmarks and playback positions will be kept.")
+            destructiveAction: qsTr("Clear history")
+            onAccepted: {
+                if (home.mediaFilter) historyModel.clearType(home.mediaFilter === 2)
+                else historyModel.clear()
+            }
         }
     }
 }

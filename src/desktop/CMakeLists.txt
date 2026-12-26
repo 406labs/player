@@ -171,7 +171,7 @@ if(BUILD_TESTING)
     target_link_libraries(profile-tests PRIVATE Qt6::Core)
     add_test(NAME profile COMMAND profile-tests)
     add_executable(tvmaze-tests TVmazeTests.cpp TVmaze.cpp TVmaze.h)
-    target_link_libraries(tvmaze-tests PRIVATE Qt6::Network Qt6::Gui)
+    target_link_libraries(tvmaze-tests PRIVATE Qt6::Network Qt6::Quick)
     add_test(NAME tvmaze COMMAND tvmaze-tests)
     add_executable(playback-store-tests PlaybackStoreTests.cpp)
     target_link_libraries(playback-store-tests PRIVATE playback-store)
@@ -223,6 +223,7 @@ qt_add_resources(player-qt ui PREFIX "/" FILES Player.qml AudioPresentation.qml 
     update/stage-mac.sh update/relaunch-mac.sh update/windows.ps1 update/windows-msi.ps1 update/install-deb.sh update/install-appimage.sh
     ClipDrawer.qml SubtitleSyncPanel.qml SyncDrawer.qml SyncAdjustments.qml DriftControls.qml WaveTimeline.qml WaveControls.qml SyncButton.qml CueRow.qml PanelPopup.qml
     Timeline.qml Tools.qml Episodes.qml PipHandles.qml History.qml Navigation.qml Preferences.qml Shortcuts.qml UpdatesPage.qml
+    OnDemand.qml KeyNames.qml PlaybackMenu.qml
     WhatsNew.qml RELEASES.md
     InterfaceStyle.qml ControllerRail.qml AppearancePage.qml ControllerPage.qml PlaybackPage.qml
     VideoPage.qml AudioPage.qml EqualizerPresets.qml EqualizerBands.qml EqualizerDialog.qml DefaultPlayerCard.qml

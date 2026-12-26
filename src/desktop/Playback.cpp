@@ -40,6 +40,7 @@ static constexpr uint64_t backstepReply = 8;
 static constexpr uint64_t endReply = 9;
 // The number of the seek follows in the higher bits.
 static constexpr uint64_t seekReply = 10, positionReply = 11, endedReply = 12;
+// The equalizer's own requests have 13.
 static constexpr int seekShift = 8;
 
 // The names of the codecs mpv can decode. They come with its FFmpeg, so one player speaks for all.
@@ -1741,6 +1742,10 @@ void Playback::drain() {
         if (event->event_id == MPV_EVENT_AUDIO_RECONFIG) askForOutput(deck);
         if (event->event_id == MPV_EVENT_GET_PROPERTY_REPLY && event->reply_userdata == outputReply) {
             outputChanged(deck, *event);
+            continue;
+        }
+        if (event->event_id == MPV_EVENT_GET_PROPERTY_REPLY && event->reply_userdata == AudioEqualizer::layoutReply) {
+            deck.equalizer->answered(*event);
             continue;
         }
         if (event->event_id == MPV_EVENT_PROPERTY_CHANGE && event->reply_userdata == devicesReply) {

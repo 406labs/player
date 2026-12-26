@@ -1,7 +1,6 @@
         {
             auto *prefs = qmlContext(&root)->contextProperty("prefs").value<QObject *>();
-            auto *popup = item("settingsWindow");
-            if (!prefs || !popup) return false;
+            if (!prefs) return false;
             auto *style = qmlContext(&root)->contextProperty("ui").value<QObject *>();
             if (!until("new profiles start with Mono in System mode", [&] {
                 return style && style->property("selected").toInt() == 0 && style->property("mode").toInt() == 0;
@@ -9,7 +8,9 @@
             const auto previousSize = window.size();
             window.resize(960, 860);
             prefs->setProperty("appearance", QVariantMap{{"mode", 2}});
-            if (!QMetaObject::invokeMethod(popup, "open")) return false;
+            if (!callRoot("openSettings")) return false;
+            auto *popup = item("settingsWindow");
+            if (!popup) return false;
             auto shot = [&](const char *name) {
                 processSmokeEvents();
                 frame();
@@ -661,8 +662,8 @@
             if (!until("Updates shows automatic checks and a manual check", [&] {
                 return item("checkUpdates") && item("automaticUpdates") && item("automaticUpdates")->property("checked").toBool();
             }) || !shot("updates")) return false;
-            auto *shipped = root.findChild<QObject *>("settingsWhatsNew");
             click(item("showWhatsNew"), .5);
+            auto *shipped = root.findChild<QObject *>("settingsWhatsNew");
             if (!shipped || !until("Settings lists every version's notes", [&] {
                 return shipped->property("opened").toBool() && shipped->property("releases").toList().size() >= 4;
             }) || !shot("updates-whats-new")) return false;

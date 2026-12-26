@@ -1,7 +1,8 @@
         {
-            auto *news = root.findChild<QObject *>("whatsNew");
+            // Closing the notes unloads them, so look them up each time.
+            const auto news = [&] { return root.findChild<QObject *>("whatsNew"); };
             auto *context = qmlContext(&root)->engine()->rootContext();
-            if (!news || news->property("visible").toBool()) return false;
+            if (news()) { qCritical("FAIL the release notes are created before they open"); return false; }
             // Stand in for longer notes than any release has, keeping the shipped ones to put back.
             const auto shipped = context->contextProperty("releaseNotes");
             QByteArray text = "## 3.0.0 (2027-01-03)\n\nIntroduction.\n\n### Playback\n\n";
@@ -9,16 +10,16 @@
             text += "\n## 2.0.0 (2027-01-02)\n\n- Earlier\n\n## 1.0.0 (2027-01-01)\n\n- First\n";
             context->setContextProperty("releaseNotes", ReleaseNote::rows(ReleaseNote::parse(text)));
             const auto shown = [&] {
-                return news->property("opened").toBool() && news->property("releases").toList().size() == 3;
+                return news() && news()->property("opened").toBool() && news()->property("releases").toList().size() == 3;
             };
             if (!QMetaObject::invokeMethod(&root, "openWhatsNew") || !until("Help opens every version's notes", shown)) return false;
             player.open(originalFile);
             if (!until("a file opened over the notes closes them and plays", [&] {
-                return !news->property("visible").toBool() && player.loaded && player.position > .1;
+                return !news() && player.loaded && player.position > .1;
             })) return false;
             player.showHistory();
             if (!until("History returns without the notes", [&] {
-                return item("historyHome")->isVisible() && !news->property("visible").toBool();
+                return item("historyHome")->isVisible() && !news();
             })) return false;
             if (!QMetaObject::invokeMethod(&root, "openWhatsNew") || !until("Help opens the notes again", shown)) return false;
             auto *list = item("releaseList");
@@ -30,7 +31,7 @@
                 qualityPrefs->setProperty("appearance", QVariantMap{{"mode", mode}, {"selected", mode == 2 ? 0 : 3}});
                 if (mode == 1) window.resize(320, 200);
                 if (!until(mode == 2 ? "release notes follow the dark theme" : "release notes fit the smallest light window", [&] {
-                    auto *panel = news->property("background").value<QQuickItem *>();
+                    auto *panel = news()->property("background").value<QQuickItem *>();
                     return root.boundingRect().contains(panel->mapRectToScene(panel->boundingRect())) && list->height() > 20
                         && done->mapToScene({0, 0}).y() >= list->mapToScene({0, list->height()}).y()
                         && list->property("contentHeight").toReal() > list->height();
@@ -57,13 +58,13 @@
             if (!keyPress(Qt::Key_Tab) || !keyPress(Qt::Key_Tab)
                 || !until("Tab reaches Done", [&] { return done->hasActiveFocus(); })
                 || !keyPress(Qt::Key_Space) || !until("Done closes the notes", [&] {
-                return !news->property("visible").toBool();
+                return !news();
             })) return false;
             // Escape works with the default too.
             hints->setTabFocusBehavior(Qt::TabFocusBehavior(Qt::TabFocusTextControls | Qt::TabFocusListControls));
             if (!QMetaObject::invokeMethod(&root, "openWhatsNew") || !until("notes reopen", shown)
                 || !keyPress(Qt::Key_Escape) || !until("Escape closes the notes", [&] {
-                return !news->property("visible").toBool() && item("historyHome")->isVisible();
+                return !news() && item("historyHome")->isVisible();
             })) return false;
             hints->setTabFocusBehavior(tabs);
             context->setContextProperty("releaseNotes", shipped);

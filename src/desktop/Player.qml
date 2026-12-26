@@ -14,6 +14,7 @@ FocusScope {
     property bool showEpisodes: false
     onShowEpisodesChanged: {
         if (showEpisodes) {
+            episodes.load()
             feedback.dismiss()
             if (width < 602) side.opened = false
         }
@@ -34,8 +35,13 @@ FocusScope {
     onLoadedChanged: if (loaded && !keysInUse) video.forceActiveFocus()
     // The menu bar on Linux and Windows sets this while one of its menus has the keys.
     property bool menuBarOpen: false
-    readonly property bool keysInUse: keysBlocked || menuBarOpen || next.visible || toolPopup.visible || episodes.editing ||
-                                      syncPane.editing || wave.editing || clipDrawer.editingText
+    // Pages that open on demand. Until then their item is null.
+    readonly property bool episodesEditing: episodes.item?.editing ?? false
+    readonly property bool syncEditing: wave.item?.editing ?? false
+    readonly property bool clipTyping: clipDrawer.item?.editingText ?? false
+    readonly property real episodesEdge: episodes.shown ? episodes.item.x + episodes.item.width : 0
+    readonly property bool keysInUse: keysBlocked || menuBarOpen || next.visible || toolPopup.visible || episodesEditing ||
+                                      syncPane.editing || syncEditing || clipTyping
     LoggingCategory { id: focusLog; name: "player.focus" }
     readonly property Item focusItem: Window.activeFocusItem
     // The window's root item loses focus when another window takes the keyboard.
@@ -60,11 +66,12 @@ FocusScope {
         video.forceActiveFocus()
     }
     // The Settings window takes the keys while it has focus. Otherwise the player's shortcuts would fire there too.
-    readonly property bool keysBlocked: modalOpen || settings.focused || equalizerDialog.focused
-    readonly property bool modalOpen: home.modalOpen || downloads.visible || creationPanel.visible || navigation.visible || settings.embedded || equalizerDialog.embedded || actions.visible || help.visible || whatsNew.visible
+    readonly property bool keysBlocked: modalOpen || (settings.item?.focused ?? false) || (equalizerDialog.item?.focused ?? false)
+    readonly property bool modalOpen: home.modalOpen || downloads.shown || creationPanel.shown || navigation.visible || settingsOpen ||
+                                      (equalizerDialog.item?.embedded ?? false) || actions.shown || help.shown || whatsNew.shown
     // Full-size panels need the regular window. The track prompt fits either size.
     onModalOpenChanged: if (modalOpen && miniPlayer) shell.restore()
-    readonly property bool canControl: loaded && !episodes.editing && !syncPane.editing && !wave.editing && !clipDrawer.editingText && !keysBlocked && !next.visible
+    readonly property bool canControl: loaded && !episodesEditing && !syncPane.editing && !syncEditing && !clipTyping && !keysBlocked && !next.visible
     readonly property bool canCreateSubtitles: canControl && playback.hasVideo
     readonly property bool canStep: canControl || next.visible
     readonly property color accent: ui.accent
@@ -104,7 +111,7 @@ FocusScope {
     property bool pointerResting: false
     property bool pointerOverPicture: false
     readonly property bool pointerHidden: pointerOverPicture && loaded && playback.hasVideo && !compact &&
-                                          !keysBlocked && !next.visible && !actions.visible && !toolPopup.visible &&
+                                          !keysBlocked && !next.visible && !actions.shown && !toolPopup.visible &&
                                           !rail.dragging && (fullscreen ? !rail.expanded : pointerResting)
     function updatePointer(inside) {
         const p = pictureHover.point.position
@@ -160,20 +167,20 @@ FocusScope {
     // Keep the transcript available for a future revision. Visual sync is the only editor for now.
     readonly property bool transcriptEnabled: false
     PanelMotion { id: side }
-    PanelMotion { id: bottom }
+    PanelMotion { id: syncMotion }
     PanelMotion { id: clipMotion; opened: clips.editing }
     PanelMotion { id: episodeMotion; opened: root.showEpisodes && !root.compact }
     // The floating rail slides over the video, never resizing its framebuffer.
     PanelMotion { id: controlMotion; opened: !root.controlsIdle }
-    readonly property bool movingPanels: side.moving || episodeMotion.moving || bottom.moving || clipMotion.moving || railHeight.running
-    readonly property bool syncOpen: side.opened || bottom.opened
+    readonly property bool movingPanels: side.moving || episodeMotion.moving || syncMotion.moving || clipMotion.moving || railHeight.running
+    readonly property bool syncOpen: side.opened || syncMotion.opened
     readonly property bool editingMedia: syncOpen || clips.editing
-    readonly property real drawerInset: Math.max(wave.height * bottom.progress, clipDrawer.height * clipMotion.progress)
-    readonly property real editProgress: Math.max(side.progress, bottom.progress, clipMotion.progress)
+    readonly property real drawerInset: Math.max((wave.item?.height ?? 0) * syncMotion.progress, (clipDrawer.item?.height ?? 0) * clipMotion.progress)
+    readonly property real editProgress: Math.max(side.progress, syncMotion.progress, clipMotion.progress)
     onSyncOpenChanged: subtitleSync.setActive(syncOpen)
     function closeSync() {
         side.opened = false
-        bottom.opened = false
+        syncMotion.opened = false
     }
     function toggleAudioSync() {
         if (loaded && !compact && playback.hasVideo) openSync(true, true)
@@ -184,11 +191,12 @@ FocusScope {
         if (clips.editing) clips.toggle()
         feedback.dismiss()
         if (visual) {
-            if (bottom.opened && wave.audioSelected === audio) {
-                bottom.opened = false
+            const drawer = wave.load()
+            if (syncMotion.opened && drawer.audioSelected === audio) {
+                syncMotion.opened = false
             } else {
-                bottom.opened = true
-                wave.selectTrack(audio)
+                syncMotion.opened = true
+                drawer.selectTrack(audio)
                 return
             }
         } else {
@@ -253,7 +261,7 @@ FocusScope {
         TapHandler {
             enabled: root.loaded && !root.miniPlayer
             acceptedButtons: Qt.RightButton
-            onTapped: point => actions.popup(root, viewport.mapToItem(root, point.position))
+            onTapped: point => actions.load().popup(root, viewport.mapToItem(root, point.position))
         }
     }
     Loader {
@@ -266,33 +274,41 @@ FocusScope {
         x: parent.width - width * side.progress
         z: 3
         sourceComponent: SubtitleSyncPanel {
-            visual: bottom.opened
+            visual: syncMotion.opened
             onToggleVisual: root.openSync(true)
             onCloseRequested: root.openSync(false)
-            onLineRequested: time => wave.showLine(time)
+            onLineRequested: time => wave.load().showLine(time)
         }
     }
-    SyncDrawer {
-        id: wave; objectName: "visualSync"
-        enabled: bottom.opened; visible: opacity > 0; opacity: bottom.progress
-        width: parent.width
-        height: Math.min(291, Math.max(165, parent.height * .48), Math.max(96, parent.height - rail.height - 24))
-        y: parent.height - height * bottom.progress
-        z: 4
-        onCloseRequested: bottom.opened = false
+    OnDemand {
+        id: wave
+        SyncDrawer {
+            objectName: "visualSync"
+            enabled: syncMotion.opened; visible: opacity > 0; opacity: syncMotion.progress
+            width: parent.width
+            height: Math.min(291, Math.max(165, parent.height * .48), Math.max(96, parent.height - rail.height - 24))
+            y: parent.height - height * syncMotion.progress
+            z: 4
+            onCloseRequested: syncMotion.opened = false
+        }
     }
-    ClipDrawer {
-        id: clipDrawer; objectName: "clipDrawer"
-        enabled: clips.editing; visible: opacity > 0; opacity: clipMotion.progress
-        width: parent.width
-        y: parent.height - height * clipMotion.progress
-        z: 6
-        availableHeight: parent.height - rail.height
+    OnDemand {
+        id: clipDrawer
+        ClipDrawer {
+            objectName: "clipDrawer"
+            enabled: clips.editing; visible: opacity > 0; opacity: clipMotion.progress
+            width: parent.width
+            y: parent.height - height * clipMotion.progress
+            z: 6
+            availableHeight: parent.height - rail.height
+        }
     }
     Connections {
         target: clips
         function onChanged() {
-            if (clips.editing) root.closeSync()
+            if (!clips.editing) return
+            root.closeSync()
+            clipDrawer.load()
         }
     }
     onEditingMediaChanged: if (!editingMedia && loaded) video.forceActiveFocus()
@@ -348,20 +364,24 @@ FocusScope {
             onClicked: errorBanner.outputNotice ? playback.dismissOutputNotice() : playback.dismissError()
         }
     }
-    Episodes {
-        id: episodes; objectName: "leftPanel"
-        enabled: episodeMotion.opened; visible: opacity > 0; opacity: episodeMotion.progress
-        width: Math.min(281, parent.width); height: parent.height - root.drawerInset
-        x: width * (episodeMotion.progress - 1)
-        z: 4
-        onCloseRequested: root.showEpisodes = false
-        accent: root.accent
+    OnDemand {
+        id: episodes
+        Episodes {
+            objectName: "leftPanel"
+            enabled: episodeMotion.opened; visible: opacity > 0; opacity: episodeMotion.progress
+            width: Math.min(281, parent.width); height: parent.height - root.drawerInset
+            x: width * (episodeMotion.progress - 1)
+            z: 4
+            onCloseRequested: root.showEpisodes = false
+            accent: root.accent
+        }
     }
     TapHandler {
         enabled: root.showEpisodes
         onTapped: event => {
             const p = event.position
-            if (!episodes.contains(episodes.mapFromItem(root, p)) &&
+            const panel = episodes.item
+            if (!panel.contains(panel.mapFromItem(root, p)) &&
                 !rail.episodesControl.contains(rail.episodesControl.mapFromItem(root, p)))
                 root.showEpisodes = false
         }
@@ -380,7 +400,7 @@ FocusScope {
         // Dock each sidebar when the controller still has room. On narrow
         // windows the left panel slides over the video like the right one.
         readonly property real rightInset: parent.width >= 620 ? syncPane.width * side.progress : 0
-        x: Math.min(episodes.width * episodeMotion.progress, Math.max(0, parent.width - rightInset - 320))
+        x: Math.min((episodes.item?.width ?? 0) * episodeMotion.progress, Math.max(0, parent.width - rightInset - 320))
         width: parent.width - x - rightInset
         y: parent.height - root.drawerInset - height * reveal
         Behavior on height {
@@ -393,7 +413,7 @@ FocusScope {
         transcriptEnabled: root.transcriptEnabled
         onDownloadRequested: downloads.open()
         onCreationRequested: root.openCreation()
-        onCreationSaveRequested: creationPanel.show(true)
+        onCreationSaveRequested: creationPanel.load().show(true)
         onSyncRequested: visual => root.openSync(visual)
         onAudioSyncRequested: root.toggleAudioSync()
         objectName: "tools"
@@ -406,315 +426,53 @@ FocusScope {
         visible: root.pip
         videoHeight: rail.y
     }
-    EqualizerPresets { id: presets }
-    Menu {
+    KeyNames { id: keyNames }
+    OnDemand {
         id: actions
-        objectName: "playbackMenu"
-        margins: 6; padding: 6
-        width: Math.min(root.width - 2 * margins, help.mac ? 312 : 344)
-        height: Math.min(implicitHeight, root.height - 2 * margins)
-        dim: false
-        component MenuPanel: Rectangle {
-            radius: 12; color: ui.dark ? ui.surface(.085) : ui.button
-            border.color: ui.track
-        }
-        background: MenuPanel {}
-        component Divider: MenuSeparator {
-            horizontalPadding: 8; verticalPadding: 4
-            contentItem: Rectangle { implicitHeight: 1; color: ui.dark ? ui.track : ui.border }
-        }
-        component Command: MenuItem {
-            id: command
-            required property string glyph
-            property string keys: ""
-            readonly property bool active: enabled && (highlighted || down)
-            horizontalPadding: 9
-            // Video adds Aspect ratio and Save screenshot, and audio adds Equalizer. Tighter
-            // rows keep the whole menu inside the default window.
-            verticalPadding: menu !== actions ? 5 : playback.hasVideo ? 2 : root.hasAudio ? 3 : 5
-            hoverEnabled: true
-            opacity: enabled ? 1 : .45
-            background: Rectangle {
-                radius: 6
-                color: command.active ? ui.accent : "transparent"
-            }
-            contentItem: Item {
-                implicitHeight: Math.max(18, caption.implicitHeight)
-                Glyph {
-                    width: 17; height: 17; anchors.verticalCenter: parent.verticalCenter
-                    visible: !command.checkable || command.checked
-                    symbol: command.glyph; ink: command.active ? ui.accentInk : ui.text
-                }
-                Text {
-                    id: caption
-                    x: 26; width: hint.x - x - (hint.text ? 10 : 0)
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: command.text; textFormat: Text.PlainText; wrapMode: Text.Wrap
-                    font.pixelSize: 13; font.weight: Font.Medium
-                    color: command.active ? ui.accentInk : ui.text
-                }
-                Text {
-                    id: hint
-                    anchors { right: parent.right; verticalCenter: parent.verticalCenter }
-                    text: command.keys; font.pixelSize: 12
-                    color: command.active ? ui.accentInk : ui.muted
-                }
-            }
-        }
-
-        Command { glyph: "folder"; text: qsTr("Open file…"); keys: help.primary + "O"; onTriggered: playback.chooseFile() }
-        Command { glyph: "history"; text: qsTr("Playback history"); keys: help.primaryShift + "H"; onTriggered: playback.showHistory() }
-        // Entries that need the full window stay off in picture in picture, as in the menu bar.
-        Command {
-            objectName: "menuEpisodes"; glyph: "episodes"; text: qsTr("Episodes"); keys: help.primary + "E"
-            enabled: !root.compact; onTriggered: root.showEpisodes = !root.showEpisodes
-        }
-        Command {
-            objectName: "menuJump"; glyph: "target"; text: qsTr("Time, chapters and bookmarks…")
-            keys: help.primary + "J"; onTriggered: navigation.show()
-        }
-        // Each submenu supplies its own row in the playback menu.
-        component PlaybackSubmenu: Menu {
-            required property string rowName
-            required property string glyph
-            required property real preferredWidth
-            property bool showRow: true
-            margins: 6; padding: 6; dim: false
-            width: Math.min(root.width - 2 * margins, preferredWidth)
-            height: Math.min(implicitHeight, root.height - 2 * margins)
-            background: MenuPanel {}
-        }
-        delegate: Command {
-            objectName: subMenu ? subMenu.rowName : ""
-            glyph: subMenu ? subMenu.glyph : ""
-            visible: !!subMenu && subMenu.showRow
-            enabled: visible && subMenu.enabled
-            height: visible ? implicitHeight : 0
-            palette.windowText: active ? ui.accentInk : ui.text
-        }
-        PlaybackSubmenu {
-            rowName: "menuSpeed"; glyph: "speed"; preferredWidth: 240
-            title: qsTr("Playback speed · %1").arg(playback.speedText)
-            Command { glyph: "earlier"; text: qsTr("Slower (−1×)"); keys: help.alt + "↓"; onTriggered: playback.adjustSpeed(-1, false) }
-            Command { glyph: "later"; text: qsTr("Faster (+1×)"); keys: help.alt + "↑"; onTriggered: playback.adjustSpeed(1, false) }
-            Command { glyph: "earlier"; text: qsTr("Slower (−0.1×)"); keys: help.altShift + "↓"; onTriggered: playback.adjustSpeed(-1, true) }
-            Command { glyph: "later"; text: qsTr("Faster (+0.1×)"); keys: help.altShift + "↑"; onTriggered: playback.adjustSpeed(1, true) }
-            Divider {}
-            Command { objectName: "menuNormalSpeed"; glyph: "undo"; text: qsTr("Normal speed (1.000×)"); keys: help.resetSpeedKeys; onTriggered: playback.speed = 1 }
-        }
-        PlaybackSubmenu {
-            rowName: "menuAspect"; glyph: "video"; preferredWidth: 150
-            title: qsTr("Aspect ratio")
-            showRow: playback.hasVideo
-            Repeater {
-                model: playback.aspectRatios
-                Command {
-                    required property int index
-                    required property string modelData
-                    objectName: "menuAspect_" + index
-                    text: modelData; glyph: "tick"; indicator: null
-                    checkable: true; autoExclusive: true
-                    checked: playback.aspectIndex === index
-                    onTriggered: playback.chooseAspect(index)
-                }
-            }
-        }
-        PlaybackSubmenu {
-            rowName: "menuEqualizer"; glyph: "sliders"; preferredWidth: 312
-            title: qsTr("Equalizer")
-            showRow: root.hasAudio
-            Repeater {
-                model: presets.choices
-                Command {
-                    id: preset
-                    required property var modelData
-                    objectName: "menuPreset_" + modelData.key
-                    text: modelData.key === "custom" ? qsTr("Custom…") : modelData.name
-                    Accessible.description: modelData.description
-                    glyph: "tick"; indicator: null
-                    checkable: true; autoExclusive: true
-                    checked: prefs.equalizer === modelData.key
-                    verticalPadding: root.height < 260 ? 1 : 7
-                    contentItem: Item {
-                        implicitHeight: titleText.implicitHeight + detail.implicitHeight
-                        Glyph {
-                            width: 17; height: 17
-                            visible: preset.checked
-                            symbol: preset.glyph; ink: titleText.color
-                        }
-                        Text {
-                            id: titleText
-                            x: 24; width: parent.width - x
-                            text: preset.text; textFormat: Text.PlainText
-                            font.pixelSize: 13; font.weight: Font.DemiBold
-                            color: preset.active ? ui.accentInk : ui.text
-                        }
-                        Text {
-                            id: detail
-                            objectName: "presetDescription"
-                            x: titleText.x; y: titleText.implicitHeight; width: titleText.width
-                            text: preset.modelData.description
-                            textFormat: Text.PlainText; wrapMode: Text.Wrap
-                            font.pixelSize: 12
-                            color: preset.active ? ui.accentInk : ui.muted
-                        }
-                    }
-                    onTriggered: {
-                        prefs.equalizer = modelData.key
-                        if (modelData.key === "custom") equalizerDialog.open()
-                    }
-                }
-            }
-        }
-        PlaybackSubmenu {
-            rowName: "menuSubtitles"; glyph: "cc"; preferredWidth: help.mac ? 268 : 304
-            title: qsTr("Subtitles")
-            Command {
-                objectName: "menuOpenSubtitle"; glyph: "folder"; text: qsTr("Open subtitle file…")
-                keys: help.primaryShift + "O"; onTriggered: playback.chooseSubtitles()
-            }
-            Command {
-                objectName: "menuFindSubtitles"; glyph: "search"; text: qsTr("Find subtitles online…")
-                keys: help.primaryShift + "D"; onTriggered: downloads.open()
-            }
-            Command {
-                objectName: "menuCreate"; glyph: "cc"; text: qsTr("Create subtitles…")
-                visible: playback.hasVideo; enabled: visible; height: visible ? implicitHeight : 0
-                onTriggered: root.openCreation()
-            }
-            Divider {}
-            Command {
-                visible: root.transcriptEnabled; enabled: visible && !root.compact; height: visible ? implicitHeight : 0
-                glyph: "history"; text: qsTr("Subtitle timing…"); keys: help.primaryAlt + "S"; onTriggered: root.openSync(false)
-            }
-            Command {
-                objectName: "menuVisualSync"; glyph: "audio"; text: qsTr("Subtitle and audio sync…"); keys: help.primary + "S"
-                enabled: !root.compact; onTriggered: root.openSync(true)
-            }
-        }
-        PlaybackSubmenu {
-            rowName: "menuSleep"; glyph: "sleep"; preferredWidth: 270
-            title: sleepTimer.remaining ? qsTr("Sleep timer · %1").arg(sleepTimer.remaining) : qsTr("Sleep timer")
-            Repeater {
-                model: sleepTimer.options
-                Command {
-                    required property int index
-                    required property string modelData
-                    objectName: "menuSleep_" + index
-                    readonly property bool chosen: sleepTimer.choice === index
-                    // The chosen option shows what is left, and keeps up while the menu is open.
-                    text: chosen && sleepTimer.remaining ? modelData + " · " + sleepTimer.remaining : modelData
-                    glyph: "tick"; indicator: null
-                    checkable: true; autoExclusive: true
-                    checked: chosen
-                    onTriggered: {
-                        sleepTimer.choose(index)
-                        // A click sets checked itself, which would end the binding.
-                        checked = Qt.binding(() => chosen)
-                    }
-                }
-            }
-        }
-        // After the submenus, so their rows stay in view in a small window.
-        Command {
-            objectName: "menuLoop"; glyph: "loop"; keys: "L"
-            text: abLoop.looping ? qsTr("Clear loop") : abLoop.pending ? qsTr("Mark loop end") : qsTr("Mark loop start")
-            enabled: !clips.editing; onTriggered: abLoop.cycle()
-        }
-        Divider {}
-        Command {
-            glyph: "previous"; text: (segments.dismissed & 1) ? qsTr("Restore intro") : qsTr("Dismiss intro")
-            onTriggered: segments.toggle(1)
-        }
-        Command {
-            glyph: "next"; text: (segments.dismissed & 2) ? qsTr("Restore outro") : qsTr("Dismiss outro")
-            onTriggered: segments.toggle(2)
-        }
-        Divider {}
-        Command {
-            objectName: "menuScreenshot"
-            visible: playback.hasVideo; enabled: visible; height: visible ? implicitHeight : 0
-            glyph: "camera"; text: qsTr("Save screenshot"); keys: "C"
-            onTriggered: root.saveScreenshot()
-        }
-        // Each range exports straight to the clips folder in the format chosen beside it.
-        component ClipPreset: Menu {
-            id: range
-            required property string range
-            required property string glyph
-            property bool available: clips.canExport && !clips.running
-            margins: 6; padding: 6; dim: false
-            width: Math.min(root.width - 2 * margins, 280)
-            height: Math.min(implicitHeight, root.height - 2 * margins)
-            background: MenuPanel {}
-            Repeater {
-                model: clips.formats
-                Command {
-                    required property var modelData
-                    objectName: "menuClip_" + range.range + "_" + modelData.mode
-                    glyph: modelData.mode === 2 ? "audio" : modelData.mode === 3 ? "export" : "video"
-                    text: modelData.title
-                    onTriggered: root.quickClip(range.range, modelData.mode)
-                }
-            }
-        }
-        PlaybackSubmenu {
-            rowName: "menuClip"; glyph: "scissors"; preferredWidth: 260
-            title: qsTr("Export clip")
-            enabled: !root.compact && (clips.canExport || clips.editing)
-            delegate: Command {
-                glyph: subMenu ? subMenu.glyph : ""
-                objectName: subMenu ? "menuClip_" + subMenu.range : ""
-                enabled: !!subMenu && subMenu.available
-                palette.windowText: active ? ui.accentInk : ui.text
-            }
-            ClipPreset { range: "line"; glyph: "cc"; title: qsTr("Current subtitle line") }
-            ClipPreset { range: "last10"; glyph: "history"; title: qsTr("Last 10 seconds") }
-            ClipPreset { range: "last20"; glyph: "history"; title: qsTr("Last 20 seconds") }
-            ClipPreset { range: "last60"; glyph: "history"; title: qsTr("Last 60 seconds") }
-            ClipPreset {
-                range: "bookmarks"; glyph: "bookmark"; title: qsTr("Between bookmarks")
-                available: clips.canUseBookmarks
-            }
-            Divider {}
-            Command {
-                objectName: "menuClipCustom"
-                glyph: "scissors"; text: clips.editing ? qsTr("Close clip editor") : qsTr("Custom…")
-                keys: help.primaryAlt + "E"; enabled: clips.canExport || clips.editing; onTriggered: clips.toggle()
-            }
-        }
-        Command { glyph: "markStart"; text: qsTr("Mark clip start"); keys: help.alt + "["; enabled: !root.compact && clips.canExport; onTriggered: clips.markStart() }
-        Command { glyph: "markEnd"; text: qsTr("Mark clip end"); keys: help.alt + "]"; enabled: !root.compact && clips.canExport; onTriggered: clips.markEnd() }
-        Divider {}
-        Command { glyph: "sliders"; text: qsTr("Settings…"); keys: help.primary + ","; onTriggered: settings.open() }
-        Command { objectName: "menuHelp"; glyph: "keyboard"; text: qsTr("Keyboard shortcuts"); keys: help.primary + "/"; onTriggered: help.open() }
+        PlaybackMenu { objectName: "playbackMenu"; host: root; names: keyNames }
     }
-    OpenSubtitlesPanel {
+    OnDemand {
         id: downloads
-        objectName: "onlinePanel"
-        onSettingsRequested: { close(); settings.page = 5; settings.open() }
+        OpenSubtitlesPanel {
+            objectName: "onlinePanel"
+            onSettingsRequested: { close(); root.showSettings(5) }
+        }
     }
-    Shortcuts { id: help; accent: root.accent; transcriptEnabled: root.transcriptEnabled }
-    WhatsNew { id: whatsNew; objectName: "whatsNew"; releases: releaseNotes }
+    OnDemand {
+        id: help
+        Shortcuts { names: keyNames; accent: root.accent; transcriptEnabled: root.transcriptEnabled }
+    }
+    OnDemand {
+        id: whatsNew
+        // The largest page, and one that always opens at the top.
+        keep: false
+        WhatsNew { objectName: "whatsNew"; releases: releaseNotes }
+    }
     Navigation { id: navigation; shortcutsEnabled: root.canControl; accent: root.accent }
-    readonly property bool settingsOpen: settings.embedded
+    readonly property bool settingsOpen: settings.item?.embedded ?? false
+    // The page on screen, or -1 while Settings is closed.
+    readonly property int settingsPage: settings.shown ? settings.item.page : -1
     function openSettings() { settings.open() }
-    function closeSettings() { settings.close() }
-    function openAbout() {
-        settings.page = 7
+    function showSettings(page) {
+        settings.load().page = page
         settings.open()
     }
+    function closeSettings() { settings.close() }
+    function openAbout() { showSettings(7) }
     function checkUpdates() {
         openAbout()
         updater.check()
     }
     function openDownloads() { downloads.open() }
-    function openCreation() { creationPanel.show(false) }
-    CreateSubtitles {
+    function openCreation() { creationPanel.load().show(false) }
+    OnDemand {
         id: creationPanel
-        objectName: "createPanel"
-        onSettingsRequested: settings.openModels()
+        CreateSubtitles {
+            objectName: "createPanel"
+            onSettingsRequested: settings.load().openModels()
+        }
     }
+    function openEqualizer() { equalizerDialog.open() }
     function openShortcuts() { help.open() }
     function openWhatsNew() { whatsNew.open() }
     function jumpToTime() { navigation.show() }
@@ -731,8 +489,8 @@ FocusScope {
     readonly property bool canQuickClip: canControl && !compact && clips.canExport && !clips.running
     readonly property bool canClipBookmarks: canQuickClip && clips.canUseBookmarks
     readonly property var clipFormats: clips.formats
-    readonly property bool visualSyncOpen: bottom.opened && !wave.audioSelected
-    readonly property bool audioSyncOpen: bottom.opened && wave.audioSelected
+    readonly property bool visualSyncOpen: syncMotion.opened && !wave.item.audioSelected
+    readonly property bool audioSyncOpen: syncMotion.opened && wave.item.audioSelected
     AudioPalette {
         id: audioPalette
         objectName: "audioPalette"
@@ -745,11 +503,13 @@ FocusScope {
             restoreMode: Binding.RestoreNone
         }
     }
-    Preferences { id: settings }
-    EqualizerDialog {
+    OnDemand { id: settings; Preferences {} }
+    OnDemand {
         id: equalizerDialog
-        // It opens from a menu that has closed by now, so the keys would have nowhere to go.
-        onEmbeddedChanged: if (!embedded && root.loaded) video.forceActiveFocus()
+        EqualizerDialog {
+            // It opens from a menu that has closed by now, so the keys would have nowhere to go.
+            onEmbeddedChanged: if (!embedded && root.loaded) video.forceActiveFocus()
+        }
     }
     PanelPopup {
         id: next
@@ -913,7 +673,7 @@ FocusScope {
         property bool dismissed: true
         readonly property bool running: creation.busy
         anchors { left: parent.left; bottom: clipStatus.visible ? clipStatus.top : rail.top
-                  leftMargin: (episodes.visible ? episodes.x + episodes.width : 0) + (root.compact ? 12 : 24)
+                  leftMargin: root.episodesEdge + (root.compact ? 12 : 24)
                   bottomMargin: clipStatus.visible ? 8 : root.compact ? 12 : 24 }
         visible: root.loaded && !root.miniPlayer && !root.modalOpen && !toolPopup.visible && !next.visible && (running || !dismissed)
         spacing: 4
@@ -935,7 +695,7 @@ FocusScope {
             ToolTip.visible: hovered && !!ToolTip.text; ToolTip.delay: 400
             ToolTip.text: creation.error || [creation.status, creation.timeLeft].filter(Boolean).join("\n") || subtitleTranslation.resultTitle || transcription.resultTitle
             Accessible.description: ToolTip.text
-            onClicked: creationPanel.show(!creation.error)
+            onClicked: creationPanel.load().show(!creation.error)
         }
         OverlayPill {
             objectName: "generationDismiss"
@@ -959,7 +719,7 @@ FocusScope {
         objectName: "clipStatus"
         property bool cancelled: false
         anchors { left: parent.left; bottom: rail.top
-                  leftMargin: (episodes.visible ? episodes.x + episodes.width : 0) + (root.compact ? 12 : 24)
+                  leftMargin: root.episodesEdge + (root.compact ? 12 : 24)
                   bottomMargin: root.compact ? 12 : 24 }
         visible: root.loaded && !root.miniPlayer && !clips.editing && !root.modalOpen && (clips.running || !!clips.output || !!clips.error)
         spacing: 4
@@ -998,7 +758,7 @@ FocusScope {
     FeedbackCard {
         id: feedback
         objectName: "feedback"
-        leftInset: episodes.visible ? episodes.x + episodes.width : 0
+        leftInset: root.episodesEdge
         compact: root.compact
         accent: root.accent
         Connections {
@@ -1006,7 +766,7 @@ FocusScope {
             function onMediaChanging() {
                 feedback.dismiss()
                 toolPopup.close()
-                if (!episodes.openingEpisode) root.showEpisodes = false
+                if (!episodes.item?.openingEpisode) root.showEpisodes = false
                 navigation.close()
                 downloads.close()
                 whatsNew.close()
@@ -1034,12 +794,12 @@ FocusScope {
                ? (rail.height + 8) * rail.reveal * (1 - root.editProgress) * 100 / root.height : 0
     }
     Shortcut {
-        objectName: "escape"; sequence: "Escape"; enabled: !next.visible && !toolPopup.visible && !root.keysBlocked && !home.editing && !wave.editing && !clipDrawer.editingText
+        objectName: "escape"; sequence: "Escape"; enabled: !next.visible && !toolPopup.visible && !root.keysBlocked && !home.editing && !root.syncEditing && !root.clipTyping
         onActivated: {
-            if (wave.gesture) wave.cancelDrag()
-            else if (wave.drifting) wave.endDrift()
+            if (wave.item?.gesture) wave.item.cancelDrag()
+            else if (wave.item?.drifting) wave.item.endDrift()
             else if (root.showEpisodes) root.showEpisodes = false
-            else if (bottom.opened) bottom.opened = false
+            else if (syncMotion.opened) syncMotion.opened = false
             else if (side.opened) root.openSync(false)
             else if (clips.editing) clips.toggle()
             else shell.restore()
@@ -1052,8 +812,8 @@ FocusScope {
     Shortcut {
         objectName: "toggleVisualSync"; sequence: "Ctrl+S"; enabled: root.canToggleSync; autoRepeat: false
         onActivated: {
-            if (bottom.opened) bottom.opened = false
-            else root.openSync(true, !subtitleSync.hasTrack && wave.hasAudio)
+            if (syncMotion.opened) syncMotion.opened = false
+            else root.openSync(true, !subtitleSync.hasTrack && wave.load().hasAudio)
         }
     }
     Shortcut {
@@ -1138,11 +898,11 @@ FocusScope {
     }
     Shortcut { sequences: ["F", "Meta+Ctrl+F"]; enabled: root.canControl; onActivated: shell.toggleFullscreen() }
     Shortcut {
-        sequence: "Ctrl+F"; enabled: root.canControl || (wave.editing && !root.keysBlocked && !next.visible)
-        onActivated: if (bottom.opened) wave.focusSearch(); else shell.toggleFullscreen()
+        sequence: "Ctrl+F"; enabled: root.canControl || (root.syncEditing && !root.keysBlocked && !next.visible)
+        onActivated: if (syncMotion.opened) wave.item.focusSearch(); else shell.toggleFullscreen()
     }
     Shortcut {
-        objectName: "undoSyncShift"; sequence: "Ctrl+Z"; enabled: root.canControl && bottom.opened && !wave.gesture && subtitleSync.canUndo
+        objectName: "undoSyncShift"; sequence: "Ctrl+Z"; enabled: root.canControl && syncMotion.opened && !wave.item.gesture && subtitleSync.canUndo
         onActivated: subtitleSync.undo()
     }
 }

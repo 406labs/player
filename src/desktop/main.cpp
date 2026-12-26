@@ -742,6 +742,7 @@ int main(int argc, char **argv) {
     engine.addImageProvider("frames", images);
     auto *stills = new HistoryStills;
     engine.addImageProvider("history", stills);
+    engine.addImageProvider("tvmaze", new TVmazeImages(tvmaze.cacheDirectory()));
     // Outstanding image responses can retain the provider past engine teardown.
     // Drain it after the window closes, while Qt's JPEG plugin is still loaded.
     const auto drainStills = qScopeGuard([stills] { stills->shutdown(); });
@@ -810,7 +811,7 @@ int main(int argc, char **argv) {
     std::unique_ptr<UiWatchdog> watchdog;
     const auto stallLog = qEnvironmentVariable("PLAYER_QT_STALL_LOG");
     if (!stallLog.isEmpty())
-        watchdog = std::make_unique<UiWatchdog>(stallLog, ui->findChild<QQuickItem *>("settingsWindow"));
+        watchdog = std::make_unique<UiWatchdog>(stallLog, ui);
     if (offscreen) return runSmoke(context, surface, *control, *window, *ui, player, args.value("capture"), soakSeconds, benchmark);
     QObject::connect(&app, &QCoreApplication::aboutToQuit, &player, [&player] {
         player.settledPosition();

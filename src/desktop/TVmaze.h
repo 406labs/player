@@ -1,10 +1,21 @@
 #pragma once
 
 #include <QObject>
+#include <QQuickImageProvider>
 #include <QVariant>
 #include <memory>
 
 class QNetworkAccessManager;
+
+// Decodes downloaded pictures just large enough to cover the size they are shown at. Qt's own
+// loader would also enlarge the ones that are smaller than that.
+class TVmazeImages final : public QQuickImageProvider {
+public:
+    explicit TVmazeImages(const QString &directory) : QQuickImageProvider(Image), directory(directory) {}
+    QImage requestImage(const QString &id, QSize *size, const QSize &requested) override;
+private:
+    const QString directory;
+};
 
 class TVmaze final : public QObject {
     Q_OBJECT
@@ -19,6 +30,7 @@ class TVmaze final : public QObject {
 public:
     explicit TVmaze(QString cacheDirectory = {}, QNetworkAccessManager *transport = nullptr);
     ~TVmaze() override;
+    QString cacheDirectory() const;
     QVariantMap options() const;
     bool enabled() const;
     bool needsProgress() const;

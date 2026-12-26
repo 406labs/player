@@ -11,10 +11,12 @@ Column {
     readonly property bool offered: updater.phase === "available"
     readonly property bool manual: updater.phase === "manual"
 
-    WhatsNew {
+    OnDemand {
         id: whatsNew
-        objectName: "settingsWhatsNew"
-        parent: Overlay.overlay
+        WhatsNew {
+            objectName: "settingsWhatsNew"
+            parent: Overlay.overlay
+        }
     }
     SettingsText { title: true; text: qsTr("Updates") }
     SettingsCard {
@@ -72,7 +74,7 @@ Column {
                 text: updater.notes.length ? qsTr("What’s New in %1").arg(updater.available) : qsTr("What’s New")
                 onClicked: {
                     // Versions the update would bring come first, then the ones this copy ships with.
-                    whatsNew.releases = updater.notes.map(note => Object.assign({upcoming: true}, note)).concat(releaseNotes)
+                    whatsNew.load().releases = updater.notes.map(note => Object.assign({upcoming: true}, note)).concat(releaseNotes)
                     whatsNew.open()
                 }
             }
