@@ -514,4 +514,23 @@
                 return false;
             }
             qInfo("PASS the sleep timer changes no setting");
+            // mpv first estimates these files at well under their 30 seconds. The last fade waits for the real end.
+            for (const char *name : {"Estimated/Jingle.mp3", "Estimated/Jingle.aac"}) {
+                if (!play(name, 15)) return false;
+                timer.choose(SleepTimer::Episodes1);
+                double start = -1;
+                if (!until("the last file's fade is placed", [&] {
+                    const auto match = QRegularExpression("sleepfade:[^\\]]*st=([0-9.]+)").match(QString::fromUtf8(filters(player.handle())));
+                    if (match.hasMatch()) start = match.captured(1).toDouble();
+                    return start >= 0;
+                })) return false;
+                if (start < 24.5) {
+                    qCritical() << "FAIL the sleep fade follows the estimated length" << name << start << player.duration;
+                    return false;
+                }
+                qInfo() << "PASS the sleep fade covers the real end of" << name << start;
+                timer.choose(SleepTimer::Off);
+                if (!until("the timer is off after the estimated length check", [&] { return !timer.active() && !fading(); })) return false;
+                player.togglePause();
+            }
         }

@@ -24,6 +24,7 @@
 #include <QElapsedTimer>
 #include <QEnterEvent>
 #include <QGuiApplication>
+#include <QRegularExpression>
 #include <QIcon>
 #include <QJSValue>
 #include <QOffscreenSurface>

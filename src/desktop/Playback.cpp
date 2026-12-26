@@ -959,6 +959,10 @@ void Playback::fileLoaded(std::optional<double> blendStart) {
     }
     const bool equalized = !blendStart && active->equalizer->begin(!audioTracks.isEmpty());
     if (!hasVideo) {
+        // Some audio files, such as MP3s that don't store their length, only have an
+        // estimate, which mpv corrects once its demuxer reaches the end. Reading this far
+        // ahead finds the end before the crossfade or the sleep timer's fade is placed.
+        mpv_set_property_string(handle(), "file-local-options/demuxer-readahead-secs", "30");
         // File tags are distinct from stream names and the filename used for navigation.
         auto tag = [this](const char *key) {
             char *value = mpv_get_property_string(handle(), key);
@@ -1161,6 +1165,20 @@ void Playback::dropNext() {
     silence(*next->deck);
     next.reset();
 }
+// An audio file's length is final once mpv's demuxer has read to its end. Video files
+// store theirs, and keep mpv's usual short read-ahead.
+bool Playback::endKnown() const {
+    if (hasVideo) return true;
+    mpv_node state;
+    if (mpv_get_property(active->client.get(), "demuxer-cache-state", MPV_FORMAT_NODE, &state) < 0) return false;
+    bool reached = false;
+    if (state.format == MPV_FORMAT_NODE_MAP)
+        for (int i = 0; i < state.u.list->num; ++i)
+            if (QByteArray(state.u.list->keys[i]) == "eof" && state.u.list->values[i].format == MPV_FORMAT_FLAG)
+                reached = state.u.list->values[i].u.flag;
+    mpv_free_node_contents(&state);
+    return reached;
+}
 void Playback::updateBlend() {
     if (!loaded || hasVideo || completed) return;
     // mpv reports the end of a track before its last sound is heard. Ending the blend
@@ -1186,6 +1204,8 @@ void Playback::updateBlend() {
         return;
     }
     if (!next->loaded || (next->cueing && !next->cued)) return;
+    // The fades need the real end, not an estimate that mpv corrects later.
+    if (!endKnown()) return;
     // A correction to the duration or a late start needs other fades.
     if (!next->cued || next->setting != crossfade || std::abs(next->ending - duration) > .1 || left < next->length - .5) {
         cueNext(left);
@@ -1355,6 +1375,8 @@ void Playback::updateSleep() {
     }
     // The last file fades out by its own time, so a seek back plays at full level until the fade.
     if (!sleep.stopsAfterThisFile() || duration <= 0 || (sleepFade && std::abs(sleepFade->end - duration) < .1)) return;
+    // Placed by an estimated end, the fade would silence the rest of the file.
+    if (!endKnown()) return;
     const double length = qMin(5., duration / 2);
     sleepFade = SleepFade{true, duration, {{active, Crossfade::sleepOut(duration - length, length)}}};
     placeSleepFade();
