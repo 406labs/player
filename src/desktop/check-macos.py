@@ -1,7 +1,6 @@
-"""Resolve leftover framework references in the staged, unsigned Qt test bundle."""
+"""Resolve leftover references in a Mac bundle, then fail unless it is self-contained and opens on its minimum macOS."""
 from pathlib import Path
 import os
-import platform
 import plistlib
 import re
 import subprocess
@@ -15,6 +14,30 @@ def run(*args):
 def version(value):
     parts = tuple(map(int, value.split(".")))
     return parts + (0,) * (3 - len(parts))
+
+
+def load_commands(binaries):
+    """Every line of the binaries' load commands, as (binary, command, words)."""
+    command = None
+    for line in run("otool", "-l", *binaries).splitlines():
+        name = re.sub(r"( \(architecture \w+\))?:$", "", line)
+        words = line.split()
+        if name in binaries:
+            binary = name
+        elif words[:1] == ["cmd"]:
+            command = words[1]
+        else:
+            yield binary, command, words
+
+
+def search_paths(binaries):
+    found = {}
+    for binary, command, words in load_commands(binaries):
+        if command == "LC_RPATH" and words[:1] == ["path"]:
+            path = " ".join(words[1:-2])
+            if path.startswith("/") and not path.startswith(("/usr/lib/", "/System/Library/")):
+                found.setdefault(binary, []).append(path)
+    return found
 
 
 def check(app):
@@ -51,47 +74,33 @@ def check(app):
             local = "@loader_path/" + os.path.relpath(target, binary.parent)
             run("install_name_tool", "-change", dep, local, binary)
 
+    # Homebrew and Xcode leave absolute search paths behind. Nothing here needs them.
+    for binary, paths in search_paths(binaries).items():
+        for path in paths:
+            run("install_name_tool", "-delete_rpath", path, binary)
+
     # MacInfo.plist.in records the deployment target Player was built for. The bundle
     # declares that minimum and no other, so every binary inside has to run there.
     path = contents / "Info.plist"
     info = plistlib.loads(path.read_bytes())
-    release = os.environ.get("MACOSX_DEPLOYMENT_TARGET")
-    target = release or info.get("LSMinimumSystemVersion")
+    target = os.environ.get("MACOSX_DEPLOYMENT_TARGET") or info.get("LSMinimumSystemVersion")
     if not target:
         raise SystemExit("Bundle declares no minimum macOS. Rebuild it or set MACOSX_DEPLOYMENT_TARGET")
     needs = {}
-    command = None
-    for line in run("otool", "-l", *binaries).splitlines():
-        name = re.sub(r"( \(architecture \w+\))?:$", "", line)
-        words = line.split()
-        if name in binaries:
-            binary = name
-        elif words[:1] == ["cmd"]:
-            command = words[1]
-        elif len(words) == 2 and (words[0] == "minos" or (words[0], command) == ("version", "LC_VERSION_MIN_MACOSX")):
+    for binary, command, words in load_commands(binaries):
+        if len(words) == 2 and (words[0] == "minos" or (words[0], command) == ("version", "LC_VERSION_MIN_MACOSX")):
             needs[binary] = max(needs.get(binary, "0"), words[1], key=version)
     if not needs:
         raise SystemExit("Cannot determine the minimum macOS version")
     needs["Info.plist"] = info.get("LSMinimumSystemVersion", "0")
     newer = sorted((b for b in needs if version(needs[b]) > version(target)), key=lambda b: version(needs[b]), reverse=True)
-
-    def listed(found):
-        return ", ".join(f"{Path(b).name} {needs[b]}" for b in found[:5]) + (f" and {len(found) - 5} more" if len(found) > 5 else "")
-    if release and newer:
-        raise SystemExit(f"Bundle requires macOS {needs[newer[0]]}, above the deployment target of {target}: {listed(newer)}")
-    # Check Player, the thumbnail extension and our helpers even on local builds.
-    own = [b for b in newer if Path(b).parent.name == "MacOS" or Path(b) in helpers]
-    if own:
-        raise SystemExit(f"Player was built for a newer macOS than its minimum of {target}: {listed(own)}")
     if newer:
-        # Homebrew builds libraries for the Mac they are installed on. Only a release check
-        # proves the declared minimum, so this bundle must still open here.
-        print(f"warning: {len(newer)} bundled libraries were built for a newer macOS than Player's minimum of {target}: "
-              f"{listed(newer)}.\nThis local build is only verified on this Mac, macOS {platform.mac_ver()[0]}. "
-              "A release check sets MACOSX_DEPLOYMENT_TARGET and fails instead.", file=sys.stderr)
-    info["LSMinimumSystemVersion"] = target
-    path.write_bytes(plistlib.dumps(info))
-    print("Minimum macOS", info["LSMinimumSystemVersion"])
+        listed = ", ".join(f"{Path(b).name} {needs[b]}" for b in newer[:5]) + (f" and {len(newer) - 5} more" if len(newer) > 5 else "")
+        raise SystemExit(f"Bundle requires macOS {needs[newer[0]]}, above Player's minimum of {target}: {listed}")
+    if info.get("LSMinimumSystemVersion") != target:
+        info["LSMinimumSystemVersion"] = target
+        path.write_bytes(plistlib.dumps(info))
+    print("Minimum macOS", target)
 
 
 if __name__ == "__main__":

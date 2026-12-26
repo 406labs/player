@@ -11,17 +11,9 @@ app="$out/Player Dev.app"
 mkdir "$app"
 ditto "$source_app/Contents" "$app/Contents"
 helpers="$app/Contents/Helpers"
-mkdir -p "$helpers"
-for tool in ffmpeg ffprobe; do
-    cp -L "$(command -v "$tool")" "$helpers/$tool"
-    chmod u+w "$helpers/$tool"
-done
-install_name_tool -add_rpath "$(brew --prefix qtsvg)/lib" "$app/Contents/MacOS/Player Dev"
-macdeployqt "$app" -qmldir="$here" -no-strip -no-codesign -libpath="$(brew --prefix)/lib" \
-    -executable="$helpers/ffmpeg" -executable="$helpers/ffprobe" -executable="$helpers/player-whisper" -executable="$helpers/player-translate" \
-    -executable="$app/Contents/PlugIns/PlayerThumbnails.appex/Contents/MacOS/PlayerThumbnails"
+# The build has already bundled the libraries, with bundle-macos.py.
 python3 "$here/check-macos.py" "$app"
-# macdeployqt rewrites load paths. Sign after the last binary modification.
+# Sign after the last binary modification.
 bash "$here/sign-macos.sh" "$app"
 PATH=/usr/bin:/bin "$helpers/ffmpeg" -version >/dev/null
 PATH=/usr/bin:/bin "$helpers/ffprobe" -version >/dev/null
