@@ -7,7 +7,9 @@ import os
 from pathlib import Path
 import plistlib
 import shutil
+import signal
 import subprocess
+import sys
 import tempfile
 import zipfile
 
@@ -221,6 +223,8 @@ def main():
         baselines = {v: sha for v, sha in baselines.items() if sha == checksum}
         if not baselines:
             raise ValueError("Local baseline does not match a published package")
+    # Let a stopped rehearsal clean up too.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit("Interrupted"))
     for base, expected in baselines.items():
         rehearse(args, suffix, base, expected)
 
@@ -243,7 +247,11 @@ def rehearse(args, suffix, base, expected):
             linux(root, old, new, base)
         elif args.platform == "macOS":
             archive = f"Player-{NEXT}-{suffix}" if args.successor else "Player-Qt-local.zip"
-            mac(root, old, preview / archive, base, args.successor)
+            try:
+                mac(root, old, preview / archive, base, args.successor)
+            finally:
+                # Before the folder goes, because a deleted app stays registered.
+                run("/bin/sh", HERE.parent / "macos/unregister-thumbnails.sh", root / "Player.app")
         else:
             windows(root, old, preview / "Player-local.zip", base)
 

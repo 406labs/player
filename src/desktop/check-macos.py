@@ -22,10 +22,11 @@ def check(app):
     frameworks = contents / "Frameworks"
     archs = run("lipo", "-archs", next((contents / "MacOS").glob("Player*"))).split()
     helpers = [contents / "Helpers" / name for name in ("player-whisper", "player-translate")]
-    for helper in helpers:
-        if not helper.is_file() or not os.access(helper, os.X_OK):
-            raise SystemExit(f"Missing subtitle helper: {helper}")
-        run("lipo", helper, "-verify_arch", *archs)
+    extension = contents / "PlugIns/PlayerThumbnails.appex/Contents/MacOS/PlayerThumbnails"
+    for program in (*helpers, extension):
+        if not program.is_file() or not os.access(program, os.X_OK):
+            raise SystemExit(f"Missing subtitle helper or Quick Look extension: {program}")
+        run("lipo", program, "-verify_arch", *archs)
     # Batch otool calls so inspecting all plugins is inexpensive.
     binaries = [str(p) for p in contents.rglob("*")
                 if not p.is_symlink() and p.is_file()

@@ -394,6 +394,19 @@ codesign --force --sign - ".build/qt-macos/Player Dev.app"
 open ".build/qt-macos/Player Dev.app"
 ```
 
+This bundle has no Quick Look extension, so it doesn't add Finder thumbnails. macOS lists the extension of every app that has been launched in System Settings → General → Login Items & Extensions, and keeps it there after the app is deleted. The build leaves `PlayerThumbnails.appex` beside the bundle instead. For a development copy with thumbnails, stage the build into a new folder, then open the copy:
+
+```sh
+bash src/desktop/stage-macos.sh ".build/qt-macos/Player Dev.app" .build/staged
+open ".build/staged/Player Dev.app"
+```
+
+The scripts that run a staged or packaged copy take it off the list again when they finish, even after a failure. They never touch apps in `/Applications` or `~/Applications`. To clean up by hand, give this script the full path of a build, which may already be deleted:
+
+```sh
+sh src/desktop/macos/unregister-thumbnails.sh "/path/to/Player Dev.app"
+```
+
 ### Windows 11 ARM64 in UTM
 
 Use an up-to-date MSYS2 CLANGARM64 shell from the repository root. The following commands build a native ARM64 executable and select the software renderer for this shell only.
