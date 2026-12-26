@@ -47,11 +47,12 @@ jobs:
           persist-credentials: false
       # Only pushes to main save the cache, so pull requests start from main's objects
       # and don't push each other's out of the repository's 10 GB cache.
+      # The slash ends the runner name, so ubuntu-24.04 never restores ubuntu-24.04-arm's objects.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .ccache
-          key: ccache-${{ matrix.os }}-${{ github.sha }}
-          restore-keys: ccache-${{ matrix.os }}-
+          key: ccache-${{ matrix.os }}/${{ github.sha }}
+          restore-keys: ccache-${{ matrix.os }}/
       - name: Match the tag to the packaged version
         if: github.ref_type == 'tag'
         shell: bash
@@ -173,7 +174,7 @@ jobs:
         if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         with:
           path: .ccache
-          key: ccache-${{ matrix.os }}-${{ github.sha }}
+          key: ccache-${{ matrix.os }}/${{ github.sha }}
       # The upgrade rehearsal and the installer checks take about 3 minutes and test the
       # packaging and update scripts. Pull requests run them only when they change those.
       - name: Decide whether to rehearse Windows upgrades
