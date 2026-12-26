@@ -8,6 +8,8 @@ struct mpv_handle;
 
 // A gain, five bands and a limiter inside mpv. Levels change while
 // a track plays, because replacing the filters drops a few milliseconds of sound.
+// Surround on fewer speakers uses the limiter with no bands set too, since the
+// channels add up to more than full level.
 class AudioEqualizer {
 public:
     // Bass, low mids, mids, presence and treble, in dB.
@@ -43,16 +45,23 @@ public:
     // mpv rebuilds its filters on a seek or a track change, and then returns to the
     // levels last written. Write the current ones first, or remove flat filters.
     void commit();
-    // A new output device resets the levels too, but doesn't hide a removal.
+    // A new output device resets the levels too, and it or a new track can change whether
+    // the channels are mixed.
     void outputChanged();
+    // The filter that mixes a layout down for an output as mpv would. Empty if no output
+    // channel gets more than one full channel. Both are mpv's names, such as "5.1(side)".
+    static QByteArray mixdown(const QByteArray &from, const QByteArray &to);
 
 private:
     bool write();
-    bool needed() const { return !sound.flat() || level != 0; }
+    bool needed() const { return !sound.flat() || level != 0 || !mix.isEmpty(); }
+    bool stale() const { return !(written == sound) || writtenGain != level || writtenMix != mix || writtenCeiling != ceiling(); }
+    QByteArray property(const char *name) const;
     bool send(const char *filter, const char *option, const QByteArray &value);
     double ceiling() const;
     mpv_handle *const mpv;
     Sound sound, written;
+    QByteArray mix, writtenMix;
     Levels applied{};
     double volume = 1, appliedCeiling = 1, writtenCeiling = 1;
     double level = 0, appliedGain = 0, writtenGain = 0;

@@ -186,7 +186,7 @@ Each preset has a short description in the submenu. In **Settings → Playback �
 
 **Custom** opens your saved bands in a dialog. In the mini player or picture in picture, the dialog opens in its own window. You can also adjust the bands in **Settings → Playback → Audio** with **Custom** selected. Tune bass (60 Hz), low mids (250 Hz), mids (1 kHz), presence (3.5 kHz) and treble (10 kHz) by up to 12 dB either way. Drag a band, or focus it and use the arrow keys to move it 1 dB at a time. **Reset bands** returns every band to 0 dB.
 
-Player remembers your choice and keeps your Custom levels when you switch presets. Player limits the loudest peaks so a boost doesn’t distort. At full volume, that can make loud passages quieter, so leave the volume a little lower for the strongest effect. The music visualizer keeps following the original sound.
+Player remembers your choice and keeps your Custom levels when you switch presets. Player limits the loudest peaks so a boost doesn’t distort. At full volume, that can make loud passages quieter, so leave the volume a little lower for the strongest effect. Surround audio on fewer speakers, such as 5.1 on headphones, adds up to more than the file’s own level, so its loudest peaks are limited on **Flat** too. Real surround output keeps all its channels. The music visualizer keeps following the original sound.
 
 ### Even loudness between videos
 
