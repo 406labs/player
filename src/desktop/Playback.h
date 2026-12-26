@@ -270,7 +270,18 @@ private:
     void restoreTracks();
     int externalTrack(const QString &path) const;
     void stepFrame(bool back);
+    // mpv seeks to the current frame when the decoder changes back. Its restart counts once mpv has
+    // confirmed the change, since an earlier step can leave one behind.
     void restoreDecoder();
+    enum class DecoderSeek { No, Requested, Started } decoderSeek = DecoderSeek::No;
+    QTimer decoderTimeout;
+    // Asks without waiting, since mpv can be waiting for a picture from this thread.
+    void askForSeeking();
+    void decoderSettled(const mpv_event &event);
+    // Playback was asked to start during that seek, so it starts after it.
+    bool resumeAfterDecoder = false;
+    // Whether the viewer has playback paused, or nothing when mpv can't tell.
+    std::optional<bool> pausedNow() const;
     QByteArray savedDecoder;
     bool backstepAfterRestart = false;
     // False when mpv can't decode the audio track. The one that was playing then plays on.
