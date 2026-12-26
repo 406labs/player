@@ -87,7 +87,8 @@ void AudioWaveform::waveform(double start, double span) {
 
 void AudioWaveform::decode() {
     if (!pending) return;
-    const auto args = input(player.mediaPath(), selectedTrack(player.audioTracks), true);
+    const auto track = selectedTrack(player.audioTracks);
+    const auto args = input(player.mediaPath(), track, true);
     if (args.isEmpty()) {
         pending.reset();
         message = tr("Select a local audio track.");
@@ -97,10 +98,7 @@ void AudioWaveform::decode() {
     const auto range = *pending;
     message = tr("Reading audio…");
     emit changed();
-    extract(this, process, QStringList{"-ss", QString::number(range.start, 'f', 3)} + args +
-            // Raw samples carry no times. Fill a late start or gap with silence so that
-            // each sample's place gives its time.
-            QStringList{"-t", QString::number(range.length), "-vn", "-af", "aresample=async=1:first_pts=0", "-ac", "1", "-ar", "8000", "-f", "s16le", "pipe:1"},
+    extract(this, process, timedAudio(args, origin(track, player.startTime()), 8000, range.start, range.length) << "pipe:1",
             [this, range](const QByteArray &data) {
         pending.reset();
         Buffer buffer{range, {}, {}};

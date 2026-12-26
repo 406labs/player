@@ -673,7 +673,7 @@ int main(int argc, char **argv) {
     QObject::connect(&player, &Playback::mediaChanging, &translation, &LocalTranslation::clear);
     const auto setSource = [&] {
         translation.setSource(player.mediaPath(), player.subtitleTracks);
-        transcription.setSource(player.mediaPath(), player.hasVideo, player.duration, player.audioTracks);
+        transcription.setSource(player.mediaPath(), player.hasVideo, player.duration, player.audioTracks, player.startTime());
         creation.setMedia(player.mediaPath(), player.hasVideo, player.audioTracks, player.subtitleTracks);
     };
     QObject::connect(&player, &Playback::mediaChanging, &transcription, &LocalTranscription::clear);

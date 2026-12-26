@@ -314,7 +314,8 @@ void SubtitleSync::detectDrift() {
 }
 
 bool SubtitleSync::listen() {
-    const auto args = input(player.mediaPath(), selectedTrack(player.audioTracks), true);
+    const auto track = selectedTrack(player.audioTracks);
+    const auto args = input(player.mediaPath(), track, true);
     if (args.isEmpty()) return false;
     const unsigned request = ++detection;
     listening = true;
@@ -351,9 +352,9 @@ bool SubtitleSync::listen() {
         finish(code == 0 && status == QProcess::NormalExit);
     });
     QTimer::singleShot(300000, process, [process] { if (process->state() != QProcess::NotRunning) process->kill(); });
-    process->start("ffmpeg", QStringList{"-nostdin", "-v", "error", "-threads", "1", "-protocol_whitelist", "file,pipe"} + args +
-        QStringList{"-vn", "-af", "highpass=f=300,lowpass=f=3400,aresample=async=1:first_pts=0", "-ac", "1",
-                    "-ar", QString::number(DriftDetect::sampleRate), "-f", "s16le", "pipe:1"});
+    process->start("ffmpeg", QStringList{"-nostdin", "-v", "error", "-threads", "1", "-protocol_whitelist", "file,pipe"} +
+        timedAudio(args, origin(track, player.startTime()), DriftDetect::sampleRate, 0, 0, "highpass=f=300,lowpass=f=3400") +
+        QStringList{"pipe:1"});
     return true;
 }
 

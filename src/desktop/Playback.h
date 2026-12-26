@@ -87,6 +87,8 @@ public:
     ABLoop abLoop{*this};
     Loudness loudness{[this](double dB, bool rewrite) { return applyLoudness(dB, rewrite); }};
     const QString &mediaPath() const { return file; }
+    // The file's own timestamp at position 0.
+    double startTime() const { return demuxerStart; }
     SubtitleTiming timing() const { return record.subtitleTiming(subtitleKey); }
     QString videoPolicy() const { return videoCompletion; }
     QString audioPolicy() const { return audioCompletion; }

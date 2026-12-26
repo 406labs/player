@@ -112,6 +112,13 @@ ffmpeg -nostdin -loglevel error -i "$tmp/Sync/Bursts.mkv" -map 0:v -c copy "$tmp
 # The audio stream starts 0.4 s after the video, so its tone at 6 s plays at 6.4 s.
 ffmpeg -nostdin -loglevel error -i "$tmp/Sync/Silent.mkv" -itsoffset 0.4 -f lavfi -i "$(tones 6 | sed 's/d=12$/d=11.5/')" \
   -map 0:v -map 1:a -c:v copy -c:a flac "$tmp/Sync/Late.mkv"
+# A recording whose sound starts 0.4 s after the picture and switches from stereo to 5.1
+# at 4 s. TS files can be joined. Its tones play at 2.4, 6.4 and 9.4 s.
+ffmpeg -nostdin -loglevel error -f lavfi -i 'color=red:size=64x36:rate=25:duration=4' -itsoffset 0.4 -f lavfi -i "$(tones 2 | sed 's/d=12$/d=3.6/')" \
+  -c:v mpeg2video -c:a ac3 -ac 2 -f mpegts "$tmp/stereo.part"
+ffmpeg -nostdin -loglevel error -f lavfi -i 'color=red:size=64x36:rate=25:duration=8' -f lavfi -i "$(tones 2.4 5.4 | sed 's/d=12$/d=8/')" \
+  -af 'pan=5.1|FC=c0|FL=c0|FR=c0' -c:v mpeg2video -c:a ac3 -output_ts_offset 4 -f mpegts "$tmp/surround.part"
+cat "$tmp/stereo.part" "$tmp/surround.part" > "$tmp/Sync/Switch.ts"
 # Longer than one decoded buffer, with a single tone before the part being viewed.
 ffmpeg -nostdin -loglevel error -f lavfi -i 'color=red:size=64x36:rate=1:duration=240' -f lavfi -i "$(tones 100 | sed 's/d=12$/d=240/')" \
   -c:v libx264 -preset ultrafast -pix_fmt yuv420p -c:a flac "$tmp/Sync/Long.mkv"
