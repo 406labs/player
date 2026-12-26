@@ -126,6 +126,15 @@ QStringList ClipFormat::arguments(const QDir &stage) const {
     // that. These are the layouts TTA can have, so the filter names those two and leaves the rest alone.
     if (audioCodec == "tta")
         soundFilters << "aformat=channel_layouts=mono|stereo|2.1|quad|5.0|5.1|6.1(back)|7.1(wide-side)";
+    if (mode != Video) {
+        // Apple's players close a gap in the sound, which puts the rest early, so fill it with silence. FFmpeg
+        // rebuilds these filters when a recording changes channel layout, and would miss a gap in the same place.
+        // As in MediaExtraction::timedAudio, a loopback decoder feeds a second filter that is never rebuilt.
+        // A file without a picture starts at its first sound, so there a late start needs silence too.
+        args << "-map" << QString("%1:%2").arg(external ? 1 : 0).arg(audioStream) << "-af" << soundFilters.join(',')
+             << "-c:a" << "pcm_f32le" << "-f" << "null" << "-" << "-dec" << "0:0" << "-filter_complex"
+             << QString("[dec:0]aresample=async=1%1[sound]").arg(mode == Joined ? "" : ":first_pts=0");
+    }
 
     auto media = [&](bool video, bool audio, const QString &file) {
         if (lead > 0) args << "-ss" << seconds(lead);
@@ -136,12 +145,10 @@ QStringList ClipFormat::arguments(const QDir &stage) const {
                  << "-pix_fmt" << "yuv420p";
         } else args << "-vn";
         if (audio) {
-            args << "-map" << QString("%1:%2").arg(external ? 1 : 0).arg(audioStream)
-                 << "-c:a" << "aac";
+            args << "-map" << "[sound]" << "-c:a" << "aac";
             // At this quality mono and stereo take about as much space as at 192 kbit/s, or up to twice as much.
             if (steadyQuality) args << "-q:a" << "4";
             else args << "-b:a" << "192k";
-            args << "-af" << soundFilters.join(',');
         } else args << "-an";
         args << "-sn" << "-dn" << "-movflags" << "+faststart" << "-n" << stage.filePath(file);
     };
