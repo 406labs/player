@@ -80,7 +80,7 @@ private:
     int selectedSubtitle = 0;
     QString audioTitle, error, output;
     double markedStart = -1, markedEnd = -1, step = 1./30., progress = 0;
-    bool editing = false, armed = false, cancelling = false, quick = false;
+    bool editing = false, armed = false, cancelling = false, quick = false, probing = false;
     QTimer previewTimer;
     QElapsedTimer elapsed;
     SubtitleTiming timing;
@@ -107,5 +107,7 @@ private:
     bool configure(QString name, int mode, int subtitle);
     bool apply(QString name, int mode, int subtitle);
     void launch(const QString &directory);
+    // Finds how early to start reading, then exports.
+    void run();
     void finish(bool success);
 };

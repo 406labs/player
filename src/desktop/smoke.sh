@@ -85,6 +85,9 @@ INTRO
 ffmpeg -nostdin -loglevel error -stream_loop 2 -i "$tmp/Episode 2.mkv" -f ffmetadata -i "$tmp/intro.txt" \
   -map 0 -map_chapters 1 -t 32 -c copy "$tmp/Season 2/Intro.mkv"
 ffmpeg -nostdin -loglevel error -i "$tmp/Episode 2.mkv" -vn -c:a copy "$tmp/Season 2/Audio only.m4a"
+# A recording without a keyframe index, whose only keyframes are 12 seconds apart.
+mkdir "$tmp/Broadcast"
+ffmpeg -nostdin -loglevel error -i "$tmp/Season 2/Intro.mkv" -map 0:v -map 0:a:0 -c copy "$tmp/Broadcast/Recording.ts"
 mkdir "$tmp/Music"
 cp "$tmp/Season 2/Audio only.m4a" "$tmp/Music/Prelude.m4a"
 cp "$tmp/Episode 2.mkv" "$tmp/Music/Scene.mkv"

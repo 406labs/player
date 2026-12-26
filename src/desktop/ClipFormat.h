@@ -23,6 +23,10 @@ struct ClipFormat {
     bool styled = false;
     Mode mode = Joined;
     double scanEnd = 0;
+    // MPEG-TS and MPEG-PS files don't list their keyframes, so FFmpeg's seek can land after the one
+    // the picture needs. Reading then starts lead seconds before the clip, and FFmpeg drops the rest.
+    bool indexed = true;
+    double lead = 0;
 
     static bool supportsText(const QString &codec);
     // FFmpeg turns ASS styles into <font> tags sized for the original video, which an SRT
@@ -31,6 +35,11 @@ struct ClipFormat {
     QList<Mode> modes() const;
     QString validate() const;
     QStringList outputs() const;
+    // Moves lead further back. Returns whether FFmpeg has to check that a keyframe follows it.
+    bool extendLead();
+    // Prints a packet when there is a keyframe between lead and the start of the clip.
+    QStringList keyframeCheck() const;
+    static bool foundKeyframe(const QByteArray &output);
     QStringList arguments(const QDir &stage) const;
     // Publish the whole directory only after all output files have been verified.
     QString publish(QTemporaryDir &stage) const;

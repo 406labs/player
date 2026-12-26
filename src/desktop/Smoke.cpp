@@ -2545,6 +2545,31 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
                 !differentGlyphs("external Chinese SRT with a Latin font")) return false;
             qualityPrefs->resetSubtitles();
         }
+        {
+            // The clip has a picture only if the export starts reading before the keyframe it needs.
+            const QDir broadcast(QFileInfo(originalFile).dir().filePath("Broadcast"));
+            auto &clips = *qobject_cast<ClipExport *>(qmlContext(&root)->contextProperty("clips").value<QObject *>());
+            player.open(broadcast.filePath("Recording.ts"));
+            if (!until("recording loaded", [&] { return player.loaded && player.hasVideo && player.title == "Recording.ts"; })) return false;
+            if (!player.paused) player.togglePause();
+            player.seek(22.);
+            if (!until("recording between keyframes", [&] { return std::abs(player.position - 22.) < .1; })) return false;
+            clips.quickExport("last2", ClipFormat::Joined, broadcast.path());
+            clips.cancel();
+            if (!until("cancelling while the export looks for a keyframe leaves nothing", [&] {
+                return !clips.running() && clips.property("error").toString() == "Export cancelled." &&
+                       broadcast.entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot) == QStringList{"Recording.ts"};
+            })) return false;
+            clips.dismiss();
+            clips.quickExport("last2", ClipFormat::Joined, broadcast.path());
+            if (!until("clip from a recording exported", [&] { return !clips.running(); })) return false;
+            const QDir clip(clips.property("output").toString());
+            player.open(clip.filePath(clip.dirName() + ".mp4"));
+            if (!until("clip from a recording has its picture", [&] {
+                return player.loaded && player.hasVideo && std::abs(player.duration - 2) < .15;
+            })) return false;
+            clips.dismiss();
+        }
 #include "AudioSyncChecks.inc"
 #include "CrossfadeChecks.inc"
 #include "SleepTimerChecks.inc"
