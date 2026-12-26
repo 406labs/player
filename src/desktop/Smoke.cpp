@@ -242,6 +242,20 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         qCritical().noquote() << "FAIL" << name << player.error << "time" << player.position << "/" << player.duration;
         return false;
     };
+    // mpv takes a pause a moment after Player sends it, and only then reports the time it stopped at.
+    const auto stopped = [&](const char *name) {
+        double last = -1;
+        QElapsedTimer still;
+        return until(name, [&] {
+            int paused = 0;
+            double time = -1;
+            mpv_get_property(player.handle(), "pause", MPV_FORMAT_FLAG, &paused);
+            mpv_get_property(player.handle(), "time-pos", MPV_FORMAT_DOUBLE, &time);
+            if (!still.isValid() || !paused || time != last || std::abs(player.position - time) > .001) still.start();
+            last = time;
+            return player.paused && still.elapsed() > 100;
+        });
+    };
     const auto waitForSlide = [&](const char *name, auto check) {
         SlideClock clock;
         return until(name, check, &clock);

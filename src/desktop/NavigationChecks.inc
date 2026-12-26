@@ -65,6 +65,7 @@
                 };
                 const auto stepBack = [&] {
                     if (!player.paused) player.togglePause();
+                    if (!stopped("playback stops before a step back")) return false;
                     const double from = player.position;
                     navigation->frame(-1);
                     return until("a step back before resuming", [&] {
