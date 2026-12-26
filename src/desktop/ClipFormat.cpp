@@ -121,6 +121,12 @@ QStringList ClipFormat::arguments(const QDir &stage) const {
     // The filters end the clip instead of -t. Close to the end of a file, -t can leave FFmpeg waiting forever
     // for sound that it has read but no longer needs.
     const QString trim = "trim=end=" + seconds(range.end - range.start + lead);
+    QStringList soundFilters = {'a' + trim};
+    // FFmpeg doesn't name the layout of TTA sound with one or five channels, and its AAC encoder rejects
+    // that. These are the layouts TTA can have, so the filter names those two and leaves the rest alone.
+    if (audioCodec == "tta")
+        soundFilters << "aformat=channel_layouts=mono|stereo|2.1|quad|5.0|5.1|6.1(back)|7.1(wide-side)";
+
     auto media = [&](bool video, bool audio, const QString &file) {
         if (lead > 0) args << "-ss" << seconds(lead);
         args << "-map_metadata" << "-1" << "-map_chapters" << "-1";
@@ -135,7 +141,7 @@ QStringList ClipFormat::arguments(const QDir &stage) const {
             // At this quality mono and stereo take about as much space as at 192 kbit/s, or up to twice as much.
             if (steadyQuality) args << "-q:a" << "4";
             else args << "-b:a" << "192k";
-            args << "-af" << 'a' + trim;
+            args << "-af" << soundFilters.join(',');
         } else args << "-an";
         args << "-sn" << "-dn" << "-movflags" << "+faststart" << "-n" << stage.filePath(file);
     };
