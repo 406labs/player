@@ -118,12 +118,15 @@ QStringList ClipFormat::arguments(const QDir &stage) const {
     // A distinct, unseeked input keeps captions that span the start of the cut.
     if (!subtitle.isEmpty()) args << "-i" << subtitle;
 
+    // The filters end the clip instead of -t. Close to the end of a file, -t can leave FFmpeg waiting forever
+    // for sound that it has read but no longer needs.
+    const QString trim = "trim=end=" + seconds(range.end - range.start + lead);
     auto media = [&](bool video, bool audio, const QString &file) {
         if (lead > 0) args << "-ss" << seconds(lead);
-        args << "-t" << seconds(range.end - range.start) << "-map_metadata" << "-1" << "-map_chapters" << "-1";
+        args << "-map_metadata" << "-1" << "-map_chapters" << "-1";
         if (video) {
             args << "-map" << QString("0:%1").arg(videoStream) << "-c:v" << "libx264" << "-preset" << "fast"
-                 << "-crf" << "18" << "-threads" << "2" << "-vf" << "scale=trunc(iw/2)*2:trunc(ih/2)*2"
+                 << "-crf" << "18" << "-threads" << "2" << "-vf" << trim + ",scale=trunc(iw/2)*2:trunc(ih/2)*2"
                  << "-pix_fmt" << "yuv420p";
         } else args << "-vn";
         if (audio) {
@@ -132,6 +135,7 @@ QStringList ClipFormat::arguments(const QDir &stage) const {
             // At this quality mono and stereo take about as much space as at 192 kbit/s, or up to twice as much.
             if (steadyQuality) args << "-q:a" << "4";
             else args << "-b:a" << "192k";
+            args << "-af" << 'a' + trim;
         } else args << "-an";
         args << "-sn" << "-dn" << "-movflags" << "+faststart" << "-n" << stage.filePath(file);
     };
