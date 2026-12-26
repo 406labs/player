@@ -48,7 +48,8 @@ struct ClipFormat {
     // Lists the AAC encoder's options, which show whether it needs steadyQuality.
     static QStringList encoderCheck();
     static bool needsSteadyQuality(const QByteArray &output);
-    QStringList arguments(const QDir &stage) const;
+    // The FFmpeg runs that make the clip, in order. The sound comes first.
+    QList<QStringList> exports(const QDir &stage) const;
     // Publish the whole directory only after all output files have been verified.
     QString publish(QTemporaryDir &stage) const;
 };
