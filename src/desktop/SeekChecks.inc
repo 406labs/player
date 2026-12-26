@@ -65,6 +65,23 @@
             })) return false;
             player.togglePause();
             if (!until("playback resumes from the last seek", [&] { return !player.paused && player.position > 4.2; })) return false;
+            {
+                // Each save waits for the disk, so a pause gets one, with the time mpv stopped at.
+                int saves = 0;
+                const auto counting = QObject::connect(&player, &Playback::progressSaved, &player, [&] { ++saves; });
+                player.togglePause();
+                QElapsedTimer since;
+                since.start();
+                if (!until("a pause is saved where playback stopped", [&] {
+                    double time = -1;
+                    return since.elapsed() > 300 && mpv_get_property(player.handle(), "time-pos", MPV_FORMAT_DOUBLE, &time) >= 0 &&
+                        std::abs(PlaybackStore().load(originalFile).position - time) < .001;
+                })) return false;
+                QObject::disconnect(counting);
+                if (saves != 1) { qWarning("FAIL a pause is saved once: %d times", saves); return false; }
+                qInfo("PASS a pause is saved once");
+                player.togglePause();
+            }
             player.togglePause();
             player.seek(1);
             player.skip(5);
