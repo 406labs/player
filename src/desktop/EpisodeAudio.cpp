@@ -1,5 +1,6 @@
 #include "FingerprintLibrary.h"
 #include "MediaExtraction.h"
+#include <QBuffer>
 #include <QCryptographicHash>
 #include <QDeadlineTimer>
 #include <QDir>
@@ -303,9 +304,22 @@ public:
         auto saved = library.cached(r);
         if (!saved.words.isEmpty()) return saved;
         const double offset = scanStart(ending,r.duration);
-        const auto pcm = run("ffmpeg",QStringList{"-v","error","-nostdin","-threads","1","-protocol_whitelist","file,pipe"} +
-            MediaExtraction::timedAudio({"-i",r.path,"-map","0:"+QString::number(r.track.stream)},r.start,11025,
-                                        offset,ending ? 600 : 900) + QStringList{"pipe:1"});
+        const auto read = [&](const QString &filters) {
+            return run("ffmpeg",QStringList{"-v","error","-nostdin","-threads","1","-protocol_whitelist","file,pipe"} +
+                MediaExtraction::timedAudio({"-i",r.path,"-map","0:"+QString::number(r.track.stream)},r.start,11025,
+                                            offset,ending ? 600 : 900,filters) + QStringList{"pipe:1"});
+        };
+        auto pcm = read({});
+        // Sound that is inverted in one channel is only in the difference.
+        if (QBuffer mono(&pcm); mono.open(QIODevice::ReadOnly) && !pcm.isEmpty() && MediaExtraction::faint(mono)) {
+            auto difference = read(MediaExtraction::difference(11025));
+            QBuffer other(&difference);
+            if (mono.seek(0) && other.open(QIODevice::ReadOnly) && MediaExtraction::cancelled(mono,other)) {
+                mono.close();
+                other.close();
+                pcm.swap(difference);
+            }
+        }
         if (pcm.isEmpty() || stopped()) return {};
         auto words = fingerprint(pcm);
         if (words.size()<=180 || stopped() || !r.sameFile(Recording::fromFile(r.path,r.track,r.duration))) return {};

@@ -284,6 +284,11 @@ int main(int argc,char **argv) {
         const auto drop=QString("noise=drop=gte(pts*tb\\,%1)*lt(pts*tb\\,%2)").arg(from).arg(to);
         CHECK(make(name,{},pcm+QStringList{"-bsf:a",drop}) && placed(timed(name,220),19,137));
     }
+    // One channel is the inverse of the other, which mono silences. Its fingerprint still matches
+    // the theme that the other episodes taught.
+    CHECK(QProcess::execute("ffmpeg",{"-nostdin","-loglevel","error","-i",dir.filePath(names[1]),
+        "-af","pan=stereo|c0=c0|c1=-1*c0","-c:a","flac",dir.filePath("Series S01E12.mka")})==0);
+    CHECK(check(analyze(dir.filePath("Series S01E12.mka"),{0,0,1,""},220,{},lateCache,generation,1),1));
     // Filter support straddles the cuts. If either pair is too noisy,
     // a third independent recording must establish the theme.
     test(1,{},cache);

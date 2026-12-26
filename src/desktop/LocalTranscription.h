@@ -72,7 +72,8 @@ private:
     bool current() const;
     void stop(const QString &reason = {});
     void prepare();
-    void extract();
+    // Mono, or only what mono leaves out.
+    void extract(bool difference = false);
     void decode();
     void finish(const QString &language);
     bool reuse();
