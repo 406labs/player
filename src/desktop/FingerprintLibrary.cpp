@@ -42,13 +42,6 @@ bool Recording::sameFile(const Recording &other) const {
     return path == other.path && size == other.size && modified == other.modified && track.stream == other.track.stream;
 }
 
-bool Recording::accepts(const Track &other) const {
-    auto requested = normalized(other.language), stored = normalized(track.language);
-    if (requested.isEmpty()) return track.ordinal == other.ordinal;
-    if (stored.isEmpty()) return track.count == 1;
-    return requested == stored && (track.count == 1 || track.ordinal == other.ordinal);
-}
-
 bool Recording::valid(Span s, bool ending) const {
     return s.first >= 0 && s.second <= duration && length(s) > 0 &&
            (ending ? s.first >= duration/2 : s.first < duration/2);

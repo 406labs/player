@@ -12,7 +12,6 @@ struct Recording {
     QString hash;
     Span interval, visual;
     bool sameFile(const Recording &other) const;
-    bool accepts(const Track &other) const;
     bool valid(Span span, bool ending) const;
     bool usable(bool ending) const;
     static Recording fromFile(const QString &name, Track track, double duration);
