@@ -42,8 +42,9 @@ asset="Player-$version-macOS-arm64.zip"
 ditto -c -k --keepParent "$app" "$out/$asset"
 (cd "$out" && shasum -a 256 -b "$asset" > "$asset.sha256" && shasum -a 256 -c "$asset.sha256")
 # Check the actual archive after renaming the executable and signing again.
-ditto -x -k "$out/$asset" "$out/extracted"
 installed="$out/extracted/Player.app"
+trap 'sh "$here/macos/unregister-thumbnails.sh" "$installed"' EXIT
+ditto -x -k "$out/$asset" "$out/extracted"
 codesign --verify --deep --strict "$installed"
 PATH=/usr/bin:/bin "$installed/Contents/Helpers/player-whisper" --version
 PATH=/usr/bin:/bin "$installed/Contents/Helpers/player-translate" --version

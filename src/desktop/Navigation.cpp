@@ -144,10 +144,7 @@ QString Navigation::bookmarkClock(double time) const {
     return timestamp(time);
 }
 double Navigation::current() const {
-    double time = 0;
-    if (player.seekInProgress() || mpv_get_property(player.handle(), "time-pos", MPV_FORMAT_DOUBLE, &time) < 0)
-        return player.position;
-    return qBound(0., time, player.duration);
+    return player.exactPosition();
 }
 QString Navigation::automaticLabel(double time) const {
     // mpv exposes the active cue only. Don't attach the playhead's text to another time.

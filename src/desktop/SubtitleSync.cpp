@@ -252,7 +252,7 @@ void SubtitleSync::match(bool second) {
     if (selection < 0) return;
     auto next = timing;
     const auto start = cues[selection].start;
-    const double now = player.position;
+    const double now = player.settledPosition();
     if (second) {
         if (!anchor || !next.match(cues[anchor->line].start, anchor->videoTime, start, now)) {
             message = tr("Choose a line farther away and pause when it is spoken.");

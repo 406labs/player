@@ -152,6 +152,39 @@
                 return driver() == "pcm" && !banner->isVisible() && !player.paused && player.position > resumed + .3;
             })) return false;
 
+            // Playback that starts right after a seek must not let out any sound from before it.
+            for (int i = 0; i < 5; ++i) {
+                headlessOutput();
+                if (!play("Order.mkv", 3.5)) return false;
+                player.togglePause();
+                if (!until("playback pauses inside the sound", [&] { return player.paused && player.position < 4.5 && driver() == "null"; })) return false;
+                const auto path = sink.filePath(QString("order%1.wav").arg(i));
+                mpv_set_property_string(player.handle(), "ao-pcm-file", path.toUtf8().constData());
+                mpv_set_property_string(player.handle(), "ao", "pcm");
+                if (!until("the recording is ready", [&] { return driver() == "pcm" && player.paused; }) || !wait(200)) return false;
+                player.seek(6);
+                player.togglePause();
+                QThread::msleep(200);
+                if (!until("playback goes on after the seek", [&] { return !player.paused && player.position > 6.5; })) return false;
+                headlessOutput();
+                if (!until("the recording ends", [&] { return driver() == "null"; })) return false;
+                QFile recording(path);
+                const auto sound = recording.open(QIODevice::ReadOnly) ? recording.readAll() : QByteArray();
+                const auto start = sound.indexOf("data") + 8;
+                const auto count = (sound.size() - start) / qsizetype(sizeof(float));
+                float peak = 0;
+                for (qsizetype j = 0; j < count; ++j) {
+                    float sample;
+                    std::memcpy(&sample, sound.constData() + start + j * qsizetype(sizeof(float)), sizeof(float));
+                    peak = std::max(peak, std::abs(sample));
+                }
+                if (start < 8 || count < 10000 || peak > .01) {
+                    qCritical("FAIL only sound from after a seek is played: %lld samples, peak %.3f", qlonglong(count), double(peak));
+                    return false;
+                }
+            }
+            qInfo("PASS only sound from after a seek is played");
+
             headlessOutput();
             auto *prefs = qmlContext(&root)->contextProperty("prefs").value<QObject *>();
             player.setAudioPolicy("always");

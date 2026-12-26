@@ -111,6 +111,8 @@ QVariantList ClipExport::formats() const {
 }
 
 void ClipExport::remember() {
+    // Playback asks again once the seek lands.
+    if (player.seekState != Playback::SeekState::Landed) return;
     auto *mpv = player.handle();
     int64_t track = -1;
     double first = 0, last = 0;
@@ -161,6 +163,7 @@ void ClipExport::quickExport(const QString &range, int mode, const QString &fold
         emit player.indicatorRequested("scissors", tr("Wait for the current export to finish"), -1);
         return;
     }
+    player.settledPosition();
     bool number = false;
     const double seconds = range.startsWith("last") ? range.mid(4).toDouble(&number) : 0;
     const auto bounds = range == "line" ? line() : range == "bookmarks" ? surrounding()
@@ -192,21 +195,23 @@ void ClipExport::quickExport(const QString &range, int mode, const QString &fold
 }
 
 void ClipExport::markStart() {
-    if (!canExport() || player.position >= player.duration) return;
-    if (editing) return adjust(false, player.position);
-    markedStart = qMax(0., player.position);
+    const double now = player.settledPosition();
+    if (!canExport() || now >= player.duration) return;
+    if (editing) return adjust(false, now);
+    markedStart = qMax(0., now);
     if (markedEnd <= markedStart) markedEnd = -1;
     emit player.indicatorRequested("scissors", tr("Clip start · %1").arg(player.navigation.timestamp(markedStart)), -1);
 }
 
 void ClipExport::markEnd() {
-    if (editing) return adjust(true, player.position);
-    if (!canExport() || player.position <= qMax(0., markedStart)) {
+    const double now = player.settledPosition();
+    if (editing) return adjust(true, now);
+    if (!canExport() || now <= qMax(0., markedStart)) {
         emit player.indicatorRequested("scissors", tr("Choose an end after the clip start"), -1);
         return;
     }
     markedStart = qMax(0., markedStart);
-    markedEnd = qMin(player.duration, player.position);
+    markedEnd = qMin(player.duration, now);
     emit player.indicatorRequested("scissors", tr("Clip end · %1").arg(player.navigation.timestamp(markedEnd)), -1);
 }
 
@@ -217,7 +222,7 @@ void ClipExport::prepare() {
     job.indexed = !QByteArrayList{"mpegts", "mpeg"}.contains(QByteArray(container));
     mpv_free(container);
     job.range.duration = player.duration;
-    job.range.start = markedStart >= 0 ? markedStart : qBound(0., player.position, qMax(0., duration() - 1));
+    job.range.start = markedStart >= 0 ? markedStart : qBound(0., player.settledPosition(), qMax(0., duration() - 1));
     job.range.end = markedEnd > start() ? markedEnd : qMin(duration(), start() + 30);
     job.name = QFileInfo(job.source).completeBaseName().left(40).replace(QRegularExpression(R"([\\/:*?"<>|])"), "-") + " clip";
     if (job.name.startsWith('.')) job.name.prepend("Clip ");
@@ -345,6 +350,7 @@ void ClipExport::select(double from, double to) {
 void ClipExport::selectLine() {
     if (!editable()) return;
     stopPreview();
+    player.settledPosition();
     const auto bounds = line();
     if (!bounds.valid()) {
         emit player.indicatorRequested("cc", tr("No subtitle line near the playhead"), -1);
@@ -359,6 +365,7 @@ void ClipExport::selectLine() {
 void ClipExport::selectLast(double seconds) {
     if (!editable() || !std::isfinite(seconds) || seconds <= 0) return;
     stopPreview();
+    player.settledPosition();
     const auto bounds = last(seconds);
     if (!bounds.valid()) {
         emit player.indicatorRequested("scissors", tr("Move the playhead past the start first"), -1);
@@ -370,6 +377,7 @@ void ClipExport::selectLast(double seconds) {
 void ClipExport::selectBookmarks() {
     if (!editable()) return;
     stopPreview();
+    player.settledPosition();
     const auto bounds = surrounding();
     if (!bounds.valid()) {
         emit player.indicatorRequested("bookmark", tr("No bookmarks around the playhead"), -1);
@@ -387,14 +395,11 @@ void ClipExport::stopPreview() {
 
 void ClipExport::updatePreview() {
     if (!editable() || (armed && player.paused) || (!armed && elapsed.elapsed() > 3000)) return stopPreview();
-    int seeking = 0, eof = 0;
     double time = 0;
-    mpv_get_property(player.handle(), "seeking", MPV_FORMAT_FLAG, &seeking);
-    if (seeking || mpv_get_property(player.handle(), "time-pos", MPV_FORMAT_DOUBLE, &time) < 0) return;
+    if (player.seekState != Playback::SeekState::Landed || mpv_get_property(player.handle(), "time-pos", MPV_FORMAT_DOUBLE, &time) < 0) return;
     if (!armed && (time < start() - .1 || time > start() + .75)) return;
     armed = true;
-    mpv_get_property(player.handle(), "eof-reached", MPV_FORMAT_FLAG, &eof);
-    if (!eof && time < end() - step / 2) return;
+    if (!player.atEnd() && time < end() - step / 2) return;
     stopPreview();
     player.seekTo(qMax(start(), end() - step), false, false);
 }

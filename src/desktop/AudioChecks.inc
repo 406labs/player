@@ -352,9 +352,7 @@
                 }) || !choosePreset("bass")) return false;
                 if (!until("Bass boost applies to the playing video without a seek", [&] {
                     return plays("bass") && player.position > 2.2 && !player.paused;
-                }) || !choosePreset("flat") || !space() || !until("pause video in Flat", [&] {
-                    return player.paused;
-                })) return false;
+                }) || !choosePreset("flat") || !space() || !stopped("pause video in Flat")) return false;
                 const double pausedAt = player.position;
                 if (!keyPress(Qt::Key_Comma) || !until("stepping back removes the previous boost in Flat", [&] {
                     return player.paused && player.position < pausedAt && filters().isEmpty();

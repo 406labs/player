@@ -41,6 +41,7 @@ private:
     void publish();
     void finish(MediaExtraction::Outcome outcome);
     void say(const QString &text);
+    bool failed(const WaveformBuffer::Piece &piece, bool fresh) const;
     std::pair<double, double> view() const;
     bool visible() const;
 
@@ -50,12 +51,19 @@ private:
         QByteArray rest;
         QList<double> bins; // Not in the buffer yet.
     };
+    // A part that couldn't be read. It's left alone for a while, as each movement of the view asks again.
+    struct Failure {
+        double start, end;
+        QString text;
+        QElapsedTimer since;
+    };
     Playback &player;
     MediaProcess *process = nullptr;
     QTimer debounce;
     QString key, message;
     QList<WaveformBuffer> cache; // The last one is on screen.
     std::optional<Reading> reading;
+    std::optional<Failure> failure;
     QElapsedTimer published;
     double delay = 0, desiredStart = 0, desiredSpan = 0;
 };

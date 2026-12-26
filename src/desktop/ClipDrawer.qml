@@ -75,7 +75,7 @@ Rectangle {
         }
         SmallButton {
             text: "◎"; help: qsTr("Set %1 to the playhead").arg(edge.title)
-            onClicked: { edge.change(playback.position); strip.fit() }
+            onClicked: { edge.change(playback.settledPosition()); strip.fit() }
         }
     }
     component ZoomControls: Row {

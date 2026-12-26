@@ -361,12 +361,14 @@
             press(6.);
             move(5.5, Qt::AltModifier);
             clipEditor->toggle();
-            // Check at once. Reaching the end of the file would pause it anyway.
-            if (!clipEditor->isEditing() || panel->property("gesture").toBool() || !enginePaused() || !player.paused) {
-                qCritical("FAIL opening the clip editor during a drag leaves playback paused");
+            if (!clipEditor->isEditing() || panel->property("gesture").toBool() || !player.paused) {
+                qCritical("FAIL opening the clip editor ends the drag and pauses playback");
                 return false;
             }
-            qInfo("PASS opening the clip editor during a drag leaves playback paused");
+            // mpv follows a moment later. Reaching the end of the file would pause it anyway, so don't wait for that.
+            if (!until("opening the clip editor during a drag leaves playback paused", [&] {
+                return enginePaused() && player.paused && player.position < 11;
+            }, nullptr, 1000)) return false;
             release(5.5);
             if (!audioSync() || !until("audio sync returns after the clip editor", [&] { return panel->opacity() == 1; })) return false;
             if (player.paused) player.togglePause();
@@ -544,6 +546,53 @@
             }
             if (!until("panning during a decode still loads a full range beside the view", [&] { return soundAt(*audioWave, 100.); })) return false;
             audioWave->stop();
+            {
+                struct Starts final : QObject {
+                    int count = 0;
+                    bool eventFilter(QObject *, QEvent *event) override {
+                        count += event->type() == QEvent::ChildAdded;
+                        return false;
+                    }
+                } starts; // Of FFmpeg.
+                audioWave->installEventFilter(&starts);
+                player.open(QFileInfo(originalFile).dir().filePath("Sync/Damaged.mkv"));
+                if (!until("damaged file opens", [&] { return player.loaded && player.title == "Damaged.mkv" && player.audioTracks.size() == 1; })) return false;
+                audioWave->waveform(95, 10);
+                if (!until("the readable part of a damaged file is drawn", [&] {
+                    return soundAt(*audioWave, 100.) && audioWave->status().isEmpty();
+                })) return false;
+                const auto unread = [&] { return audioWave->status().startsWith("No audio waveform"); };
+                audioWave->waveform(150, 10);
+                if (!until("sound that can't be decoded is reported", unread)) return false;
+                QElapsedTimer since;
+                since.start();
+                const int before = starts.count;
+                bool steady = true;
+                // The view follows the video, and each movement asks for the sound again.
+                const auto follow = [&] {
+                    audioWave->waveform(150 + since.elapsed() / 1000., 10);
+                    steady &= unread();
+                };
+                if (!until("the view moves over a damaged part", [&] {
+                    follow();
+                    return !steady || starts.count > before || since.elapsed() > 1500;
+                }) || !steady || starts.count > before) {
+                    qCritical() << "FAIL a damaged part isn't read again right away" << steady << starts.count - before << audioWave->status();
+                    return false;
+                }
+                qInfo("PASS a damaged part isn't read again right away");
+                if (!until("a damaged part is tried again later without changing the message", [&] {
+                    follow();
+                    return starts.count > before;
+                }) || !steady) return false;
+                audioWave->waveform(95, 10);
+                if (!soundAt(*audioWave, 100.) || !audioWave->status().isEmpty()) {
+                    qCritical("FAIL the readable part of a damaged file is still drawn");
+                    return false;
+                }
+                qInfo("PASS the readable part of a damaged file is still drawn");
+                audioWave->stop();
+            }
             {
                 const auto level = [&] { return item("audioVisualizer")->property("level").toFloat(); };
                 player.open(QFileInfo(originalFile).dir().filePath("Dropout/Stream.m4a"));

@@ -10,8 +10,12 @@ app="$out/Player Dev.app"
 # Only package the clean contents, never the developer's theme metadata.
 mkdir "$app"
 ditto "$source_app/Contents" "$app/Contents"
+# The build leaves the Quick Look extension beside the app, so that running a development
+# build doesn't add it to System Settings.
+extension="$app/Contents/PlugIns/PlayerThumbnails.appex"
+ditto "$(dirname "$source_app")/PlayerThumbnails.appex" "$extension"
 helpers="$app/Contents/Helpers"
-# The build has already bundled the libraries, with bundle-macos.py.
+# The build has already bundled the libraries for the app and its extension, with bundle-macos.py.
 python3 "$here/check-macos.py" "$app"
 # Sign after the last binary modification.
 bash "$here/sign-macos.sh" "$app"

@@ -1,8 +1,19 @@
 #!/bin/sh
 set -eu
 binary=${1:?usage: smoke.sh path/to/player [capture.png]}
+here=$(cd "$(dirname "$0")" && pwd)
+# A Mac bundle, run directly or through the launcher stage-macos.sh writes.
+app=
+case "$binary" in
+    *.app/Contents/MacOS/*) app=${binary%/Contents/MacOS/*} ;;
+    */test-player) app="$(dirname "$binary")/Player Dev.app" ;;
+esac
 tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
+cleanup() {
+    rm -rf "$tmp"
+    if [ -n "$app" ]; then sh "$here/macos/unregister-thumbnails.sh" "$app"; fi
+}
+trap cleanup EXIT
 cat > "$tmp/chapters.txt" <<'CHAPTERS'
 ;FFMETADATA1
 [CHAPTER]
@@ -129,6 +140,9 @@ cat "$tmp/stereo.part" "$tmp/surround.part" > "$tmp/Sync/Switch.ts"
 # Longer than one decoded buffer, with a single tone before the part being viewed.
 ffmpeg -nostdin -loglevel error -f lavfi -i 'color=red:size=64x36:rate=1:duration=240' -f lavfi -i "$(tones 100 | sed 's/d=12$/d=240/')" \
   -c:v libx264 -preset ultrafast -pix_fmt yuv420p -c:a flac "$tmp/Sync/Long.mkv"
+# The same with sound that can't be decoded from 140 s. FFmpeg only reports that if it doesn't
+# also read much of the good part, so the picture needs keyframes to seek to.
+ffmpeg -nostdin -loglevel error -i "$tmp/Sync/Long.mkv" -c:v libx264 -preset ultrafast -g 1 -c:a copy -bsf:a "noise=amount='if(gte(pts*tb,140),1,0)'" "$tmp/Sync/Damaged.mkv"
 # Six minutes of speech-band bursts at irregular times. The subtitles were
 # timed for a release 2.5% slower, so each line belongs at 0.975 × its time − 1 s.
 awk -v srt="$tmp/Sync/Drift.srt" -v expr="$tmp/drift-expr.txt" 'function stamp(s) {
@@ -199,6 +213,9 @@ rm "$tmp/Blend/estimated.wav"
 mkdir "$tmp/Output"
 ffmpeg -nostdin -loglevel error -stream_loop 4 -i "$tmp/Episode 2.mkv" -map 0:v -map 0:a:0 -c copy "$tmp/Output/Video.mkv"
 ffmpeg -nostdin -loglevel error -i "$tmp/Output/Video.mkv" -map 0:v -c copy "$tmp/Output/Silent.mkv"
+# Sound at 3-5 s, then silence.
+ffmpeg -nostdin -loglevel error -i "$tmp/Episode 2.mkv" -f lavfi -i 'aevalsrc=0.5*sin(2*PI*440*t)*between(t\,3\,5):s=48000:d=12' \
+  -map 0:v -map 1:a -c:v copy -c:a flac "$tmp/Output/Order.mkv"
 tone 400 20 "$tmp/Output/1.flac"
 tone 610 20 "$tmp/Output/2.flac"
 # Audio tracks nothing can decode: AC-3 relabelled as AC-4, and Vorbis whose headers are damaged.

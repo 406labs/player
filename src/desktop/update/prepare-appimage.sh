@@ -66,6 +66,13 @@ esac
 [[ "$ID $VERSION_ID" == "ubuntu $ubuntu" ]] || { echo "Build in an ubuntu:$ubuntu container" >&2; exit 2; }
 # 24.04 renamed some libraries for 64-bit time.
 t64=; [[ $ubuntu == 22.04 ]] || t64=t64
+# 22.04's GCC 11 spends minutes on one large file of smoke checks, GCC 12 doesn't, and it
+# uses the libstdc++ every 22.04 system already has.
+compiler=() player_compiler=()
+if [[ $ubuntu == 22.04 ]]; then
+    compiler=(g++-12)
+    player_compiler=(-DCMAKE_C_COMPILER=gcc-12 -DCMAKE_CXX_COMPILER=g++-12)
+fi
 
 export DEBIAN_FRONTEND=noninteractive
 bash "$here/update/apt-update.sh"
@@ -73,7 +80,7 @@ bash "$here/update/apt-update.sh"
 # expect, then the test tools. FFmpeg links what Ubuntu's own FFmpeg does. libplacebo's
 # Vulkan stubs need Vulkan's headers even without Vulkan.
 dependencies=(
-    build-essential ca-certificates cmake curl file nasm ninja-build patchelf pkg-config python3-venv squashfs-tools
+    build-essential ca-certificates ccache cmake curl file nasm ninja-build patchelf pkg-config python3-venv squashfs-tools
     hwdata libexpat1-dev libffi-dev libbrotli-dev
     libbz2-dev liblzma-dev libmp3lame-dev libssl-dev libx264-dev zlib1g-dev libvulkan-dev
     libaom-dev libbluray-dev libbs2b-dev libcaca-dev libcdio-paranoia-dev libcodec2-dev libdc1394-dev
@@ -89,7 +96,7 @@ dependencies=(
     libxpresent-dev libxrandr-dev libxss-dev libwayland-client0 libwayland-cursor0 libwayland-egl1
     libsecret-tools "libssl3$t64" libdbus-1-3 libfontconfig1 "libglib2.0-0$t64" libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1
     libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 libxkbcommon-x11-0
-    dbus fonts-dejavu-core fonts-noto-cjk libgl1-mesa-dri xauth xvfb
+    dbus fonts-dejavu-core fonts-noto-cjk libgl1-mesa-dri xauth xvfb "${compiler[@]}"
 )
 # A signed index can list packages that security.ubuntu.com still returns 404 for.
 # Retry downloads only, keeping the security pocket and Ubuntu's signing keys intact.
@@ -234,9 +241,19 @@ if [[ ! -e $built ]]; then
 fi
 
 build=$work/build
-cmake -S "$here" -B "$build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON "-DCMAKE_PREFIX_PATH=$qtdir;$deps" "$@"
+# A caller can keep Player's compiled objects between runs in APPIMAGE_CCACHE, a ccache
+# folder. Paths inside this run's temporary folder count as relative, so they match.
+launcher=()
+if [[ -n ${APPIMAGE_CCACHE:-} ]]; then
+    export CCACHE_DIR=$APPIMAGE_CCACHE CCACHE_BASEDIR=$work CCACHE_COMPILERCHECK=content CCACHE_MAXSIZE=500M
+    launcher=(-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache)
+    ccache --zero-stats
+fi
+cmake -S "$here" -B "$build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON "-DCMAKE_PREFIX_PATH=$qtdir;$deps" \
+    "${player_compiler[@]}" "${launcher[@]}" "$@"
 cmake --build "$build" --parallel "$jobs"
-ctest --test-dir "$build" --output-on-failure
+if [[ -n ${APPIMAGE_CCACHE:-} ]]; then ccache --show-stats; fi
+ctest --test-dir "$build" --output-on-failure --parallel "$jobs"
 
 app=$work/AppDir
 mkdir -p "$app/usr/bin" "$app/usr/plugins" "$app/usr/qml" "$app/usr/share/player"

@@ -12,8 +12,11 @@ fi
 while IFS= read -r -d '' library; do
     codesign "${flags[@]}" "$library"
 done < <(find "$app/Contents" -depth -type f -name '*.dylib' -print0)
-codesign "${flags[@]}" --entitlements "$(dirname "$0")/macos/Thumbnails.entitlements" \
-    "$app/Contents/PlugIns/PlayerThumbnails.appex"
+# Development builds have no Quick Look extension. check-macos.py requires it in the others.
+extension="$app/Contents/PlugIns/PlayerThumbnails.appex"
+if [[ -d "$extension" ]]; then
+    codesign "${flags[@]}" --entitlements "$(dirname "$0")/macos/Thumbnails.entitlements" "$extension"
+fi
 for item in "$app"/Contents/Frameworks/*.framework "$app"/Contents/Helpers/{ffmpeg,ffprobe,player-whisper,player-translate} "$app"; do
     codesign "${flags[@]}" "$item"
 done

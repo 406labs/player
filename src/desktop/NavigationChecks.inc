@@ -65,6 +65,7 @@
                 };
                 const auto stepBack = [&] {
                     if (!player.paused) player.togglePause();
+                    if (!stopped("playback stops before a step back")) return false;
                     const double from = player.position;
                     navigation->frame(-1);
                     return until("a step back before resuming", [&] {
@@ -114,8 +115,56 @@
                     return !held() && !player.paused && mpv_get_property(player.handle(), "time-pos", MPV_FORMAT_DOUBLE, &engine) >= 0 &&
                         engine > 8.05 && engine < 10.;
                 })) return false;
+                // mpv's own seek for the decoder must not replace the viewer's, whichever comes first.
+                for (int i = 0; i < 10; ++i) {
+                    if (!stepBack()) return false;
+                    const double target = i % 4 < 2 ? 8 : 2;
+                    if (i % 2) player.seek(target);
+                    player.togglePause();
+                    if (i % 2 == 0) player.seek(target);
+                    QThread::msleep(200);
+                    if (!until("a seek next to a decoder change is kept", [&] {
+                        double time = 0;
+                        return !held() && !player.paused && mpv_get_property(player.handle(), "time-pos", MPV_FORMAT_DOUBLE, &time) >= 0 &&
+                            time > target + .1 && time < target + 1.5 && std::abs(player.position - time) < .2;
+                    })) return false;
+                }
             } else if (!space()) return false;
             if (!player.paused) player.togglePause();
+            for (int i = 0; i < 5; ++i) {
+                const double target = i % 2 ? 8 : 3;
+                navigation->frame(-1);
+                player.seek(target);
+                QThread::msleep(100);
+                if (!until("a seek right after a step back is kept", [&] {
+                    double time = 0;
+                    return player.paused && std::abs(player.position - target) < .05 &&
+                        mpv_get_property(player.handle(), "time-pos", MPV_FORMAT_DOUBLE, &time) >= 0 && std::abs(time - target) < .05;
+                })) return false;
+            }
+            // Right after a pause, Player has yet to hear where mpv stopped. A mark made then still belongs there.
+            for (int i = 0; i < 10; ++i) {
+                if (!player.paused) player.togglePause();
+                player.seek(3);
+                player.togglePause();
+                if (!until("playback runs before a mark", [&] { return !player.paused && player.position > 3.2; })) return false;
+                // A busy window leaves Player's own time further behind.
+                QThread::msleep(60);
+                player.togglePause();
+                double marked = 0;
+                if (i % 2) marked = player.settledPosition();
+                else {
+                    navigation->markCurrent();
+                    marked = navigation->bookmarks().last().toMap().value("time").toDouble();
+                    navigation->removeAll();
+                }
+                if (!stopped("playback stops at a mark")) return false;
+                if (std::abs(marked - player.position) > .001) {
+                    qWarning("FAIL a mark right after a pause is where playback stopped: %.3f, not %.3f", marked, player.position);
+                    return false;
+                }
+            }
+            qInfo("PASS a mark right after a pause is where playback stopped");
             player.seek(origin);
             navigation->markCurrent();
             navigation->mark(5.05, "  second   cue ");

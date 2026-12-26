@@ -17,7 +17,7 @@ def build(output, target, *flags):
                    input=code, text=True, check=True, env=environment)
 
 
-def check(root, name, *, library="15.0", player="15.0", install="@loader_path/../Frameworks/libanswer.dylib", rpath=None):
+def check(root, name, *, library="15.0", player="15.0", install="@loader_path/../Frameworks/libanswer.dylib", rpath=None, extension=True, options=()):
     app = root / name / "Player Dev.app"
     contents = app / "Contents"
     answer = contents / "Frameworks/libanswer.dylib"
@@ -26,8 +26,10 @@ def check(root, name, *, library="15.0", player="15.0", install="@loader_path/..
     build(contents / "MacOS/Player Dev", player, answer, "-Wl,-headerpad_max_install_names", *paths)
     for helper in ("player-whisper", "player-translate"):
         build(contents / "Helpers" / helper, "15.0")
+    if extension:
+        build(contents / "PlugIns/PlayerThumbnails.appex/Contents/MacOS/PlayerThumbnails", "15.0")
     (contents / "Info.plist").write_bytes(plistlib.dumps({"LSMinimumSystemVersion": "15.0"}))
-    result = subprocess.run([sys.executable, checker, app], text=True, capture_output=True, env=environment)
+    result = subprocess.run([sys.executable, checker, app, *options], text=True, capture_output=True, env=environment)
     return result.returncode, result.stdout + result.stderr, contents
 
 
@@ -50,3 +52,9 @@ with tempfile.TemporaryDirectory() as folder:
     code, output, contents = check(root, "rpath", rpath="/opt/homebrew/lib")
     commands = subprocess.check_output(["otool", "-l", contents / "MacOS/Player Dev"], text=True)
     expect(code == 0 and "/opt/homebrew" not in commands, "a Homebrew search path is removed", output)
+    code, output, _ = check(root, "extension", extension=False)
+    expect(code and "PlayerThumbnails" in output, "a staged bundle without the Quick Look extension fails", output)
+    code, output, _ = check(root, "development", extension=False, options=["--development"])
+    expect(code == 0, "a development build without the extension passes", output)
+    code, output, _ = check(root, "development-library", library="26.0", extension=False, options=["--development"])
+    expect(code and "libanswer.dylib 26.0" in output, "a development build with a library for a newer macOS fails", output)

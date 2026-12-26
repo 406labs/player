@@ -48,9 +48,7 @@ def clear(contents):
     for name in SHARED:
         path = contents / name
         shutil.rmtree(path) if path.is_dir() else path.unlink(missing_ok=True)
-    for plugin in (contents / "PlugIns").iterdir():
-        if plugin.suffix != ".appex":
-            shutil.rmtree(plugin)
+    shutil.rmtree(contents / "PlugIns", ignore_errors=True)
 
 
 def deploy(app, own, brew):
@@ -62,13 +60,14 @@ def deploy(app, own, brew):
     # macdeployqt looks for QtSvg through the executable's own search paths.
     run("install_name_tool", "-add_rpath", brew / "opt/qtsvg/lib", own[0])
     subprocess.run([brew / "bin/macdeployqt", app, f"-qmldir={here}", "-no-strip", "-no-codesign", f"-libpath={brew / 'lib'}",
-                    *(f"-executable={path}" for path in (*own[1:], helpers / "ffmpeg", helpers / "ffprobe"))], check=True)
+                    *(f"-executable={helpers / name}" for name in ("player-whisper", "player-translate", "ffmpeg", "ffprobe"))], check=True)
 
 
 def borrow(app, release):
     """Bundle the libraries of an installed release instead of Homebrew's."""
     contents, source = app / "Contents", release / "Contents"
     plugins = (f"PlugIns/{path.name}" for path in (source / "PlugIns").iterdir() if path.suffix != ".appex")
+    (contents / "PlugIns").mkdir()
     # Clones take no space on APFS.
     for name in (*SHARED, *plugins):
         run("cp", "-cR", source / name, contents / name)
@@ -79,6 +78,9 @@ def relink(app, own):
     frameworks = app / "Contents/Frameworks"
     older = set()
     for binary in own:
+        # The Quick Look extension is beside the app until stage-macos.sh puts it in PlugIns.
+        inside = binary.is_relative_to(app)
+        folder = binary.parent if inside else app / "Contents/PlugIns" / binary.parent.relative_to(app.parent)
         changes = []
         for dep, linked in external(binary):
             library = frameworks / re.search(r"[^/]+\.framework/.+$|[^/]+$", dep).group()
@@ -87,7 +89,7 @@ def relink(app, own):
             bundled = dependencies(library)[0][1]
             if version(bundled) < version(linked):
                 older.add(f"{library.name} {bundled}, built against {linked}")
-            changes += ["-change", dep, "@loader_path/" + os.path.relpath(library, binary.parent)]
+            changes += ["-change", dep, "@loader_path/" + os.path.relpath(library, folder)]
         if changes:
             run("install_name_tool", *changes, binary)
     if older:
@@ -136,8 +138,8 @@ def bundle(app, release):
     contents = app / "Contents"
     info = plistlib.loads((contents / "Info.plist").read_bytes())
     own = [contents / "MacOS" / info["CFBundleExecutable"],
-           contents / "PlugIns/PlayerThumbnails.appex/Contents/MacOS/PlayerThumbnails",
-           contents / "Helpers/player-whisper", contents / "Helpers/player-translate"]
+           contents / "Helpers/player-whisper", contents / "Helpers/player-translate",
+           app.parent / "PlayerThumbnails.appex/Contents/MacOS/PlayerThumbnails"]
     # Finder keeps the themed icon Player Dev gives itself in the bundle, where codesign rejects it.
     (app / "Icon\r").unlink(missing_ok=True)
     subprocess.run(["xattr", "-d", "com.apple.FinderInfo", app], capture_output=True)
@@ -146,7 +148,7 @@ def bundle(app, release):
     linked = {dep for binary in own for dep, _ in external(binary)}
     if linked:
         add_libraries(app, own, linked, info["LSMinimumSystemVersion"], release)
-    subprocess.run([sys.executable, here / "check-macos.py", app], check=True)
+    subprocess.run([sys.executable, here / "check-macos.py", app, "--development"], check=True)
     if not signed(app):
         # A local build is never signed for distribution. stage-macos.sh does that.
         signing = subprocess.run(["bash", here / "sign-macos.sh", app], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -154,7 +156,7 @@ def bundle(app, release):
         if signing.returncode:
             raise SystemExit(f"Cannot sign {app}\n{signing.stdout}")
     # macOS binds every symbol at launch, so this also proves that the libraries fit.
-    for command in ([own[0], "--headless", "--version"], [own[2], "--version"], [own[3], "--version"],
+    for command in ([own[0], "--headless", "--version"], [own[1], "--version"], [own[2], "--version"],
                     [contents / "Helpers/ffmpeg", "-version"], [contents / "Helpers/ffprobe", "-version"]):
         subprocess.run(command, check=True, stdout=subprocess.DEVNULL, env={**os.environ, "PATH": "/usr/bin:/bin"})
 

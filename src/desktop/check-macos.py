@@ -40,15 +40,17 @@ def search_paths(binaries):
     return found
 
 
-def check(app):
+def check(app, development=False):
     contents = (app / "Contents").resolve()
     frameworks = contents / "Frameworks"
     archs = run("lipo", "-archs", next((contents / "MacOS").glob("Player*"))).split()
     helpers = [contents / "Helpers" / name for name in ("player-whisper", "player-translate")]
-    for helper in helpers:
-        if not helper.is_file() or not os.access(helper, os.X_OK):
-            raise SystemExit(f"Missing subtitle helper: {helper}")
-        run("lipo", helper, "-verify_arch", *archs)
+    extension = contents / "PlugIns/PlayerThumbnails.appex/Contents/MacOS/PlayerThumbnails"
+    # Development builds go without the extension, so that running them doesn't register it.
+    for program in helpers if development else (*helpers, extension):
+        if not program.is_file() or not os.access(program, os.X_OK):
+            raise SystemExit(f"Missing subtitle helper or Quick Look extension: {program}")
+        run("lipo", program, "-verify_arch", *archs)
     # Batch otool calls so inspecting all plugins is inexpensive.
     binaries = [str(p) for p in contents.rglob("*")
                 if not p.is_symlink() and p.is_file()
@@ -104,4 +106,4 @@ def check(app):
 
 
 if __name__ == "__main__":
-    check(Path(sys.argv[1]))
+    check(Path(sys.argv[1]), development="--development" in sys.argv[2:])

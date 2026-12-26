@@ -39,6 +39,7 @@ void AudioWaveform::cancel() {
 void AudioWaveform::clear() {
     stop();
     cache.clear();
+    failure.reset();
     key.clear();
     message.clear();
     emit changed();
@@ -61,6 +62,14 @@ bool AudioWaveform::visible() const {
     return !cache.isEmpty() && cache.constLast().covers(from, to);
 }
 
+// Whether this piece, or most of the view it's for, lies in the part that couldn't be read.
+bool AudioWaveform::failed(const WaveformBuffer::Piece &piece, bool fresh) const {
+    if (!failure) return false;
+    const auto [from, to] = view();
+    const double time = fresh ? (from + to) / 2 : piece.before ? piece.end() - WaveformBuffer::step : piece.start;
+    return time > failure->start - WaveformBuffer::step / 2 && time < failure->end;
+}
+
 void AudioWaveform::waveform(double start, double span) {
     if (!std::isfinite(start) || !std::isfinite(span) || span <= 0 || !std::isfinite(player.audioDelay)) return;
     desiredStart = qMax(0., start);
@@ -70,6 +79,7 @@ void AudioWaveform::waveform(double start, double span) {
         cancel();
         key = player.audioKey;
         cache.clear();
+        failure.reset();
         message.clear();
         emit changed();
     }
@@ -103,6 +113,10 @@ void AudioWaveform::waveform(double start, double span) {
     }
     const auto piece = WaveformBuffer::next(found < 0 ? nullptr : &cache.constLast(), from, to);
     if (!piece) return;
+    if (failed(*piece, found < 0) && failure->since.elapsed() < 5000) {
+        if (!visible()) say(failure->text);
+        return;
+    }
     reading = Reading{*piece, found < 0, {}, {}};
     debounce.start(120);
 }
@@ -116,7 +130,7 @@ void AudioWaveform::decode() {
         say(tr("Select a local audio track."));
         return;
     }
-    if (!visible()) say(tr("Reading audio…"));
+    if (!visible()) say(failed(reading->piece, reading->fresh) ? failure->text : tr("Reading audio…"));
     published.start();
     const auto &piece = reading->piece;
     // Storage can be slow, and in some containers FFmpeg reads the picture too to reach the sound.
@@ -166,7 +180,9 @@ void AudioWaveform::finish(Outcome outcome) {
         publish();
     }
     const auto done = *std::exchange(reading, std::nullopt);
+    const auto &piece = done.piece;
     if (outcome == Outcome::Finished && !done.fresh) {
+        if (failure && piece.start < failure->end && piece.end() > failure->start) failure.reset();
         // The track can end before the piece does. What follows is known to be silent.
         auto &buffer = cache.last();
         const auto length = qRound64((done.piece.before ? buffer.start - done.piece.start : done.piece.end() - buffer.end()) / WaveformBuffer::step);
@@ -180,9 +196,17 @@ void AudioWaveform::finish(Outcome outcome) {
         if (desiredSpan > 0) waveform(desiredStart, desiredSpan);
         return;
     }
-    if (visible()) return;
-    say(outcome == Outcome::TimedOut ? tr("Reading the audio is taking too long. Check the drive or network connection.")
-                                     : tr("No audio waveform in this range. Try another section or audio track."));
+    // What has arrived before the failure is on screen.
+    Failure part{piece.before || done.fresh ? piece.start : cache.constLast().end(), piece.end(),
+        outcome == Outcome::TimedOut ? tr("Reading the audio is taking too long. Check the drive or network connection.")
+                                     : tr("No audio waveform in this range. Try another section or audio track."), {}};
+    if (failure && part.start <= failure->end && part.end >= failure->start) {
+        part.start = qMin(part.start, failure->start);
+        part.end = qMax(part.end, failure->end);
+    }
+    part.since.start();
+    failure = part;
+    if (!visible()) say(failure->text);
 }
 
 QVariantList AudioWaveform::peaks(double start, double span, int count) const {

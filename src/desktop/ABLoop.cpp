@@ -8,10 +8,7 @@ ABLoop::ABLoop(Playback &p) : QObject(&p), player(p) {
 }
 
 double ABLoop::now() const {
-    double time = 0;
-    if (player.seekInProgress() || mpv_get_property(player.handle(), "time-pos", MPV_FORMAT_DOUBLE, &time) < 0)
-        return player.position;
-    return qBound(0., time, player.duration);
+    return player.exactPosition();
 }
 
 void ABLoop::notify(const QString &text, const QString &brief) {
@@ -49,14 +46,15 @@ void ABLoop::apply() {
     owner = player.handle();
     // Exact doubles, so an end read from the playhead is never rounded to just before it.
     for (auto [name, value] : {std::pair{"ab-loop-a", range.start}, {"ab-loop-b", range.end}})
-        mpv_set_property(owner, name, MPV_FORMAT_DOUBLE, &value);
+        mpv_set_property_async(owner, 0, name, MPV_FORMAT_DOUBLE, &value);
     // mpv returns to the start without Player, with the equalizer as last written.
     player.commitEqualizer();
 }
 
 void ABLoop::release() {
     if (!owner) return;
-    for (const char *name : {"ab-loop-a", "ab-loop-b"}) mpv_set_property_string(owner, name, "no");
+    const char *none = "no";
+    for (const char *name : {"ab-loop-a", "ab-loop-b"}) mpv_set_property_async(owner, 0, name, MPV_FORMAT_STRING, &none);
     owner = nullptr;
 }
 

@@ -8,6 +8,9 @@
 #include <QMenu>
 #include <QQuickItem>
 #include <QQuickWindow>
+#ifdef Q_OS_MACOS
+#include "macos/MenuKeys.h"
+#endif
 
 void PlayerApplication::open(const QUrl &url, const QString &activation) {
     if (!player || !target) {
@@ -51,22 +54,21 @@ DesktopMenus::DesktopMenus(QQuickWindow &window, QQuickItem &root, Playback &pla
     // macOS owns the global menu bar.
     native = std::make_unique<QMenuBar>();
     auto menu = [this](const QString &title) { return native->addMenu(title); };
-    // Its menus show the shortcuts that carry a key sequence, and the player handles the rest.
-    const auto keys = [](QAction *, const QString &) {};
+    // Qt would turn keys after a tab into a native shortcut, so showMenuKeys names them instead.
+    const auto title = [](QAction *action, const QString &text) { action->setText(text); };
 #else
     auto menu = [this](const QString &title) {
         menus.push_back(std::make_unique<QMenu>(title));
         return menus.back().get();
     };
-    // The player handles its keys itself, so the menus only name them, after a tab as
-    // Qt does for a shortcut.
-    const auto keys = [](QAction *action, const QString &keys) { action->setProperty("keys", keys); };
-#endif
-    // Sets the title of a command whose title changes, keeping its keys.
+    // Sets the title of a command, with its keys after a tab as Qt does for a shortcut.
     const auto title = [](QAction *action, const QString &text) {
         const auto keys = action->property("keys").toString();
         action->setText(keys.isEmpty() ? text : text + '\t' + keys);
     };
+#endif
+    // The player handles its keys itself, so the menus only name them.
+    const auto keys = [](QAction *action, const QString &keys) { action->setProperty("keys", keys); };
     auto add = [&](QMenu *menu, const QString &text, const QString &shortcut, auto &&...slot) {
         auto *action = menu->addAction(text, slot...);
         keys(action, shortcut);
@@ -256,7 +258,10 @@ DesktopMenus::DesktopMenus(QQuickWindow &window, QQuickItem &root, Playback &pla
 #endif
     gated(help, add(help, tr("What’s New in Player"), QString(), invoke("openWhatsNew")), "canOpenMenu");
     gated(help, add(help, tr("Keyboard Shortcuts"), primary + "/", invoke("openShortcuts")), "canOpenMenu");
-#ifndef Q_OS_MACOS
+#ifdef Q_OS_MACOS
+    // Connected last, once each menu has set its titles.
+    for (auto *each : native->findChildren<QMenu *>()) showMenuKeys(*each);
+#else
     QList<QMenu *> titles;
     for (const auto &each : menus) titles.append(each.get());
     bar = std::make_unique<MenuBarStrip>(window, root, titles);
