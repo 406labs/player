@@ -66,6 +66,13 @@ esac
 [[ "$ID $VERSION_ID" == "ubuntu $ubuntu" ]] || { echo "Build in an ubuntu:$ubuntu container" >&2; exit 2; }
 # 24.04 renamed some libraries for 64-bit time.
 t64=; [[ $ubuntu == 22.04 ]] || t64=t64
+# 22.04's GCC 11 spends minutes on one large file of smoke checks, GCC 12 doesn't, and it
+# uses the libstdc++ every 22.04 system already has.
+compiler=() player_compiler=()
+if [[ $ubuntu == 22.04 ]]; then
+    compiler=(g++-12)
+    player_compiler=(-DCMAKE_C_COMPILER=gcc-12 -DCMAKE_CXX_COMPILER=g++-12)
+fi
 
 export DEBIAN_FRONTEND=noninteractive
 bash "$here/update/apt-update.sh"
@@ -89,7 +96,7 @@ dependencies=(
     libxpresent-dev libxrandr-dev libxss-dev libwayland-client0 libwayland-cursor0 libwayland-egl1
     libsecret-tools "libssl3$t64" libdbus-1-3 libfontconfig1 "libglib2.0-0$t64" libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1
     libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 libxkbcommon-x11-0
-    dbus fonts-dejavu-core fonts-noto-cjk libgl1-mesa-dri xauth xvfb
+    dbus fonts-dejavu-core fonts-noto-cjk libgl1-mesa-dri xauth xvfb "${compiler[@]}"
 )
 # A signed index can list packages that security.ubuntu.com still returns 404 for.
 # Retry downloads only, keeping the security pocket and Ubuntu's signing keys intact.
@@ -234,7 +241,8 @@ if [[ ! -e $built ]]; then
 fi
 
 build=$work/build
-cmake -S "$here" -B "$build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON "-DCMAKE_PREFIX_PATH=$qtdir;$deps" "$@"
+cmake -S "$here" -B "$build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON "-DCMAKE_PREFIX_PATH=$qtdir;$deps" \
+    "${player_compiler[@]}" "$@"
 cmake --build "$build" --parallel "$jobs"
 ctest --test-dir "$build" --output-on-failure
 
