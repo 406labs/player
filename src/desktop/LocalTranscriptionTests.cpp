@@ -314,6 +314,12 @@ int main(int argc, char **argv) {
     CHECK(ffmpeg({"-i", intact, "-c", "copy", "-bsf:a", "noise=amount=if(eq(n\\,100)\\,1\\,0)", damaged}));
     CHECK(sounds(intact, 9) == (QList<int>{10, 40, 70}));
     CHECK(sounds(damaged, 9) == (QList<int>{10, 40, 70}));
+    // Mono silences a track that is inverted in one channel, or leaves only a trace of it.
+    for (const auto *codec : {"flac", "ac3"}) {
+        const auto inverted = dir.filePath(QString("inverted-%1.mkv").arg(codec));
+        CHECK(ffmpeg({"-i", intact, "-af", "pan=stereo|c0=c0|c1=-1*c0", "-c:a", codec, inverted}));
+        CHECK(sounds(inverted, 9) == (QList<int>{10, 40, 70}));
+    }
     // The same tones, switching from stereo to 5.1 at 3 s.
     const auto switched = dir.filePath("switched.mkv"), stereo = dir.filePath("stereo.mkv"), surround = dir.filePath("surround.mkv");
     CHECK(ffmpeg({"-t", "3", "-i", intact, "-ac", "2", "-c:a", "ac3", stereo}));
