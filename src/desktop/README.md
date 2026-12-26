@@ -41,7 +41,7 @@ On macOS, put the release app in Applications and confirm any changes macOS requ
 
 ### File previews and badges
 
-Enable thumbnails in your file manager to see video frames and album covers. On Windows and Ubuntu, Player shows existing artwork first. For audio without a cover, it draws a waveform from up to the first 12 seconds. The file manager caches the preview separately. Player never embeds the waveform or changes the audio file, its tags or its icon. The file manager controls which views and icon sizes show previews.
+Enable thumbnails in your file manager to see video frames and album covers. On Windows and Ubuntu, Player shows existing artwork first. For audio without a cover, or with one that is damaged or over 35 megapixels, it draws a waveform from up to the first 12 seconds. The file manager caches the preview separately. Player never embeds the waveform or changes the audio file, its tags or its icon. The file manager controls which views and icon sizes show previews.
 
 - **Ubuntu Files** uses the desktop thumbnailers. The DEB installs Player’s audio thumbnailer and a Nautilus extension. When Player opens MP3s by default, launching Player or loading the extension gives its audio thumbnailer priority through a link under `$XDG_DATA_HOME/thumbnailers` (usually `~/.local/share/thumbnailers`). The extension removes Player’s link when you switch MP3 defaults.
 
