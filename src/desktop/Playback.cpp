@@ -948,6 +948,7 @@ void Playback::fileLoaded(std::optional<double> blendStart) {
     mpv_free(path);
     if (!current || loaded) return;
     loaded = true;
+    endFound = false;
     mpv_get_property(handle(), "duration", MPV_FORMAT_DOUBLE, &duration);
     mpv_get_property(handle(), "video-out-params/aspect", MPV_FORMAT_DOUBLE, &videoAspect);
     demuxerStart = 0;
@@ -1165,19 +1166,21 @@ void Playback::dropNext() {
     silence(*next->deck);
     next.reset();
 }
-// An audio file's length is final once mpv's demuxer has read to its end. Video files
-// store theirs, and keep mpv's usual short read-ahead.
-bool Playback::endKnown() const {
-    if (hasVideo) return true;
+// An audio file's length is final once mpv's demuxer has read to its end. It stays final
+// when a seek or a track change makes the demuxer read again. Video files store their
+// length, and keep mpv's usual short read-ahead.
+bool Playback::endKnown() {
+    if (hasVideo || endFound) return true;
     mpv_node state;
-    if (mpv_get_property(active->client.get(), "demuxer-cache-state", MPV_FORMAT_NODE, &state) < 0) return false;
-    bool reached = false;
+    // Without the cache state, rely on the length mpv reports, as before.
+    if (mpv_get_property(active->client.get(), "demuxer-cache-state", MPV_FORMAT_NODE, &state) < 0) return endFound = true;
+    std::optional<bool> reached;
     if (state.format == MPV_FORMAT_NODE_MAP)
         for (int i = 0; i < state.u.list->num; ++i)
             if (QByteArray(state.u.list->keys[i]) == "eof" && state.u.list->values[i].format == MPV_FORMAT_FLAG)
                 reached = state.u.list->values[i].u.flag;
     mpv_free_node_contents(&state);
-    return reached;
+    return endFound = reached.value_or(true);
 }
 void Playback::updateBlend() {
     if (!loaded || hasVideo || completed) return;

@@ -228,7 +228,8 @@ private:
     void uncueNext();
     void dropNext();
     void updateBlend();
-    bool endKnown() const;
+    bool endKnown();
+    bool endFound = false;
     void startBlend();
     void endBlend();
     void protectBlend(bool reorder);
