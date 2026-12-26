@@ -360,7 +360,7 @@
                 })) return false;
                 keyPress(Qt::Key_Return);
                 if (!until("Enter applies the previewed preset", [&] {
-                    return prefs->property("equalizer") == "night" && filters().contains("acompressor") &&
+                    return prefs->property("equalizer") == "night" && player.soundPlaying(AudioEqualizer::preset("night")) &&
                         labelled("equalizerHint", "Lift quiet dialogue and soften loud effects.");
                 })) return false;
                 if (!choose("segmentCustom") || !until("Custom shows five bands at zero and scrolls them into view", [&] {
@@ -392,7 +392,7 @@
                 if (!choose("segmentBass boost") || !until("a preset hides the Custom bands", [&] {
                     return prefs->property("equalizer") == "bass" && !band("Bass")->isVisible();
                 }) || !choose("segmentNight mode") || !until("Night mode in Audio settings compresses the open video", [&] {
-                    return prefs->property("equalizer") == "night" && filters().contains("acompressor") &&
+                    return prefs->property("equalizer") == "night" && player.soundPlaying(AudioEqualizer::preset("night")) &&
                         sound("segmentNight mode")->property("active").toBool();
                 }) || !shot("equalizer-night")) return false;
                 {
@@ -419,7 +419,7 @@
                     qInfo("PASS crossfade and the equalizer load saved values and repair invalid ones");
                 }
                 if (!choose("segmentCustom") || !until("Custom returns with its own levels and no compression", [&] {
-                    return opened() && !filters().contains("acompressor") && band("Bass")->isVisible() &&
+                    return opened() && player.soundPlaying(AudioEqualizer::Sound{{6, 0, 0, 0, -3}}) && band("Bass")->isVisible() &&
                         bandsShow({"+6 dB", "0 dB", "0 dB", "0 dB", QStringLiteral("−3 dB")});
                 })) return false;
                 const auto size = window.size();

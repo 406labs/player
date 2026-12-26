@@ -6,7 +6,7 @@
 
 struct mpv_handle;
 
-// A gain, five bands and a limiter inside mpv. Levels change while
+// A gain, five bands, a compressor and a limiter inside mpv. Levels change while
 // a track plays, because replacing the filters drops a few milliseconds of sound.
 // Surround on fewer speakers uses the limiter with no bands set too, since the
 // channels add up to more than full level.
@@ -24,16 +24,22 @@ public:
     static Sound preset(const QString &name);
 
     explicit AudioEqualizer(mpv_handle *mpv) : mpv(mpv) {}
+    // Moves filters already playing to the new sound without a break. New ones start flat
+    // and move once they have received audio, so call settle() until then.
     void setSound(const Sound &value);
+    void settle();
+    // The sound the filters are set to now, which mpv's list of filters doesn't show.
+    Sound playing() const { return installed ? applied : Sound{}; }
+    double playingGain() const { return installed ? appliedGain : 0; }
     // A fixed gain in dB ahead of the bands, so Night mode and the limiter see the
     // corrected level. False when mpv refused to change it in place; commit() writes it
     // then, as does a later call with rewrite set.
     bool setGain(double dB, bool rewrite = false);
     double gain() const { return level; }
     bool isInstalled() const { return installed; }
-    // A gain changed in place is lost when mpv rebuilds the filters on its own, as on a
-    // seek Player didn't send. commit() then writes it again.
-    bool gainPending() const { return installed && writtenGain != level; }
+    // A change made in place is lost when mpv rebuilds the filters on its own, as on a
+    // seek Player didn't send, until rebuilt() makes it again. commit() writes it.
+    bool uncommitted() const { return installed && (writtenGain != level || !(written == sound)); }
     // mpv turns the sound down after these filters. Below full volume, that leaves
     // room for a boost, so the limiter doesn't have to turn the whole track down.
     // True when the filters had to be replaced, which drops the audio mpv buffered.
@@ -45,6 +51,10 @@ public:
     // mpv rebuilds its filters on a seek or a track change, and then returns to the
     // levels last written. Write the current ones first, or remove flat filters.
     void commit();
+    // Call when mpv may have rebuilt its filters without a commit, as on a seek Player didn't
+    // send. Moves them from what was last written to the current levels. Writing them again
+    // could come after mpv has read the end of the file, and new filters never hear of that.
+    void rebuilt();
     // A new output device resets the levels too, and it or a new track can change whether
     // the channels are mixed.
     void outputChanged();
@@ -53,17 +63,17 @@ public:
     static QByteArray mixdown(const QByteArray &from, const QByteArray &to);
 
 private:
-    bool write();
+    // Replaces the filters. They start at this sound.
+    bool write(const Sound &start);
     bool needed() const { return !sound.flat() || level != 0 || !mix.isEmpty(); }
-    bool stale() const { return !(written == sound) || writtenGain != level || writtenMix != mix || writtenCeiling != ceiling(); }
     QByteArray property(const char *name) const;
     bool send(const char *filter, const char *option, const QByteArray &value);
     double ceiling() const;
     mpv_handle *const mpv;
-    Sound sound, written;
+    // What was chosen, what the filters return to when mpv rebuilds them, and how they play now.
+    Sound sound, written, applied;
     QByteArray mix, writtenMix;
-    Levels applied{};
     double volume = 1, appliedCeiling = 1, writtenCeiling = 1;
     double level = 0, appliedGain = 0, writtenGain = 0;
-    bool active = false, installed = false;
+    bool active = false, installed = false, pending = false;
 };
