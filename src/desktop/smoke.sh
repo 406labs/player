@@ -184,6 +184,16 @@ for number in 1 2 3; do cp "$tmp/Episode 2.mkv" "$tmp/Sleep/$number.mkv"; done
 tone 400 14 "$tmp/Sleep/Tones/1.flac"
 tone 610 14 "$tmp/Sleep/Tones/2.flac"
 tone 520 14 "$tmp/Sleep/Tones/3.flac"
+# 30 seconds whose dense start makes mpv estimate a shorter length: an MP3 that doesn't
+# store its length, and a variable-bitrate AAC. Crossfade and the sleep timer need the real end.
+mkdir -p "$tmp/Blend/Estimated" "$tmp/Sleep/Estimated"
+ffmpeg -nostdin -loglevel error -f lavfi -i 'anoisesrc=d=6:a=0.5' -f lavfi -i 'sine=f=300:d=24,volume=0.05' \
+  -filter_complex '[0][1]concat=n=2:v=0:a=1' -ac 2 "$tmp/Blend/estimated.wav"
+ffmpeg -nostdin -loglevel error -i "$tmp/Blend/estimated.wav" -c:a libmp3lame -q:a 2 -write_xing 0 "$tmp/Blend/Estimated/1 Jingle.mp3"
+tone 610 20 "$tmp/Blend/Estimated/2 Next.flac"
+cp "$tmp/Blend/Estimated/1 Jingle.mp3" "$tmp/Sleep/Estimated/Jingle.mp3"
+ffmpeg -nostdin -loglevel error -i "$tmp/Blend/estimated.wav" -c:a aac -q:a 1 "$tmp/Sleep/Estimated/Jingle.aac"
+rm "$tmp/Blend/estimated.wav"
 # A sound output that goes away and comes back.
 mkdir "$tmp/Output"
 ffmpeg -nostdin -loglevel error -stream_loop 4 -i "$tmp/Episode 2.mkv" -map 0:v -map 0:a:0 -c copy "$tmp/Output/Video.mkv"

@@ -25,6 +25,7 @@
 #include <QEnterEvent>
 #include <QGuiApplication>
 #include <QCursor>
+#include <QRegularExpression>
 #include <QIcon>
 #include <QJSValue>
 #include <QOffscreenSurface>
