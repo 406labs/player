@@ -240,6 +240,26 @@
                 }
                 loopKey();
             }
+            {
+                // mpv first estimates this MP3 at about 13 of its 30 seconds. The blend waits for the real end.
+                // Playback starts before the estimated end, where a blend placed by it would begin.
+                prefs->setProperty("crossfade", 4);
+                player.openAt(music.filePath("Estimated/1 Jingle.mp3"), 8);
+                if (!until("an MP3 without a stored length plays", [&] {
+                    return player.loaded && player.title == "1 Jingle.mp3" && player.position > 8;
+                })) return false;
+                double before = 0;
+                if (!until("the blend after an estimated length starts near the real end", [&] {
+                    if (player.title == "1 Jingle.mp3") before = player.position;
+                    return player.title == "2 Next.flac";
+                }, nullptr, 30000)) return false;
+                if (before < 25 || before > 27.5) {
+                    qCritical() << "FAIL the blend didn't start by the real end, but at" << before;
+                    return false;
+                }
+                qInfo() << "PASS the blend after an estimated length starts near the real end at" << before;
+                player.togglePause();
+            }
             player.setAudioPolicy("ask");
             prefs->setProperty("crossfade", 0);
         }
