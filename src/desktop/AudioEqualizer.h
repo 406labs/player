@@ -58,6 +58,8 @@ public:
     // A new output device resets the levels too, and it or a new track can change whether
     // the channels are mixed.
     void outputChanged();
+    // The output's sample format, for a change that outputChanged() isn't told about.
+    void setFormat(const QByteArray &value) { format = value; }
     // The filter that mixes a layout down for an output as mpv would. Empty if no output
     // channel gets more than one full channel. Both are mpv's names, such as "5.1(side)".
     static QByteArray mixdown(const QByteArray &from, const QByteArray &to);
@@ -73,6 +75,8 @@ private:
     // What was chosen, what the filters return to when mpv rebuilds them, and how they play now.
     Sound sound, written, applied;
     QByteArray mix, writtenMix;
+    // Every seek needs this, and reading it from mpv then could wait for a picture.
+    QByteArray format;
     double volume = 1, appliedCeiling = 1, writtenCeiling = 1;
     double level = 0, appliedGain = 0, writtenGain = 0;
     bool active = false, installed = false, pending = false;

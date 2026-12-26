@@ -114,8 +114,33 @@
                     return !held() && !player.paused && mpv_get_property(player.handle(), "time-pos", MPV_FORMAT_DOUBLE, &engine) >= 0 &&
                         engine > 8.05 && engine < 10.;
                 })) return false;
+                // mpv's own seek for the decoder must not replace the viewer's, whichever comes first.
+                for (int i = 0; i < 10; ++i) {
+                    if (!stepBack()) return false;
+                    const double target = i % 4 < 2 ? 8 : 2;
+                    if (i % 2) player.seek(target);
+                    player.togglePause();
+                    if (i % 2 == 0) player.seek(target);
+                    QThread::msleep(200);
+                    if (!until("a seek next to a decoder change is kept", [&] {
+                        double time = 0;
+                        return !held() && !player.paused && mpv_get_property(player.handle(), "time-pos", MPV_FORMAT_DOUBLE, &time) >= 0 &&
+                            time > target + .1 && time < target + 1.5 && std::abs(player.position - time) < .2;
+                    })) return false;
+                }
             } else if (!space()) return false;
             if (!player.paused) player.togglePause();
+            for (int i = 0; i < 5; ++i) {
+                const double target = i % 2 ? 8 : 3;
+                navigation->frame(-1);
+                player.seek(target);
+                QThread::msleep(100);
+                if (!until("a seek right after a step back is kept", [&] {
+                    double time = 0;
+                    return player.paused && std::abs(player.position - target) < .05 &&
+                        mpv_get_property(player.handle(), "time-pos", MPV_FORMAT_DOUBLE, &time) >= 0 && std::abs(time - target) < .05;
+                })) return false;
+            }
             player.seek(origin);
             navigation->markCurrent();
             navigation->mark(5.05, "  second   cue ");

@@ -108,6 +108,8 @@ QVariantList ClipExport::formats() const {
 }
 
 void ClipExport::remember() {
+    // Playback asks again once the seek lands.
+    if (player.seekState != Playback::SeekState::Landed) return;
     auto *mpv = player.handle();
     int64_t track = -1;
     double first = 0, last = 0;
@@ -384,14 +386,11 @@ void ClipExport::stopPreview() {
 
 void ClipExport::updatePreview() {
     if (!editable() || (armed && player.paused) || (!armed && elapsed.elapsed() > 3000)) return stopPreview();
-    int seeking = 0, eof = 0;
     double time = 0;
-    mpv_get_property(player.handle(), "seeking", MPV_FORMAT_FLAG, &seeking);
-    if (seeking || mpv_get_property(player.handle(), "time-pos", MPV_FORMAT_DOUBLE, &time) < 0) return;
+    if (player.seekState != Playback::SeekState::Landed || mpv_get_property(player.handle(), "time-pos", MPV_FORMAT_DOUBLE, &time) < 0) return;
     if (!armed && (time < start() - .1 || time > start() + .75)) return;
     armed = true;
-    mpv_get_property(player.handle(), "eof-reached", MPV_FORMAT_FLAG, &eof);
-    if (!eof && time < end() - step / 2) return;
+    if (!player.atEnd() && time < end() - step / 2) return;
     stopPreview();
     player.seekTo(qMax(start(), end() - step), false, false);
 }

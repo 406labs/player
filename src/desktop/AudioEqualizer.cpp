@@ -96,7 +96,6 @@ QByteArray AudioEqualizer::property(const char *name) const {
 }
 
 double AudioEqualizer::ceiling() const {
-    const auto format = property("audio-out-params/format");
     // Integer output clips at full level before mpv applies the volume.
     if (!format.isEmpty() && !format.startsWith("float") && !format.startsWith("double")) return 1;
     return qBound(1., 1 / qMax(.001, volume), 8.);
@@ -150,6 +149,7 @@ bool AudioEqualizer::begin(bool hasAudio) {
     installed = false;
     mix.clear();
     if (!active) return false;
+    format = property("audio-out-params/format");
     const auto from = property("audio-params/channels"), to = property("audio-out-params/channels");
     // Most outputs are stereo. outputChanged() corrects this once mpv has opened it.
     mix = mixdown(from.isEmpty() ? property("current-tracks/audio/demux-channels") : from, to.isEmpty() ? "stereo" : to);
@@ -229,6 +229,7 @@ void AudioEqualizer::commit() {
 
 void AudioEqualizer::outputChanged() {
     if (!active) return;
+    format = property("audio-out-params/format");
     const auto from = property("audio-params/channels"), to = property("audio-out-params/channels");
     if (!from.isEmpty() && !to.isEmpty()) mix = mixdown(from, to);
     // Real surround, or another track, can make the filters unnecessary. Any other

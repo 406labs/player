@@ -35,6 +35,36 @@
             if (!pace(1) || !until("playback goes on from where the drag ended", [&] {
                 return !player.paused && player.position > 6.3;
             })) return false;
+            // mpv waits for a picture from this thread. A seek or a pause that waited for mpv would stop the window with it.
+            int slow = 0;
+            for (int i = 0; i < 10; ++i) {
+                player.seek(9);
+                QThread::msleep(200);
+                QElapsedTimer taken;
+                taken.start();
+                player.seek(3);
+                player.togglePause();
+                player.togglePause();
+                slow += taken.elapsed() > 100;
+                if (!until("playback goes on after quick seeks and pauses", [&] {
+                    return !player.paused && player.position > 3.2 && player.position < 4;
+                })) return false;
+            }
+            // A busy computer can delay any one of them.
+            if (slow > 1) { qWarning("FAIL seeks and pauses don't stop the window: %d of 10 did", slow); return false; }
+            qInfo("PASS seeks and pauses don't stop the window");
+            player.seek(9);
+            player.togglePause();
+            player.seek(2);
+            player.togglePause();
+            player.seek(7);
+            player.togglePause();
+            player.seek(4);
+            if (!until("the last of several quick seeks and pauses wins", [&] {
+                return player.paused && engineAt(4., true) && std::abs(player.position - 4.) < .05;
+            })) return false;
+            player.togglePause();
+            if (!until("playback resumes from the last seek", [&] { return !player.paused && player.position > 4.2; })) return false;
             player.togglePause();
             player.seek(1);
             player.skip(5);

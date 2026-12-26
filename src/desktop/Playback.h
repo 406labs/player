@@ -207,6 +207,10 @@ private:
         qint64 requested = -1, started = -1;
         // Fade edits whose events are still to come.
         int edits = 0;
+        // Whether this player is paused, by the last request while mpv has yet to answer any.
+        bool paused = true;
+        int pauses = 0;
+        bool ended = false;
         // No sound output opened, so mpv plays into its null output.
         bool outputLost = false;
         bool wantsNull = false;
@@ -244,9 +248,9 @@ private:
     void reopenOutput(Deck &deck);
     void updateOutput();
     int setPaused(bool value);
-    static bool filter(Deck &deck, const char *action, const QByteArray &value);
+    static bool filter(Deck &deck, const char *action, const QByteArray &value, bool wait = true);
     // Puts a fade at the end of the chain, after the equalizer and its limiter.
-    static bool fadeLast(Deck &deck, const char *label, const QByteArray &value);
+    static bool fadeLast(Deck &deck, const char *label, const QByteArray &value, bool wait = true);
     void prepareNext(const QString &path);
     void nextLoaded();
     void cueNext(double left);
@@ -280,8 +284,9 @@ private:
     void decoderSettled(const mpv_event &event);
     // Playback was asked to start during that seek, so it starts after it.
     bool resumeAfterDecoder = false;
-    // Whether the viewer has playback paused, or nothing when mpv can't tell.
-    std::optional<bool> pausedNow() const;
+    // Whether the viewer has playback paused.
+    bool pausedNow() const;
+    bool atEnd() const;
     QByteArray savedDecoder;
     bool backstepAfterRestart = false;
     // False when mpv can't decode the audio track. The one that was playing then plays on.
@@ -308,6 +313,18 @@ private:
     bool completed = false;
     unsigned scanId = 0;
     void seekTo(double seconds, bool forward, bool feedback = true);
+    // How far mpv is with the latest seek. Each one has a number, so an answer to an earlier one is ignored.
+    // While a seek is underway, a call that waits for mpv can hold up this thread until mpv gives up on
+    // the picture it wants drawn.
+    enum class SeekState { Landed, Sent, Accepted, Started } seekState = SeekState::Landed;
+    uint32_t seekNumber = 0;
+    int sendSeek(double target);
+    void seekAnswered(const mpv_event &event);
+    void askForPosition();
+    void askIfEnded(Deck &deck);
+    void positionChanged(double seconds);
+    // The time playback has reached, or the last one known during a seek.
+    double exactPosition() const;
     void observePosition(double seconds);
     bool seekInProgress() const { return scrubbing || seekTimeout.isActive(); }
     void cancelScrubAndSeek();
