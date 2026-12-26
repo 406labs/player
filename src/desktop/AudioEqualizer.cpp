@@ -180,13 +180,14 @@ void AudioEqualizer::setSound(const Sound &value) {
 }
 
 void AudioEqualizer::settle() {
-    if (active && awaiting) {
-        const auto from = property("audio-params/channels"), to = property("audio-out-params/channels");
-        if (!from.isEmpty() && !to.isEmpty()) {
-            awaiting = false;
-            mix = mixdown(from, to);
-            if (!mix.isEmpty()) write(sound);
-        }
+    if (awaiting && !layout.isEmpty()) {
+        awaiting = false;
+        mix = mixdown(layout, speakers);
+        if (!mix.isEmpty()) write(sound);
+    } else if (awaiting && !asked && (!asking.isValid() || asking.elapsed() >= 100)) {
+        // The sound can start much later than the picture, so don't wait for the answer.
+        asked = mpv_get_property_async(mpv, layoutReply, "audio-params/channels", MPV_FORMAT_STRING) >= 0;
+        asking.start();
     }
     if (!installed || !pending) return;
     // A band moves without a jump only once it has heard some of the sound. Until then,
@@ -209,6 +210,11 @@ void AudioEqualizer::settle() {
         applied.compress = sound.compress;
     }
     pending = false;
+}
+
+void AudioEqualizer::answered(const mpv_event &event) {
+    asked = false;
+    if (event.error >= 0) layout = *static_cast<char **>(static_cast<mpv_event_property *>(event.data)->data);
 }
 
 bool AudioEqualizer::setVolume(int percent) {
@@ -241,8 +247,10 @@ void AudioEqualizer::outputChanged() {
     const auto from = property("audio-params/channels"), to = property("audio-out-params/channels");
     if (!from.isEmpty() && !to.isEmpty()) mix = mixdown(from, to);
     // mpv sends this before it knows a new track's layout. If it then keeps the output open, it
-    // never reports the layout, so settle() looks for it. A mix already in place can stay.
-    awaiting = from.isEmpty() && mix.isEmpty() && !property("current-tracks/audio/id").isEmpty();
+    // never reports the layout, so settle() asks for it. A mix already in place can stay.
+    awaiting = from.isEmpty() && !to.isEmpty() && mix.isEmpty();
+    speakers = to;
+    layout.clear();
     // Real surround, or another track, can make the filters unnecessary. Any other
     // change here doesn't hide a removal.
     if (installed && writtenMix != mix) commit();

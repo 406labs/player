@@ -104,6 +104,7 @@ struct Player {
             if (event->event_id == MPV_EVENT_PLAYBACK_RESTART && sought) mpv_set_property_string(mpv, "pause", "no");
             if (event->event_id == MPV_EVENT_PLAYBACK_RESTART) equalizer.rebuilt();
             if (event->event_id == MPV_EVENT_AUDIO_RECONFIG) equalizer.outputChanged();
+            if (event->event_id == MPV_EVENT_GET_PROPERTY_REPLY) equalizer.answered(*event);
             equalizer.settle();
             if (event->event_id == MPV_EVENT_END_FILE) return step == steps.end();
             if (step != steps.end() && position() >= step->first) {
@@ -220,9 +221,11 @@ int surroundChecks() {
         CHECK(mpv_command(mpv, load) >= 0);
         AudioEqualizer equalizer(mpv);
         const auto next = [&](double seconds) {
-            const auto id = mpv_wait_event(mpv, seconds)->event_id;
+            const auto *event = mpv_wait_event(mpv, seconds);
+            const auto id = event->event_id;
             if (id == MPV_EVENT_FILE_LOADED) equalizer.begin(true);
             if (id == MPV_EVENT_AUDIO_RECONFIG) equalizer.outputChanged();
+            if (id == MPV_EVENT_GET_PROPERTY_REPLY) equalizer.answered(*event);
             return id;
         };
         const auto settles = [&](const char *track, const char *speakers, std::initializer_list<int> filters) {
