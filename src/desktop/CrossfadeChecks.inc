@@ -260,6 +260,49 @@
                 qInfo() << "PASS the blend after an estimated length starts near the real end at" << before;
                 player.togglePause();
             }
+            {
+                // Saved positions past the first estimate, and past the end of a file that became shorter.
+                const auto jingle = music.filePath("Estimated/1 Jingle.mp3");
+                const auto leave = [&](double position, double duration) {
+                    PlaybackStore store;
+                    auto record = store.load(jingle);
+                    record.updateProgress(position, duration);
+                    return store.save(jingle, record);
+                };
+                const auto starts = [&](const char *name, double from) {
+                    double first = -1;
+                    if (!until(name, [&] {
+                        if (player.loaded && player.title == "1 Jingle.mp3" && !player.paused && first < 0 && time(player.handle()) > from + .2)
+                            first = player.position;
+                        return first >= 0 || player.title == "2 Next.flac";
+                    })) return false;
+                    if (first >= from && first < from + 3 && player.duration > first) return true;
+                    qCritical() << "FAIL" << name << "at" << first << "of" << player.duration << player.title;
+                    return false;
+                };
+                const auto away = [&] {
+                    player.openAt(music.filePath("Estimated/2 Next.flac"), 1);
+                    return until("another track plays", [&] { return player.loaded && player.title == "2 Next.flac" && player.position > 1; });
+                };
+                if (!leave(20, 30)) return false;
+                player.open(jingle);
+                if (!starts("an MP3 resumes past its first estimated length", 20)) return false;
+                if (!away() || PlaybackStore().load(jingle).resumePosition() < 20) {
+                    qCritical() << "FAIL leaving soon after that keeps the position" << PlaybackStore().load(jingle).position;
+                    return false;
+                }
+                if (!leave(2, 13)) return false;
+                player.openAt(jingle, 22);
+                if (!starts("an MP3 opens at a time past its estimated and saved lengths", 22) || !away() || !leave(28, 30)) return false;
+                player.open(jingle);
+                if (!starts("an MP3 left at its end starts over", 0) || !away() || !leave(40, 60)) return false;
+                player.open(jingle);
+                if (!starts("an MP3 that became shorter than its saved position starts over", 0) || !away() || !leave(20, 30)) return false;
+                player.openAt(music.filePath("Estimated/0 Before.flac"), 3);
+                if (!until("the track before an estimated one plays", [&] { return player.loaded && player.title == "0 Before.flac"; }) ||
+                    !starts("a blend resumes past the next track's first estimated length", 20)) return false;
+                player.togglePause();
+            }
             player.setAudioPolicy("ask");
             prefs->setProperty("crossfade", 0);
         }

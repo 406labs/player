@@ -264,6 +264,10 @@ private:
     void updateBlend();
     bool endKnown();
     bool endFound = false, estimatedLength = false;
+    // Takes mpv's current length for a file that only has an estimate.
+    void updateEstimate();
+    // Plays from the start when the file has become shorter than the position it opened at.
+    bool startOverShortened();
     void startBlend();
     void endBlend();
     void protectBlend(bool reorder);

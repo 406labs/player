@@ -193,6 +193,10 @@ void checkGaps() {
     drop({"-i", whole}, "between(pts*tb,3,5)+between(pts*tb,7,8)", gaps);
     const QString late = dir.filePath("late.mkv");
     drop({"-i", whole}, "lt(pts*tb,6)", late);
+    // AAC goes up to 96 kHz.
+    const QString high = dir.filePath("high.mkv"), highest = dir.filePath("highest.mkv");
+    ffmpeg({"-i", late, "-c:v", "copy", "-c:a", "flac", "-ar", "176400", high});
+    ffmpeg({"-i", late, "-c:v", "copy", "-c:a", "flac", "-ar", "192000", highest});
     // The sound changes from stereo to 5.1 in the gap.
     ffmpeg(tones("stereo|FL=c0|FR=c0", 0, 4) << dir.filePath("1.mkv"));
     ffmpeg(tones("5.1|FC=c0", 4, 12) << dir.filePath("2.mkv"));
@@ -205,7 +209,8 @@ void checkGaps() {
     const QList<Case> cases = {
         {whole, {}, 2, 6, {2, 3, 4, 5}}, {gaps, {}, 2, 10, {2, -1, -1, 5, 6, -1, 8, 9}}, {gaps, {}, 4, 8, {-1, 5, 6, -1}},
         {gaps, {}, 1, 5, {1, 2, -1, -1}}, {change, {}, 2, 8, {2, -1, -1, 5, 6, 7}}, {whole, gaps, 2, 10, {2, -1, -1, 5, 6, -1, 8, 9}},
-        {late, {}, 4, 8, {-1, -1, 6, 7}}, {late, {}, 1, 4, {-1, -1, -1}}, {gaps, {}, 3.2, 4.8, {-1}}};
+        {late, {}, 4, 8, {-1, -1, 6, 7}}, {late, {}, 1, 4, {-1, -1, -1}}, {gaps, {}, 3.2, 4.8, {-1}},
+        {high, {}, 1, 4, {-1, -1, -1}}, {highest, {}, 1, 4, {-1, -1, -1}}};
     for (const auto &test : cases) {
         for (auto mode : {ClipFormat::Joined, ClipFormat::Audio, ClipFormat::Separate}) {
             QTemporaryDir stage(dir.filePath("clip-XXXXXX"));

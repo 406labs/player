@@ -36,7 +36,9 @@ inline std::optional<double> origin(const QVariantMap &track, double mediaStart)
 // FFmpeg rebuilds its filters when a recording changes channel layout or sample rate, and
 // first_pts=0 would then add silence from the beginning again. So the first output only
 // converts the sound to one format, and a loopback decoder (FFmpeg 7) returns it to a
-// second filter that is never rebuilt.
+// second filter that is never rebuilt. That decoder fails without any sound, so a stretch
+// without any gets 5 ms of silence. The first output runs a little longer than asked, as
+// resampling needs the sound after a section to end it properly.
 //
 // FFmpeg counts TS and MPG files from the start of the mapped track, but mpv from the
 // earliest one, so times come from the container's own timestamps, less mpv's origin.
@@ -51,8 +53,9 @@ inline QStringList timedAudio(const QStringList &input, std::optional<double> or
     }
     const auto limit = length > 0 ? QStringList{"-t", QString::number(length, 'f', 3)} : QStringList();
     return args + input + QStringList{"-vn", "-sn", "-dn", "-af",
-            QString("asetpts=PTS-(%1)/TB,atrim=start=0").arg(shift) + (filters.isEmpty() ? QString() : "," + filters),
-            "-ac", QString::number(channels), "-ar", QString::number(rate), "-c:a", "pcm_s16le"} + limit + QStringList{"-f", "null", "-",
+            QString("asetpts=PTS-(%1)/TB,atrim=start=0").arg(shift) + (length > 0 ? ":end=" + QString::number(length + .1, 'f', 3) : QString()) +
+            (filters.isEmpty() ? QString() : "," + filters) + ",apad=whole_dur=0.005",
+            "-ac", QString::number(channels), "-ar", QString::number(rate), "-c:a", "pcm_s16le", "-f", "null", "-",
         "-dec", "0:0", "-filter_complex", "[dec:0]aresample=async=1:first_pts=0[timed]", "-map", "[timed]"} + limit +
         QStringList{"-f", "s16le"};
 }
