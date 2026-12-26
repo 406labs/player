@@ -142,6 +142,29 @@
                         mpv_get_property(player.handle(), "time-pos", MPV_FORMAT_DOUBLE, &time) >= 0 && std::abs(time - target) < .05;
                 })) return false;
             }
+            // Right after a pause, Player has yet to hear where mpv stopped. A mark made then still belongs there.
+            for (int i = 0; i < 10; ++i) {
+                if (!player.paused) player.togglePause();
+                player.seek(3);
+                player.togglePause();
+                if (!until("playback runs before a mark", [&] { return !player.paused && player.position > 3.2; })) return false;
+                // A busy window leaves Player's own time further behind.
+                QThread::msleep(60);
+                player.togglePause();
+                double marked = 0;
+                if (i % 2) marked = player.settledPosition();
+                else {
+                    navigation->markCurrent();
+                    marked = navigation->bookmarks().last().toMap().value("time").toDouble();
+                    navigation->removeAll();
+                }
+                if (!stopped("playback stops at a mark")) return false;
+                if (std::abs(marked - player.position) > .001) {
+                    qWarning("FAIL a mark right after a pause is where playback stopped: %.3f, not %.3f", marked, player.position);
+                    return false;
+                }
+            }
+            qInfo("PASS a mark right after a pause is where playback stopped");
             player.seek(origin);
             navigation->markCurrent();
             navigation->mark(5.05, "  second   cue ");

@@ -116,6 +116,8 @@ public:
     Q_INVOKABLE void openAt(const QString &path, double seconds);
     Q_INVOKABLE void showHistory();
     Q_INVOKABLE void reveal();
+    // The time to mark or save. Right after a pause, position is still the last time mpv showed.
+    Q_INVOKABLE double settledPosition();
     Q_INVOKABLE void saveScreenshot(const QString &folder, bool withSubtitles = false);
     Q_INVOKABLE void refreshEpisodes() { if (loaded) scanFolder(); }
     Q_INVOKABLE void respondToNext(bool playNext, bool remember);
@@ -202,6 +204,9 @@ signals:
 private:
     struct Deck {
         std::unique_ptr<mpv_handle, decltype(&mpv_terminate_destroy)> client{mpv_create(), mpv_terminate_destroy};
+        // Reads the time for a mark. It has its own events, so waiting for one here leaves the client's alone.
+        std::unique_ptr<mpv_handle, decltype(&mpv_destroy)> reader{nullptr, mpv_destroy};
+        uint64_t reads = 0;
         std::unique_ptr<AudioEqualizer> equalizer;
         // Playlist entries identify events left over from an earlier file.
         qint64 requested = -1, started = -1;
@@ -326,7 +331,9 @@ private:
     void askIfEnded(Deck &deck);
     void positionChanged(double seconds);
     // The time playback has reached, or the last one known during a seek.
-    double exactPosition() const;
+    double exactPosition();
+    // Set from a pause until position has the time mpv stopped at.
+    bool pausing = false;
     void observePosition(double seconds);
     bool seekInProgress() const { return scrubbing || seekTimeout.isActive(); }
     void cancelScrubAndSeek();

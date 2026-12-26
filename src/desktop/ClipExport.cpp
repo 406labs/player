@@ -163,6 +163,7 @@ void ClipExport::quickExport(const QString &range, int mode, const QString &fold
         emit player.indicatorRequested("scissors", tr("Wait for the current export to finish"), -1);
         return;
     }
+    player.settledPosition();
     bool number = false;
     const double seconds = range.startsWith("last") ? range.mid(4).toDouble(&number) : 0;
     const auto bounds = range == "line" ? line() : range == "bookmarks" ? surrounding()
@@ -194,21 +195,23 @@ void ClipExport::quickExport(const QString &range, int mode, const QString &fold
 }
 
 void ClipExport::markStart() {
-    if (!canExport() || player.position >= player.duration) return;
-    if (editing) return adjust(false, player.position);
-    markedStart = qMax(0., player.position);
+    const double now = player.settledPosition();
+    if (!canExport() || now >= player.duration) return;
+    if (editing) return adjust(false, now);
+    markedStart = qMax(0., now);
     if (markedEnd <= markedStart) markedEnd = -1;
     emit player.indicatorRequested("scissors", tr("Clip start · %1").arg(player.navigation.timestamp(markedStart)), -1);
 }
 
 void ClipExport::markEnd() {
-    if (editing) return adjust(true, player.position);
-    if (!canExport() || player.position <= qMax(0., markedStart)) {
+    const double now = player.settledPosition();
+    if (editing) return adjust(true, now);
+    if (!canExport() || now <= qMax(0., markedStart)) {
         emit player.indicatorRequested("scissors", tr("Choose an end after the clip start"), -1);
         return;
     }
     markedStart = qMax(0., markedStart);
-    markedEnd = qMin(player.duration, player.position);
+    markedEnd = qMin(player.duration, now);
     emit player.indicatorRequested("scissors", tr("Clip end · %1").arg(player.navigation.timestamp(markedEnd)), -1);
 }
 
@@ -219,7 +222,7 @@ void ClipExport::prepare() {
     job.indexed = !QByteArrayList{"mpegts", "mpeg"}.contains(QByteArray(container));
     mpv_free(container);
     job.range.duration = player.duration;
-    job.range.start = markedStart >= 0 ? markedStart : qBound(0., player.position, qMax(0., duration() - 1));
+    job.range.start = markedStart >= 0 ? markedStart : qBound(0., player.settledPosition(), qMax(0., duration() - 1));
     job.range.end = markedEnd > start() ? markedEnd : qMin(duration(), start() + 30);
     job.name = QFileInfo(job.source).completeBaseName().left(40).replace(QRegularExpression(R"([\\/:*?"<>|])"), "-") + " clip";
     if (job.name.startsWith('.')) job.name.prepend("Clip ");
@@ -347,6 +350,7 @@ void ClipExport::select(double from, double to) {
 void ClipExport::selectLine() {
     if (!editable()) return;
     stopPreview();
+    player.settledPosition();
     const auto bounds = line();
     if (!bounds.valid()) {
         emit player.indicatorRequested("cc", tr("No subtitle line near the playhead"), -1);
@@ -361,6 +365,7 @@ void ClipExport::selectLine() {
 void ClipExport::selectLast(double seconds) {
     if (!editable() || !std::isfinite(seconds) || seconds <= 0) return;
     stopPreview();
+    player.settledPosition();
     const auto bounds = last(seconds);
     if (!bounds.valid()) {
         emit player.indicatorRequested("scissors", tr("Move the playhead past the start first"), -1);
@@ -372,6 +377,7 @@ void ClipExport::selectLast(double seconds) {
 void ClipExport::selectBookmarks() {
     if (!editable()) return;
     stopPreview();
+    player.settledPosition();
     const auto bounds = surrounding();
     if (!bounds.valid()) {
         emit player.indicatorRequested("bookmark", tr("No bookmarks around the playhead"), -1);

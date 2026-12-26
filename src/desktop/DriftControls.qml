@@ -72,7 +72,7 @@ Row {
         Accessible.name: qsTr("Start the selected line at the cursor")
         ToolTip.visible: hovered; ToolTip.delay: 400
         ToolTip.text: qsTr("Pause where the selected line is spoken, then match it")
-        onClicked: subtitleSync.stretch(drift.line, playback.position)
+        onClicked: subtitleSync.stretch(drift.line, playback.settledPosition())
     }
     SyncButton {
         objectName: "syncDriftDone"

@@ -6,6 +6,7 @@
 #include "TVmaze.h"
 #include "Navigation.h"
 #include "TrackPreferences.h"
+#include <QDeadlineTimer>
 #include <QCoreApplication>
 #include <QDir>
 #include <QFutureWatcher>
@@ -115,6 +116,10 @@ Playback::Deck *Playback::addDeck() {
     deck.equalizer->setVolume(level);
     deck.equalizer->setSound(sound);
     if (mpv_initialize(mpv) < 0) { decks.pop_back(); return nullptr; }
+    deck.reader.reset(mpv_create_weak_client(mpv, "reader"));
+    // It only wants answers. Events nobody takes would fill its queue.
+    for (int event = MPV_EVENT_START_FILE; deck.reader && event <= MPV_EVENT_HOOK; ++event)
+        mpv_request_event(deck.reader.get(), mpv_event_id(event), 0);
     // Read the list now, since a call can wait for the picture once a file plays.
     decoders(mpv);
     mpv_observe_property(mpv, 0, "time-pos", MPV_FORMAT_DOUBLE);
@@ -921,6 +926,7 @@ int Playback::setPaused(bool value) {
         result = qMin(result, sent);
         if (sent < 0) continue;
         deck->paused = value;
+        if (deck == active) pausing = value;
         if (mpv_get_property_async(mpv, pauseReply, "pause", MPV_FORMAT_FLAG) >= 0) ++deck->pauses;
     }
     return result;
@@ -995,6 +1001,7 @@ void Playback::seekTo(double seconds, bool forward, bool feedback) {
     }
     // Further skips in the same event turn accumulate from the requested time.
     position = target;
+    pausing = false;
     emit changed();
     if (feedback) emit seekRequested(target, forward);
 }
@@ -1017,12 +1024,27 @@ void Playback::positionChanged(double seconds) {
     observePosition(seconds);
     if (settling && !seekInProgress() && paused) save();
 }
-double Playback::exactPosition() const {
-    double time = 0;
-    if (seekInProgress() || seekState != SeekState::Landed || mpv_get_property(handle(), "time-pos", MPV_FORMAT_DOUBLE, &time) < 0)
-        return position;
-    return qBound(0., time, duration);
+double Playback::exactPosition() {
+    auto *reader = active->reader.get();
+    if (seekInProgress() || seekState != SeekState::Landed || !reader) return position;
+    // mpv takes requests in order, so the answer comes after a pause it has yet to reach. A plain read would go ahead.
+    if (mpv_get_property_async(reader, ++active->reads, "time-pos", MPV_FORMAT_DOUBLE) < 0) return position;
+    // mpv can wait about 200 ms for this thread to draw. One that takes longer is stuck, and must not stop Player too.
+    const QDeadlineTimer limit(500);
+    const mpv_event *event;
+    do {
+        event = mpv_wait_event(reader, limit.remainingTime() / 1000.);
+        if (event->event_id == MPV_EVENT_SHUTDOWN || (event->event_id == MPV_EVENT_NONE && limit.hasExpired())) return position;
+    } while (event->event_id != MPV_EVENT_GET_PROPERTY_REPLY || event->reply_userdata != active->reads);
+    if (event->error < 0) return position;
+    const double time = qBound(0., *static_cast<double *>(static_cast<mpv_event_property *>(event->data)->data), duration);
+    if (pausing && !completed) {
+        position = time;
+        pausing = false;
+    }
+    return time;
 }
+double Playback::settledPosition() { return pausing && !completed ? exactPosition() : position; }
 void Playback::seekAnswered(const mpv_event &event) {
     const auto kind = event.reply_userdata & ((1 << seekShift) - 1);
     // An earlier seek, or one in an earlier file, says nothing about the latest one.
@@ -1036,6 +1058,8 @@ void Playback::seekAnswered(const mpv_event &event) {
     if (kind == positionReply) {
         if (event.error < 0 || completed) return;
         const bool settled = !seekInProgress();
+        // An answer from before the pause isn't where it stopped.
+        if (!active->pauses) pausing = false;
         positionChanged(*static_cast<double *>(static_cast<mpv_event_property *>(event.data)->data));
         if (settled && paused) save();
         emit changed();
@@ -1119,6 +1143,7 @@ void Playback::releaseFrame() {
     emit changed();
 }
 void Playback::resetMedia(const QString &opening) {
+    settledPosition();
     save();
     restoreDecoder();
     decoderSeek = DecoderSeek::No;
@@ -1838,7 +1863,7 @@ void Playback::stopForSleep() {
     // Capture the end of the fade before showHistory saves progress and stops both decks.
     if (loaded && !paused) {
         setPaused(true);
-        position = exactPosition();
+        settledPosition();
     }
     showHistory();
     emit indicatorRequested("sleep", tr("Sleep timer ended"), -1);
