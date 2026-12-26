@@ -152,6 +152,8 @@ Right-click and choose **Playback speed** to see the current value to three deci
 
 Playback speed changes the whole video or audio track. If only the subtitles drift, use **Fix drift…** in the sync panel to adjust their timing.
 
+Press **A** or choose **Audio tracks** to change the audio track. Some recordings have a track that Player can’t decode, such as AC-4 from US television. **A** passes over it. Choosing it from the list says so, and the track you were hearing plays on. When none of a video’s tracks can be decoded, the picture plays without sound and Player names the format.
+
 If a video looks stretched or squashed, choose **View → Aspect Ratio** or right-click the video and choose **Aspect ratio**. Press **R** to cycle through Default, 16:9, 4:3, 16:10, 1.85:1, 2.35:1 and 1:1. **Default** uses the file’s own ratio. To keep a correction when you reopen a video, turn on **Settings → Video → Remember aspect ratio for each video**. It’s off by default.
 
 The left sidebar slides in beside the video and playback controls. For files with chapters, select **Chapters** to search by title or jump to a chapter. **Current chapter** clears the filter and returns to the playing chapter. On narrow windows the panel can cover part of the video to leave room for the controls.

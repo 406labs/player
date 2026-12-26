@@ -32,6 +32,35 @@ static constexpr uint64_t editReply = 1;
 static constexpr uint64_t screenshotReply = 2;
 static constexpr uint64_t devicesReply = 3;
 
+// The names of the codecs mpv can decode. They come with its FFmpeg, so one player speaks for all.
+static const QSet<QString> &decoders(mpv_handle *mpv) {
+    static const auto codecs = [mpv] {
+        QSet<QString> names;
+        mpv_node list{};
+        if (mpv_get_property(mpv, "decoder-list", MPV_FORMAT_NODE, &list) < 0) return names;
+        for (int i = 0; list.format == MPV_FORMAT_NODE_ARRAY && i < list.u.list->num; ++i) {
+            const auto &decoder = list.u.list->values[i];
+            for (int j = 0; decoder.format == MPV_FORMAT_NODE_MAP && j < decoder.u.list->num; ++j)
+                if (qstrcmp(decoder.u.list->keys[j], "codec") == 0 && decoder.u.list->values[j].format == MPV_FORMAT_STRING)
+                    names.insert(QString::fromUtf8(decoder.u.list->values[j].u.string));
+        }
+        mpv_free_node_contents(&list);
+        return names;
+    }();
+    return codecs;
+}
+static QVariantList decodable(const QVariantList &tracks) {
+    QVariantList playable;
+    for (const auto &track : tracks)
+        if (track.toMap()["decodable"].toBool()) playable.append(track);
+    return playable;
+}
+static int selectedTrack(const QVariantList &tracks) {
+    for (const auto &track : tracks)
+        if (track.toMap()["selected"].toBool()) return track.toMap()["trackId"].toInt();
+    return -1;
+}
+
 static QString subtitleFallback() {
 #ifdef Q_OS_MACOS
     // CoreText can return a PingFang face that bundled libass cannot open.
@@ -77,6 +106,8 @@ Playback::Deck *Playback::addDeck() {
     deck.equalizer->setVolume(level);
     deck.equalizer->setSound(sound);
     if (mpv_initialize(mpv) < 0) { decks.pop_back(); return nullptr; }
+    // Read the list now, since a call can wait for the picture once a file plays.
+    decoders(mpv);
     mpv_observe_property(mpv, 0, "time-pos", MPV_FORMAT_DOUBLE);
     mpv_observe_property(mpv, 0, "duration", MPV_FORMAT_DOUBLE);
     mpv_observe_property(mpv, 0, "video-out-params/aspect", MPV_FORMAT_DOUBLE);
@@ -359,17 +390,44 @@ void Playback::cycleTrack(bool audio) {
         for (int i = 0; i < tracks.size(); ++i)
             if (tracks[i].toMap()["selected"].toBool()) next = i + 1;
     }
-    if (next == tracks.size() && !audio) chooseTrack(false, 0);
-    else chooseTrack(audio, tracks[next % tracks.size()].toMap()["trackId"].toInt());
+    if (!audio) {
+        chooseTrack(false, next == tracks.size() ? 0 : tracks[next].toMap()["trackId"].toInt());
+        return;
+    }
+    // Pass over the tracks mpv can't decode. A choice that fails changes the list, so walk a copy.
+    const auto order = tracks.mid(next) + tracks.mid(0, next);
+    QVariantMap failed;
+    for (const auto &entry : order) {
+        const auto track = entry.toMap();
+        // Back at the only track that plays.
+        if (track["selected"].toBool() && !failed.isEmpty()) break;
+        if (track["decodable"].toBool() && pickTrack(true, track["trackId"].toInt())) return;
+        if (failed.isEmpty()) failed = track;
+    }
+    announceUndecodable(failed);
 }
 void Playback::chooseTrack(bool audio, int id) {
     if (!loaded) return;
+    for (const auto &entry : std::as_const(audioTracks)) {
+        const auto track = entry.toMap();
+        if (!audio || track["trackId"].toInt() != id) continue;
+        if (!track["decodable"].toBool() || !pickTrack(true, id)) announceUndecodable(track);
+        return;
+    }
+    if (!audio) pickTrack(false, id);
+}
+void Playback::announceUndecodable(const QVariantMap &track) {
+    const auto format = audioFormat(track["codec"].toString());
+    const auto label = track["label"].toString();
+    emit indicatorRequested("audio", tr("Player can’t decode %1").arg(format.isEmpty() ? label : tr("%1 (%2)").arg(label, format)), -1);
+}
+bool Playback::pickTrack(bool audio, int id) {
     const auto &tracks = audio ? audioTracks : subtitleTracks;
     int index = 0;
     while (index < tracks.size() && tracks[index].toMap()["trackId"].toInt() != id) ++index;
-    if ((audio || id) && index == tracks.size()) return;
+    if ((audio || id) && index == tracks.size()) return false;
     const auto choice = id ? tracks.at(index).toMap() : QVariantMap{};
-    if (!selectTrack(audio, id)) return;
+    if (!selectTrack(audio, id)) return false;
     if (!audio) emit subtitleChosen();
     TrackPreferences::remember(audio, choice);
     if (audio) record.audioKey = audioKey;
@@ -379,9 +437,11 @@ void Playback::chooseTrack(bool audio, int id) {
         (audio ? tr("Audio %1/%2 · %3") : tr("Subtitles %1/%2 · %3"))
             .arg(index + 1).arg(tracks.size()).arg(choice["label"].toString());
     emit indicatorRequested(audio ? "audio" : "cc", label, -1);
+    return true;
 }
 bool Playback::selectTrack(bool audio, int id) {
     const auto value = id ? QByteArray::number(id) : QByteArray("no");
+    const int previous = audio ? selectedTrack(audioTracks) : -1;
     if (audio) {
         endBlend();
         // The next track may follow this choice, so prepare it again.
@@ -395,7 +455,12 @@ bool Playback::selectTrack(bool audio, int id) {
     if (mpv_set_property_string(handle(), audio ? "aid" : "sid", value.constData()) < 0) return false;
     if (!audio && id) mpv_set_property_string(handle(), "sub-visibility", "yes");
     refreshTracks();
-    return true;
+    // mpv opened the decoder before it returned, and deselected the track if that failed.
+    if (!audio || !id || selectedTrack(audioTracks) == id) return true;
+    undecodable.insert(id);
+    // Bring back what was playing.
+    if (previous < 0 || previous == id || !selectTrack(true, previous)) refreshTracks();
+    return false;
 }
 int Playback::externalTrack(const QString &path) const {
     if (path.isEmpty()) return -1;
@@ -469,7 +534,7 @@ void Playback::restoreTracks() {
     refreshTracks();
     for (bool audio : {true, false}) {
         const auto &key = audio ? record.audioKey : record.subtitleKey;
-        const int id = TrackPreferences::preferred(audio, audio ? audioTracks : subtitleTracks, key);
+        const int id = TrackPreferences::preferred(audio, audio ? decodable(audioTracks) : subtitleTracks, key);
         // A blend has already started with the right audio track.
         if (audio && std::any_of(audioTracks.cbegin(), audioTracks.cend(), [id](const QVariant &track) {
             const auto fields = track.toMap();
@@ -477,6 +542,9 @@ void Playback::restoreTracks() {
         })) continue;
         if (id >= 0) selectTrack(audio, id);
     }
+    // Not every mpv moves on by itself when it can't decode its first choice.
+    for (const auto &track : decodable(audioTracks))
+        if (selectedTrack(audioTracks) < 0) selectTrack(true, track.toMap()["trackId"].toInt());
 }
 void Playback::applyTiming(bool audio, const QString &key) {
     double &delay = audio ? audioDelay : subtitleDelay;
@@ -499,6 +567,7 @@ void Playback::refreshTracks() {
 Playback::Tracks Playback::listTracks(const mpv_node &tracks) const {
     Tracks found;
     const auto generated = record.generatedSubtitles();
+    const auto &codecs = decoders(handle());
     if (tracks.format == MPV_FORMAT_NODE_ARRAY) {
         for (int i = 0; i < tracks.u.list->num; ++i) {
             const auto &track = tracks.u.list->values[i];
@@ -552,6 +621,7 @@ Playback::Tracks Playback::listTracks(const mpv_node &tracks) const {
             metadata.insert("lang", language);
             if (name.isEmpty()) name = tr("Track %1").arg(id);
             if (!language.isEmpty() && !metadata.contains("generated")) name += " · " + language;
+            if (type == "audio") metadata.insert("decodable", selected || codecs.isEmpty() || codecs.contains(codec));
             auto &list = type == "audio" ? found.audio : found.subtitles;
             metadata.insert("trackId", id);
             metadata.insert("key", key);
@@ -567,6 +637,12 @@ void Playback::readTracks(const mpv_node &tracks) {
     hasVideo = found.video;
     audioTracks = found.audio;
     subtitleTracks = found.subtitles;
+    // FFmpeg has a decoder for these, but it refused the track.
+    if (!undecodable.isEmpty()) for (auto &row : audioTracks) {
+        auto fields = row.toMap();
+        if (!fields["selected"].toBool() && undecodable.contains(fields["trackId"].toInt())) fields["decodable"] = false;
+        row = fields;
+    }
     const QString audio = found.audioKey;
     QString subtitle = found.subtitleKey;
     if (found.rendered) {
@@ -967,6 +1043,8 @@ void Playback::resetMedia(const QString &opening) {
     renderedSubtitleId = -1;
     audioTracks.clear();
     subtitleTracks.clear();
+    undecodable.clear();
+    if (!std::exchange(undecodableNotice, {}).isEmpty()) emit outputNoticeChanged();
     requestedStart = -1;
     episode = previousIndex = nextIndex = -1;
     episodes.clear();
@@ -1043,9 +1121,13 @@ void Playback::fileLoaded(std::optional<double> blendStart) {
         const int index = aspectRatios.indexOf(record.aspectRatio);
         if (index > 0) applyAspect(index);
     }
-    int selected = -1;
-    for (const auto &track : std::as_const(audioTracks))
-        if (track.toMap()["selected"].toBool()) selected = track.toMap()["trackId"].toInt();
+    const int selected = selectedTrack(audioTracks);
+    if (selected < 0 && !audioTracks.isEmpty()) {
+        QStringList codecs;
+        for (const auto &track : std::as_const(audioTracks)) codecs.append(track.toMap()["codec"].toString());
+        undecodableNotice = undecodableAudio(codecs);
+        emit outputNoticeChanged();
+    }
     // A measured video starts at its level, since the seek below replaces the sound buffered without it.
     const double gain = loudness.opened(file, hasVideo, loudnessStream(selected));
     if (!blendStart) active->equalizer->setGain(gain);
@@ -1214,7 +1296,7 @@ void Playback::nextLoaded() {
     }
     // Suffixes such as .ogg can hide a video, which only the first player can show.
     if (found.video) { dropNext(); noBlend = true; return; }
-    const int id = TrackPreferences::preferred(true, found.audio, saved.audioKey);
+    const int id = TrackPreferences::preferred(true, decodable(found.audio), saved.audioKey);
     for (const auto &track : std::as_const(found.audio)) {
         const auto fields = track.toMap();
         if (id < 0 ? !fields["selected"].toBool() : fields["trackId"].toInt() != id) continue;
@@ -1338,12 +1420,14 @@ void Playback::protectBlend(bool reorder) {
     fadeLast(*active, "@fadein", Crossfade::fadeIn(blend->fadeInStart, blend->length, linear));
 }
 QString Playback::outputNotice() const {
+    if (!undecodableNotice.isEmpty()) return undecodableNotice;
     if (!loaded || !outputMissing || noticeDismissed) return {};
     return audioOnly() ? tr("Paused because there’s no sound output. Connect speakers or headphones, then press play.")
                        : tr("There’s no sound output. The sound comes back when you connect speakers or headphones.");
 }
 void Playback::dismissOutputNotice() {
-    noticeDismissed = true;
+    if (undecodableNotice.isEmpty()) noticeDismissed = true;
+    undecodableNotice.clear();
     emit outputNoticeChanged();
 }
 void Playback::outputChanged(Deck &deck) {
