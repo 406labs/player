@@ -1,10 +1,12 @@
 #pragma once
 
 #include <QByteArray>
+#include <QElapsedTimer>
 #include <QString>
 #include <array>
 
 struct mpv_handle;
+struct mpv_event;
 
 // A gain, five bands, a compressor and a limiter inside mpv. Levels change while
 // a track plays, because replacing the filters drops a few milliseconds of sound.
@@ -25,9 +27,13 @@ public:
 
     explicit AudioEqualizer(mpv_handle *mpv) : mpv(mpv) {}
     // Moves filters already playing to the new sound without a break. New ones start flat
-    // and move once they have received audio, so call settle() until then.
+    // and move once they have received audio, so call settle() until then. It also mixes a
+    // new track whose layout mpv didn't know in time for outputChanged().
     void setSound(const Sound &value);
     void settle();
+    // Pass on each reply to a property request with this number.
+    static constexpr uint64_t layoutReply = 13;
+    void answered(const mpv_event &event);
     // The sound the filters are set to now, which mpv's list of filters doesn't show.
     Sound playing() const { return installed ? applied : Sound{}; }
     double playingGain() const { return installed ? appliedGain : 0; }
@@ -47,7 +53,7 @@ public:
     // Call for each file once its tracks are known. True means that audio mpv
     // buffered before this call lacks the equalizer.
     bool begin(bool hasAudio);
-    void end() { active = installed = false; }
+    void end() { active = installed = awaiting = false; }
     // mpv rebuilds its filters on a seek or a track change, and then returns to the
     // levels last written. Write the current ones first, or remove flat filters.
     void commit();
@@ -75,9 +81,12 @@ private:
     // What was chosen, what the filters return to when mpv rebuilds them, and how they play now.
     Sound sound, written, applied;
     QByteArray mix, writtenMix;
+    // The speakers, and the layout of a track that mpv didn't know in time, once it answers.
+    QByteArray speakers, layout;
+    QElapsedTimer asking;
     // Every seek needs this, and reading it from mpv then could wait for a picture.
     QByteArray format;
     double volume = 1, appliedCeiling = 1, writtenCeiling = 1;
     double level = 0, appliedGain = 0, writtenGain = 0;
-    bool active = false, installed = false, pending = false;
+    bool active = false, installed = false, pending = false, awaiting = false, asked = false;
 };

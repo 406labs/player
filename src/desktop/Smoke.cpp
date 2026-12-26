@@ -13,6 +13,7 @@
 #include "Playback.h"
 #include "History.h"
 #include "Navigation.h"
+#include "TVmaze.h"
 #include "Preferences.h"
 #include "ReleaseNotes.h"
 #ifdef Q_OS_MACOS
@@ -25,6 +26,7 @@
 #include <QAnimationDriver>
 #include <QPointer>
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QProcess>
 #include <QDir>
 #include <QElapsedTimer>
@@ -34,6 +36,8 @@
 #include <QRegularExpression>
 #include <QIcon>
 #include <QJSValue>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QOffscreenSurface>
 #include <QMouseEvent>
 #include <QMap>

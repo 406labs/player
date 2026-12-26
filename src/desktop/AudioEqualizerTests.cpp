@@ -104,6 +104,7 @@ struct Player {
             if (event->event_id == MPV_EVENT_PLAYBACK_RESTART && sought) mpv_set_property_string(mpv, "pause", "no");
             if (event->event_id == MPV_EVENT_PLAYBACK_RESTART) equalizer.rebuilt();
             if (event->event_id == MPV_EVENT_AUDIO_RECONFIG) equalizer.outputChanged();
+            if (event->event_id == MPV_EVENT_GET_PROPERTY_REPLY) equalizer.answered(*event);
             equalizer.settle();
             if (event->event_id == MPV_EVENT_END_FILE) return step == steps.end();
             if (step != steps.end() && position() >= step->first) {
@@ -209,22 +210,30 @@ int surroundChecks() {
         CHECK(within(result.tone(.3, 440), expected) && within(result.tone(end - .3, 880), expected), << result.tone(.3, 440) << result.tone(end - .3, 880) << expected);
     }
     {
-        // The filters follow the output and the track while playing.
-        CHECK(ffmpeg({"-i", file("full.wav"), "-f", "lavfi", "-i", "sine=r=48000:d=2,aformat=channel_layouts=stereo:sample_fmts=flt", "-map", "0:a", "-map", "1:a", "-c:a", "pcm_f32le", "-t", "1.2", file("tracks.mov")}));
+        // The filters follow the output and the track while playing. The file outlasts these
+        // checks, since mpv 0.41 can stop playing when a track changes in a short file that loops.
+        CHECK(ffmpeg({"-stream_loop", "-1", "-i", file("full.wav"), "-f", "lavfi", "-i", "sine=r=48000,aformat=channel_layouts=stereo", "-map", "0:a", "-map", "1:a", "-c:a", "pcm_s16le", "-t", "60", file("tracks.mov")}));
         mpv_handle *mpv = mpv_create();
-        for (const auto &[name, value] : {std::pair{"ao", "null"}, {"ao-null-channel-layouts", "stereo"}, {"loop-file", "inf"}, {"aid", "1"}}) mpv_set_option_string(mpv, name, value);
+        for (const auto &[name, value] : {std::pair{"ao", "null"}, {"ao-null-channel-layouts", "stereo"}, {"aid", "1"}}) mpv_set_option_string(mpv, name, value);
         CHECK(mpv_initialize(mpv) >= 0);
         const auto path = file("tracks.mov").toUtf8();
         const char *load[] = {"loadfile", path.constData(), nullptr};
         CHECK(mpv_command(mpv, load) >= 0);
         AudioEqualizer equalizer(mpv);
+        const auto next = [&](double seconds) {
+            const auto *event = mpv_wait_event(mpv, seconds);
+            const auto id = event->event_id;
+            if (id == MPV_EVENT_FILE_LOADED) equalizer.begin(true);
+            if (id == MPV_EVENT_AUDIO_RECONFIG) equalizer.outputChanged();
+            if (id == MPV_EVENT_GET_PROPERTY_REPLY) equalizer.answered(*event);
+            return id;
+        };
         const auto settles = [&](const char *track, const char *speakers, std::initializer_list<int> filters) {
             QElapsedTimer wait;
             wait.start();
             while (wait.elapsed() < 10000) {
-                const auto id = mpv_wait_event(mpv, .05)->event_id;
-                if (id == MPV_EVENT_FILE_LOADED) equalizer.begin(true);
-                if (id == MPV_EVENT_AUDIO_RECONFIG) equalizer.outputChanged();
+                const auto id = next(.05);
+                equalizer.settle();
                 if (id != MPV_EVENT_NONE || property(mpv, "audio-params/channels") != track || property(mpv, "audio-out-params/channels") != speakers) continue;
                 for (const int expected : filters)
                     if (installed(mpv) == expected && equalizer.isInstalled() == (expected != none)) return true;
@@ -243,6 +252,18 @@ int surroundChecks() {
         equalizer.setSound(AudioEqualizer::preset("bass"));
         CHECK(settles("stereo", "stereo", {limiting, mixing}));
         CHECK(mpv_set_property_string(mpv, "aid", "1") >= 0 && settles("5.1(side)", "stereo", {mixing}));
+        // A quick switch to stereo and back, with the first event handled late. mpv keeps the
+        // output open, and sends its last event before it knows that the track is surround again.
+        for (const char *sound : {"bass", "night", "flat", "night", "flat", "bass"}) {
+            equalizer.setSound(AudioEqualizer::preset(sound));
+            CHECK(mpv_set_property_string(mpv, "aid", "2") >= 0);
+            QElapsedTimer wait;
+            for (wait.start(); property(mpv, "audio-params/channels") != "stereo"; QThread::msleep(1)) CHECK(wait.elapsed() < 10000);
+            while (next(0) != MPV_EVENT_NONE) {}
+            CHECK(installed(mpv) != mixing);
+            CHECK(mpv_set_property_string(mpv, "aid", "1") >= 0);
+            CHECK(settles("5.1(side)", "stereo", {mixing}), << sound);
+        }
         CHECK(output("5.1(side)") && settles("5.1(side)", "5.1(side)", {limiting}));
         mpv_terminate_destroy(mpv);
     }

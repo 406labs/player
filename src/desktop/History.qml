@@ -585,16 +585,27 @@ Rectangle {
                     anchors.fill: parent
                     fillMode: card.group.audio ? Image.PreserveAspectFit : Image.PreserveAspectCrop
                     asynchronous: true; cache: false
-                    source: card.nearby && art.visible && remote.status !== Image.Ready ? card.group.still : ""
+                    source: card.nearby && art.visible && !remote.shown ? card.group.still : ""
                     visible: status === Image.Ready && sourceSize.width > 1
                 }
-                Rectangle { anchors.fill: parent; color: ui.background; visible: remote.status === Image.Ready }
+                Rectangle { anchors.fill: parent; color: ui.background; visible: remote.shown }
                 Image {
                     id: remote
                     anchors.fill: parent; objectName: "historyArtwork"
                     asynchronous: true
                     fillMode: Image.PreserveAspectCrop
                     source: card.nearby && !home.narrow ? card.tv.poster || card.tv.still || "" : ""
+                    // The widest the picture gets, and height in steps, so resizing the window rarely decodes it again.
+                    sourceSize: Qt.size(tvmaze.options.posters ? 144 : 190, 64 * Math.ceil(height / 64))
+                    // Stays true while the same picture is decoded again for a new height or display.
+                    property bool shown: false
+                    onSourceChanged: keep(false)
+                    onStatusChanged: if (status === Image.Ready || status === Image.Error) keep(status === Image.Ready)
+                    function keep(on) {
+                        shown = on
+                        // Qt 6.8 and later can leave the old picture up until then.
+                        if (remote.retainWhileLoading !== undefined) remote.retainWhileLoading = on
+                    }
                 }
                 // Round just the two outside corners without clipping the poster's right edge.
                 Repeater {

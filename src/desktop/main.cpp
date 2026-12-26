@@ -749,6 +749,7 @@ int main(int argc, char **argv) {
     engine.addImageProvider("frames", images);
     auto *stills = new HistoryStills;
     engine.addImageProvider("history", stills);
+    engine.addImageProvider("tvmaze", new TVmazeImages(tvmaze.cacheDirectory()));
     // Outstanding image responses can retain the provider past engine teardown.
     // Drain it after the window closes, while Qt's JPEG plugin is still loaded.
     const auto drainStills = qScopeGuard([stills] { stills->shutdown(); });

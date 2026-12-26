@@ -4,6 +4,7 @@
 #include <QDateTime>
 #include <QEventLoop>
 #include <QFile>
+#include <QImage>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QSettings>
@@ -100,7 +101,29 @@ int main(int argc, char **argv) {
     CHECK(card["progress"] == "Season 1 · 2 of 4 watched");
     CHECK(card["episodeTitle"] == "Starting" && card["summary"] == "A & B");
     CHECK(card["genres"] == "Drama, Comedy");
-    CHECK(card["poster"].toString().startsWith("file:") && card["still"].toString().isEmpty());
+    CHECK(card["poster"].toString().startsWith("image://tvmaze/") && card["still"].toString().isEmpty());
+    {
+        TVmazeImages images(service.cacheDirectory());
+        const auto id = card["poster"].toString().section('/', 3);
+        const auto decoded = [&](QSize original, QSize shown) {
+            QImage picture(original, QImage::Format_RGB32);
+            picture.fill(Qt::red);
+            if (!picture.save(cache + "/" + id, "JPG")) return QSize();
+            QSize size;
+            const auto result = images.requestImage(id, &size, shown).size();
+            return size == original ? result : QSize();
+        };
+        // Tall and wide pictures both cover the size they're shown at, in their own shape.
+        CHECK(decoded({2000, 3000}, {288, 512}) == QSize(342, 512));
+        CHECK(decoded({2000, 3000}, {288, 384}) == QSize(288, 432));
+        CHECK(decoded({1920, 1080}, {380, 512}) == QSize(911, 512));
+        // Small ones stay as they are.
+        CHECK(decoded({210, 295}, {288, 512}) == QSize(210, 295));
+        CHECK(decoded({250, 140}, {380, 512}) == QSize(250, 140));
+        CHECK(decoded({680, 1000}, {}) == QSize(680, 1000));
+        QSize size;
+        CHECK(images.requestImage("missing.body", &size, {288, 512}).isNull());
+    }
     CHECK(card["cast"].toList().size() == 1);
     CHECK(card["cast"].toList().first().toMap()["url"].toString().isEmpty());
     CHECK(service.adjacent(path, files, 1) == 3 && service.adjacent(path, files, -1) == -1);
