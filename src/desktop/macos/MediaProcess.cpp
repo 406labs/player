@@ -2,8 +2,8 @@
 #include "SpawnedProcess.h"
 #include <QAbstractEventDispatcher>
 #include <QDeadlineTimer>
+#include <QFile>
 #include <QPointer>
-#include <QSocketNotifier>
 #include <QStandardPaths>
 #include <cerrno>
 #include <csignal>
@@ -46,22 +46,21 @@ MediaProcess::~MediaProcess() {
     if (pid < 0 || waitForFinished()) return;
     // Even SIGKILL has to wait for some network drives. Don't leave a zombie once it gets through.
     std::thread([pid = pid] { while (waitpid(pid, nullptr, 0) < 0 && errno == EINTR) {} }).detach();
-    for (auto *channel : {&output, &errors, &ending}) channel->close();
+    close();
 }
 
-void MediaProcess::setStandardErrorFile(const QString &file) {
-    Q_ASSERT(file == nullDevice());
-    dropErrors = file == nullDevice();
+void MediaProcess::close() {
+    for (auto *channel : {&input, &output, &errors, &ending}) channel->close();
 }
 
-void MediaProcess::watch(Channel &channel, void (MediaProcess::*ready)()) {
+void MediaProcess::watch(Channel &channel, void (MediaProcess::*ready)(), QSocketNotifier::Type type) {
     // Without an event loop, only the wait functions make progress.
     if (!QAbstractEventDispatcher::instance()) return;
-    channel.notifier = std::make_unique<QSocketNotifier>(channel.file, QSocketNotifier::Read);
+    channel.notifier = std::make_unique<QSocketNotifier>(channel.file, type);
     connect(channel.notifier.get(), &QSocketNotifier::activated, this, ready);
 }
 
-void MediaProcess::start(const QString &program, const QStringList &arguments) {
+void MediaProcess::start(const QString &program, const QStringList &arguments, QIODevice::OpenMode mode) {
     if (current != QProcess::NotRunning) {
         qWarning("MediaProcess::start: Process is already running");
         return;
@@ -70,29 +69,46 @@ void MediaProcess::start(const QString &program, const QStringList &arguments) {
     name = program;
     output.data.clear();
     errors.data.clear();
+    input.data.clear();
+    inputEnds = false;
     code = 0;
     status = QProcess::NormalExit;
     current = QProcess::Starting;
 
     const auto path = program.contains('/') ? program : QStandardPaths::findExecutable(program);
-    int out[2]{-1, -1}, err[2]{-1, -1};
-    const auto open = [](int (&ends)[2]) {
+    // Player's end first.
+    int in[2]{-1, -1}, out[2]{-1, -1}, err[2]{-1, -1};
+    const auto open = [](int (&ends)[2], const QString &file = {}) {
+        if (!file.isEmpty()) {
+            ends[1] = ::open(QFile::encodeName(file).constData(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0666);
+            return ends[1] >= 0;
+        }
         if (pipe(ends)) return false;
         for (int end : ends) fcntl(end, F_SETFD, FD_CLOEXEC);
         fcntl(ends[0], F_SETFL, O_NONBLOCK);
         return true;
     };
+    const auto openInput = [&in] {
+        if (pipe(in)) return false;
+        std::swap(in[0], in[1]);
+        for (int end : in) fcntl(end, F_SETFD, FD_CLOEXEC);
+        fcntl(in[0], F_SETFL, O_NONBLOCK);
+        // A program that ends without reading it all must not end Player too.
+        fcntl(in[0], F_SETNOSIGPIPE, 1);
+        return true;
+    };
     const int events = kqueue();
     if (events >= 0) fcntl(events, F_SETFD, FD_CLOEXEC);
-    if (!path.isEmpty() && events >= 0 && open(out) && (dropErrors || open(err)))
-        pid = SpawnedProcess::start(path, arguments, out[1], err[1]);
-    for (int end : {out[1], err[1]})
+    if (!path.isEmpty() && events >= 0 && open(out, outputFile) && open(err, errorFile) && (!mode.testFlag(QIODevice::WriteOnly) || openInput()))
+        pid = SpawnedProcess::start(path, arguments, out[1], err[1], in[1], folder);
+    for (int end : {in[1], out[1], err[1]})
         if (end >= 0) ::close(end);
+    input.file = in[0];
     output.file = out[0];
     errors.file = err[0];
     ending.file = events;
     if (pid < 0) {
-        for (auto *channel : {&output, &errors, &ending}) channel->close();
+        close();
         // QProcess never reports this from inside start() either.
         QMetaObject::invokeMethod(this, [this, now = run] {
             if (run == now && current == QProcess::Starting) failToStart();
@@ -100,7 +116,7 @@ void MediaProcess::start(const QString &program, const QStringList &arguments) {
         return;
     }
     current = QProcess::Running;
-    watch(output, &MediaProcess::readOutput);
+    if (output.file >= 0) watch(output, &MediaProcess::readOutput);
     if (errors.file >= 0) watch(errors, &MediaProcess::readErrors);
     struct kevent change;
     EV_SET(&change, pid, EVFILT_PROC, EV_ADD, NOTE_EXIT, 0, nullptr);
@@ -112,6 +128,43 @@ void MediaProcess::start(const QString &program, const QStringList &arguments) {
         kevent(events, ready, 2, nullptr, 0, nullptr);
     }
     watch(ending, &MediaProcess::end);
+}
+
+void MediaProcess::write(const QByteArray &data) {
+    if (input.file < 0 || inputEnds) return;
+    input.data += data;
+    writeInput();
+}
+
+void MediaProcess::closeWriteChannel() {
+    inputEnds = true;
+    writeInput();
+}
+
+void MediaProcess::writeInput() {
+    if (input.file < 0) return;
+    while (!input.data.isEmpty()) {
+        const auto size = ::write(input.file, input.data.constData(), size_t(input.data.size()));
+        if (size >= 0) input.data.remove(0, size);
+        else if (errno == EAGAIN) {
+            if (input.notifier) input.notifier->setEnabled(true);
+            else watch(input, &MediaProcess::writeInput, QSocketNotifier::Write);
+            return;
+        } else if (errno != EINTR) {
+            // The program doesn't read any more.
+            input.data.clear();
+            inputEnds = true;
+        }
+    }
+    if (inputEnds) input.close();
+    else if (input.notifier) input.notifier->setEnabled(false);
+}
+
+QByteArray MediaProcess::readLine() {
+    const auto end = output.data.indexOf('\n');
+    const auto line = end < 0 ? output.data : output.data.first(end + 1);
+    output.data.remove(0, line.size());
+    return line;
 }
 
 void MediaProcess::kill() {
@@ -127,22 +180,26 @@ void MediaProcess::readOutput() {
     if (output.read()) emit readyReadStandardOutput();
 }
 
-void MediaProcess::readErrors() { errors.read(); }
+void MediaProcess::readErrors() {
+    if (errors.read()) emit readyReadStandardError();
+}
 
 void MediaProcess::end() {
     const QPointer<MediaProcess> self(this);
     const auto now = run;
     // Everything the program wrote is in the pipes by now.
     constexpr auto all = std::numeric_limits<qsizetype>::max();
-    errors.read(all);
+    // Every receiver may delete this, or wait for the end itself.
+    const auto over = [&] { return !self || run != now || pid < 0; };
+    if (errors.read(all)) emit readyReadStandardError();
+    if (over()) return;
     if (output.read(all)) emit readyReadStandardOutput();
-    // The receiver may have deleted this, or waited for the end itself.
-    if (!self || run != now || pid < 0) return;
+    if (over()) return;
     int result = 0;
     pid_t reaped;
     do reaped = waitpid(pid, &result, 0); while (reaped < 0 && errno == EINTR);
     pid = -1;
-    for (auto *channel : {&output, &errors, &ending}) channel->close();
+    close();
     const bool crashed = reaped < 0 || !WIFEXITED(result);
     status = crashed ? QProcess::CrashExit : QProcess::NormalExit;
     code = crashed ? (reaped < 0 ? -1 : WTERMSIG(result)) : WEXITSTATUS(result);
@@ -161,19 +218,22 @@ bool MediaProcess::waitForFinished(int msecs) {
     if (current == QProcess::NotRunning) return false;
     const QPointer<MediaProcess> self(this);
     const auto now = run;
+    // Every receiver may delete this, or wait for the end itself.
+    const auto over = [&] { return !self || run != now || pid < 0; };
     QDeadlineTimer deadline(msecs);
     for (;;) {
-        pollfd files[]{{ending.file, POLLIN, 0}, {output.file, POLLIN, 0}, {errors.file, POLLIN, 0}};
+        pollfd files[]{{ending.file, POLLIN, 0}, {output.file, POLLIN, 0}, {errors.file, POLLIN, 0},
+                       {input.data.isEmpty() ? -1 : input.file, POLLOUT, 0}};
         const auto left = deadline.remainingTime();
-        if (poll(files, 3, int(std::min<qint64>(left, 60000))) > 0) {
+        if (poll(files, 4, int(std::min<qint64>(left, 60000))) > 0) {
             if (files[0].revents) {
                 end();
                 return true;
             }
+            if (files[3].revents) writeInput();
             if (files[2].revents) readErrors();
-            if (files[1].revents) readOutput();
-            // The receiver may have deleted this, or waited for the end itself.
-            if (!self || run != now || pid < 0) return true;
+            if (!over() && files[1].revents) readOutput();
+            if (over()) return true;
         }
         if (deadline.hasExpired()) return false;
     }

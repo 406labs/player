@@ -11,7 +11,8 @@
 #include <unistd.h>
 #include <vector>
 
-pid_t SpawnedProcess::start(const QString &program, const QStringList &arguments, int output, int errors) {
+pid_t SpawnedProcess::start(const QString &program, const QStringList &arguments, int output, int errors, int input,
+                            const QString &folder) {
     // The same encoding QProcess uses for a path and its arguments.
     std::vector<QByteArray> encoded{QFile::encodeName(program)};
     for (const auto &argument : arguments) encoded.push_back(QFile::encodeName(argument));
@@ -21,13 +22,14 @@ pid_t SpawnedProcess::start(const QString &program, const QStringList &arguments
 
     posix_spawn_file_actions_t files;
     posix_spawn_file_actions_init(&files);
+    if (!folder.isEmpty()) posix_spawn_file_actions_addchdir_np(&files, QFile::encodeName(folder).constData());
     const auto connect = [&files](int file, int target) {
-        if (file < 0) posix_spawn_file_actions_addopen(&files, target, "/dev/null", O_WRONLY, 0);
+        if (file < 0) posix_spawn_file_actions_addopen(&files, target, "/dev/null", target == STDIN_FILENO ? O_RDONLY : O_WRONLY, 0);
         else posix_spawn_file_actions_adddup2(&files, file, target);
     };
     connect(output, STDOUT_FILENO);
     connect(errors, STDERR_FILENO);
-    posix_spawn_file_actions_addopen(&files, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
+    connect(input, STDIN_FILENO);
     posix_spawnattr_t options;
     posix_spawnattr_init(&options);
     // Player ignores SIGPIPE once it has used a QProcess, and a thread can block signals.

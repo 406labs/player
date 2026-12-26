@@ -1,11 +1,10 @@
 #pragma once
+#include "MediaProcess.h"
 #include "TranscriptionModels.h"
 #include "PlaybackStore.h"
 #include <QTemporaryDir>
 #include <functional>
 #include <memory>
-
-class QProcess;
 
 class LocalTranscription final : public QObject {
     Q_OBJECT
@@ -68,7 +67,7 @@ private:
     double seconds = 0, origin = 0, fraction = -1;
     bool undecided = false;
     std::unique_ptr<Job> job;
-    QProcess *child = nullptr;
+    MediaProcess *child = nullptr;
     bool current() const;
     void stop(const QString &reason = {});
     void prepare();

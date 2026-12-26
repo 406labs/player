@@ -3,7 +3,6 @@
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFile>
-#include <QProcess>
 #include <QTemporaryDir>
 #include <QThread>
 #include <cstdio>
@@ -38,15 +37,15 @@ int main(int argc, char **argv) {
     if (!file.open(QFile::WriteOnly) || file.write(QByteArray(100000, 'x')) != 100000) qFatal("No source file");
     file.close();
     for (const QString mode : {"read", "encode", "wait", "spin"}) {
-        QProcess process;
+        MediaProcess process;
         // A second without a change, against a child that does something every 50 ms.
         ClipWatch watch(process, 100, 10);
         bool stuck = false;
         QEventLoop loop;
-        QObject::connect(&process, &QProcess::readyReadStandardOutput, &loop, [&] {
+        QObject::connect(&process, &MediaProcess::readyReadStandardOutput, &loop, [&] {
             while (process.canReadLine()) watch.progress(process.readLine());
         });
-        QObject::connect(&process, &QProcess::finished, &loop, &QEventLoop::quit);
+        QObject::connect(&process, &MediaProcess::finished, &loop, &QEventLoop::quit);
         QObject::connect(&watch, &ClipWatch::stuck, &loop, [&] {
             stuck = true;
             process.kill();

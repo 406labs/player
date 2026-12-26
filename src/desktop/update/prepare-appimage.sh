@@ -146,8 +146,12 @@ for attempt in 1 2 3; do
     rm -rf "$work/qt"
 done
 qtdir=$(echo "$work/qt/$qt"/*)
-deps=$work/deps
-headers=$work/headers
+# A caller can keep the libraries built below between runs in APPIMAGE_DEPS, a folder
+# at the same path every time. It must empty the folder whenever this script or
+# appimage-requirements.txt changes.
+deps=${APPIMAGE_DEPS:-$work}/deps
+headers=${APPIMAGE_DEPS:-$work}/headers
+built=${APPIMAGE_DEPS:-$work}/complete
 export PATH="$deps/bin:$headers/bin:$work/venv/bin:$PATH"
 export PKG_CONFIG_PATH="$deps/lib/pkgconfig:$headers/lib/pkgconfig:$headers/share/pkgconfig" LD_LIBRARY_PATH="$deps/lib:$qtdir/lib"
 jobs=$(nproc)
@@ -161,68 +165,73 @@ build_cmake() { # name source cmake options...
     cmake --build "$work/build-$1" --target install
 }
 
-# mpv links libwayland-client by its soname and finds 22.04's 1.20 at run time. The
-# AppImage checks confirm it calls nothing newer.
-build wayland "$work/wayland-$wayland" --prefix "$headers" \
-    -Ddocumentation=false -Ddtd_validation=false -Dtests=false
-build wayland-protocols "$work/wayland-protocols-$wayland_protocols" --prefix "$headers" -Dtests=false
-make -C "$work/nv-codec-headers-$nv_codec_headers" install PREFIX="$headers"
-build libdisplay-info "$work/libdisplay-info-$libdisplay_info" --prefix "$deps"
-# libva loads video drivers no newer than itself, and they come from the user's distribution.
-# Look where Debian, Fedora, openSUSE and Arch keep them.
 multiarch=$(dpkg-architecture -qDEB_HOST_MULTIARCH)
-build libva "$work/libva-$libva" --prefix "$deps" \
-    -Dwith_glx=no -Dwith_x11=yes -Dwith_wayland=yes "-Ddriverdir=/usr/lib/$multiarch/dri:/usr/lib64/dri:/usr/lib64/dri-nonfree:/usr/lib64/dri-freeworld:/usr/lib/dri"
-build dav1d "$work/dav1d-$dav1d" --prefix "$deps" -Denable_tools=false -Denable_tests=false
-build librist "$work/librist-v$librist" --prefix "$deps" -Duse_mbedtls=false -Dbuilt_tools=false -Dtest=false
-# libjxl links Highway into itself.
-build_cmake highway "$work/highway-$highway" -DBUILD_SHARED_LIBS=OFF -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
-    -DBUILD_TESTING=OFF -DHWY_ENABLE_TESTS=OFF -DHWY_ENABLE_EXAMPLES=OFF -DHWY_ENABLE_CONTRIB=OFF
-build_cmake libjxl "$work/libjxl-$libjxl" -DBUILD_TESTING=OFF -DJPEGXL_FORCE_SYSTEM_BROTLI=ON -DJPEGXL_FORCE_SYSTEM_HWY=ON \
-    -DJPEGXL_ENABLE_SKCMS=OFF -DJPEGXL_ENABLE_TOOLS=OFF -DJPEGXL_ENABLE_DOXYGEN=OFF -DJPEGXL_ENABLE_MANPAGES=OFF \
-    -DJPEGXL_ENABLE_BENCHMARK=OFF -DJPEGXL_ENABLE_EXAMPLES=OFF -DJPEGXL_ENABLE_JNI=OFF -DJPEGXL_ENABLE_SJPEG=OFF \
-    -DJPEGXL_ENABLE_OPENEXR=OFF
-# Quick Sync exists only on Intel's processors, as in Ubuntu.
-qsv=()
-if [[ $arch == x86_64 ]]; then
-    build_cmake libvpl "$work/libvpl-$libvpl" -DBUILD_TESTS=OFF -DBUILD_EXAMPLES=OFF
-    qsv=(--enable-libvpl)
+if [[ ! -e $built ]]; then
+    # A partial build left by an interrupted run starts over.
+    rm -rf "$deps" "$headers"
+    # mpv links libwayland-client by its soname and finds 22.04's 1.20 at run time. The
+    # AppImage checks confirm it calls nothing newer.
+    build wayland "$work/wayland-$wayland" --prefix "$headers" \
+        -Ddocumentation=false -Ddtd_validation=false -Dtests=false
+    build wayland-protocols "$work/wayland-protocols-$wayland_protocols" --prefix "$headers" -Dtests=false
+    make -C "$work/nv-codec-headers-$nv_codec_headers" install PREFIX="$headers"
+    build libdisplay-info "$work/libdisplay-info-$libdisplay_info" --prefix "$deps"
+    # libva loads video drivers no newer than itself, and they come from the user's distribution.
+    # Look where Debian, Fedora, openSUSE and Arch keep them.
+    build libva "$work/libva-$libva" --prefix "$deps" \
+        -Dwith_glx=no -Dwith_x11=yes -Dwith_wayland=yes "-Ddriverdir=/usr/lib/$multiarch/dri:/usr/lib64/dri:/usr/lib64/dri-nonfree:/usr/lib64/dri-freeworld:/usr/lib/dri"
+    build dav1d "$work/dav1d-$dav1d" --prefix "$deps" -Denable_tools=false -Denable_tests=false
+    build librist "$work/librist-v$librist" --prefix "$deps" -Duse_mbedtls=false -Dbuilt_tools=false -Dtest=false
+    # libjxl links Highway into itself.
+    build_cmake highway "$work/highway-$highway" -DBUILD_SHARED_LIBS=OFF -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+        -DBUILD_TESTING=OFF -DHWY_ENABLE_TESTS=OFF -DHWY_ENABLE_EXAMPLES=OFF -DHWY_ENABLE_CONTRIB=OFF
+    build_cmake libjxl "$work/libjxl-$libjxl" -DBUILD_TESTING=OFF -DJPEGXL_FORCE_SYSTEM_BROTLI=ON -DJPEGXL_FORCE_SYSTEM_HWY=ON \
+        -DJPEGXL_ENABLE_SKCMS=OFF -DJPEGXL_ENABLE_TOOLS=OFF -DJPEGXL_ENABLE_DOXYGEN=OFF -DJPEGXL_ENABLE_MANPAGES=OFF \
+        -DJPEGXL_ENABLE_BENCHMARK=OFF -DJPEGXL_ENABLE_EXAMPLES=OFF -DJPEGXL_ENABLE_JNI=OFF -DJPEGXL_ENABLE_SJPEG=OFF \
+        -DJPEGXL_ENABLE_OPENEXR=OFF
+    # Quick Sync exists only on Intel's processors, as in Ubuntu.
+    qsv=()
+    if [[ $arch == x86_64 ]]; then
+        build_cmake libvpl "$work/libvpl-$libvpl" -DBUILD_TESTS=OFF -DBUILD_EXAMPLES=OFF
+        qsv=(--enable-libvpl)
+    fi
+    # FFmpeg links chromaprint, so chromaprint uses its own FFT.
+    build_cmake chromaprint "$work/chromaprint-$chromaprint" -DFFT_LIB=kissfft -DBUILD_SHARED_LIBS=ON \
+        -DBUILD_TOOLS=OFF -DBUILD_TESTS=OFF
+    # The libraries, filters, devices and hardware decoders and encoders of Ubuntu's FFmpeg,
+    # except Vulkan and those needing newer libraries than 22.04 has or Rust. OpenSSL stands
+    # in for GnuTLS because Qt uses it too. Player is GPLv3, so version 3 applies.
+    (cd "$work/ffmpeg-$ffmpeg" && ./configure --prefix="$deps" --libdir="$deps/lib" \
+        --enable-shared --disable-static --disable-doc --disable-debug --disable-ffplay \
+        --enable-gpl --enable-version3 --disable-autodetect \
+        --enable-bzlib --enable-iconv --enable-lzma --enable-zlib --enable-openssl --enable-libxml2 \
+        --enable-chromaprint --enable-frei0r --enable-ladspa --enable-lv2 --enable-opencl \
+        --enable-libaom --enable-libass --enable-libbluray --enable-libbs2b --enable-libcaca --enable-libcdio \
+        --enable-libcodec2 --enable-libdav1d --enable-libflite --enable-libfontconfig --enable-libfreetype \
+        --enable-libfribidi --enable-libgme --enable-libgsm --enable-libharfbuzz --enable-libjxl --enable-libmp3lame \
+        --enable-libmysofa --enable-libopenjpeg --enable-libopenmpt --enable-libopus --enable-librabbitmq \
+        --enable-librist --enable-librsvg --enable-librubberband --enable-libshine --enable-libsnappy --enable-libsoxr \
+        --enable-libspeex --enable-libsrt --enable-libssh --enable-libsvtav1 --enable-libtheora --enable-libtwolame \
+        --enable-libvidstab --enable-libvorbis --enable-libvpx --enable-libwebp --enable-libx264 --enable-libx265 \
+        --enable-libxvid --enable-libzimg --enable-libzmq --enable-libzvbi \
+        --enable-alsa --enable-libpulse --enable-libjack --enable-openal --enable-libdc1394 --enable-libiec61883 \
+        --enable-xlib --enable-libxcb --enable-libxcb-shm --enable-libxcb-xfixes --enable-libxcb-shape \
+        --enable-libdrm --enable-vaapi --enable-vdpau --enable-ffnvcodec --enable-cuda --enable-cuvid --enable-nvdec \
+        --enable-nvenc "${qsv[@]}" &&
+        make -j"$jobs" && make install)
+    build libplacebo "$work/libplacebo-$libplacebo" --prefix "$deps" \
+        -Dopengl=enabled -Dlcms=enabled -Dvulkan=disabled -Dd3d11=disabled -Dglslang=disabled -Dshaderc=disabled \
+        -Dlibdovi=disabled -Dunwind=disabled -Dxxhash=disabled -Ddemos=false -Dtests=false
+    # Ubuntu's mpv is older than the 0.38 Player needs. PulseAudio output also reaches
+    # PipeWire, whose own client library needs plugins from the same build.
+    build mpv "$work/mpv-$mpv" --prefix "$deps" \
+        -Dlibmpv=true -Dcplayer=false -Dbuild-date=false -Dauto_features=disabled \
+        -Dalsa=enabled -Dpulse=enabled -Diconv=enabled -Dlcms2=enabled -Duchardet=enabled -Dzlib=enabled \
+        -Dgl=enabled -Dplain-gl=enabled -Degl=enabled -Dx11=enabled -Degl-x11=enabled -Dwayland=enabled -Degl-wayland=enabled \
+        -Ddrm=enabled -Dgbm=enabled -Dvaapi=enabled -Dvaapi-drm=enabled -Dvaapi-x11=enabled -Dvaapi-wayland=enabled \
+        -Dcuda-hwaccel=enabled -Dcuda-interop=enabled
+    touch "$built"
 fi
-# FFmpeg links chromaprint, so chromaprint uses its own FFT.
-build_cmake chromaprint "$work/chromaprint-$chromaprint" -DFFT_LIB=kissfft -DBUILD_SHARED_LIBS=ON \
-    -DBUILD_TOOLS=OFF -DBUILD_TESTS=OFF
-# The libraries, filters, devices and hardware decoders and encoders of Ubuntu's FFmpeg,
-# except Vulkan and those needing newer libraries than 22.04 has or Rust. OpenSSL stands
-# in for GnuTLS because Qt uses it too. Player is GPLv3, so version 3 applies.
-(cd "$work/ffmpeg-$ffmpeg" && ./configure --prefix="$deps" --libdir="$deps/lib" \
-    --enable-shared --disable-static --disable-doc --disable-debug --disable-ffplay \
-    --enable-gpl --enable-version3 --disable-autodetect \
-    --enable-bzlib --enable-iconv --enable-lzma --enable-zlib --enable-openssl --enable-libxml2 \
-    --enable-chromaprint --enable-frei0r --enable-ladspa --enable-lv2 --enable-opencl \
-    --enable-libaom --enable-libass --enable-libbluray --enable-libbs2b --enable-libcaca --enable-libcdio \
-    --enable-libcodec2 --enable-libdav1d --enable-libflite --enable-libfontconfig --enable-libfreetype \
-    --enable-libfribidi --enable-libgme --enable-libgsm --enable-libharfbuzz --enable-libjxl --enable-libmp3lame \
-    --enable-libmysofa --enable-libopenjpeg --enable-libopenmpt --enable-libopus --enable-librabbitmq \
-    --enable-librist --enable-librsvg --enable-librubberband --enable-libshine --enable-libsnappy --enable-libsoxr \
-    --enable-libspeex --enable-libsrt --enable-libssh --enable-libsvtav1 --enable-libtheora --enable-libtwolame \
-    --enable-libvidstab --enable-libvorbis --enable-libvpx --enable-libwebp --enable-libx264 --enable-libx265 \
-    --enable-libxvid --enable-libzimg --enable-libzmq --enable-libzvbi \
-    --enable-alsa --enable-libpulse --enable-libjack --enable-openal --enable-libdc1394 --enable-libiec61883 \
-    --enable-xlib --enable-libxcb --enable-libxcb-shm --enable-libxcb-xfixes --enable-libxcb-shape \
-    --enable-libdrm --enable-vaapi --enable-vdpau --enable-ffnvcodec --enable-cuda --enable-cuvid --enable-nvdec \
-    --enable-nvenc "${qsv[@]}" &&
-    make -j"$jobs" && make install)
-build libplacebo "$work/libplacebo-$libplacebo" --prefix "$deps" \
-    -Dopengl=enabled -Dlcms=enabled -Dvulkan=disabled -Dd3d11=disabled -Dglslang=disabled -Dshaderc=disabled \
-    -Dlibdovi=disabled -Dunwind=disabled -Dxxhash=disabled -Ddemos=false -Dtests=false
-# Ubuntu's mpv is older than the 0.38 Player needs. PulseAudio output also reaches
-# PipeWire, whose own client library needs plugins from the same build.
-build mpv "$work/mpv-$mpv" --prefix "$deps" \
-    -Dlibmpv=true -Dcplayer=false -Dbuild-date=false -Dauto_features=disabled \
-    -Dalsa=enabled -Dpulse=enabled -Diconv=enabled -Dlcms2=enabled -Duchardet=enabled -Dzlib=enabled \
-    -Dgl=enabled -Dplain-gl=enabled -Degl=enabled -Dx11=enabled -Degl-x11=enabled -Dwayland=enabled -Degl-wayland=enabled \
-    -Ddrm=enabled -Dgbm=enabled -Dvaapi=enabled -Dvaapi-drm=enabled -Dvaapi-x11=enabled -Dvaapi-wayland=enabled \
-    -Dcuda-hwaccel=enabled -Dcuda-interop=enabled
 
 build=$work/build
 cmake -S "$here" -B "$build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON "-DCMAKE_PREFIX_PATH=$qtdir;$deps" "$@"
