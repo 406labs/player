@@ -167,7 +167,20 @@
             }
 
             // Match the sound at 6.4 s to the picture at 6 s.
-            const int picture = frameCode(video);
+            // The panel leaves black bars beside the picture, so read its frame number (modulo 32) inside them.
+            const auto frameNumber = [&] {
+                const auto image = capture();
+                const double height = qMin(video->height(), video->width() * 9 / 16), scale = height / 360;
+                const QPointF corner((video->width() - 640 * scale) / 2, (video->height() - height) / 2);
+                int number = 0;
+                for (int bit = 0; bit < 5; ++bit)
+                    if (image.pixelColor(video->mapToScene(corner + QPointF(376 + 48 * bit, 90) * scale).toPoint()).green() > 128)
+                        number |= 1 << bit;
+                return number;
+            };
+            // Player reports the position of a seek before its frame is drawn. The video has 24 frames per second.
+            const int picture = 6 * 24 % 32;
+            if (!until("the picture at 6 s is drawn", [&] { return frameNumber() == picture; })) return false;
             if (!secondLine()) return false;
             const auto cuePosition = secondLine()->position();
             press(6.4);
@@ -182,7 +195,7 @@
             release(5.95);
             if (!until("releasing a sound on the line applies its offset and keeps the picture", [&] {
                 return offsetIs(-.4) && soundAt(*audioWave, 6.) && audioWave->status().isEmpty() && enginePaused() && player.paused
-                    && frameCode(video) == picture && std::abs(player.position - 6.) < .01;
+                    && frameNumber() == picture && std::abs(player.position - 6.) < .01;
             })) return false;
             if (!until("moving the audio leaves subtitle timing alone", [&] {
                 return secondLine() && secondLine()->position() == cuePosition && std::abs(player.timing().offset - .5) < .001;
@@ -204,7 +217,7 @@
                 mouse(end, QEvent::MouseButtonRelease, Qt::NoButton);
                 if (!until("releasing moves both offsets equally and keeps the picture", [&] {
                     return offsetIs(-.4 + delta) && std::abs(player.timing().offset - .5 - delta) < .001 &&
-                        soundAt(*audioWave, 6. + delta) && frameCode(video) == picture;
+                        soundAt(*audioWave, 6. + delta) && frameNumber() == picture;
                 })) return false;
                 if (!undoKey() || !until("one Undo restores both offsets and earlier edits", [&] {
                     return offsetIs(-.4) && std::abs(player.timing().offset - .5) < .001 &&
@@ -230,7 +243,7 @@
             dragSubtitle();
             if (!until("dragging a cue in Audio Sync selects subtitles and leaves sound and frame in place", [&] {
                 return root.property("visualSyncOpen").toBool() && offsetIs(-.4) && soundAt(*audioWave, 6.) &&
-                    std::abs(player.timing().offset - .7) < .001 && frameCode(video) == picture;
+                    std::abs(player.timing().offset - .7) < .001 && frameNumber() == picture;
             })) return false;
             // The dragged second line (6.1 s) stays selected, so the fine step starts there.
             const auto fineStep = [&] {
@@ -246,7 +259,7 @@
             })) return false;
             click(item("audioSyncOffset"), .5);
             if (!keyPress(Qt::Key_Right, Qt::ControlModifier) || !until("the audio offset button directs arrow keys back to audio", [&] {
-                return offsetIs(-.3) && !sync->adjusted() && frameCode(video) == picture;
+                return offsetIs(-.3) && !sync->adjusted() && frameNumber() == picture;
             })) return false;
             click(item("syncReset"), .5);
             click(undoShift, .5);
@@ -263,7 +276,7 @@
             })) return false;
             click(undoShift, .5);
             if (!until("Undo restores the waveform before the drag and keeps the frame", [&] {
-                return offsetIs(0) && soundAt(*audioWave, 6.4) && frameCode(video) == picture &&
+                return offsetIs(0) && soundAt(*audioWave, 6.4) && frameNumber() == picture &&
                     std::abs(player.timing().offset - .5) < .001;
             })) return false;
             player.setDelay(true, .2);
