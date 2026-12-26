@@ -2250,6 +2250,33 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             if (!fullscreenHistory("History from PiP doesn't return to fullscreen")) return false;
 #endif
         }
+        {
+            const auto *picture = qobject_cast<VideoSurface *>(video);
+            const auto whole = [&] {
+                const auto ratio = window.effectiveDevicePixelRatio();
+                return picture->framebuffer == QSize(int(video->width() * ratio), int(video->height() * ratio));
+            };
+            if (!picture || !until("a video has a framebuffer of its size", whole)) return false;
+            player.showHistory();
+            if (!until("History releases the video framebuffer", [&] {
+                return item("historyHome")->isVisible() && picture->framebuffer == QSize(1, 1);
+            })) return false;
+            // Resizing with nothing open must not bring it back.
+            const auto size = window.size();
+            window.resize(size + QSize(40, 30));
+            frame();
+            if (picture->framebuffer != QSize(1, 1)) { qCritical() << "FAIL History resized the video framebuffer" << picture->framebuffer; return false; }
+            window.resize(size);
+            player.open(originalFile);
+            const auto waiting = capture().pixelColor(int(video->width() / 2), int(video->height() / 4));
+            if (player.loaded || !whole() || waiting != QColor(Qt::black)) {
+                qCritical() << "FAIL a file opens to black, not to the last file's picture" << player.loaded << picture->framebuffer << waiting;
+                return false;
+            }
+            if (!until("the video framebuffer returns with the picture", [&] {
+                return player.loaded && player.hasVideo && whole() && orientedVideo();
+            })) return false;
+        }
         click(pip, .5);
         if (!until("enter PiP before audio", [&] { return root.property("compact").toBool(); })) return false;
         {
