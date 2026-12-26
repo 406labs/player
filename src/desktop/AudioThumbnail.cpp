@@ -90,6 +90,7 @@ struct Reader {
     }
 
     bool openDecoder(AVStream *stream) {
+        avcodec_free_context(&decoder);
         auto codec = avcodec_find_decoder(stream->codecpar->codec_id);
         if (!codec) return false;
         decoder = avcodec_alloc_context3(codec);
@@ -134,8 +135,13 @@ struct Reader {
                 av_frame_unref(pcm);
                 pcm->format = AV_SAMPLE_FMT_FLT;
                 pcm->sample_rate = frame->sample_rate;
-                if (av_channel_layout_copy(&pcm->ch_layout, &frame->ch_layout) < 0 ||
-                    swr_convert_frame(convert, pcm, frame) < 0) return {};
+                if (av_channel_layout_copy(&pcm->ch_layout, &frame->ch_layout) < 0) return {};
+                // The converter refuses a frame in another format, such as where two MP3s were joined.
+                // Start it again, and if it still fails, draw what was read so far.
+                if (swr_convert_frame(convert, pcm, frame) < 0) {
+                    swr_close(convert);
+                    if (swr_convert_frame(convert, pcm, frame) < 0) return wave.draw(side);
+                }
                 wave.add(reinterpret_cast<const float *>(pcm->data[0]), pcm->nb_samples, channels, pcm->sample_rate);
             }
         }
@@ -169,7 +175,12 @@ struct Reader {
         }
         int track = av_find_best_stream(input, AVMEDIA_TYPE_AUDIO, -1, -1, nullptr, 0);
         if (track < 0) return {};
-        return cover ? picture(cover, side) : waveform(track, side);
+        if (cover) {
+            const auto image = picture(cover, side);
+            if (!image.isNull()) return image;
+            // The cover is damaged or too large to decode.
+        }
+        return waveform(track, side);
     }
 };
 }
