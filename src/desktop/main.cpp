@@ -29,6 +29,7 @@
 #include "WindowPlacement.h"
 #ifdef Q_OS_MACOS
 #include "macos/AppNap.h"
+#include "macos/Dock.h"
 #endif
 #ifdef Q_OS_LINUX
 #include "LinuxAppearance.h"
@@ -414,10 +415,12 @@ private:
 };
 
 int main(int argc, char **argv) {
-    // Keep the smoke process out of the Dock, including during QApplication startup.
+    // Keep the smoke process out of the Dock, including during QApplication startup. Without
+    // this Qt would turn it into a normal app.
     const auto arguments = QList<QByteArray>(argv + 1, argv + argc);
     if (arguments.contains("--headless")) qputenv("QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM", "1");
 #ifdef Q_OS_MACOS
+    hideHeadlessRun(arguments);
     // About half a minute after launch, App Nap would stretch every short wait to about 100 ms,
     // in mpv too. The window you watch in isn't slowed like that, so neither are the checks.
     if (arguments.contains("--headless")) preventAppNap();
