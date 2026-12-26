@@ -172,6 +172,72 @@ void checkFileEnd() {
     }
 }
 
+// Each second of these files has its own tone. Reading a clip's samples in a row, without their times, is what
+// Apple's players do, so a gap has to be there as silence.
+void checkGaps() {
+    QTemporaryDir dir;
+    const auto drop = [&](const QStringList &input, const char *when, const QString &file) {
+        ffmpeg(input + QStringList{"-map", "0", "-c", "copy", "-bsf:a", QString("noise=drop='%1'").arg(when), file});
+    };
+    const auto tones = [](const char *layout, int from, int to) {
+        return QStringList{"-f", "lavfi", "-i", "color=black:s=64x36:r=25:d=" + QString::number(to - from), "-f", "lavfi", "-i",
+                           QString("aevalsrc='0.4*sin(2*PI*(400+100*floor(t+%1))*t)':s=48000:d=%2,pan=%3")
+                               .arg(from).arg(to - from).arg(layout), "-c:v", "mpeg2video", "-c:a", "ac3"};
+    };
+    const QString whole = dir.filePath("whole.mkv"), gaps = dir.filePath("gaps.mkv"), change = dir.filePath("change.mkv");
+    ffmpeg(tones("stereo|FL=c0|FR=c0", 0, 12) << whole);
+    drop({"-i", whole}, "between(pts*tb,3,5)+between(pts*tb,7,8)", gaps);
+    // The sound changes from stereo to 5.1 in the gap.
+    ffmpeg(tones("stereo|FL=c0|FR=c0", 0, 4) << dir.filePath("1.mkv"));
+    ffmpeg(tones("5.1|FC=c0", 4, 12) << dir.filePath("2.mkv"));
+    QFile list(dir.filePath("list"));
+    if (!list.open(QIODevice::WriteOnly) || list.write("file 1.mkv\nfile 2.mkv\n") < 0) qFatal("No list of files");
+    list.close();
+    drop({"-f", "concat", "-i", list.fileName()}, "between(pts*tb,3,5)", change);
+
+    struct Case { QString source, external; double start, end; QList<int> tones; };
+    const QList<Case> cases = {
+        {whole, {}, 2, 6, {2, 3, 4, 5}}, {gaps, {}, 2, 10, {2, -1, -1, 5, 6, -1, 8, 9}}, {gaps, {}, 4, 8, {-1, 5, 6, -1}},
+        {gaps, {}, 1, 5, {1, 2, -1, -1}}, {change, {}, 2, 8, {2, -1, -1, 5, 6, 7}}, {whole, gaps, 2, 10, {2, -1, -1, 5, 6, -1, 8, 9}}};
+    for (const auto &test : cases) {
+        for (auto mode : {ClipFormat::Joined, ClipFormat::Audio, ClipFormat::Separate}) {
+            QTemporaryDir stage(dir.filePath("clip-XXXXXX"));
+            ClipFormat clip;
+            clip.source = test.source;
+            clip.externalAudio = test.external;
+            clip.range = {12, test.start, test.end};
+            clip.name = "Clip";
+            clip.videoStream = 0;
+            clip.audioStream = 1;
+            clip.mode = mode;
+            exportClip(clip, stage.path());
+            const QString file = stage.filePath(mode == ClipFormat::Joined ? "Clip.mp4" : "Clip.m4a");
+            const auto pcm = ffmpeg({"-i", file, "-map", "0:a", "-ac", "1", "-ar", "48000", "-f", "f32le", "pipe:1"});
+            // With a picture, the sound can start late.
+            const auto first = ffmpeg({"-i", file, "-map", "0:a", "-ar", "48000", "-frames:a", "1", "-f", "framecrc", "pipe:1"});
+            const qsizetype late = first.mid(first.lastIndexOf("\n0,") + 1).split(',').value(2).trimmed().toLongLong();
+            for (int second = 0; second < test.tones.size(); ++second) {
+                // The middle half of the second, away from the edges of tones and gaps.
+                double power = 0, real = 0, imaginary = 0;
+                const double step = 2 * M_PI * (400 + 100 * test.tones[second]) / 48000;
+                for (qsizetype n = 0; n < 24000; ++n) {
+                    const qsizetype at = second * 48000 + 12000 + n - late;
+                    float sample = 0;
+                    if (at >= 0 && at < pcm.size() / 4) std::memcpy(&sample, pcm.constData() + at * 4, 4);
+                    power += double(sample) * sample;
+                    real += sample * std::cos(step * n);
+                    imaginary += sample * std::sin(step * n);
+                }
+                // How much of the sound is the expected tone.
+                const double match = power > 0 ? 2 * (real * real + imaginary * imaginary) / (24000 * power) : 0;
+                if (test.tones[second] < 0 ? power > 1 : power < 100 || match < .9)
+                    qFatal("%s from %g: second %d of %s has a power of %g and matches by %g", qPrintable(QFileInfo(test.source).fileName()),
+                           test.start, second, qPrintable(QFileInfo(file).fileName()), power, match);
+            }
+        }
+    }
+}
+
 void checkContainers() {
     QTemporaryDir dir;
     QString filter = "null";
@@ -307,6 +373,7 @@ int main(int argc, char **argv) {
     if (QStandardPaths::findExecutable("ffmpeg").isEmpty()) qInfo("Skipping clip exports. FFmpeg unavailable.");
     else {
         checkLayouts();
+        checkGaps();
         checkSilence();
         checkFileEnd();
         checkContainers();
