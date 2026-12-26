@@ -71,7 +71,8 @@
             connectOutput();
             if (!until("the sound comes back with the output", [&] {
                 return driver() == "pcm" && text(player.handle(), "aid") == track && !player.paused && player.position > before;
-            })) return false;
+            // mpv can switch while a slow frame draws. Player has to hear of it before the next loss.
+            }) || !wait(500)) return false;
             disconnect();
             if (!until("another loss is announced again", told)) return false;
             connectOutput();
@@ -115,15 +116,19 @@
             }) || !wait(500) || !player.paused) return false;
             player.togglePause();
             if (!until("a song plays on once asked", [&] { return player.position > 5.5; })) return false;
-            // Play finds an output that came back without a word.
+            // Play finds an output that came back without a word. The writer would end a song before
+            // Player hears of it, but a picture keeps time.
             headlessOutput();
-            if (!play("1.flac", 5)) return false;
+            if (!play("Video.mkv", 5)) return false;
             player.togglePause();
             disconnect();
-            if (!until("a paused song loses its output", told)) return false;
+            if (!until("a paused video loses its output", told)) return false;
+            const double resumed = player.position;
             target(true);
             player.togglePause();
-            if (!until("play finds the returned output", [&] { return driver() == "pcm" && !banner->isVisible() && player.position > 5.5; })) return false;
+            if (!until("play finds the returned output", [&] {
+                return driver() == "pcm" && !banner->isVisible() && !player.paused && player.position > resumed + .3;
+            })) return false;
 
             headlessOutput();
             auto *prefs = qmlContext(&root)->contextProperty("prefs").value<QObject *>();
