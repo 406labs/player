@@ -40,6 +40,10 @@ endif()
 target_compile_definitions(player-updates PRIVATE PLAYER_QT_VERSION="${PLAYER_QT_VERSION}")
 find_path(MPV_INCLUDE_DIR mpv/client.h REQUIRED)
 find_library(MPV_LIBRARY NAMES mpv REQUIRED)
+find_path(AVFORMAT_INCLUDE_DIR libavformat/avformat.h REQUIRED)
+foreach(lib avformat avcodec avutil swscale swresample)
+    find_library(${lib}_LIBRARY NAMES ${lib} REQUIRED)
+endforeach()
 find_path(CHROMAPRINT_INCLUDE_DIR chromaprint.h REQUIRED)
 find_library(CHROMAPRINT_LIBRARY NAMES chromaprint REQUIRED)
 add_library(episode-audio STATIC EpisodeAudio.cpp FingerprintMatch.cpp FingerprintLibrary.cpp)
@@ -104,12 +108,13 @@ if(BUILD_TESTING)
     target_link_libraries(playback-errors-tests PRIVATE Qt6::Core "${MPV_LIBRARY}")
     add_test(NAME playback-errors COMMAND playback-errors-tests)
     add_executable(audio-equalizer-tests AudioEqualizerTests.cpp AudioEqualizer.cpp)
-    target_include_directories(audio-equalizer-tests PRIVATE "${MPV_INCLUDE_DIR}")
-    target_link_libraries(audio-equalizer-tests PRIVATE Qt6::Core "${MPV_LIBRARY}")
+    target_include_directories(audio-equalizer-tests PRIVATE "${MPV_INCLUDE_DIR}" "${AVFORMAT_INCLUDE_DIR}")
+    target_link_libraries(audio-equalizer-tests PRIVATE Qt6::Core "${MPV_LIBRARY}" "${swresample_LIBRARY}" "${avutil_LIBRARY}")
     add_test(NAME audio-equalizer COMMAND audio-equalizer-tests)
+    add_test(NAME surround-mix COMMAND audio-equalizer-tests surround)
     add_executable(crossfade-tests CrossfadeTests.cpp Crossfade.cpp AudioEqualizer.cpp)
-    target_include_directories(crossfade-tests PRIVATE "${MPV_INCLUDE_DIR}")
-    target_link_libraries(crossfade-tests PRIVATE Qt6::Core "${MPV_LIBRARY}")
+    target_include_directories(crossfade-tests PRIVATE "${MPV_INCLUDE_DIR}" "${AVFORMAT_INCLUDE_DIR}")
+    target_link_libraries(crossfade-tests PRIVATE Qt6::Core "${MPV_LIBRARY}" "${swresample_LIBRARY}" "${avutil_LIBRARY}")
     add_test(NAME crossfade COMMAND crossfade-tests)
     # Runs the FFmpeg the app uses, so a build without the loudness scanner fails here.
     add_executable(loudness-tests LoudnessTests.cpp Loudness.cpp Loudness.h)
@@ -143,6 +148,9 @@ if(BUILD_TESTING)
     add_executable(media-extraction-tests MediaExtractionTests.cpp)
     target_link_libraries(media-extraction-tests PRIVATE Qt6::Core)
     add_test(NAME media-extraction COMMAND media-extraction-tests)
+    add_executable(waveform-buffer-tests WaveformBufferTests.cpp)
+    target_link_libraries(waveform-buffer-tests PRIVATE Qt6::Core)
+    add_test(NAME waveform-buffer COMMAND waveform-buffer-tests)
     add_executable(ab-loop-tests ABLoopTests.cpp)
     target_link_libraries(ab-loop-tests PRIVATE Qt6::Core)
     add_test(NAME ab-loop COMMAND ab-loop-tests)
@@ -192,7 +200,7 @@ endif()
 add_executable(player-qt main.cpp AppIcon.cpp Playback.cpp Playback.h PlaybackErrors.cpp PlaybackErrors.h History.cpp History.h Navigation.cpp Navigation.h ABLoop.cpp ABLoop.h
     DesktopMedia.cpp DesktopMedia.h DesktopMenus.cpp DesktopMenus.h MenuBarStrip.cpp MenuBarStrip.h EditCommands.cpp EditCommands.h SingleInstance.cpp SingleInstance.h
     WindowPlacement.cpp WindowPlacement.h
-    AudioWaveform.cpp AudioWaveform.h
+    AudioWaveform.cpp AudioWaveform.h WaveformBuffer.h
     AudioEqualizer.cpp AudioEqualizer.h Crossfade.cpp Crossfade.h SleepTimer.cpp SleepTimer.h Loudness.cpp Loudness.h
     SubtitleSync.cpp SubtitleSync.h DriftDetect.cpp DriftDetect.h ClipExport.cpp ClipExport.h ClipFormat.cpp ClipFormat.h ClipWatch.cpp ClipWatch.h
     AudioVisualizer.cpp AudioVisualizer.h AudioArtwork.cpp AudioPalette.cpp AudioPalette.h AudioSpectrum.cpp AudioSpectrum.h MediaExtraction.h
@@ -215,7 +223,7 @@ qt_add_resources(player-qt ui PREFIX "/" FILES Player.qml AudioPresentation.qml 
     CreateSubtitles.qml SubtitleResult.qml OfflineModels.qml ModelStorage.qml TranscriptionProgress.qml
     HistoryGlyph.qml HistoryDetails.qml HistoryFiles.qml HistoryUpdate.qml SettingsCard.qml SettingsText.qml SettingsButton.qml
     SettingsCheck.qml SettingsChoice.qml SettingsSegments.qml SettingsSlider.qml SettingsField.qml)
-target_include_directories(player-qt PRIVATE "${MPV_INCLUDE_DIR}")
+target_include_directories(player-qt PRIVATE "${MPV_INCLUDE_DIR}" "${AVFORMAT_INCLUDE_DIR}")
 target_link_libraries(player-qt PRIVATE episode-audio Qt6::Quick Qt6::OpenGL Qt6::Widgets Qt6::Concurrent Qt6::Network "${MPV_LIBRARY}")
 # The program is always called player. The Mac bundle is renamed when Player.app is packaged.
 set_target_properties(player-qt PROPERTIES OUTPUT_NAME player)
@@ -226,10 +234,8 @@ if(WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux" OR (APPLE AND PLAYER_QT_MAC_BUNDL
 endif()
 add_library(audio-thumbnail STATIC AudioThumbnail.cpp)
 target_link_libraries(audio-thumbnail PUBLIC Qt6::Gui)
-find_path(AVFORMAT_INCLUDE_DIR libavformat/avformat.h REQUIRED)
 target_include_directories(audio-thumbnail PRIVATE "${AVFORMAT_INCLUDE_DIR}")
 foreach(lib avformat avcodec avutil swscale swresample)
-    find_library(${lib}_LIBRARY NAMES ${lib} REQUIRED)
     target_link_libraries(audio-thumbnail PRIVATE "${${lib}_LIBRARY}")
 endforeach()
 target_link_libraries(player-qt PRIVATE audio-thumbnail)
@@ -278,7 +284,13 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     find_package(Qt6 REQUIRED COMPONENTS DBus)
     target_sources(player-qt PRIVATE DesktopMediaLinux.cpp DefaultPlayerLinux.cpp LinuxAppearance.cpp LinuxAppearance.h linux/AudioPreviews.cpp
         FinderTagsLinux.cpp)
-    target_link_libraries(player-qt PRIVATE Qt6::DBus)
+    # mpv and ALSA only find Player's version of PipeWire's functions if the executable exports them.
+    add_library(pipewire-stop INTERFACE)
+    target_sources(pipewire-stop INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/linux/PipeWireStop.cpp")
+    target_link_libraries(pipewire-stop INTERFACE ${CMAKE_DL_LIBS})
+    target_link_options(pipewire-stop INTERFACE
+        LINKER:--export-dynamic-symbol=pw_thread_loop_start LINKER:--export-dynamic-symbol=pw_thread_loop_stop)
+    target_link_libraries(player-qt PRIVATE Qt6::DBus pipewire-stop)
     add_executable(player-audio-thumbnailer linux/AudioThumbnailer.cpp)
     target_link_libraries(player-audio-thumbnailer PRIVATE audio-thumbnail)
     if(BUILD_TESTING)
@@ -326,6 +338,11 @@ GPL-3.0-or-later. See /usr/share/common-licenses/GPL-3 for the full license.
         add_executable(linux-integration-tests linux/IntegrationTests.cpp LinuxIntegration.cpp LinuxIntegration.h linux/AudioPreviews.cpp)
         target_link_libraries(linux-integration-tests PRIVATE audio-thumbnail)
         add_test(NAME linux-integration COMMAND linux-integration-tests "${CMAKE_CURRENT_SOURCE_DIR}" "${desktop_entry}" ${dev_mode})
+        add_executable(pipewire-stop-tests linux/PipeWireStopTests.cpp)
+        target_link_libraries(pipewire-stop-tests PRIVATE pipewire-stop)
+        add_test(NAME pipewire-stop COMMAND pipewire-stop-tests)
+        # Exits 77 where PipeWire or its plugins aren't installed.
+        set_tests_properties(pipewire-stop PROPERTIES SKIP_RETURN_CODE 77)
         # The sysfs reader only runs on Linux, and its fixtures use Linux names.
         add_executable(power-supply-tests PowerSupplyTests.cpp)
         target_link_libraries(power-supply-tests PRIVATE Qt6::Core)

@@ -188,7 +188,7 @@ Each preset has a short description in the submenu. In **Settings → Playback �
 
 **Custom** opens your saved bands in a dialog. In the mini player or picture in picture, the dialog opens in its own window. You can also adjust the bands in **Settings → Playback → Audio** with **Custom** selected. Tune bass (60 Hz), low mids (250 Hz), mids (1 kHz), presence (3.5 kHz) and treble (10 kHz) by up to 12 dB either way. Drag a band, or focus it and use the arrow keys to move it 1 dB at a time. **Reset bands** returns every band to 0 dB.
 
-Player remembers your choice and keeps your Custom levels when you switch presets. Player limits the loudest peaks so a boost doesn’t distort. At full volume, that can make loud passages quieter, so leave the volume a little lower for the strongest effect. The music visualizer keeps following the original sound.
+Player remembers your choice and keeps your Custom levels when you switch presets. Player limits the loudest peaks so a boost doesn’t distort. At full volume, that can make loud passages quieter, so leave the volume a little lower for the strongest effect. Surround audio on fewer speakers, such as 5.1 on headphones, adds up to more than the file’s own level, so its loudest peaks are limited on **Flat** too. Real surround output keeps all its channels. The music visualizer keeps following the original sound.
 
 ### Even loudness between videos
 
@@ -319,7 +319,7 @@ If a job is too slow or runs out of memory, close other apps. To transcribe, you
 
 Press **Ctrl+S** (Command+S on macOS) to open or close the sync timeline below the video. The **Audio Sync** and **Visual Subtitle Sync** menu commands open the same panel with the corresponding track selected. Right-click the video and choose **Subtitles → Subtitle and audio sync…** to open it with subtitles selected. Click either offset to switch tracks without moving the picture or losing your zoom and scroll position.
 
-- **Audio** — Pause on a moment you can hear, such as a door closing. Drag the sound in the waveform to the playhead. Playback pauses during the drag. Clicking the waveform seeks. Each file and audio track keeps its own offset. Audio Sync works without subtitles and requires a video.
+- **Audio** — Pause on a moment you can hear, such as a door closing. Drag the sound in the waveform to the playhead. Playback pauses during the drag. Clicking the waveform seeks. On a slow drive or network, the waveform fills in as Player reads the file. Each file and audio track keeps its own offset. Audio Sync works without subtitles and requires a video.
 - **Subtitles** — Drag a block to shift the subtitle track. Hold Ctrl as you start dragging to shift that line and all later lines. You can still adjust subtitles on a silent video. Picture-based subtitles have no editable blocks.
 
 Left and Right still skip 10 seconds, or 5 seconds with Shift, while the timeline is open. Use [ and ] to move subtitles and Shift with [ and ] to move audio, 0.1 seconds per press. With the timeline focused, Ctrl (Command on macOS) with Left or Right shifts subtitles from the selected line onward by 0.1 seconds, or 0.01 seconds with Shift as well. With audio selected, the same keys move the audio.
@@ -483,6 +483,8 @@ All six portable CTest suites passed on all three systems. The seventh, a macOS-
 On Ubuntu ARM64 in UTM with Mesa 26.2.4, virgl retained about one synchronization descriptor per frame during OpenGL video playback, even with Settings closed. At the open file limit, the render thread stalled waiting for the virtual GPU. On virgl Player keeps Qt Quick on OpenGL and uses libmpv’s CPU renderer for video. GPU scaling options do not apply to this path.
 
 The Ubuntu VM exposed no hardware video decoder. Automatically probing hardware interop could crash the libmpv core thread on exit. Player skips that probe on the Linux renderers above. Warm Xvfb runs also exposed incomplete frames with the OpenGL video path on llvmpipe, which motivated the Linux software fallback.
+
+Where PipeWire is installed but can’t be reached, PipeWire up to 1.6.8 can lose the request to stop a thread that is only just starting. mpv then waits forever, and Player with it ([#305](https://github.com/406labs/player/issues/305)). On Linux, Player replaces the two PipeWire functions involved and lets the thread start first. See `linux/PipeWireStop.cpp`, which can go once the supported distributions have a fixed PipeWire.
 
 In the Windows VM, Mesa initially selected D3D12 on the Microsoft Basic Render Driver. The process exited before the first playback assertion. Selecting llvmpipe explicitly passed all 13 initial checks with the same executable. This validates functional behavior under software rendering. Playback efficiency and hardware decoding need separate tests on physical Windows machines.
 

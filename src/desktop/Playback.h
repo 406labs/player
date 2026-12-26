@@ -204,6 +204,7 @@ private:
         int edits = 0;
         // No sound output opened, so mpv plays into its null output.
         bool outputLost = false;
+        bool wantsNull = false;
     };
     // The next track, loaded and paused in a silent player.
     struct Next {
@@ -232,7 +233,9 @@ private:
     int loadInto(Deck &deck, const QString &path, const QByteArray &options);
     void silence(Deck &deck);
     void handleOther(Deck &deck, const mpv_event &event);
-    void outputChanged(Deck &deck);
+    // A read that waits for mpv can block the window for hundreds of milliseconds while a file opens.
+    void askForOutput(Deck &deck);
+    void outputChanged(Deck &deck, const mpv_event &event);
     void reopenOutput(Deck &deck);
     void updateOutput();
     int setPaused(bool value);
