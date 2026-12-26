@@ -21,7 +21,8 @@ case "$platform" in
 esac
 cmake -S "$here" -B "$build" "${options[@]}" "$@"
 cmake --build "$build" --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-3}"
-ctest --test-dir "$build" --output-on-failure
+# The tests keep their files and settings in their own temporary folders, so they run side by side.
+ctest --test-dir "$build" --output-on-failure --parallel "${CTEST_PARALLEL_LEVEL:-4}"
 test_command=(bash "$here/smoke.sh" "$out/test-player")
 case "$platform" in
     Darwin)
