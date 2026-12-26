@@ -2,9 +2,9 @@
 
 #include "ClipFormat.h"
 #include "ClipWatch.h"
+#include "MediaProcess.h"
 #include "PlaybackStore.h"
 #include <QElapsedTimer>
-#include <QProcess>
 #include <QTimer>
 #include <memory>
 
@@ -92,7 +92,7 @@ private:
     QElapsedTimer elapsed;
     SubtitleTiming timing;
     std::unique_ptr<QTemporaryDir> staging;
-    QProcess process;
+    MediaProcess process;
     ClipWatch watch{process};
     QByteArray log;
     bool editable() const;

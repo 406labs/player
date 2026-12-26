@@ -1,10 +1,10 @@
 #pragma once
+#include "MediaProcess.h"
 #include "WhisperProtocol.h"
-#include <QProcess>
 
 namespace WhisperProtocol {
 // Stage files can be removed only after their last reader has exited.
-inline void reap(QProcess *process, QObject *receiver) {
+inline void reap(MediaProcess *process, QObject *receiver) {
     if (!process) return;
     process->disconnect(receiver);
     if (process->state() != QProcess::NotRunning) {
@@ -17,25 +17,25 @@ inline void reap(QProcess *process, QObject *receiver) {
 
 // A fresh pipe and parser per invocation. A final event is provisional until
 // the process has exited normally and the whole stream has been checked.
-class WhisperProcess final : public QProcess {
+class WhisperProcess final : public MediaProcess {
     Q_OBJECT
 public:
-    explicit WhisperProcess(QObject *parent) : QProcess(parent) {
-        setStandardErrorFile(QProcess::nullDevice());
-        connect(this, &QProcess::readyReadStandardOutput, this, &WhisperProcess::drain);
-        connect(this, &QProcess::errorOccurred, this, [this](ProcessError error) {
-            if (error == FailedToStart) emit complete("missing");
+    explicit WhisperProcess(QObject *parent) : MediaProcess(parent) {
+        setStandardErrorFile(MediaProcess::nullDevice());
+        connect(this, &MediaProcess::readyReadStandardOutput, this, &WhisperProcess::drain);
+        connect(this, &MediaProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+            if (error == QProcess::FailedToStart) emit complete("missing");
         });
-        connect(this, &QProcess::finished, this, [this](int code, ExitStatus status) {
+        connect(this, &MediaProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
             drain();
-            if (status != NormalExit || !valid || !events.finished()) emit complete("process");
+            if (status != QProcess::NormalExit || !valid || !events.finished()) emit complete("process");
             else if (!events.error.isEmpty()) emit complete(events.error);
             else emit complete(code == 0 ? QString() : QString("process"));
         });
     }
     void run(const QString &path, const QJsonObject &request) {
-        start(path, QStringList{});
-        if (state() == NotRunning) return;
+        start(path, QStringList{}, QIODevice::ReadWrite);
+        if (state() == QProcess::NotRunning) return;
         write(QJsonDocument(request).toJson(QJsonDocument::Compact));
         closeWriteChannel();
     }
