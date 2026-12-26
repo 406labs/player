@@ -99,9 +99,43 @@ FocusScope {
         }
     }
     Timer { id: idle; interval: 3000; onTriggered: root.controlsIdle = true }
-    HoverHandler {
-        cursorShape: root.fullscreen && root.loaded && !rail.expanded && !next.visible ? Qt.BlankCursor : undefined
+    // The pointer hides when it rests over the picture: with the controls in full
+    // screen, and after the same delay in a window, where the controls stay.
+    property bool pointerResting: false
+    property bool pointerOverPicture: false
+    readonly property bool pointerHidden: pointerOverPicture && loaded && playback.hasVideo && !compact &&
+                                          !keysBlocked && !next.visible && !actions.visible && !toolPopup.visible &&
+                                          !rail.dragging && (fullscreen ? !rail.expanded : pointerResting)
+    function updatePointer(inside) {
+        const p = pictureHover.point.position
+        // Anything above the picture, such as the controls or a side panel, keeps the pointer.
+        pointerOverPicture = inside && pictureHover.hovered &&
+                             root.childAt(viewport.x + p.x, viewport.y + p.y) === viewport
     }
+    // Shell reports the move before the scene delivers it, so the picture's hover
+    // handler updates where the pointer is, and this only restarts the delay.
+    function pointerMoved(inside) {
+        pointerResting = false
+        if (inside) pointerRest.restart()
+        else {
+            pointerRest.stop()
+            pointerOverPicture = false
+        }
+    }
+    Timer {
+        id: pointerRest; interval: 3000
+        onTriggered: {
+            root.updatePointer(true)
+            root.pointerResting = root.pointerOverPicture
+        }
+    }
+    // The controls slide away under a still pointer, which then rests over the picture.
+    onControlsIdleChanged: if (controlsIdle) updatePointer(pictureHover.hovered)
+    Connections {
+        target: shell
+        function onPointerActivity(inside) { root.pointerMoved(inside) }
+    }
+    Binding { target: shell; property: "pointerHidden"; value: root.pointerHidden }
     DropArea {
         id: dropTarget
         anchors.fill: parent
@@ -166,6 +200,11 @@ FocusScope {
         objectName: "videoViewport"
         clip: true; color: "black"
         x: rail.x; width: rail.width
+        HoverHandler {
+            id: pictureHover
+            onPointChanged: root.updatePointer(true)
+            onHoveredChanged: root.updatePointer(hovered)
+        }
         height: root.miniPlayer ? root.height : Math.max(1, root.height - root.drawerInset -
                          rail.height * (root.fullscreen || root.pip ? root.editProgress : 1))
         VideoSurface {

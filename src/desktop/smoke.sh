@@ -88,10 +88,11 @@ ffmpeg -nostdin -loglevel error -i "$tmp/Episode 2.mkv" -vn -c:a copy "$tmp/Seas
 # A recording without a keyframe index, whose only keyframes are 12 seconds apart.
 mkdir "$tmp/Broadcast"
 ffmpeg -nostdin -loglevel error -i "$tmp/Season 2/Intro.mkv" -map 0:v -map 0:a:0 -c copy "$tmp/Broadcast/Recording.ts"
+# FFmpeg doesn't name the layout of mono TTA, which its AAC encoder needs.
 # The noise that starts after silence can keep the encoder of FFmpeg 9.1 busy forever.
 mkdir "$tmp/Lossless"
 ffmpeg -nostdin -loglevel error -i "$tmp/Episode 2.mkv" -f lavfi -i 'aevalsrc=if(gte(t\,5)\,random(0)*2-1\,0):s=48000:d=12' \
-  -map 0:v -map 1:a -c:v copy -c:a flac "$tmp/Lossless/Mono.mkv"
+  -map 0:v -map 1:a -c:v copy -c:a tta "$tmp/Lossless/Mono.mkv"
 mkdir "$tmp/Music"
 cp "$tmp/Season 2/Audio only.m4a" "$tmp/Music/Prelude.m4a"
 cp "$tmp/Episode 2.mkv" "$tmp/Music/Scene.mkv"
@@ -99,11 +100,13 @@ cp "$tmp/Season 2/Audio only.m4a" "$tmp/Music/Unplayed.m4a"
 ffmpeg -nostdin -loglevel error -f lavfi -i 'sine=frequency=110:duration=15' \
   -f lavfi -i 'color=orange:size=96x96:rate=1:duration=1' -map 0:a -map 1:v \
   -af "volume=0:enable='between(t,6,10)'" -metadata title=Daybreak -metadata artist="Elia West" -c:a libmp3lame -c:v mjpeg -disposition:v attached_pic "$tmp/Music/Tagged.mp3"
-# A stream that lost its connection from 4 to 5.5 s, with tones at 1 and 8 s.
+# A stream that lost its connection from 4 to 5.5 s, with tones at 1 and 8 s. They are
+# inverted in one channel, which mono would silence.
 mkdir "$tmp/Dropout"
-ffmpeg -nostdin -loglevel error -f lavfi -i 'aevalsrc=0.8*sin(2*PI*1000*t)*(between(t\,1\,1.4)+between(t\,8\,8.4)):s=48000:d=12' -c:a aac -f mp4 "$tmp/stream.part"
+ffmpeg -nostdin -loglevel error -f lavfi -i 'aevalsrc=0.8*sin(2*PI*1000*t)*(between(t\,1\,1.4)+between(t\,8\,8.4)):s=48000:d=12' -af 'pan=stereo|c0=c0|c1=-1*c0' -c:a aac -f mp4 "$tmp/stream.part"
 ffmpeg -nostdin -loglevel error -i "$tmp/stream.part" -c copy -bsf:a 'noise=drop=gte(pts*tb\,4)*lt(pts*tb\,5.5)' "$tmp/Dropout/Stream.m4a"
-# Short tones at known times for the waveform checks. FLAC keeps them exact.
+# Short tones at known times for the waveform checks. FLAC keeps them exact. The second
+# track is inverted in one channel, which mono would silence.
 mkdir "$tmp/Sync"
 tones() {
   printf 'aevalsrc=0.8*sin(2*PI*1000*t)*('
@@ -111,7 +114,7 @@ tones() {
   printf '0):s=48000:d=12'
 }
 ffmpeg -nostdin -loglevel error -f lavfi -i 'color=red:size=640x360:rate=24:duration=12' -f lavfi -i "$(tones 2.4 6.4 9.4)" -f lavfi -i "$(tones 3.1 8.1)" \
-  -map 0:v -map 1:a -map 2:a -metadata:s:a:0 title=Doors -metadata:s:a:1 title=Steps -vf "$filter" -c:v libx264 -preset ultrafast -pix_fmt yuv420p -c:a flac "$tmp/Sync/Bursts.mkv"
+  -map 0:v -map 1:a -map 2:a -filter:a:1 'pan=stereo|c0=c0|c1=-1*c0' -metadata:s:a:0 title=Doors -metadata:s:a:1 title=Steps -vf "$filter" -c:v libx264 -preset ultrafast -pix_fmt yuv420p -c:a flac "$tmp/Sync/Bursts.mkv"
 ffmpeg -nostdin -loglevel error -i "$tmp/Sync/Bursts.mkv" -map 0:v -c copy "$tmp/Sync/Silent.mkv"
 # The audio stream starts 0.4 s after the video, so its tone at 6 s plays at 6.4 s.
 ffmpeg -nostdin -loglevel error -i "$tmp/Sync/Silent.mkv" -itsoffset 0.4 -f lavfi -i "$(tones 6 | sed 's/d=12$/d=11.5/')" \

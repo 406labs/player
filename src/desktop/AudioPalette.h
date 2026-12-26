@@ -1,9 +1,9 @@
 #pragma once
+#include "MediaProcess.h"
 
 #include <QColor>
 #include <QImage>
 #include <QObject>
-#include <QProcess>
 #include <array>
 #include <optional>
 
@@ -44,5 +44,5 @@ private:
     QString choice = "original", file, loadedFile;
     QColor base, tint;
     std::optional<Ramp> artwork, colors;
-    QProcess *decoder = nullptr;
+    MediaProcess *decoder = nullptr;
 };

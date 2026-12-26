@@ -8,15 +8,15 @@
 namespace DriftDetect {
 void Energy::feed(const QByteArray &pcm) {
     rest += pcm;
-    constexpr int bytes = frameSamples * 2;
+    constexpr int bytes = frameSamples * 4;
     qsizetype used = 0;
     for (; used + bytes <= rest.size(); used += bytes) {
-        double power = 0;
+        double power[2]{};
         for (int i = 0; i < bytes; i += 2) {
             const double sample = qFromLittleEndian<qint16>(rest.constData() + used + i) / 32768.;
-            power += sample * sample;
+            power[i / 2 % 2] += sample * sample;
         }
-        frames.append(float(10 * std::log10(power / frameSamples + 1e-10)));
+        frames.append(float(10 * std::log10(std::max(power[0], power[1]) / frameSamples + 1e-10)));
     }
     rest.remove(0, used);
 }

@@ -325,8 +325,8 @@ bool SubtitleSync::listen() {
     // Stream the track through a speech band filter and keep one power value per
     // 25 ms, so that a feature-length film never sits in memory as samples.
     auto energy = std::make_shared<DriftDetect::Energy>();
-    auto *process = listener = new QProcess(this);
-    process->setStandardErrorFile(QProcess::nullDevice());
+    auto *process = listener = new MediaProcess(this);
+    process->setStandardErrorFile(MediaProcess::nullDevice());
     auto finish = [this, process, energy, request](bool ok) {
         if (listener == process) listener = nullptr;
         process->disconnect();
@@ -345,18 +345,19 @@ bool SubtitleSync::listen() {
         }
         fitDrift(decibels, request);
     };
-    connect(process, &QProcess::readyReadStandardOutput, this, [process, energy] {
+    connect(process, &MediaProcess::readyReadStandardOutput, this, [process, energy] {
         energy->feed(process->readAllStandardOutput());
     });
-    connect(process, &QProcess::errorOccurred, this, [finish](QProcess::ProcessError error) {
+    connect(process, &MediaProcess::errorOccurred, this, [finish](QProcess::ProcessError error) {
         if (error == QProcess::FailedToStart) finish(false);
     });
-    connect(process, &QProcess::finished, this, [finish](int code, QProcess::ExitStatus status) {
+    connect(process, &MediaProcess::finished, this, [finish](int code, QProcess::ExitStatus status) {
         finish(code == 0 && status == QProcess::NormalExit);
     });
     QTimer::singleShot(300000, process, [process] { if (process->state() != QProcess::NotRunning) process->kill(); });
     process->start("ffmpeg", QStringList{"-nostdin", "-v", "error", "-threads", "1", "-protocol_whitelist", "file,pipe"} +
-        timedAudio(args, origin(track, player.startTime()), DriftDetect::sampleRate, 0, 0, "highpass=f=300,lowpass=f=3400") +
+        timedAudio(args, origin(track, player.startTime()), DriftDetect::sampleRate, 0, 0,
+                   "highpass=f=300,lowpass=f=3400," + sumAndDifference(DriftDetect::sampleRate), 2) +
         QStringList{"pipe:1"});
     return true;
 }

@@ -1,9 +1,11 @@
 #pragma once
+#include "MediaProcess.h"
 #include <QCoreApplication>
 #include <QFileInfo>
-#include <QProcess>
 #include <QTimer>
 #include <QVariant>
+#include <QtEndian>
+#include <cmath>
 #include <optional>
 
 namespace MediaExtraction {
@@ -39,7 +41,7 @@ inline std::optional<double> origin(const QVariantMap &track, double mediaStart)
 // FFmpeg counts TS and MPG files from the start of the mapped track, but mpv from the
 // earliest one, so times come from the container's own timestamps, less mpv's origin.
 inline QStringList timedAudio(const QStringList &input, std::optional<double> origin, int rate,
-                              double from = 0, double length = 0, const QString &filters = {}) {
+                              double from = 0, double length = 0, const QString &filters = {}, int channels = 1) {
     const auto shift = QString::number(origin.value_or(0) + from, 'f', 6);
     QStringList args{"-copyts"};
     if (!origin) args << "-start_at_zero";
@@ -50,19 +52,62 @@ inline QStringList timedAudio(const QStringList &input, std::optional<double> or
     const auto limit = length > 0 ? QStringList{"-t", QString::number(length, 'f', 3)} : QStringList();
     return args + input + QStringList{"-vn", "-sn", "-dn", "-af",
             QString("asetpts=PTS-(%1)/TB,atrim=start=0").arg(shift) + (filters.isEmpty() ? QString() : "," + filters),
-            "-ac", "1", "-ar", QString::number(rate), "-c:a", "pcm_s16le"} + limit + QStringList{"-f", "null", "-",
+            "-ac", QString::number(channels), "-ar", QString::number(rate), "-c:a", "pcm_s16le"} + limit + QStringList{"-f", "null", "-",
         "-dec", "0:0", "-filter_complex", "[dec:0]aresample=async=1:first_pts=0[timed]", "-map", "[timed]"} + limit +
         QStringList{"-f", "s16le"};
 }
 
-inline void stop(QProcess *&process) {
+// Averaging two channels to mono silences sound that is inverted in one of them, although it
+// can be heard. These filters for timedAudio keep it. They mix the track to two channels, or
+// one if it's mono, at the levels -ac 1 uses. Half their sum is then the usual mono sample,
+// and half their difference is what mono leaves out.
+inline QString mixed(int rate) {
+    return QString("aresample=%1,aformat=sample_fmts=s16:channel_layouts=mono|stereo,").arg(rate);
+}
+// The larger of the two at each sample, which has no sign, so only for peaks.
+inline QString loudest(int rate) {
+    return mixed(rate) + "aeval=(abs(val(0))+abs(val(nb_in_channels-1)))/2:c=mono";
+}
+// Both, as two channels.
+inline QString sumAndDifference(int rate) {
+    return mixed(rate) + "aeval=(val(0)+val(nb_in_channels-1))/2|(val(0)-val(nb_in_channels-1))/2:c=stereo";
+}
+// Only what mono leaves out.
+inline QString difference(int rate) {
+    return mixed(rate) + "aeval=(val(0)-val(nb_in_channels-1))/2:c=mono";
+}
+
+// The level of the loudest few seconds of mono PCM, from 0 to 1. Stops reading at a level that is enough.
+inline double level(QIODevice &pcm, double enough = 1) {
+    double loudest = 0;
+    while (loudest < enough) {
+        const auto part = pcm.read(65536);
+        if (part.size() < 2) break;
+        double power = 0;
+        for (qsizetype i = 0; i + 2 <= part.size(); i += 2) {
+            const double sample = qFromLittleEndian<qint16>(part.constData() + i) / 32768.;
+            power += sample * sample;
+        }
+        loudest = std::max(loudest, std::sqrt(power / (part.size() / 2)));
+    }
+    return loudest;
+}
+// Whether mono PCM is so quiet that its difference is worth decoding too.
+inline bool faint(QIODevice &mono) { return level(mono, .03) < .03; }
+// Lossy codecs leave a trace of inverted sound in mono, more than 20 dB below the difference.
+inline bool cancelled(QIODevice &mono, QIODevice &difference) {
+    const double enough = std::max(.001, 10 * level(mono));
+    return level(difference, enough) >= enough;
+}
+
+inline void stop(MediaProcess *&process) {
     if (!process) return;
     process->disconnect();
     if (process->state() != QProcess::NotRunning) {
         // A Loader may destroy its item before the child reports termination.
         process->setParent(QCoreApplication::instance());
-        QObject::connect(process, &QProcess::finished, process, &QObject::deleteLater);
-        QObject::connect(process, &QProcess::errorOccurred, process, [process](QProcess::ProcessError error) {
+        QObject::connect(process, &MediaProcess::finished, process, &QObject::deleteLater);
+        QObject::connect(process, &MediaProcess::errorOccurred, process, [process](QProcess::ProcessError error) {
             if (error == QProcess::FailedToStart) process->deleteLater();
         });
         process->kill();
@@ -73,23 +118,23 @@ inline void stop(QProcess *&process) {
 // One bounded, cancellable child for each source. Disconnected completions cannot
 // publish old results after a file/track change.
 template<typename Done>
-void extract(QObject *owner, QProcess *&slot, const QStringList &args, Done done, int timeoutMs = 45000) {
+void extract(QObject *owner, MediaProcess *&slot, const QStringList &args, Done done, int timeoutMs = 45000) {
     stop(slot);
-    auto *task = slot = new QProcess(owner);
+    auto *task = slot = new MediaProcess(owner);
     auto finish = [task, &slot, done](bool ok) {
         slot = nullptr;
         task->disconnect();
         task->deleteLater();
         done(ok ? task->readAllStandardOutput() : QByteArray());
     };
-    task->setStandardErrorFile(QProcess::nullDevice());
-    QObject::connect(task, &QProcess::errorOccurred, owner, [finish](QProcess::ProcessError error) {
+    task->setStandardErrorFile(MediaProcess::nullDevice());
+    QObject::connect(task, &MediaProcess::errorOccurred, owner, [finish](QProcess::ProcessError error) {
         if (error == QProcess::FailedToStart) finish(false);
     });
-    QObject::connect(task, &QProcess::finished, owner, [finish](int code, QProcess::ExitStatus status) {
+    QObject::connect(task, &MediaProcess::finished, owner, [finish](int code, QProcess::ExitStatus status) {
         finish(code == 0 && status == QProcess::NormalExit);
     });
-    QObject::connect(task, &QProcess::readyReadStandardOutput, task, [task] {
+    QObject::connect(task, &MediaProcess::readyReadStandardOutput, task, [task] {
         if (task->bytesAvailable() > 24 * 1024 * 1024) task->kill();
     });
     QTimer::singleShot(timeoutMs, task, [task] { if (task->state() != QProcess::NotRunning) task->kill(); });
@@ -101,9 +146,9 @@ enum class Outcome { Finished, Failed, TimedOut };
 // Hands over the output as it arrives. A slow source can take as long as it needs, but
 // the child is stopped once nothing has arrived for the given time.
 template<typename Data, typename Done>
-void stream(QObject *owner, QProcess *&slot, const QStringList &args, Data data, Done done, int idleMs) {
+void stream(QObject *owner, MediaProcess *&slot, const QStringList &args, Data data, Done done, int idleMs) {
     stop(slot);
-    auto *task = slot = new QProcess(owner);
+    auto *task = slot = new MediaProcess(owner);
     auto *idle = new QTimer(task);
     idle->setSingleShot(true);
     auto finish = [task, idle, &slot, data, done](Outcome outcome) {
@@ -113,14 +158,14 @@ void stream(QObject *owner, QProcess *&slot, const QStringList &args, Data data,
         stop(slot);
         done(outcome);
     };
-    task->setStandardErrorFile(QProcess::nullDevice());
-    QObject::connect(task, &QProcess::errorOccurred, owner, [finish](QProcess::ProcessError error) {
+    task->setStandardErrorFile(MediaProcess::nullDevice());
+    QObject::connect(task, &MediaProcess::errorOccurred, owner, [finish](QProcess::ProcessError error) {
         if (error == QProcess::FailedToStart) finish(Outcome::Failed);
     });
-    QObject::connect(task, &QProcess::finished, owner, [finish](int code, QProcess::ExitStatus status) {
+    QObject::connect(task, &MediaProcess::finished, owner, [finish](int code, QProcess::ExitStatus status) {
         finish(code == 0 && status == QProcess::NormalExit ? Outcome::Finished : Outcome::Failed);
     });
-    QObject::connect(task, &QProcess::readyReadStandardOutput, owner, [task, idle, data] {
+    QObject::connect(task, &MediaProcess::readyReadStandardOutput, owner, [task, idle, data] {
         idle->start();
         data(task->readAllStandardOutput());
     });

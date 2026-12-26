@@ -120,7 +120,7 @@ void AudioWaveform::decode() {
     published.start();
     const auto &piece = reading->piece;
     // Storage can be slow, and in some containers FFmpeg reads the picture too to reach the sound.
-    MediaExtraction::stream(this, process, timedAudio(args, origin(track, player.startTime()), 8000, piece.start, piece.length)
+    MediaExtraction::stream(this, process, timedAudio(args, origin(track, player.startTime()), 8000, piece.start, piece.length, loudest(8000))
             << "-flush_packets" << "1" << "pipe:1",
         [this](const QByteArray &data) {
             receive(data);

@@ -225,6 +225,7 @@ void ClipExport::prepare() {
     job.externalAudio = audio.value("external").toString();
     job.audioStream = audio.value("stream", -1).toInt();
     if (job.audioStream < 0 && !job.externalAudio.isEmpty()) job.audioStream = 0;
+    job.audioCodec = audio.value("codec").toString();
     audioTitle = audio.value("label").toString();
     modes.clear();
     for (auto mode : job.modes()) modes << title(mode);

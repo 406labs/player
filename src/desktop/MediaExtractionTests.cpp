@@ -1,8 +1,10 @@
 #include "MediaExtraction.h"
 #include <QDebug>
+#include <QBuffer>
 #include <QTemporaryDir>
 #include <QtEndian>
 #include <cmath>
+#include <tuple>
 
 #define CHECK(test) do { if (!(test)) { qCritical("Failure at %d: %s", __LINE__, #test); return 1; } } while (0)
 
@@ -47,6 +49,14 @@ Timeline read(const QString &file, std::optional<double> origin, double from = 0
         if (quiet >= 10) result.sounds.append(from + i / 2. / rate);
         quiet = 0;
     }
+    return result;
+}
+
+QList<double> samples(const QString &file, const QString &filters = {}, int channels = 1) {
+    const auto pcm = run("ffmpeg", QStringList{"-nostdin", "-v", "error"} +
+        MediaExtraction::timedAudio({"-i", file, "-map", "0:a:0"}, 0, rate, 0, 0, filters, channels) + QStringList{"pipe:1"});
+    QList<double> result;
+    for (qsizetype i = 0; i + 2 <= pcm.size(); i += 2) result.append(qFromLittleEndian<qint16>(pcm.constData() + i) / 32768.);
     return result;
 }
 
@@ -112,6 +122,37 @@ int main(int argc, char **argv) {
     const auto gap = dir.filePath("gap.mkv");
     CHECK(ffmpeg({"-i", moved, "-c", "copy", "-bsf:a", "noise=drop=gte(pts*tb\\,4.5)*lte(pts*tb\\,6.5)", gap}));
     CHECK(heard(read(gap, start(gap)), {1, 3, 7, 9, 11}));
+
+    // Sound that is inverted in one channel is heard, but mono silences it. Every other track
+    // keeps the samples it has in mono.
+    for (const auto &[name, pan, mono, difference] : {
+             std::tuple("mono.flac", "pan=mono|c0=c0", .5, 0.), std::tuple("stereo.flac", "pan=stereo|c0=c0|c1=c0", .5, 0.),
+             std::tuple("inverted.flac", "pan=stereo|c0=c0|c1=-1*c0", 0., .5), std::tuple("left.flac", "pan=stereo|c0=c0", .25, .25),
+             std::tuple("surround.flac", "pan=5.1|FC=c0", .146, 0.)}) {
+        const auto file = dir.filePath(name);
+        CHECK(ffmpeg({"-f", "lavfi", "-i", tones(0, 4), "-af", pan, file}));
+        const auto usual = samples(file), both = samples(file, MediaExtraction::sumAndDifference(rate), 2);
+        const auto loudest = samples(file, MediaExtraction::loudest(rate));
+        CHECK(usual.size() == 4 * rate && both.size() == 2 * usual.size() && loudest.size() == usual.size());
+        double peaks[3]{};
+        for (qsizetype i = 0; i < usual.size(); ++i) {
+            CHECK(std::abs(both.at(2 * i) - usual.at(i)) < 2.5 / 32768);
+            peaks[0] = qMax(peaks[0], std::abs(both.at(2 * i)));
+            peaks[1] = qMax(peaks[1], std::abs(both.at(2 * i + 1)));
+            peaks[2] = qMax(peaks[2], std::abs(loudest.at(i)));
+        }
+        auto left = run("ffmpeg", QStringList{"-nostdin", "-v", "error"} +
+            MediaExtraction::timedAudio({"-i", file, "-map", "0:a:0"}, 0, rate) + QStringList{"pipe:1"});
+        auto right = run("ffmpeg", QStringList{"-nostdin", "-v", "error"} +
+            MediaExtraction::timedAudio({"-i", file, "-map", "0:a:0"}, 0, rate, 0, 0, MediaExtraction::difference(rate)) + QStringList{"pipe:1"});
+        CHECK(right.size() == left.size());
+        QBuffer first(&left), second(&right);
+        CHECK(first.open(QIODevice::ReadOnly) && second.open(QIODevice::ReadOnly));
+        CHECK(MediaExtraction::faint(first) == (mono == 0) && first.seek(0) && MediaExtraction::cancelled(first, second) == (mono == 0));
+        CHECK(std::abs(peaks[0] - mono) < .01 && std::abs(peaks[1] - difference) < .01 && std::abs(peaks[2] - qMax(mono, difference)) < .01);
+    }
+    // A switch from stereo to 5.1 keeps its times.
+    CHECK(heard(read(once, start(once), 0, 0, MediaExtraction::loudest(rate)), all));
 
     // An external track counts from its own start.
     CHECK(MediaExtraction::origin({{"external", ""}}, 3) == 3. && !MediaExtraction::origin({{"external", moved}}, 3));

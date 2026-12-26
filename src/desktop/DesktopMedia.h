@@ -1,9 +1,9 @@
 #pragma once
+#include "MediaProcess.h"
 
 #include <QElapsedTimer>
 #include <QImage>
 #include <QObject>
-#include <QProcess>
 #include <QString>
 #include <cmath>
 #include <memory>
@@ -66,7 +66,7 @@ private:
     void refresh();
     void requestArtwork(const QString &file, double seconds);
     Playback &player;
-    QProcess still;
+    MediaProcess still;
     QString artworkFile;
     QImage artwork;
     DesktopMediaState published;

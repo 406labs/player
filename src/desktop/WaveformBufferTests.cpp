@@ -46,7 +46,7 @@ struct Read {
 
 Read stream(const QStringList &args, int idleMs) {
     QObject owner;
-    QProcess *slot = nullptr;
+    MediaProcess *slot = nullptr;
     Read result;
     bool done = false;
     MediaExtraction::stream(&owner, slot, args, [&](const QByteArray &data) { result.data += data; ++result.parts; },

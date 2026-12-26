@@ -99,8 +99,7 @@ void Navigation::chapter(int direction) {
 }
 void Navigation::frame(int direction) {
     if (!player.loaded || !player.hasVideo || player.scrubbing || player.holding) return;
-    int pause = 1;
-    if (!player.paused && mpv_set_property(player.handle(), "pause", MPV_FORMAT_FLAG, &pause) < 0) return;
+    if (!player.paused && player.setPaused(true) < 0) return;
     player.cancelScrubAndSeek();
     player.clearCompletion();
     player.paused = true;

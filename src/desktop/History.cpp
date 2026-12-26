@@ -1,4 +1,5 @@
 #include "History.h"
+#include "MediaProcess.h"
 #include "AudioThumbnail.h"
 #include "MediaTypes.h"
 #include "SwiftHistory.h"
@@ -13,7 +14,6 @@
 #include <QCryptographicHash>
 #include <QFile>
 #include <QElapsedTimer>
-#include <QProcess>
 #include <QFutureWatcher>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -94,8 +94,8 @@ public:
     }
 private:
     QImage videoFrame(const QString &path, double seconds) {
-        QProcess decoder;
-        decoder.setStandardErrorFile(QProcess::nullDevice());
+        MediaProcess decoder;
+        decoder.setStandardErrorFile(MediaProcess::nullDevice());
         QElapsedTimer elapsed;
         elapsed.start();
         decoder.start("ffmpeg", HistoryStills::arguments(path, seconds));
