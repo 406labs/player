@@ -166,6 +166,12 @@ for number in 1 2 3; do cp "$tmp/Episode 2.mkv" "$tmp/Sleep/$number.mkv"; done
 tone 400 14 "$tmp/Sleep/Tones/1.flac"
 tone 610 14 "$tmp/Sleep/Tones/2.flac"
 tone 520 14 "$tmp/Sleep/Tones/3.flac"
+# A sound output that goes away and comes back.
+mkdir "$tmp/Output"
+ffmpeg -nostdin -loglevel error -stream_loop 4 -i "$tmp/Episode 2.mkv" -map 0:v -map 0:a:0 -c copy "$tmp/Output/Video.mkv"
+ffmpeg -nostdin -loglevel error -i "$tmp/Output/Video.mkv" -map 0:v -c copy "$tmp/Output/Silent.mkv"
+tone 400 20 "$tmp/Output/1.flac"
+tone 610 20 "$tmp/Output/2.flac"
 # Videos at different loudness, one with a quiet and a loud stream, one silent, and a song.
 mkdir "$tmp/Loudness"
 loud() {

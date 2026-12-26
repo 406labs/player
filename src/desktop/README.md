@@ -210,6 +210,8 @@ Choose the visualizer's colors above the previews. **Original** keeps each scene
 
 **Crossfade** on the same page blends the end of each track into the start of the next. Choose up to 12 seconds, or **Off** (the default). It works when **When a track finishes** is set to **Always load next**. The next track’s title appears as the blend starts, and the previous one counts as played. Pause, volume and the equalizer affect both tracks, and seeking stops the previous one. Short tracks blend for at most half their length. Above 89% volume, or while the equalizer raises a band, the sound dips slightly in the middle of a blend so that two loud tracks don’t distort. Videos never blend.
 
+When there’s no sound output, such as after unplugging the only headset, Player says so until one returns or you dismiss the notice. A video plays on, and its sound comes back with the output. Music and other audio pauses where the sound stopped and waits for you to press play. It doesn’t start by itself, since the next output may be a room’s speakers.
+
 Player shows the title, artist and embedded cover when available. Untagged files use the filename and a record icon. The visualizer responds to the selected track even when muted and stops when you pause. It analyzes short sections locally with FFmpeg. Video files keep their normal picture.
 
 ### Settings
