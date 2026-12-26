@@ -187,6 +187,21 @@ ffmpeg -nostdin -loglevel error -stream_loop 4 -i "$tmp/Episode 2.mkv" -map 0:v 
 ffmpeg -nostdin -loglevel error -i "$tmp/Output/Video.mkv" -map 0:v -c copy "$tmp/Output/Silent.mkv"
 tone 400 20 "$tmp/Output/1.flac"
 tone 610 20 "$tmp/Output/2.flac"
+# Audio tracks nothing can decode: AC-3 relabelled as AC-4, and Vorbis whose headers are damaged.
+mkdir "$tmp/Undecodable"
+undecodable() {
+  name=$1
+  shift
+  ffmpeg -nostdin -loglevel error -i "$tmp/Episode 2.mkv" -map 0:a:0 -map 0:a:0 -map 0:a:0 -map 0:v? -t 12 \
+    -metadata:s:a title= -metadata:s:a:0 language=eng -metadata:s:a:1 language=spa -metadata:s:a:2 language=fra "$@" -y "$tmp/undecodable.${name##*.}"
+  LC_ALL=C sed -e 's/ac-3/ac-4/g' -e 's/vorbis/vorbiz/g' "$tmp/undecodable.${name##*.}" > "$tmp/Undecodable/$name"
+  rm "$tmp/undecodable.${name##*.}"
+}
+undecodable First.mp4 -c:v copy -c:a ac3 -c:a:2 aac
+undecodable Middle.mp4 -c:v copy -c:a aac -c:a:1 ac3
+undecodable None.mp4 -c:v copy -c:a ac3
+undecodable Damaged.mkv -c:v copy -c:a aac -c:a:0 vorbis -strict -2
+undecodable Song.m4a -vn -c:a aac -c:a:1 ac3
 # Videos at different loudness, one with a quiet and a loud stream, one silent, and a song.
 mkdir "$tmp/Loudness"
 loud() {

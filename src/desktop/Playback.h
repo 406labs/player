@@ -10,6 +10,7 @@
 #include <QQuickImageProvider>
 #include <QMutex>
 #include <QCache>
+#include <QSet>
 #include <QElapsedTimer>
 #include <QTemporaryDir>
 #include <QTimer>
@@ -119,7 +120,8 @@ public:
     Q_INVOKABLE void refreshEpisodes() { if (loaded) scanFolder(); }
     Q_INVOKABLE void respondToNext(bool playNext, bool remember);
     Q_INVOKABLE void dismissError() { fail({}); }
-    // Says that sound has nowhere to play, until an output returns or it is dismissed.
+    // Says why there's no sound: it has nowhere to play, until an output returns, or mpv can't decode it.
+    // Either can be dismissed.
     QString outputNotice() const;
     Q_INVOKABLE void dismissOutputNotice();
     void save();
@@ -271,7 +273,15 @@ private:
     void restoreDecoder();
     QByteArray savedDecoder;
     bool backstepAfterRestart = false;
+    // False when mpv can't decode the audio track. The one that was playing then plays on.
     bool selectTrack(bool audio, int id);
+    // Selects, remembers and announces the viewer's choice.
+    bool pickTrack(bool audio, int id);
+    void announceUndecodable(const QVariantMap &track);
+    // Audio tracks of this file whose decoder didn't start.
+    QSet<int> undecodable;
+    // Set while none of this file's audio can be decoded.
+    QString undecodableNotice;
     void refreshTracks();
     PlaybackStore store;
     PlaybackRecord record;
