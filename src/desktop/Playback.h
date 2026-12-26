@@ -17,6 +17,7 @@
 #include <QVariant>
 #include <QUrl>
 #include <mpv/client.h>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -128,6 +129,10 @@ public:
     Q_INVOKABLE void dismissOutputNotice();
     void save();
     Q_INVOKABLE void chooseFile();
+    // The smoke test answers for the system's file dialog.
+    std::function<QString()> mediaChooser;
+    // Whether dropping these opens media: one file, of a kind Player knows.
+    Q_INVOKABLE bool canOpen(const QList<QUrl> &urls) const;
     Q_INVOKABLE void openDroppedFile(const QUrl &url);
     Q_INVOKABLE void openEpisode(int index);
     Q_INVOKABLE void stepEpisode(int direction);

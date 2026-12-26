@@ -8,6 +8,11 @@ Rectangle {
     required property color accent
     required property bool canAnnounce
     required property string checkStatus
+    // A file Player can open is being dragged over the window.
+    property bool dragging: false
+    // The model knows before the rows load, so opening a full History never flashes the empty one.
+    readonly property bool empty: visible && historyModel.empty
+    function takeFocus() { emptyScreen.item ? emptyScreen.item.takeFocus() : search.forceActiveFocus() }
     signal playFile(string path)
     signal settingsRequested()
     signal updatesRequested()
@@ -44,7 +49,7 @@ Rectangle {
         if (visible) {
             search.clear()
             cards.toTop()
-            search.forceActiveFocus()
+            takeFocus()
         } else {
             // A hidden field would still take Space and the arrows from the player.
             search.focus = false
@@ -58,7 +63,7 @@ Rectangle {
         historyModel.setWatching(visible)
         if (visible) {
             historyModel.refresh()
-            search.forceActiveFocus()
+            takeFocus()
         }
     }
     Connections {
@@ -259,6 +264,8 @@ Rectangle {
             }
             Action {
                 objectName: "historyOpen"
+                // The empty screen has this button itself.
+                visible: !home.empty
                 primary: true; glyph: "plus"; text: qsTr("Open file")
                 fill: bar.bright ? ui.accentInk : home.accent
                 foreground: bar.bright ? bar.inverseInk : ui.accentInk
@@ -276,6 +283,7 @@ Rectangle {
     Flickable {
         id: cards
         objectName: "historyList"
+        visible: !historyModel.empty
         anchors { top: notice.bottom; bottom: parent.bottom; left: parent.left; right: parent.right }
         clip: true; contentWidth: width; contentHeight: page.height
         flickableDirection: Flickable.VerticalFlick
@@ -288,13 +296,12 @@ Rectangle {
             id: page
             width: cards.width
             readonly property int headerPadding: home.compact ? 6 : home.narrow ? 16 : 32
-            topPadding: home.count ? (notice.visible ? 0 : headerPadding)
-                                   : Math.max(0, (cards.height - heading.implicitHeight) / 2)
-            bottomPadding: home.count ? 32 : 0
+            topPadding: notice.visible ? 0 : headerPadding
+            bottomPadding: 32
             spacing: 16
             Item {
                 width: page.width
-                height: heading.implicitHeight + (home.count ? heading.spacing - page.spacing : 0)
+                height: heading.implicitHeight + heading.spacing - page.spacing
                 ColumnLayout {
                     id: heading
                     x: home.inset; width: parent.width - 2 * x
@@ -407,17 +414,17 @@ Rectangle {
                         Layout.fillWidth: true; visible: home.matches === 0; spacing: 8
                         Text {
                             width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
-                            text: home.count ? qsTr("No matching files") : qsTr("Open a file or drop it here to start playing.")
+                            text: qsTr("No matching files")
                             color: ui.text; font.pixelSize: 16; font.weight: Font.Medium
                         }
                         Text {
-                            visible: home.count > 0 && !home.compact
+                            visible: !home.compact
                             width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
                             text: qsTr("Try fewer words or a different filename or folder.")
                             color: ui.muted; font.pixelSize: 13
                         }
                         Action {
-                            visible: home.count > 0; anchors.horizontalCenter: parent.horizontalCenter
+                            anchors.horizontalCenter: parent.horizontalCenter
                             text: qsTr("Clear search"); onClicked: { search.clear(); search.forceActiveFocus() }
                         }
                     }
@@ -430,6 +437,20 @@ Rectangle {
             }
         }
     }
+    Loader {
+        id: emptyScreen
+        anchors.fill: cards
+        active: home.empty
+        sourceComponent: EmptyHistory {
+            dragging: home.dragging
+            reserved: removal.visible ? removal.height + removal.anchors.bottomMargin : 0
+            onOpenRequested: playback.chooseFile()
+        }
+        onLoaded: if (!home.modalOpen) item.takeFocus()
+        onActiveChanged: if (!active && home.visible && !home.modalOpen) search.forceActiveFocus()
+    }
+    // A closing dialog gives the keys back to an item that may be gone with the last entry.
+    onModalOpenChanged: if (!modalOpen && emptyScreen.item) emptyScreen.item.takeFocus()
     Component {
         id: cardDelegate
         Rectangle {

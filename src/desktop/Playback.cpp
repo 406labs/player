@@ -272,12 +272,17 @@ void Playback::rendererReady(bool software) {
     if (!file.isEmpty()) load();
 }
 void Playback::chooseFile() {
-    const QString path = QFileDialog::getOpenFileName(nullptr, tr("Open media"));
+    const QString path = mediaChooser ? mediaChooser() : QFileDialog::getOpenFileName(nullptr, tr("Open media"));
     if (!path.isEmpty()) open(path);
 }
 void Playback::chooseSubtitles() {
     const QString path = QFileDialog::getOpenFileName(nullptr, tr("Open subtitles"), {}, tr("Subtitles (*.srt *.ass *.ssa *.vtt *.sub)"));
     if (!path.isEmpty()) addSubtitles(path);
+}
+bool Playback::canOpen(const QList<QUrl> &urls) const {
+    if (urls.size() != 1 || !urls.first().isLocalFile()) return false;
+    const QFileInfo info(urls.first().toLocalFile());
+    return info.isFile() && info.isReadable() && History::supportsMedia(info);
 }
 void Playback::openDroppedFile(const QUrl &url) {
     if (!url.isLocalFile()) return;
