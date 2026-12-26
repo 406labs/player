@@ -335,6 +335,12 @@
                     const auto point = cancel->mapToScene(QPointF());
                     return point.y() >= 0 && point.y() + cancel->height() <= window.height();
                 })) return false;
+                if (auto *closer = item("closeCreateSubtitles"); !closer || !closer->isVisible()
+                    || !closer->property("label").toString().contains("continues")) {
+                    qCritical("FAIL the close button says the job keeps running");
+                    return false;
+                }
+                qInfo("PASS the close button says the job keeps running");
                 if (!output.isEmpty()) capture().save(output + ".progress.png");
                 prefs->setProperty("appearance", QVariantMap{{"mode", 2}});
                 if (item("createTargetInput")->isEnabled() || item("createStart")->isVisible()) {

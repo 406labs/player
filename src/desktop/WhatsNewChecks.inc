@@ -32,7 +32,8 @@
                 if (!until(mode == 2 ? "release notes follow the dark theme" : "release notes fit the smallest light window", [&] {
                     auto *panel = news->property("background").value<QQuickItem *>();
                     return root.boundingRect().contains(panel->mapRectToScene(panel->boundingRect())) && list->height() > 20
-                        && done->mapToScene({0, 0}).y() >= list->mapToScene({0, list->height()}).y()
+                        && done->isVisible() && done->mapToScene({0, done->height()}).y() <= list->mapToScene({0, 0}).y()
+                        && panel->mapRectToScene(panel->boundingRect()).contains(done->mapRectToScene(done->boundingRect()))
                         && list->property("contentHeight").toReal() > list->height();
                 })) return false;
                 if (!output.isEmpty()) capture().save(output + (mode == 2 ? ".whats-new-dark.png" : ".whats-new-compact.png"));
@@ -54,9 +55,11 @@
                 const auto top = link->mapToItem(list, {0, 0}).y();
                 return list->property("contentY").toReal() > 0 && top >= 0 && top + link->height() <= list->height();
             })) return false;
-            if (!keyPress(Qt::Key_Tab) || !keyPress(Qt::Key_Tab)
-                || !until("Tab reaches Done", [&] { return done->hasActiveFocus(); })
-                || !keyPress(Qt::Key_Space) || !until("Done closes the notes", [&] {
+            for (int step = 0; step < 12 && !done->hasActiveFocus(); ++step)
+                if (!keyPress(Qt::Key_Tab)) return false;
+            if (!until("Tab reaches the close button", [&] { return done->hasActiveFocus(); })
+                || done->property("label").toString().isEmpty()
+                || !keyPress(Qt::Key_Space) || !until("the close button closes the notes", [&] {
                 return !news->property("visible").toBool();
             })) return false;
             // Escape works with the default too.

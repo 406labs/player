@@ -65,11 +65,13 @@ PanelPopup {
             text: panel.resultOnly ? qsTr("Subtitles ready") : qsTr("Create subtitles")
             width: parent.width - closeButton.width - 8
         }
-        SettingsButton {
+        CloseButton {
             id: closeButton
-            anchors { right: parent.right; top: parent.top }
-            text: creation.busy ? qsTr("Hide") : qsTr("Close")
-            height: 25; onClicked: panel.close()
+            objectName: "closeCreateSubtitles"
+            anchors { right: parent.right; top: parent.top; topMargin: -2 }
+            // Closing doesn't stop the job, so say so while one runs.
+            label: creation.busy ? qsTr("Hide. Creating subtitles continues") : qsTr("Close")
+            onClicked: panel.close()
         }
         ScrollView {
             id: scroll
