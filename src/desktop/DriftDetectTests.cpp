@@ -42,8 +42,12 @@ int main() {
     bool ok = true;
 
     // Frames come out the same however the stream is split.
-    QByteArray pcm(frameSamples * 2 * 3 + 50, 0);
-    for (int i = 0; i < frameSamples; ++i) qToLittleEndian(qint16(i % 2 ? 16384 : -16384), pcm.data() + 2 * i);
+    // The last one only has sound that mono would cancel out.
+    QByteArray pcm(frameSamples * 4 * 3 + 50, 0);
+    for (int i = 0; i < frameSamples; ++i) {
+        qToLittleEndian(qint16(i % 2 ? 16384 : -16384), pcm.data() + 4 * i);
+        qToLittleEndian(qint16(i % 2 ? 8192 : -8192), pcm.data() + 4 * (2 * frameSamples + i) + 2);
+    }
     Energy whole, pieces;
     whole.feed(pcm);
     pieces.feed(pcm.left(7));
@@ -52,6 +56,7 @@ int main() {
     const auto frames = whole.decibels();
     ok &= check(frames.size() == 3 && frames == pieces.decibels(), "frames independent of read sizes");
     ok &= check(std::abs(frames.first() - 10 * std::log10(.25)) < .01 && frames.at(1) < -90, "frame power in decibels");
+    ok &= check(std::abs(frames.at(2) - 10 * std::log10(.0625)) < .01, "sound inverted in one channel counts");
     double mean = 0;
     const auto centred = speech({-40, -40, -10, -40, -12, -40});
     for (const auto value : centred) mean += value;

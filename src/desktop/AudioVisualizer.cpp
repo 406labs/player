@@ -83,7 +83,8 @@ void AudioVisualizer::requestSamples(double at) {
     pending = std::max(0., at - .2);
     const auto track = MediaExtraction::selectedTrack(playback->audioTracks);
     const auto args = MediaExtraction::timedAudio(input, MediaExtraction::origin(track, playback->startTime()),
-                                                  AudioSpectrum::sampleRate, pending, seconds) << "pipe:1";
+                                                  AudioSpectrum::sampleRate, pending, seconds,
+                                                  MediaExtraction::sumAndDifference(AudioSpectrum::sampleRate), 2) << "pipe:1";
     MediaExtraction::extract(this, decoder, args, [this](const QByteArray &pcm) {
         // Also remember a failed range. Missing FFmpeg must not trigger a retry every frame.
         samples = pcm;
@@ -105,7 +106,7 @@ void AudioVisualizer::advance() {
     lastSampleTime = at;
     requestSamples(at);
     const double sample = (at - start) * AudioSpectrum::sampleRate;
-    auto next = sample >= 0 && sample < samples.size() / 2
+    auto next = sample >= 0 && sample < samples.size() / 4
         ? AudioSpectrum::measure(samples, int(sample)) : AudioSpectrum{};
     // Fast attack, slower release so transient peaks remain visible.
     const auto smooth = [](float previous, float value) { return std::max(previous * .78f, value); };
