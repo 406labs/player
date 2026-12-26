@@ -338,6 +338,69 @@
                     && group["percent"].toInt() == 50 && resume && resume->isVisible() && resume->isEnabled()
                     && still && still->isVisible() && still->property("source").toUrl() == group["still"].toUrl();
             })) return false;
+            {
+                // A large poster from the TVmaze cache, so nothing goes online.
+                auto *service = qmlContext(&root)->contextProperty("tvmaze").value<TVmaze *>();
+                const auto seed = [&](const QString &url) {
+                    const auto name = QCryptographicHash::hash(url.toUtf8(), QCryptographicHash::Sha256).toHex();
+                    return service->cacheDirectory() + "/" + QString::fromLatin1(name) + ".body";
+                };
+                const QString poster = "https://static.tvmaze.com/poster.jpg";
+                if (!service || !QDir().mkpath(service->cacheDirectory())) return false;
+                // The title needs a second line in a narrow window, which makes the card taller.
+                QFile show(seed("https://api.tvmaze.com/shows/1"));
+                if (!show.open(QIODevice::WriteOnly)) return false;
+                show.write(QJsonDocument(QJsonObject{{"id", 1}, {"name", "A Series Whose Title Takes a Second Line"},
+                    {"image", QJsonObject{{"original", poster}}}}).toJson());
+                show.close();
+                QImage picture(2000, 3000, QImage::Format_RGB32);
+                picture.fill(Qt::magenta);
+                if (!picture.save(seed(poster), "JPG")) return false;
+                service->setOption("hints", true); // Choosing the match first avoids a search.
+                service->selection(moved, 1);
+                service->setOption("highResolution", true);
+                service->setOption("posters", true);
+                const auto before = window.size();
+                window.resize(1000, before.height());
+                // Enough pixels both ways, and at most one step more. The implicit size is the decoded one in points.
+                const auto fits = [&] {
+                    auto *art = cardChild("historyArtwork");
+                    return art && art->property("status").toInt() == 1
+                        && art->implicitWidth() >= art->width() - 1 && art->implicitHeight() >= art->height() - 1
+                        && (art->implicitWidth() <= art->width() + 2 || art->implicitHeight() <= art->height() + 66);
+                };
+                if (!until("a large poster is decoded at about its card's size", fits)) return false;
+                auto *art = cardChild("historyArtwork");
+                const auto magenta = [&] {
+                    const auto color = capture().pixelColor(art->mapToScene({art->width() / 2, art->height() / 2}).toPoint());
+                    return color.red() > 200 && color.green() < 60 && color.blue() > 200;
+                };
+                if (!until("the poster fills its card", magenta)) return false;
+                QList<QSize> sizes{art->property("sourceSize").toSize()};
+                const bool retains = art->property("retainWhileLoading").isValid();
+                for (int width = 1000; width >= 600; width -= 4) {
+                    window.resize(width, before.height());
+                    processSmokeEvents();
+                    const auto size = art->property("sourceSize").toSize();
+                    if (size != sizes.last()) sizes << size;
+                    if (!retains || magenta()) continue;
+                    qCritical() << "FAIL the poster stays up while the window is resized" << width << size;
+                    return false;
+                }
+                if (sizes.size() > 3) {
+                    qCritical() << "FAIL resizing the window rarely decodes the poster again" << sizes;
+                    return false;
+                }
+                qInfo() << "PASS the poster stays up while the window is resized, decoded for" << sizes;
+                if (!until("a resized card still has a poster of about its size", fits)) return false;
+                window.resize(before);
+                service->clearCache(true);
+                service->disable();
+                if (!until("the card shows its still again without posters", [&] {
+                    auto *still = cardChild("historyStill");
+                    return still && still->isVisible();
+                })) return false;
+            }
             // The folder moves on the drive. Locating it keeps what was watched.
             const auto renamed = again + "/Show/S3";
             if (!QDir().rename(again + "/Show/Season 3", renamed)) return false;

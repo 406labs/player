@@ -4,6 +4,7 @@
 #include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
+#include <QImageReader>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -17,6 +18,7 @@
 #include <QStandardPaths>
 #include <QTimer>
 #include <QSet>
+#include <QtMath>
 #include <algorithm>
 
 namespace {
@@ -201,7 +203,22 @@ bool write(const QString &path, const QByteArray &bytes) {
     return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size() && file.commit();
 }
 
+QString picture(const QString &path) { return "image://tvmaze/" + QFileInfo(path).fileName(); }
+
 } // namespace
+
+QImage TVmazeImages::requestImage(const QString &id, QSize *size, const QSize &requested) {
+    QImageReader reader(directory + "/" + QFileInfo(id).fileName());
+    // A response is saved without its type in the name.
+    reader.setDecideFormatFromContent(true);
+    const auto original = reader.size();
+    if (size) *size = original;
+    if (!original.isEmpty() && !requested.isEmpty()) {
+        const double scale = std::max(double(requested.width()) / original.width(), double(requested.height()) / original.height());
+        if (scale < 1) reader.setScaledSize({qCeil(original.width() * scale), qCeil(original.height() * scale)});
+    }
+    return reader.read();
+}
 
 QVariantMap TVmaze::parse(const QString &path) {
     const QFileInfo file(path);
@@ -313,7 +330,7 @@ struct TVmaze::State {
             Entry entry;
             QFile disk(body(url));
             if (disk.size() > 0 && disk.size() <= maxBody && disk.open(QIODevice::ReadOnly)) {
-                if (image) entry.image = QUrl::fromLocalFile(disk.fileName()).toString();
+                if (image) entry.image = picture(disk.fileName());
                 else entry.data = QJsonDocument::fromJson(disk.readAll());
                 // A saved miss is checked again after a day, as it is while Player stays open.
                 // It still answers at once, so the card doesn't wait for that check.
@@ -397,7 +414,7 @@ struct TVmaze::State {
                     entry.data = data;
                     entry.expires = now + ttl;
                     if (cache.mkpath(".") && write(path, bytes)) {
-                        if (image) entry.image = QUrl::fromLocalFile(path).toString();
+                        if (image) entry.image = picture(path);
                         const auto tag = reply->rawHeader("ETag");
                         if (!tag.isEmpty()) write(path + ".etag", tag);
                         else QFile::remove(path + ".etag");
@@ -529,6 +546,7 @@ TVmaze::TVmaze(QString cacheDirectory, QNetworkAccessManager *transport) {
     state = std::make_unique<State>(this, cacheDirectory, transport);
 }
 TVmaze::~TVmaze() = default;
+QString TVmaze::cacheDirectory() const { return state->cache.path(); }
 QVariantMap TVmaze::options() const { return state->options; }
 bool TVmaze::enabled() const { return state->cards() || state->on("order") || state->on("hints"); }
 bool TVmaze::needsProgress() const { return state->on("progress"); }

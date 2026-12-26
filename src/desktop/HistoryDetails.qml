@@ -88,6 +88,7 @@ PanelPopup {
                             source: popup.series.poster || ""
                             width: visible ? 102 : 0; height: 145
                             fillMode: Image.PreserveAspectFit; asynchronous: true
+                            sourceSize: Qt.size(102, 145)
                         }
                         Column {
                             width: parent.width - (poster.visible ? poster.width + 12 : 0); spacing: 6
@@ -120,6 +121,7 @@ PanelPopup {
                                 Image {
                                     source: person.modelData.photo || ""; asynchronous: true
                                     width: 34; height: 42; fillMode: Image.PreserveAspectCrop; clip: true
+                                    sourceSize: Qt.size(width, height)
                                 }
                                 Column {
                                     width: parent.width - 44; anchors.verticalCenter: parent.verticalCenter
