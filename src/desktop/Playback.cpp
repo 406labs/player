@@ -31,6 +31,7 @@ QImage PreviewImages::requestImage(const QString &, QSize *size, const QSize &) 
 static constexpr uint64_t editReply = 1;
 static constexpr uint64_t screenshotReply = 2;
 static constexpr uint64_t devicesReply = 3;
+static constexpr uint64_t outputReply = 4;
 
 static QString subtitleFallback() {
 #ifdef Q_OS_MACOS
@@ -1346,19 +1347,23 @@ void Playback::dismissOutputNotice() {
     noticeDismissed = true;
     emit outputNoticeChanged();
 }
-void Playback::outputChanged(Deck &deck) {
-    auto *mpv = deck.client.get();
-    const auto text = [mpv](const char *name) {
-        char *value = mpv_get_property_string(mpv, name);
-        const QByteArray copy(value);
-        mpv_free(value);
-        return copy;
-    };
-    const auto output = text("current-ao");
+void Playback::askForOutput(Deck &deck) {
+    // Where the sound stops, should this turn out to be a loss.
+    if (&deck == active && !deck.outputLost) silentFrom = position;
+    for (const char *name : {"ao", "current-ao"}) mpv_get_property_async(deck.client.get(), outputReply, name, MPV_FORMAT_STRING);
+}
+void Playback::outputChanged(Deck &deck, const mpv_event &event) {
+    const auto *property = static_cast<mpv_event_property *>(event.data);
+    const QByteArray output(event.error < 0 || property->format != MPV_FORMAT_STRING ? "" : *static_cast<char **>(property->data));
+    if (qstrcmp(property->name, "ao") == 0) {
+        // Headless runs ask for the null output.
+        deck.wantsNull = output == "null";
+        return;
+    }
     // mpv has no output for a moment whenever it changes, and none for a file without sound.
     if (output.isEmpty()) return;
-    // Headless runs ask for the null output.
-    const bool lost = output == "null" && text("ao") != "null";
+    auto *mpv = deck.client.get();
+    const bool lost = output == "null" && !deck.wantsNull;
     if (lost == deck.outputLost) return;
     deck.outputLost = lost;
     // The new output starts without the sound buffered since the cue.
@@ -1368,7 +1373,6 @@ void Playback::outputChanged(Deck &deck) {
     else mpv_unobserve_property(mpv, devicesReply);
     if (&deck != active) return;
     if (lost) {
-        silentFrom = position;
         outputSettling.start();
     } else {
         outputSettling.stop();
@@ -1444,7 +1448,11 @@ void Playback::drain() {
         if (event->event_id == MPV_EVENT_START_FILE) deck.started = static_cast<mpv_event_start_file *>(event->data)->playlist_entry_id;
         if (event->event_id == MPV_EVENT_GET_PROPERTY_REPLY && event->reply_userdata == editReply) --deck.edits;
         if (event->event_id == MPV_EVENT_AUDIO_RECONFIG && !deck.edits) deck.equalizer->outputChanged();
-        if (event->event_id == MPV_EVENT_AUDIO_RECONFIG) outputChanged(deck);
+        if (event->event_id == MPV_EVENT_AUDIO_RECONFIG) askForOutput(deck);
+        if (event->event_id == MPV_EVENT_GET_PROPERTY_REPLY && event->reply_userdata == outputReply) {
+            outputChanged(deck, *event);
+            continue;
+        }
         if (event->event_id == MPV_EVENT_PROPERTY_CHANGE && event->reply_userdata == devicesReply) {
             devicesSettling.start();
             continue;
