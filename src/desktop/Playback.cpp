@@ -175,6 +175,7 @@ Playback::Playback(PreviewImages *provider, History &recent, bool headless) : hi
         // A paused decoder may never send another time-pos after an imprecise seek.
         double time = 0;
         if (!scrubbing && mpv_get_property(handle(), "time-pos", MPV_FORMAT_DOUBLE, &time) >= 0) {
+            updateEstimate();
             observePosition(time);
             emit changed();
         }
@@ -980,8 +981,12 @@ void Playback::observePosition(double seconds) {
         if (std::abs(seconds - seekTarget) > .5 ||
             (mpv_get_property(handle(), "seeking", MPV_FORMAT_FLAG, &seeking) >= 0 && seeking)) return;
         seekTimeout.stop();
+        updateEstimate();
     }
     position = seconds;
+}
+void Playback::updateEstimate() {
+    if (estimatedLength) mpv_get_property(handle(), "duration", MPV_FORMAT_DOUBLE, &duration);
 }
 void Playback::cancelScrubAndSeek() {
     seekTimeout.stop();
@@ -1149,6 +1154,13 @@ int Playback::loadInto(Deck &deck, const QString &path, const QByteArray &option
     mpv_free_node_contents(&reply);
     return result;
 }
+// Whether mpv may only estimate how long the file is, until its demuxer has read to the end.
+static bool estimatesLength(mpv_handle *mpv) {
+    char *format = mpv_get_property_string(mpv, "file-format");
+    const bool result = format && (qstrcmp(format, "mp3") == 0 || qstrcmp(format, "aac") == 0);
+    mpv_free(format);
+    return result;
+}
 void Playback::fileLoaded(std::optional<double> blendStart) {
     char *path = mpv_get_property_string(handle(), "path");
     const bool current = path && !file.isEmpty() && QFileInfo(QString::fromUtf8(path)).canonicalFilePath() == file;
@@ -1180,9 +1192,7 @@ void Playback::fileLoaded(std::optional<double> blendStart) {
         // MP3s that don't store their length and raw AAC files only have an estimate, which
         // mpv corrects once its demuxer reaches the end. Reading this far ahead finds the end
         // before the crossfade or the sleep timer's fade is placed. Other formats store it.
-        char *format = mpv_get_property_string(handle(), "file-format");
-        estimatedLength = format && (qstrcmp(format, "mp3") == 0 || qstrcmp(format, "aac") == 0);
-        mpv_free(format);
+        estimatedLength = estimatesLength(handle());
         if (estimatedLength) mpv_set_property_string(handle(), "file-local-options/demuxer-readahead-secs", "30");
         // File tags are distinct from stream names and the filename used for navigation.
         auto tag = [this](const char *key) {
@@ -1197,6 +1207,10 @@ void Playback::fileLoaded(std::optional<double> blendStart) {
     }
     const double start = record.resumePosition();
     startedAt = 0;
+    // The first estimate can end before the place to start from, and the saved length can be an
+    // estimate too. mpv corrects its own once the seek there lands.
+    if (const double from = requestedStart >= 0 ? requestedStart : start; estimatedLength && !blendStart && from > 0)
+        duration = std::max({duration, record.duration, from});
     if (blendStart) startedAt = position = *blendStart;
     else if (requestedStart >= 0) seekTo(startedAt = requestedStart, false, false);
     else if (start > 0 && duration - start > 5) seekTo(startedAt = start, false, false);
@@ -1234,8 +1248,21 @@ void Playback::clearCompletion() {
     nextFile.clear();
     emit completionChanged();
 }
+bool Playback::startOverShortened() {
+    if (!loaded || !estimatedLength || startedAt <= 0) return false;
+    int eof = 0;
+    if (mpv_get_property(handle(), "eof-reached", MPV_FORMAT_FLAG, &eof) < 0 || !eof) return false;
+    updateEstimate();
+    if (startedAt <= duration + .5) return false;
+    seekTo(0, false, false);
+    if (setPaused(false) >= 0) paused = false;
+    emit changed();
+    return true;
+}
 void Playback::finishPlayback() {
-    if (!loaded || completed || scrubbing || (seekInProgress() && position < duration - .05)) return;
+    if (!loaded || completed || scrubbing || startOverShortened()) return;
+    updateEstimate();
+    if (seekInProgress() && position < duration - .05) return;
     int eof = 0;
     if (mpv_get_property(handle(), "eof-reached", MPV_FORMAT_FLAG, &eof) < 0 || !eof) return;
     if (abLoop.looping() && !sleep.expiring()) {
@@ -1358,6 +1385,7 @@ void Playback::nextLoaded() {
     next->deck->equalizer->begin(true);
     mpv_get_property(mpv, "duration", MPV_FORMAT_DOUBLE, &next->duration);
     const double start = saved.resumePosition();
+    if (start > 0 && estimatesLength(mpv)) next->duration = qMax(next->duration, saved.duration);
     next->start = start > 0 && next->duration - start > 5 ? start : 0;
     next->loaded = true;
 }
@@ -1622,6 +1650,8 @@ void Playback::drain() {
             }
         }
         if (event->event_id == MPV_EVENT_PLAYBACK_RESTART && decoderSeek == DecoderSeek::Started) askForSeeking();
+        // mpv doesn't report the end when a file opens there.
+        if (event->event_id == MPV_EVENT_PLAYBACK_RESTART) startOverShortened();
         if (event->event_id == MPV_EVENT_GET_PROPERTY_REPLY && event->reply_userdata == decoderReply) {
             const bool changed = qstrcmp(static_cast<mpv_event_property *>(event->data)->name, "hwdec") == 0;
             if (changed && decoderSeek == DecoderSeek::Requested) decoderSeek = DecoderSeek::Started;
@@ -1660,7 +1690,8 @@ void Playback::drain() {
                 observePosition(*static_cast<double *>(p->data));
                 if (settling && !seekInProgress() && paused) save();
             }
-            if (name == "duration") duration = *static_cast<double *>(p->data);
+            // An estimate can be too short for a seek that is still underway.
+            if (name == "duration" && !(estimatedLength && seekTimeout.isActive())) duration = *static_cast<double *>(p->data);
             if (name == "video-out-params/aspect") {
                 videoAspect = *static_cast<double *>(p->data);
                 emit videoAspectChanged();

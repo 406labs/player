@@ -191,6 +191,7 @@ ffmpeg -nostdin -loglevel error -f lavfi -i 'anoisesrc=d=6:a=0.5' -f lavfi -i 's
   -filter_complex '[0][1]concat=n=2:v=0:a=1' -ac 2 "$tmp/Blend/estimated.wav"
 ffmpeg -nostdin -loglevel error -i "$tmp/Blend/estimated.wav" -c:a libmp3lame -q:a 2 -write_xing 0 "$tmp/Blend/Estimated/1 Jingle.mp3"
 tone 610 20 "$tmp/Blend/Estimated/2 Next.flac"
+tone 400 10 "$tmp/Blend/Estimated/0 Before.flac"
 cp "$tmp/Blend/Estimated/1 Jingle.mp3" "$tmp/Sleep/Estimated/Jingle.mp3"
 ffmpeg -nostdin -loglevel error -i "$tmp/Blend/estimated.wav" -c:a aac -q:a 1 "$tmp/Sleep/Estimated/Jingle.aac"
 rm "$tmp/Blend/estimated.wav"
