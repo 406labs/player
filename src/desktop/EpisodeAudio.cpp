@@ -1,4 +1,5 @@
 #include "FingerprintLibrary.h"
+#include "MediaExtraction.h"
 #include <QCryptographicHash>
 #include <QDeadlineTimer>
 #include <QDir>
@@ -277,7 +278,7 @@ public:
 
     Recording probe(const QString &path, const Track &requested) const {
         const auto doc = QJsonDocument::fromJson(run("ffprobe",{"-v","error","-protocol_whitelist","file,pipe",
-            "-select_streams","a","-show_entries","stream=index:stream_tags=language:format=duration","-of","json",path})).object();
+            "-select_streams","a","-show_entries","stream=index:stream_tags=language:format=duration,start_time","-of","json",path})).object();
         const auto duration = doc["format"].toObject()["duration"].toString().toDouble();
         const auto streams = doc["streams"].toArray();
         if (!std::isfinite(duration) || duration<100 || streams.isEmpty()) return {};
@@ -292,7 +293,9 @@ public:
         if (!matching.isEmpty() && !matching.contains(ordinal)) ordinal = matching.first();
         if (ordinal<0 || ordinal>=streams.size()) ordinal = 0;
         const int stream = streams[ordinal].toObject()["index"].toInt(-1);
-        return Recording::fromFile(path,{stream,ordinal,int(streams.size()),language(ordinal)},duration);
+        auto recording = Recording::fromFile(path,{stream,ordinal,int(streams.size()),language(ordinal)},duration);
+        recording.start = doc["format"].toObject()["start_time"].toString().toDouble();
+        return recording;
     }
 
     Window decode(Recording r, const Library &library, bool ending) const {
@@ -300,9 +303,9 @@ public:
         auto saved = library.cached(r);
         if (!saved.words.isEmpty()) return saved;
         const double offset = scanStart(ending,r.duration);
-        const auto pcm = run("ffmpeg",{"-v","error","-nostdin","-ss",QString::number(offset,'f',6),"-threads","1",
-            "-protocol_whitelist","file,pipe","-i",r.path,"-map","0:"+QString::number(r.track.stream),
-            "-t",ending ? "600" : "900","-vn","-ac","1","-ar","11025","-f","s16le","pipe:1"});
+        const auto pcm = run("ffmpeg",QStringList{"-v","error","-nostdin","-threads","1","-protocol_whitelist","file,pipe"} +
+            MediaExtraction::timedAudio({"-i",r.path,"-map","0:"+QString::number(r.track.stream)},r.start,11025,
+                                        offset,ending ? 600 : 900) + QStringList{"pipe:1"});
         if (pcm.isEmpty() || stopped()) return {};
         auto words = fingerprint(pcm);
         if (words.size()<=180 || stopped() || !r.sameFile(Recording::fromFile(r.path,r.track,r.duration))) return {};
@@ -420,9 +423,10 @@ private:
 };
 
 Result analyze(const QString &path, Track track, double duration, const QStringList &files,
-               const QString &cache, const std::atomic_uint &generation, unsigned request, int kinds) {
+               const QString &cache, const std::atomic_uint &generation, unsigned request, int kinds, double start) {
     if (generation.load()!=request || !std::isfinite(duration) || duration<100) return {};
-    const auto source = Recording::fromFile(path,track,duration);
+    auto source = Recording::fromFile(path,track,duration);
+    source.start = start;
     if (source.path.isEmpty()) return {};
     const QFileInfo current(path);
     const int index = files.indexOf(current.fileName());

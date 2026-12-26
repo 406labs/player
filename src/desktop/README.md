@@ -332,9 +332,9 @@ Right-click video for **Export clip** to save the subtitle line on screen or the
 
 The player checks chapter names and can compare audio with nearby episodes. Language tags only choose which audio track to compare, so a mislabeled episode still matches. Two files with the same episode number, such as an original and a dub, don’t count as evidence for each other, because they share whole scenes. Dashed sections on the timeline mark intros and outros. The cuts shrink to fit short segments within their detected times. Click **Skip Intro** or **Skip Outro** or press **I** during the segment to skip it. Automatic skipping defaults to off. Restore a dismissed segment from the video menu or seek back to watch an automatically skipped section.
 
-Qt uses Chromaprint to compare the selected audio track with nearby episodes and previously saved recordings. Once enough distinct recordings agree, Qt remembers the shared theme and can recognize it in a single episode. When a matching episode is still in the folder, Qt can also compare frames near the boundaries of short openings. Uncertain matches stay unmarked.
+Qt uses Chromaprint to compare the selected audio track with nearby episodes and previously saved recordings. Once enough distinct recordings agree, Qt remembers the shared theme and can recognize it in a single episode. Audio that starts late or has a gap keeps its place in the video, with silence for the missing part. When a matching episode is still in the folder, Qt can also compare frames near the boundaries of short openings. Uncertain matches stay unmarked.
 
-The local cache holds fingerprints, file paths and track metadata. It contains no playable audio. Set the cache budget to zero to avoid retaining fingerprints. Older Qt `.sig` files still count toward the budget and can be cleared in Settings. The new matcher uses `.window` and `.theme` files.
+The local cache holds fingerprints, file paths and track metadata. It contains no playable audio. Set the cache budget to zero to avoid retaining fingerprints. The matcher keeps `.window` and `.theme` files in `signatures-v2`. Earlier versions ignored gaps in the audio, so some of their times are wrong. Qt deletes their `signatures-v1` folder at launch and learns the themes again.
 
 ### Optional fingerprint import
 
@@ -342,7 +342,7 @@ Qt never reads the original Player library automatically. To reuse a private cop
 
 ```sh
 python3 import-fingerprints.py "/path/to/copy/Library-v1" \
-  "$HOME/Library/Caches/406labs/Player/signatures-v1" --limit-mb 100
+  "$HOME/Library/Caches/406labs/Player/signatures-v2" --limit-mb 100
 ```
 
 The importer adds learned themes first, then individual recordings that fit. Existing entries are skipped. Keep this cache private and separate from distributed builds.

@@ -9,6 +9,7 @@
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <cmath>
+#include <tuple>
 using namespace EpisodeAudio;
 
 #define CHECK(x) do { if (!(x)) { qCritical("Failed at %d: %s",__LINE__,#x); return 1; } } while(false)
@@ -244,6 +245,44 @@ int main(int argc,char **argv) {
         analyze(first,{0,0,1,"jpn"},220,{},twinCache,generation,1);
         const auto twin=analyze(second,{0,0,1,"spa"},220,{},twinCache,generation,1);
         CHECK(other.contains("1x02") ? check(twin,2) : !twin.opening.second && !twin.ending.second);
+    }
+    // Times follow the picture when the audio starts late or has a gap. The
+    // second episode has its opening at 19 s and its ending at 137 s.
+    const QStringList picture{"-f","lavfi","-i","color=black:s=32x32:r=5:d=220"};
+    const auto make=[&](const QString &name, const QStringList &before, const QStringList &after) {
+        return QProcess::execute("ffmpeg",QStringList{"-nostdin","-loglevel","error"}+picture+before+
+            QStringList{"-i",dir.filePath(names[1]),"-map","0:v","-map","1:a","-c:v","mpeg2video","-r","25"}+
+            after+QStringList{dir.filePath(name)})==0;
+    };
+    const auto began=[&](const QString &name) {
+        QProcess probe;
+        probe.start("ffprobe",{"-v","error","-show_entries","format=start_time","-of","csv=p=0",dir.filePath(name)});
+        return probe.waitForFinished(30000) ? probe.readAllStandardOutput().trimmed().toDouble() : -1;
+    };
+    const auto placed=[](const Result &r, double opening, double ending) {
+        const bool ok = qAbs(r.opening.first-opening)<2 && qAbs(r.opening.second-opening-32)<2 &&
+                        qAbs(r.ending.first-ending)<2 && qAbs(r.ending.second-ending-48)<2;
+        if (!ok) qCritical() << r.opening << r.ending << "instead of" << opening << ending;
+        return ok;
+    };
+    const auto lateCache=dir.filePath("late-cache");
+    const auto timed=[&](const QString &name, double duration) {
+        return analyze(dir.filePath(name),{1,0,1,""},duration,{},lateCache,generation,1,3,began(name));
+    };
+    // A neighbor in the folder has its own start time. TS files begin after 0.
+    CHECK(make("Series S01E07.ts",{"-itsoffset","8"},{"-c:a","mp2","-ar","22050"}) && began("Series S01E07.ts")>1);
+    CHECK(check(test(0,{names[0],"Series S01E07.ts",names[2]},lateCache),0));
+    CHECK(placed(timed("Series S01E07.ts",228),27,145));
+    CHECK(trim(lateCache,0)==0 && check(test(0,names,lateCache),0));
+    CHECK(placed(timed("Series S01E07.ts",228),27,145));
+    const QStringList pcm{"-c:a","pcm_s16le"};
+    CHECK(make("Series S01E08.mkv",{"-itsoffset","8"},pcm) && placed(timed("Series S01E08.mkv",228),27,145));
+    CHECK(make("Series S01E09.mkv",{},pcm+QStringList{"-output_ts_offset","5"}) && began("Series S01E09.mkv")>4);
+    CHECK(placed(timed("Series S01E09.mkv",220),19,137));
+    // Nothing recorded for a while before the opening, then before the ending.
+    for (const auto &[name,from,to] : {std::tuple("Series S01E10.mkv",5,12),std::tuple("Series S01E11.mkv",115,125)}) {
+        const auto drop=QString("noise=drop=gte(pts*tb\\,%1)*lt(pts*tb\\,%2)").arg(from).arg(to);
+        CHECK(make(name,{},pcm+QStringList{"-bsf:a",drop}) && placed(timed(name,220),19,137));
     }
     // Filter support straddles the cuts. If either pair is too noisy,
     // a third independent recording must establish the theme.

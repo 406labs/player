@@ -11,6 +11,7 @@ struct Recording {
     double duration = 0;
     QString hash;
     Span interval, visual;
+    double start = 0; // Its first timestamp. Only decoding needs it, so it isn't saved.
     bool sameFile(const Recording &other) const;
     bool valid(Span span, bool ending) const;
     bool usable(bool ending) const;
