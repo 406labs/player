@@ -128,10 +128,6 @@ int main(int argc,char **argv) {
     CHECK(visualCorrection(frames,other,true)==-.625);
     CHECK(visualCorrection(frames,frames,true)==0);
     CHECK(normalized("eng")==normalized("en") && normalized("und").isEmpty());
-    Recording language;
-    language.track={1,0,2,"spa"};
-    CHECK(!language.accepts({1,1,2,"es"}) && !language.accepts({1,0,1,"eng"}));
-    CHECK(language.accepts({1,0,2,"es"}));
 
     // Only two of the three episodes share the scene after the opening.
     // Each pair is deliberately too noisy to establish a theme by itself.
@@ -204,6 +200,51 @@ int main(int argc,char **argv) {
     const auto silent=dubbed({0,0,2,"eng"});
     CHECK(!silent.opening.second && !silent.ending.second);
     CHECK(check(dubbed({1,1,2,"ja"}),0));
+    // One episode of a Japanese season is tagged as English. It must learn from
+    // its neighbors, and meet the theme they learned without it.
+    const QStringList tagged{"Tag S01E01.mka","Tag S01E02.mka","Tag S01E03.mka","Tag S01E04.mka"};
+    for (int i=0; i<tagged.size(); ++i)
+        CHECK(QProcess::execute("ffmpeg",{"-nostdin","-loglevel","error","-i",dir.filePath(names[i]),"-c:a","copy",
+            "-metadata:s:a:0",i==0 ? "language=eng" : "language=jpn",dir.filePath(tagged[i])})==0);
+    const auto sole=[&](int i, const QStringList &files, const QString &dest) {
+        return analyze(dir.filePath(tagged[i]),{0,0,1,i==0 ? "eng" : "jpn"},220,files,dest,generation,1);
+    };
+    CHECK(check(sole(0,tagged,{}),0));
+    const auto tagCache=dir.filePath("tag-cache");
+    CHECK(check(sole(1,tagged.mid(1),tagCache),1));
+    CHECK(check(sole(0,{},tagCache),0));
+    // Opened first, the mislabeled episode leads the theme. A dual-audio file
+    // still meets it in Japanese, and its silent English track does not.
+    const auto ledCache=dir.filePath("led-cache");
+    CHECK(check(sole(0,tagged,ledCache),0));
+    const auto led=dir.filePath(dual[2]);
+    CHECK(check(analyze(led,{1,1,2,"jpn"},220,{},ledCache,generation,1),2));
+    const auto quiet=analyze(led,{0,0,2,"eng"},220,{},ledCache,generation,1);
+    CHECK(!quiet.opening.second && !quiet.ending.second);
+    // The silent track of a neighbor, played last, must not hide its Japanese
+    // track. That one may be in the cache too, or only in the folder.
+    for (bool cached : {true,false}) {
+        const auto playedCache=dir.filePath(cached ? "played-cache" : "silent-cache");
+        const auto neighbor=dir.filePath(dual[1]);
+        if (cached) analyze(neighbor,{1,1,2,"jpn"},220,{},playedCache,generation,1);
+        analyze(neighbor,{0,0,2,"eng"},220,{},playedCache,generation,1);
+        CHECK(Library(playedCache,false).observations().size()==(cached ? 2 : 1));
+        const QStringList folder = cached ? QStringList{} : dual.mid(1);
+        CHECK(check(analyze(dir.filePath(dual[2]),{1,1,2,"jpn"},220,folder,playedCache,generation,1),2));
+    }
+    // A single track also meets the second track of dual-audio neighbors.
+    const auto lone=dir.filePath("Dub S01E04.wav");
+    CHECK(QFile::copy(dir.filePath(names[3]),lone));
+    CHECK(check(analyze(lone,{0,0,1,"jpn"},220,dual+QStringList{"Dub S01E04.wav"},{},generation,1),3));
+    // Two releases of one episode share its scenes, so a match between them is
+    // no theme, however they spell the title. The next episode does count.
+    for (const QString &other : {"Twin - S1E01 - dub.wav","Twin 1x02.wav"}) {
+        const auto first=dir.filePath("The Twin S01E01.wav"), second=dir.filePath(other), twinCache=second+"-cache";
+        CHECK((QFile::exists(first) || QFile::copy(dir.filePath(names[1]),first)) && QFile::copy(dir.filePath(names[2]),second));
+        analyze(first,{0,0,1,"jpn"},220,{},twinCache,generation,1);
+        const auto twin=analyze(second,{0,0,1,"spa"},220,{},twinCache,generation,1);
+        CHECK(other.contains("1x02") ? check(twin,2) : !twin.opening.second && !twin.ending.second);
+    }
     // Filter support straddles the cuts. If either pair is too noisy,
     // a third independent recording must establish the theme.
     test(1,{},cache);
