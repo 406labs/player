@@ -10,5 +10,8 @@ public:
     static QString subtitleLanguage();
     static QString defaultSubtitleLanguage();
     static QString summary(bool audio);
-    static void clear();
+    // Whether new files start with the last choice. Audio and subtitles each have a switch.
+    static bool remembers(bool audio);
+    static void setRemembers(bool audio, bool on);
+    static void clear(bool audio);
 };

@@ -10,6 +10,7 @@ Column {
     function showModels() { forceLayout(); reveal(models) }
     SettingsText { title: true; text: qsTr("Subtitles") }
     SettingsCard {
+        SettingsText { heading: true; text: qsTr("Language") }
         SettingsChoice {
             objectName: "languageChoice"
             label: qsTr("Preferred language")
@@ -27,11 +28,8 @@ Column {
                 .arg("<a href='online'>SubDL</a>")
             onLinkActivated: page.downloads()
         }
-        SettingsText {
-            objectName: "rememberedSubtitles"
-            visible: prefs.rememberTrackChoices
-            text: qsTr("Last playback choice: %1").arg(prefs.trackSummary(false) || qsTr("File default"))
-        }
+        Rectangle { width: parent.width; height: 1; color: ui.border }
+        TrackChoice { id: remembered; forAudio: false }
     }
     SettingsCard {
         Item {
@@ -44,11 +42,11 @@ Column {
             }
             SettingsButton {
                 id: reset
-                objectName: "resetSubtitles"
+                objectName: "resetSubtitleAppearance"
                 anchors { right: parent.right; verticalCenter: parent.verticalCenter }
-                height: 25; text: qsTr("Restore defaults")
-                Accessible.name: qsTr("Restore default subtitle appearance")
-                onClicked: prefs.resetSubtitles()
+                height: 25; text: qsTr("Reset appearance")
+                Accessible.name: qsTr("Reset subtitle appearance")
+                onClicked: prefs.resetSubtitleAppearance()
             }
         }
         Item {
@@ -103,5 +101,16 @@ Column {
         id: models
         objectName: "offlineModels"
         onReveal: section => page.reveal(section)
+    }
+    RestoreDefaults {
+        objectName: "restoreSubtitles"
+        text: qsTr("Restore subtitle defaults")
+        note: qsTr("Resets every option on this tab and clears the last choice. Offline models are kept.")
+        onRestored: {
+            prefs.restoreSubtitles()
+            subtitleSync.suggestFixes = true
+            subtitleSync.autoFix = false
+            remembered.refresh()
+        }
     }
 }

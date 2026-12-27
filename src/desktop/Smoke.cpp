@@ -84,7 +84,7 @@
 // switches Settings pages over the playing video.
 int runPresentationSmoke(QQuickWindow &window, QQuickItem &root, Playback &player) {
     auto *settings = root.findChild<QQuickItem *>("settingsWindow");
-    const char *pages[] = {"controllerSettings", "generalSettings", "videoSettings", "audioSettings",
+    const char *pages[] = {"controllerSettings", "videoSettings", "audioSettings",
                            "subtitleSettings", "onlineSettings", "tvmazeSettings", "appearanceSettings"};
     auto *first = root.findChild<QQuickItem *>(pages[0]);
     if (!settings || !first || first->window() != &window) return 2;
@@ -2676,7 +2676,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             // Equal-length cues turn into identical rectangles if fallback fails.
             // 国 has many more bright pixels than the single stroke in 一.
             const QDir cjk(QFileInfo(originalFile).dir().filePath("CJK"));
-            qualityPrefs->resetSubtitles();
+            qualityPrefs->resetSubtitleAppearance();
             player.open(cjk.filePath("Embedded.mkv"));
             if (!until("embedded Chinese subtitles loaded", [&] {
                 return player.loaded && player.title == "Embedded.mkv" && player.subtitleTracks.size() == 1;
@@ -2705,7 +2705,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             qualityPrefs->setProperty("subtitleFont", "Courier New");
             if (!player.addSubtitles(cjk.filePath("Chinese.srt")) ||
                 !differentGlyphs("external Chinese SRT with a Latin font")) return false;
-            qualityPrefs->resetSubtitles();
+            qualityPrefs->resetSubtitleAppearance();
         }
         {
             // A busy window hears late where playback stopped. A clip marked there still starts at that time.

@@ -82,12 +82,14 @@ int main(int argc, char **argv) {
     CHECK(Choices::preferred(false, {english, spanish, generated}, "13") == 13);
     CHECK(Choices::preferred(false, {english, spanish}, {}) == 2);
     Choices::remember(true, spanish);
-    QSettings().setValue("playbackSettings/rememberTrackChoices", false);
+    Choices::setRemembers(true, false);
     Choices::remember(true, english);
     CHECK(Choices::preferred(true, {spanish, english}, {}) == -1);
     CHECK(Choices::preferred(true, {spanish, english}, "1") == 1);
     CHECK(Choices::preferred(false, {english}, "off") == 0);
-    QSettings().setValue("playbackSettings/rememberTrackChoices", true);
+    // The subtitle switch is its own, so subtitles are still remembered.
+    CHECK(Choices::remembers(false) && Choices::preferred(false, {english, spanish}, {}) == 2);
+    Choices::setRemembers(true, true);
     CHECK(Choices::preferred(true, {spanish, english}, {}) == 2);
     CHECK(Choices::summary(true) == "Spanish");
     CHECK(Choices::subtitleLanguage().isEmpty() && Choices::defaultSubtitleLanguage() == "es");
@@ -103,17 +105,40 @@ int main(int argc, char **argv) {
     CHECK(Choices::preferred(false, {english, spanish}, {}) == 0);
     CHECK(Choices::defaultSubtitleLanguage() == "es");
     settings.setValue("playbackSettings/subtitleLanguage", "pt-br");
-    settings.setValue("playbackSettings/rememberTrackChoices", false);
+    Choices::setRemembers(false, false);
     CHECK(Choices::preferred(false, {english, spanish, track(3, "por")}, {}) == 3);
-    CHECK(Choices::preferred(true, {english, spanish, track(3, "por")}, {}) == -1);
+    CHECK(Choices::preferred(true, {english, spanish, track(3, "por")}, {}) == 2);
     settings.setValue("playbackSettings/subtitleLanguage", "auto");
     CHECK(Choices::defaultSubtitleLanguage().isEmpty());
-    settings.setValue("playbackSettings/rememberTrackChoices", true);
+    Choices::remember(false, sdh);
+    CHECK(Choices::summary(false) == "Off");
+    Choices::setRemembers(false, true);
     Choices::remember(false, sdh);
     CHECK(Choices::defaultSubtitleLanguage() == "en");
     CHECK(Choices::preferred(false, {english, spanish, sdh}, {}) == 4);
     CHECK(Choices::preferred(true, {english, spanish}, {}) == 2);
-    Choices::clear();
+    Choices::clear(true);
     CHECK(Choices::preferred(true, {spanish, english}, {}) == -1);
+    CHECK(Choices::summary(true).isEmpty() && Choices::summary(false) == QStringLiteral("English \u00b7 SDH/CC"));
+    Choices::clear(false);
+    CHECK(Choices::summary(false).isEmpty());
+
+    // Earlier versions had one switch for both. Each new one starts with its value and keeps the choices.
+    for (const bool on : {false, true}) {
+        settings.remove("playbackSettings/rememberAudioChoice");
+        settings.remove("playbackSettings/rememberSubtitleChoice");
+        settings.remove("playbackSettings/rememberTrackChoices");
+        CHECK(Choices::remembers(true) && Choices::remembers(false));
+        Choices::remember(true, spanish);
+        Choices::remember(false, {});
+        settings.setValue("playbackSettings/rememberTrackChoices", on);
+        CHECK(Choices::remembers(true) == on && Choices::remembers(false) == on);
+        CHECK(Choices::summary(true) == "Spanish" && Choices::summary(false) == "Off");
+        CHECK(Choices::preferred(true, {english, spanish}, {}) == (on ? 2 : -1));
+        CHECK(Choices::preferred(true, {english, spanish}, "1") == 1);
+        // Once set, a switch no longer follows the old one, and the other is unaffected.
+        Choices::setRemembers(true, !on);
+        CHECK(Choices::remembers(true) == !on && Choices::remembers(false) == on);
+    }
     return 0;
 }

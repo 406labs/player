@@ -127,7 +127,7 @@ Item {
                         readonly property bool compact: side.height < 440
                         x: 10; y: compact ? 8 : 14; width: side.width - 21; spacing: 2
                         // Keep page numbers stable for links into Settings.
-                        readonly property var pages: [appearance, controller, video, subtitles, finder, online, tvmazeTab, updatesTab, audio, general]
+                        readonly property var pages: [appearance, controller, video, subtitles, finder, online, tvmazeTab, updatesTab, audio]
                         function select(index) {
                             if (!pages[index] || !pages[index].visible) return
                             settings.page = index
@@ -135,7 +135,7 @@ Item {
                             destinations.reveal(pages[index])
                         }
                         function move(index, step) {
-                            const order = [0, 1, 7, 9, 2, 8, 3, 4, 5, 6]
+                            const order = [0, 1, 7, 2, 8, 3, 4, 5, 6]
                             let position = order.indexOf(index)
                             do { index = order[position += step] } while (pages[index] && !pages[index].visible)
                             select(index)
@@ -180,7 +180,6 @@ Item {
                         Destination { id: controller; objectName: "controllerSettings"; number: 1; text: qsTr("Controller"); symbol: "sliders" }
                         Destination { id: updatesTab; objectName: "updatesSettings"; number: 7; text: qsTr("Updates"); symbol: "refresh" }
                         GroupHeading { text: qsTr("Playback") }
-                        Destination { id: general; objectName: "generalSettings"; number: 9; text: qsTr("General"); symbol: "playCircle" }
                         Destination { id: video; objectName: "videoSettings"; number: 2; text: qsTr("Video"); symbol: "video" }
                         Destination { id: audio; objectName: "audioSettings"; number: 8; text: qsTr("Audio"); symbol: "audio" }
                         Destination { id: subtitles; objectName: "subtitleSettings"; number: 3; text: qsTr("Subtitles"); symbol: "cc" }
@@ -221,7 +220,7 @@ Item {
                     let parent = focused
                     while (parent && parent !== pageLoader) parent = parent.parent
                     if (!parent) return
-                    reveal(focused)
+                    reveal(focused.revealed ?? focused)
                 }
                 function reveal(item) {
                     const view = scroll.contentItem
@@ -236,7 +235,7 @@ Item {
                     x: 20; y: settings.windowed ? 20 : sidebar.compact ? 0 : 4; width: scroll.width - 40
                     active: settings.visible
                     height: settings.page === 1 ? scroll.height - y : implicitHeight
-                    sourceComponent: [gallery, layoutPage, videoPage, subtitlePage, finderPage, onlinePage, seriesPage, updatePage, audioPage, generalPage][settings.page]
+                    sourceComponent: [gallery, layoutPage, videoPage, subtitlePage, finderPage, onlinePage, seriesPage, updatePage, audioPage][settings.page]
                     onLoaded: scroll.contentItem.contentY = 0
                     Connections {
                         target: settings
@@ -252,7 +251,6 @@ Item {
             }
             Component { id: gallery; AppearancePage {} }
             Component { id: layoutPage; ControllerPage {} }
-            Component { id: generalPage; PlaybackPage { onSubtitles: sidebar.select(3) } }
             Component { id: videoPage; VideoPage {} }
             Component { id: audioPage; AudioPage { onReveal: item => scroll.reveal(item) } }
             Component {
