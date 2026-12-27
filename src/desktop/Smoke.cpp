@@ -283,6 +283,17 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         SlideClock clock;
         return until(name, check, &clock);
     };
+    // Starts an animation and misses a slow frame, which leaves the animation clock behind until
+    // the animation is deleted. Where Qt's own window clock is already installed, it stays in use
+    // and misses the frame too.
+    const auto delayAnimations = [&](SlideClock &clock) {
+        QQmlComponent component(qmlEngine(&root));
+        component.setData("import QtQuick\nItem { NumberAnimation on x { to: 1; duration: 60000 } }", {});
+        std::unique_ptr<QObject> moving(component.create());
+        if (!moving || !until("an animation runs", [&] { return moving->property("x").toDouble() > 0; }, &clock)) moving.reset();
+        else QThread::msleep(1200);
+        return moving;
+    };
     const auto orientedVideo = [&] {
         const QImage im = capture();
         const int videoHeight = int(video->height());
