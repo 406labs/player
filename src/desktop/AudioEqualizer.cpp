@@ -2,6 +2,7 @@
 #include <QtMinMax>
 #include <cmath>
 #include <mpv/client.h>
+#include <utility>
 #include <vector>
 extern "C" {
 #include <libavutil/channel_layout.h>
@@ -12,6 +13,10 @@ namespace {
 constexpr int centers[] = {60, 250, 1000, 3500, 10000};
 
 constexpr int block = 256;
+
+// How long sound that has passed the limiter can take to play, in milliseconds. mpv buffers
+// 200 ms, and the filters hold a little more, which lasts longer in slow playback.
+int bufferedTime(double speed) { return 220 + qRound(50 / qBound(.1, speed, 1.)); }
 
 // How much of Night mode is heard. A change takes half a second, one small step for each
 // block of samples.
@@ -217,18 +222,59 @@ void AudioEqualizer::answered(const mpv_event &event) {
     if (event.error >= 0) layout = *static_cast<char **>(static_cast<mpv_event_property *>(event.data)->data);
 }
 
-bool AudioEqualizer::setVolume(int percent) {
+bool AudioEqualizer::setVolume(int percent, double speed) {
     // mpv's volume is cubic.
     volume = std::pow(percent / 100., 3);
-    if (!installed) return false;
     const double limit = ceiling();
-    if (limit == appliedCeiling) return false;
-    if (send("alimiter@limiter", "limit", QByteArray::number(limit / 8, 'f', 6))) {
-        appliedCeiling = limit;
-        return false;
+    const bool lower = installed && limit < appliedCeiling;
+    bool replaced = false;
+    if (installed && limit != appliedCeiling) {
+        if (send("alimiter@limiter", "limit", QByteArray::number(limit / 8, 'f', 6))) appliedCeiling = limit;
+        else replaced = write(sound);
     }
-    write(sound);
-    return true;
+    // Louder volumes that still wait are out of date. Earlier steps keep their own time, so
+    // holding a key raises the volume steadily.
+    while (!rises.empty() && rises.back().percent >= percent) rises.pop_back();
+    if (percent > heard && (lower || !rises.empty())) {
+        const int wait = bufferedTime(speed);
+        rises.push_back({percent, wait, QDeadlineTimer(wait, Qt::PreciseTimer)});
+    } else {
+        rises.clear();
+        sendVolume(percent);
+    }
+    return replaced;
+}
+
+void AudioEqualizer::sendVolume(int percent) {
+    heard = percent;
+    const auto value = QByteArray::number(percent);
+    const char *args[] = {"set", "volume", value.constData(), nullptr};
+    mpv_command_async(mpv, 0, args);
+}
+
+int AudioEqualizer::raiseVolume(bool paused) {
+    if (rises.empty()) return -1;
+    if (paused) {
+        held = true;
+        return -1;
+    }
+    if (std::exchange(held, false))
+        for (auto &rise : rises) rise.due = QDeadlineTimer(rise.wait, Qt::PreciseTimer);
+    while (!rises.empty() && rises.front().due.hasExpired()) {
+        sendVolume(rises.front().percent);
+        rises.erase(rises.begin());
+    }
+    return rises.empty() ? -1 : int(rises.front().due.remainingTime());
+}
+
+void AudioEqualizer::raiseVolumeNow() {
+    if (!rises.empty()) sendVolume(rises.back().percent);
+    rises.clear();
+}
+
+void AudioEqualizer::end() {
+    active = installed = awaiting = false;
+    raiseVolumeNow();
 }
 
 void AudioEqualizer::commit() {

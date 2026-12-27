@@ -1234,6 +1234,34 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         if (!closeTools()) return false;
         if (!keyPress(Qt::Key_Up) || !until("Up raises volume after closing popover", [&] { return volumeIs(55); })) return false;
         if (!keyPress(Qt::Key_Down) || !until("Down lowers volume", [&] { return volumeIs(50); })) return false;
+        // With a boost, a louder volume waits for the sound that mpv has buffered.
+        const auto heard = [&] {
+            double actual = -1;
+            mpv_get_property(player.handle(), "volume", MPV_FORMAT_DOUBLE, &actual);
+            return qRound(actual);
+        };
+        const auto bass = AudioEqualizer::preset("bass");
+        player.setEqualizer(bass);
+        player.togglePause();
+        if (!until("Bass boost plays", [&] { return !player.paused && player.soundPlaying(bass); })) return false;
+        player.setVolume(100);
+        if (heard() != 50) { qCritical("The volume rose before the buffered sound had played"); return false; }
+        if (!until("a louder volume follows the buffered sound", [&] { return volumeIs(100); })) return false;
+        player.setVolume(50);
+        if (heard() != 50) { qCritical("Turning the volume down waited"); return false; }
+        player.togglePause();
+        if (!until("pause with a boost", [&] { return player.paused; })) return false;
+        player.setVolume(100);
+        QElapsedTimer waiting;
+        waiting.start();
+        if (!until("buffered sound keeps the volume while paused", [&] { return waiting.elapsed() > 600; })) return false;
+        if (heard() != 50) { qCritical("The volume rose while paused"); return false; }
+        player.togglePause();
+        if (!until("the volume rises after resuming", [&] { return !player.paused && volumeIs(100); })) return false;
+        player.togglePause();
+        player.setVolume(50);
+        player.setEqualizer({});
+        if (!until("paused again without a boost", [&] { return player.paused && volumeIs(50); })) return false;
 
         // Read the five-bit frame counter drawn by smoke.sh. A whole-second
         // cache key, a stale image or a one-frame seek error changes the code.
