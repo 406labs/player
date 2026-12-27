@@ -38,6 +38,7 @@ static constexpr uint64_t pauseReply = 6;
 static constexpr uint64_t filterReply = 7;
 static constexpr uint64_t backstepReply = 8;
 static constexpr uint64_t endReply = 9;
+static constexpr uint64_t texturesReply = 13;
 // The number of the seek follows in the higher bits.
 static constexpr uint64_t seekReply = 10, positionReply = 11, endedReply = 12;
 // The equalizer's own requests have 13.
@@ -194,6 +195,15 @@ Playback::Playback(PreviewImages *provider, History &recent, bool headless) : hi
         if (!scrubbing) updateEstimate();
         askForPosition();
         askIfEnded(*active);
+    });
+    texturesTimeout.setSingleShot(true);
+    texturesTimeout.setInterval(3000);
+    // mpv keeps the textures it scaled the last video with, over 100 MB in a large window. It drops
+    // them on the next draw after a rendering option changes. This option only matters with
+    // interpolation, which Player never turns on.
+    connect(&texturesTimeout, &QTimer::timeout, this, [this] {
+        interpolationThreshold = interpolationThreshold == .01 ? .011 : .01;
+        mpv_set_property_async(videoHandle(), texturesReply, "interpolation-threshold", MPV_FORMAT_DOUBLE, &interpolationThreshold);
     });
     decoderTimeout.setSingleShot(true);
     decoderTimeout.setInterval(300);
@@ -1214,6 +1224,7 @@ void Playback::showHistory() {
     loudness.closed();
     useFirstDeck();
     silence(*active);
+    texturesTimeout.start();
     emit restoreWindow();
     history.refresh();
     emit changed();
@@ -1235,6 +1246,7 @@ void Playback::openAt(const QString &path, double seconds) {
     if (ready && !file.isEmpty()) load();
 }
 void Playback::beginFile(const QString &path) {
+    texturesTimeout.stop();
     file = path;
     title = QFileInfo(path).fileName();
     record = store.load(file);
@@ -1731,6 +1743,10 @@ void Playback::drain() {
         if (event->event_id == MPV_EVENT_COMMAND_REPLY && event->reply_userdata == screenshotReply) {
             if (event->error < 0) fail(tr("Couldn’t save the screenshot. Check the folder in Settings → Video."));
             else emit indicatorRequested("camera", tr("Screenshot saved"), -1);
+            continue;
+        }
+        if (event->event_id == MPV_EVENT_SET_PROPERTY_REPLY && event->reply_userdata == texturesReply) {
+            emit frameRequested();
             continue;
         }
         if (event->event_id == MPV_EVENT_START_FILE) {
