@@ -1,5 +1,6 @@
 #pragma once
 #include "AudioEqualizer.h"
+#include "DelayedSettings.h"
 #include "Loudness.h"
 #include "PlaybackStore.h"
 #include "Navigation.h"
@@ -397,6 +398,7 @@ private:
     Tracks listTracks(const mpv_node &tracks) const;
     void readTracks(const mpv_node &tracks);
     int level = 80, unmuted = 80;
+    DelayedSettings settings;
     int speedSteps = 1000;
     void drain();
     void load();

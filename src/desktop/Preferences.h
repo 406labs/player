@@ -2,9 +2,9 @@
 
 #include <QByteArray>
 #include <QObject>
-#include <QSettings>
 #include <QVariantMap>
 #include "AudioEqualizer.h"
+#include "DelayedSettings.h"
 
 class Playback;
 
@@ -92,7 +92,7 @@ private:
     void applyPosition();
 
     Playback &player;
-    QSettings settings;
+    DelayedSettings settings;
     QString screenshotOverride, clipOverride;
     bool rememberVolume, previews, rememberAudioChoice, rememberSubtitleChoice, rememberAspect;
     bool evenLoudness = false;

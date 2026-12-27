@@ -167,8 +167,8 @@ Preferences::Preferences(Playback &player) : player(player) {
         settings.setValue("rememberAspect", rememberAspect);
         this->player.setRememberAspect(rememberAspect);
         settings.setValue("rememberVolume", rememberVolume);
-        TrackPreferences::setRemembers(true, rememberAudioChoice);
-        TrackPreferences::setRemembers(false, rememberSubtitleChoice);
+        settings.setValue("rememberAudioChoice", rememberAudioChoice);
+        settings.setValue("rememberSubtitleChoice", rememberSubtitleChoice);
         if (!previews) this->player.clearPreview();
     });
     connect(this, &Preferences::styleChanged, this, [this] {

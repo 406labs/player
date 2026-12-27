@@ -152,7 +152,6 @@ QList<mpv_handle *> Playback::audibleHandles() const {
 }
 
 Playback::Playback(PreviewImages *provider, History &recent, bool headless) : history(recent), headless(headless), images(provider) {
-    QSettings settings;
     // Keep the legacy (including imported Swift) preference as a read-only fallback.
     const auto shared = settings.value("completion", "ask");
     videoCompletion = settings.value("videoCompletion", shared).toString();
@@ -342,7 +341,6 @@ void Playback::setVolume(int value) {
     if (next && (rebuilt || next->linear != Crossfade::linear(level, sound.levels))) uncueNext();
     protectBlend(false);
     placeSleepFade();
-    QSettings settings;
     if (settings.value("playbackSettings/rememberVolume", true).toBool()) {
         settings.setValue("volume", level);
         settings.setValue("unmuted", unmuted);
