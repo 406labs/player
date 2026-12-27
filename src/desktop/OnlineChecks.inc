@@ -286,10 +286,35 @@
                 return !service->busy() && !service->hasMore() && service->results().size() == Subdl::PageSize + 1 &&
                     !alert->isVisible() && fixture.work().last().url().query().contains("&page=2");
             })) return false;
+            {
+                // In the smallest window the heading wraps clear of its buttons, and the X stays in view
+                // above the form, also once it has scrolled to the bottom.
+                const auto sized = window.size();
+                window.resize(300, 169);
+                auto *heading = onlineItem("onlineHeading"), *settingsButton = onlineItem("onlineSettings");
+                auto *closer = onlineItem("closeOnlineSubtitles"), *scroller = onlineItem("onlineScroll");
+                auto *box = panel->property("background").value<QQuickItem *>();
+                if (!heading || !settingsButton || !closer || !scroller || !box) return false;
+                auto *flick = scroller->property("contentItem").value<QQuickItem *>();
+                const auto inView = [&] {
+                    const auto area = box->mapRectToScene(box->boundingRect()), button = closer->mapRectToScene(closer->boundingRect());
+                    return closer->isVisible() && area.contains(button) && QRectF(QPointF(), window.size()).contains(button);
+                };
+                if (!until("the online heading wraps clear of Settings and the X in a small window", [&] {
+                    const auto right = heading->mapToScene({qMin(heading->width(), heading->property("contentWidth").toReal()), 0}).x();
+                    return flick && right <= settingsButton->mapToScene({0, 0}).x() && inView();
+                })) return false;
+                flick->setProperty("contentY", qMax(0., flick->property("contentHeight").toReal() - flick->height()));
+                if (!until("the X stays in view when the form scrolls to the bottom", [&] {
+                    return flick->property("contentY").toReal() > 0 && inView();
+                })) return false;
+                flick->setProperty("contentY", 0);
+                window.resize(sized);
+            }
             fixture.holdReplies = true;
             click(onlineItem("onlineSearchButton"), .5);
             if (!until("a search waits for its answer", [&] { return service->busy(); })) return false;
-            QMetaObject::invokeMethod(panel, "close");
+            click(onlineItem("closeOnlineSubtitles"), .5);
             if (!until("closing the panel cancels the search", [&] {
                 // The panel takes every click until it has faded out.
                 return !panel->property("visible").toBool() && !service->busy() && service->results().isEmpty();

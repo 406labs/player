@@ -4,6 +4,7 @@ import QtQuick.Layouts
 
 PanelPopup {
     id: popup
+    objectName: "historyDetails"
     property string path: ""
     property bool choosing: false
     readonly property var series: {

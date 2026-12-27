@@ -194,12 +194,11 @@ Item {
                     }
                 }
             }
-            IconButton {
+            CloseButton {
                 id: closeButton
                 objectName: "closeSettings"
                 anchors { top: parent.top; right: parent.right; topMargin: sidebar.compact ? 2 : 8; rightMargin: sidebar.compact ? 2 : 8 }
                 width: sidebar.compact ? 24 : 28; height: width
-                symbol: "close"; label: qsTr("Close")
                 visible: !settings.windowed
                 onClicked: settings.close()
             }
