@@ -386,22 +386,25 @@ int main(int argc, char **argv) {
     {
         // mpv applies the volume to sound it has buffered, which passed the limiter before the
         // limit came down. This output normally takes sound at once, but while paused the buffer
-        // fills, as it does all the time on a real device.
-        Player player(file("resumed.wav"), true, 80);
-        player.equalizer.setSound(AudioEqualizer::preset("bass"));
-        CHECK(player.play(file("master.wav"), {{2, [&] {
-            mpv_set_property_string(player.mpv, "pause", "yes");
-            QThread::msleep(500);
-            player.equalizer.setVolume(100);
-            // However long the pause is, the volume waits for the sound.
-            for (int i = 0; i < 10; ++i) { player.equalizer.raiseVolume(true); QThread::msleep(50); }
-            mpv_set_property_string(player.mpv, "pause", "no");
-        }}}));
-        const auto result = decode(file("resumed.wav"));
-        Track loud;
-        loud.samples = result.samples.mid(5 * rate);
-        CHECK(result.peak() <= 1.0001 && loud.peak() > .95, << "raised while paused. Peak" << result.peak() << "at" << result.peakTime()
-              << "s, peak after 5 s" << loud.peak());
+        // fills, as it does all the time on a real device. A step back, as from a wheel turned
+        // too far, still has to wait.
+        for (const auto &steps : {std::vector<int>{100}, {100, 90}, {85, 90, 85}}) {
+            Player player(file("resumed.wav"), true, 80);
+            player.equalizer.setSound(AudioEqualizer::preset("bass"));
+            CHECK(player.play(file("master.wav"), {{2, [&] {
+                mpv_set_property_string(player.mpv, "pause", "yes");
+                QThread::msleep(500);
+                for (const int volume : steps) player.equalizer.setVolume(volume);
+                // However long the pause is, the volume waits for the sound.
+                for (int i = 0; i < 10; ++i) { player.equalizer.raiseVolume(true); QThread::msleep(50); }
+                mpv_set_property_string(player.mpv, "pause", "no");
+            }}}));
+            const auto result = decode(file("resumed.wav"));
+            Track loud;
+            loud.samples = result.samples.mid(5 * rate);
+            CHECK(result.peak() <= 1.0001 && loud.peak() > .95, << "raised while paused" << steps << "Peak" << result.peak() << "at" << result.peakTime()
+                  << "s, peak after 5 s" << loud.peak());
+        }
     }
     {
         // Only a volume that needs a lower limit waits, for as long as mpv's buffer lasts.
@@ -418,8 +421,14 @@ int main(int argc, char **argv) {
         };
         qint64 raised = 0;
         CHECK(player.play(file("master.wav"), {
-            // Two steps keep their order, and both wait.
-            {1, [&] { raised = clock.elapsed(); player.equalizer.setVolume(85); player.equalizer.setVolume(100); }},
+            // Steps keep their order and wait, also when the last one goes back.
+            {1, [&] {
+                raised = clock.elapsed();
+                player.equalizer.setVolume(85);
+                player.equalizer.setVolume(100);
+                QThread::msleep(50);
+                player.equalizer.setVolume(90);
+            }},
             {2.5, [&] { player.equalizer.setVolume(60); }},
             // Turned down again before the louder volume was heard.
             {3.5, [&] { player.equalizer.setVolume(100); player.equalizer.setVolume(60); }},
@@ -430,9 +439,9 @@ int main(int argc, char **argv) {
         for (const auto &[volume, time] : changes) {
             // Two changes at once can pass unseen in between.
             if (volume != 85 && volume != 30) volumes.push_back(volume);
-            if (volume == 85 || volume == 100) CHECK(time - raised >= buffer * 1000, << "raised too soon" << volume << time - raised);
+            if (volume == 85 || volume == 90) CHECK(time - raised >= buffer * 1000, << "raised too soon" << volume << time - raised);
         }
-        CHECK((volumes == std::vector<double>{80, 100, 60, 45}), << volumes);
+        CHECK((volumes == std::vector<double>{80, 90, 60, 45}), << volumes);
     }
     {
         Player player(file("seek-out.wav"), false);

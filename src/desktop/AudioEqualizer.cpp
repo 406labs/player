@@ -2,6 +2,7 @@
 #include <QtMinMax>
 #include <cmath>
 #include <mpv/client.h>
+#include <optional>
 #include <utility>
 #include <vector>
 extern "C" {
@@ -233,9 +234,17 @@ bool AudioEqualizer::setVolume(int percent, double speed) {
         else replaced = write(sound);
     }
     // Louder volumes that still wait are out of date. Earlier steps keep their own time, so
-    // holding a key raises the volume steadily.
-    while (!rises.empty() && rises.back().percent >= percent) rises.pop_back();
-    if (percent > heard && (lower || !rises.empty())) {
+    // holding a key raises the volume steadily. A step back takes the time of the first one
+    // it replaces, since the limit has been low enough from then on.
+    std::optional<Rise> stale;
+    while (!rises.empty() && rises.back().percent >= percent) {
+        stale = rises.back();
+        rises.pop_back();
+    }
+    if (percent > heard && stale) {
+        stale->percent = percent;
+        rises.push_back(*stale);
+    } else if (percent > heard && (lower || !rises.empty())) {
         const int wait = bufferedTime(speed);
         rises.push_back({percent, wait, QDeadlineTimer(wait, Qt::PreciseTimer)});
     } else {
