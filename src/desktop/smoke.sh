@@ -144,8 +144,8 @@ ffmpeg -nostdin -loglevel error -f lavfi -i 'color=red:size=64x36:rate=1:duratio
 # also read much of the good part, so the picture needs keyframes to seek to. FFmpeg stores the
 # sound ahead of a picture it has waited 10 s for, so on a busy machine it must wait longer.
 ffmpeg -nostdin -loglevel error -i "$tmp/Sync/Long.mkv" -max_interleave_delta 0 -c:v libx264 -preset ultrafast -g 1 -c:a copy -bsf:a "noise=amount='if(gte(pts*tb,140),1,0)'" "$tmp/Sync/Damaged.mkv"
-# A slow encoder, so the sound is stored more than 10 s ahead of its picture.
-ffmpeg -nostdin -loglevel error -i "$tmp/Sync/Long.mkv" -t 130 -vf 'realtime=speed=60:limit=10' -c:v libx264 -threads 2 -g 1 -c:a copy "$tmp/Sync/Ahead.mkv"
+# The same with the sound 12 s later, but still stored where it was, so ahead of its picture.
+ffmpeg -nostdin -loglevel error -i "$tmp/Sync/Damaged.mkv" -c copy -bsf:a 'setts=ts=TS+12/TB' -max_interleave_delta 1 "$tmp/Sync/Ahead.mkv"
 # No sound at all from 60 to 160 s.
 ffmpeg -nostdin -loglevel error -i "$tmp/Sync/Long.mkv" -c copy -bsf:a "noise=drop='between(pts*tb,60,160)'" "$tmp/Sync/Gap.mkv"
 # Six minutes of speech-band bursts at irregular times. The subtitles were

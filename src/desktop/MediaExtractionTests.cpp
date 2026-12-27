@@ -165,20 +165,20 @@ int main(int argc, char **argv) {
     // A switch from stereo to 5.1 keeps its times.
     CHECK(heard(read(once, start(once), 0, 0, MediaExtraction::loudest(rate)), all));
 
-    // With a slow encoder, FFmpeg stops waiting for the picture and stores the sound about 11 s ahead
-    // of it. After a seek to the picture, the sound before that is missing, unless FFmpeg starts
-    // further back. Only missing sound is zero. A quiet moment isn't.
+    // When a picture takes long to encode, FFmpeg can store the sound more than 10 s ahead of it. After
+    // a seek to the picture, the sound before that is missing, unless FFmpeg starts further back. Only
+    // missing sound is zero. A quiet moment isn't. Here the sound stays where it is, but plays 12 s later.
     const auto beside = dir.filePath("beside.mkv"), ahead = dir.filePath("ahead.mkv");
-    CHECK(ffmpeg({"-f", "lavfi", "-i", "color=black:s=64x64:r=1/3:d=90", "-f", "lavfi", "-i", tones(0, 90), "-c:v", "mjpeg", "-c:a", "flac", beside}));
-    CHECK(ffmpeg({"-i", beside, "-vf", "realtime=speed=90:limit=10", "-c:v", "mjpeg", "-c:a", "copy", ahead}));
-    const auto section60 = [&](const QString &file, double back) { return samples(file, MediaExtraction::loudest(rate), 1, 60, 10, back); };
+    CHECK(ffmpeg({"-f", "lavfi", "-i", "color=black:s=64x64:r=1:d=90", "-f", "lavfi", "-i", tones(0, 90), "-max_interleave_delta", "0", "-c:v", "mjpeg", "-c:a", "flac", beside}));
+    CHECK(ffmpeg({"-i", beside, "-c", "copy", "-bsf:a", "setts=ts=TS+12/TB", "-max_interleave_delta", "1", ahead}));
+    const auto section60 = [&](const QString &file, double back) { return samples(file, MediaExtraction::loudest(rate), 1, 60, 20, back); };
     const auto missing = [](const QList<double> &sound) {
         return double(std::find_if(sound.cbegin(), sound.cend(), [](double sample) { return sample > 0; }) - sound.cbegin()) / rate;
     };
-    CHECK(missing(section60(beside, 0)) < .1 && missing(section60(ahead, 0)) > 5);
+    CHECK(missing(section60(beside, 0)) < .1 && missing(section60(ahead, 0)) > 10);
     const auto found = section60(ahead, 15);
-    CHECK(found.size() == 10 * rate && missing(found) == 0);
-    for (int tenth = 0; tenth < 100; ++tenth) { // Tones from 61 to 61.3 s, 63 to 63.3 s and so on.
+    CHECK(found.size() == 20 * rate && missing(found) == 0);
+    for (int tenth = 0; tenth < 200; ++tenth) { // Tones from 61 to 61.3 s, 63 to 63.3 s and so on.
         const auto part = found.mid(tenth * rate / 10, rate / 10);
         CHECK((*std::max_element(part.cbegin(), part.cend()) > .1) == (tenth / 10 % 2 == 1 && tenth % 10 < 3));
     }

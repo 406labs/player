@@ -550,8 +550,8 @@
             if (!until("a file that stores its sound ahead of the picture opens", [&] {
                 return player.loaded && player.title == "Ahead.mkv" && player.audioTracks.size() == 1;
             })) return false;
-            audioWave->waveform(95, 10);
-            if (!until("sound stored ahead of its picture is drawn", [&] { return soundAt(*audioWave, 100.) && audioWave->status().isEmpty(); })) return false;
+            audioWave->waveform(107, 10);
+            if (!until("sound stored ahead of its picture is drawn", [&] { return soundAt(*audioWave, 112.) && audioWave->status().isEmpty(); })) return false;
             audioWave->stop();
             {
                 struct Starts final : QObject {
