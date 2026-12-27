@@ -135,6 +135,58 @@
             if (!until("height slider resizes both rails", [&] {
                 return rail->height() > 80 && rail->height() == item("previewRail")->height();
             })) return false;
+            {
+                // From 78 to 140 the last of the 4 pt steps is only 2 pt.
+                const auto saveHeight = [&](int height) {
+                    prefs->setProperty("controller", QVariantMap{{"arrangement", 1}, {"height", height}});
+                };
+                const auto saved = [&] { return QSettings().value("playbackSettings/controller").toMap()["height"].toDouble(); };
+                auto *slider = item("heightSlider");
+                const auto position = [&](double height) { return (height - 78) / 62; };
+                const auto at = [&](double height) {
+                    return slider->mapToScene({5 + position(height) * (slider->width() - 10), slider->height() / 2});
+                };
+                const auto stops = [&](double height) {
+                    return item("heightValue")->property("text") == QString("%1 pt").arg(height) &&
+                        std::abs(slider->property("position").toDouble() - position(height)) < 1e-6;
+                };
+                const auto marks = [&](QQuickItem *of) {
+                    QList<double> places;
+                    for (auto *mark : of->property("background").value<QQuickItem *>()->childItems())
+                        if (mark->width() == 1) places << mark->x() / (of->width() - 10);
+                    return places;
+                };
+                saveHeight(100);
+                if (!until("a saved controller height between two marks stays", [&] {
+                    return slider->property("from") == 78 && stops(100) && saved() == 100;
+                })) return false;
+                const auto places = marks(slider);
+                bool placed = places.size() == 17 && marks(item("gapSlider")).size() == 9 && marks(item("thicknessSlider")).size() == 15;
+                for (int i = 0; placed && i < 17; ++i) placed = std::abs(places[i] - position(qMin(140, 78 + 4 * i))) < 1e-6;
+                if (!placed) { qCritical() << "FAIL each mark is where the controller height stops" << places; return false; }
+                qInfo("PASS each mark is where the controller height stops");
+                mouse(at(100), QEvent::MouseButtonPress, Qt::LeftButton);
+                const struct { double pointer, height; } moves[] = {{101, 102}, {103.5, 102}, {104.5, 106}, {137, 138}, {150, 140}, {130.5, 130}};
+                for (const auto &move : moves) {
+                    mouse(at(move.pointer), QEvent::MouseMove, Qt::LeftButton);
+                    if (!until("the controller height jumps from mark to mark while dragged", [&] {
+                        return slider->property("pressed").toBool() && stops(move.height) && saved() == move.height;
+                    })) return false;
+                }
+                mouse(at(130.5), QEvent::MouseButtonRelease, Qt::NoButton);
+                mouse(at(91), QEvent::MouseButtonPress, Qt::LeftButton);
+                mouse(at(91), QEvent::MouseButtonRelease, Qt::NoButton);
+                if (!until("a click on the track lands on a mark", [&] { return stops(90) && saved() == 90; })) return false;
+                slider->forceActiveFocus(Qt::TabFocusReason);
+                const struct { int from; Qt::Key key; int to; } keys[] = {{100, Qt::Key_Right, 102}, {100, Qt::Key_Left, 98},
+                    {98, Qt::Key_Left, 94}, {138, Qt::Key_Right, 140}, {140, Qt::Key_Right, 140}, {140, Qt::Key_Left, 138}, {78, Qt::Key_Left, 78}};
+                for (const auto &step : keys) {
+                    saveHeight(step.from);
+                    if (!until("the controller height is set before a key", [&] { return stops(step.from); })) return false;
+                    keyPress(step.key);
+                    if (!until("arrow keys move the controller height to the next mark", [&] { return stops(step.to) && saved() == step.to; })) return false;
+                }
+            }
             prefs->setProperty("controller", QVariantMap{{"size", 0}, {"thickness", 5}, {"time", 1},
                 {"volume", false}, {"audio", false}, {"cc", false}, {"full", false}});
             if (!shot("controller")) return false;
@@ -537,6 +589,7 @@
             click(item("subtitleSettings"), .5);
             if (!until("Subtitles shows the preferred language and remembered playback choice", [&] {
                 return item("subtitleSizeSlider") && item("subtitleSizeSlider")->isVisible() &&
+                    item("subtitleSizeSlider")->property("snapMode") == 0 &&
                     item("languageChoiceInput") && item("languageChoiceInput")->property("currentIndex") == 0 &&
                     item("rememberedSubtitles") && item("rememberedSubtitles")->isVisible();
             })) return false;

@@ -6,8 +6,25 @@ Item {
     required property string label
     required property string field
     property bool controller: false
-    // Snaps the handle to each step and marks the steps on the track.
     property bool stepped: false
+    // Marks each step on the track, and the handle only stops at a mark.
+    readonly property bool marked: controller || stepped
+    // The last step is shorter when the range isn't a whole number of steps.
+    readonly property int steps: marked ? Math.ceil((slider.to - slider.from) / slider.stepSize) : 0
+    function markAt(index: int): real { return Math.min(slider.to, slider.from + index * slider.stepSize) }
+    function save(value) {
+        if (controller) ui.change(field, value)
+        else prefs[field] = value
+    }
+    // Qt's own keys add a whole step to any value, which misses the marks after a shorter step
+    // or from a saved value between two of them.
+    function stepWithKey(event, direction) {
+        event.accepted = marked
+        if (!marked) return
+        const at = (slider.value - slider.from) / slider.stepSize
+        const next = markAt(Math.max(0, direction > 0 ? Math.floor(at) + 1 : Math.ceil(at) - 1))
+        if (next !== slider.value) save(next)
+    }
     property alias from: slider.from
     property alias to: slider.to
     property alias step: slider.stepSize
@@ -26,20 +43,19 @@ Item {
         x: row.controller ? 146 : 158
         width: parent.width - x - 68; height: 20; padding: 0
         stepSize: 1
-        snapMode: row.stepped ? Slider.SnapAlways : Slider.NoSnap
+        snapMode: row.marked ? Slider.SnapAlways : Slider.NoSnap
         value: row.controller ? ui.layout[row.field] : prefs[row.field]
-        onMoved: {
-            if (row.controller) ui.change(row.field, value)
-            else prefs[row.field] = value
-        }
+        onMoved: row.save(value)
+        Keys.onLeftPressed: event => row.stepWithKey(event, -1)
+        Keys.onRightPressed: event => row.stepWithKey(event, 1)
         background: Rectangle {
             x: 5; y: 8.5; width: slider.width - 10; height: 3; radius: 1.5; color: ui.track
             Rectangle { width: parent.width * slider.visualPosition; height: 3; radius: 1.5; color: ui.accent }
             Repeater {
-                model: row.controller || row.stepped ? Math.floor((slider.to - slider.from) / slider.stepSize) + 1 : 0
+                model: row.marked ? row.steps + 1 : 0
                 Rectangle {
                     required property int index
-                    x: index * parent.width / Math.max(1, Math.floor((slider.to - slider.from) / slider.stepSize))
+                    x: (row.markAt(index) - slider.from) / Math.max(1, slider.to - slider.from) * parent.width
                     y: 5; width: 1; height: 3; color: ui.muted
                 }
             }
