@@ -62,6 +62,7 @@ public:
     // Call for each file once its tracks are known. True means that audio mpv
     // buffered before this call lacks the equalizer.
     bool begin(bool hasAudio);
+    // The file can still be heard until the next one opens, so a louder volume keeps waiting.
     void end();
     // mpv rebuilds its filters on a seek or a track change, and then returns to the
     // levels last written. Write the current ones first, or remove flat filters.

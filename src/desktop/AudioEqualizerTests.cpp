@@ -444,6 +444,27 @@ int main(int argc, char **argv) {
         CHECK((volumes == std::vector<double>{80, 90, 60, 45}), << volumes);
     }
     {
+        // Another file is opened while a louder volume waits. The last one is still playing.
+        Player player(file("ended.wav"), true, 80);
+        player.equalizer.setSound(AudioEqualizer::preset("bass"));
+        double ended = 0, begun = 0;
+        const auto heard = [&] {
+            // The volume is set in the background.
+            mpv_wait_async_requests(player.mpv);
+            double now = 0;
+            mpv_get_property(player.mpv, "volume", MPV_FORMAT_DOUBLE, &now);
+            return now;
+        };
+        CHECK(player.play(file("master.wav"), {{1, [&] {
+            player.equalizer.setVolume(100);
+            player.equalizer.end();
+            ended = heard();
+            player.equalizer.begin(true);
+            begun = heard();
+        }}}));
+        CHECK(ended == 80 && begun == 100, << "volume between two files" << ended << begun);
+    }
+    {
         Player player(file("seek-out.wav"), false);
         player.equalizer.setSound({{3, 0, 0, 0, 0}});
         CHECK(player.play(file("seek.wav"), {{1, [&] { player.equalizer.setSound({{-12, 0, 0, 0, 0}}); }},

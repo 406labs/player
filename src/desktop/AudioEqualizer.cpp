@@ -151,6 +151,8 @@ bool AudioEqualizer::write(const Sound &start) {
 }
 
 bool AudioEqualizer::begin(bool hasAudio) {
+    // The sound of the last file is gone.
+    raiseVolumeNow();
     active = hasAudio;
     installed = awaiting = false;
     mix.clear();
@@ -283,7 +285,6 @@ void AudioEqualizer::raiseVolumeNow() {
 
 void AudioEqualizer::end() {
     active = installed = awaiting = false;
-    raiseVolumeNow();
 }
 
 void AudioEqualizer::commit() {
