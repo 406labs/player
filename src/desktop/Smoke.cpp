@@ -63,6 +63,7 @@
 #include <QStyleHints>
 #include <QTemporaryDir>
 #include <QThread>
+#include <QThreadPool>
 #include <QTimer>
 #include <chrono>
 #include <cmath>
@@ -277,6 +278,15 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             if (!still.isValid() || !paused || time != last || std::abs(player.position - time) > .001) still.start();
             last = time;
             return player.paused && still.elapsed() > 100;
+        });
+    };
+    // Folder scans run on Qt's shared thread pool, and their results arrive as events. Once the pool has stayed idle
+    // for a moment, no scan is left that could still open a file or ask for the next one.
+    const auto scansDone = [&](const char *name) {
+        QElapsedTimer idle;
+        return until(name, [&] {
+            if (!idle.isValid() || QThreadPool::globalInstance()->activeThreadCount()) idle.start();
+            return idle.elapsed() > 300;
         });
     };
     const auto waitForSlide = [&](const char *name, auto check) {

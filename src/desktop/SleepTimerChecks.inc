@@ -14,6 +14,10 @@
                 return copy;
             };
             const auto fading = [&] { return filters(player.handle()).contains("sleepfade"); };
+            // Fades last five seconds of the file, so a check that only waits for one to end runs it at 4×. Player keeps
+            // the speed for the next file, which goes back to 1× here before it starts to play.
+            QObject opening;
+            QObject::connect(&player, &Playback::mediaReady, &opening, [&] { player.setSpeed(1); });
             const auto play = [&](const QString &name, double from) {
                 player.openAt(sleepFolder.filePath(name), from);
                 return until("a file for the sleep timer plays", [&] {
@@ -30,10 +34,10 @@
                 return recent["path"] == sleepFolder.filePath(name) && (!atEnd || recent["watched"].toBool());
             };
             const auto stays = [&](const char *name) {
-                QElapsedTimer waited;
-                waited.start();
-                return until("nothing loads after the timer stops", [&] { return waited.elapsed() > 1500; }) &&
-                    stoppedAt(name, false);
+                if (!scansDone("folder scans finish after the timer stops")) return false;
+                if (stoppedAt(name, false)) { qInfo("PASS nothing loads after the timer stops"); return true; }
+                qCritical() << "FAIL nothing loads after the timer stops" << player.title;
+                return false;
             };
             const auto watched = [&](const char *name) { return PlaybackStore().load(sleepFolder.filePath(name)).watched(); };
             // A minute long enough to look at the warning, with the deadline still a few seconds away.
@@ -69,7 +73,7 @@
                     return fading() && filters(player.handle()).contains("st=7.") && warning->isVisible() && extend->isVisible() &&
                         extend->property("text") == "+1 episode" && item("sleepWarningLabel")->property("text") == "Stopping after this episode";
                 })) return false;
-            player.seek(9);
+            player.seek(10.5);
             if (!until("the last file stops at its end without the prompt", [&] { return stoppedAt("2.mkv", true); }) ||
                 !until("the timer says it ended", [&] { return card("sleep", "Sleep timer ended"); }) ||
                 !stays("2.mkv")) return false;
@@ -95,7 +99,7 @@
             if (!play("2.mkv", 9)) return false;
             timer.choose(SleepTimer::Episodes3);
             if (!until("three episodes stop early at the last file there is", [&] { return player.title == "3.mkv" && player.loaded && !player.paused; })) return false;
-            player.seek(9);
+            player.seek(10.5);
             if (!until("the last file in the folder stops", [&] { return stoppedAt("3.mkv", true); })) return false;
 
             player.setVideoPolicy("history");
@@ -106,7 +110,7 @@
             player.setVideoPolicy("ask");
 
             // One more episode lets the last file play into the next.
-            if (!play("1.mkv", 8)) return false;
+            if (!play("1.mkv", 8.5)) return false;
             timer.choose(SleepTimer::Episodes1);
             if (!until("the warning offers one more episode", [&] { return fading() && inside(warning) && extend->isVisible(); })) return false;
             if (!output.isEmpty()) capture().save(output + ".sleep-episode.png");
@@ -116,7 +120,7 @@
             }) || !until("+1 episode loads the next file without asking", [&] {
                 return player.title == "2.mkv" && player.loaded && player.nextFile.isEmpty() && !player.paused;
             })) return false;
-            player.seek(9);
+            player.seek(10.5);
             if (!until("+1 episode stops at the end of the next file", [&] { return stoppedAt("2.mkv", true); })) return false;
 
             // The last file's fade follows its own time.
@@ -146,8 +150,9 @@
             timer.setMinute(50);
             if (!play("1.mkv", .5)) return false;
             timer.choose(SleepTimer::Minutes15);
-            if (!until("a minute timer fades out when it fires", fading) ||
-                !until("a minute timer returns to History after its fade", [&] { return stoppedAt("1.mkv", false); })) return false;
+            if (!until("a minute timer fades out when it fires", fading)) return false;
+            player.setSpeed(4);
+            if (!until("a minute timer returns to History after its fade", [&] { return stoppedAt("1.mkv", false); })) return false;
             {
                 const auto saved = PlaybackStore().load(sleepFolder.filePath("1.mkv"));
                 const auto recent = history.groups().value(0).toMap();
@@ -161,7 +166,7 @@
                         player.position >= saved.position && player.position < saved.position + 1;
                 })) return false;
             }
-            timer.setMinute(100);
+            timer.setMinute(20);
 
             if (!play("1.mkv", 1)) return false;
             player.togglePause();
@@ -171,7 +176,7 @@
             })) return false;
 
             player.setVideoPolicy("always");
-            if (!play("1.mkv", 8.6)) return false;
+            if (!play("1.mkv", 9)) return false;
             timer.choose(SleepTimer::Minutes15);
             if (!until("a fade that reaches the end of the file stops there", [&] { return stoppedAt("1.mkv", true); }) || !stays("1.mkv")) return false;
 
@@ -189,7 +194,7 @@
                 };
                 if (!play("1.mkv", 9)) return false;
                 player.togglePause();
-                if (!settled("paused at the loop start before the end of the file", 10)) return false;
+                if (!settled("paused at the loop start before the end of the file", 11)) return false;
                 loop.cycle();
                 if (!loop.pending() || !settled("paused just before the end of the file", 11.5)) return false;
                 player.togglePause();
@@ -218,12 +223,11 @@
                 if (!until("an expired minute timer stops a loop that Player returns at the end of the file", [&] {
                     return stoppedAt("1.mkv", false);
                 }) || !stays("1.mkv")) return false;
-                timer.setMinute(100);
             }
 
             // Nothing that was under way when the timer stopped starts playback again.
             timer.setMinute(60000);
-            if (!play("1.mkv", 8.6)) return false;
+            if (!play("1.mkv", 9)) return false;
             timer.choose(SleepTimer::Episodes1);
             if (!until("after this episode stops under Always load next", [&] { return stoppedAt("1.mkv", true); })) return false;
             if (!stays("1.mkv")) return false;
@@ -236,7 +240,7 @@
                 ended = true;
                 expireNow();
             });
-            if (!play("1.mkv", 8.6)) return false;
+            if (!play("1.mkv", 9)) return false;
             timer.choose(SleepTimer::Minutes30);
             const bool scanStopped = until("a deadline during the end of file scan stops there", [&] { return ended && stoppedAt("1.mkv", true); }) && stays("1.mkv");
             QObject::disconnect(atEnd);
@@ -249,7 +253,7 @@
                 loading = true;
                 expireNow();
             });
-            if (!play("1.mkv", 8.6)) return false;
+            if (!play("1.mkv", 9)) return false;
             timer.choose(SleepTimer::Minutes30);
             const bool loadStopped = until("a deadline during autoplay leaves the finished file first in History", [&] {
                 return loading && stoppedAt("1.mkv", true);
@@ -271,7 +275,7 @@
             expireNow();
             player.releaseFrame();
             if (!stays("1.mkv")) return false;
-            timer.setMinute(100);
+            timer.setMinute(20);
 
             if (!play("1.mkv", .5)) return false;
             timer.choose(SleepTimer::Minutes15);
@@ -308,6 +312,7 @@
                         return false;
                     }
                 }
+                player.setSpeed(4);
                 if (!until("the moved fade still returns to History", [&] { return !player.loaded && !timer.active(); })) return false;
             }
 
@@ -420,27 +425,29 @@
 
             // Tracks keep blending while the timer counts them, but the last one never does.
             prefs->setProperty("crossfade", 6);
-            if (!play("Tones/1.flac", 5)) return false;
+            if (!play("Tones/1.flac", 8)) return false;
             timer.choose(SleepTimer::Episodes2);
             if (!until("an episode timer blends into the next track", [&] {
                 return player.title == "2.flac" && player.audibleHandles().size() == 2 && player.nextFile.isEmpty();
             })) return false;
-            player.seek(9);
+            player.seek(11);
             if (!until("the last track neither blends nor loads the next", [&] { return stoppedAt("Tones/2.flac", true); }) || !stays("Tones/2.flac")) return false;
             if (!watched("Tones/1.flac") || player.audioPolicy() != "ask") { qCritical("FAIL a blended track counts as watched"); return false; }
 
             player.setAudioPolicy("always");
             timer.setMinute(20);
-            if (!play("Tones/1.flac", 5) || !until("two tracks blend", [&] { return player.audibleHandles().size() == 2; })) return false;
+            if (!play("Tones/1.flac", 8) || !until("two tracks blend", [&] { return player.audibleHandles().size() == 2; })) return false;
             timer.choose(SleepTimer::Minutes15);
             if (!until("a timer firing during a blend fades both tracks", [&] {
                 const auto heard = player.audibleHandles();
                 return heard.size() == 2 && std::all_of(heard.begin(), heard.end(), [&](mpv_handle *mpv) { return filters(mpv).contains("sleepfade"); });
-            }) || !until("both tracks stop and History opens", [&] { return stoppedAt("Tones/2.flac", false); })) return false;
+            })) return false;
+            player.setSpeed(4);
+            if (!until("both tracks stop and History opens", [&] { return stoppedAt("Tones/2.flac", false); })) return false;
 
             // With Always load next and crossfade, the timer's last track still plays alone to its end.
             timer.setMinute(60000);
-            if (!play("Tones/1.flac", 5)) return false;
+            if (!play("Tones/1.flac", 8)) return false;
             timer.choose(SleepTimer::Episodes1);
             size_t heard = 0;
             if (!until("the last track never blends, even with Always load next", [&] {
@@ -455,7 +462,7 @@
             player.setAudioPolicy("ask");
 
             // A minute fade that is interrupted leaves nothing behind.
-            timer.setMinute(100);
+            timer.setMinute(20);
             if (!play("Tones/1.flac", .5)) return false;
             timer.choose(SleepTimer::Minutes15);
             if (!until("a minute fade starts before Next", fading)) return false;
@@ -469,16 +476,20 @@
             player.seek(.2);
             if (!until("a seek during the fade starts it over from there", [&] {
                 return fading() && filters(player.handle()).contains("st=0.2") && player.position < before && !player.paused;
-            }) || !until("the restarted fade returns to History", [&] { return stoppedAt("Tones/2.flac", false); })) return false;
+            })) return false;
+            player.setSpeed(4);
+            if (!until("the restarted fade returns to History", [&] { return stoppedAt("Tones/2.flac", false); })) return false;
             if (!play("Tones/2.flac", 1)) return false;
             timer.choose(SleepTimer::Minutes15);
             if (!until("a minute fade starts before Cancel", fading)) return false;
             timer.cancel();
             {
                 const double at = player.position;
+                player.setSpeed(4);
                 if (!until("cancelling during the fade keeps playing at full level", [&] {
                     return !fading() && !player.paused && player.position > at + 5;
                 })) return false;
+                player.setSpeed(1);
             }
 
             // The mini player shows the notice and a compact warning.
@@ -507,7 +518,7 @@
             click(miniCancel, .5);
             if (!until("the mini player cancels the timer", [&] { return !timer.active() && !player.paused; })) return false;
             timer.choose(SleepTimer::Episodes1);
-            player.seek(12);
+            player.seek(12.5);
             if (!until("timer expiry restores History from the mini player", [&] { return stoppedAt("Tones/3.flac", true); })) return false;
             if (player.videoPolicy() != "ask" || player.audioPolicy() != "ask" || player.volume() != volume) {
                 qCritical("FAIL the sleep timer changes no setting");
