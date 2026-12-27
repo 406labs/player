@@ -11,19 +11,36 @@ cd "${1:?provide the directory containing the verified Player ZIP}"
 [[ $(cat "$name.zip.sha256") == "$(shasum -a 256 -b "$name.zip")" ]]
 work=$(mktemp -d)
 volume=
+disk=
 attach_image() {
     # Create the native background bookmark at Finder's normal mount location.
-    # Ask hdiutil for the actual path in case another Player disk is mounted.
-    volume=$(hdiutil attach -nobrowse -noautoopen -plist "$@" | python3 -c '
-import plistlib, sys
+    # Ask hdiutil for the actual path in case another Player disk is mounted,
+    # and for the whole disk the volume lives on, so it can be ejected even
+    # after a failed attempt has already unmounted the volume.
+    local attached
+    attached=$(hdiutil attach -nobrowse -noautoopen -plist "$@" | python3 -c '
+import plistlib, re, sys
 entities = plistlib.loads(sys.stdin.buffer.read())["system-entities"]
-print(next(e["mount-point"] for e in entities if "mount-point" in e))
+mounted = next(e for e in entities if "mount-point" in e)
+print(re.sub(r"s[0-9]+$", "", mounted["dev-entry"]))
+print(mounted["mount-point"])
 ')
+    disk=${attached%%$'\n'*}
+    volume=${attached#*$'\n'}
 }
 detach_image() {
     sh "$here/../macos/unregister-thumbnails.sh" "$volume/Player.app"
-    hdiutil detach "$volume" || return 1
-    volume=
+    # macOS sometimes keeps the disk busy for a moment after it was written to
+    # or checked. Try again after a short pause; a disk that stays busy fails.
+    local attempt
+    for attempt in 1 2 3 4 5; do
+        if hdiutil detach "$disk"; then
+            volume= disk=
+            return 0
+        fi
+        (( attempt < 5 )) && sleep 3
+    done
+    return 1
 }
 cleanup() {
     if [[ -n $volume ]]; then
