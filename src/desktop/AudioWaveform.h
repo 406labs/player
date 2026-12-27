@@ -51,7 +51,6 @@ private:
         bool fresh; // Starts a new buffer, which is added with its first samples.
         QByteArray rest;
         QList<double> bins; // Not in the buffer yet.
-        double back = 0; // How far before the piece FFmpeg starts to read.
         bool checked = false; // For sound missing at the beginning.
     };
     // A part that couldn't be read. It's left alone for a while, as each movement of the view asks again.
@@ -68,5 +67,6 @@ private:
     std::optional<Reading> reading;
     std::optional<Failure> failure;
     QElapsedTimer published;
+    double back = 0; // How far before a piece FFmpeg starts to read, in this track.
     double delay = 0, desiredStart = 0, desiredSpan = 0;
 };

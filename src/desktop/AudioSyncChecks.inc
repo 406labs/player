@@ -562,6 +562,26 @@
                     }
                 } starts; // Of FFmpeg.
                 audioWave->installEventFilter(&starts);
+                player.open(QFileInfo(originalFile).dir().filePath("Sync/Gap.mkv"));
+                if (!until("a file with a gap in its sound opens", [&] { return player.loaded && player.title == "Gap.mkv" && player.audioTracks.size() == 1; })) return false;
+                audioWave->waveform(95, 10);
+                // The view, the same from further back in case its sound is stored there, and what precedes it.
+                if (!until("a gap in the sound is drawn silent", [&] {
+                    const auto *reader = audioWave->findChild<MediaProcess *>();
+                    return starts.count >= 3 && (!reader || reader->state() == QProcess::NotRunning) && audioWave->ready() && audioWave->status().isEmpty();
+                })) return false;
+                QElapsedTimer moving;
+                moving.start();
+                if (!until("the view moves over the gap", [&] {
+                    audioWave->waveform(95 + moving.elapsed() / 1000., 10);
+                    return starts.count > 3 || moving.elapsed() > 1500;
+                }) || starts.count != 3) {
+                    qCritical() << "FAIL a gap isn't read again when the view moves" << starts.count;
+                    return false;
+                }
+                qInfo("PASS a gap isn't read again when the view moves");
+                audioWave->stop();
+                starts.count = 0;
                 player.open(QFileInfo(originalFile).dir().filePath("Sync/Damaged.mkv"));
                 if (!until("damaged file opens", [&] { return player.loaded && player.title == "Damaged.mkv" && player.audioTracks.size() == 1; })) return false;
                 audioWave->waveform(95, 10);

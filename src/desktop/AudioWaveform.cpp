@@ -40,6 +40,7 @@ void AudioWaveform::clear() {
     stop();
     cache.clear();
     failure.reset();
+    back = 0;
     key.clear();
     message.clear();
     emit changed();
@@ -80,6 +81,7 @@ void AudioWaveform::waveform(double start, double span) {
         key = player.audioKey;
         cache.clear();
         failure.reset();
+        back = 0;
         message.clear();
         emit changed();
     }
@@ -134,13 +136,13 @@ void AudioWaveform::decode() {
     published.start();
     const auto &piece = reading->piece;
     // Storage can be slow, and in some containers FFmpeg reads the picture too to reach the sound.
-    MediaExtraction::stream(this, process, timedAudio(args, origin(track, player.startTime()), 8000, piece.start, piece.length, loudest(8000), 1, reading->back)
+    MediaExtraction::stream(this, process, timedAudio(args, origin(track, player.startTime()), 8000, piece.start, piece.length, loudest(8000), 1, back)
             << "-flush_packets" << "1" << "pipe:1",
         [this](const QByteArray &data) {
             receive(data);
             if (published.elapsed() >= 200) publish();
         },
-        [this](Outcome outcome) { finish(outcome); }, 20000);
+        [this](Outcome outcome) { finish(outcome); }, back > 0 ? 30000 : 20000); // It has more to read from further back.
 }
 
 // One absolute peak per 10 ms.
@@ -158,7 +160,8 @@ void AudioWaveform::receive(const QByteArray &data) {
 }
 
 // Whether the piece has its beginning. When the sound is stored too far ahead of the picture
-// for FFmpeg to find it there, the piece is read again from further back.
+// for FFmpeg to find it there, the piece is read again from further back. The rest of the
+// track is then read that way at once, so a gap or an early end doesn't double every read.
 bool AudioWaveform::begun(bool complete) {
     if (debounce.isActive()) return false;
     if (reading->checked) return true;
@@ -167,9 +170,10 @@ bool AudioWaveform::begun(bool complete) {
     // The first packet after a seek can start a moment late.
     const bool late = missing > 10;
     if (missing == bins.size() && !late && !complete) return false;
-    if ((late || missing == bins.size()) && !reading->back && reading->piece.start > 0) {
+    if ((late || missing == bins.size()) && !back && reading->piece.start > 0) {
         MediaExtraction::stop(process);
-        reading = Reading{reading->piece, reading->fresh, {}, {}, furthestAhead(player.frameRate())};
+        back = furthestAhead(player.frameRate());
+        reading = Reading{reading->piece, reading->fresh, {}, {}};
         debounce.start(0);
         return false;
     }

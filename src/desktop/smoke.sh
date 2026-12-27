@@ -146,6 +146,8 @@ ffmpeg -nostdin -loglevel error -f lavfi -i 'color=red:size=64x36:rate=1:duratio
 ffmpeg -nostdin -loglevel error -i "$tmp/Sync/Long.mkv" -max_interleave_delta 0 -c:v libx264 -preset ultrafast -g 1 -c:a copy -bsf:a "noise=amount='if(gte(pts*tb,140),1,0)'" "$tmp/Sync/Damaged.mkv"
 # A slow encoder, so the sound is stored more than 10 s ahead of its picture.
 ffmpeg -nostdin -loglevel error -i "$tmp/Sync/Long.mkv" -t 130 -vf 'realtime=speed=60:limit=10' -c:v libx264 -threads 2 -g 1 -c:a copy "$tmp/Sync/Ahead.mkv"
+# No sound at all from 60 to 160 s.
+ffmpeg -nostdin -loglevel error -i "$tmp/Sync/Long.mkv" -c copy -bsf:a "noise=drop='between(pts*tb,60,160)'" "$tmp/Sync/Gap.mkv"
 # Six minutes of speech-band bursts at irregular times. The subtitles were
 # timed for a release 2.5% slower, so each line belongs at 0.975 × its time − 1 s.
 awk -v srt="$tmp/Sync/Drift.srt" -v expr="$tmp/drift-expr.txt" 'function stamp(s) {
