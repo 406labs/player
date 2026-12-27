@@ -6,53 +6,56 @@ Give each version a `## X.Y.Z (YYYY-MM-DD)` heading, newest first, with the plan
 
 ## 1.11.0 (2026-12-27)
 
-### Find subtitles with SubDL
+Player went on a diet, learned to keep the volume steady and got a proper welcome screen. It also had its ears checked: dozens of sound bugs are gone.
 
-**Find subtitles online…** now searches SubDL instead of OpenSubtitles. You need a free SubDL account and your own API key, which you add in **Settings → SubDL**. A free key allows 50 downloads a day, and Player shows how many you have left.
+### Idles on half the memory
 
-Player searches by the video’s file name first and marks the results SubDL is confident about with **Release match**. For an episode, it lists only that episode, including the right file from a season pack.
+Leave Player open all day. With 30 series in History, it now idles on less than half the memory it used before. Menus, pages and History cards load when you reach for them, and video memory is freed once you’re back in History. Your posters are as sharp as ever.
 
-Subtitles you already downloaded keep working. Player deletes your saved OpenSubtitles key and sign-in from this computer, so you’d have to enter them again if you go back to 1.10.0.
+### Put the remote down
 
-### Even out loudness between videos
+One episode whispers, the next one shouts. Turn on **Even out loudness between videos** in **Settings → Playback → Audio**, and Player plays them all at a similar level. Whispers still whisper and explosions still explode within an episode, and your music is never touched.
 
-Episodes from different releases can be much louder or quieter than each other. Turn on **Even out loudness between videos** in **Settings → Playback → Audio** to play each one at a similar level. Quiet and loud scenes keep their difference, and music isn’t changed. It’s off by default.
+### Hello, SubDL
 
-### Less memory while idle
+**Find subtitles online…** has a new home. SubDL searches by your video’s file name, marks the results it’s confident about with **Release match**, and picks the right episode out of a season pack.
 
-Player loads pages, menus and History cards when you need them, and frees video memory after you go back to History. In a test with 30 series in History, it used less than half the memory while idle. Series posters stay as sharp as before and take far less memory.
+- **You need your own key.** Create a free SubDL account and add your API key in **Settings → SubDL**. You get 50 downloads a day, and Player shows how many are left.
+- **OpenSubtitles is gone.** The subtitles you downloaded from it keep working. Player deletes your saved OpenSubtitles key and sign-in, so you’d need them again if you go back to 1.10.0.
 
-### A better start
+### A warmer welcome
 
-- When History is empty, a new screen shows where to drop your first file and has a large **Open file** button. It can also make Player your default for video and audio.
-- The Mac menus show their keyboard shortcuts.
-- The pointer hides when it rests over the picture for three seconds, also in a window.
+An empty History used to be one lonely line of text. Now there’s a slot waiting for your first file. Drag a video over the window and watch it sink in.
 
-### Playback and sound
+### Little things you’ll notice
 
-- Seeking, pausing and opening a file no longer freeze the window for a moment.
-- Switching equalizer presets or Night mode no longer clicks.
-- On a Mac, the sound no longer drops out briefly when Player makes previews, exports a clip, creates subtitles or saves Finder comments.
-- Sound comes back when you reconnect the headphones or display it was playing on.
-- Sound no longer goes missing after a short A–B loop, or blips when you play after stepping back a frame.
-- Loud surround sound no longer distorts on stereo speakers and headphones.
-- When Player can’t decode an audio track, it keeps the one that was playing.
-- The crossfade and the sleep timer’s fade wait for the real end of MP3 and AAC files that don’t store their length, and those files resume where you stopped.
-- The audio visualizer stays in time after a gap in a recording.
+- **Drag the timeline all you like.** Seeking, pausing and opening files no longer freeze the window for a moment.
+- **Shortcuts, right where you look.** The Mac menus now show their keys.
+- **No more pointer on the hero’s face.** It hides after resting on the picture for three seconds, also in a window.
+- **Skip Intro speaks more languages.** It works even when one episode’s audio is tagged differently from the rest of the season.
 
-### Subtitles, intros and clips
+### Cleaner sound
 
-- **Create subtitles** works with damaged audio, and with recordings where one stereo channel is inverted.
-- Created subtitles and the sync waveform stay in time when the sound starts late, has a gap or changes between 5.1 and stereo.
-- The sync waveform appears while a slow drive is still being read, and shows parts without sound as silence.
-- **Skip Intro** and **Skip Outro** work when an episode’s audio has a different language tag from the rest of the season, and stay in time when the sound starts late.
-- Clips no longer hang while exporting near the end of a file, after silence or across a gap in the sound.
-- Clips from TS, M2TS and MPG files start with their picture.
+- No more clicks when you switch equalizer presets or Night mode.
+- No more tiny dropouts on a Mac while Player makes previews, exports clips or creates subtitles.
+- Plug your headphones back in, and the sound comes back too.
+- Loud surround no longer distorts on stereo speakers.
+- Short A–B loops and stepping back a frame no longer trip up the sound.
+- Songs play to their real end before the crossfade or sleep timer fades them, even when the file gets its own length wrong.
+- If Player can’t decode an audio track, it keeps the one you were hearing.
 
-### Crashes and freezes
+### Subtitles and clips
 
-- Player no longer crashes when you change the subtitle track with the sync panel open, or while thumbnails load.
-- On Linux, Player no longer freezes when it can’t reach PipeWire.
+- **Create subtitles** copes with damaged audio and with recordings where one stereo channel is inverted.
+- Created subtitles, the sync waveform and **Skip Intro** stay in time when the sound starts late or has gaps.
+- The sync waveform shows up even while a slow drive is still being read.
+- Clips no longer get stuck while exporting, and clips from TS, M2TS and MPG files start with their picture.
+
+### Crashes we said goodbye to
+
+- Changing the subtitle track with the sync panel open.
+- Thumbnails that had just finished loading.
+- A freeze on Linux when PipeWire can’t be reached.
 
 ## 1.10.0 (2026-12-25)
 
