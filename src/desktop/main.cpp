@@ -41,6 +41,7 @@
 #if defined(Q_OS_MACOS) || defined(Q_OS_LINUX)
 #include "SwiftPreferences.h"
 #endif
+#include <QAccessible>
 #include <QApplication>
 #include <QKeyEvent>
 #include <QSinglePointEvent>
@@ -72,7 +73,7 @@
 #include <qt_windows.h>
 #endif
 
-class Shell : public QObject {
+class Shell : public QObject, QAccessible::ActivationObserver {
     Q_OBJECT
     enum class Mode { Normal, Pip, MiniPlayer };
     Mode mode = Mode::Normal;
@@ -80,6 +81,8 @@ class Shell : public QObject {
     Q_PROPERTY(bool miniPlayer READ miniPlayer NOTIFY modeChanged)
     Q_PROPERTY(bool fullscreen READ fullscreen NOTIFY fullscreenChanged)
     Q_PROPERTY(bool shiftHeld READ shiftHeld NOTIFY shiftHeldChanged)
+    // A screen reader, or anything else that reads the window through the accessibility system.
+    Q_PROPERTY(bool screenReader READ screenReader NOTIFY screenReaderChanged)
     // Player.qml decides when the pointer rests over the picture. An override cursor
     // applies at once, also while the pointer stays still, unlike an item's cursorShape.
     Q_PROPERTY(bool pointerHidden READ pointerHidden WRITE setPointerHidden NOTIFY pointerHiddenChanged)
@@ -88,8 +91,10 @@ signals:
     void pointerActivity(bool inside);
     void fullscreenChanged();
     void shiftHeldChanged();
+    void screenReaderChanged();
     void pointerHiddenChanged();
 public:
+    ~Shell() override { QAccessible::removeActivationObserver(this); }
     Shell(QQuickWindow &window, Playback &player, bool hidden) : window(window), player(player), hidden(hidden) {
         if (!hidden) {
             initialPosition = WindowPlacement::restore(window, wayland);
@@ -100,6 +105,7 @@ public:
                 if (this->window.isVisible()) rememberWindow();
             });
         }
+        QAccessible::installActivationObserver(this);
         window.installEventFilter(this);
         connect(&window, &QWindow::windowStateChanged, this, &Shell::fullscreenChanged);
         connect(&player, &Playback::restoreWindow, this, [this] {
@@ -139,6 +145,8 @@ public:
     bool miniPlayer() const { return mode == Mode::MiniPlayer; }
     bool fullscreen() const { return window.windowState() == Qt::WindowFullScreen; }
     bool shiftHeld() const { return shiftDown; }
+    bool screenReader() const { return QAccessible::isActive(); }
+    void accessibilityActiveChanged(bool) override { emit screenReaderChanged(); }
     bool pointerHidden() const { return pointerBlank; }
     void setPointerHidden(bool hide) {
         if (hide == pointerBlank) return;
