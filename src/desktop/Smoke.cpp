@@ -2521,8 +2521,14 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             })) return false;
             subtitles->setAutoFix(false);
         }
-        player.open(QFileInfo(originalFile).dir().filePath("Season 2/Intro.mkv"));
-        if (!until("authored opening offers a skip button", [&] {
+        const auto intro = QFileInfo(originalFile).dir().filePath("Season 2/Intro.mkv");
+        player.open(intro);
+        if (!until("chapters named Intro and Outro mark nothing to skip", [&] {
+            return player.loaded && player.position > .3 && player.navigation.chapterList().size() == 3 &&
+                segments->ranges().isEmpty() && !item("skipSegment")->isVisible();
+        })) return false;
+        segments->assume(intro, {{0, 10}, {20, player.duration}});
+        if (!until("a detected opening offers a skip button", [&] {
             auto *skip = item("skipSegment");
             return player.loaded && !player.paused && segments->active() == 1 && skip->isVisible()
                 && skip->property("text") == "Skip Intro" && skip->height() == 32

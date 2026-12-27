@@ -4,7 +4,6 @@
 #include <QLocale>
 #include <QSettings>
 #include <QStandardPaths>
-#include <QRegularExpression>
 
 Segments::Segments(Playback &p, bool headless) : player(p) {
     queue.setMaxThreadCount(1);
@@ -80,6 +79,12 @@ void Segments::clear() {
     maintain(true);
 }
 
+void Segments::assume(const QString &path, const EpisodeAudio::Result &known) {
+    assumed[path] = known;
+    key.clear();
+    detect();
+}
+
 void Segments::detect() {
     if (!player.loaded || !player.hasVideo || player.duration <= 0) return;
     EpisodeAudio::Track audio;
@@ -103,22 +108,7 @@ void Segments::detect() {
     unsigned request = ++generation;
     dismissalKey = EpisodeAudio::dismissalKey(path);
     dismissed = QSettings().value(dismissalKey, 0).toInt();
-    result = {};
-    // Prefer authored chapter boundaries, including the start of post-credit scenes.
-    const auto chapters = player.navigation.chapterList();
-    static const QRegularExpression opening("^(opening( credits| theme)?|intro|op)( [0-9]+)?$", QRegularExpression::CaseInsensitiveOption);
-    static const QRegularExpression ending("^(ending( credits| theme)?|outro|ed|credits|end credits)( [0-9]+)?$", QRegularExpression::CaseInsensitiveOption);
-    for (int i = 0; i < chapters.size(); ++i) {
-        auto chapter = chapters.at(i).toMap();
-        auto name = chapter["label"].toString().simplified();
-        double start = chapter["time"].toDouble();
-        double end = i + 1 < chapters.size() ? chapters.at(i+1).toMap()["time"].toDouble() : player.duration;
-        // Allow up to 100 ms of demuxer priming on a ten-second first chapter.
-        const double minLength = start == 0 ? 9.9 : 10.;
-        if (end > player.duration || end - start < minLength) continue;
-        if (start < player.duration / 2 && end-start <= 180 && opening.match(name).hasMatch()) result.opening = {start,end};
-        if (start >= player.duration / 2 && end-start <= 300 && ending.match(name).hasMatch()) result.ending = {start,end};
-    }
+    result = assumed.value(path);
     emit rangesChanged();
     update();
     const int kinds = ((result.opening.second ? 0 : 1) | (result.ending.second ? 0 : 2)) & ~dismissed;
