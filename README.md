@@ -45,7 +45,7 @@ Player's packages aren't signed by a registered publisher, so macOS and Windows 
 
 - **Mac** — Drag **Player** from the DMG to **Applications** and open it. When macOS says it can't verify Player, choose **Done**. Then open **System Settings → Privacy & Security**, click **Open Anyway** next to Player and confirm.
 - **Windows** — Run the MSI. It installs for your account without an administrator prompt. If **Windows protected your PC** appears, click **More info**, then **Run anyway**. For a portable copy, extract the whole ZIP to a folder you can write to and run `player.exe`.
-- **Ubuntu** — Run `sudo apt install ./Player-*.deb` in a folder that holds only that DEB. To save OpenSubtitles credentials you need a desktop with Secret Service and `libsecret-tools` (`sudo apt install libsecret-tools`).
+- **Ubuntu** — Run `sudo apt install ./Player-*.deb` in a folder that holds only that DEB. To save your SubDL API key you need a desktop with Secret Service and `libsecret-tools` (`sudo apt install libsecret-tools`).
 - **Other Linux** — Make the AppImage executable with `chmod +x Player-*.AppImage`, then open it. Keep it in a folder you can write to so Player can update it. See [AppImage on Linux](src/desktop/README.md#appimage-on-linux).
 
 ## Watching a series
@@ -73,7 +73,7 @@ The first time, Player asks before it downloads the [models it needs](src/deskto
 
 Speed [depends on your computer](src/desktop/README.md#what-your-computer-needs). Some computers may be too slow or run out of memory, especially if Player has to transcribe and then translate.
 
-To find an existing track in another language, **Find subtitles online…** searches [OpenSubtitles](src/desktop/README.md#integrations). Set it up in **Settings → OpenSubtitles** first.
+To find an existing track in another language, **Find subtitles online…** searches [SubDL](src/desktop/README.md#integrations) with your own free API key. Add the key in **Settings → SubDL** first.
 
 ## Listening to music
 
@@ -88,7 +88,7 @@ To find an existing track in another language, **Find subtitles online…** sear
 - **Shape the sound.** Right-click a video or the visualizer and choose **Equalizer** for Flat, Bass boost, Vocal clarity, Night mode or Custom, where you set five bands yourself.
 - **Keep the music going.** Set audio to **Always load next** and video to **Ask every time**. Player skips videos between tracks in the same folder.
 
-The [guide](src/desktop/README.md) covers the rest: Picture in Picture, themes, the control bar, audio tracks, Audio Sync, OpenSubtitles, TVmaze, Finder and Dolphin integration and every keyboard shortcut.
+The [guide](src/desktop/README.md) covers the rest: Picture in Picture, themes, the control bar, audio tracks, Audio Sync, SubDL, TVmaze, Finder and Dolphin integration and every keyboard shortcut.
 
 ## Upgrading
 

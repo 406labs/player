@@ -11,6 +11,7 @@
 #include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QTimer>
+#include <functional>
 
 #define CHECK(expr) do { if (!(expr)) { qCritical("Failed at line %d: %s", __LINE__, #expr); return false; } } while (false)
 
@@ -46,7 +47,8 @@ bool addresses() {
 bool queries() {
     const auto file = Subdl::searchFile("Suits.S03E06.1080p & more.mkv", "es");
     CHECK(file.path() == "/api/v2/files/search" && file.season == 3 && file.episode == 6);
-    CHECK(file.query(1) == "filename=Suits.S03E06.1080p%20%26%20more.mkv&engine=local&languages=es&subs_per_page=30");
+    CHECK(file.query(1) == "filename=Suits.S03E06.1080p%20%26%20more.mkv&engine=local&unpack=1&languages=es&subs_per_page=30");
+    CHECK(file.query(2).contains("&page=2&"));
     CHECK(Subdl::searchFile("Suits 3x06.mkv", "en").episode == 6);
     CHECK(Subdl::searchFile("Film.1920x1080.mkv", "en").episode == -1);
     const auto movie = Subdl::searchTitle(" Dune: Part Two ", "pt-br", {});
@@ -69,28 +71,28 @@ bool queries() {
 bool lists() {
     const auto episode = Subdl::searchFile("Show.S01E02.WEB-GRP.mkv", "es");
     const auto page = Subdl::results(episode, json(R"({"status":true,
-        "match":{"title":"Show","season":1,"episode":2},
+        "totalPages":3,"currentPage":3,"match":{"title":"Show","season":1,"episode":2,"confidence":"high"},
         "subtitles":[
-          {"n_id":"low","release_name":"Show.S01E02.HDTV","match_score":0.4,"hi":true},
+          {"n_id":"low","release_name":"Show.S01E02.HDTV","match_score":0.4,"hi":true,"unpack_files":[{"file_n_id":"f","name":"a.srt","season":0,"episode":0,"hi":false,"url":"/subtitle/low/f"}]},
           {"n_id":"Best","release_name":"Show.S01E02.WEB-GRP","match_score":0.93,"unpack_files":[{"file_n_id":"f","name":"a.srt","url":"/subtitle/Best/f"}]},
           {"n_id":"pack","release_name":"Show.S01","match_score":0.8,"full_season":true,"season":1,"unpack_files":[
             {"file_n_id":"e1","name":"Show.S01E01.srt","season":1,"episode":1,"url":"/subtitle/pack/e1"},
-            {"file_n_id":"e2","name":"Show.S01E02.srt","season":1,"episode":2,"url":"/subtitle/pack/e2"},
+            {"file_n_id":"e2","name":"Show.S01E02.srt","season":0,"episode":2,"hi":true,"url":"/subtitle/pack/e2"},
             {"file_n_id":"n2","name":"..\u202e/Show 1x02\n.ass","season":null,"episode":null,"format":"ass","url":"/subtitle/pack/n2"},
             {"file_n_id":"txt","name":"Show.S01E02.txt","season":1,"episode":2,"format":"txt","url":"/subtitle/pack/txt"}]},
-          {"n_id":"range","release_name":"Show 1-5","match_score":0.5,"episode_from":1,"episode_end":5},
+          {"n_id":"range","release_name":"Show 1-5","match_score":0.5,"episode_from":1,"episode_end":5,"unpack_files":[{"file_n_id":"z","name":"Show.S01E05.srt","season":1,"episode":5,"url":"/z"}]},
           {"n_id":"other-range","episode_from":3,"episode_end":5,"unpack_files":[{"file_n_id":"x","name":"x.srt","url":"/x"}]},
-          {"n_id":"other-episode","season":1,"episode":3,"match_score":1},
-          {"n_id":"other-season","season":2,"episode":2,"match_score":1},
-          {"n_id":"../../escape","match_score":1},
-          {"url":"/subtitle/123-456.zip","release_name":"Old address","match_score":0.1}]})"), {});
-    CHECK(page && page->title == "Show" && !page->more);
+          {"n_id":"other-episode","season":1,"episode":3,"match_score":1,"unpack_files":[{"file_n_id":"f","name":"a.srt","url":"/subtitle/o/f"}]},
+          {"n_id":"other-season","season":2,"episode":2,"match_score":1,"unpack_files":[{"file_n_id":"f","name":"a.srt","url":"/subtitle/o/f"}]},
+          {"n_id":"../../escape","match_score":1,"unpack_files":[{"file_n_id":"f","name":"a.srt","url":"/subtitle/o/f"}]},
+          {"n_id":"unlisted","release_name":"Show.S01E02.smi","match_score":1}]})"), {});
+    CHECK(page && page->title == "Show" && !page->more && !page->guess);
     QStringList ids;
     for (const auto &row : page->rows) ids << row.toMap()["id"].toString();
-    CHECK((ids == QStringList{"Best", "pack-e2", "pack-n2", "low", "123-456"}));
+    CHECK((ids == QStringList{"Best-f", "pack-e2", "pack-n2", "low-f"}));
     const auto best = page->rows[0].toMap(), named = page->rows[2].toMap(), low = page->rows[3].toMap();
-    CHECK(best["match"].toBool() && best["link"].toString().isEmpty() && best["language"] == "es");
-    CHECK(page->rows[1].toMap()["match"].toBool() && page->rows[1].toMap()["link"] == "/subtitle/pack/e2");
+    CHECK(best["match"].toBool() && best["link"] == "/subtitle/Best/f" && best["language"] == "es");
+    CHECK(page->rows[1].toMap()["match"].toBool() && page->rows[1].toMap()["hearing"].toBool() && !named["hearing"].toBool() && page->rows[1].toMap()["link"] == "/subtitle/pack/e2");
     CHECK(!named["name"].toString().contains('\n') && !named["name"].toString().contains(QChar(0x202e)));
     CHECK(!low["match"].toBool() && low["hearing"].toBool());
 
@@ -100,6 +102,18 @@ bool lists() {
           {"file_n_id":"a","name":"02.srt","season":2,"episode":2,"url":"/a"},{"file_n_id":"b","name":"03.srt","season":2,"episode":3,"url":"/b"}]}]})"), {});
     CHECK(anime && anime->rows.size() == 1 && anime->rows[0].toMap()["id"] == "p-b");
 
+    // An absolute number names no season, and a file from a later one can carry its own number too.
+    const auto absolute = Subdl::results(Subdl::searchFile("[Group] Show - 07.mkv", "en"), json(R"({"totalPages":2,"currentPage":1,
+        "match":{"title":"Show","season":null,"episode":null,"absolute_episode":7,"confidence":"low"},"subtitles":[
+          {"n_id":"third","season":3,"episode":7,"match_score":0.6,"unpack_files":[{"file_n_id":"f","name":"Show.S03E07.ass","season":3,"episode":7,"url":"/f"}]},
+          {"n_id":"one","season":0,"episode":7,"episode_from":7,"episode_end":7,"unpack_files":[{"file_n_id":"f","name":"Show.-.07.ass","season":0,"episode":0,"url":"/f"}]},
+          {"n_id":"late","season":1,"episode":7,"episode_from":7,"episode_end":35,"unpack_files":[{"file_n_id":"f","name":"Show.S01E35.ass","season":1,"episode":35,"url":"/f"}]},
+          {"n_id":"six","season":1,"episode":6,"unpack_files":[{"file_n_id":"f","name":"Show.S01E06.ass","season":1,"episode":6,"url":"/f"}]},
+          {"n_id":"pack","season":1,"full_season":true,"unpack_files":[{"file_n_id":"f","name":"Show.S01E07.ass","season":1,"episode":7,"url":"/f"},
+            {"file_n_id":"g","name":"Show.S01E08.ass","season":1,"episode":8,"url":"/g"}]}]})"), {});
+    CHECK(absolute && absolute->rows.size() == 3 && absolute->rows[2].toMap()["id"] == "third-f" && absolute->rows[0].toMap()["id"] == "one-f" && absolute->rows[1].toMap()["id"] == "pack-f");
+    CHECK(absolute->guess && absolute->more);
+
     // Every version in a movie's archive is offered, and pages never repeat a row.
     const auto movie = Subdl::searchTitle("Film", "en", {});
     const auto archive = json(R"({"results":[{"name":"The Film"}],"subtitles":[{"n_id":"m","release_name":"Film","unpack_files":[
@@ -107,10 +121,8 @@ bool lists() {
     const auto first = Subdl::results(movie, archive, {});
     CHECK(first && first->rows.size() == 2 && first->title == "The Film" && !first->more);
     CHECK(Subdl::results(movie, archive, first->rows)->rows.size() == 2);
-    QJsonArray many;
-    for (int i = 0; i < Subdl::PageSize; ++i) many.append(QJsonObject{{"n_id", QString::number(i)}});
-    CHECK(Subdl::results(movie, {{"subtitles", many}}, {})->more);
-    CHECK(!Subdl::results(Subdl::searchFile("Film.mkv", "en"), {{"subtitles", many}}, {})->more);
+    CHECK(Subdl::results(movie, json(R"({"subtitles":[],"totalPages":2,"currentPage":1})"), {})->more);
+    CHECK(!Subdl::results(movie, json(R"({"subtitles":[],"totalPages":0,"currentPage":1})"), {})->more);
     CHECK(!Subdl::results(movie, json(R"({"status":true})"), {}));
     CHECK(Subdl::results(movie, json(R"({"subtitles":[null,3,"x",{}]})"), {})->rows.isEmpty());
     return true;
@@ -196,6 +208,8 @@ public:
     QList<QByteArray> requests;
     QByteArray reply;
     bool stall = false;
+    // Answers each request by its target instead of with `reply`.
+    std::function<void(const QByteArray &)> route;
     Server() {
         connect(this, &QTcpServer::newConnection, this, [this] {
             while (auto *socket = nextPendingConnection()) {
@@ -205,6 +219,7 @@ public:
                     socket->setProperty("request", request);
                     if (!request.endsWith("\r\n\r\n")) return;
                     requests << request;
+                    if (route) route(request.split(' ').value(1));
                     socket->write(reply);
                     if (!stall) socket->disconnectFromHost();
                 });
@@ -242,8 +257,8 @@ bool requests() {
     };
     const auto account = [&] { return wait([&](auto done) { client.account(key, done); }); };
     const auto find = [&] { return wait([&](auto done) { client.search(key, Subdl::searchFile("Film.mkv", "en"), 1, done); }); };
-    const auto fetch = [&](const QVariantMap &row) { return wait([&](auto done) { client.download(key, row, done); }); };
-    const QVariantMap whole{{"id", "abc"}}, part{{"id", "abc-f"}, {"link", "/subtitle/abc/f?api_key=" + key}};
+    const auto fetch = [&](const QVariantMap &file) { return wait([&](auto done) { client.download(key, file, done); }); };
+    const QVariantMap row{{"id", "abc-f"}, {"link", "/subtitle/abc/f?api_key=" + key}};
 
     server.answer(200, R"({"usage":{"downloads":{"limit":50,"remaining":47}}})");
     auto result = account();
@@ -252,14 +267,13 @@ bool requests() {
     CHECK(sent.startsWith("GET /api/v2/me HTTP/1.1\r\n") && sent.toLower().contains("\r\nauthorization: bearer " + key.toLatin1() + "\r\n") &&
           sent.toLower().contains("\r\nuser-agent: player v1.2.3\r\n") && !sent.toLower().contains("cookie"));
 
-    server.answer(200, R"({"subtitles":[]})", "X-RateLimit-Limit: 2000\r\nX-RateLimit-Remaining: 1999\r\nX-RateLimit-Reset: 3600\r\n");
+    server.answer(200, R"({"subtitles":[]})", "X-RateLimit-Limit: 2000\r\nX-RateLimit-Remaining: 1999\r\nX-RateLimit-Reset: 2099-01-01T00:00:00.000Z\r\n");
     result = find();
     CHECK(result.ok() && result.quota.limit == 2000 && result.quota.remaining == 1999 && result.quota.reset.isValid());
-    CHECK(server.requests.last().startsWith("GET /api/v2/files/search?filename=Film.mkv&engine=local&languages=en&subs_per_page=30 HTTP"));
+    CHECK(server.requests.last().startsWith("GET /api/v2/files/search?filename=Film.mkv&engine=local&unpack=1&languages=en&subs_per_page=30 HTTP"));
 
     server.answer(200, srt);
-    CHECK(fetch(whole).data == srt && server.requests.last().startsWith("GET /api/v2/subtitles/abc/download?format=file HTTP"));
-    CHECK(fetch(part).data == srt && server.requests.last().startsWith("GET /subtitle/abc/f HTTP"));
+    CHECK(fetch(row).data == srt && server.requests.last().startsWith("GET /subtitle/abc/f HTTP"));
     for (const auto &request : std::as_const(server.requests)) CHECK(!request.left(request.indexOf("\r\n")).contains(key.toLatin1()));
 
     const struct { int code; const char *body; Problem problem; } errors[] = {
@@ -271,16 +285,17 @@ bool requests() {
         {403, R"({"status":false,"error":"quota_exceeded"})", Problem::Quota},
         {429, R"({"error":{"code":"rate_limited"}})", Problem::Hurry},
         {404, R"({"status":false,"error":"subtitle_not_found"})", Problem::Missing},
+        {409, R"({"status":false,"error":"not_a_single_file"})", Problem::Refused},
         {400, "{}", Problem::Refused}, {500, "", Problem::Down}, {503, "<html>", Problem::Down}};
     for (const auto &error : errors) {
         server.answer(error.code, error.body);
-        result = fetch(whole);
+        result = fetch(row);
         CHECK(result.problem == error.problem && result.code == error.code);
         const auto message = SubdlClient::explain(result, SubdlClient::Downloading);
         CHECK(!message.isEmpty() && !message.contains(key));
     }
     server.answer(429, "", "X-RateLimit-Remaining: 0\r\nX-RateLimit-Reset: 7200\r\n");
-    CHECK(fetch(whole).problem == Problem::Quota);
+    CHECK(fetch(row).problem == Problem::Quota);
     server.answer(200, "<html>Welcome to the hotel</html>");
     CHECK(find().problem == Problem::Reply);
 
@@ -288,30 +303,120 @@ bool requests() {
     const auto before = server.requests.size();
     for (const auto *target : {"https://evil.test/x", "/elsewhere"}) {
         server.answer(302, "", QByteArray("Location: ") + target + "\r\n");
-        CHECK(fetch(whole).problem == Problem::Redirect);
+        CHECK(fetch(row).problem == Problem::Redirect);
     }
     CHECK(server.requests.size() == before + 2);
     CHECK(fetch({{"id", "a"}, {"link", "https://evil.test/x"}}).problem == Problem::Redirect && server.requests.size() == before + 2);
     CHECK(wait([&](auto done) { client.account("bad\r\nkey", done); }).problem == Problem::Key && server.requests.size() == before + 2);
 
     server.answer(200, QByteArray(Subdl::MaxBytes + 1000, 'a'));
-    CHECK(fetch(whole).problem == Problem::Size);
+    CHECK(fetch(row).problem == Problem::Size);
     // A reply that stops halfway, and one that never ends.
     server.answer(200, srt);
     server.reply.chop(10);
-    CHECK(fetch(whole).problem == Problem::Offline);
+    CHECK(fetch(row).problem == Problem::Offline);
     server.stall = true;
     client.deadline = 300;
-    CHECK(fetch(whole).problem == Problem::Offline);
+    CHECK(fetch(row).problem == Problem::Offline);
     // A cancelled request never reports back.
     bool called = false;
-    SubdlClient::cancel(client.download(key, whole, [&called](const auto &) { called = true; }));
+    SubdlClient::cancel(client.download(key, row, [&called](const auto &) { called = true; }));
     QEventLoop pause;
     QTimer::singleShot(500, &pause, &QEventLoop::quit);
     pause.exec();
     CHECK(!called);
     server.close();
     CHECK(account().problem == Problem::Offline);
+    return true;
+}
+
+// Behaves as SubDL did when tested with a real key, with invented shows:
+// files are only listed on request, links carry the key, a pack's files can lack a season,
+// anime has one number for all seasons, and downloading a whole subtitle counts even when it fails.
+bool conversation() {
+    Server server;
+    CHECK(server.listen(QHostAddress::LocalHost));
+    const QUrl local("http://127.0.0.1:" + QString::number(server.serverPort()));
+    QNetworkAccessManager network;
+    SubdlClient client(&network, "1.2.3", nullptr, {local, local});
+    int used = 0;
+    const auto listed = [](const QString &id, int season, int episode, const QString &name) {
+        return QJsonObject{{"file_n_id", id}, {"name", name}, {"season", season}, {"episode", episode}, {"format", name.section('.', -1)}, {"hi", false}};
+    };
+    const auto subtitle = [](const QString &id, const QString &release, QJsonArray files, double score, QJsonObject more = {}) {
+        for (auto file : files) {
+            auto object = file.toObject();
+            object["url"] = "/subtitle/" + id + "/" + object["file_n_id"].toString() + "?api_key=" + key;
+            file = object;
+        }
+        more.insert("n_id", id);
+        more.insert("release_name", release);
+        more.insert("url", "/subtitle/1-2.zip?api_key=" + key);
+        more.insert("match_score", score);
+        more.insert("unpack_files", files);
+        return more;
+    };
+    server.route = [&](const QByteArray &target) {
+        const QUrl url = QUrl::fromEncoded(target);
+        const auto query = url.query();
+        if (url.path() == "/api/v2/me") {
+            server.answer(200, R"({"usage":{"downloads":{"limit":50,"period":"day","used":)" + QByteArray::number(used) + R"(,"remaining":)" +
+                QByteArray::number(50 - used) + R"(,"reset_at":"2099-01-01T00:00:00.000Z"}}})");
+        } else if (url.path().startsWith("/subtitle/")) {
+            ++used;
+            server.answer(200, srt + url.path().toLatin1());
+        } else if (url.path().endsWith("/download")) {
+            ++used;
+            server.answer(409, R"({"status":false,"error":"not_a_single_file"})");
+        } else {
+            const bool anime = query.contains("Example"), second = query.contains("&page=2&");
+            QJsonObject match{{"title", anime ? "Example Anime" : "Sample Show"}, {"confidence", "high"}, {"season", anime ? QJsonValue() : 3},
+                              {"episode", anime ? QJsonValue() : 6}, {"absolute_episode", anime ? QJsonValue(7) : QJsonValue()}};
+            QJsonArray found;
+            if (anime) {
+                found = {subtitle("S3", "Example.Anime.S03E07", {listed("a", 3, 7, "Example.Anime.S03E07.ass")}, .6, {{"season", 3}, {"episode", 7}, {"episode_from", 7}, {"episode_end", 7}}),
+                         subtitle("Seven", "Example Anime - 07", {listed("b", 0, 0, "Example.Anime.-.07.ass")}, .57, {{"season", 0}, {"episode", 7}, {"episode_from", 7}, {"episode_end", 7}}),
+                         subtitle("Late", "Example.Anime.S01E35", {listed("c", 1, 35, "Example.Anime.S01E35.ass")}, .57, {{"season", 1}, {"episode", 7}, {"episode_from", 7}, {"episode_end", 35}}),
+                         subtitle("Pack", "Example.Anime.S01", {listed("d", 1, 6, "Example.Anime.S01E06.srt"), listed("e", 1, 7, "Example.Anime.S01E07.srt")}, .23, {{"season", 1}, {"full_season", true}, {"episode_end", 0}})};
+            } else if (!second) {
+                found = {subtitle("Other", "Sample.Show.S03", {listed("a", 3, 5, "Sample.Show.S03E05.srt")}, .3, {{"season", 3}, {"full_season", true}, {"episode_end", 0}})};
+            } else {
+                found = {subtitle("Season", "Sample Show, Season 3", {listed("five", 0, 5, "Episode 5.srt"), listed("six", 0, 6, "Episode 6.srt")}, .2,
+                                  {{"season", 3}, {"full_season", true}, {"episode", QJsonValue()}, {"episode_end", 0}})};
+            }
+            if (!query.contains("unpack=1"))
+                for (auto entry : found) { auto object = entry.toObject(); object.remove("unpack_files"); entry = object; }
+            server.answer(200, QJsonDocument(QJsonObject{{"status", true}, {"match", match}, {"subtitles", found}, {"totalPages", anime ? 1 : 2}, {"currentPage", second ? 2 : 1}}).toJson());
+        }
+    };
+    const auto wait = [](const auto &start) {
+        QEventLoop loop;
+        SubdlClient::Result result;
+        start([&](const SubdlClient::Result &value) { result = value; loop.quit(); });
+        QTimer::singleShot(10'000, &loop, &QEventLoop::quit);
+        loop.exec();
+        return result;
+    };
+    const auto find = [&](const Subdl::Search &search, int page) {
+        return Subdl::results(search, json(wait([&](auto done) { client.search(key, search, page, done); }).data), {});
+    };
+    const auto pack = Subdl::searchFile("Sample Show 3x06.mkv", "en");
+    const auto first = find(pack, 1), second = find(pack, 2);
+    CHECK(first && first->rows.isEmpty() && first->more);
+    CHECK(second && second->rows.size() == 1 && !second->more && second->rows[0].toMap()["name"] == "Episode 6.srt");
+    const auto episode = wait([&](auto done) { client.download(key, second->rows[0].toMap(), done); });
+    CHECK(episode.ok() && episode.data.endsWith("/subtitle/Season/six") && server.requests.last().startsWith("GET /subtitle/Season/six HTTP"));
+
+    const auto anime = find(Subdl::searchFile("[Group] Example Anime - 07 (1080p).mkv", "en"), 1);
+    CHECK(anime && !anime->more);
+    QStringList ids;
+    for (const auto &row : anime->rows) ids << row.toMap()["id"].toString();
+    CHECK((ids == QStringList{"Seven-b", "Pack-e", "S3-a"}));
+
+    const auto quota = Subdl::accountQuota(json(wait([&](auto done) { client.account(key, done); }).data), QDateTime::currentDateTime());
+    CHECK(used == 1 && quota.remaining == 49 && quota.reset.isValid());
+    for (const auto &request : std::as_const(server.requests))
+        CHECK(!request.left(request.indexOf("\r\n")).contains(key.toLatin1()) && !request.contains("/download"));
     return true;
 }
 }
@@ -321,7 +426,7 @@ int main(int argc, char **argv) {
     qputenv("no_proxy", "*");
     QCoreApplication app(argc, argv);
     previousHandler = qInstallMessageHandler(record);
-    const bool passed = addresses() && queries() && lists() && quotas() && files() && requests();
+    const bool passed = addresses() && queries() && lists() && quotas() && files() && requests() && conversation();
     if (logged.contains(key.toLatin1())) { qCritical("The key reached the log."); return 1; }
     return passed ? 0 : 1;
 }

@@ -164,12 +164,20 @@ if(BUILD_TESTING)
     add_executable(episode-audio-tests EpisodeAudioTests.cpp)
     target_link_libraries(episode-audio-tests PRIVATE episode-audio)
     add_test(NAME episode-audio COMMAND episode-audio-tests)
-    add_executable(open-subtitles-tests OpenSubtitlesTests.cpp OpenSubtitlesData.cpp)
-    target_link_libraries(open-subtitles-tests PRIVATE Qt6::Core)
-    add_test(NAME open-subtitles COMMAND open-subtitles-tests)
     add_executable(subdl-tests SubdlTests.cpp SubdlClient.cpp SubdlClient.h SubdlData.cpp SubdlData.h)
     target_link_libraries(subdl-tests PRIVATE Qt6::Network)
     add_test(NAME subdl COMMAND subdl-tests)
+    # Run by hand, with a real SubDL key.
+    add_executable(subdl-live EXCLUDE_FROM_ALL SubdlLive.cpp SubdlClient.cpp SubdlClient.h SubdlData.cpp SubdlData.h)
+    target_link_libraries(subdl-live PRIVATE Qt6::Network)
+    # Run by hand, because it uses the real credential store under names of its own.
+    add_executable(subtitle-store-tests SubtitleStoreTests.cpp SubtitleStore.cpp SubtitleStore.h Profile.cpp Profile.h)
+    target_link_libraries(subtitle-store-tests PRIVATE Qt6::Core)
+    if(APPLE)
+        target_link_libraries(subtitle-store-tests PRIVATE "-framework Security" "-framework CoreFoundation")
+    elseif(WIN32)
+        target_link_libraries(subtitle-store-tests PRIVATE advapi32)
+    endif()
     add_executable(profile-tests ProfileTests.cpp Profile.cpp Profile.h)
     target_link_libraries(profile-tests PRIVATE Qt6::Core)
     add_test(NAME profile COMMAND profile-tests)
@@ -215,8 +223,8 @@ add_executable(player-qt main.cpp AppIcon.cpp Playback.cpp Playback.h PlaybackEr
     SubtitleSync.cpp SubtitleSync.h DriftDetect.cpp DriftDetect.h ClipExport.cpp ClipExport.h ClipFormat.cpp ClipFormat.h ClipWatch.cpp ClipWatch.h
     AudioVisualizer.cpp AudioVisualizer.h AudioArtwork.cpp AudioPalette.cpp AudioPalette.h AudioSpectrum.cpp AudioSpectrum.h MediaExtraction.h
     Segments.cpp Segments.h
-    TVmaze.cpp TVmaze.h OpenSubtitles.cpp OpenSubtitles.h OpenSubtitlesStore.cpp OpenSubtitlesStore.h Profile.cpp Profile.h
-    OpenSubtitlesData.cpp OpenSubtitlesData.h
+    TVmaze.cpp TVmaze.h OnlineSubtitles.cpp OnlineSubtitles.h SubtitleStore.cpp SubtitleStore.h Profile.cpp Profile.h
+    SubdlClient.cpp SubdlClient.h SubdlData.cpp SubdlData.h
     FinderTracking.cpp FinderTracking.h Preferences.cpp Preferences.h VideoSurface.cpp VideoSurface.h Smoke.cpp Smoke.h
     MediaTypes.h WindowsIntegration.cpp WindowsIntegration.h DefaultPlayer.cpp DefaultPlayer.h LinuxIntegration.cpp LinuxIntegration.h)
 target_link_libraries(player-qt PRIVATE player-updates local-transcription)
@@ -230,7 +238,7 @@ qt_add_resources(player-qt ui PREFIX "/" FILES Player.qml AudioPresentation.qml 
     WhatsNew.qml RELEASES.md
     InterfaceStyle.qml ControllerRail.qml AppearancePage.qml ControllerPage.qml PlaybackPage.qml
     VideoPage.qml AudioPage.qml EqualizerPresets.qml EqualizerBands.qml EqualizerDialog.qml DefaultPlayerCard.qml
-    SubtitlesPage.qml FinderPage.qml TVmazePage.qml OpenSubtitlesPage.qml OpenSubtitlesPanel.qml NoticeCard.qml
+    SubtitlesPage.qml FinderPage.qml TVmazePage.qml OnlineSubtitlesPage.qml OnlineSubtitlesPanel.qml NoticeCard.qml
     CreateSubtitles.qml SubtitleResult.qml OfflineModels.qml ModelStorage.qml TranscriptionProgress.qml
     HistoryGlyph.qml EmptyHistory.qml HistoryDetails.qml HistoryFiles.qml HistoryUpdate.qml SettingsCard.qml SettingsText.qml SettingsButton.qml
     SettingsCheck.qml SettingsChoice.qml SettingsSegments.qml SettingsSlider.qml SettingsField.qml)

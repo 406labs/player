@@ -68,7 +68,7 @@ QString label(const QString &name) {
     return QString(name).replace(controls, " ").trimmed().left(300);
 }
 
-struct Entry { QString id, name, link; };
+struct Entry { QString id, name, link; bool hearing; int season; };
 
 bool holds(const QJsonObject &file, const Tag &wanted) {
     Tag tag{number(file["season"]), number(file["episode"])};
@@ -78,13 +78,9 @@ bool holds(const QJsonObject &file, const Tag &wanted) {
 }
 
 // One entry for each file that can be used: the wanted episode of a season pack, or every
-// version in an archive. Nothing when the archive can't say which file is the right one.
+// version in an archive. An archive that lists no files holds formats Player can't read.
 QList<Entry> entries(const QJsonObject &subtitle, const Tag &wanted) {
-    QString id = text(subtitle["n_id"]);
-    if (id.isEmpty()) {
-        static const QRegularExpression pattern(R"(/subtitle/([A-Za-z0-9_-]+)(?:\.zip)?(?:\?|$))");
-        id = pattern.match(subtitle["url"].toString()).captured(1);
-    }
+    const QString id = text(subtitle["n_id"]);
     if (!safeId(id)) return {};
     const int episode = number(subtitle["episode"]), first = number(subtitle["episode_from"]), last = number(subtitle["episode_end"]);
     const bool range = first > 0 && last > first;
@@ -96,20 +92,17 @@ QList<Entry> entries(const QJsonObject &subtitle, const Tag &wanted) {
                   : !pack && episode > 0 && episode != wanted.episode) return {};
     }
     const auto files = subtitle["unpack_files"].toArray();
-    if (files.isEmpty()) {
-        if (pack) return {};
-        return {{id, subtitle["name"].toString(), {}}};
-    }
     QList<Entry> list;
     for (const auto &value : files) {
         const auto file = value.toObject();
         const auto name = file["name"].toString(), format = file["format"].toString().toLower();
         if (!suffixes().contains(format.isEmpty() ? QFileInfo(name).suffix().toLower() : format)) continue;
         if (wanted.episode >= 0 && (pack || files.size() > 1) && !holds(file, wanted)) continue;
-        const auto part = text(file["file_n_id"]);
-        // The archive's only file has a simpler address of its own.
-        if (files.size() == 1) list.append({id, name, {}});
-        else if (safeId(part) && !file["url"].toString().isEmpty()) list.append({id + "-" + part, name, file["url"].toString()});
+        const auto part = text(file["file_n_id"]), link = file["url"].toString();
+        // Only the files of a larger archive differ from what SubDL says about all of it.
+        const bool hearing = flag((files.size() > 1 && file.contains("hi") ? file : subtitle)["hi"]);
+        if (safeId(part) && !link.isEmpty()) list.append({id + "-" + part, name, link, hearing,
+            number(file["season"]) > 0 ? number(file["season"]) : number(subtitle["season"])});
         if (list.size() == 100) break;
     }
     return list;
@@ -200,15 +193,16 @@ QString Search::path() const {
 QByteArray Search::query(int page) const {
     QList<QByteArray> fields;
     if (!fileName.isEmpty()) {
-        // Free keys get one AI match a month. The local engine never uses it.
-        fields << field("filename", fileName) << "engine=local";
+        // Any other engine spends the one AI match a free key gets each month, even on a clear
+        // name. Without unpack, SubDL doesn't say which files an archive holds.
+        fields << field("filename", fileName) << "engine=local" << "unpack=1";
     } else {
         if (title.isEmpty()) return {};
         if (episode >= 0 && imdb > 0) fields << "imdb_id=tt" + QByteArray::number(imdb).rightJustified(7, '0');
         else fields << field("film_name", title);
         if (episode >= 0) fields << "type=tv" << "season=" + QByteArray::number(season) << "episode=" + QByteArray::number(episode);
-        if (page > 1) fields << "page=" + QByteArray::number(page);
     }
+    if (page > 1) fields << "page=" + QByteArray::number(page);
     fields << field("languages", languageCode(language)) << "subs_per_page=" + QByteArray::number(PageSize);
     return fields.join('&');
 }
@@ -220,8 +214,13 @@ std::optional<Page> results(const Search &search, const QJsonObject &response, c
     page.title = label(match["title"].toString());
     if (page.title.isEmpty()) page.title = label(response["results"].toArray().first().toObject()["name"].toString());
     Tag wanted{search.season, search.episode};
-    // SubDL reads more file names than Player does, such as anime numbering.
-    if (!search.fileName.isEmpty() && number(match["episode"]) > 0) wanted = {number(match["season"]), number(match["episode"])};
+    // SubDL reads more file names than Player does. Anime often has one number for all seasons.
+    if (!search.fileName.isEmpty()) {
+        if (number(match["episode"]) > 0) wanted = {number(match["season"]), number(match["episode"])};
+        else if (number(match["absolute_episode"]) > 0) wanted = {-1, number(match["absolute_episode"])};
+    }
+    const bool absolute = wanted.season < 0 && wanted.episode > 0;
+    page.guess = match["confidence"].toString() == "low";
 
     const auto subtitles = response["subtitles"].toArray();
     QList<QVariantMap> rows;
@@ -232,10 +231,12 @@ std::optional<Page> results(const Search &search, const QJsonObject &response, c
             const auto name = label(entry.name), release = label(subtitle["release_name"].toString());
             rows.append(QVariantMap{{"id", entry.id}, {"link", entry.link}, {"name", name}, {"release", release.isEmpty() ? name : release},
                                     {"language", search.language}, {"score", score}, {"match", score >= Confident},
-                                    {"hearing", flag(subtitle["hi"])}});
+                                    {"hearing", entry.hearing}, {"later", absolute && entry.season > 1}});
         }
     }
     std::stable_sort(rows.begin(), rows.end(), [](const QVariantMap &a, const QVariantMap &b) {
+        // “Show - 05” is episode 5 of season 1, unless a later season keeps counting.
+        if (a["later"] != b["later"]) return b["later"].toBool();
         return a["score"].toDouble() > b["score"].toDouble();
     });
     page.rows = existing;
@@ -247,7 +248,7 @@ std::optional<Page> results(const Search &search, const QJsonObject &response, c
         seen.insert(id);
         page.rows.append(row);
     }
-    page.more = search.fileName.isEmpty() && subtitles.size() >= PageSize;
+    page.more = number(response["totalPages"]) > number(response["currentPage"]);
     return page;
 }
 

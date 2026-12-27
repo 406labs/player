@@ -1,48 +1,58 @@
         {
-            auto *service = qobject_cast<OpenSubtitles *>(qmlContext(&root)->contextProperty("onlineSubs").value<QObject *>());
+            auto *service = qobject_cast<OnlineSubtitles *>(qmlContext(&root)->contextProperty("onlineSubs").value<QObject *>());
             if (!visitPage("openDownloads", "onlinePanel")) return false;
             auto *panel = root.findChild<QObject *>("onlinePanel");
             auto *settings = item("settingsWindow");
             if (!service || !panel || !settings) return false;
-            OpenSubtitlesFixture fixture(*service);
+            OnlineSubtitlesFixture fixture(*service);
             if (!fixture.directory.isValid()) return false;
             const auto previousSize = window.size();
             window.resize(880, 780);
+            const auto faded = [&] {
+                for (auto *part = item("saveBesideMedia"); part; part = part->parentItem())
+                    if (part->opacity() < 1) return false;
+                return true;
+            };
+            const auto shot = [&](const char *name) {
+                if (output.isEmpty()) return;
+                processSmokeEvents();
+                frame();
+                processSmokeEvents();
+                capture().save(output + "." + name + ".png");
+            };
+
+            // An upgrade deletes the OpenSubtitles key once, waits quietly while the store is locked, and keeps other settings.
+            const auto oldKey = QStringLiteral("openSubtitles/credentialStored");
+            fixture.launch();
+            QSettings().setValue(oldKey, true);
+            fixture.lock(true);
+            fixture.launch();
+            if (!until("a locked store keeps the old key for the next launch, without a word", [&] {
+                return fixture.attempts() == 1 && QSettings().value(oldKey).toBool() && !service->busy() && service->message().isEmpty() && service->status().isEmpty();
+            })) return false;
+            fixture.lock(false);
+            fixture.launch();
+            if (!until("the next launch deletes the old key", [&] { return !QSettings().contains(oldKey) && fixture.attempts() == 2; })) return false;
+            fixture.launch();
+            if (fixture.attempts() != 2) return false;
+
             settings->setProperty("page", 5);
             fixture.storeAvailable = false;
-            if (!until("Settings finishes closing before it opens to OpenSubtitles", [&] { return !settings->isVisible(); })) return false;
+            if (!until("Settings finishes closing before it opens to SubDL", [&] { return !settings->isVisible(); })) return false;
             QMetaObject::invokeMethod(settings, "open");
             if (!until("online settings starts without credentials", [&] {
-                return item("openSubtitlesKey") && item("openSubtitlesKey")->isVisible() && !service->configured();
+                return item("onlineKey") && item("onlineKey")->isVisible() && !service->configured();
             })) return false;
-            if (!until("credentials help aligns with the heading", [&] {
-                auto *heading = item("credentialsHeading");
-                auto *help = item("credentialsHelp");
-                // QML anchors center the item, while Text's boundingRect depends on the font.
-                return heading && help && heading->isVisible() && help->isVisible() &&
-                    qAbs(heading->mapToItem(help, {0, heading->height()/2}).y() - help->height()/2) <= .5;
-            })) return false;
-            if (!until("credentials divider follows the field margins and separates key and login", [&] {
-                auto *divider = item("credentialsDivider");
-                auto *key = item("openSubtitlesKey");
-                auto *username = item("onlineUsername");
-                return divider && key && username &&
-                    divider->isVisible() && divider->width() == username->width() &&
-                    username->mapToItem(divider, {0, 0}).x() == 0 &&
-                    key->mapToItem(divider, {0, key->height()}).y() < 0 &&
-                    username->mapToItem(divider, {0, 0}).y() > divider->height();
-            })) return false;
-            if (!output.isEmpty()) capture().save(output + ".credentials.png");
             click(item("saveBesideMedia"), .5);
             if (!until("online copy preference persists", [&] {
-                return QSettings().value("openSubtitles/saveBesideMedia").toBool();
+                return QSettings().value("subdl/saveBesideMedia").toBool();
             })) return false;
             if (!until("missing secret-tool shows the package to install before entering a key", [&] {
                 auto *warning = item("onlineStorageWarning");
                 return warning && warning->isVisible() &&
                     warning->property("text").toString().contains("sudo apt install libsecret-tools");
             })) return false;
-            auto *keyField = item("openSubtitlesKey");
+            auto *keyField = item("onlineKey");
             keyField->setProperty("text", "bad key");
             click(item("onlineSaveKey"), .5);
             if (!until("malformed keys stay editable without a request", [&] {
@@ -51,276 +61,221 @@
             })) return false;
             keyField->setProperty("text", " key-fixture ");
             click(item("onlineSaveKey"), .5);
-            if (!until("online API key never refills the editor", [&] {
-                return fixture.requests.size() == 1 && fixture.requests.last().rawHeader("Api-Key") == "key-fixture" &&
-                    service->temporary() && !fixture.storedKey() && item("onlineRemember")->isVisible() &&
-                    !item("onlineRemember")->isEnabled() &&
-                    item("openSubtitlesKey")->property("text").toString().isEmpty();
+            if (!until("a key lasts for the session without a credential store and never refills the editor", [&] {
+                return !fixture.requests.isEmpty() && fixture.requests.last().rawHeader("Authorization") == "Bearer key-fixture" &&
+                    fixture.requests.last().url() == QUrl("https://api.subdl.com/api/v2/me") &&
+                    fixture.requests.last().rawHeader("User-Agent") == "Player v1.2.3" &&
+                    service->temporary() && !fixture.stored() && keyField->property("text").toString().isEmpty();
             })) return false;
-            if (!output.isEmpty()) capture().save(output + ".store.png");
-            item("onlineUsername")->setProperty("text", "Viewer");
-            item("onlinePassword")->setProperty("text", "password-fixture");
-            click(item("onlineLogin"), .5);
-            if (!until("online sign-in via secure fields", [&] {
-                return service->signedIn() && service->temporary() && !item("onlineManagePassword")->isEnabled() &&
-                    !service->passwordSaved() && !fixture.storedPassword() && fixture.requests.size() == 2 &&
-                    fixture.requests.last().attribute(QNetworkRequest::RedirectPolicyAttribute).toInt() ==
-                        QNetworkRequest::ManualRedirectPolicy &&
-                    item("onlinePassword")->property("text").toString().isEmpty();
-            })) return false;
+            if (!until("settings finish fading in", faded)) return false;
+            shot("store");
             QMetaObject::invokeMethod(settings, "close");
             if (!until("settings close before the package is installed", [&] { return !item("onlineStorageWarning"); })) return false;
             fixture.storeAvailable = true;
             QMetaObject::invokeMethod(settings, "open");
-            if (!until("reopening settings saves the session key and keeps password storage opt-in", [&] {
-                return item("onlineStorageWarning") && !item("onlineStorageWarning")->isVisible() &&
-                    service->signedIn() && !service->temporary() && fixture.storedKey() && !fixture.storedPassword() &&
-                    item("onlineManagePassword")->isEnabled();
+            if (!until("reopening settings saves the session key and shows today's downloads", [&] {
+                auto *left = item("onlineAllowance");
+                return item("onlineStorageWarning") && !item("onlineStorageWarning")->isVisible() && !service->temporary() && fixture.stored() &&
+                    left && left->isVisible() && left->property("text") == "47 of 50 downloads left today";
             })) return false;
-            fixture.status = 401;
-            service->search("Episode", 0, false, {});
-            if (!until("online rejection keeps API key and account name", [&] {
-                return service->configured() && service->needsSignIn() && service->username() == "Viewer";
-            })) return false;
-            if (!output.isEmpty()) capture().save(output + ".rejected.png");
-            fixture.status = 200;
-            click(item("onlineRemember"), .5);
-            item("onlinePassword")->setProperty("text", "password-fixture");
-            click(item("onlineLogin"), .5);
-            if (!until("explicit opt-in saves the password only in the credential store", [&] {
-                return service->signedIn() && service->passwordSaved() && fixture.storedPassword() &&
-                       !QSettings().contains("openSubtitles/password");
-            })) return false;
-            click(item("onlineManagePassword"), .5);
-            if (!until("forgetting the password preserves the current session", [&] {
-                return service->signedIn() && !service->passwordSaved() && !fixture.storedPassword();
-            })) return false;
-            click(item("onlineManagePassword"), .5);
-            if (!until("already signed in users can enable automatic login", [&] {
-                return item("onlinePassword")->isVisible() && item("onlinePassword")->property("text").toString().isEmpty();
-            })) return false;
-            item("onlinePassword")->setProperty("text", "password-fixture");
-            click(item("onlineLogin"), .5);
-            if (!until("account can opt in without signing out first", [&] {
-                return service->passwordSaved() && fixture.storedPassword();
-            })) return false;
-            const auto sessionIntact = [&] {
-                return service->signedIn() && service->username() == "Viewer" && service->passwordSaved() &&
-                    fixture.storedKey() && fixture.storedPassword();
-            };
+            if (!until("settings finish fading in", faded)) return false;
+            shot("saved");
+            for (const auto &name : QSettings().allKeys())
+                if (QSettings().value(name).toString().contains("key-fixture")) { qCritical() << "FAIL the key is in settings" << name; return false; }
+
             click(item("onlineChangeKey"), .5);
-            keyField = item("openSubtitlesKey");
+            keyField = item("onlineKey");
+            if (!until("key editor opens ready for a replacement", [&] {
+                return keyField->hasActiveFocus() && item("onlineCancelKey")->isVisible();
+            })) return false;
             keyField->setProperty("text", "candidate-fixture");
-            fixture.holdKeyCheck = true;
+            fixture.holdReplies = true;
             const auto beforeCheck = fixture.requests.size();
-            keyField->forceActiveFocus();
             keyPress(Qt::Key_Return);
             service->saveKey("duplicate");
-            if (!until("Return checks the candidate once without the saved session or media details", [&] {
-                if (!service->checkingKey() || fixture.requests.size() != beforeCheck + 1) return false;
-                const auto &req = fixture.requests.last();
-                return req.url() == QUrl("https://api.opensubtitles.com/api/v1/features?query=player") &&
-                    req.rawHeader("Api-Key") == "candidate-fixture" && !req.hasRawHeader("Authorization") &&
-                    req.attribute(QNetworkRequest::RedirectPolicyAttribute).toInt() == QNetworkRequest::ManualRedirectPolicy &&
+            if (!until("Return checks the candidate once", [&] {
+                return service->checkingKey() && fixture.requests.size() == beforeCheck + 1 &&
+                    fixture.requests.last().rawHeader("Authorization") == "Bearer candidate-fixture" &&
                     keyField->property("readOnly").toBool() && !item("onlineSaveKey")->isEnabled() &&
                     item("onlineCancelKey")->isVisible() && item("onlineCancelKey")->isEnabled();
             })) return false;
             click(item("onlineCancelKey"), .5);
-            if (!until("cancelling a key change preserves the signed-in account", [&] {
-                return sessionIntact() && !keyField->isVisible() && keyField->property("text").toString().isEmpty();
+            if (!until("cancelling a key change keeps the saved key", [&] {
+                return service->configured() && fixture.stored() && !keyField->isVisible() && keyField->property("text").toString().isEmpty();
             })) return false;
-            fixture.holdKeyCheck = false;
+            fixture.holdReplies = false;
             click(item("onlineChangeKey"), .5);
-            if (!until("key editor reopens ready for a replacement", [&] {
+            if (!until("key editor reopens ready for another try", [&] {
                 return keyField->hasActiveFocus() && item("onlineCancelKey")->isVisible();
             })) return false;
             keyField->setProperty("text", "candidate-fixture");
-            fixture.featureResponse = R"({"message":"candidate-fixture"})";
-            fixture.redirects = {QUrl("https://untrusted.invalid/features")};
-            for (int code : {401, 403, 0, 429, 503, 302, 200}) {
+            for (int code : {401, 0, 429, 503}) {
                 fixture.status = code;
-                const auto before = fixture.requests.size();
                 click(item("onlineSaveKey"), .5);
-                const bool rejected = code == 401 || code == 403;
-                if (!until(rejected ? "rejected key preserves the saved account and masked input"
-                                    : "unverified key can be retried without replacing credentials", [&] {
-                    return fixture.requests.size() == before + 1 && sessionIntact() && item("onlineKeyError")->isVisible() &&
-                        service->message().contains(rejected ? "rejected" : "verify") &&
-                        !service->message().contains("candidate-fixture") && item("onlineSaveKey")->isEnabled() &&
-                        !keyField->property("readOnly").toBool() && keyField->property("text") == "candidate-fixture";
+                const char *expected = code == 401 ? "rejected this API key" : code == 0 ? "internet connection" : code == 429 ? "Too many requests" : "HTTP 503";
+                if (!until("a key that couldn't be checked stays masked and never replaces the saved one", [&] {
+                    return service->configured() && fixture.stored() && item("onlineKeyError")->isVisible() && service->message().contains(expected) &&
+                        !service->message().contains("fixture") && item("onlineSaveKey")->isEnabled() && keyField->property("text") == "candidate-fixture";
                 })) return false;
-                if (code == 403 && !output.isEmpty()) capture().save(output + ".key-error.png");
+                if (code == 401) shot("key-error");
             }
-            fixture.featureResponse = R"({"data":[]})";
-            keyField->setProperty("text", "key-fixture");
-            const auto beforeRetry = fixture.requests.size();
+            fixture.status = 200;
+            fixture.lock(true);
             click(item("onlineSaveKey"), .5);
-            if (!until("rechecking the saved key retains the session and remembered password", [&] {
-                return fixture.requests.size() == beforeRetry + 1 && sessionIntact() && !keyField->isVisible() &&
-                    !item("onlineKeyError")->isVisible();
+            if (!until("a locked store keeps the saved key and says so", [&] {
+                return !service->busy() && fixture.stored() && service->message().contains("Unlock it") && !service->temporary();
             })) return false;
-            fixture.holdKeyCheck = true;
+            fixture.lock(false);
+            fixture.holdReplies = true;
             service->saveKey("candidate-fixture");
             QMetaObject::invokeMethod(settings, "close");
-            if (!until("closing Settings cancels pending key verification", [&] {
-                return !item("openSubtitlesKey") && sessionIntact();
+            if (!until("closing Settings cancels a pending key check", [&] {
+                return !item("onlineKey") && !service->busy() && fixture.stored();
             })) return false;
-            fixture.holdKeyCheck = false;
+            fixture.holdReplies = false;
+
             window.resize(previousSize);
             QMetaObject::invokeMethod(panel, "open");
             auto *content = panel->property("contentItem").value<QQuickItem *>();
             if (!content) return false;
             auto onlineItem = [content](const char *name) { return content->findChild<QQuickItem *>(name); };
-            if (!until("online download panel shares storage choice", [&] {
+            if (!until("online download panel shares storage choice and shows today's downloads", [&] {
                 return onlineItem("onlineSaveBeside") && onlineItem("onlineSaveBeside")->isVisible() &&
-                    onlineItem("onlineSaveBeside")->property("checked").toBool();
+                    onlineItem("onlineSaveBeside")->property("checked").toBool() &&
+                    onlineItem("onlineAllowanceLeft")->property("text") == "47 of 50 downloads left today";
             })) return false;
             click(onlineItem("onlineSaveBeside"), .5);
             if (!until("online cache-only storage option", [&] {
-                return !QSettings().value("openSubtitles/saveBesideMedia").toBool();
+                return !QSettings().value("subdl/saveBesideMedia", true).toBool();
             })) return false;
-            if (!until("online search opens with a valid session", [&] {
-                return panel->property("opened").toBool() && onlineItem("onlineQuery")->hasActiveFocus();
+            if (!until("online search opens with the file's name", [&] {
+                return panel->property("opened").toBool() && onlineItem("onlineQuery")->hasActiveFocus() &&
+                    onlineItem("onlineQuery")->property("text") == service->suggestion();
             })) return false;
-            onlineItem("onlineQuery")->setProperty("text", "Episode 10");
             auto *alert = onlineItem("onlineAlert");
             fixture.emptySearch = true;
             click(onlineItem("onlineSearchButton"), .5);
             if (!until("empty online search never starts or suggests local generation", [&] {
                 auto *task = qmlContext(&root)->contextProperty("creation").value<QObject *>();
-                return !service->busy() && onlineItem("onlineEmpty")->isVisible() &&
+                return !service->busy() && onlineItem("onlineEmpty")->isVisible() && service->status().contains("for this file") &&
                     !pageShown("createPanel") && task && !task->property("busy").toBool();
             })) return false;
             fixture.emptySearch = false;
-            const auto beforeRedirect = fixture.requests.size();
-            fixture.responses = {301, 200};
-            // Change field order even when the fixture is too small for a movie hash.
-            fixture.redirects = {QUrl("/api/v1/subtitles?query=episode+10&languages=en")};
             click(onlineItem("onlineSearchButton"), .5);
-            if (!until("first page omits page=1 and accepts a same-endpoint query redirect", [&] {
-                return !service->busy() && service->results().size() == 1 && alert && !alert->isVisible() &&
-                    fixture.requests.size() == beforeRedirect + 2 &&
-                    !fixture.requests.at(beforeRedirect).url().query().contains("page=") &&
-                    fixture.requests.last().url().query() == "query=episode+10&languages=en" &&
-                    fixture.requests.last().rawHeader("Authorization") == "Bearer session-fixture";
+            if (!until("the unedited name searches by file, best release first, with only this episode of a pack", [&] {
+                if (service->busy() || service->results().size() != 3 || alert->isVisible() || service->hasMore()) return false;
+                const auto url = fixture.work().last().url();
+                const auto best = service->results()[0].toMap(), pack = service->results()[1].toMap(), weak = service->results()[2].toMap();
+                return url.path() == "/api/v2/files/search" && url.query().contains("engine=local") &&
+                    url.query(QUrl::FullyDecoded).contains("filename=" + QFileInfo(player.mediaPath()).fileName()) &&
+                    best["id"] == "exact-file" && best["match"].toBool() && pack["id"] == "season-two" && pack["match"].toBool() &&
+                    weak["id"] == "weak-file" && !weak["match"].toBool() && service->status().contains("Sample Show");
             })) return false;
-            fixture.responses = {301};
-            fixture.redirects = {QUrl("https://untrusted.invalid/api/v1/subtitles?query=other")};
-            click(onlineItem("onlineSearchButton"), .5);
-            if (!until("cross-host redirect stops before sending credentials and replaces the empty prompt", [&] {
-                return !service->busy() && alert->isVisible() && !onlineItem("onlineEmpty")->isVisible() &&
-                    fixture.requests.size() == beforeRedirect + 3 && service->signedIn() &&
-                    alert->property("text").toString().contains("301") && alert->height() >= 50;
-            })) return false;
-            if (!output.isEmpty()) capture().save(output + ".redirect.png");
-            fixture.responses = {301, 301};
-            fixture.redirects = {QUrl("?query=first"), QUrl("?query=second")};
-            click(onlineItem("onlineSearchButton"), .5);
-            if (!until("a second redirect stops and leaves search available", [&] {
-                return !service->busy() && alert->isVisible() && fixture.requests.size() == beforeRedirect + 5 &&
-                    onlineItem("onlineSearchButton")->isEnabled();
-            })) return false;
-            fixture.status = 401;
-            const auto beforeRejected = fixture.requests.size();
-            click(onlineItem("onlineSearchButton"), .5);
-            auto *password = onlineItem("onlineRecoveryPassword");
-            auto *submit = onlineItem("onlineRecoverySubmit");
-            if (!until("rejected search focuses inline password and keeps the saved account", [&] {
-                return service->needsSignIn() && service->username() == "Viewer" && password && submit &&
-                    fixture.requests.size() == beforeRejected + 2 && !service->passwordSaved() && !fixture.storedPassword() &&
-                    password->hasActiveFocus() && password->property("text").toString().isEmpty() &&
-                    submit->isVisible() && !submit->isEnabled() && !onlineItem("onlineResults")->isVisible();
-            })) return false;
-            if (!output.isEmpty()) capture().save(output + ".signin.png");
-            password->setProperty("text", "wrong-fixture");
-            keyPress(Qt::Key_Return);
-            if (!until("invalid login clears password and displays inline error without retrying", [&] {
-                return !service->busy() && service->needsSignIn() && onlineItem("onlineRecoveryError")->isVisible() &&
-                    password->property("text").toString().isEmpty() && fixture.requests.last().url().path() == "/api/v1/login";
-            })) return false;
-            fixture.storeAvailable = false;
-            service->initialize();
-            if (!until("inline sign-in explains how to enable password storage", [&] {
-                auto *warning = onlineItem("onlineRecoveryStoreProblem");
-                return warning && warning->isVisible() && warning->property("text").toString().contains("sudo apt install libsecret-tools") &&
-                    !onlineItem("onlineRecoveryRemember")->isEnabled();
-            })) return false;
-            if (!output.isEmpty()) capture().save(output + ".signin-store.png");
-            fixture.storeAvailable = true;
-            service->initialize();
-            if (!until("inline sign-in can remember the password once the package is installed", [&] {
-                return !onlineItem("onlineRecoveryStoreProblem")->isVisible() && onlineItem("onlineRecoveryRemember")->isEnabled();
-            })) return false;
-            fixture.status = 200;
-            click(onlineItem("onlineRecoveryRemember"), .5);
-            password->setProperty("text", "password-fixture");
-            click(submit, .5);
-            if (!until("inline sign-in restores query and clears stale rejection", [&] {
-                return service->signedIn() && service->passwordSaved() && service->status().isEmpty() && !password->isVisible() &&
-                    password->property("text").toString().isEmpty() && onlineItem("onlineQuery")->hasActiveFocus() &&
-                    onlineItem("onlineQuery")->property("text") == "Episode 10" && onlineItem("onlineSearchButton")->isEnabled();
-            })) return false;
-            fixture.token = "renewed-session";
-            fixture.responses = {401, 200, 200};
-            const auto beforeSearch = fixture.requests.size();
-            click(onlineItem("onlineSearchButton"), .5);
-            if (!until("expired session signs in once and retries the identical search", [&] {
-                return service->results().size() == 1 && fixture.validLoginBody && fixture.storedPassword() &&
-                    fixture.requests.size() == beforeSearch + 3 &&
-                    fixture.requests.at(beforeSearch).url() == fixture.requests.last().url() &&
-                    fixture.requests.at(beforeSearch).rawHeader("Authorization") == "Bearer session-fixture" &&
-                    fixture.requests.at(beforeSearch+1).url().path() == "/api/v1/login" &&
-                    fixture.requests.last().url().host() == "vip-api.opensubtitles.com" &&
-                    fixture.requests.last().rawHeader("Api-Key") == "key-fixture" &&
-                    fixture.requests.last().rawHeader("Authorization") == "Bearer renewed-session";
-            })) return false;
-            service->more();
-            if (!until("online pagination preserves unique subtitles", [&] {
-                return !service->busy() && !service->hasMore() && service->results().size() == 1 &&
-                    !alert->isVisible() && fixture.requests.last().url().query().contains("page=2");
-            })) return false;
-            onlineItem("onlineResults")->setProperty("currentIndex", 0);
+            onlineItem("onlineResults")->setProperty("currentIndex", 1);
             frame();
-            if (!output.isEmpty()) capture().save(output + ".downloads.png");
-            fixture.status = 406;
-            click(onlineItem("onlineDownload"), .5);
-            if (!until("download allowance error preserves selection and account", [&] {
-                return !service->busy() && service->signedIn() && alert->isVisible() &&
-                    alert->property("text").toString().contains("allowance") &&
-                    onlineItem("onlineDownload")->isEnabled() && fixture.requests.last().url().path() == "/api/v1/download";
-            })) return false;
-            if (!output.isEmpty()) capture().save(output + ".allowance.png");
+            shot("downloads");
+
+            const struct { int code; const char *error; QMap<QByteArray, QByteArray> headers; const char *text; } failures[] = {
+                {401, R"({"error":{"code":"unauthorized"}})", {}, "rejected your API key"},
+                {402, R"({"error":{"code":"pro_required"}})", {}, "paid SubDL plan"},
+                {302, "", {{"Location", "https://untrusted.invalid/"}}, "unexpected address"},
+                {404, R"({"error":"subtitle_not_found"})", {}, "no longer has"},
+                {0, "", {}, "internet connection"},
+                {429, R"({"error":{"code":"quota_exceeded"}})", {{"X-RateLimit-Reset", "7200"}}, "all of today’s SubDL downloads. You get more"}};
+            for (const auto &failure : failures) {
+                fixture.status = failure.code;
+                fixture.error = failure.error;
+                fixture.headers = failure.headers;
+                const auto before = fixture.work().size();
+                click(onlineItem("onlineDownload"), .5);
+                if (!until("a failed download explains itself and keeps the selection and the key", [&] {
+                    return !service->busy() && service->configured() && alert->isVisible() && fixture.work().size() == before + 1 &&
+                        alert->property("title") == "Download failed" && alert->property("text").toString().contains(failure.text) &&
+                        onlineItem("onlineDownload")->isEnabled();
+                })) return false;
+            }
+            if (!service->allowance().startsWith("No downloads left.")) return false;
+            shot("allowance");
             fixture.status = 200;
-            fixture.responses = {401, 200, 200};
-            const auto beforeDownload = fixture.requests.size();
+            fixture.headers = {};
+
+            const auto file = fixture.file;
+            fixture.file = "<html>Sign in</html>";
             click(onlineItem("onlineDownload"), .5);
-            if (!until("download omits credentials, attaches and caches subtitle", [&] {
-                return !panel->property("visible").toBool() && fixture.requests.size() == beforeDownload + 4 &&
-                    fixture.requests.at(beforeDownload+1).url().path() == "/api/v1/login" && fixture.validLoginBody &&
-                    QFileInfo::exists(fixture.directory.filePath("opensubtitles-42.srt")) &&
-                    fixture.requests.last().url().host() == "files.opensubtitles.com" &&
-                    !fixture.requests.last().hasRawHeader("Api-Key") &&
-                    !fixture.requests.last().hasRawHeader("Authorization") && player.subtitles;
+            if (!until("a download that isn't a subtitle is refused and not kept", [&] {
+                return !service->busy() && alert->isVisible() && alert->property("text").toString().contains("no subtitles Player can read") &&
+                    QDir(fixture.directory.path()).isEmpty();
             })) return false;
-            const auto beforeReplay = fixture.requests.size();
-            fixture.responses = {401, 200, 401};
-            service->search("Episode", 0, false, {});
-            if (!until("another rejection after renewal stops without looping", [&] {
-                return !service->busy() && service->needsSignIn() && !service->passwordSaved() &&
-                    fixture.requests.size() == beforeReplay + 3;
+            fixture.file = file;
+            click(onlineItem("onlineDownload"), .5);
+            if (!until("the pack's episode downloads, attaches and is cached", [&] {
+                const auto last = fixture.work().last();
+                return !panel->property("visible").toBool() && QFileInfo::exists(fixture.directory.filePath("subdl-season-two.srt")) &&
+                    last.url() == QUrl("https://dl.subdl.com/subtitle/season/two") &&
+                    last.rawHeader("Authorization") == "Bearer key-fixture" && player.subtitles;
             })) return false;
-            service->signIn("Viewer", "password-fixture", true);
-            if (!until("manual login can re-enable password storage", [&] {
-                return service->signedIn() && service->passwordSaved();
+            QMetaObject::invokeMethod(panel, "open");
+            if (!until("the panel reopens", [&] { return panel->property("opened").toBool() && onlineItem("onlineSearchButton")->isEnabled(); })) return false;
+            click(onlineItem("onlineSearchButton"), .5);
+            if (!until("the search repeats", [&] { return !service->busy() && service->results().size() == 3; })) return false;
+            fixture.otherEpisodes = true;
+            const auto beforePages = fixture.work().size();
+            click(onlineItem("onlineSearchButton"), .5);
+            if (!until("a page with only other episodes leads to the next one", [&] {
+                return !service->busy() && service->results().size() == 3 && !service->hasMore() && fixture.work().size() == beforePages + 2;
             })) return false;
-            service->signOut();
-            if (!until("signing out deletes the saved password and keeps the API key", [&] {
-                return service->configured() && !service->signedIn() && !service->passwordSaved() && !fixture.storedPassword();
+            fixture.otherEpisodes = false;
+            const auto beforeCached = fixture.work().size();
+            service->download(1);
+            if (!until("a cached copy uses no download", [&] {
+                return !panel->property("visible").toBool() && fixture.work().size() == beforeCached;
             })) return false;
+
+            // Subtitles from OpenSubtitles, cached by an earlier version, still load.
+            const auto earlier = fixture.directory.filePath("opensubtitles-42.srt");
+            QFile old(earlier);
+            if (!old.open(QIODevice::WriteOnly) || old.write(file) != file.size()) return false;
+            old.close();
+            if (!player.addSubtitles(earlier)) return false;
+            if (!until("a subtitle cached from OpenSubtitles still loads", [&] {
+                for (const auto &track : player.subtitleTracks)
+                    if (track.toMap()["selected"].toBool() && track.toMap()["title"].toString().contains("opensubtitles-42")) return true;
+                return false;
+            })) { qCritical() << player.subtitleTracks; return false; }
+
+            QMetaObject::invokeMethod(panel, "open");
+            if (!until("the panel opens again", [&] { return panel->property("opened").toBool() && onlineItem("onlineSearchButton")->isEnabled(); })) return false;
+            onlineItem("onlineQuery")->setProperty("text", "Edited title");
+            click(onlineItem("onlineSearchButton"), .5);
+            if (!until("edited text searches by title", [&] {
+                const auto url = fixture.work().last().url();
+                return !service->busy() && service->results().size() == Subdl::PageSize && service->hasMore() &&
+                    url.path() == "/api/v2/subtitles/search" && url.query(QUrl::FullyDecoded).contains("film_name=Edited title") && !url.query().contains("&page=");
+            })) return false;
+            service->searchMore();
+            if (!until("more results never repeat a subtitle", [&] {
+                return !service->busy() && !service->hasMore() && service->results().size() == Subdl::PageSize + 1 &&
+                    !alert->isVisible() && fixture.work().last().url().query().contains("&page=2");
+            })) return false;
+            fixture.holdReplies = true;
+            click(onlineItem("onlineSearchButton"), .5);
+            if (!until("a search waits for its answer", [&] { return service->busy(); })) return false;
+            QMetaObject::invokeMethod(panel, "close");
+            if (!until("closing the panel cancels the search", [&] { return !service->busy() && service->results().isEmpty(); })) return false;
+            fixture.holdReplies = false;
+
+            for (const auto &request : std::as_const(fixture.requests))
+                if (request.url().toString().contains("fixture") || request.url().scheme() != "https" || !request.url().host().endsWith(".subdl.com") ||
+                    request.attribute(QNetworkRequest::RedirectPolicyAttribute).toInt() != QNetworkRequest::ManualRedirectPolicy) {
+                    qCritical("FAIL a request left SubDL or carried the key in its address");
+                    return false;
+                }
             service->saveKey("replacement-fixture");
-            if (!until("verified replacement is written to the credential store", [&] {
-                return service->configured() && !service->temporary() && fixture.storedKey("replacement-fixture");
+            if (!until("a checked replacement is written to the credential store", [&] {
+                return service->configured() && !service->temporary() && fixture.stored("replacement-fixture");
             })) return false;
             service->removeKey();
-            if (!until("removing the API key clears credentials", [&] { return !service->configured(); })) return false;
+            if (!until("removing the API key clears it everywhere", [&] {
+                return !service->configured() && fixture.stored({}) && service->allowance().isEmpty() && !QSettings().value("subdl/credentialStored").toBool();
+            })) return false;
         }
