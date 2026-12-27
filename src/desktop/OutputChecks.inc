@@ -167,7 +167,9 @@
                 QThread::msleep(200);
                 if (!until("playback goes on after the seek", [&] { return !player.paused && player.position > 6.5; })) return false;
                 headlessOutput();
-                if (!until("the recording ends", [&] { return driver() == "null"; })) return false;
+                // The file writer takes sound as fast as it comes, so near the end mpv may have nothing
+                // left to play and never open the null output. The recording is closed once pcm is gone.
+                if (!until("the recording ends", [&] { return driver() != "pcm"; })) return false;
                 QFile recording(path);
                 const auto sound = recording.open(QIODevice::ReadOnly) ? recording.readAll() : QByteArray();
                 const auto start = sound.indexOf("data") + 8;
