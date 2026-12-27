@@ -2,6 +2,8 @@
 
 #include "Playback.h"
 #include "Smoke.h"
+#include "SoakHandles.h"
+#include "SoakLimit.h"
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
@@ -60,7 +62,11 @@ inline bool runPlaybackSoak(QQuickWindow &window, QQuickItem &root, Playback &pl
     QElapsedTimer clock;
     clock.start();
     qint64 last = 0, worst = 0;
-    int cycles = 0, switches = 0, baseline = -1;
+    int cycles = 0, switches = 0;
+    SoakLimit limit;
+    // At the last cycle, and when the limit was set.
+    SoakHandles previous, first;
+    int lastCount = -1;
     auto fail = [&](const char *step) {
         qCritical() << "FAIL soak" << step << "cycle" << cycles << "elapsed_ms" << clock.elapsed()
                     << "position" << player.position << "max_tick_ms" << worst << player.error;
@@ -130,10 +136,31 @@ inline bool runPlaybackSoak(QQuickWindow &window, QQuickItem &root, Playback &pl
         const SoakSample sample;
         ++cycles;
         qInfo() << "SOAK elapsed_ms" << clock.elapsed() << "cycles" << cycles << "switches" << switches
-                << "rss_kib" << sample.rssKiB << "fds_or_handles" << sample.resources << "max_tick_ms" << worst;
-        if (cycles == 4) baseline = sample.resources;
-        if (baseline >= 0 && sample.resources > baseline + 128) return fail("resource growth");
-        if (cycles >= 2 && clock.elapsed() >= seconds * 1000LL) break;
+                << "rss_kib" << sample.rssKiB << "fds_or_handles" << sample.resources << "max_tick_ms" << worst
+                << "since_boot_s" << (clock.msecsSinceReference() + clock.elapsed()) / 1000;
+        const auto handles = SoakHandles::now();
+        // A step before the limit is set can't fail the soak, but it may explain one that does later.
+        if (lastCount >= 0 && qAbs(sample.resources - lastCount) >= 64) {
+            qWarning() << "SOAK step of" << sample.resources - lastCount << "in cycle" << cycles;
+#ifdef Q_OS_WIN
+            qWarning() << "SOAK by kind" << SoakHandles::changes(previous.kinds, handles.kinds)
+                       << "in other processes" << SoakHandles::steps(previous.others, handles.others, 32);
+#endif
+        }
+        lastCount = sample.resources;
+        previous = handles;
+        const auto verdict = limit.add(sample.resources);
+        if (limit.measured()) first = handles;
+        if (limit.undecided()) {
+            qWarning() << "SOAK over the limit of" << limit.limit() << "in cycle" << cycles << "with" << sample.resources;
+#ifdef Q_OS_WIN
+            qWarning() << "SOAK by kind since cycle 4" << SoakHandles::changes(first.kinds, handles.kinds);
+#endif
+        }
+        if (verdict == SoakLimit::Leak) return fail("resource growth");
+        if (verdict == SoakLimit::Back)
+            qWarning() << "SOAK spike: back under the limit of" << limit.limit() << "in cycle" << cycles << "with" << sample.resources;
+        if (cycles >= 2 && clock.elapsed() >= seconds * 1000LL && !limit.undecided()) break;
         player.stepEpisode(cycles % 2 ? 1 : -1);
     } while (true);
     qInfo("PASS playback soak");

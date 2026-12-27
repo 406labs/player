@@ -1,0 +1,81 @@
+#pragma once
+
+#include <QMap>
+#include <QString>
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#include <tlhelp32.h>
+#include <vector>
+#endif
+
+// Helps to explain a step in the number of Player's open handles. Empty except on Windows.
+struct SoakHandles {
+    // Player's own, by kind, such as Event, File or Thread. Sockets are files.
+    QMap<QString, int> kinds;
+    // How many each other process has. If they step at the same time, the cause isn't in Player.
+    QMap<QString, int> others;
+
+    static QMap<QString, int> changes(const QMap<QString, int> &before, const QMap<QString, int> &after) {
+        QMap<QString, int> changes = after;
+        for (auto it = before.cbegin(); it != before.cend(); ++it) changes[it.key()] -= it.value();
+        changes.removeIf([](QMap<QString, int>::iterator it) { return it.value() == 0; });
+        return changes;
+    }
+    // Processes that ran both times and changed by a lot.
+    static QMap<QString, int> steps(const QMap<QString, int> &before, const QMap<QString, int> &after, int least) {
+        QMap<QString, int> steps;
+        for (auto it = after.cbegin(); it != after.cend(); ++it)
+            if (before.contains(it.key()) && qAbs(it.value() - before[it.key()]) >= least) steps[it.key()] = it.value() - before[it.key()];
+        return steps;
+    }
+
+    static SoakHandles now() {
+        SoakHandles now;
+#ifdef Q_OS_WIN
+        now.readKinds();
+        const auto processes = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if (processes == INVALID_HANDLE_VALUE) return now;
+        PROCESSENTRY32W entry{};
+        entry.dwSize = sizeof(entry);
+        for (bool more = Process32FirstW(processes, &entry); more; more = Process32NextW(processes, &entry)) {
+            if (entry.th32ProcessID == GetCurrentProcessId()) continue;
+            const auto process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, entry.th32ProcessID);
+            if (!process) continue;
+            DWORD count = 0;
+            if (GetProcessHandleCount(process, &count))
+                now.others[QString::fromWCharArray(entry.szExeFile) + ' ' + QString::number(entry.th32ProcessID)] = int(count);
+            CloseHandle(process);
+        }
+        CloseHandle(processes);
+#endif
+        return now;
+    }
+private:
+#ifdef Q_OS_WIN
+    void readKinds() {
+        // Windows documents these two calls only in part, so their structures aren't in its headers.
+        struct Entry { HANDLE handle; ULONG_PTR handles, pointers; ULONG access, type, attributes, reserved; };
+        struct Snapshot { ULONG_PTR count, reserved; Entry entries[1]; };
+        struct TypeName { USHORT length, capacity; const wchar_t *text; };
+        using Query = LONG(NTAPI *)(HANDLE, int, void *, ULONG, ULONG *);
+        const auto ntdll = GetModuleHandleW(L"ntdll.dll");
+        const auto process = reinterpret_cast<Query>(GetProcAddress(ntdll, "NtQueryInformationProcess"));
+        const auto object = reinterpret_cast<Query>(GetProcAddress(ntdll, "NtQueryObject"));
+        std::vector<ULONG_PTR> data(1 << 17);
+        ULONG used = 0;
+        if (!process || !object || process(GetCurrentProcess(), 51, data.data(), ULONG(data.size() * sizeof(data[0])), &used) < 0) return;
+        const auto *snapshot = reinterpret_cast<const Snapshot *>(data.data());
+        QMap<ULONG, QString> names;
+        for (ULONG_PTR i = 0; i < snapshot->count; ++i) {
+            const auto &entry = snapshot->entries[i];
+            auto &name = names[entry.type];
+            ULONG_PTR text[128];
+            if (name.isEmpty() && object(entry.handle, 2, text, sizeof(text), &used) >= 0) {
+                const auto *type = reinterpret_cast<const TypeName *>(text);
+                name = QString::fromWCharArray(type->text, type->length / 2);
+            }
+            ++kinds[name.isEmpty() ? QString::number(entry.type) : name];
+        }
+    }
+#endif
+};
