@@ -184,6 +184,9 @@ if(BUILD_TESTING)
     add_executable(profile-tests ProfileTests.cpp Profile.cpp Profile.h)
     target_link_libraries(profile-tests PRIVATE Qt6::Core)
     add_test(NAME profile COMMAND profile-tests)
+    add_executable(delayed-settings-tests DelayedSettingsTests.cpp DelayedSettings.h)
+    target_link_libraries(delayed-settings-tests PRIVATE Qt6::Core)
+    add_test(NAME delayed-settings COMMAND delayed-settings-tests)
     add_executable(tvmaze-tests TVmazeTests.cpp TVmaze.cpp TVmaze.h)
     target_link_libraries(tvmaze-tests PRIVATE Qt6::Network Qt6::Quick)
     add_test(NAME tvmaze COMMAND tvmaze-tests)
@@ -218,7 +221,7 @@ if(BUILD_TESTING)
     add_test(NAME menu-bar COMMAND menu-bar-tests)
     set_tests_properties(menu-bar PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()
-add_executable(player-qt main.cpp AppIcon.cpp Playback.cpp Playback.h PlaybackErrors.cpp PlaybackErrors.h History.cpp History.h Navigation.cpp Navigation.h ABLoop.cpp ABLoop.h
+add_executable(player-qt main.cpp AppIcon.cpp Playback.cpp Playback.h DelayedSettings.h PlaybackErrors.cpp PlaybackErrors.h History.cpp History.h Navigation.cpp Navigation.h ABLoop.cpp ABLoop.h
     DesktopMedia.cpp DesktopMedia.h DesktopMenus.cpp DesktopMenus.h MenuBarStrip.cpp MenuBarStrip.h EditCommands.cpp EditCommands.h SingleInstance.cpp SingleInstance.h
     WindowPlacement.cpp WindowPlacement.h
     AudioWaveform.cpp AudioWaveform.h WaveformBuffer.h

@@ -114,10 +114,6 @@ bool TrackPreferences::remembers(bool audio) {
     return settings.value(switchKey(audio), settings.value("playbackSettings/rememberTrackChoices", true)).toBool();
 }
 
-void TrackPreferences::setRemembers(bool audio, bool on) {
-    QSettings().setValue(switchKey(audio), on);
-}
-
 void TrackPreferences::clear(bool audio) {
     QSettings().remove(settingsKey(audio));
 }

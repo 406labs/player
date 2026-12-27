@@ -12,6 +12,5 @@ public:
     static QString summary(bool audio);
     // Whether new files start with the last choice. Audio and subtitles each have a switch.
     static bool remembers(bool audio);
-    static void setRemembers(bool audio, bool on);
     static void clear(bool audio);
 };

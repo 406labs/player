@@ -2276,6 +2276,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
 #endif
 #include "PlaybackKeysChecks.inc"
 #include "WheelVolumeChecks.inc"
+#include "SettingsSaveChecks.inc"
 #include "IdleCursorChecks.inc"
         {
             // The press that gives the keys back shares the picture with the double click.
