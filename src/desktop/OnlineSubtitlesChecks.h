@@ -96,24 +96,29 @@ public:
         if (status != 200) return new Reply(this, status, error, headers, holdReplies);
         if ((path == "/api/v2/files/search" || path == "/api/v2/subtitles/search") && emptySearch)
             return new Reply(this, 200, R"({"status":true,"match":null,"subtitles":[]})", headers, holdReplies);
+        // Without unpack=1 SubDL doesn't list an archive's files.
+        if (path == "/api/v2/files/search" && !url.query().contains("unpack=1"))
+            return new Reply(this, 200, R"({"status":true,"totalPages":1,"currentPage":1,"match":null,"subtitles":[{"n_id":"season","full_season":true,"season":1}]})", headers, holdReplies);
         if (path == "/api/v2/files/search" && otherEpisodes && !url.query().contains("&page=2"))
             return new Reply(this, 200, R"({"status":true,"totalPages":2,"currentPage":1,"match":{"title":"Sample Show","season":1,"episode":2,"confidence":"high"},"subtitles":[
-                {"n_id":"other","release_name":"Sample.Show.S01E03","season":1,"episode":3,"match_score":0.5,"unpack_files":[{"file_n_id":"file","name":"other.srt","url":"/subtitle/other/file"}]}]})", headers, holdReplies);
+                {"n_id":"other","release_name":"Sample.Show.S01E03","season":1,"episode":3,"match_score":0.5,"unpack_files":[{"file_n_id":"file","name":"other.srt","url":"/subtitle/other/file?api_key=key-fixture"}]}]})", headers, holdReplies);
         if (path == "/api/v2/files/search")
             return new Reply(this, 200, R"({"status":true,"totalPages":1,"currentPage":1,"match":{"title":"Sample Show","season":1,"episode":2,"confidence":"high"},"subtitles":[
-                {"n_id":"weak","release_name":"Sample.Show.S01E02.HDTV-OTHER","name":"weak.srt","match_score":0.41,"hi":true,"unpack_files":[{"file_n_id":"file","name":"weak.srt","url":"/subtitle/weak/file"}]},
-                {"n_id":"exact","release_name":"Sample.Show.S01E02.1080p.WEB-GROUP","name":"exact.srt","match_score":0.94,"unpack_files":[{"file_n_id":"file","name":"exact.srt","url":"/subtitle/exact/file"}]},
+                {"n_id":"weak","release_name":"Sample.Show.S01E02.HDTV-OTHER","name":"weak.srt","match_score":0.41,"hi":true,"unpack_files":[{"file_n_id":"file","name":"weak.srt","url":"/subtitle/weak/file?api_key=key-fixture"}]},
+                {"n_id":"exact","release_name":"Sample.Show.S01E02.1080p.WEB-GROUP","name":"exact.srt","match_score":0.94,"unpack_files":[{"file_n_id":"file","name":"exact.srt","url":"/subtitle/exact/file?api_key=key-fixture"}]},
                 {"n_id":"season","release_name":"Sample.Show.S01.1080p.WEB-GROUP","match_score":0.83,"full_season":true,"season":1,"unpack_files":[
-                    {"file_n_id":"one","name":"Sample.Show.S01E01.srt","season":1,"episode":1,"url":"/subtitle/season/one"},
-                    {"file_n_id":"two","name":"Sample.Show.S01E02.srt","season":1,"episode":2,"url":"/subtitle/season/two"}]}]})", headers, holdReplies);
+                    {"file_n_id":"one","name":"Sample.Show.S01E01.srt","season":1,"episode":1,"url":"/subtitle/season/one?api_key=key-fixture"},
+                    {"file_n_id":"two","name":"Sample.Show.S01E02.srt","season":1,"episode":2,"url":"/subtitle/season/two?api_key=key-fixture"}]}]})", headers, holdReplies);
         if (path == "/api/v2/subtitles/search") {
             // A full first page, then one that repeats a row and adds one.
             const bool second = url.query().contains("&page=2");
             QByteArray rows;
             for (int i = second ? 29 : 0; i < (second ? 31 : Subdl::PageSize); ++i)
-                rows += (rows.isEmpty() ? "" : ",") + QByteArray(R"({"n_id":"title)") + QByteArray::number(i) + R"(","release_name":"Release )" + QByteArray::number(i) + R"(","unpack_files":[{"file_n_id":"file","name":"a.srt","url":"/subtitle/title/file"}]})";
+                rows += (rows.isEmpty() ? "" : ",") + QByteArray(R"({"n_id":"title)") + QByteArray::number(i) + R"(","release_name":"Release )" + QByteArray::number(i) + R"(","unpack_files":[{"file_n_id":"file","name":"a.srt","url":"/subtitle/title/file?api_key=key-fixture"}]})";
             return new Reply(this, 200, R"({"status":true,"results":[{"name":"Episode"}],"totalPages":2,"currentPage":)" + QByteArray(second ? "2" : "1") + R"(,"subtitles":[)" + rows + "]}", headers, holdReplies);
         }
+        // SubDL refuses this address for most subtitles and still counts a download.
+        if (path.endsWith("/download")) return new Reply(this, 409, R"({"status":false,"error":"not_a_single_file"})");
         if (path == "/subtitle/season/two")
             return new Reply(this, 200, file, headers, holdReplies);
         return new Reply(this, 404, {});
