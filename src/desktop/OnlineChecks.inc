@@ -261,7 +261,10 @@
             click(onlineItem("onlineSearchButton"), .5);
             if (!until("a search waits for its answer", [&] { return service->busy(); })) return false;
             QMetaObject::invokeMethod(panel, "close");
-            if (!until("closing the panel cancels the search", [&] { return !service->busy() && service->results().isEmpty(); })) return false;
+            if (!until("closing the panel cancels the search", [&] {
+                // The panel takes every click until it has faded out.
+                return !panel->property("visible").toBool() && !service->busy() && service->results().isEmpty();
+            })) return false;
             fixture.holdReplies = false;
 
             for (const auto &request : std::as_const(fixture.requests))
