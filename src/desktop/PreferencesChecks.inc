@@ -194,16 +194,39 @@
             if (!until("layout reset restores visible buttons", [&] {
                 return rail->height() == 48 && rail->findChild<QQuickItem *>("previous")->isVisible();
             })) return false;
-            const auto hasSharedControls = [&] {
-                return item("rememberVolume") || item("rememberTrackChoices") || item("resetSettings");
+            const auto settingsCard = [](QQuickItem *control) {
+                while (control && control->metaObject()->indexOfProperty("contents") < 0) control = control->parentItem();
+                return control;
             };
+            const auto sameCard = [&](const char *a, const char *b) {
+                auto *card = settingsCard(item(a));
+                return card && card == settingsCard(item(b));
+            };
+            // Settings scrolls to a control reached with the keyboard, so tests scroll before they click.
+            const auto scrollTo = [&](QQuickItem *control) {
+                auto *scroll = item("settingsScroll");
+                if (!control || !scroll) return false;
+                // Lay out earlier changes first, so nothing moves the control after the scroll.
+                processSmokeEvents();
+                frame();
+                control->forceActiveFocus(Qt::TabFocusReason);
+                return until("Settings scrolls to the control", [&] {
+                    const auto box = control->mapRectToItem(scroll, control->boundingRect());
+                    return control->isVisible() && box.top() >= 0 && box.bottom() <= scroll->height();
+                });
+            };
+            if (!until("the Playback group has no General page", [&] { return item("videoSettings") && !item("generalSettings"); })) return false;
             click(item("videoSettings"), .5);
             if (!until("Video contains only video settings", [&] {
                 auto *video = item("makeDefault"), *status = item("defaultPlayerStatus");
                 return video && status && status->isVisible() && status->width() > 0 &&
                     video->isVisible() && !video->isEnabled() && !item("makeAudioDefault") &&
                     item("videoCompletionChoice") && !item("audioCompletionChoice") &&
-                    item("timelinePreviews") && item("autoIntro") && !item("visualizer_horizon") && !hasSharedControls();
+                    item("timelinePreviews") && item("autoIntro") && !item("visualizer_horizon") &&
+                    !item("rememberVolume") && !item("rememberAudioChoice") && !item("rememberSubtitleChoice") &&
+                    item("restoreVideoButton") && !item("restoreAudioButton");
+            }) || !until("the default video player has a card of its own", [&] {
+                return settingsCard(item("makeDefault")) && !sameCard("makeDefault", "videoCompletionChoice");
             }) || !shot("playback")) return false;
             const auto defaultFolder = qualityPrefs->screenshotFolder();
             const auto customFolder = QFileInfo(originalFile).absolutePath();
@@ -242,24 +265,40 @@
                 for (auto *tile : {horizon, mixtape, orbit, jelly}) {
                     if (!tile || !tile->isVisible() || tile->width() < 160 || tile->height() < 50) return false;
                     const auto corner = tile->mapToScene({tile->width(), tile->height()});
-                    if (corner.x() > window.width() || corner.y() > window.height()) return false;
+                    if (corner.x() > window.width() || corner.y() > window.height() ||
+                        tile->mapToItem(item("settingsScroll"), QPointF()).y() < 0) return false;
                 }
                 return horizon->x() == orbit->x() && mixtape->x() == jelly->x() &&
                     horizon->y() == mixtape->y() && orbit->y() == jelly->y() &&
                     horizon->x() + horizon->width() < mixtape->x() && horizon->y() + horizon->height() < orbit->y();
             };
             click(item("audioSettings"), .5);
-            if (!until("Audio defaults to Horizon in a two-by-two visualizer grid", [&] {
+            if (!until("Audio opens with its defaults", [&] {
                 auto *audio = item("makeAudioDefault"), *status = item("defaultAudioPlayerStatus");
                 return audio && status && status->isVisible() && status->width() > 0 && audio->isVisible() &&
-                    !audio->isEnabled() && !item("makeDefault") && !item("timelinePreviews") && !item("autoIntro") && !hasSharedControls() &&
-                    item("audioCompletionChoice") && !item("videoCompletionChoice") &&
-                    visualizerGridFits() && item("visualizer_horizon")->property("chosen").toBool() &&
+                    !audio->isEnabled() && !item("makeDefault") && !item("timelinePreviews") && !item("autoIntro") &&
+                    item("audioCompletionChoice") && !item("videoCompletionChoice") && item("visualizer_horizon")->property("chosen").toBool() &&
                     prefs->property("audioColors") == "original" && item("audioColors")->property("current").toInt() == 0 &&
                     item("visualizerIntensity") && item("visualizerIntensity")->property("current").toInt() == 1 &&
                     item("evenLoudness") && !item("evenLoudness")->property("checked").toBool() && !player.loudness.enabled();
             }) || !shot("audio-settings")) return false;
-            // The card sits below the visualizer, outside the default window.
+            if (!until("Audio lists its settings in order, with the visualizer last", [&] {
+                double bottom = -1;
+                for (auto name : {"makeAudioDefault", "audioCompletionChoice", "crossfadeSlider", "rememberVolume", "evenLoudness",
+                                  "equalizerSounds", "rememberAudioChoice", "clearAudioChoice", "visualizer_horizon", "restoreAudioButton"}) {
+                    auto *control = item(name);
+                    if (!control || control->mapToScene({}).y() <= bottom) return false;
+                    bottom = control->mapToScene({}).y();
+                }
+                return true;
+            }) || !until("related audio settings share a card", [&] {
+                return !sameCard("makeAudioDefault", "audioCompletionChoice") && sameCard("audioCompletionChoice", "crossfadeSlider") &&
+                    sameCard("rememberVolume", "evenLoudness") && sameCard("evenLoudness", "equalizerSounds") &&
+                    !sameCard("equalizerSounds", "rememberAudioChoice") && !sameCard("crossfadeSlider", "rememberVolume");
+            }) || !until("crossfade that is off says what it needs", [&] {
+                return !item("crossfadeSlider")->isEnabled() &&
+                    item("crossfadeHint")->property("text") == QStringLiteral("Crossfade needs “Always load next”.");
+            })) return false;
             QMetaObject::invokeMethod(item("evenLoudness"), "click");
             if (!until("evening out loudness is saved and reaches playback", [&] {
                 return item("evenLoudness")->property("checked").toBool() && prefs->property("evenLoudness").toBool() &&
@@ -270,6 +309,8 @@
                 return player.audioPolicy() == "always" && player.videoPolicy() == "never" &&
                     QSettings().value("audioCompletion") == "always";
             }) || !shot("audio-autoplay")) return false;
+            const auto intensityChoice = [&](const char *name) { return visualChild(item("visualizerIntensity"), name); };
+            if (!scrollTo(intensityChoice("segmentIntense")) || !until("the visualizers fill a two-by-two grid", visualizerGridFits)) return false;
             click(item("visualizer_mixtape"), .5);
             if (!until("Mixtape is saved without changing the video", [&] {
                 return QSettings().value("playbackSettings/audioView") == "mixtape" &&
@@ -352,11 +393,20 @@
                 }
                 for (const char *policy : {"ask", "history", "never"}) {
                     player.setAudioPolicy(policy);
-                    if (!until("crossfade names the setting it needs", [&] {
-                        return item("crossfadeHint")->property("text").toString().contains("Always load next") && item("crossfadeSlider")->isEnabled();
+                    if (!until("crossfade is disabled, names the setting it needs and keeps its length", [&] {
+                        return !item("crossfadeSlider")->isEnabled() && labelled("crossfadeValue", "5 s") &&
+                            labelled("crossfadeHint", QStringLiteral("Crossfade needs “Always load next”. Your 5 s setting is saved.")) &&
+                            QSettings().value("playbackSettings/crossfade") == 5;
                     })) return false;
                 }
+                if (!shot("crossfade-disabled")) return false;
+                click(item("crossfadeSlider"), .9);
                 player.setAudioPolicy("always");
+                if (!until("crossfade returns with its saved length", [&] {
+                    return item("crossfadeSlider")->isEnabled() && labelled("crossfadeValue", "5 s") &&
+                        QSettings().value("playbackSettings/crossfade") == 5 &&
+                        item("crossfadeHint")->property("text").toString().startsWith("Blends");
+                })) return false;
                 // The bands come from a Repeater, so they are only in the visual tree.
                 const auto band = [&](const char *key, const char *part = "Slider") {
                     return visualChild(window.contentItem(), (QByteArray("equalizer") + key + part).constData());
@@ -382,7 +432,7 @@
                 };
                 sound("segmentFlat")->forceActiveFocus(Qt::TabFocusReason);
                 if (!until("the equalizer starts flat without bands", [&] {
-                    return inView(item("equalizerHint")) && labelled("equalizerHint", "Leave the sound unchanged.") &&
+                    return inView(item("equalizerHint")) && labelled("equalizerHint", "Videos and music. Flat makes no adjustment.") &&
                         inView(sound("segmentCustom")) && sound("segmentFlat")->property("active").toBool() &&
                         band("Bass") && !band("Bass")->isVisible() && prefs->property("equalizer") == "flat";
                 }) || !shot("equalizer-flat")) return false;
@@ -396,7 +446,7 @@
                 }) || !shot("equalizer-hover")) return false;
                 pointer(item("equalizerHint"), .5, QEvent::MouseMove);
                 if (!until("leaving the presets restores the selected description", [&] {
-                    return labelled("equalizerHint", "Leave the sound unchanged.");
+                    return labelled("equalizerHint", "Videos and music. Flat makes no adjustment.");
                 })) return false;
                 keyPress(Qt::Key_Left);
                 if (!until("keyboard focus explains Custom without opening the bands", [&] {
@@ -414,7 +464,7 @@
                 keyPress(Qt::Key_Return);
                 if (!until("Enter applies the previewed preset", [&] {
                     return prefs->property("equalizer") == "night" && player.soundPlaying(AudioEqualizer::preset("night")) &&
-                        labelled("equalizerHint", "Lift quiet dialogue and soften loud effects.");
+                        labelled("equalizerHint", "Videos and music. Lift quiet dialogue and soften loud effects.");
                 })) return false;
                 if (!choose("segmentCustom") || !until("Custom shows five bands at zero and scrolls them into view", [&] {
                     return prefs->property("equalizer") == "custom" && band("Bass")->isVisible() && band("Treble")->isVisible() &&
@@ -559,39 +609,106 @@
             if (!until("intro preference is saved", [&] {
                 return QSettings().value("segments/intro").toBool();
             })) return false;
-            click(item("generalSettings"), .5);
-            if (!until("General contains the shared settings and playback reset", [&] {
-                return item("rememberVolume") && !item("audioCompletionChoice") && !item("videoCompletionChoice") && item("rememberTrackChoices") &&
-                    item("resetSettings") && !item("languageChoiceInput") && !item("rememberedSubtitles") &&
-                    !item("makeDefault") && !item("makeAudioDefault") &&
-                    !item("visualizer_horizon") && !item("timelinePreviews") && !item("autoIntro");
-            }) || !shot("general")) return false;
-            click(item("rememberVolume"), .5);
-            click(item("rememberTrackChoices"), .5);
-            if (!until("General saves volume and track preferences", [&] {
+            const auto italian = QVariantMap{{"language", "it"}}, spanish = QVariantMap{{"language", "es"}};
+            QSettings().setValue("trackChoices/audio", italian);
+            QSettings().setValue("trackChoices/subtitles", spanish);
+            qualityPrefs->setScreenshotFolder(customFolder);
+            qualityPrefs->setClipFolder(customFolder);
+            if (!scrollTo(item("restoreVideoButton")) || !until("the note about what a restore button resets scrolls along", [&] {
+                auto *footer = item("restoreVideo"), *scroll = item("settingsScroll");
+                return footer->height() > 40 && footer->mapToItem(scroll, {0, footer->height()}).y() <= scroll->height();
+            }) || !shot("video-restore")) return false;
+            click(item("restoreVideoButton"), .5);
+            if (!until("Video restores its own defaults, including intros and folders", [&] {
+                return prefs->property("previews").toBool() && !prefs->property("rememberAspect").toBool() &&
+                    prefs->property("quality").toInt() == 0 && player.videoPolicy() == "ask" && !QSettings().value("segments/intro").toBool() &&
+                    !qualityPrefs->customScreenshotFolder() && !qualityPrefs->customClipFolder();
+            }) || !until("restoring Video leaves Audio and Subtitles alone", [&] {
+                QSettings settings;
+                return player.audioPolicy() == "always" && prefs->property("audioView") == "mixtape" &&
+                    prefs->property("crossfade").toInt() == 5 && prefs->property("evenLoudness").toBool() &&
+                    settings.value("trackChoices/audio") == italian && settings.value("trackChoices/subtitles") == spanish;
+            })) return false;
+            click(item("audioSettings"), .5);
+            if (!until("Audio shows the last audio choice", [&] {
+                return item("lastAudioChoice") && item("lastAudioChoice")->property("text") == "Last choice: Italian" &&
+                    item("clearAudioChoice")->isEnabled() && item("rememberAudioChoice")->property("checked").toBool();
+            }) || !scrollTo(item("clearAudioChoice"))) return false;
+            click(item("clearAudioChoice"), .5);
+            if (!until("clearing the audio choice keeps the subtitle one", [&] {
+                return item("lastAudioChoice")->property("text") == "Last choice: File default" && !item("clearAudioChoice")->isEnabled() &&
+                    !QSettings().contains("trackChoices/audio") && QSettings().value("trackChoices/subtitles") == spanish;
+            })) return false;
+            QSettings().setValue("trackChoices/audio", italian);
+            click(item("videoSettings"), .5);
+            click(item("audioSettings"), .5);
+            if (!until("Audio reopens with the audio choice", [&] {
+                return item("lastAudioChoice") && item("lastAudioChoice")->property("text") == "Last choice: Italian";
+            }) || !scrollTo(item("rememberVolume"))) return false;
+            click(item("rememberVolume"), .02);
+            if (!scrollTo(item("rememberAudioChoice"))) return false;
+            click(item("rememberAudioChoice"), .02);
+            if (!until("Audio saves volume and its own remember switch", [&] {
                 QSettings settings;
                 return !settings.value("playbackSettings/rememberVolume", true).toBool() &&
-                    !settings.value("playbackSettings/rememberTrackChoices", true).toBool();
+                    !settings.value("playbackSettings/rememberAudioChoice", true).toBool() &&
+                    settings.value("playbackSettings/rememberSubtitleChoice", true).toBool() &&
+                    item("lastAudioChoice")->property("text") == "Last choice: Italian (not in use)";
+            }) || !shot("audio-choice-off") || !scrollTo(item("restoreAudioButton")) || !shot("audio-restore")) return false;
+            click(item("restoreAudioButton"), .5);
+            if (!until("Audio restores its own defaults", [&] {
+                QSettings settings;
+                return prefs->property("rememberVolume").toBool() && prefs->property("rememberAudioChoice").toBool() &&
+                    player.audioPolicy() == "ask" && !settings.contains("trackChoices/audio") &&
+                    item("lastAudioChoice")->property("text") == "Last choice: File default"
+                    && settings.value("playbackSettings/audioView") == "horizon"
+                    && settings.value("playbackSettings/audioColors") == "original"
+                    && settings.value("playbackSettings/audioIntensity") == "normal"
+                    && settings.value("playbackSettings/crossfade") == 0 && settings.value("playbackSettings/equalizer") == "flat"
+                    && !settings.value("playbackSettings/evenLoudness").toBool() && !player.loudness.enabled()
+                    && settings.value("playbackSettings/equalizerMids") == 0;
+            }) || !until("restoring Audio leaves the subtitle choice alone", [&] {
+                return QSettings().value("trackChoices/subtitles") == spanish;
             })) return false;
-            click(item("resetSettings"), .5);
-            if (!until("one reset restores General, Video and Audio defaults", [&] {
-                return prefs->property("rememberVolume").toBool() && prefs->property("rememberTrackChoices").toBool() &&
-                    prefs->property("previews").toBool() && !prefs->property("rememberAspect").toBool() &&
-                    player.videoPolicy() == "ask" && player.audioPolicy() == "ask" &&
-                    !QSettings().value("segments/intro").toBool()
-                    && QSettings().value("playbackSettings/audioView") == "horizon"
-                    && QSettings().value("playbackSettings/audioColors") == "original"
-                    && QSettings().value("playbackSettings/audioIntensity") == "normal"
-                    && QSettings().value("playbackSettings/crossfade") == 0 && QSettings().value("playbackSettings/equalizer") == "flat"
-                    && !QSettings().value("playbackSettings/evenLoudness").toBool() && !player.loudness.enabled()
-                    && QSettings().value("playbackSettings/equalizerMids") == 0;
-            })) return false;
+            {
+                // A profile from a version with one switch for both. Preferences changes its player's
+                // rendering, so load it with another one.
+                QSettings saved;
+                for (auto key : {"rememberAudioChoice", "rememberSubtitleChoice"}) saved.remove(QStringLiteral("playbackSettings/") + key);
+                saved.setValue("playbackSettings/rememberTrackChoices", false);
+                PreviewImages images;
+                Playback spare(&images, history, true);
+                Preferences moved(spare);
+                const bool off = !moved.property("rememberAudioChoice").toBool() && !moved.property("rememberSubtitleChoice").toBool() &&
+                    moved.trackSummary(false) == "Spanish";
+                saved.remove("playbackSettings/rememberTrackChoices");
+                for (auto key : {"rememberAudioChoice", "rememberSubtitleChoice"}) saved.setValue(QStringLiteral("playbackSettings/") + key, true);
+                if (!off) {
+                    qCritical("FAIL both remember switches start with the value of the old one");
+                    return false;
+                }
+                qInfo("PASS both remember switches start with the value of the old one");
+            }
             click(item("subtitleSettings"), .5);
             if (!until("Subtitles shows the preferred language and remembered playback choice", [&] {
                 return item("subtitleSizeSlider") && item("subtitleSizeSlider")->isVisible() &&
                     item("subtitleSizeSlider")->property("snapMode") == 0 &&
                     item("languageChoiceInput") && item("languageChoiceInput")->property("currentIndex") == 0 &&
-                    item("rememberedSubtitles") && item("rememberedSubtitles")->isVisible();
+                    item("lastSubtitleChoice") && item("lastSubtitleChoice")->property("text") == "Last choice: Spanish" &&
+                    sameCard("languageChoice", "rememberSubtitleChoice") && !item("rememberAudioChoice");
+            })) return false;
+            click(item("rememberSubtitleChoice"), .02);
+            if (!until("Subtitles saves its own remember switch", [&] {
+                QSettings settings;
+                return !settings.value("playbackSettings/rememberSubtitleChoice", true).toBool() &&
+                    settings.value("playbackSettings/rememberAudioChoice", true).toBool() &&
+                    item("lastSubtitleChoice")->property("text") == "Last choice: Spanish (not in use)";
+            })) return false;
+            click(item("rememberSubtitleChoice"), .02);
+            click(item("clearSubtitleChoice"), .5);
+            if (!until("Subtitles clears its last choice", [&] {
+                return QSettings().value("playbackSettings/rememberSubtitleChoice").toBool() && !QSettings().contains("trackChoices/subtitles") &&
+                    item("lastSubtitleChoice")->property("text") == "Last choice: File default";
             })) return false;
             {
                 auto *card = item("offlineModels");
@@ -630,7 +747,7 @@
                 if (!until("the recommended model can be restored", [&] {
                     return QSettings().value("transcription/choice") == "recommended" && control("linkModel-turbo");
                 })) return false;
-                auto *reset = item("resetSubtitles");
+                auto *reset = item("resetSubtitleAppearance");
                 reset->forceActiveFocus(Qt::TabFocusReason);
                 if (!until("the keyboard reaches the appearance reset", [&] { return inView(reset); })) return false;
             }
@@ -656,20 +773,35 @@
             })) return false;
             prefs->setProperty("overrideASS", true);
             if (!until("explicit ASS override", [&] { return assMode() == "force"; })) return false;
-            click(item("resetSubtitles"), .5);
-            if (!until("subtitle reset restores original styles", [&] {
-                return number("sub-font-size") == 40 && number("sub-pos") == 100 && assMode() == "no";
+            auto *fixes = qobject_cast<SubtitleSync *>(qmlContext(&root)->contextProperty("subtitleSync").value<QObject *>());
+            if (!fixes) return false;
+            fixes->setSuggestFixes(false);
+            fixes->setAutoFix(true);
+            qualityPrefs->setSubtitleLanguage(2);
+            click(item("resetSubtitleAppearance"), .5);
+            if (!until("Reset appearance restores original styles and nothing else", [&] {
+                return number("sub-font-size") == 40 && number("sub-pos") == 100 && assMode() == "no" &&
+                    qualityPrefs->subtitleLanguage() == 2 && !fixes->suggestsFixes();
             })) return false;
+            prefs->setProperty("subtitleSize", 52.);
+            prefs->setProperty("rememberSubtitleChoice", false);
+            QSettings().setValue("trackChoices/audio", italian);
+            QSettings().setValue("trackChoices/subtitles", spanish);
+            if (!scrollTo(item("restoreSubtitlesButton")) || !shot("subtitles-restore")) return false;
+            click(item("restoreSubtitlesButton"), .5);
+            if (!until("Subtitles restores its own defaults and keeps the audio choice", [&] {
+                return number("sub-font-size") == 40 && qualityPrefs->subtitleLanguage() == -1 && fixes->suggestsFixes() && !fixes->autoFixes() &&
+                    prefs->property("rememberSubtitleChoice").toBool() && !QSettings().contains("trackChoices/subtitles") &&
+                    QSettings().value("trackChoices/audio") == italian;
+            })) return false;
+            QSettings().remove("trackChoices/audio");
             const bool hasFinder = FinderTracking::offered();
             auto *finder = item("finderSettings");
             if (!until("Finder appears only on macOS and KDE", [&] {
                 return finder && finder->isVisible() == hasFinder;
             })) return false;
             item("updatesSettings")->forceActiveFocus();
-            if (!keyPress(Qt::Key_Down) || !until("Down enters Playback at General", [&] {
-                return popup->property("page").toInt() == 9;
-            })) return false;
-            if (!keyPress(Qt::Key_Down) || !until("Down selects Video", [&] {
+            if (!keyPress(Qt::Key_Down) || !until("Down enters Playback at Video", [&] {
                 return popup->property("page").toInt() == 2;
             })) return false;
             if (!keyPress(Qt::Key_Down) || !until("Down selects Audio", [&] {
@@ -765,6 +897,8 @@
             window.resize(660, 360);
             prefs->setProperty("appearance", QVariantMap{{"mode", 1}});
             click(item("audioSettings"), .5);
+            if (!until("compact Audio settings open", [&] { return dialog->property("opened").toBool() && item("visualizer_jellyfish"); }) ||
+                !shot("audio-compact-top") || !scrollTo(item("visualizer_jellyfish"))) return false;
             if (!until("compact settings fit both visualizer rows and the last integration", [&] {
                 auto *last = item("tvmazeSettings");
                 auto *hint = item("evenLoudnessHint");

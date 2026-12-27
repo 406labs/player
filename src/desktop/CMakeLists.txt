@@ -173,17 +173,22 @@ if(BUILD_TESTING)
     # Run by hand, with a real SubDL key.
     add_executable(subdl-live EXCLUDE_FROM_ALL SubdlLive.cpp SubdlClient.cpp SubdlClient.h SubdlData.cpp SubdlData.h)
     target_link_libraries(subdl-live PRIVATE Qt6::Network)
-    # Run by hand, because it uses the real credential store under names of its own.
+    # Run by hand on Windows and Linux, where it uses the real credential store under names of
+    # its own. On macOS it makes a temporary keychain.
     add_executable(subtitle-store-tests SubtitleStoreTests.cpp SubtitleStore.cpp SubtitleStore.h Profile.cpp Profile.h)
     target_link_libraries(subtitle-store-tests PRIVATE Qt6::Core)
     if(APPLE)
         target_link_libraries(subtitle-store-tests PRIVATE "-framework Security" "-framework CoreFoundation")
+        add_test(NAME subtitle-store COMMAND subtitle-store-tests)
     elseif(WIN32)
         target_link_libraries(subtitle-store-tests PRIVATE advapi32)
     endif()
     add_executable(profile-tests ProfileTests.cpp Profile.cpp Profile.h)
     target_link_libraries(profile-tests PRIVATE Qt6::Core)
     add_test(NAME profile COMMAND profile-tests)
+    add_executable(delayed-settings-tests DelayedSettingsTests.cpp DelayedSettings.h)
+    target_link_libraries(delayed-settings-tests PRIVATE Qt6::Core)
+    add_test(NAME delayed-settings COMMAND delayed-settings-tests)
     add_executable(tvmaze-tests TVmazeTests.cpp TVmaze.cpp TVmaze.h)
     target_link_libraries(tvmaze-tests PRIVATE Qt6::Network Qt6::Quick)
     add_test(NAME tvmaze COMMAND tvmaze-tests)
@@ -218,10 +223,10 @@ if(BUILD_TESTING)
     add_test(NAME menu-bar COMMAND menu-bar-tests)
     set_tests_properties(menu-bar PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()
-add_executable(player-qt main.cpp AppIcon.cpp Playback.cpp Playback.h PlaybackErrors.cpp PlaybackErrors.h History.cpp History.h Navigation.cpp Navigation.h ABLoop.cpp ABLoop.h
+add_executable(player-qt main.cpp AppIcon.cpp Playback.cpp Playback.h DelayedSettings.h PlaybackErrors.cpp PlaybackErrors.h History.cpp History.h Navigation.cpp Navigation.h ABLoop.cpp ABLoop.h
     DesktopMedia.cpp DesktopMedia.h DesktopMenus.cpp DesktopMenus.h MenuBarStrip.cpp MenuBarStrip.h EditCommands.cpp EditCommands.h SingleInstance.cpp SingleInstance.h
     WindowPlacement.cpp WindowPlacement.h
-    AudioWaveform.cpp AudioWaveform.h WaveformBuffer.h
+    AudioWaveform.cpp AudioWaveform.h WaveformBuffer.h AudioDecoder.cpp AudioDecoder.h
     AudioEqualizer.cpp AudioEqualizer.h Crossfade.cpp Crossfade.h SleepTimer.cpp SleepTimer.h Loudness.cpp Loudness.h
     SubtitleSync.cpp SubtitleSync.h DriftDetect.cpp DriftDetect.h ClipExport.cpp ClipExport.h ClipFormat.cpp ClipFormat.h ClipWatch.cpp ClipWatch.h
     AudioVisualizer.cpp AudioVisualizer.h AudioArtwork.cpp AudioPalette.cpp AudioPalette.h AudioSpectrum.cpp AudioSpectrum.h MediaExtraction.h
@@ -239,8 +244,8 @@ qt_add_resources(player-qt ui PREFIX "/" FILES Player.qml AudioPresentation.qml 
     Timeline.qml Tools.qml Episodes.qml PipHandles.qml History.qml Navigation.qml Preferences.qml Shortcuts.qml UpdatesPage.qml
     OnDemand.qml KeyNames.qml PlaybackMenu.qml
     WhatsNew.qml RELEASES.md
-    InterfaceStyle.qml ControllerRail.qml AppearancePage.qml ControllerPage.qml PlaybackPage.qml
-    VideoPage.qml AudioPage.qml EqualizerPresets.qml EqualizerBands.qml EqualizerDialog.qml DefaultPlayerCard.qml
+    InterfaceStyle.qml ControllerRail.qml AppearancePage.qml ControllerPage.qml
+    VideoPage.qml AudioPage.qml EqualizerPresets.qml EqualizerBands.qml EqualizerDialog.qml DefaultPlayerCard.qml CompletionChoice.qml TrackChoice.qml RestoreDefaults.qml
     SubtitlesPage.qml FinderPage.qml TVmazePage.qml OnlineSubtitlesPage.qml OnlineSubtitlesPanel.qml NoticeCard.qml
     CreateSubtitles.qml SubtitleResult.qml OfflineModels.qml ModelStorage.qml TranscriptionProgress.qml
     HistoryGlyph.qml EmptyHistory.qml HistoryDetails.qml HistoryFiles.qml HistoryUpdate.qml SettingsCard.qml SettingsText.qml SettingsButton.qml

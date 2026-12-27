@@ -1,26 +1,83 @@
 #include "SubtitleStore.h"
 #include "Profile.h"
+#include <QSettings>
+
+#if !defined(Q_OS_WIN)
+// What the user sees in the system's own list of saved passwords.
+static QString label(SubtitleStore::Service service) {
+    return QStringLiteral("%1 %2").arg(Profile::isDev() ? "Player Dev" : "Player",
+                                       service == SubtitleStore::Service::SubDL ? "SubDL" : "OpenSubtitles");
+}
+#endif
 
 #if defined(Q_OS_MACOS)
+#include <QMutex>
 #include <Security/Security.h>
 
 namespace SubtitleStore {
+QT_WARNING_PUSH
+QT_WARNING_DISABLE_DEPRECATED
+// Null for the user's own keychains.
+static SecKeychainRef keychain = nullptr;
+void useKeychain(SecKeychainRef other) { keychain = other; }
+
+// Quiet turns prompts off for the whole process, so nothing else may use the keychain meanwhile.
+static QMutex access;
+
+// While one exists, macOS returns an error where it would ask for a password or permission.
+class Quiet {
+    const QMutexLocker<QMutex> lock{&access};
+    Boolean before = true;
+public:
+    Quiet() {
+        SecKeychainGetUserInteractionAllowed(&before);
+        SecKeychainSetUserInteractionAllowed(false);
+    }
+    ~Quiet() { SecKeychainSetUserInteractionAllowed(before); }
+};
+
+static bool unlocked() {
+    SecKeychainStatus state = 0;
+    return SecKeychainGetStatus(keychain, &state) == errSecSuccess && (state & kSecUnlockStateStatus);
+}
+QT_WARNING_POP
+
 // Each edition keeps its own items. The original Swift Player's item has the same service as
-// the release build's for OpenSubtitles, but the account "credentials", so it's never touched.
-static CFMutableDictionaryRef keychainQuery(const QString &credential, Service service) {
-    const bool subdl = service == Service::SubDL;
+// the release build's for OpenSubtitles, but this account.
+static const CFStringRef originalAccount = CFSTR("credentials");
+
+static CFStringRef account(Service service) { return service == Service::SubDL ? CFSTR("SubDL") : CFSTR("OpenSubtitles"); }
+
+static CFMutableDictionaryRef keychainQuery(const QString &credential, Service service, CFStringRef account) {
     auto query = CFDictionaryCreateMutable(nullptr, 0, &kCFTypeDictionaryKeyCallBacks,
                                            &kCFTypeDictionaryValueCallBacks);
-    const auto name = (credential + (subdl ? ".subdl" : ".opensubtitles")).toCFString();
+    const auto name = (credential + (service == Service::SubDL ? ".subdl" : ".opensubtitles")).toCFString();
     CFDictionarySetValue(query, kSecClass, kSecClassGenericPassword);
     CFDictionarySetValue(query, kSecAttrService, name);
-    CFDictionarySetValue(query, kSecAttrAccount, subdl ? CFSTR("SubDL") : CFSTR("OpenSubtitles"));
+    CFDictionarySetValue(query, kSecAttrAccount, account);
     CFRelease(name);
+    if (keychain) {
+        const void *only[] = {keychain};
+        const auto list = CFArrayCreate(nullptr, only, 1, &kCFTypeArrayCallBacks);
+        CFDictionarySetValue(query, kSecMatchSearchList, list);
+        CFRelease(list);
+    }
     return query;
 }
 
+// The name Keychain Access shows. Without one it shows the service.
+static CFMutableDictionaryRef named(Service service) {
+    auto attributes = CFDictionaryCreateMutable(nullptr, 0, &kCFTypeDictionaryKeyCallBacks,
+                                                &kCFTypeDictionaryValueCallBacks);
+    const auto label = ::label(service).toCFString();
+    CFDictionarySetValue(attributes, kSecAttrLabel, label);
+    CFRelease(label);
+    return attributes;
+}
+
 Found read(const QString &credential, Service service, QByteArray &data) {
-    auto query = keychainQuery(credential, service);
+    const QMutexLocker lock(&access);
+    auto query = keychainQuery(credential, service, account(service));
     CFDictionarySetValue(query, kSecReturnData, kCFBooleanTrue);
     CFTypeRef result = nullptr;
     const OSStatus status = SecItemCopyMatching(query, &result);
@@ -31,20 +88,28 @@ Found read(const QString &credential, Service service, QByteArray &data) {
     return Found::Yes;
 }
 
+static bool erase(const QString &credential, Service service, CFStringRef account) {
+    auto query = keychainQuery(credential, service, account);
+    const OSStatus status = SecItemDelete(query);
+    CFRelease(query);
+    return status == errSecSuccess || status == errSecItemNotFound;
+}
+
 bool write(const QString &credential, Service service, const QByteArray &data) {
-    auto query = keychainQuery(credential, service);
-    if (data.isEmpty()) {
-        const OSStatus status = SecItemDelete(query);
-        CFRelease(query);
-        return status == errSecSuccess || status == errSecItemNotFound;
-    }
+    const QMutexLocker lock(&access);
+    if (data.isEmpty()) return erase(credential, service, account(service));
+    auto query = keychainQuery(credential, service, account(service));
     CFDataRef value = data.toCFData();
-    auto attributes = CFDictionaryCreateMutable(nullptr, 0, &kCFTypeDictionaryKeyCallBacks,
-                                                 &kCFTypeDictionaryValueCallBacks);
+    auto attributes = named(service);
     CFDictionarySetValue(attributes, kSecValueData, value);
     OSStatus status = SecItemUpdate(query, attributes);
     if (status == errSecItemNotFound) {
         CFDictionarySetValue(query, kSecValueData, value);
+        CFDictionarySetValue(query, kSecAttrLabel, CFDictionaryGetValue(attributes, kSecAttrLabel));
+        if (keychain) {
+            CFDictionaryRemoveValue(query, kSecMatchSearchList);
+            CFDictionarySetValue(query, kSecUseKeychain, keychain);
+        }
         status = SecItemAdd(query, nullptr);
     }
     CFRelease(attributes);
@@ -53,14 +118,29 @@ bool write(const QString &credential, Service service, const QByteArray &data) {
     return status == errSecSuccess;
 }
 
+// macOS lets Player delete an item that another app of the same name made, such as an earlier
+// Player.app. It refuses when the user renamed one of them, and the item stays.
 bool forget(const QString &credential, Service service) {
-    // Changing a locked keychain would ask for its password.
-    SecKeychainStatus state = 0;
-QT_WARNING_PUSH
-QT_WARNING_DISABLE_DEPRECATED
-    const bool unlocked = SecKeychainGetStatus(nullptr, &state) == errSecSuccess && (state & kSecUnlockStateStatus);
-QT_WARNING_POP
-    return unlocked && write(credential, service, {});
+    const Quiet quiet;
+    return unlocked() && erase(credential, service, account(service));
+}
+
+static bool forgetOriginal() {
+    const Quiet quiet;
+    return unlocked() && erase(Profile::release().credential, Service::OpenSubtitles, originalAccount);
+}
+
+// Names the SubDL item 1.11.0 saved. It leaves the key alone and doesn't read it, because a
+// build other than the one that saved it would need permission for that.
+static bool nameSubdl() {
+    const Quiet quiet;
+    if (!unlocked()) return false;
+    auto query = keychainQuery(Profile::credential(), Service::SubDL, account(Service::SubDL));
+    auto attributes = named(Service::SubDL);
+    const OSStatus status = SecItemUpdate(query, attributes);
+    CFRelease(attributes);
+    CFRelease(query);
+    return status == errSecSuccess || status == errSecItemNotFound;
 }
 }
 
@@ -149,9 +229,7 @@ static Found search(const QString &credential, Service service) {
 bool write(const QString &credential, Service service, const QByteArray &data) {
     // secret-tool also fails when there's nothing to clear.
     if (data.isEmpty()) return secretTool(credential, service, {"clear"}, nullptr) || search(credential, service) == Found::No;
-    const auto label = QStringLiteral("--label=%1 %2").arg(Profile::isDev() ? "Player Dev" : "Player",
-                                                            service == Service::SubDL ? "SubDL" : "OpenSubtitles");
-    return secretTool(credential, service, {"store", label}, nullptr, data);
+    return secretTool(credential, service, {"store", "--label=" + label(service)}, nullptr, data);
 }
 
 bool forget(const QString &credential, Service service) {
@@ -173,11 +251,38 @@ bool load(QByteArray &key) {
 
 bool save(const QByteArray &key) { return write(Profile::credential(), Service::SubDL, key); }
 
-// Player also clears the profile it replaced. Player Dev leaves the release build's alone.
-bool forgetOpenSubtitles() {
-    bool forgotten = forget(Profile::credential(), Service::OpenSubtitles);
+// Set by versions up to 1.10 while the credential store held an OpenSubtitles key.
+static const auto oldStoredKey = QStringLiteral("openSubtitles/credentialStored");
+
+#if defined(Q_OS_MACOS)
+// 1.11.0 already cleared that setting, so the rest of the clean-up has one of its own. It holds
+// the credential's name, because Player Dev copies the release build's settings.
+static const auto tidiedKey = QStringLiteral("subdl/keychainTidied");
+
+bool tidyDue(const QSettings &settings) {
+    return settings.value(oldStoredKey).toBool() || settings.value(tidiedKey).toString() != Profile::credential();
+}
+#else
+bool tidyDue(const QSettings &settings) { return settings.value(oldStoredKey).toBool(); }
+#endif
+
+void setTidied(QSettings &settings) {
+    settings.remove(oldStoredKey);
+#if defined(Q_OS_MACOS)
+    settings.setValue(tidiedKey, Profile::credential());
+#endif
+}
+
+// Player also clears the profile it replaced, and on macOS the original app's item. The original
+// Linux app had no online subtitles. Player Dev leaves everything that isn't its own alone.
+bool tidy() {
+    bool done = forget(Profile::credential(), Service::OpenSubtitles);
     if (Profile::movesCredentials())
-        for (const auto &earlier : Profile::credentialFallbacks()) forgotten = forget(earlier, Service::OpenSubtitles) && forgotten;
-    return forgotten;
+        for (const auto &earlier : Profile::credentialFallbacks()) done = forget(earlier, Service::OpenSubtitles) && done;
+#if defined(Q_OS_MACOS)
+    if (!Profile::isDev()) done = forgetOriginal() && done;
+    done = nameSubdl() && done;
+#endif
+    return done;
 }
 }

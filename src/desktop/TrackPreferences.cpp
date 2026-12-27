@@ -10,8 +10,8 @@ QString settingsKey(bool audio) {
     return audio ? "trackChoices/audio" : "trackChoices/subtitles";
 }
 
-bool enabled(const QSettings &settings) {
-    return settings.value("playbackSettings/rememberTrackChoices", true).toBool();
+QString switchKey(bool audio) {
+    return audio ? "playbackSettings/rememberAudioChoice" : "playbackSettings/rememberSubtitleChoice";
 }
 
 // Only carry semantic choices between files. A track ID, codec or release-specific
@@ -36,8 +36,8 @@ QVariantMap preference(const QVariantMap &track) {
 
 void TrackPreferences::remember(bool audio, const QVariantMap &track) {
     if (!audio && track.value("generated").toBool()) return;
+    if (!remembers(audio)) return;
     QSettings settings;
-    if (!enabled(settings)) return;
     auto choice = preference(track);
     if (!audio && track.isEmpty()) choice.insert("off", true);
     if (choice.isEmpty()) settings.remove(settingsKey(audio));
@@ -55,9 +55,8 @@ QString TrackPreferences::subtitleLanguage() {
 
 QString TrackPreferences::defaultSubtitleLanguage() {
     const auto language = subtitleLanguage();
-    QSettings settings;
-    if (!language.isEmpty() || !enabled(settings)) return language;
-    return settings.value(settingsKey(false)).toMap().value("language").toString();
+    if (!language.isEmpty() || !remembers(false)) return language;
+    return QSettings().value(settingsKey(false)).toMap().value("language").toString();
 }
 
 int TrackPreferences::preferred(bool audio, const QVariantList &tracks, const QString &savedKey) {
@@ -69,8 +68,7 @@ int TrackPreferences::preferred(bool audio, const QVariantList &tracks, const QS
         }
     }
 
-    QSettings settings;
-    auto choice = enabled(settings) ? settings.value(settingsKey(audio)).toMap() : QVariantMap{};
+    auto choice = remembers(audio) ? QSettings().value(settingsKey(audio)).toMap() : QVariantMap{};
     if (!audio && choice.value("off").toBool()) return 0;
     if (!audio) {
         const auto language = subtitleLanguage().section('-', 0, 0);
@@ -110,6 +108,12 @@ QString TrackPreferences::summary(bool audio) {
     return parts.join(QStringLiteral(" \u00b7 "));
 }
 
-void TrackPreferences::clear() {
-    QSettings().remove("trackChoices");
+bool TrackPreferences::remembers(bool audio) {
+    QSettings settings;
+    // One switch covered both until it was split. Each new one starts with its value.
+    return settings.value(switchKey(audio), settings.value("playbackSettings/rememberTrackChoices", true)).toBool();
+}
+
+void TrackPreferences::clear(bool audio) {
+    QSettings().remove(settingsKey(audio));
 }

@@ -135,7 +135,8 @@ Preferences::Preferences(Playback &player) : player(player) {
     previews = settings.value("previews", true).toBool();
     rememberAspect = settings.value("rememberAspect", false).toBool();
     player.setRememberAspect(rememberAspect);
-    rememberTrackChoices = settings.value("rememberTrackChoices", true).toBool();
+    rememberAudioChoice = TrackPreferences::remembers(true);
+    rememberSubtitleChoice = TrackPreferences::remembers(false);
     subtitleFont = settings.value("subtitleFont", "sans-serif").toString();
     auto number = [this](const char *name, double value, double minimum, double maximum) {
         bool valid;
@@ -166,7 +167,8 @@ Preferences::Preferences(Playback &player) : player(player) {
         settings.setValue("rememberAspect", rememberAspect);
         this->player.setRememberAspect(rememberAspect);
         settings.setValue("rememberVolume", rememberVolume);
-        settings.setValue("rememberTrackChoices", rememberTrackChoices);
+        settings.setValue("rememberAudioChoice", rememberAudioChoice);
+        settings.setValue("rememberSubtitleChoice", rememberSubtitleChoice);
         if (!previews) this->player.clearPreview();
     });
     connect(this, &Preferences::styleChanged, this, [this] {
@@ -238,7 +240,7 @@ void Preferences::applyPosition() {
         appliedPosition = pos;
 }
 
-void Preferences::resetSubtitles() {
+void Preferences::resetSubtitleAppearance() {
     subtitleFont = "sans-serif";
     subtitleSize = 40;
     subtitleOutline = 2;
@@ -252,8 +254,8 @@ QString Preferences::trackSummary(bool audio) const {
     return TrackPreferences::summary(audio);
 }
 
-void Preferences::clearTrackChoices() {
-    TrackPreferences::clear();
+void Preferences::clearTrackChoice(bool audio) {
+    TrackPreferences::clear(audio);
 }
 
 QStringList Preferences::subtitleLanguages() const {
@@ -342,9 +344,18 @@ void Preferences::setClipFolder(const QString &folder) {
     emit clipFolderChanged();
 }
 
-void Preferences::resetPlayback() {
+void Preferences::restoreVideo() {
     setScreenshotFolder({});
     setClipFolder({});
+    quality = 0;
+    emit qualityChanged();
+    previews = true;
+    rememberAspect = false;
+    player.setVideoPolicy("ask");
+    emit playbackChanged();
+}
+
+void Preferences::restoreAudio() {
     audioView = "horizon";
     audioColors = "original";
     audioIntensity = "normal";
@@ -352,17 +363,20 @@ void Preferences::resetPlayback() {
     equalizer = "flat";
     custom = {};
     evenLoudness = false;
-    quality = 0;
-    emit qualityChanged();
-    rememberVolume = previews = rememberTrackChoices = true;
-    rememberAspect = false;
-    clearTrackChoices();
-    setSubtitleLanguage(-1);
+    rememberVolume = rememberAudioChoice = true;
+    clearTrackChoice(true);
     // Restore launch defaults without changing the volume of the current session.
     QSettings defaults;
     defaults.remove("volume");
     defaults.remove("unmuted");
-    player.setVideoPolicy("ask");
     player.setAudioPolicy("ask");
     emit playbackChanged();
+}
+
+void Preferences::restoreSubtitles() {
+    rememberSubtitleChoice = true;
+    clearTrackChoice(false);
+    setSubtitleLanguage(-1);
+    emit playbackChanged();
+    resetSubtitleAppearance();
 }

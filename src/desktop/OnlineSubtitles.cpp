@@ -30,8 +30,6 @@ const auto besideKey = QStringLiteral("subdl/saveBesideMedia");
 const auto storedKey = QStringLiteral("subdl/credentialStored");
 // How many pages one click may ask for while none has anything new.
 constexpr int EmptyPages = 5;
-// Set by versions up to 1.10 while the credential store held an OpenSubtitles key.
-const auto oldStoredKey = QStringLiteral("openSubtitles/credentialStored");
 }
 
 // What became of a downloaded or cached subtitle, once its files are written.
@@ -53,11 +51,11 @@ OnlineSubtitles::OnlineSubtitles(Playback &player, bool headless) : player(playe
 #endif
         readCredential = SubtitleStore::load;
         writeCredential = SubtitleStore::save;
-        eraseOpenSubtitles = SubtitleStore::forgetOpenSubtitles;
+        tidyStore = SubtitleStore::tidy;
         client = std::make_unique<SubdlClient>(new QNetworkAccessManager(this), Updates::version());
         cacheDirectory = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/Subtitles";
         // Startup has better things to do first.
-        QTimer::singleShot(5000, this, &OnlineSubtitles::forgetOpenSubtitles);
+        QTimer::singleShot(5000, this, &OnlineSubtitles::tidy);
     }
 #ifdef Q_OS_MACOS
     if (!headless) {
@@ -86,12 +84,12 @@ OnlineSubtitles::OnlineSubtitles(Playback &player, bool headless) : player(playe
     connect(&player, &Playback::mediaReady, this, &OnlineSubtitles::changed);
 }
 
-// If the store is locked, the setting stays and the next launch tries again. There's nothing
-// for the user to do, so nothing is said either way.
-void OnlineSubtitles::forgetOpenSubtitles() {
-    if (!eraseOpenSubtitles || !settings.value(oldStoredKey).toBool()) return;
-    inBackground(this, eraseOpenSubtitles, [this](bool forgotten) {
-        if (forgotten) settings.remove(oldStoredKey);
+// If the store is locked, the next launch tries again. There's nothing for the user to do, so
+// nothing is said either way.
+void OnlineSubtitles::tidy() {
+    if (!tidyStore || !SubtitleStore::tidyDue(settings)) return;
+    inBackground(this, tidyStore, [this](bool done) {
+        if (done) SubtitleStore::setTidied(settings);
     });
 }
 

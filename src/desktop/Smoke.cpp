@@ -85,7 +85,7 @@
 // switches Settings pages over the playing video.
 int runPresentationSmoke(QQuickWindow &window, QQuickItem &root, Playback &player) {
     auto *settings = root.findChild<QQuickItem *>("settingsWindow");
-    const char *pages[] = {"controllerSettings", "generalSettings", "videoSettings", "audioSettings",
+    const char *pages[] = {"controllerSettings", "videoSettings", "audioSettings",
                            "subtitleSettings", "onlineSettings", "tvmazeSettings", "appearanceSettings"};
     auto *first = root.findChild<QQuickItem *>(pages[0]);
     if (!settings || !first || first->window() != &window) return 2;
@@ -553,18 +553,20 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             return !player.paused && scale() == "bilinear" && (softwareVideo ? !card("leaf", "Efficient") : card("leaf", "Efficient"));
         })) return false;
         if (!output.isEmpty()) capture().save(output + ".efficient.png");
-        if (!space() || !space() || !space() || !until("rapid toggles end paused", [&] {
+        if (!space() || !space()) return false;
+        // Start before each action, which can take a while to return after its card shows.
+        QElapsedTimer elapsed;
+        elapsed.start();
+        if (!space() || !until("rapid toggles end paused", [&] {
             int paused = 0;
             return player.paused && card("pause", "Paused")
                 && mpv_get_property(player.handle(), "pause", MPV_FORMAT_FLAG, &paused) >= 0 && paused;
         })) return false;
-        QElapsedTimer elapsed;
-        elapsed.start();
         if (!until("pause card remains visible before replacement", [&] {
             return elapsed.elapsed() >= 900 && card("pause", "Paused");
         })) return false;
-        player.setVolume(45);
         elapsed.restart();
+        player.setVolume(45);
         if (!until("latestIndicatorOutlivesPreviousTimer", [&] {
             return elapsed.elapsed() >= 800 && card("volume", "Volume 45%", true);
         })) return false;
@@ -1242,6 +1244,36 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         if (!closeTools()) return false;
         if (!keyPress(Qt::Key_Up) || !until("Up raises volume after closing popover", [&] { return volumeIs(55); })) return false;
         if (!keyPress(Qt::Key_Down) || !until("Down lowers volume", [&] { return volumeIs(50); })) return false;
+        // With a boost, a louder volume waits for the sound that mpv has buffered.
+        const auto heard = [&] {
+            double actual = -1;
+            mpv_get_property(player.handle(), "volume", MPV_FORMAT_DOUBLE, &actual);
+            return qRound(actual);
+        };
+        const auto bass = AudioEqualizer::preset("bass");
+        player.setEqualizer(bass);
+        player.togglePause();
+        if (!until("Bass boost plays", [&] { return !player.paused && player.soundPlaying(bass); })) return false;
+        QElapsedTimer waiting;
+        waiting.start();
+        player.setVolume(100);
+        if (!until("a louder volume follows the buffered sound", [&] { return volumeIs(100); })) return false;
+        // mpv buffers 200 ms.
+        if (waiting.elapsed() < 200) { qCritical() << "The volume rose before the buffered sound had played" << waiting.elapsed(); return false; }
+        player.setVolume(50);
+        if (!until("a boost lets the volume down", [&] { return volumeIs(50); })) return false;
+        player.togglePause();
+        if (!until("pause with a boost", [&] { return player.paused; })) return false;
+        player.setVolume(100);
+        waiting.start();
+        if (!until("buffered sound keeps the volume while paused", [&] { return waiting.elapsed() > 600; })) return false;
+        if (heard() != 50) { qCritical("The volume rose while paused"); return false; }
+        player.togglePause();
+        if (!until("the volume rises after resuming", [&] { return !player.paused && volumeIs(100); })) return false;
+        player.togglePause();
+        player.setVolume(50);
+        player.setEqualizer({});
+        if (!until("paused again without a boost", [&] { return player.paused && volumeIs(50); })) return false;
 
         // Read the five-bit frame counter drawn by smoke.sh. A whole-second
         // cache key, a stale image or a one-frame seek error changes the code.
@@ -2284,6 +2316,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
 #endif
 #include "PlaybackKeysChecks.inc"
 #include "WheelVolumeChecks.inc"
+#include "SettingsSaveChecks.inc"
 #include "IdleCursorChecks.inc"
         {
             // The press that gives the keys back shares the picture with the double click.
@@ -2684,7 +2717,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             // Equal-length cues turn into identical rectangles if fallback fails.
             // 国 has many more bright pixels than the single stroke in 一.
             const QDir cjk(QFileInfo(originalFile).dir().filePath("CJK"));
-            qualityPrefs->resetSubtitles();
+            qualityPrefs->resetSubtitleAppearance();
             player.open(cjk.filePath("Embedded.mkv"));
             if (!until("embedded Chinese subtitles loaded", [&] {
                 return player.loaded && player.title == "Embedded.mkv" && player.subtitleTracks.size() == 1;
@@ -2713,7 +2746,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             qualityPrefs->setProperty("subtitleFont", "Courier New");
             if (!player.addSubtitles(cjk.filePath("Chinese.srt")) ||
                 !differentGlyphs("external Chinese SRT with a Latin font")) return false;
-            qualityPrefs->resetSubtitles();
+            qualityPrefs->resetSubtitleAppearance();
         }
         {
             // A busy window hears late where playback stopped. A clip marked there still starts at that time.

@@ -125,6 +125,13 @@
                 if (!until("Audio settings open during music", [&] {
                     return item(button.constData()) && item(button.constData())->isVisible();
                 })) return false;
+                // The visualizers come last, so Settings scrolls to the one the keyboard reaches.
+                item(button.constData())->forceActiveFocus(Qt::TabFocusReason);
+                if (!until("Audio settings scroll to the visualizer", [&] {
+                    auto *tile = item(button.constData()), *scroll = item("settingsScroll");
+                    const auto box = tile->mapRectToItem(scroll, tile->boundingRect());
+                    return box.top() >= 0 && box.bottom() <= scroll->height();
+                })) return false;
                 click(item(button.constData()), .5);
                 if (!until("audio choice applies immediately and preserves playback state", [&] {
                     auto *scene = item("audioVisualizer");

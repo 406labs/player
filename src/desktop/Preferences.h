@@ -2,9 +2,9 @@
 
 #include <QByteArray>
 #include <QObject>
-#include <QSettings>
 #include <QVariantMap>
 #include "AudioEqualizer.h"
+#include "DelayedSettings.h"
 
 class Playback;
 
@@ -31,7 +31,8 @@ class Preferences final : public QObject {
     // Where clips exported straight from the menu go.
     Q_PROPERTY(QString clipFolder READ clipFolder WRITE setClipFolder NOTIFY clipFolderChanged)
     Q_PROPERTY(bool customClipFolder READ customClipFolder NOTIFY clipFolderChanged)
-    Q_PROPERTY(bool rememberTrackChoices MEMBER rememberTrackChoices NOTIFY playbackChanged)
+    Q_PROPERTY(bool rememberAudioChoice MEMBER rememberAudioChoice NOTIFY playbackChanged)
+    Q_PROPERTY(bool rememberSubtitleChoice MEMBER rememberSubtitleChoice NOTIFY playbackChanged)
     Q_PROPERTY(QStringList subtitleLanguages READ subtitleLanguages CONSTANT)
     Q_PROPERTY(int subtitleLanguage READ subtitleLanguage WRITE setSubtitleLanguage NOTIFY subtitleLanguageChanged)
     Q_PROPERTY(QString subtitleFont MEMBER subtitleFont NOTIFY styleChanged)
@@ -46,8 +47,11 @@ class Preferences final : public QObject {
 public:
     explicit Preferences(Playback &player);
     void powerSourceChanged(bool battery);
-    Q_INVOKABLE void resetSubtitles();
-    Q_INVOKABLE void resetPlayback();
+    Q_INVOKABLE void resetSubtitleAppearance();
+    // Each covers what this class keeps for one Settings tab.
+    Q_INVOKABLE void restoreVideo();
+    Q_INVOKABLE void restoreAudio();
+    Q_INVOKABLE void restoreSubtitles();
     Q_INVOKABLE void chooseScreenshotFolder();
     QString screenshotFolder() const;
     bool customScreenshotFolder() const { return !screenshotOverride.isEmpty(); }
@@ -60,7 +64,7 @@ public:
     Q_INVOKABLE void setCustomBand(int band, int gain);
     Q_INVOKABLE void resetCustomBands();
     Q_INVOKABLE QString trackSummary(bool audio) const;
-    Q_INVOKABLE void clearTrackChoices();
+    Q_INVOKABLE void clearTrackChoice(bool audio);
     QStringList subtitleLanguages() const;
     int subtitleLanguage() const;
     void setSubtitleLanguage(int index);
@@ -88,9 +92,9 @@ private:
     void applyPosition();
 
     Playback &player;
-    QSettings settings;
+    DelayedSettings settings;
     QString screenshotOverride, clipOverride;
-    bool rememberVolume, previews, rememberTrackChoices, rememberAspect;
+    bool rememberVolume, previews, rememberAudioChoice, rememberSubtitleChoice, rememberAspect;
     bool evenLoudness = false;
     QString audioView, audioColors, audioIntensity;
     int crossfade = 0;

@@ -174,7 +174,11 @@ Hover over the timeline during playback or while paused. The ≈ marks an approx
 
 Hold and drag the timeline to pause temporarily. Releasing it restores the prior playback state. A file left within five seconds of its end is marked watched and restarts at zero. Removing history keeps media and playback records.
 
-Under **Settings → Playback**, choose **Audio → When a track finishes** and **Video → When a video finishes** independently. Both start with your previous setting, or **Ask every time** for a new profile. Remembering a choice at the end of playback changes only that media type. Autoplay skips other media types and stops at the last matching file in the folder. Manual Previous and Next still navigate the whole folder. **General** controls volume and track preferences and can restore all playback defaults.
+Under **Settings → Playback**, choose **Audio → When a track finishes** and **Video → When a video finishes** independently. Both start with your previous setting, or **Ask every time** for a new profile. Remembering a choice at the end of playback changes only that media type. Autoplay skips other media types and stops at the last matching file in the folder. Manual Previous and Next still navigate the whole folder.
+
+New files start with the language and type of the audio and subtitle track you last chose, including **Subtitles Off**. Each file’s saved choice takes priority. Turn off **Remember my choice for new files** under **Audio track choices** in the Audio tab, or under **Language** in the Subtitles tab. **Clear** beside **Last choice** forgets the current one. Both switches start with the value of the single one in earlier versions.
+
+Video, Audio and Subtitles each end with a button that restores the options on that tab. The one in Video covers intros and outros, returns the storage limit to 100 MB and keeps up to that much of the stored fingerprints. The one in Subtitles keeps the offline models. **Reset appearance** resets only how subtitles look.
 
 **Playback → Sleep Timer**, also in the right-click menu, stops playback after 15 to 90 minutes, after one, two or three episodes, or at the end of the folder. Episodes count only files that play to their end. While an episode or folder timer is set, each finished file loads the next one without asking. The settings for **When a video finishes** and **When a track finishes** stay the same.
 
@@ -182,7 +186,7 @@ When the timer ends, Player fades out the sound, saves your progress and returns
 
 ### Equalizer
 
-Right-click a video or the music visualizer and open **Equalizer** to switch between **Flat** (the default), **Bass boost**, **Vocal clarity**, **Night mode** and **Custom**. A checkmark shows the current choice. Changes apply immediately and carry over between music and videos. Choose **Flat** to hear the original sound.
+Right-click a video or the music visualizer and open **Equalizer** to switch between **Flat** (the default), **Bass boost**, **Vocal clarity**, **Night mode** and **Custom**. A checkmark shows the current choice. Changes apply immediately and carry over between music and videos. **Flat** makes no adjustment.
 
 Each preset has a short description in the submenu. In **Settings → Playback → Audio**, hover over a preset or move between presets with the left and right arrow keys to read its description. Click or press Enter to apply it.
 
@@ -190,11 +194,11 @@ Each preset has a short description in the submenu. In **Settings → Playback �
 
 **Custom** opens your saved bands in a dialog. In the mini player or picture in picture, the dialog opens in its own window. You can also adjust the bands in **Settings → Playback → Audio** with **Custom** selected. Tune bass (60 Hz), low mids (250 Hz), mids (1 kHz), presence (3.5 kHz) and treble (10 kHz) by up to 12 dB either way. Drag a band, or focus it and use the arrow keys to move it 1 dB at a time. **Reset bands** returns every band to 0 dB.
 
-Player remembers your choice and keeps your Custom levels when you switch presets. Player limits the loudest peaks so a boost doesn’t distort. At full volume, that can make loud passages quieter, so leave the volume a little lower for the strongest effect. Surround audio on fewer speakers, such as 5.1 on headphones, adds up to more than the file’s own level, so its loudest peaks are limited on **Flat** too. Real surround output keeps all its channels. The music visualizer keeps following the original sound.
+Player remembers your choice and keeps your Custom levels when you switch presets. Player limits the loudest peaks so a boost doesn’t distort. At full volume, that can make loud passages quieter, so leave the volume a little lower for the strongest effect. With a boost on, turning the volume up can take a quarter of a second to be heard, so the sound already on its way doesn’t distort. Surround audio on fewer speakers, such as 5.1 on headphones, adds up to more than the file’s own level, so its loudest peaks are limited on **Flat** too. Real surround output keeps all its channels. The music visualizer keeps following the original sound.
 
 ### Even loudness between videos
 
-Episodes from different releases can be much louder or quieter than each other. Turn on **Even out loudness between videos** in **Settings → Playback → Audio** to play each video at a similar level without touching the volume. It's off by default. It applies to videos only, including picture in picture and full screen. Music and the mini player keep their own levels, since the differences between songs on an album are usually intended.
+Episodes from different releases can be much louder or quieter than each other. Turn on **Even out loudness between videos** under **Sound** in **Settings → Playback → Audio** to play each video at a similar level without touching the volume. It's off by default. It applies to videos only, including picture in picture and full screen. Music and the mini player keep their own levels, since the differences between songs on an album are usually intended.
 
 Player measures the average loudness of a video's audio once, in the background, and gives the whole video one fixed gain, so quiet and loud scenes keep their difference. Peaks that a raised video would push too far are limited, as with the equalizer. While a video plays, Player measures it if it hasn't before, then the next video: the one it would load or offer when this one ends, or with **Return to history** and **Never load next**, the one **N** opens. That video then starts at its level from its first second. A video that wasn't measured yet starts at its normal level and moves to the corrected one over about a second once its measurement finishes. Measuring reads the whole file, so it takes longer on a network drive. It never delays opening or seeking. Player remembers each measurement, so reopening a file costs nothing. Turning the setting off or on during playback moves to the new level over about a second, without restarting the video.
 
@@ -212,7 +216,7 @@ Choose the visualizer's colors above the previews. **Original** keeps each scene
 
 **Visualizer intensity** sets how strongly every visualizer reacts to the music: **Gentle** for subtler motion, **Normal** (the default) or **Intense** for a stronger response. It does not change the volume. Mixtape’s meters are off while paused, so the change shows there when playback resumes.
 
-**Crossfade** on the same page blends the end of each track into the start of the next. Choose up to 12 seconds, or **Off** (the default). It works when **When a track finishes** is set to **Always load next**. The next track’s title appears as the blend starts, and the previous one counts as played. Pause, volume and the equalizer affect both tracks, and seeking stops the previous one. Short tracks blend for at most half their length. Above 89% volume, or while the equalizer raises a band, the sound dips slightly in the middle of a blend so that two loud tracks don’t distort. Videos never blend.
+**Crossfade** on the same page blends the end of each track into the start of the next. Choose up to 12 seconds, or **Off** (the default). It’s under **When a track finishes** and needs **Always load next**. With another choice it’s disabled and keeps its length for later. The next track’s title appears as the blend starts, and the previous one counts as played. Pause, volume and the equalizer affect both tracks, and seeking stops the previous one. Short tracks blend for at most half their length. Above 89% volume, or while the equalizer raises a band, the sound dips slightly in the middle of a blend so that two loud tracks don’t distort. Videos never blend.
 
 When there’s no sound output, such as after unplugging the only headset, Player says so until one returns or you dismiss the notice. A video plays on, and its sound comes back with the output. Music and other audio pauses where the sound stopped and waits for you to press play. It doesn’t start by itself, since the next output may be a room’s speakers.
 
@@ -241,9 +245,13 @@ A free key allows 2,000 searches and 50 downloads a day. Settings and the search
 
 On Linux, saving the key requires a desktop keyring that provides Secret Service. APT installs the recommended `libsecret-tools` package by default on new installs. The in-app updater skips recommended packages. The AppImage includes `secret-tool`. If Player reports that it is missing, run `sudo apt install libsecret-tools` and reopen **Settings → SubDL**. Player then saves the key you entered without a restart. Without secure storage, the key lasts until you quit.
 
-Versions up to 1.10 used OpenSubtitles. A later version deletes the key and login they saved in the credential store, shortly after its first launch. If the store is locked, it tries again at the next launch. Player Dev deletes only its own. The original Swift app’s Keychain item stays. Subtitles downloaded from OpenSubtitles, cached or saved beside the video, keep loading.
+Versions up to 1.10 used OpenSubtitles. A later version deletes the key and login they saved in the credential store, shortly after its first launch. On macOS it also deletes the original Swift app’s **Player credentials** item, once, even if you already ran 1.11.0. The original GTK app saved no credentials. Player never asks for a password or permission to do this. If the store is locked, it tries again at the next launch. macOS silently keeps the item if you renamed Player.app since the item was saved. Player Dev deletes only its own.
 
-To check the real credential store on a computer, run `subtitle-store-tests` from the build folder. It uses names made up for that run and removes them afterwards. CTest leaves it out, because it needs a desktop session.
+Keychain Access lists the SubDL key as **Player SubDL**, or **Player Dev SubDL** for Player Dev. The same clean-up names a key that 1.11.0 saved, without reading or changing it.
+
+Subtitles downloaded from OpenSubtitles, cached or saved beside the video, keep loading.
+
+To check the real credential store on Windows or Linux, run `subtitle-store-tests` from the build folder. It uses names made up for that run and removes them afterwards. CTest leaves it out there, because it needs a desktop session. On macOS it’s part of CTest and never touches your keychain: it makes a temporary one, and a copy of itself with another signature stands in for earlier versions of Player.
 - **TVmaze** features start off. Choose posters, episode details, missing episode warnings, season progress, series details, cast or episode order individually. When enabled, lookups can send a series name and episode identifiers to TVmaze. History uses a local frame when no remote image is available. **See Files** includes videos in the folder that have never been opened.
 
 The folder’s History card shows the poster and details for the last video you played. **Choose Show…** applies to episodes of the same series in that folder when Player recognizes an episode tag such as `S01E02` or `1x02`. For a video without a recognized tag, the choice applies only to that file. You may need to choose the show again for previously matched untagged videos.
@@ -437,13 +445,13 @@ bash src/desktop/smoke.sh "$build/player.exe" "$build/windows.png"
 
 Run `"$build/player.exe"` from the same shell to open a file. Keep `/clangarm64/bin` on PATH for Qt, libmpv and FFmpeg. This is a development build, named Player Dev with the badged icon in `player.exe`. It requires the MSYS2 runtime libraries and Qt modules installed above.
 
-For a separate two-window stress test on Windows, use a short video (10–30 seconds) in a folder with no other videos. The test creates an inactive desktop, maximizes the player, clicks through eight Settings pages, closes and reopens Settings, and checks both windows through the end of playback. Run directly in MSYS2. Its external `timeout` ended a run prematurely in the ARM64 VM.
+For a separate two-window stress test on Windows, use a short video (10–30 seconds) in a folder with no other videos. The test creates an inactive desktop, maximizes the player, clicks through seven Settings pages, closes and reopens Settings, and checks both windows through the end of playback. Run directly in MSYS2. Its external `timeout` ended a run prematurely in the ARM64 VM.
 
 ```bash
 "$build/player.exe" --headless --settings C:/PlayerQt/Sample.mp4
 ```
 
-For intermittent freezes, set `PLAYER_QT_STALL_LOG` to a writable local file before launch. A separate thread records startup, missed GUI heartbeats lasting at least two seconds, recovery and shutdown. The last sampled Settings page is -1 when closed, 0 for Appearance, 1 for Controller, 2 for Video, 3 for Subtitles, 4 for Finder, 5 for SubDL, 6 for TVmaze, 7 for Updates, 8 for Audio and 9 for General. Samples contain no filenames, typed text or credentials. A gap can also occur when the VM is suspended. The log is off by default.
+For intermittent freezes, set `PLAYER_QT_STALL_LOG` to a writable local file before launch. A separate thread records startup, missed GUI heartbeats lasting at least two seconds, recovery and shutdown. The last sampled Settings page is -1 when closed, 0 for Appearance, 1 for Controller, 2 for Video, 3 for Subtitles, 4 for Finder, 5 for SubDL, 6 for TVmaze, 7 for Updates and 8 for Audio. Samples contain no filenames, typed text or credentials. A gap can also occur when the VM is suspended. The log is off by default.
 
 ## Verify
 
