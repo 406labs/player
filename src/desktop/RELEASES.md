@@ -13,6 +13,7 @@ Give each version a `## X.Y.Z (YYYY-MM-DD)` heading, newest first, with the plan
 - **Smoother seeking.** Seeking, pausing and opening files no longer freeze the window for a moment.
 - **Cleaner sound.** No more clicks when you switch equalizer presets, brief dropouts on a Mac, or distorted surround on stereo speakers.
 - **Better sync.** Created subtitles, the sync waveform and Skip Intro stay in time when the sound starts late or has gaps.
+- **Skip Intro starts fresh.** Player deletes its saved intro and outro data, because some times were wrong, and learns them again as you watch.
 - **More reliable clips.** Exports no longer get stuck near the end of a file or after silence.
 - **Mac menu shortcuts.** The menus now show their keyboard shortcuts.
 - **Hidden pointer.** The pointer disappears after three seconds over the picture, also in a window.
