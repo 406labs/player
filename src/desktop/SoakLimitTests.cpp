@@ -1,3 +1,4 @@
+#include "SoakHandles.h"
 #include "SoakLimit.h"
 #include <QtGlobal>
 #include <vector>
@@ -22,4 +23,20 @@ int main() {
     check("steady growth", {1000, 1000, 1000, 1000, 1060, 1120, 1180, 1240, 1300, 1360, 1420, 1480}, {U, U, U, U, U, U, O, O, O, O, O, L});
     // It fell, but not under the limit.
     check("partial return", {1000, 1000, 1000, 1000, 1500, 1200, 1200, 1200, 1200, 1200}, {U, U, U, U, O, O, O, O, O, L});
+
+    const auto grows = [](std::vector<int> counts) {
+        SoakLimit limit;
+        bool grows = false;
+        for (int count : counts) grows |= limit.growsSteadily(count);
+        return grows;
+    };
+    if (grows({320, 320, 640, 640, 960, 960, 1280, 1280, 1600, 1600})) qFatal("jumps in the file type keys");
+    if (grows({320, 321, 322, 323, 324, 325, 326, 327, 327, 328})) qFatal("growth that stops");
+    if (!grows({320, 321, 322, 323, 324, 325, 326, 327, 328})) qFatal("steady growth in the file type keys");
+
+    for (const auto *path : {R"(\REGISTRY\MACHINE\SOFTWARE\Classes\pngfile)", R"(\REGISTRY\MACHINE\SOFTWARE\Classes)", R"(\REGISTRY\USER\S-1-5-21-1_Classes\AppX1)",
+                             R"(\REGISTRY\USER\S-1-5-21-1\Software\CLASSES\.mkv\OpenWithProgids)"})
+        if (!SoakHandles::isFileType(path)) qFatal("%s is a file type", path);
+    for (const auto *path : {R"(\REGISTRY\MACHINE\SOFTWARE\RegisteredApplications)", R"(\REGISTRY\USER\S-1-5-21-1\Software\406labs\Player)", R"(\REGISTRY\MACHINE\SOFTWARE\ClassesOther\a)"})
+        if (SoakHandles::isFileType(path)) qFatal("%s isn't a file type", path);
 }
