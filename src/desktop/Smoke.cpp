@@ -283,6 +283,17 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         SlideClock clock;
         return until(name, check, &clock);
     };
+    // Starts an animation and misses a slow frame, which leaves the animation clock behind until
+    // the animation is deleted. Where Qt's own window clock is already installed, it stays in use
+    // and misses the frame too.
+    const auto delayAnimations = [&](SlideClock &clock) {
+        QQmlComponent component(qmlEngine(&root));
+        component.setData("import QtQuick\nItem { NumberAnimation on x { to: 1; duration: 60000 } }", {});
+        std::unique_ptr<QObject> moving(component.create());
+        if (!moving || !until("an animation runs", [&] { return moving->property("x").toDouble() > 0; }, &clock)) moving.reset();
+        else QThread::msleep(1200);
+        return moving;
+    };
     const auto orientedVideo = [&] {
         const QImage im = capture();
         const int videoHeight = int(video->height());
@@ -532,18 +543,20 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             return !player.paused && scale() == "bilinear" && (softwareVideo ? !card("leaf", "Efficient") : card("leaf", "Efficient"));
         })) return false;
         if (!output.isEmpty()) capture().save(output + ".efficient.png");
-        if (!space() || !space() || !space() || !until("rapid toggles end paused", [&] {
+        if (!space() || !space()) return false;
+        // Start before each action, which can take a while to return after its card shows.
+        QElapsedTimer elapsed;
+        elapsed.start();
+        if (!space() || !until("rapid toggles end paused", [&] {
             int paused = 0;
             return player.paused && card("pause", "Paused")
                 && mpv_get_property(player.handle(), "pause", MPV_FORMAT_FLAG, &paused) >= 0 && paused;
         })) return false;
-        QElapsedTimer elapsed;
-        elapsed.start();
         if (!until("pause card remains visible before replacement", [&] {
             return elapsed.elapsed() >= 900 && card("pause", "Paused");
         })) return false;
-        player.setVolume(45);
         elapsed.restart();
+        player.setVolume(45);
         if (!until("latestIndicatorOutlivesPreviousTimer", [&] {
             return elapsed.elapsed() >= 800 && card("volume", "Volume 45%", true);
         })) return false;
