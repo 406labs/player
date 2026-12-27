@@ -10,7 +10,7 @@
 #include "Navigation.h"
 #include "Preferences.h"
 #include "FinderTracking.h"
-#include "OpenSubtitles.h"
+#include "OnlineSubtitles.h"
 #include "LocalTranscription.h"
 #include "SubtitleCreation.h"
 #include "WhisperProtocol.h"
@@ -676,7 +676,7 @@ int main(int argc, char **argv) {
     player.attachTVmaze(tvmaze);
     // A shorter minute for trying the sleep timer without waiting.
     if (const int minute = qEnvironmentVariableIntValue("PLAYER_QT_SLEEP_MINUTE_MS"); minute > 0) player.sleep.setMinute(minute);
-    OpenSubtitles onlineSubs(player, smoke);
+    OnlineSubtitles onlineSubs(player, smoke);
     Preferences preferences(player);
     FinderTracking finder(player, smoke);
     Segments segments(player, smoke);

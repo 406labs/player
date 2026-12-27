@@ -1,22 +1,18 @@
 #pragma once
 
-#include "OpenSubtitlesData.h"
-#include <QElapsedTimer>
-#include <QNetworkAccessManager>
+#include "SubdlClient.h"
+#include <QNetworkReply>
+#include <QPointer>
 #include <QSettings>
-#include <functional>
+#include <memory>
 
 class Playback;
 
-class OpenSubtitles final : public QObject {
+// Finds and downloads subtitles on SubDL with the user's own API key.
+class OnlineSubtitles final : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool configured READ configured NOTIFY changed)
-    Q_PROPERTY(bool signedIn READ signedIn NOTIFY changed)
-    Q_PROPERTY(bool passwordSaved READ passwordSaved NOTIFY changed)
-    Q_PROPERTY(QString rememberLabel READ rememberLabel CONSTANT)
     Q_PROPERTY(QString storageWarning READ storageWarning NOTIFY changed)
-    Q_PROPERTY(bool needsSignIn READ needsSignIn NOTIFY changed)
-    Q_PROPERTY(QString username READ username NOTIFY changed)
     Q_PROPERTY(bool temporary READ temporary NOTIFY changed)
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(bool checkingKey READ checkingKey NOTIFY changed)
@@ -25,42 +21,38 @@ class OpenSubtitles final : public QObject {
     Q_PROPERTY(QString status READ status NOTIFY changed)
     Q_PROPERTY(QString searchErrorTitle MEMBER searchErrorTitle NOTIFY changed)
     Q_PROPERTY(bool settingsError MEMBER settingsError NOTIFY changed)
+    Q_PROPERTY(QString allowance READ allowance NOTIFY changed)
     Q_PROPERTY(QString mediaPath READ mediaPath NOTIFY changed)
     Q_PROPERTY(QString suggestion READ suggestion NOTIFY changed)
     Q_PROPERTY(bool saveBesideMedia MEMBER saveBesideMedia NOTIFY optionsChanged)
     Q_PROPERTY(QVariantList results READ results NOTIFY changed)
     Q_PROPERTY(bool hasMore READ hasMore NOTIFY changed)
 public:
-    OpenSubtitles(Playback &player, bool headless);
-    bool configured() const { return !credentials["key"].toString().isEmpty(); }
-    bool signedIn() const { return !credentials["token"].toString().isEmpty(); }
-    bool passwordSaved() const { return remembered; }
-    QString rememberLabel() const;
+    OnlineSubtitles(Playback &player, bool headless);
+    bool configured() const { return !key.isEmpty(); }
     QString storageWarning() const;
-    QString username() const { return credentials["username"].toString(); }
-    bool needsSignIn() const { return !signedIn() && !username().isEmpty(); }
     bool temporary() const { return configured() && !persisted; }
     bool busy() const { return operation != Idle; }
     bool checkingKey() const { return operation == CheckingKey; }
     QString message() const { return settingsMessage; }
     QString status() const { return searchMessage; }
+    // Today's remaining downloads, or nothing until SubDL has said.
+    QString allowance() const;
     QString mediaPath() const;
     QString suggestion() const;
     QVariantList results() const { return rows; }
-    bool hasMore() const { return page > 0 && page < pages; }
+    bool hasMore() const { return more; }
 
+    // Reads the saved key the first time, then asks SubDL for today's remaining downloads.
     Q_INVOKABLE void initialize();
     Q_INVOKABLE void saveKey(const QString &key);
     Q_INVOKABLE void cancelKeyCheck();
     Q_INVOKABLE void removeKey();
-    Q_INVOKABLE void signIn(const QString &username, const QString &password, bool remember);
-    Q_INVOKABLE void forgetPassword();
-    Q_INVOKABLE void signOut();
-    Q_INVOKABLE void search(const QString &title, int languageIndex, bool useHash, const QVariantMap &hints);
-    Q_INVOKABLE void more();
+    // Searches by the video's file name until the user edits the suggested title.
+    Q_INVOKABLE void search(const QString &title, int languageIndex, const QVariantMap &hints);
+    Q_INVOKABLE void searchMore();
     Q_INVOKABLE void download(int index);
     Q_INVOKABLE void cancel();
-    Q_INVOKABLE void cancelLogin();
 
 signals:
     void changed();
@@ -70,45 +62,42 @@ signals:
     void mediaChanged();
 
 private:
-    friend class OpenSubtitlesFixture;
-    using Response = std::function<void(const QByteArray &)>;
-    using Retry = std::function<void()>;
-    enum Operation { Idle, CheckingKey, Credentials, Login, Search, Download };
+    friend class OnlineSubtitlesFixture;
+    enum Operation { Idle, CheckingKey, Credentials, Search, Download };
+    struct Ready;
+    void forgetOpenSubtitles();
     void begin(Operation op, const QString &message, bool error = false);
     void finish(const QString &message);
     void fail(const QString &message);
     void checkStore();
     QString storageWarningOr(const QString &message) const;
-    void persist(const QJsonObject &value, const QString &message, bool rejected = false, Retry retry = {});
-    void login(const QString &name, const QString &password, bool remember, Retry retry = {});
-    void renew(Retry retry);
-    void rejectSession();
-    void send(QNetworkRequest request, const QJsonObject &body, std::function<void(QNetworkReply *)> done);
-    void request(const QString &endpoint, const QJsonObject &body, Response done,
-                 const QByteArray &query = {}, const QUrl &file = {}, bool retried = false, bool redirected = false);
-    void queryPage(int number);
-    void attach(const QVariantMap &row, const QString &path, const QByteArray &data, const QString &notice);
+    void persist(const QString &value, const QString &message);
+    void refreshAllowance();
     void abortRequest();
+    void queryPage(int number);
+    void fetch(const QVariantMap &row);
+    void attach(const Ready &ready, const QString &notice);
     Playback &player;
     const bool headless;
     QSettings settings;
-    QNetworkAccessManager *network = nullptr;
+    std::unique_ptr<SubdlClient> client;
     QString cacheDirectory;
-    QNetworkReply *active = nullptr;
-    QJsonObject credentials;
+    QPointer<QNetworkReply> active, account;
+    QString key;
+    Subdl::Quota quota;
     std::function<bool()> secretToolAvailable;
     std::function<bool(QByteArray &)> readCredential;
     std::function<bool(const QByteArray &)> writeCredential;
-    bool remembered = false;
+    std::function<bool()> eraseOpenSubtitles;
     bool missingSecretTool = false;
-    QElapsedTimer lastLogin;
     Operation operation = Idle;
     bool initialized = false, persisted = false, saveBesideMedia = false;
-    int page = 0, pages = 0;
+    int page = 0;
+    bool more = false;
     unsigned generation = 0;
     QString settingsMessage, searchMessage;
     QString searchErrorTitle;
     bool settingsError = false, keyError = false;
-    SubtitleData::Search lastSearch;
+    Subdl::Search lastSearch;
     QVariantList rows;
 };

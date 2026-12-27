@@ -433,7 +433,7 @@ FocusScope {
     }
     OnDemand {
         id: downloads
-        OpenSubtitlesPanel {
+        OnlineSubtitlesPanel {
             objectName: "onlinePanel"
             onSettingsRequested: { close(); root.showSettings(5) }
         }

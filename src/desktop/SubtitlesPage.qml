@@ -24,7 +24,7 @@ Column {
             text: (prefs.subtitleLanguage < 0
                 ? qsTr("Automatic uses your last remembered subtitle language for playback, new subtitles and %1 searches.")
                 : qsTr("Used for playback, new subtitles and %1 searches. You can choose a different language each time."))
-                .arg("<a href='online'>OpenSubtitles</a>")
+                .arg("<a href='online'>SubDL</a>")
             onLinkActivated: page.downloads()
         }
         SettingsText {

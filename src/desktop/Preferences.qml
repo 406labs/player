@@ -190,7 +190,7 @@ Item {
                             visible: finderTracking.offered
                             text: Qt.platform.os === "osx" ? qsTr("Finder") : qsTr("File manager"); symbol: "folder"
                         }
-                        Destination { id: online; objectName: "onlineSettings"; number: 5; text: qsTr("OpenSubtitles"); symbol: "cc" }
+                        Destination { id: online; objectName: "onlineSettings"; number: 5; text: qsTr("SubDL"); symbol: "cc" }
                         Destination { id: tvmazeTab; objectName: "tvmazeSettings"; number: 6; text: qsTr("TVmaze"); symbol: "tv" }
                     }
                 }
@@ -263,7 +263,7 @@ Item {
                 }
             }
             Component { id: finderPage; FinderPage {} }
-            Component { id: onlinePage; OpenSubtitlesPage { onStyling: sidebar.select(3) } }
+            Component { id: onlinePage; OnlineSubtitlesPage { onStyling: sidebar.select(3) } }
             Component { id: seriesPage; TVmazePage {} }
             Component { id: updatePage; UpdatesPage {} }
         }
