@@ -14,6 +14,19 @@ struct SoakHandles {
     QMap<QString, int> kinds;
     // How many each other process has. If they step at the same time, the cause isn't in Player.
     QMap<QString, int> others;
+    // All of Player's, counted together with fileTypeKeys. -1 when it isn't known.
+    int total = -1;
+    int fileTypeKeys = 0;
+
+    // Whether a registry key describes a file or link type. GLib, which mpv and FFmpeg use, opens a few hundred of
+    // these. When an app is installed or changed it opens them again and leaves the old ones open, which has nothing
+    // to do with playback. https://github.com/406labs/player/issues/369
+    static bool isFileType(const QString &path) {
+        const auto whole = path + '\\';
+        return whole.contains("\\Classes\\", Qt::CaseInsensitive) || whole.contains("_Classes\\", Qt::CaseInsensitive);
+    }
+    // The handles that the soak limits.
+    int counted(int all) const { return total < 0 ? all : total - fileTypeKeys; }
 
     static QMap<QString, int> changes(const QMap<QString, int> &before, const QMap<QString, int> &after) {
         QMap<QString, int> changes = after;
@@ -75,7 +88,13 @@ private:
                 name = QString::fromWCharArray(type->text, type->length / 2);
             }
             ++kinds[name.isEmpty() ? QString::number(entry.type) : name];
+            ULONG_PTR path[512];
+            if (name == "Key" && object(entry.handle, 1, path, sizeof(path), &used) >= 0) {
+                const auto *full = reinterpret_cast<const TypeName *>(path);
+                fileTypeKeys += isFileType(QString::fromWCharArray(full->text, full->length / 2));
+            }
         }
+        total = int(snapshot->count);
     }
 #endif
 };

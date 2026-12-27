@@ -134,11 +134,13 @@ inline bool runPlaybackSoak(QQuickWindow &window, QQuickItem &root, Playback &pl
             || !toggle("toggleCompact", "compact", true) || !advance(1.)
             || !toggle("toggleCompact", "compact", false)) return false;
         const SoakSample sample;
+        const auto handles = SoakHandles::now();
+        const int counted = handles.counted(sample.resources);
         ++cycles;
         qInfo() << "SOAK elapsed_ms" << clock.elapsed() << "cycles" << cycles << "switches" << switches
-                << "rss_kib" << sample.rssKiB << "fds_or_handles" << sample.resources << "max_tick_ms" << worst
+                << "rss_kib" << sample.rssKiB << "fds_or_handles" << sample.resources
+                << "file_type_keys" << handles.fileTypeKeys << "max_tick_ms" << worst
                 << "since_boot_s" << (clock.msecsSinceReference() + clock.elapsed()) / 1000;
-        const auto handles = SoakHandles::now();
         // A step before the limit is set can't fail the soak, but it may explain one that does later.
         if (lastCount >= 0 && qAbs(sample.resources - lastCount) >= 64) {
             qWarning() << "SOAK step of" << sample.resources - lastCount << "in cycle" << cycles;
@@ -149,17 +151,18 @@ inline bool runPlaybackSoak(QQuickWindow &window, QQuickItem &root, Playback &pl
         }
         lastCount = sample.resources;
         previous = handles;
-        const auto verdict = limit.add(sample.resources);
+        const auto verdict = limit.add(counted);
         if (limit.measured()) first = handles;
         if (limit.undecided()) {
-            qWarning() << "SOAK over the limit of" << limit.limit() << "in cycle" << cycles << "with" << sample.resources;
+            qWarning() << "SOAK over the limit of" << limit.limit() << "in cycle" << cycles << "with" << counted;
 #ifdef Q_OS_WIN
             qWarning() << "SOAK by kind since cycle 4" << SoakHandles::changes(first.kinds, handles.kinds);
 #endif
         }
         if (verdict == SoakLimit::Leak) return fail("resource growth");
+        if (limit.growsSteadily(handles.fileTypeKeys)) return fail("growth in file type keys");
         if (verdict == SoakLimit::Back)
-            qWarning() << "SOAK spike: back under the limit of" << limit.limit() << "in cycle" << cycles << "with" << sample.resources;
+            qWarning() << "SOAK spike: back under the limit of" << limit.limit() << "in cycle" << cycles << "with" << counted;
         if (cycles >= 2 && clock.elapsed() >= seconds * 1000LL && !limit.undecided()) break;
         player.stepEpisode(cycles % 2 ? 1 : -1);
     } while (true);
