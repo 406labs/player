@@ -178,8 +178,9 @@ int main(int argc, char **argv) {
     CHECK(missing(section60(beside, 0)) < .1 && missing(section60(ahead, 0)) > 10);
     const auto found = section60(ahead, 15);
     CHECK(found.size() == 20 * rate && missing(found) == 0);
-    for (int tenth = 0; tenth < 200; ++tenth) { // Tones from 61 to 61.3 s, 63 to 63.3 s and so on.
-        const auto part = found.mid(tenth * rate / 10, rate / 10);
+    // Tones from 61 to 61.3 s, 63 to 63.3 s and so on. MKV rounds times to 1 ms, so look at the middle of each tenth.
+    for (int tenth = 0; tenth < 200; ++tenth) {
+        const auto part = found.mid((tenth * 10 + 2) * rate / 100, 6 * rate / 100);
         CHECK((*std::max_element(part.cbegin(), part.cend()) > .1) == (tenth / 10 % 2 == 1 && tenth % 10 < 3));
     }
     CHECK(MediaExtraction::furthestAhead(24) == 10 && MediaExtraction::furthestAhead(1) == 100 && MediaExtraction::furthestAhead(0) == 10);
