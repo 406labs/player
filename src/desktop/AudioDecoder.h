@@ -1,7 +1,14 @@
 #pragma once
 
+#include <QList>
 #include <QString>
 
-// False when FFmpeg can't start a decoder for this audio stream, so mpv couldn't either.
-// True when that can't be told without mpv.
-bool audioDecoderStarts(const QString &path, int stream, const QString &codec);
+struct AudioStream {
+    int index;
+    QString codec;
+    // Whether FFmpeg can start a decoder for it, which mpv needs too.
+    bool starts;
+};
+
+// The file's audio streams in order. Empty when FFmpeg can't open the file.
+QList<AudioStream> audioStreams(const QString &path);

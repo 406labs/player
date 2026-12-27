@@ -250,7 +250,10 @@ private:
     // Null when mpv can't start another player.
     Deck *addDeck();
     // mpv's result: negative when the file can't be loaded.
-    int loadInto(Deck &deck, const QString &path, const QByteArray &options);
+    int loadInto(Deck &deck, const QString &path, const QByteArray &options, const QByteArray &audio = "auto");
+    // Before 0.42, mpv closes a file without a picture when it can't decode the first audio
+    // track. This opens it again with one it can, and returns false when there is none.
+    bool openAnotherTrack();
     void silence(Deck &deck);
     void handleOther(Deck &deck, const mpv_event &event);
     // A read that waits for mpv can block the window for hundreds of milliseconds while a file opens.

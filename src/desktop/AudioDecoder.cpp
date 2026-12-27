@@ -1,4 +1,5 @@
 #include "AudioDecoder.h"
+#include <algorithm>
 
 extern "C" {
 #include <libavformat/avformat.h>
@@ -19,18 +20,22 @@ static bool anyDecoderStarts(const AVCodecParameters *parameters) {
     return false;
 }
 
-bool audioDecoderStarts(const QString &path, int stream, const QString &codec) {
+QList<AudioStream> audioStreams(const QString &path) {
     AVFormatContext *input = nullptr;
-    if (avformat_open_input(&input, path.toUtf8().constData(), nullptr, nullptr) < 0) return true;
-    // mpv reads some containers itself and can number their streams differently.
-    const auto parameters = [&]() -> const AVCodecParameters * {
-        if (stream < 0 || unsigned(stream) >= input->nb_streams) return nullptr;
-        const auto *found = input->streams[stream]->codecpar;
-        return found->codec_type == AVMEDIA_TYPE_AUDIO && codec == avcodec_get_name(found->codec_id) ? found : nullptr;
+    if (avformat_open_input(&input, path.toUtf8().constData(), nullptr, nullptr) < 0) return {};
+    const auto list = [&] {
+        QList<AudioStream> found;
+        for (unsigned i = 0; i < input->nb_streams; ++i) {
+            const auto *parameters = input->streams[i]->codecpar;
+            if (parameters->codec_type != AVMEDIA_TYPE_AUDIO) continue;
+            found.append({int(i), QString::fromLatin1(avcodec_get_name(parameters->codec_id)), anyDecoderStarts(parameters)});
+        }
+        return found;
     };
-    // Some formats only say what the decoder needs once their packets are read.
-    const bool result = (parameters() && anyDecoderStarts(parameters())) ||
-        avformat_find_stream_info(input, nullptr) < 0 || !parameters() || anyDecoderStarts(parameters());
+    auto result = list();
+    // Some formats only say what a decoder needs once their packets are read.
+    if (!std::all_of(result.cbegin(), result.cend(), [](const AudioStream &stream) { return stream.starts; }) &&
+        avformat_find_stream_info(input, nullptr) >= 0) result = list();
     avformat_close_input(&input);
     return result;
 }
