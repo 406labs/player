@@ -35,6 +35,10 @@ struct Page {
     QVariantList rows;
     // The title SubDL matched, which can differ from the one in the file name.
     QString title;
+    // SubDL wasn't sure about the title.
+    bool guess = false;
+    // Whether SubDL has another page. This one may still have added nothing, because rows
+    // for other episodes are left out.
     bool more = false;
 };
 

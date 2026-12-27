@@ -5,7 +5,7 @@
 #include <QString>
 #include <QStringList>
 
-// Where Player keeps its settings, history, data, caches and OpenSubtitles credentials.
+// Where Player keeps its settings, history, data, caches and credentials.
 // Player and Player Dev each have a profile of their own, so testing a build made from
 // source never changes the history of the copy you watch with.
 namespace Profile {
@@ -13,7 +13,7 @@ struct Identity {
     // Qt derives every settings file and data folder from these two names.
     QString organization, application;
     QSettings::Format format = QSettings::NativeFormat;
-    // Names the OpenSubtitles credential in the system store.
+    // Names the subtitle credentials in the system store.
     QString credential;
 };
 
@@ -63,8 +63,8 @@ Identity source();
 // Downloaded transcription and translation models of this edition.
 QString models();
 
-// The OpenSubtitles credential of this edition, and the ones to fall back on when it has
-// none. Player moves a legacy credential into its own; Player Dev copies one.
+// The name of this edition’s credentials, and the names of the editions before it. Player
+// clears an earlier one’s credentials; Player Dev leaves the release build’s alone.
 QString credential();
 QStringList credentialFallbacks();
 bool movesCredentials();

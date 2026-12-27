@@ -78,7 +78,7 @@
                 return command->isVisible() && command->isEnabled();
             })) return false;
             click(item("menuFindSubtitles"), .5);
-            if (!until("OpenSubtitles starts in the preferred language", [&] {
+            if (!until("online search starts in the preferred language", [&] {
                 return online->property("opened").toBool() && online->property("selectedLanguage") == spanish;
             })) return false;
             QMetaObject::invokeMethod(online, "close");

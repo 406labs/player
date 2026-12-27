@@ -32,7 +32,7 @@ Visitors are on a desktop or laptop deciding whether to install, or on a phone f
 - Asset names: `Player-<version>-<OS>-<arch>.<ext>`, with OS `macOS` / `Windows` / `Linux` and arch `arm64` / `x86_64`.
 - Requirements: macOS 15 or later (Apple silicon only); Windows 11 (x64 or ARM64); Linux as above. No Intel Mac build.
 - Packages have no publisher signature. The Mac app is ad hoc signed and unnotarized; macOS and Windows warn on first launch. The page must say how to get past it.
-- Player collects nothing and needs no account for local playback. TVmaze and OpenSubtitles are optional and off until enabled.
+- Player collects nothing and needs no account for local playback. TVmaze and SubDL are optional and off until enabled. SubDL needs the user’s own free account and API key.
 - The page must work on phones, in light and dark mode, and without JavaScript for the main content.
 - Analytics: privacy-friendly, cookieless, disclosed on the page (confirmed). Undecided: which service; GoatCounter is the proposal.
 - Beta channel: mention it (confirmed).

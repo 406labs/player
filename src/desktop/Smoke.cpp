@@ -1,7 +1,7 @@
 #include "Smoke.h"
 #include "DesktopMenus.h"
 #include "AppIcon.h"
-#include "OpenSubtitlesChecks.h"
+#include "OnlineSubtitlesChecks.h"
 #include "LocalTranscription.h"
 #include "SubtitleCreation.h"
 #include "MediaExtraction.h"

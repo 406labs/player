@@ -133,7 +133,7 @@ Column {
         SettingsText { text: qsTr("Developed by 406 Labs and contributors.") }
         SettingsText {
             secondary: true
-            text: qsTr("Built with Qt, mpv, FFmpeg and Chromaprint. Subtitle search and TV information provided by OpenSubtitles and TVmaze.")
+            text: qsTr("Built with Qt, mpv, FFmpeg and Chromaprint. Subtitle search and TV information provided by SubDL and TVmaze.")
         }
         Flow {
             width: parent.width; spacing: 8

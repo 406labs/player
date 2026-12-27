@@ -719,8 +719,8 @@
                     hint && hint->isVisible() && hint->height() >= 16 && hint->width() > 200;
             }) || !shot("audio-compact")) return false;
             click(item("onlineSettings"), .5);
-            if (!until("OpenSubtitles has no duplicate language preference", [&] {
-                return item("openSubtitlesKey") && !item("languageChoiceInput");
+            if (!until("SubDL has no duplicate language preference", [&] {
+                return item("onlineKey") && !item("languageChoiceInput");
             })) return false;
             click(item("subtitleSettings"), .5);
             if (!until("compact subtitle settings show language picker", [&] { return item("languageChoiceInput"); })) return false;
@@ -796,12 +796,12 @@
                 })) return false;
                 item("subtitleFont")->setProperty("text", prefs->property("subtitleFont"));
                 click(item("onlineSettings"), .5);
-                if (!until("the API key field shows", [&] { return item("openSubtitlesKey") != nullptr; })) return false;
-                item("openSubtitlesKey")->setProperty("text", "typed key");
+                if (!until("the API key field shows", [&] { return item("onlineKey") != nullptr; })) return false;
+                item("onlineKey")->setProperty("text", "typed key");
                 if (!staysOpen("a click outside keeps a typed API key", [&] {
-                    return item("openSubtitlesKey")->property("text") == "typed key";
+                    return item("onlineKey")->property("text") == "typed key";
                 })) return false;
-                item("openSubtitlesKey")->setProperty("text", QString());
+                item("onlineKey")->setProperty("text", QString());
                 clickOutside();
                 if (!until("a click outside closes Settings and returns focus to the video", [&] {
                     return !popup->isVisible() && video->hasActiveFocus();

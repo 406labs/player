@@ -73,7 +73,7 @@ Column {
     }
     SettingsCard {
         SettingsText { heading: true; text: qsTr("Subtitles") }
-        Option { key: "hints"; label: qsTr("Improve OpenSubtitles searches"); detail: qsTr("Search with the series’ official name and IMDb number.") }
+        Option { key: "hints"; label: qsTr("Improve subtitle searches"); detail: qsTr("When you search SubDL by title, find the series by its IMDb number.") }
     }
     SettingsCard {
         SettingsText { heading: true; text: qsTr("Matching") }

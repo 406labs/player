@@ -8,7 +8,7 @@ inline const QStringList &translationCodes() {
     return codes;
 }
 
-// OpenSubtitles distinguishes these regional variants. The local translator
+// SubDL distinguishes these regional variants. The local translator
 // and the playback track matcher use the base language instead.
 inline const QStringList &choices() {
     static const auto codes = [] {
