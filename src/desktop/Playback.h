@@ -406,6 +406,9 @@ private:
     Tracks listTracks(const mpv_node &tracks) const;
     void readTracks(const mpv_node &tracks);
     int level = 80, unmuted = 80;
+    // A louder volume can wait for sound that mpv has buffered.
+    QTimer volumeRise;
+    void raiseVolume();
     DelayedSettings settings;
     int speedSteps = 1000;
     void drain();

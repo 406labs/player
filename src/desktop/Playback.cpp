@@ -186,6 +186,9 @@ Playback::Playback(PreviewImages *provider, History &recent, bool headless) : hi
     connect(this, &Playback::mediaReady, this, &Playback::updateFollowing);
     sleepFallback.setSingleShot(true);
     connect(&sleepFallback, &QTimer::timeout, this, [this] { if (sleepFade && !sleepFade->final) stopForSleep(); });
+    volumeRise.setSingleShot(true);
+    volumeRise.setTimerType(Qt::PreciseTimer);
+    connect(&volumeRise, &QTimer::timeout, this, &Playback::raiseVolume);
     seekTimeout.setSingleShot(true);
     seekTimeout.setInterval(3000);
     connect(&seekTimeout, &QTimer::timeout, this, [this] {
@@ -330,13 +333,10 @@ void Playback::setVolume(int value) {
     if (level == value) return;
     level = value;
     if (level) unmuted = level;
-    const auto percent = QByteArray::number(level);
-    const char *args[] = {"set", "volume", percent.constData(), nullptr};
     bool rebuilt = false;
-    for (const auto &deck : decks) {
-        if (deck->equalizer->setVolume(level) && next && deck.get() == next->deck) rebuilt = true;
-        mpv_command_async(deck->client.get(), 0, args);
-    }
+    for (const auto &deck : decks)
+        if (deck->equalizer->setVolume(level, speed()) && next && deck.get() == next->deck) rebuilt = true;
+    raiseVolume();
     // The shape of the fades depends on the volume. Replaced filters lose the cued sound,
     // but a limiter that changes in place keeps the scheduled fades.
     if (next && (rebuilt || next->linear != Crossfade::linear(level, sound.levels))) uncueNext();
@@ -347,6 +347,16 @@ void Playback::setVolume(int value) {
         settings.setValue("unmuted", unmuted);
     }
     emit volumeChanged();
+}
+void Playback::raiseVolume() {
+    int soonest = -1;
+    for (const auto &deck : decks) {
+        // The next track waits paused, and fades in from silence.
+        if (next && next->deck == deck.get()) deck->equalizer->raiseVolumeNow();
+        const int left = deck->equalizer->raiseVolume(deck->paused);
+        if (left >= 0) soonest = soonest < 0 ? left : qMin(soonest, left);
+    }
+    if (soonest >= 0) volumeRise.start(soonest);
 }
 void Playback::setSpeed(double value) {
     if (!loaded || !std::isfinite(value)) return;
@@ -1900,6 +1910,8 @@ void Playback::drain() {
         }
     }
     updateOutput();
+    // Playback may have paused or resumed.
+    raiseVolume();
     // This waits for mpv, so it can't run during a seek. Only the open file can have a picture.
     for (const auto &deck : decks)
         if (deck.get() != active || (seekState == SeekState::Landed && decoderSeek == DecoderSeek::No)) deck->equalizer->settle();
