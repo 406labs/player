@@ -546,6 +546,13 @@
             }
             if (!until("panning during a decode still loads a full range beside the view", [&] { return soundAt(*audioWave, 100.); })) return false;
             audioWave->stop();
+            player.open(QFileInfo(originalFile).dir().filePath("Sync/Ahead.mkv"));
+            if (!until("a file that stores its sound ahead of the picture opens", [&] {
+                return player.loaded && player.title == "Ahead.mkv" && player.audioTracks.size() == 1;
+            })) return false;
+            audioWave->waveform(95, 10);
+            if (!until("sound stored ahead of its picture is drawn", [&] { return soundAt(*audioWave, 100.) && audioWave->status().isEmpty(); })) return false;
+            audioWave->stop();
             {
                 struct Starts final : QObject {
                     int count = 0;

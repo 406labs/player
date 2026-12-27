@@ -5,6 +5,7 @@
 #include <QTimer>
 #include <QVariant>
 #include <QtEndian>
+#include <algorithm>
 #include <cmath>
 #include <optional>
 
@@ -22,6 +23,11 @@ inline QStringList input(const QString &media, const QVariantMap &track, bool au
     if (!QFileInfo(source).isFile() || (external.isEmpty() && stream < 0)) return {};
     return {"-i", source, "-map", external.isEmpty() ? QString("0:%1").arg(stream) : audio ? "0:a:0" : "0:s:0"};
 }
+
+// How far ahead of its picture sound can be stored. FFmpeg writes a file without waiting longer
+// than 10 s for a picture, and around 90 of them can be on their way through a slow encoder. So
+// it's nothing in a film, but a minute or more in a talk with one picture a second.
+inline double furthestAhead(double frameRate) { return frameRate > 0 ? std::clamp(100 / frameRate, 10., 300.) : 10; }
 
 // Where playback starts counting, in the timestamps of the file with the selected track.
 // An external file counts from its own start, which mpv doesn't report.
@@ -42,14 +48,17 @@ inline std::optional<double> origin(const QVariantMap &track, double mediaStart)
 //
 // FFmpeg counts TS and MPG files from the start of the mapped track, but mpv from the
 // earliest one, so times come from the container's own timestamps, less mpv's origin.
+//
+// FFmpeg seeks by the picture. A file can store sound well before the picture it belongs to,
+// and a section then starts with silence instead. Reading from further back finds that sound.
 inline QStringList timedAudio(const QStringList &input, std::optional<double> origin, int rate,
-                              double from = 0, double length = 0, const QString &filters = {}, int channels = 1) {
+                              double from = 0, double length = 0, const QString &filters = {}, int channels = 1, double back = 0) {
     const auto shift = QString::number(origin.value_or(0) + from, 'f', 6);
     QStringList args{"-copyts"};
     if (!origin) args << "-start_at_zero";
-    if (from > 0) {
+    if (from > back) {
         if (origin) args << "-seek_timestamp" << "1";
-        args << "-ss" << shift << "-noaccurate_seek";
+        args << "-ss" << QString::number(origin.value_or(0) + from - back, 'f', 6) << "-noaccurate_seek";
     }
     const auto limit = length > 0 ? QStringList{"-t", QString::number(length, 'f', 3)} : QStringList();
     return args + input + QStringList{"-vn", "-sn", "-dn", "-af",
@@ -67,9 +76,10 @@ inline QStringList timedAudio(const QStringList &input, std::optional<double> or
 inline QString mixed(int rate) {
     return QString("aresample=%1,aformat=sample_fmts=s16:channel_layouts=mono|stereo,").arg(rate);
 }
-// The larger of the two at each sample, which has no sign, so only for peaks.
+// The larger of the two at each sample, which has no sign, so only for peaks. It's never quite
+// zero, which leaves zero for the silence timedAudio adds where FFmpeg found no sound.
 inline QString loudest(int rate) {
-    return mixed(rate) + "aeval=(abs(val(0))+abs(val(nb_in_channels-1)))/2:c=mono";
+    return mixed(rate) + "aeval=max(1/32768\\,(abs(val(0))+abs(val(nb_in_channels-1)))/2):c=mono";
 }
 // Both, as two channels.
 inline QString sumAndDifference(int rate) {
