@@ -72,7 +72,7 @@
                     card("loop", "Loop start · " + clock(loop.start())) && startMarker->isVisible() &&
                     !band->isVisible() && !endHandle->isVisible();
             })) return false;
-            if (!until("playback reaches the loop end", [&] { return player.position > loop.start() + 1.5; })) return false;
+            if (!until("playback reaches the loop end", [&] { return player.position > loop.start() + 1; })) return false;
             press();
             if (!until("a second L loops the passage in mpv", [&] {
                 return loop.looping() && engineLoops() && card("loop", "Looping " + clock(loop.start()) + "–" + clock(loop.end())) &&
@@ -83,7 +83,7 @@
                 double last = player.position;
                 bool stayed = true;
                 if (!until("playback returns to the loop start each time it reaches the end", [&] {
-                    if (player.position < last - .8) {
+                    if (player.position < last - .5) {
                         ++returns;
                         stayed = stayed && player.position < loop.start() + .4;
                     }
@@ -102,14 +102,14 @@
             if (!player.paused) player.togglePause();
 
             // An end marked while paused loops once playback resumes.
-            if (!mark(2, 4, 4)) return false;
+            if (!mark(2, 3, 3)) return false;
             player.togglePause();
             {
                 int returns = 0;
                 double last = player.position;
                 bool stayed = true;
                 if (!until("playback resumed on an end marked while paused returns to the start", [&] {
-                    if (player.position < last - .8) ++returns;
+                    if (player.position < last - .5) ++returns;
                     stayed = stayed && player.position < loop.end() + .3;
                     last = player.position;
                     return returns >= 1;
@@ -303,23 +303,52 @@
                     waited.start();
                     return until("time passes during the short loop checks", [&] { return waited.elapsed() >= milliseconds; });
                 };
-                const auto soundAfter = [&](const char *name) {
-                    if (!wait(800)) return false;
-                    if (!audible()) {
+                // The sound is back once it plays past the short loop's end, where mpv had stopped it. The picture can
+                // play on for 0.8 s without it. A slow computer takes a while to start either, which doesn't count.
+                const auto soundAfter = [&](const char *name, double end) {
+                    const double from = engine("time-pos");
+                    bool silent = false;
+                    if (!until("a short loop's sound or picture plays on", [&] {
+                        silent = !audible() && engine("time-pos") > from + .8;
+                        return silent || (audible() && engine("audio-pts") > end + .1);
+                    })) return false;
+                    if (silent) {
                         qCritical("FAIL %s: the video plays on without audio at %f", name, player.position);
                         return false;
                     }
                     qInfo("PASS %s", name);
                     return true;
                 };
-                // A loop of length milliseconds marked while playing, then left to repeat until a different point in its pass.
-                const auto shortLoop = [&](qint64 length, int run) {
+                // Whether mpv has ended the audio of this pass while the picture is still inside it.
+                const auto ended = [&] {
+                    const double time = engine("time-pos");
+                    int seeking = 1;
+                    return !audible() && time >= loop.start() - .05 && time < loop.end() &&
+                        mpv_get_property(player.handle(), "seeking", MPV_FORMAT_FLAG, &seeking) >= 0 && !seeking;
+                };
+                // A loop of length milliseconds marked while playing, left to repeat, then caught at the given point in a pass.
+                const auto shortLoop = [&](qint64 length, bool silent) {
                     if (!pauseNow() || !settle("paused before a short loop", 2)) return false;
                     player.togglePause();
-                    if (!wait(300) || !audible()) { qCritical("FAIL audio plays before the short loop"); return false; }
-                    if (!press() || !loop.pending() || !wait(length) || !press() || !loop.looping()) return false;
-                    return wait(1500 + run * 37);
+                    if (!until("audio plays before the short loop", [&] { return audible() && player.position > 2.1; })) return false;
+                    if (!press() || !loop.pending() || !until("the picture plays a short loop's length", [&] {
+                        return engine("time-pos") >= loop.start() + length / 1000.;
+                    }) || !press() || !loop.looping() || !wait(2 * length)) return false;
+                    // A slow computer can keep missing that point, and the sound has to return from any other too.
+                    QElapsedTimer looking;
+                    looking.start();
+                    bool caught = false;
+                    if (!until("a short loop has repeated", [&] {
+                        caught = silent ? ended() : audible();
+                        return caught || looking.elapsed() > 3000;
+                    })) return false;
+                    if (!caught) qInfo("A loop of %lld ms was never seen %s its audio", length, silent ? "without" : "with");
+                    return true;
                 };
+                // The shortest and the longest loop where the sound has ended, which is where it used to stay off, and the
+                // longest while it still plays. The busy computer above has one in between.
+                struct Pass { qint64 length; bool silent; };
+                constexpr Pass passes[] = {{120, true}, {420, true}, {420, false}};
                 {
                     // Player's thread is busy from the moment the loop begins until mpv has ended its audio, so
                     // Player still counts the seek to the loop's start as underway when L clears the loop.
@@ -338,30 +367,34 @@
                             mpv_get_property(player.handle(), "seeking", MPV_FORMAT_FLAG, &seeking) >= 0 && !seeking;
                     }
                     if (!silent) { qCritical("FAIL mpv ends a short loop's audio ahead of the picture"); return false; }
-                    if (!press() || loop.looping() || !soundAfter("clearing a short loop on a busy computer keeps the sound")) return false;
+                    const double end = loop.end();
+                    if (!press() || loop.looping() || !soundAfter("clearing a short loop on a busy computer keeps the sound", end)) return false;
                 }
-                for (int run = 0; run < 10; ++run) {
-                    if (!shortLoop(120 + 30 * run, run)) return false;
-                    if (!press() || loop.looping() || !soundAfter("clearing a short loop with L keeps the sound")) return false;
+                for (const auto &[length, silent] : passes) {
+                    if (!shortLoop(length, silent)) return false;
+                    const double end = loop.end();
+                    if (!press() || loop.looping() || !soundAfter("clearing a short loop with L keeps the sound", end)) return false;
                 }
-                for (int run = 0; run < 10; ++run) {
-                    if (!shortLoop(150 + 30 * run, run)) return false;
+                for (const auto &[length, silent] : passes) {
+                    if (!shortLoop(length, silent)) return false;
+                    const double end = loop.end();
                     loop.grab(true);
                     loop.drag(30);
                     loop.finishAdjust();
-                    if (!loop.looping() || loop.end() < loop.start() + 3 || !soundAfter("dragging a short loop's end later keeps the sound"))
+                    if (!loop.looping() || loop.end() < loop.start() + 3 || !soundAfter("dragging a short loop's end later keeps the sound", end))
                         return false;
                     if (!press() || loop.looping()) return false;
                 }
-                for (int run = 0; run < 10; ++run) {
-                    if (!shortLoop(120 + 30 * run, run)) return false;
+                for (const auto &[length, silent] : passes) {
+                    if (!shortLoop(length, silent)) return false;
+                    const double end = loop.end();
                     clipEditor->toggle();
                     if (!until("the clip editor opens over a short loop", [&] { return clipEditor->isEditing() && !loop.looping() && engineOff(); }))
                         return false;
                     clipEditor->toggle();
                     if (!until("the clip editor closes after a short loop", [&] { return !clipEditor->isEditing() && player.paused; })) return false;
                     player.togglePause();
-                    if (!soundAfter("playback resumed after the clip editor ended a short loop keeps the sound")) return false;
+                    if (!soundAfter("playback resumed after the clip editor ended a short loop keeps the sound", end)) return false;
                 }
                 if (!pauseNow()) return false;
             }

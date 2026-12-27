@@ -40,8 +40,9 @@
             };
             if (player.handles().size() != 1) { qCritical("FAIL without crossfade there is one player"); return false; }
             player.setAudioPolicy("ask");
-            prefs->setProperty("crossfade", 6);
-            if (!play("1 First.flac", 12) || !until("without Always load next a track plays to its end and Player asks", [&] {
+            // A blend takes up to half of what is played of a track, so starting near its end makes a short one.
+            prefs->setProperty("crossfade", 4);
+            if (!play("1 First.flac", 17) || !until("without Always load next a track plays to its end and Player asks", [&] {
                 return player.nextFile == "2 Second.flac" && player.position == player.duration;
             })) return false;
             if (player.handles().size() != 1) { qCritical("FAIL asking prepares no track"); return false; }
@@ -50,7 +51,7 @@
             // Going back from near the end makes room for a full blend.
             player.setSpeed(.998);
             if (!play("1 First.flac", 16)) return false;
-            player.seek(9);
+            player.seek(12);
             if (!blends("2 Second.flac")) return false;
             player.togglePause();
             const auto both = player.audibleHandles();
@@ -60,8 +61,8 @@
             player.setSpeed(1.001);
             if (!until("a fine speed change reaches both tracks", [&] { return everywhere(both, "speed", "1.001"); })) return false;
             player.setSpeed(1);
-            if (ending < 13.5 || ending > 16 || starting > 2 || player.hasVideo || !PlaybackStore().load(music.filePath("1 First.flac")).watched()) {
-                qCritical() << "FAIL the next track starts as the last six seconds begin" << ending << starting;
+            if (ending < 15.5 || ending > 17.5 || starting > 2 || player.hasVideo || !PlaybackStore().load(music.filePath("1 First.flac")).watched()) {
+                qCritical() << "FAIL the next track starts as the last four seconds begin" << ending << starting;
                 return false;
             }
             QElapsedTimer still;
@@ -85,22 +86,23 @@
             // A fade in silences everything before its start, so it can't stay after the blend.
             player.seek(8);
             if (!until("the second track stops partway", [&] { return player.position > 8.1; })) return false;
-            if (!play("1 First.flac", 12) || !blends("2 Second.flac")) return false;
+            if (!play("1 First.flac", 15) || !blends("2 Second.flac")) return false;
             if (player.position < 7.5 || player.position > 11) { qCritical() << "FAIL a blend resumes a saved position" << player.position; return false; }
             player.seek(3);
             if (!alone("a seek leaves only the new track, without its fade") || !until("the new track plays from before its saved position", [&] {
                 return player.position > 3.2 && player.position < 6 && !player.paused;
             })) return false;
 
-            // Shortening the crossfade removes the fade out made for the longer one right away.
-            if (!play("1 First.flac", 5) || !until("a fade out is ready well before the end", [&] {
+            // Shortening the crossfade removes the fade out made for the longer one right away. While paused, nothing else does.
+            if (!play("1 First.flac", 7) || !until("a fade out is ready well before the end", [&] {
                 return text(player.handle(), "af").contains("fadeout");
             })) return false;
+            player.togglePause();
             prefs->setProperty("crossfade", 1);
             if (!until("a shorter crossfade removes the longer fade out at once", [&] {
                 return !text(player.handle(), "af").contains("fadeout");
             })) return false;
-            prefs->setProperty("crossfade", 6);
+            prefs->setProperty("crossfade", 4);
 
             if (!play("1 First.flac", 12)) return false;
             if (!until("the next track waits with the current sound settings", [&] {
@@ -167,31 +169,31 @@
             })) return false;
             if (most != 2) { qCritical() << "FAIL never more than two tracks at once" << most; return false; }
 
-            if (!play("1 First.flac", 12) || !blends("2 Second.flac")) return false;
+            if (!play("1 First.flac", 15) || !blends("2 Second.flac")) return false;
             player.open(originalFile);
             if (!until("a video stops both tracks and draws in the first player", [&] {
                 return player.loaded && player.hasVideo && player.handle() == player.videoHandle() && sounding() == 1 && orientedVideo();
             })) return false;
             auto *shell = qmlContext(&root)->contextProperty("shell").value<QObject *>();
-            if (!play("1 First.flac", 12)) return false;
+            if (!play("1 First.flac", 15)) return false;
             QMetaObject::invokeMethod(shell, "toggleCompact");
             if (!blends("2 Second.flac") || !until("the mini player stays open through a blend and shows the new track", [&] {
                 return player.audibleHandles().size() == 1 && shell->property("miniPlayer").toBool() && item("miniPlay")->isVisible() &&
                     item("audioTitle")->property("text") == "2 Second";
             })) return false;
             QMetaObject::invokeMethod(shell, "toggleCompact");
-            if (!play("1 First.flac", 12) || !blends("2 Second.flac")) return false;
+            if (!play("1 First.flac", 15) || !blends("2 Second.flac")) return false;
             player.showHistory();
             if (!until("History stops both tracks", [&] { return everywhere(player.handles(), "idle-active", "yes"); })) return false;
 
-            // A file that can't blend leaves the current track alone.
+            // A file that can't blend leaves the current track alone. From 4 of 8 seconds, a blend would start at 6.
             for (const char *folder : {"Broken", "Hidden", "Cut"}) {
-                if (!play(qPrintable(QString(folder) + "/1.flac"), 0)) return false;
+                if (!play(qPrintable(QString(folder) + "/1.flac"), 4)) return false;
                 if (!until("a track keeps its full level when the next one can't blend", [&] {
-                    return player.position > 5 && player.title == "1.flac" && sounding() == 1 && !text(player.handle(), "af").contains("fade");
+                    return player.position > 6.4 && player.title == "1.flac" && sounding() == 1 && !text(player.handle(), "af").contains("fade");
                 })) return false;
             }
-            if (!play("Languages/1.m4a", 0)) return false;
+            if (!play("Languages/1.m4a", 4)) return false;
             const auto language = [&] {
                 for (const auto &track : std::as_const(player.audioTracks))
                     if (track.toMap()["selected"].toBool()) return track.toMap()["lang"].toString();
@@ -206,10 +208,10 @@
                 return false;
             }
             qInfo("PASS a language chosen before a blend carries into it");
-            if (!play("Gone/1.flac", 0) || !until("the track after it waits", [&] { return text(player.handle(), "af").contains("fadeout"); })) return false;
+            if (!play("Gone/1.flac", 3) || !until("the track after it waits", [&] { return text(player.handle(), "af").contains("fadeout"); })) return false;
             // Windows keeps an open file from being removed.
             if (QFile::remove(music.filePath("Gone/2.flac")) && !until("a track keeps playing when the next one disappears", [&] {
-                return player.position > 5 && player.loaded && player.title == "1.flac" && sounding() == 1 && !text(player.handle(), "af").contains("fade");
+                return player.position > 6 && player.loaded && player.title == "1.flac" && sounding() == 1 && !text(player.handle(), "af").contains("fade");
             })) return false;
             {
                 // A loop keeps the next track away, even while only its start is marked.
@@ -218,8 +220,8 @@
                     return player.title == "1 First.flac" && player.audibleHandles().size() == 1 && sounding() == 1 &&
                         !text(player.handle(), "af").contains("fade");
                 };
-                if (!play("1 First.flac", 12) || !loopKey() || !loop.pending()) return false;
-                player.seek(16.8);
+                if (!play("1 First.flac", 16) || !loopKey() || !loop.pending()) return false;
+                player.seek(17.6);
                 // On a busy computer the last look can come after the end, where the track waits paused.
                 const auto waits = [&] {
                     return player.paused && player.position > player.duration - .1 && player.title == "1 First.flac" &&
@@ -255,10 +257,15 @@
                     return player.loaded && player.title == "1 Jingle.mp3" && player.position > 8;
                 })) return false;
                 double before = 0;
+                // The estimate puts the start at about 9 s. Once past it, go on to the real end.
+                if (!until("an estimated length starts no blend", [&] {
+                    return player.title != "1 Jingle.mp3" || player.position > 11;
+                }) || player.title != "1 Jingle.mp3") { qCritical() << "FAIL the blend started by an estimated length" << player.title; return false; }
+                player.seek(24);
                 if (!until("the blend after an estimated length starts near the real end", [&] {
                     if (player.title == "1 Jingle.mp3") before = player.position;
                     return player.title == "2 Next.flac";
-                }, nullptr, 30000)) return false;
+                })) return false;
                 if (before < 25 || before > 27.5) {
                     qCritical() << "FAIL the blend didn't start by the real end, but at" << before;
                     return false;
@@ -304,7 +311,7 @@
                 if (!starts("an MP3 left at its end starts over", 0) || !away() || !leave(40, 60)) return false;
                 player.open(jingle);
                 if (!starts("an MP3 that became shorter than its saved position starts over", 0) || !away() || !leave(20, 30)) return false;
-                player.openAt(music.filePath("Estimated/0 Before.flac"), 3);
+                player.openAt(music.filePath("Estimated/0 Before.flac"), 5);
                 if (!until("the track before an estimated one plays", [&] { return player.loaded && player.title == "0 Before.flac"; }) ||
                     !starts("a blend resumes past the next track's first estimated length", 20)) return false;
                 player.togglePause();

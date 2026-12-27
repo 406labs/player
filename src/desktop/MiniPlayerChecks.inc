@@ -18,7 +18,18 @@
             if (!until("mini player fixture has playback and cover art", [&] {
                 return player.loaded && player.position > 3.1 && player.hasNext() &&
                     item("audioCover") && item("audioCover")->isVisible();
-            })) return false;
+            })) {
+                const auto *cover = item("audioCover");
+                qCritical() << "mini player fixture loaded" << player.loaded << "title" << player.title << "paused" << player.paused
+                            << "next" << player.hasNext() << "cover" << (cover && cover->isVisible())
+                            << "History" << item("historyHome")->isVisible() << "policy" << player.audioPolicy();
+                for (const char *name : {"filename", "idle-active", "core-idle", "eof-reached", "seeking", "time-pos"}) {
+                    char *value = mpv_get_property_string(player.handle(), name);
+                    qCritical() << "mpv" << name << (value ? value : "unavailable");
+                    mpv_free(value);
+                }
+                return false;
+            }
             click(item("play"), .5);
             // The exact position arrives a moment after the pause.
             const double reported = player.position;
