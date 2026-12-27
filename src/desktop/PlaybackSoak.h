@@ -2,11 +2,11 @@
 
 #include "Playback.h"
 #include "Smoke.h"
+#include "SoakHandles.h"
 #include "SoakLimit.h"
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
-#include <QMap>
 #include <QMouseEvent>
 #include <QQmlContext>
 #include <QQuickItem>
@@ -17,7 +17,6 @@
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
 #include <psapi.h>
-#include <vector>
 #elif defined(Q_OS_MACOS)
 #include <libproc.h>
 #include <unistd.h>
@@ -53,37 +52,6 @@ struct SoakSample {
             rssKiB = stat.readLine().split(' ').value(1).toLongLong() * sysconf(_SC_PAGESIZE) / 1024;
 #endif
     }
-
-    // Counts Player's open handles by kind, such as Event, File or Thread. Sockets are files. Empty except on Windows.
-    static QMap<QString, int> kinds() {
-        QMap<QString, int> kinds;
-#ifdef Q_OS_WIN
-        // Windows documents these two calls only in part, so their structures aren't in its headers.
-        struct Entry { HANDLE handle; ULONG_PTR handles, pointers; ULONG access, type, attributes, reserved; };
-        struct Snapshot { ULONG_PTR count, reserved; Entry entries[1]; };
-        struct TypeName { USHORT length, capacity; const wchar_t *text; };
-        using Query = LONG(NTAPI *)(HANDLE, int, void *, ULONG, ULONG *);
-        const auto ntdll = GetModuleHandleW(L"ntdll.dll");
-        const auto process = reinterpret_cast<Query>(GetProcAddress(ntdll, "NtQueryInformationProcess"));
-        const auto object = reinterpret_cast<Query>(GetProcAddress(ntdll, "NtQueryObject"));
-        std::vector<ULONG_PTR> data(1 << 17);
-        ULONG used = 0;
-        if (!process || !object || process(GetCurrentProcess(), 51, data.data(), ULONG(data.size() * sizeof(data[0])), &used) < 0) return kinds;
-        const auto *snapshot = reinterpret_cast<const Snapshot *>(data.data());
-        QMap<ULONG, QString> names;
-        for (ULONG_PTR i = 0; i < snapshot->count; ++i) {
-            const auto &entry = snapshot->entries[i];
-            auto &name = names[entry.type];
-            ULONG_PTR text[128];
-            if (name.isEmpty() && object(entry.handle, 2, text, sizeof(text), &used) >= 0) {
-                const auto *type = reinterpret_cast<const TypeName *>(text);
-                name = QString::fromWCharArray(type->text, type->length / 2);
-            }
-            ++kinds[name.isEmpty() ? QString::number(entry.type) : name];
-        }
-#endif
-        return kinds;
-    }
 };
 
 inline bool runPlaybackSoak(QQuickWindow &window, QQuickItem &root, Playback &player, int seconds,
@@ -96,7 +64,9 @@ inline bool runPlaybackSoak(QQuickWindow &window, QQuickItem &root, Playback &pl
     qint64 last = 0, worst = 0;
     int cycles = 0, switches = 0;
     SoakLimit limit;
-    QMap<QString, int> kinds;
+    // At the last cycle, and when the limit was set.
+    SoakHandles previous, first;
+    int lastCount = -1;
     auto fail = [&](const char *step) {
         qCritical() << "FAIL soak" << step << "cycle" << cycles << "elapsed_ms" << clock.elapsed()
                     << "position" << player.position << "max_tick_ms" << worst << player.error;
@@ -166,15 +136,26 @@ inline bool runPlaybackSoak(QQuickWindow &window, QQuickItem &root, Playback &pl
         const SoakSample sample;
         ++cycles;
         qInfo() << "SOAK elapsed_ms" << clock.elapsed() << "cycles" << cycles << "switches" << switches
-                << "rss_kib" << sample.rssKiB << "fds_or_handles" << sample.resources << "max_tick_ms" << worst;
+                << "rss_kib" << sample.rssKiB << "fds_or_handles" << sample.resources << "max_tick_ms" << worst
+                << "since_boot_s" << (clock.msecsSinceReference() + clock.elapsed()) / 1000;
+        const auto handles = SoakHandles::now();
+        // A step before the limit is set can't fail the soak, but it may explain one that does later.
+        if (lastCount >= 0 && qAbs(sample.resources - lastCount) >= 64) {
+            qWarning() << "SOAK step of" << sample.resources - lastCount << "in cycle" << cycles;
+#ifdef Q_OS_WIN
+            qWarning() << "SOAK by kind" << SoakHandles::changes(previous.kinds, handles.kinds)
+                       << "in other processes" << SoakHandles::steps(previous.others, handles.others, 32);
+#endif
+        }
+        lastCount = sample.resources;
+        previous = handles;
         const auto verdict = limit.add(sample.resources);
-        if (limit.measured()) kinds = SoakSample::kinds();
+        if (limit.measured()) first = handles;
         if (limit.undecided()) {
-            auto added = SoakSample::kinds();
-            for (auto kind = kinds.cbegin(); kind != kinds.cend(); ++kind) added[kind.key()] -= kind.value();
-            added.removeIf([](const auto &kind) { return kind.value() == 0; });
             qWarning() << "SOAK over the limit of" << limit.limit() << "in cycle" << cycles << "with" << sample.resources;
-            if (!added.isEmpty()) qWarning() << "SOAK handles by kind since cycle 4:" << added;
+#ifdef Q_OS_WIN
+            qWarning() << "SOAK by kind since cycle 4" << SoakHandles::changes(first.kinds, handles.kinds);
+#endif
         }
         if (verdict == SoakLimit::Leak) return fail("resource growth");
         if (verdict == SoakLimit::Back)
