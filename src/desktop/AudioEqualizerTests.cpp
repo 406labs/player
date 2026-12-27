@@ -415,6 +415,8 @@ int main(int argc, char **argv) {
         QElapsedTimer clock;
         clock.start();
         player.watch = [&] {
+            // The volume is set in the background.
+            mpv_wait_async_requests(player.mpv);
             double now = 0;
             mpv_get_property(player.mpv, "volume", MPV_FORMAT_DOUBLE, &now);
             if (now != heard) changes.push_back({heard = now, clock.elapsed()});
@@ -429,7 +431,12 @@ int main(int argc, char **argv) {
                 QThread::msleep(50);
                 player.equalizer.setVolume(90);
             }},
-            {2.5, [&] { player.equalizer.setVolume(60); }},
+            {2.5, [&] {
+                // A slow machine can get here before the steps above have been heard.
+                while (player.equalizer.raiseVolume(false) >= 0) QThread::msleep(5);
+                player.watch();
+                player.equalizer.setVolume(60);
+            }},
             // Turned down again before the louder volume was heard.
             {3.5, [&] { player.equalizer.setVolume(100); player.equalizer.setVolume(60); }},
             // Below 50% the limiter has nothing to lower.
