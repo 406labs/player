@@ -65,7 +65,7 @@ private:
     friend class OnlineSubtitlesFixture;
     enum Operation { Idle, CheckingKey, Credentials, Search, Download };
     struct Ready;
-    void forgetOpenSubtitles();
+    void tidy();
     void begin(Operation op, const QString &message, bool error = false);
     void finish(const QString &message);
     void fail(const QString &message);
@@ -88,7 +88,7 @@ private:
     std::function<bool()> secretToolAvailable;
     std::function<bool(QByteArray &)> readCredential;
     std::function<bool(const QByteArray &)> writeCredential;
-    std::function<bool()> eraseOpenSubtitles;
+    std::function<bool()> tidyStore;
     bool missingSecretTool = false;
     Operation operation = Idle;
     bool initialized = false, persisted = false, saveBesideMedia = false;

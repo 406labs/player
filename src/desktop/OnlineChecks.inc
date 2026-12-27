@@ -23,8 +23,10 @@
 
             // An upgrade deletes the OpenSubtitles key once, waits quietly while the store is locked, and keeps other settings.
             const auto oldKey = QStringLiteral("openSubtitles/credentialStored");
+            QSettings done;
+            SubtitleStore::setTidied(done);
             fixture.launch();
-            QSettings().setValue(oldKey, true);
+            done.setValue(oldKey, true);
             fixture.lock(true);
             fixture.launch();
             if (!until("a locked store keeps the old key for the next launch, without a word", [&] {

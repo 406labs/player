@@ -145,7 +145,7 @@ Player keeps a copy of each download and reuses it without spending another one.
 
 Enable **Save beside media** in the search panel, or **Save downloaded subtitles beside the media file** in SubDL settings, to also save and load a copy from the media folder. This choice is remembered and defaults to off. Files use names such as `Episode 1.en.subdl-aB3dE5fG7h-K9mN2pQ4rS-f1928418.srt`. Identical copies are reused, and different existing content is kept by adding a number to the new file. If Player can’t write to the media folder, the panel says so. Turn the option off and try again to use Player’s own copy without another download.
 
-Versions up to 1.10 used OpenSubtitles. Subtitles you downloaded with them keep working. The first launch of a later version deletes the saved OpenSubtitles key and login from the system credential store, or tries again at the next launch if the store is locked.
+Versions up to 1.10 used OpenSubtitles. Subtitles you downloaded with them keep working. The first launch of a later version deletes the saved OpenSubtitles key and login from the system credential store, or tries again at the next launch if the store is locked. On macOS it also deletes the **Player credentials** entry of the original Mac app.
 
 ### Clip export
 
@@ -201,7 +201,6 @@ Player's bundle identifier changed from `com.carlos.player` to `com.406labs.play
 - Player copies your settings from the old identifier and then removes the old copy.
 - Player sets itself as the default app again for every file type that opened in the old Player. If that doesn't work, use Finder's **Get Info → Open with → Change All…**.
 - macOS asks again for permission to control Finder.
-- macOS may ask once for access to the **Player credentials** Keychain item; choose **Always Allow**. You can deny it, because Player no longer uses OpenSubtitles.
 - Settings and default apps move only while the old Player isn't running; quit it first if both are open.
 
 To remove the old Finder permission entry, run `tccutil reset AppleEvents com.carlos.player`.
