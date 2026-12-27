@@ -208,11 +208,12 @@
             })) return false;
             fixture.file = file;
             // Results still gliding after a scroll keep the animation clock running, and it misses a slow frame.
+            // Where Qt's own window clock is already installed, it stays in use and misses the frame too.
             auto clock = std::make_unique<SlideClock>();
             QQmlComponent glide(qmlEngine(&root));
             glide.setData("import QtQuick\nItem { NumberAnimation on x { to: 1; duration: 60000 } }", {});
             std::unique_ptr<QObject> gliding(glide.create());
-            if (!gliding || !until("the results glide", [&] { return clock->time > 0; }, clock.get())) return false;
+            if (!gliding || !until("the results glide", [&] { return gliding->property("x").toDouble() > 0; }, clock.get())) return false;
             QThread::msleep(1200);
             QElapsedTimer noticed;
             qint64 readable = -1;
