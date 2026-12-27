@@ -560,7 +560,15 @@
                 audioWave->waveform(95, 10);
                 if (!until("the readable part of a damaged file is drawn", [&] {
                     return soundAt(*audioWave, 100.) && audioWave->status().isEmpty();
-                })) return false;
+                })) {
+                    // Whether FFmpeg never started, still runs, failed or found only silence.
+                    const auto *reader = audioWave->findChild<MediaProcess *>();
+                    double loudest = 0;
+                    for (const auto &value : audioWave->peaks(95, 10, 1000)) loudest = qMax(loudest, value.toDouble());
+                    qCritical() << "The waveform says" << audioWave->status() << "ready" << audioWave->ready() << "loudest" << loudest
+                                << "FFmpeg starts" << starts.count << "running" << (reader && reader->state() != QProcess::NotRunning);
+                    return false;
+                }
                 const auto unread = [&] { return audioWave->status().startsWith("No audio waveform"); };
                 audioWave->waveform(150, 10);
                 if (!until("sound that can't be decoded is reported", unread)) return false;
