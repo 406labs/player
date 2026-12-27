@@ -74,7 +74,7 @@ private:
     void persist(const QString &value, const QString &message);
     void refreshAllowance();
     void abortRequest();
-    void queryPage(int number);
+    void queryPage(int number, int last);
     void fetch(const QVariantMap &row);
     void attach(const Ready &ready, const QString &notice);
     Playback &player;

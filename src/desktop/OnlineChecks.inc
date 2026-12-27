@@ -168,8 +168,8 @@
                 const auto best = service->results()[0].toMap(), pack = service->results()[1].toMap(), weak = service->results()[2].toMap();
                 return url.path() == "/api/v2/files/search" && url.query().contains("engine=local") &&
                     url.query(QUrl::FullyDecoded).contains("filename=" + QFileInfo(player.mediaPath()).fileName()) &&
-                    best["id"] == "exact" && best["match"].toBool() && pack["id"] == "season-two" && pack["match"].toBool() &&
-                    weak["id"] == "weak" && !weak["match"].toBool() && service->status().contains("Sample Show");
+                    best["id"] == "exact-file" && best["match"].toBool() && pack["id"] == "season-two" && pack["match"].toBool() &&
+                    weak["id"] == "weak-file" && !weak["match"].toBool() && service->status().contains("Sample Show");
             })) return false;
             onlineItem("onlineResults")->setProperty("currentIndex", 1);
             frame();
@@ -218,6 +218,13 @@
             if (!until("the panel reopens", [&] { return panel->property("opened").toBool() && onlineItem("onlineSearchButton")->isEnabled(); })) return false;
             click(onlineItem("onlineSearchButton"), .5);
             if (!until("the search repeats", [&] { return !service->busy() && service->results().size() == 3; })) return false;
+            fixture.otherEpisodes = true;
+            const auto beforePages = fixture.work().size();
+            click(onlineItem("onlineSearchButton"), .5);
+            if (!until("a page with only other episodes leads to the next one", [&] {
+                return !service->busy() && service->results().size() == 3 && !service->hasMore() && fixture.work().size() == beforePages + 2;
+            })) return false;
+            fixture.otherEpisodes = false;
             const auto beforeCached = fixture.work().size();
             service->download(1);
             if (!until("a cached copy uses no download", [&] {

@@ -49,7 +49,7 @@ public:
     QTemporaryDir directory;
     QList<QNetworkRequest> requests;
     int status = 200;
-    bool holdReplies = false, emptySearch = false;
+    bool holdReplies = false, emptySearch = false, otherEpisodes = false;
     QByteArray error = R"({"error":{"code":"unauthorized","message":"Not Authorized key-fixture"}})";
     QMap<QByteArray, QByteArray> headers;
     QByteArray file = "1\n00:00:00,000 --> 00:00:10,000\nFixture subtitle\n\n";
@@ -96,10 +96,13 @@ public:
         if (status != 200) return new Reply(this, status, error, headers, holdReplies);
         if ((path == "/api/v2/files/search" || path == "/api/v2/subtitles/search") && emptySearch)
             return new Reply(this, 200, R"({"status":true,"match":null,"subtitles":[]})", headers, holdReplies);
+        if (path == "/api/v2/files/search" && otherEpisodes && !url.query().contains("&page=2"))
+            return new Reply(this, 200, R"({"status":true,"totalPages":2,"currentPage":1,"match":{"title":"Sample Show","season":1,"episode":2,"confidence":"high"},"subtitles":[
+                {"n_id":"other","release_name":"Sample.Show.S01E03","season":1,"episode":3,"match_score":0.5,"unpack_files":[{"file_n_id":"file","name":"other.srt","url":"/subtitle/other/file"}]}]})", headers, holdReplies);
         if (path == "/api/v2/files/search")
-            return new Reply(this, 200, R"({"status":true,"match":{"title":"Sample Show","season":1,"episode":2},"subtitles":[
-                {"n_id":"weak","release_name":"Sample.Show.S01E02.HDTV-OTHER","name":"weak.srt","match_score":0.41,"hi":true},
-                {"n_id":"exact","release_name":"Sample.Show.S01E02.1080p.WEB-GROUP","name":"exact.srt","match_score":0.94},
+            return new Reply(this, 200, R"({"status":true,"totalPages":1,"currentPage":1,"match":{"title":"Sample Show","season":1,"episode":2,"confidence":"high"},"subtitles":[
+                {"n_id":"weak","release_name":"Sample.Show.S01E02.HDTV-OTHER","name":"weak.srt","match_score":0.41,"hi":true,"unpack_files":[{"file_n_id":"file","name":"weak.srt","url":"/subtitle/weak/file"}]},
+                {"n_id":"exact","release_name":"Sample.Show.S01E02.1080p.WEB-GROUP","name":"exact.srt","match_score":0.94,"unpack_files":[{"file_n_id":"file","name":"exact.srt","url":"/subtitle/exact/file"}]},
                 {"n_id":"season","release_name":"Sample.Show.S01.1080p.WEB-GROUP","match_score":0.83,"full_season":true,"season":1,"unpack_files":[
                     {"file_n_id":"one","name":"Sample.Show.S01E01.srt","season":1,"episode":1,"url":"/subtitle/season/one"},
                     {"file_n_id":"two","name":"Sample.Show.S01E02.srt","season":1,"episode":2,"url":"/subtitle/season/two"}]}]})", headers, holdReplies);
@@ -108,10 +111,10 @@ public:
             const bool second = url.query().contains("&page=2");
             QByteArray rows;
             for (int i = second ? 29 : 0; i < (second ? 31 : Subdl::PageSize); ++i)
-                rows += (rows.isEmpty() ? "" : ",") + QByteArray(R"({"n_id":"title)") + QByteArray::number(i) + R"(","release_name":"Release )" + QByteArray::number(i) + "\"}";
-            return new Reply(this, 200, R"({"status":true,"results":[{"name":"Episode"}],"subtitles":[)" + rows + "]}", headers, holdReplies);
+                rows += (rows.isEmpty() ? "" : ",") + QByteArray(R"({"n_id":"title)") + QByteArray::number(i) + R"(","release_name":"Release )" + QByteArray::number(i) + R"(","unpack_files":[{"file_n_id":"file","name":"a.srt","url":"/subtitle/title/file"}]})";
+            return new Reply(this, 200, R"({"status":true,"results":[{"name":"Episode"}],"totalPages":2,"currentPage":)" + QByteArray(second ? "2" : "1") + R"(,"subtitles":[)" + rows + "]}", headers, holdReplies);
         }
-        if (path == "/subtitle/season/two" || (path.startsWith("/api/v2/subtitles/") && path.endsWith("/download")))
+        if (path == "/subtitle/season/two")
             return new Reply(this, 200, file, headers, holdReplies);
         return new Reply(this, 404, {});
     }

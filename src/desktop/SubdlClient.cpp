@@ -29,16 +29,9 @@ QNetworkReply *SubdlClient::search(const QString &key, const Subdl::Search &sear
 }
 
 QNetworkReply *SubdlClient::download(const QString &key, const QVariantMap &row, Done done) {
-    QUrl url;
-    const auto link = row["link"].toString();
-    if (link.isEmpty()) {
-        url = endpoints.api;
-        url.setPath("/api/v2/subtitles/" + row["id"].toString() + "/download");
-        url.setQuery("format=file");
-    } else {
-        url = endpoints.file(link);
-    }
-    return get(url, key, Downloading, std::move(done));
+    // SubDL's download address for whole subtitles picks a pack's first file, and refuses some
+    // single files but still counts a download.
+    return get(endpoints.file(row["link"].toString()), key, Downloading, std::move(done));
 }
 
 void SubdlClient::cancel(QNetworkReply *reply) {

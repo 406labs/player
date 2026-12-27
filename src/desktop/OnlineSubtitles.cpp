@@ -28,6 +28,8 @@ void inBackground(QObject *owner, Work work, Done done) {
 
 const auto besideKey = QStringLiteral("subdl/saveBesideMedia");
 const auto storedKey = QStringLiteral("subdl/credentialStored");
+// How many pages one click may ask for while none has anything new.
+constexpr int EmptyPages = 5;
 // Set by versions up to 1.10 while the credential store held an OpenSubtitles key.
 const auto oldStoredKey = QStringLiteral("openSubtitles/credentialStored");
 }
@@ -283,25 +285,26 @@ void OnlineSubtitles::search(const QString &title, int languageIndex, const QVar
     lastSearch = title.trimmed() == suggestion() ? Subdl::searchFile(QFileInfo(mediaPath()).fileName(), language)
                                                  : Subdl::searchTitle(title, language, hints);
     begin(Search, tr("Searching SubDL…"));
-    queryPage(1);
+    queryPage(1, EmptyPages);
 }
 
 void OnlineSubtitles::searchMore() {
     if (busy() || !hasMore() || !configured() || !player.loaded) return;
     begin(Search, tr("Searching SubDL…"));
-    queryPage(page + 1);
+    queryPage(page + 1, page + EmptyPages);
 }
 
-void OnlineSubtitles::queryPage(int number) {
+void OnlineSubtitles::queryPage(int number, int last) {
     if (lastSearch.query(number).isEmpty()) { fail(tr("Enter a movie or episode title to search.")); return; }
     if (!client) { fail(tr("Network disabled in headless mode.")); return; }
-    active = client->search(key, lastSearch, number, [this, number, id = generation](const SubdlClient::Result &result) {
+    active = client->search(key, lastSearch, number, [this, number, last, id = generation](const SubdlClient::Result &result) {
         if (id != generation) return;
         if (!result.ok()) { fail(SubdlClient::explain(result, SubdlClient::Searching)); return; }
         const auto found = Subdl::results(lastSearch, QJsonDocument::fromJson(result.data).object(), rows);
         if (!found) { fail(tr("SubDL sent a reply Player can’t read. Try again later.")); return; }
-        // A page that repeats the last one means there are no more.
-        more = found->more && found->rows.size() > rows.size();
+        const bool added = found->rows.size() > rows.size();
+        if (!added && found->more && number < last) { queryPage(number + 1, last); return; }
+        more = found->more && added;
         rows = found->rows;
         page = number;
         if (rows.isEmpty()) {
@@ -311,7 +314,8 @@ void OnlineSubtitles::queryPage(int number) {
         }
         const auto count = rows.size() == 1 ? tr("1 result") : tr("%1 results").arg(rows.size());
         finish((found->title.isEmpty() ? count + '.' : tr("%1 for %2.").arg(count, found->title)) + ' ' +
-               tr("Choose a release that matches your video."));
+               (found->guess ? tr("SubDL guessed the title. Edit the text to search for another.")
+                             : tr("Choose a release that matches your video.")));
     });
 }
 
@@ -342,6 +346,8 @@ void OnlineSubtitles::fetch(const QVariantMap &row) {
                 else shown.quota.reset = quota.reset;
             }
             fail(SubdlClient::explain(shown, SubdlClient::Downloading));
+            // SubDL counts some failed downloads too.
+            if (result.problem != SubdlClient::Problem::Quota) refreshAllowance();
             return;
         }
         if (quota.remaining > 0) --quota.remaining;
