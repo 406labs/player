@@ -481,7 +481,7 @@ Trace each action from the rail, keyboard, PiP and system controls into the mode
 | Swift reference | Qt checks and expected behavior |
 | --- | --- |
 | `PlayerModel.togglePause`, `finishPlayback` and `PlayerApp.runInteractionSmokeTest` | A user toggle shows **Paused** or **Playing** with the matching icon and no bar. Autoplay and the automatic pause at the end stay silent. Replay starts at zero. |
-| `PlayerModel.showIndicator`, `open` and `ContentView.indicatorView` | One top-left card. Each action replaces the last and resets the 1.5-second timeout, including while paused. Opening another file clears it. Volume and seeks include a bar even at zero. |
+| `PlayerModel.showIndicator`, `open` and `ContentView.indicatorView` | One top-left card. Each action replaces the last and restarts the timeout, 1.5 seconds or 3 for a message of 15 characters or more without a progress bar, including while paused. Opening another file clears it. Volume and seeks include a bar even at zero. |
 | `PictureInPicture.FloatingVideoIndicator` | A compact single-line card sits 10 points from the left and 48 from the top, without a progress bar. |
 | Track, delay and file actions in `PlayerModel` and tests in `PlayerApp.swift` | Check track number and label, subtitles off, signed offsets, destination file and folder boundaries. |
 

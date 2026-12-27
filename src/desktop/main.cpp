@@ -651,6 +651,7 @@ int main(int argc, char **argv) {
         }
     }
 #endif
+    qmlRegisterType<QTimer>("PlayerNative", 1, 0, "ClockTimer");
     qmlRegisterType<VideoSurface>("PlayerNative", 1, 0, "VideoSurface");
     qmlRegisterType<AudioPalette>("PlayerNative", 1, 0, "AudioPalette");
     qmlRegisterType<AudioVisualizer>("PlayerNative", 1, 0, "AudioVisualizer");

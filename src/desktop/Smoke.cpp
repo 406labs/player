@@ -25,6 +25,7 @@
 #include <QFileInfo>
 #include <QAnimationDriver>
 #include <QPointer>
+#include <QQmlComponent>
 #include <QAccessible>
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -498,7 +499,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         click(item("play"), .5);
         if (!until("pauseIndicator from transport", [&] {
             return player.paused && card("pause", "Paused") && feedback->position() == QPointF(28,28)
-                && feedback->width() < 220 && item("play")->property("symbol") == "play";
+                && feedback->width() < 220 && feedback->property("duration") == 1500 && item("play")->property("symbol") == "play";
         })) return false;
         if (!output.isEmpty()) capture().save(output + ".paused.png");
         const auto space = [&] { return keyPress(Qt::Key_Space); };
