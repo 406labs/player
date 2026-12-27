@@ -67,7 +67,29 @@
                 if (!until("the mini player shows its time again after the volume", [&] {
                     return time->property("text").toString().startsWith(QStringLiteral("−"));
                 })) return false;
-                player.setVolume(before);
+                {
+                    // The volume shows while something still moves on a late animation clock.
+                    SlideClock clock;
+                    auto moving = delayAnimations(clock);
+                    if (!moving) return false;
+                    QElapsedTimer shown;
+                    shown.start();
+                    player.setVolume(before);
+                    if (!until("the mini player shows the volume after a slow frame", [&] {
+                        return time->property("text") == QString("%1%").arg(before);
+                    }, &clock)) return false;
+                    moving.reset();
+                    // Moving the pointer restarts a QML timer, which brings the others up to date.
+                    if (!until("the mini player shows its time after a slow frame", [&] {
+                        mouse(cover, QEvent::MouseMove, Qt::NoButton);
+                        return time->property("text").toString().startsWith(QStringLiteral("−"));
+                    }, &clock)) return false;
+                    if (shown.elapsed() < 1150) {
+                        qCritical() << "FAIL a slow frame doesn't shorten a mini player notice" << shown.elapsed() << "ms";
+                        return false;
+                    }
+                    qInfo("PASS a slow frame doesn't shorten a mini player notice");
+                }
                 // A press on the window, which starts a move, also gives it the keys.
                 item("miniRestore")->forceActiveFocus();
                 mouse(cover, QEvent::MouseButtonPress, Qt::LeftButton);

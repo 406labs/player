@@ -1,11 +1,18 @@
 import QtQuick
+import PlayerNative 1.0
 
 Item {
     id: controls
     readonly property real restoreWidth: restore.width
     // The mini player briefly replaces the time with compact playback feedback.
     property string notice: ""
-    Timer { id: noticeShown; interval: 1200; onTriggered: controls.notice = "" }
+    // Not a QML Timer, which can cut a notice short after slow frames, as in FeedbackCard.
+    ClockTimer {
+        id: noticeShown
+        singleShot: true; timerType: Qt.PreciseTimer
+        interval: 1200
+        onTimeout: controls.notice = ""
+    }
     Connections {
         target: playback
         function onIndicatorRequested(symbol, text, progress) {
@@ -16,7 +23,7 @@ Item {
             else if (symbol === "sleep") controls.notice = sleepTimer.active ? sleepTimer.options[sleepTimer.choice] : text
             else if (symbol === "loop") controls.notice = abLoop.shortNotice
             else return
-            noticeShown.restart()
+            noticeShown.start()
         }
     }
     readonly property real transportHeight: transport.height

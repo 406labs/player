@@ -357,7 +357,7 @@ void OnlineSubtitles::fetch(const QVariantMap &row) {
             const auto cached = Subdl::saveCache(folder, row["id"].toString(), *subtitle);
             return cached.isEmpty() ? Ready{Ready::NotCached, {}} : Ready::place(*subtitle, cached, media, row);
         }, [this, id](const Ready &ready) {
-            if (id == generation) attach(ready, allowance().isEmpty() ? tr("Subtitles downloaded") : tr("Subtitles downloaded · %1").arg(allowance()));
+            if (id == generation) attach(ready, tr("Subtitles downloaded"));
         });
     });
 }

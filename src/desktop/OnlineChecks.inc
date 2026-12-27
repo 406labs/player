@@ -207,13 +207,40 @@
                     QDir(fixture.directory.path()).isEmpty();
             })) return false;
             fixture.file = file;
+            // Results still gliding after a scroll keep the animation clock running, and it misses a slow frame.
+            auto clock = std::make_unique<SlideClock>();
+            auto gliding = delayAnimations(*clock);
+            if (!gliding) return false;
+            QElapsedTimer noticed;
+            qint64 readable = -1;
+            QString notice;
+            const auto watchNotice = QObject::connect(feedback, &QQuickItem::visibleChanged, &window, [&] {
+                if (feedback->isVisible()) {
+                    notice = feedbackMessage->property("text").toString();
+                    noticed.start();
+                } else if (noticed.isValid()) readable = noticed.elapsed();
+            });
+            const auto watchAttached = QObject::connect(service, &OnlineSubtitles::attached, &window, [&] { gliding.reset(); });
             click(onlineItem("onlineDownload"), .5);
             if (!until("the pack's episode downloads, attaches and is cached", [&] {
                 const auto last = fixture.work().last();
                 return !panel->property("visible").toBool() && QFileInfo::exists(fixture.directory.filePath("subdl-season-two.srt")) &&
                     last.url() == QUrl("https://dl.subdl.com/subtitle/season/two") &&
                     last.rawHeader("Authorization") == "Bearer key-fixture" && player.subtitles;
-            })) return false;
+            }, clock.get())) return false;
+            // Moving the pointer restarts a QML timer, which brings the others up to date.
+            if (!until("the notice after a download hides on its own", [&] {
+                pointer(video, .5, QEvent::MouseMove);
+                return readable >= 0;
+            }, clock.get())) return false;
+            clock.reset();
+            QObject::disconnect(watchNotice);
+            QObject::disconnect(watchAttached);
+            if (notice != "Subtitles downloaded" || readable < 2900) {
+                qCritical() << "FAIL the notice after a download is short and stays for three seconds" << notice << readable << "ms";
+                return false;
+            }
+            qInfo("PASS the notice after a download is short and stays for three seconds");
             QMetaObject::invokeMethod(panel, "open");
             if (!until("the panel reopens", [&] { return panel->property("opened").toBool() && onlineItem("onlineSearchButton")->isEnabled(); })) return false;
             click(onlineItem("onlineSearchButton"), .5);

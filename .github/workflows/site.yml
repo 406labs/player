@@ -2,7 +2,8 @@ name: Website
 
 # Publishes site/ to GitHub Pages with the latest stable release's downloads.
 # Publishing a stable release (or promoting a prerelease to one) rebuilds it,
-# so the page never needs an edit per version. Betas and drafts don't.
+# so the page never needs an edit per version. Betas and drafts don't. After a
+# deploy, the workflow fails unless the live page offers the version it built.
 on:
   release:
     types: [released]
@@ -25,16 +26,34 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  build:
+  # GitHub Pages ignores a deployment from a release event when main has already
+  # deployed the tagged commit, and still reports success. A manual run isn't
+  # affected (https://github.com/actions/deploy-pages/issues/383), so a release
+  # starts one on main. It also builds the page as main has it, not as the tag did.
+  release:
+    if: github.event_name == 'release'
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Run this workflow on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.event.repository.default_branch }}
+        run: gh workflow run site.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH"
+
+  build:
+    if: github.event_name != 'release'
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.page.outputs.version }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-          # A release event checks out its tag. Build the page from main so a
-          # release made from an older commit doesn't bring back an older page.
-          ref: ${{ github.event_name == 'release' && github.event.repository.default_branch || '' }}
       - name: Build the page for the latest stable release
+        id: page
         env:
           GITHUB_TOKEN: ${{ github.token }}
           # A GoatCounter site code turns on the page's cookieless visit counter
@@ -59,3 +78,22 @@ jobs:
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+      - name: Check that the live page offers the version just built
+        env:
+          URL: ${{ steps.deployment.outputs.page_url }}
+          VERSION: ${{ needs.build.outputs.version }}
+          # Pages lets caches keep the old page for 10 minutes.
+          WAIT_SECONDS: 720
+        run: |
+          while true; do
+            live=$(curl -fsSL --max-time 20 "$URL" | grep -oE '/releases/download/v[0-9.]+/' | cut -d/ -f4 | sort -u | xargs) || true
+            if [ "$live" = "v$VERSION" ]; then
+              echo "$URL offers Player $VERSION."
+              exit 0
+            fi
+            [ "$SECONDS" -lt "$WAIT_SECONDS" ] || break
+            echo "$URL offers ${live:-no version}, not v$VERSION. Checking again in 20 seconds."
+            sleep 20
+          done
+          echo "::error::The deployment reported success, but after $((WAIT_SECONDS / 60)) minutes $URL still offers ${live:-no version} instead of v$VERSION. Run the Website workflow on main again."
+          exit 1
