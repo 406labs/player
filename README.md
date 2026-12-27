@@ -85,14 +85,14 @@ To find an existing track in another language, **Find subtitles online…** sear
 - **Find a track.** Filter History by **Audio** and search by title or artist. Tracks without cover art show their waveform. Player never changes your files or their tags.
 - **Use the mini player.** Choose **View → Mini Player** to keep the track and its controls in a small floating window. Press **Escape** to switch back.
 - **Pick a visualizer.** Horizon, Mixtape, Orbit or Jellyfish, in their own colors or matched to the album artwork or your theme, under **Settings → Playback → Audio**.
-- **Shape the sound.** Right-click a video or the visualizer and choose **Equalizer** for Flat, Bass boost, Vocal clarity, Night mode or Custom, where you set five bands yourself.
+- **Shape the sound.** Right-click a video or the visualizer and choose **Equalizer** for Flat, Bass boost, Vocal clarity, Night mode or Custom, where you set five bands yourself. **Even out loudness between videos** in **Settings → Playback → Audio** keeps episodes at a similar level.
 - **Keep the music going.** Set audio to **Always load next** and video to **Ask every time**. Player skips videos between tracks in the same folder.
 
 The [guide](src/desktop/README.md) covers the rest: Picture in Picture, themes, the control bar, audio tracks, Audio Sync, SubDL, TVmaze, Finder and Dolphin integration and every keyboard shortcut.
 
 ## Upgrading
 
-Back up your profile and keep the previous app until you've checked your history, playback positions and preferences. Player 1.10.0 moves your profile to [a new folder](src/desktop/README.md) the first time it opens, and earlier versions start with an empty profile after that.
+Back up your profile and keep the previous app until you've checked your history, playback positions and preferences. Player 1.10.0 moves your profile to [a new folder](src/desktop/README.md) the first time it opens, and earlier versions start with an empty profile after that. Player 1.11.0 deletes the saved OpenSubtitles key and sign-in, because it searches SubDL instead.
 
 <details>
 <summary>From an earlier version of Player</summary>
