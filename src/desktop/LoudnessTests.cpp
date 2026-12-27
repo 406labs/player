@@ -134,7 +134,13 @@ int main(int argc, char **argv) {
             if (running && !reading.isValid()) reading.start();
             // Past the stream list, while FFmpeg reads the twenty minutes of sound.
             if (!swapped && running && reading.elapsed() > 300) {
+#ifdef Q_OS_WIN
+                // Windows doesn't move a file that FFmpeg has open, and Qt would copy all of it before giving up.
+                QFile silence(file("Silence.mkv")), media(file("Swap.mkv"));
+                swapped = silence.open(QIODevice::ReadOnly) && media.open(QIODevice::WriteOnly) && media.write(silence.readAll()) > 0;
+#else
                 swapped = QFile::rename(file("Swap.mkv"), file("Original.mkv")) && QFile::copy(file("Silence.mkv"), file("Swap.mkv"));
+#endif
             }
             if ((swapped && !running) || clock.elapsed() > 60000) loop.quit();
         });
