@@ -173,11 +173,13 @@ if(BUILD_TESTING)
     # Run by hand, with a real SubDL key.
     add_executable(subdl-live EXCLUDE_FROM_ALL SubdlLive.cpp SubdlClient.cpp SubdlClient.h SubdlData.cpp SubdlData.h)
     target_link_libraries(subdl-live PRIVATE Qt6::Network)
-    # Run by hand, because it uses the real credential store under names of its own.
+    # Run by hand on Windows and Linux, where it uses the real credential store under names of
+    # its own. On macOS it makes a temporary keychain.
     add_executable(subtitle-store-tests SubtitleStoreTests.cpp SubtitleStore.cpp SubtitleStore.h Profile.cpp Profile.h)
     target_link_libraries(subtitle-store-tests PRIVATE Qt6::Core)
     if(APPLE)
         target_link_libraries(subtitle-store-tests PRIVATE "-framework Security" "-framework CoreFoundation")
+        add_test(NAME subtitle-store COMMAND subtitle-store-tests)
     elseif(WIN32)
         target_link_libraries(subtitle-store-tests PRIVATE advapi32)
     endif()

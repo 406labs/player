@@ -245,9 +245,13 @@ A free key allows 2,000 searches and 50 downloads a day. Settings and the search
 
 On Linux, saving the key requires a desktop keyring that provides Secret Service. APT installs the recommended `libsecret-tools` package by default on new installs. The in-app updater skips recommended packages. The AppImage includes `secret-tool`. If Player reports that it is missing, run `sudo apt install libsecret-tools` and reopen **Settings → SubDL**. Player then saves the key you entered without a restart. Without secure storage, the key lasts until you quit.
 
-Versions up to 1.10 used OpenSubtitles. A later version deletes the key and login they saved in the credential store, shortly after its first launch. If the store is locked, it tries again at the next launch. Player Dev deletes only its own. The original Swift app’s Keychain item stays. Subtitles downloaded from OpenSubtitles, cached or saved beside the video, keep loading.
+Versions up to 1.10 used OpenSubtitles. A later version deletes the key and login they saved in the credential store, shortly after its first launch. On macOS it also deletes the original Swift app’s **Player credentials** item, once, even if you already ran 1.11.0. The original GTK app saved no credentials. Player never asks for a password or permission to do this. If the store is locked, it tries again at the next launch. macOS silently keeps the item if you renamed Player.app since the item was saved. Player Dev deletes only its own.
 
-To check the real credential store on a computer, run `subtitle-store-tests` from the build folder. It uses names made up for that run and removes them afterwards. CTest leaves it out, because it needs a desktop session.
+Keychain Access lists the SubDL key as **Player SubDL**, or **Player Dev SubDL** for Player Dev. The same clean-up names a key that 1.11.0 saved, without reading or changing it.
+
+Subtitles downloaded from OpenSubtitles, cached or saved beside the video, keep loading.
+
+To check the real credential store on Windows or Linux, run `subtitle-store-tests` from the build folder. It uses names made up for that run and removes them afterwards. CTest leaves it out there, because it needs a desktop session. On macOS it’s part of CTest and never touches your keychain: it makes a temporary one, and a copy of itself with another signature stands in for earlier versions of Player.
 - **TVmaze** features start off. Choose posters, episode details, missing episode warnings, season progress, series details, cast or episode order individually. When enabled, lookups can send a series name and episode identifiers to TVmaze. History uses a local frame when no remote image is available. **See Files** includes videos in the folder that have never been opened.
 
 The folder’s History card shows the poster and details for the last video you played. **Choose Show…** applies to episodes of the same series in that folder when Player recognizes an episode tag such as `S01E02` or `1x02`. For a video without a recognized tag, the choice applies only to that file. You may need to choose the show again for previously matched untagged videos.

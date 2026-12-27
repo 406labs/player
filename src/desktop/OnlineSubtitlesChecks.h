@@ -1,5 +1,6 @@
 #pragma once
 #include "OnlineSubtitles.h"
+#include "SubtitleStore.h"
 #include <QJsonDocument>
 #include <atomic>
 #include <memory>
@@ -44,7 +45,7 @@ class OnlineSubtitlesFixture final : public QNetworkAccessManager {
     const std::shared_ptr<QByteArray> store = std::make_shared<QByteArray>();
     // The store is used off the main thread.
     const std::shared_ptr<std::atomic_bool> locked = std::make_shared<std::atomic_bool>(false);
-    const std::shared_ptr<std::atomic_int> erasures = std::make_shared<std::atomic_int>(0);
+    const std::shared_ptr<std::atomic_int> cleanups = std::make_shared<std::atomic_int>(0);
 public:
     QTemporaryDir directory;
     QList<QNetworkRequest> requests;
@@ -57,9 +58,9 @@ public:
     bool storeAvailable = true;
     bool stored(const QByteArray &key = "key-fixture") const { return !service.busy() && *store == key; }
     void lock(bool value) { *locked = value; }
-    // How often Player tried to delete the OpenSubtitles key.
-    int attempts() const { return *erasures; }
-    void launch() { service.forgetOpenSubtitles(); }
+    // How often Player tried to clean up the credential store.
+    int attempts() const { return *cleanups; }
+    void launch() { service.tidy(); }
     // The searches and downloads among the requests. Asking for the account happens on its own.
     QList<QNetworkRequest> work() const {
         QList<QNetworkRequest> list;
@@ -72,7 +73,7 @@ public:
         service.secretToolAvailable = [this] { return storeAvailable; };
         service.writeCredential = [store = store, locked = locked](const QByteArray &data) { if (!*locked) *store = data; return !*locked; };
         service.readCredential = [store = store, locked = locked](QByteArray &data) { data = *store; return !*locked && !data.isEmpty(); };
-        service.eraseOpenSubtitles = [erasures = erasures, locked = locked] { ++*erasures; return !*locked; };
+        service.tidyStore = [cleanups = cleanups, locked = locked] { ++*cleanups; return !*locked; };
         service.cacheDirectory = directory.path();
     }
     ~OnlineSubtitlesFixture() override {
@@ -82,7 +83,7 @@ public:
         service.secretToolAvailable = {};
         service.writeCredential = {};
         service.readCredential = {};
-        service.eraseOpenSubtitles = {};
+        service.tidyStore = {};
         service.cacheDirectory.clear();
         service.client.reset();
     }
