@@ -4,6 +4,7 @@ Column {
     spacing: 20
     SettingsText { title: true; text: qsTr("Video") }
     DefaultPlayerCard { forAudio: false }
+    SettingsCard { CompletionChoice { forAudio: false } }
     SettingsCard {
         SettingsText { heading: true; text: qsTr("Video rendering") }
         SettingsChoice {
@@ -106,5 +107,11 @@ Column {
             text: segments.limit ? qsTr("Save fingerprints to recognize intros and outros. Least recently used data is removed when the cache is full.")
                                  : qsTr("Fingerprints aren’t saved. Detection still works with nearby episodes.")
         }
+    }
+    RestoreDefaults {
+        objectName: "restoreVideo"
+        text: qsTr("Restore video defaults")
+        note: qsTr("Resets every option on this tab, including intros and outros. Up to 100 MB of stored fingerprints are kept.")
+        onRestored: { prefs.restoreVideo(); segments.reset() }
     }
 }
