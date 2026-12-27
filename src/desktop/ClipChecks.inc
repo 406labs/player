@@ -107,6 +107,28 @@
             }
             qInfo("PASS one file with picture and sound");
             clips.dismiss();
+#ifndef Q_OS_WIN
+            // An FFmpeg that hangs when it is asked about its AAC encoder, and works otherwise.
+            const auto path = qgetenv("PATH");
+            QFile hangs(destination.filePath("ffmpeg"));
+            if (!hangs.open(QFile::WriteOnly) ||
+                hangs.write("#!/bin/sh\ncase \"$*\" in *encoder=aac) exec sleep 60;; esac\nPATH=${PATH#*:} exec ffmpeg \"$@\"\n") < 0) return false;
+            hangs.close();
+            hangs.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+            qputenv("PATH", QFile::encodeName(destination.path()) + ":" + path);
+            QElapsedTimer hanging;
+            hanging.start();
+            clips.exportTo(destination.path(), "Unanswered", 0, 0);
+            const bool ended = until("export goes on when FFmpeg hangs on the encoder check", [&] { return !clips.running(); }, nullptr, 30000);
+            qputenv("PATH", path);
+            if (!ended) return false;
+            if (hanging.elapsed() < 4500 || !clips.property("error").toString().isEmpty() ||
+                !QFileInfo::exists(destination.filePath("Unanswered/Unanswered.mp4"))) {
+                qCritical() << "FAIL export after a hanging encoder check" << hanging.elapsed() << clips.property("error");
+                return false;
+            }
+            clips.dismiss();
+#endif
             clips.toggle();
             clips.dismiss();
             player.seek(4.);
