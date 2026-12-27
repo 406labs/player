@@ -236,6 +236,7 @@ undecodable Middle.mp4 -c:v copy -c:a aac -c:a:1 ac3
 undecodable None.mp4 -c:v copy -c:a ac3
 undecodable Damaged.mkv -c:v copy -c:a aac -c:a:0 vorbis -strict -2
 undecodable Song.m4a -vn -c:a aac -c:a:1 ac3
+undecodable 'Damaged song.mkv' -vn -c:a aac -c:a:0 vorbis -strict -2
 # Videos at different loudness, one with a quiet and a loud stream, one silent, and a song.
 mkdir "$tmp/Loudness"
 loud() {
