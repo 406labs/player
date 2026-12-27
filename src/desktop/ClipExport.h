@@ -94,6 +94,8 @@ private:
     std::unique_ptr<QTemporaryDir> staging;
     MediaProcess process;
     ClipWatch watch{process};
+    // The encoder check only prints text. FFmpeg may have hung there once, and the export can do without it.
+    QTimer checkLimit;
     QByteArray log;
     bool editable() const;
     ClipRange surrounding() const;
@@ -116,6 +118,6 @@ private:
     bool apply(QString name, int mode, int subtitle);
     void launch(const QString &directory);
     // Goes on to the next step, with what the last one printed.
-    void next();
+    void next(bool success);
     void finish(bool success);
 };

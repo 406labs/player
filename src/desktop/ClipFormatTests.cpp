@@ -11,14 +11,18 @@ namespace {
 QByteArray ffmpeg(const QStringList &args) {
     QProcess process;
     process.start("ffmpeg", QStringList{"-nostdin", "-v", "error"} + args);
-    const bool finished = process.waitForFinished(60000);
-    if (!finished) {
+    QString problem;
+    if (!process.waitForFinished(60000)) {
+        problem = process.state() == QProcess::NotRunning ? "didn't start: " + process.errorString() : "was still running after 60 seconds";
         process.kill();
         process.waitForFinished();
-    }
-    if (!finished || process.exitCode() != 0)
-        qFatal("FFmpeg failed: %s %s", qPrintable(args.join(' ')), process.readAllStandardError().constData());
-    return process.readAllStandardOutput();
+    } else if (process.exitStatus() != QProcess::NormalExit) problem = "crashed";
+    else if (process.exitCode() != 0) problem = QString("exited with code %1").arg(process.exitCode());
+    const auto printed = process.readAllStandardOutput();
+    if (!problem.isEmpty())
+        qFatal("FFmpeg %s, after printing %lld bytes: %s\n%s", qPrintable(problem), qlonglong(printed.size()), qPrintable(args.join(' ')),
+               process.readAllStandardError().constData());
+    return printed;
 }
 
 // Exports as ClipExport does, extending the lead until a keyframe follows it.

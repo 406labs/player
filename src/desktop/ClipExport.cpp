@@ -54,9 +54,12 @@ ClipExport::ClipExport(Playback &player) : player(player) {
     });
     connect(&process, &MediaProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
         const bool success = code == 0 && status == QProcess::NormalExit;
-        if (!cancelling && !stuck && (phase != Export || (success && !runs.isEmpty()))) return next();
+        if (!cancelling && !stuck && (phase != Export || (success && !runs.isEmpty()))) return next(success);
         finish(success);
     });
+    checkLimit.setSingleShot(true);
+    checkLimit.setInterval(5000);
+    connect(&checkLimit, &QTimer::timeout, &process, &MediaProcess::kill);
     connect(&watch, &ClipWatch::stuck, this, [this] {
         stuck = true;
         process.kill();
@@ -467,11 +470,13 @@ void ClipExport::launch(const QString &directory) {
     phase = CheckEncoder;
     process.start("ffmpeg", ClipFormat::encoderCheck());
     watch.start();
+    checkLimit.start();
 }
 
-void ClipExport::next() {
+void ClipExport::next(bool success) {
+    checkLimit.stop();
     const auto printed = process.readAllStandardOutput();
-    if (phase == CheckEncoder) job.steadyQuality = ClipFormat::needsSteadyQuality(printed);
+    if (phase == CheckEncoder) job.steadyQuality = success ? ClipFormat::needsSteadyQuality(printed) : ClipFormat::steadyByDefault;
     if (phase != Export) {
         const bool found = phase == CheckKeyframe && ClipFormat::foundKeyframe(printed);
         phase = !found && job.extendLead() ? CheckKeyframe : Export;
@@ -486,6 +491,7 @@ void ClipExport::next() {
 void ClipExport::finish(bool success) {
     if (!running()) return;
     watch.stop();
+    checkLimit.stop();
     if (cancelling) error = tr("Export cancelled.");
     else if (stuck) error = tr("Could not export the clip. FFmpeg stopped responding. Try a slightly different start or end.");
     else if (!success) error = tr("Could not export the clip. %1").arg(QString::fromUtf8(log).trimmed());

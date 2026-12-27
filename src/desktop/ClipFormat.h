@@ -32,6 +32,12 @@ struct ClipFormat {
     // sound that starts after silence forever when it has a bitrate to keep. Older ones exceed AAC's
     // frame size without a bitrate.
     bool steadyQuality = false;
+    // For when FFmpeg doesn't say. Player comes with 9.1 on macOS and Windows, and Linux may have an older one.
+#ifdef Q_OS_LINUX
+    static constexpr bool steadyByDefault = false;
+#else
+    static constexpr bool steadyByDefault = true;
+#endif
 
     static bool supportsText(const QString &codec);
     // FFmpeg turns ASS styles into <font> tags sized for the original video, which an SRT
