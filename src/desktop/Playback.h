@@ -308,6 +308,9 @@ private:
     bool backstepAfterRestart = false;
     // False when mpv can't decode the audio track. The one that was playing then plays on.
     bool selectTrack(bool audio, int id);
+    // Whether mpv has a video track or cover selected, which keeps a file open without sound.
+    bool showsPicture() const;
+    bool decoderStarts(int id) const;
     // Selects, remembers and announces the viewer's choice.
     bool pickTrack(bool audio, int id);
     void announceUndecodable(const QVariantMap &track);

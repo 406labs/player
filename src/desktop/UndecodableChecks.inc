@@ -40,15 +40,27 @@
             }
             if (!refused("A says why it can't change the track", "Track 1 · eng (AC-4)", 3, cycle) ||
                 !refused("A doesn't get stuck", "Track 1 · eng (AC-4)", 3, cycle)) return false;
+            // Without a picture, mpv closes a file whose audio it can't decode.
+            if (!play("Damaged song.mkv") || playing() != 2 || !player.audioOnly()) {
+                qCritical() << "FAIL a song whose remembered track is damaged plays another" << playing();
+                return false;
+            }
             if (!play("Damaged.mkv") || playing() == 1 || banner->isVisible()) {
                 qCritical() << "FAIL a track whose decoder fails isn't restored" << playing();
+                return false;
+            }
+            int64_t picture = 0;
+            if (mpv_get_property(player.handle(), "current-tracks/video/id", MPV_FORMAT_INT64, &picture) < 0) {
+                qCritical("FAIL a video with a damaged audio track lost its picture");
                 return false;
             }
             if (!refused("a track whose decoder fails gives way to the last one", "Track 1 · eng (Vorbis)", playing(), choose(1))) return false;
             player.chooseTrack(true, 3);
             cycle();
             if (!until("A passes over a track whose decoder failed", [&] { return card("audio", "Audio 2/3 · Track 2 · spa") && playing() == 2; })) return false;
-            // Without a picture, mpv closes a file whose audio it can't decode.
+            // Spanish is remembered now, so nothing has tried the damaged track yet.
+            if (!play("Damaged song.mkv") || playing() != 2 ||
+                !refused("a song goes on after choosing a damaged track", "Track 1 · eng (Vorbis)", 2, choose(1))) return false;
             if (!play("Song.m4a") || !player.audioOnly() ||
                 !refused("a song goes on after a track mpv can't decode", "Track 2 · spa (AC-4)", playing(), choose(2))) return false;
 

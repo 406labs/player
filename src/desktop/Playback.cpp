@@ -1,5 +1,6 @@
 #include "Playback.h"
 #include "PlaybackErrors.h"
+#include "AudioDecoder.h"
 #include "Crossfade.h"
 #include "History.h"
 #include "MediaTypes.h"
@@ -480,6 +481,12 @@ bool Playback::pickTrack(bool audio, int id) {
 bool Playback::selectTrack(bool audio, int id) {
     const auto value = id ? QByteArray::number(id) : QByteArray("no");
     const int previous = audio ? selectedTrack(audioTracks) : -1;
+    // mpv closes a file that has neither a picture nor sound left, before another track can be chosen.
+    if (audio && id && id != previous && !showsPicture() && !decoderStarts(id)) {
+        undecodable.insert(id);
+        refreshTracks();
+        return false;
+    }
     if (audio) {
         endBlend();
         // The next track may follow this choice, so prepare it again.
@@ -499,6 +506,19 @@ bool Playback::selectTrack(bool audio, int id) {
     // Bring back what was playing.
     if (previous < 0 || previous == id || !selectTrack(true, previous)) refreshTracks();
     return false;
+}
+bool Playback::showsPicture() const {
+    int64_t id = 0;
+    return mpv_get_property(handle(), "current-tracks/video/id", MPV_FORMAT_INT64, &id) >= 0;
+}
+bool Playback::decoderStarts(int id) const {
+    for (const auto &entry : audioTracks) {
+        const auto track = entry.toMap();
+        if (track["trackId"].toInt() != id) continue;
+        const auto external = track["external"].toString();
+        return audioDecoderStarts(external.isEmpty() ? file : external, track["stream"].toInt(), track["codec"].toString());
+    }
+    return true;
 }
 int Playback::externalTrack(const QString &path) const {
     if (path.isEmpty()) return -1;
