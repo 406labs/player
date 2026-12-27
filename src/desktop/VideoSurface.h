@@ -11,10 +11,16 @@ public:
         QSize size;
     };
     Counters *counters = nullptr;
+    // The size of the framebuffer. Set while the GUI thread waits for the scene graph.
+    QSize framebuffer;
     VideoSurface();
     Playback *player() const { return playback; }
     void setPlayer(Playback *value);
+    // Without a file there's no picture to hold.
+    bool hasMedia() const { return media; }
     Renderer *createRenderer() const override;
 private:
+    void updateMedia();
     Playback *playback = nullptr;
+    bool media = false;
 };

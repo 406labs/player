@@ -16,6 +16,18 @@ public:
             mpv_render_context_free(context);
         }
     }
+    void synchronize(QQuickFramebufferObject *item) override {
+        surface = static_cast<VideoSurface *>(item);
+        if (hasMedia == surface->hasMedia()) return;
+        hasMedia = !hasMedia;
+        if (!hasMedia) pixels = {};
+        invalidateFramebufferObject();
+    }
+    QOpenGLFramebufferObject *createFramebufferObject(const QSize &size) override {
+        // Qt always wants a framebuffer, and mpv needs somewhere to draw to keep its player moving.
+        surface->framebuffer = hasMedia ? size : QSize(1, 1);
+        return new QOpenGLFramebufferObject(surface->framebuffer);
+    }
     void render() override {
         QQuickOpenGLUtils::resetOpenGLState();
         if (!attempted) initialize();
@@ -39,7 +51,10 @@ public:
             mpv_render_param params[] = {{MPV_RENDER_PARAM_OPENGL_FBO, &target},
                 {MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME, &block}, {MPV_RENDER_PARAM_INVALID, nullptr}};
             mpv_render_context_render(context, params);
-        } else {
+        }
+        // mpv may still have the closed file's last frame, which would fill the whole item with one color.
+        if (!context || !hasMedia) {
+            fbo->bind();
             auto *gl = QOpenGLContext::currentContext()->functions();
             gl->glClearColor(0, 0, 0, 1);
             gl->glClear(GL_COLOR_BUFFER_BIT);
@@ -116,7 +131,9 @@ private:
         }, Qt::QueuedConnection);
     }
     Playback *player;
+    VideoSurface *surface = nullptr;
     VideoSurface::Counters *counters;
+    bool hasMedia = false;
     mpv_render_context *context = nullptr;
     bool attempted = false, softwareSurface = false;
     QByteArray pixels;
@@ -125,12 +142,24 @@ private:
 VideoSurface::VideoSurface() {
     // mpv's default orientation starts at the texture's top row.
     setMirrorVertically(false);
+    setTextureFollowsItemSize(false);
 }
 void VideoSurface::setPlayer(Playback *value) {
     if (playback == value) return;
     if (playback) disconnect(playback, nullptr, this, nullptr);
     playback = value;
-    if (playback) connect(playback, &Playback::frameRequested, this, &QQuickItem::update);
+    if (playback) {
+        connect(playback, &Playback::frameRequested, this, &QQuickItem::update);
+        connect(playback, &Playback::changed, this, &VideoSurface::updateMedia);
+    }
+    updateMedia();
+}
+void VideoSurface::updateMedia() {
+    const bool now = playback && !playback->path().isEmpty();
+    if (media == now) return;
+    media = now;
+    setTextureFollowsItemSize(media);
+    update();
 }
 QQuickFramebufferObject::Renderer *VideoSurface::createRenderer() const {
     return new VideoRenderer(playback, counters);
