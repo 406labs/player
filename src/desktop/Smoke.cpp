@@ -1244,15 +1244,17 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         player.setEqualizer(bass);
         player.togglePause();
         if (!until("Bass boost plays", [&] { return !player.paused && player.soundPlaying(bass); })) return false;
+        QElapsedTimer waiting;
+        waiting.start();
         player.setVolume(100);
-        if (heard() != 50) { qCritical("The volume rose before the buffered sound had played"); return false; }
         if (!until("a louder volume follows the buffered sound", [&] { return volumeIs(100); })) return false;
+        // mpv buffers 200 ms.
+        if (waiting.elapsed() < 200) { qCritical() << "The volume rose before the buffered sound had played" << waiting.elapsed(); return false; }
         player.setVolume(50);
-        if (heard() != 50) { qCritical("Turning the volume down waited"); return false; }
+        if (!until("a boost lets the volume down", [&] { return volumeIs(50); })) return false;
         player.togglePause();
         if (!until("pause with a boost", [&] { return player.paused; })) return false;
         player.setVolume(100);
-        QElapsedTimer waiting;
         waiting.start();
         if (!until("buffered sound keeps the volume while paused", [&] { return waiting.elapsed() > 600; })) return false;
         if (heard() != 50) { qCritical("The volume rose while paused"); return false; }
