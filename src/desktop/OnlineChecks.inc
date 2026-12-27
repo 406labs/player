@@ -238,12 +238,12 @@
 
             QMetaObject::invokeMethod(panel, "open");
             if (!until("the panel opens again", [&] { return panel->property("opened").toBool() && onlineItem("onlineSearchButton")->isEnabled(); })) return false;
-            onlineItem("onlineQuery")->setProperty("text", "Episode 10");
+            onlineItem("onlineQuery")->setProperty("text", "Edited title");
             click(onlineItem("onlineSearchButton"), .5);
             if (!until("edited text searches by title", [&] {
                 const auto url = fixture.work().last().url();
                 return !service->busy() && service->results().size() == Subdl::PageSize && service->hasMore() &&
-                    url.path() == "/api/v2/subtitles/search" && url.query(QUrl::FullyDecoded).contains("film_name=Episode 10") && !url.query().contains("&page=");
+                    url.path() == "/api/v2/subtitles/search" && url.query(QUrl::FullyDecoded).contains("film_name=Edited title") && !url.query().contains("&page=");
             })) return false;
             service->searchMore();
             if (!until("more results never repeat a subtitle", [&] {
