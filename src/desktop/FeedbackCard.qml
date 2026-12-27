@@ -1,4 +1,5 @@
 import QtQuick
+import PlayerNative 1.0
 
 Rectangle {
     id: card
@@ -15,16 +16,30 @@ Rectangle {
     readonly property int verticalInset: compact ? 7 : 16
     readonly property real availableWidth: Math.max(0, parent.width - leftInset - 2 * (margin + inset))
     readonly property real chapterSpace: chapter.visible ? chapter.height + (compact ? 2 : 4) : 0
+    // A level, a position or a couple of words takes a glance. Anything longer needs time to read.
+    readonly property int duration: progress >= 0 || message.length < 15 ? 1500 : 3000
+    property bool shown: false
     function show(icon, text, fraction, chapter = "") {
         symbol = icon
         message = text
         detail = chapter
         progress = fraction
-        timeout.restart()
+        shown = true
+        timeout.start()
     }
-    function dismiss() { timeout.stop() }
-    Timer { id: timeout; interval: 1500 }
-    visible: timeout.running && (leftInset === 0 || parent.width - leftInset >= 220 + 2 * margin)
+    function dismiss() {
+        timeout.stop()
+        shown = false
+    }
+    // A QML Timer follows the animation clock, which falls behind on slow frames and catches up
+    // when the last animation ends. That took the missed time off a notice shown in between.
+    ClockTimer {
+        id: timeout
+        singleShot: true; timerType: Qt.PreciseTimer
+        interval: card.duration
+        onTimeout: card.shown = false
+    }
+    visible: shown && (leftInset === 0 || parent.width - leftInset >= 220 + 2 * margin)
     x: leftInset + margin
     y: compact ? 48 : 28
     width: Math.max(bar.visible ? bar.width : 0, caption.width, chapter.width) + 2 * inset
