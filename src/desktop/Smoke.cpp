@@ -543,18 +543,20 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             return !player.paused && scale() == "bilinear" && (softwareVideo ? !card("leaf", "Efficient") : card("leaf", "Efficient"));
         })) return false;
         if (!output.isEmpty()) capture().save(output + ".efficient.png");
-        if (!space() || !space() || !space() || !until("rapid toggles end paused", [&] {
+        if (!space() || !space()) return false;
+        // Start before each action, which can take a while to return after its card shows.
+        QElapsedTimer elapsed;
+        elapsed.start();
+        if (!space() || !until("rapid toggles end paused", [&] {
             int paused = 0;
             return player.paused && card("pause", "Paused")
                 && mpv_get_property(player.handle(), "pause", MPV_FORMAT_FLAG, &paused) >= 0 && paused;
         })) return false;
-        QElapsedTimer elapsed;
-        elapsed.start();
         if (!until("pause card remains visible before replacement", [&] {
             return elapsed.elapsed() >= 900 && card("pause", "Paused");
         })) return false;
-        player.setVolume(45);
         elapsed.restart();
+        player.setVolume(45);
         if (!until("latestIndicatorOutlivesPreviousTimer", [&] {
             return elapsed.elapsed() >= 800 && card("volume", "Volume 45%", true);
         })) return false;
