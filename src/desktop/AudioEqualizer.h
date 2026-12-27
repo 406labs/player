@@ -1,9 +1,11 @@
 #pragma once
 
 #include <QByteArray>
+#include <QDeadlineTimer>
 #include <QElapsedTimer>
 #include <QString>
 #include <array>
+#include <vector>
 
 struct mpv_handle;
 struct mpv_event;
@@ -48,12 +50,20 @@ public:
     bool uncommitted() const { return installed && (writtenGain != level || !(written == sound)); }
     // mpv turns the sound down after these filters. Below full volume, that leaves
     // room for a boost, so the limiter doesn't have to turn the whole track down.
-    // True when the filters had to be replaced, which drops the audio mpv buffered.
-    bool setVolume(int percent);
+    // Sets mpv's volume too. Sound that mpv has buffered already passed the limiter, so a
+    // volume that needs a lower limit waits until that sound has played. Call raiseVolume()
+    // until then. True when the filters had to be replaced, which drops the audio mpv buffered.
+    bool setVolume(int percent, double speed = 1);
+    // Sends the volumes that have waited long enough. Returns the milliseconds until the next
+    // one, or -1 for none. Buffered sound stays while paused, so call this again on resuming.
+    int raiseVolume(bool paused);
+    // For when no buffered sound can be heard at full level.
+    void raiseVolumeNow();
     // Call for each file once its tracks are known. True means that audio mpv
     // buffered before this call lacks the equalizer.
     bool begin(bool hasAudio);
-    void end() { active = installed = awaiting = false; }
+    // The file can still be heard until the next one opens, so a louder volume keeps waiting.
+    void end();
     // mpv rebuilds its filters on a seek or a track change, and then returns to the
     // levels last written. Write the current ones first, or remove flat filters.
     void commit();
@@ -77,6 +87,7 @@ private:
     QByteArray property(const char *name) const;
     bool send(const char *filter, const char *option, const QByteArray &value);
     double ceiling() const;
+    void sendVolume(int percent);
     mpv_handle *const mpv;
     // What was chosen, what the filters return to when mpv rebuilds them, and how they play now.
     Sound sound, written, applied;
@@ -86,6 +97,12 @@ private:
     QElapsedTimer asking;
     // Every seek needs this, and reading it from mpv then could wait for a picture.
     QByteArray format;
+    // Volumes waiting for the buffered sound, each louder than the one before.
+    struct Rise { int percent, wait; QDeadlineTimer due; };
+    std::vector<Rise> rises;
+    // What mpv plays at, in percent, and whether playback paused while a volume waited.
+    int heard = 100;
+    bool held = false;
     double volume = 1, appliedCeiling = 1, writtenCeiling = 1;
     double level = 0, appliedGain = 0, writtenGain = 0;
     bool active = false, installed = false, pending = false, awaiting = false, asked = false;
