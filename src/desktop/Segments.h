@@ -1,5 +1,6 @@
 #pragma once
 #include "EpisodeAudio.h"
+#include <QHash>
 #include <QObject>
 #include <QThreadPool>
 #include <QVariantList>
@@ -25,6 +26,8 @@ public:
     Q_INVOKABLE void toggle(int kind);
     Q_INVOKABLE void clear();
     Q_INVOKABLE void reset();
+    // Smoke tests give the times themselves, because their videos are too short to compare.
+    void assume(const QString &path, const EpisodeAudio::Result &known);
 signals:
     void activeChanged();
     void rangesChanged();
@@ -41,6 +44,7 @@ private:
     std::atomic_uint generation{0};
     QThreadPool queue;
     EpisodeAudio::Result result;
+    QHash<QString, EpisodeAudio::Result> assumed;
     double delay = 0;
     bool autoIntro = false, autoOutro = false;
     int limit = 100, current = 0, dismissed = 0, skipped = 0;
