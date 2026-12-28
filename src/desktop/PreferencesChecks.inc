@@ -947,6 +947,24 @@
                 if (!until("small windows reach every Settings page and the close button", [&] {
                     return item("tvmazeSettings")->property("chosen").toBool() && onScreen(item("tvmazeSettings")) && onScreen(closer);
                 }) || !shot(size.width() == 320 ? "settings-smallest" : "settings-small")) return false;
+                // The Video page doesn't fit here, so the keyboard has to bring its rows into view.
+                for (int i = 0; i < 12 && !item("videoSettings")->property("chosen").toBool(); ++i) keyPress(Qt::Key_Up);
+                auto *hints = QGuiApplication::styleHints();
+                const auto tabs = hints->tabFocusBehavior();
+                hints->setTabFocusBehavior(Qt::TabFocusAllControls);
+                const auto breaks = [&] { return window.activeFocusItem() && window.activeFocusItem() == item("autoBreak"); };
+                for (int i = 0; i < 60 && !breaks(); ++i) { keyPress(Qt::Key_Tab); processSmokeEvents(); }
+                hints->setTabFocusBehavior(tabs);
+                if (!until("Tab brings the break setting into view in a small window", [&] {
+                    if (!breaks() || !onScreen(item("autoBreak"))) return false;
+                    auto *scroll = item("settingsScroll");
+                    const auto box = item("autoBreak")->mapRectToItem(scroll, item("autoBreak")->boundingRect());
+                    return box.top() >= 0 && box.bottom() <= scroll->height();
+                }) || !shot(size.width() == 320 ? "breaks-smallest" : "breaks-small")) return false;
+                for (const bool on : {true, false}) {
+                    keyPress(Qt::Key_Space);
+                    if (!until("Space switches the break setting", [&] { return QSettings().value("segments/break").toBool() == on; })) return false;
+                }
             }
             window.resize(previousSize);
             frame();
