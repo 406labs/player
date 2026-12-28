@@ -112,6 +112,11 @@ bool ClipFormat::needsSteadyQuality(const QByteArray &output) {
     return output.contains(" nmr ");
 }
 
+bool ClipFormat::answeredEncoderCheck(const QByteArray &output) {
+    // The last line of FFmpeg's help, even with -v error.
+    return output.trimmed().endsWith("\nExiting with exit code 0");
+}
+
 QList<QStringList> ClipFormat::exports(const QDir &stage) const {
     const QStringList common = {"-nostdin", "-hide_banner", "-loglevel", "error", "-nostats", "-progress", "pipe:1",
                                 "-filter_threads", "1"};
