@@ -130,6 +130,6 @@ The website lives in [`site/`](site/) and deploys when a stable release is publi
 
 ## Credits and license
 
-The original Linux port is by [Piseis](https://github.com/Piseis). The screenshots show [Big Buck Bunny](https://studio.blender.org/films/big-buck-bunny/) and [Tears of Steel](https://studio.blender.org/films/tears-of-steel/), © Blender Foundation, CC BY 3.0, and the [Elephants Dream](https://studio.blender.org/films/elephants-dream/) soundtrack by Jan Morgenstern, © Blender Foundation, CC BY 2.5.
+The screenshots show [Big Buck Bunny](https://studio.blender.org/films/big-buck-bunny/) and [Tears of Steel](https://studio.blender.org/films/tears-of-steel/), © Blender Foundation, CC BY 3.0, and the [Elephants Dream](https://studio.blender.org/films/elephants-dream/) soundtrack by Jan Morgenstern, © Blender Foundation, CC BY 2.5.
 
 Player is licensed under [GPL-3.0-or-later](LICENSE). Release builds include mpv, FFmpeg and other libraries under their own licenses.
