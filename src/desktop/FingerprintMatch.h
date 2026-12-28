@@ -18,6 +18,8 @@ inline bool agrees(Span a, Span b) {
 inline bool encloses(Span a, Span b) {
     return length(a) > length(b) + 3 && a.first <= b.first && a.second >= b.second;
 }
+// Whether b is part of a, within the same 3 seconds.
+inline bool contains(Span a, Span b) { return a.first <= b.first + 3 && a.second >= b.second - 3; }
 struct Match {
     Span span;
     bool strong;
