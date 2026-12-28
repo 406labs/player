@@ -204,12 +204,21 @@ void Search::compare(const Print &other) {
 }
 
 void Search::compareSaved() {
-    constexpr int most = 10;
+    const auto complete = [&] {
+        bool opening = false, ending = false;
+        for (const auto &f : segments(false)) {
+            opening |= kindOf(f.span,subject.source.duration) == Kind::Intro;
+            ending |= kindOf(f.span,subject.source.duration) == Kind::Outro;
+        }
+        return opening && ending;
+    };
     QList<Episode> compared;
     // Comparing doesn't change the list, only the themes.
     for (auto &print : library.prints) {
-        if (stopped() || compared.size() == most) return;
+        if (stopped()) return;
         if (print.source.sameFile(subject.source)) continue;
+        // The only other episode with the same ending can be farther away. The list has the nearest ones first.
+        if (compared.size() >= nearest && (distance(print.source.episode,subject.source.episode) > farthest || complete())) return;
         compare(print);
         // An episode counts once, even with several tracks.
         if (!print.source.episode.known() || !compared.contains(print.source.episode)) compared.append(print.source.episode);

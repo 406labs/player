@@ -5,6 +5,8 @@ namespace EpisodeAudio {
 // Reused background music rarely lasts 20 seconds, so only shorter segments need the stricter checks.
 constexpr double shortest = 10, longEnough = 20;
 constexpr double samePlace = .3, closeMatch = 3;
+// How many of the nearest episodes decide about a segment, and how far away they can be.
+constexpr int nearest = 10, farthest = 25;
 // Where a file sits in its show. Only skippable segments use this. History, the
 // next episode and the show lookup have their own rules.
 struct Episode {

@@ -7,7 +7,6 @@
 #include <limits>
 
 namespace EpisodeAudio {
-constexpr int nearest = 10, farthest = 25;
 
 // A number alone is an episode only among others like it: films can be called 1917 or 2012.
 static bool numbered(int number, const QStringList &folder) {

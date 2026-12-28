@@ -11,7 +11,7 @@ public:
     void recognize();
     // Looks for new themes that the subject shares with another recording. Each pair is compared once.
     void compare(const Print &other);
-    // Compares it with the nearest episodes that are saved.
+    // Compares it with the nearest episodes that are saved, and with more while the opening or ending is missing.
     void compareSaved();
     struct Found {
         Theme *theme = nullptr;

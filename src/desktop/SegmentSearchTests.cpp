@@ -164,6 +164,24 @@ static int edges(const QDir &dir) {
     return 0;
 }
 
+static int reach(const QDir &dir) {
+    // The only other episode with this ending is 12 numbers away, and ten others are nearer.
+    const auto credits = noise(727);
+    const auto far = dir.filePath("far");
+    for (int i = 1; i <= 12; ++i) open(far,numbered(i,i == 1 ? QList<Piece>{{credits,1000}} : QList<Piece>{}));
+    CHECK(shows(open(far,numbered(13,{{credits,1000}})),{{1000,1000+727*step}}));
+    // Each pair is compared only once, also when nothing was found.
+    open(far,numbered(14,{}));
+    const auto saved = Library(far,{"show",1,14}).prints;
+    CHECK(saved.size() == 14 && saved.first().source.episode.number == 14 && saved.first().compared.size() == 13);
+    // More than 25 numbers away is too far.
+    const auto farther = dir.filePath("farther");
+    open(farther,numbered(1,{{credits,1000}}));
+    for (int i = 17; i <= 26; ++i) open(farther,numbered(i,{}));
+    CHECK(open(farther,numbered(27,{{credits,1000}})).isEmpty());
+    return 0;
+}
+
 static int undecided(const QDir &dir) {
     // The second and third episode share most of an ending. One other episode is enough to show it, but not to
     // settle where it starts, so it's worth reading another. The fourth has all of it, like the third, but not
@@ -367,5 +385,5 @@ int main(int argc, char **argv) {
     QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,temporary.path());
     app.setOrganizationName("SegmentTest");
     const QDir dir(temporary.path());
-    return breaks(dir) || replays(dir) || edges(dir) || undecided(dir) || shortened(dir) || removal(dir) || longFiles(dir) || older(dir);
+    return breaks(dir) || replays(dir) || edges(dir) || reach(dir) || undecided(dir) || shortened(dir) || removal(dir) || longFiles(dir) || older(dir);
 }
