@@ -13,8 +13,14 @@ class SubtitleCreation final : public QObject {
     Q_PROPERTY(QString target READ target WRITE setTarget NOTIFY changed)
     Q_PROPERTY(QVariantList sources READ sources NOTIFY changed)
     Q_PROPERTY(QString source READ source WRITE setSource NOTIFY changed)
+    Q_PROPERTY(QVariantList refused READ refused NOTIFY changed)
+    Q_PROPERTY(QVariantMap existing READ existing NOTIFY changed)
     Q_PROPERTY(QVariantList languages READ languages NOTIFY changed)
     Q_PROPERTY(QString language READ language WRITE setLanguage NOTIFY changed)
+    Q_PROPERTY(QString chosenLanguage READ chosenLanguage NOTIFY changed)
+    Q_PROPERTY(QString detectedLanguage READ detectedLanguage NOTIFY changed)
+    Q_PROPERTY(bool detecting READ detecting NOTIFY changed)
+    Q_PROPERTY(bool unsure READ unsure NOTIFY changed)
     Q_PROPERTY(bool asksLanguage READ asksLanguage NOTIFY changed)
     Q_PROPERTY(QVariantList qualities READ qualities NOTIFY changed)
     Q_PROPERTY(QString model READ model NOTIFY changed)
@@ -38,17 +44,26 @@ public:
     // With a turn, a job waits until the queue has finished its current video.
     SubtitleCreation(LocalTranscription &transcription, LocalTranslation &translation, TranscriptionModels &speech,
                      TranscriptionModels &translators, Memory memory = {}, SubtitleTurn *turn = nullptr);
+    ~SubtitleCreation() override;
     void setMedia(const QString &video, bool hasVideo, const QVariantList &audio, const QVariantList &subtitles);
     void clear();
     void subtitleChosen();
 
-    // Text with a known language needs no question about it.
+    // Text with a language on its label needs no question about it.
     bool asksLanguage() const;
+    // Finds out which language unlabeled subtitles are in, if the detector is there. True
+    // while it's reading them. Then comes identified().
+    Q_INVOKABLE bool identify();
     bool available() const { return !sources().isEmpty(); }
     QVariantList targets() const;
     QString target() const { return to; }
     void setTarget(const QString &code);
     QVariantList sources() const;
+    // The other subtitle tracks, and why they can't be the source.
+    QVariantList refused() const;
+    // The subtitles this video already has in the target language, if any: the ones on screen,
+    // or else the ones to turn on. Signs, forced lines and unknown languages don't count.
+    QVariantMap existing() const;
     QString source() const { return from; }
     void setSource(const QString &key);
     QVariantList languages() const;
@@ -56,6 +71,14 @@ public:
     // corrected it. "auto" when nobody knows.
     QString language() const;
     void setLanguage(const QString &code);
+    // Where that comes from. A language someone chose, one that Player found in the text and one
+    // on the label look the same otherwise. Empty when that isn't where.
+    QString chosenLanguage() const { return spoken; }
+    QString detectedLanguage() const;
+    // Player is still reading these subtitles.
+    bool detecting() const;
+    // It has read them and can't tell, or the label says something else.
+    bool unsure() const;
     QVariantList qualities() const { return speech.offered(); }
     // Can be one of the qualities, the model picked in Settings or, to avoid
     // a download, another that's on disk.
@@ -92,12 +115,14 @@ public:
 signals:
     void changed();
     void created();
+    void identified();
 private:
     enum class Step { Wait, Download, Transcribe, Translate };
     struct Job {
         QString source, from, to, model;
         QVariantMap track;
-        bool select = true, enhanced = false;
+        // Someone chose the language by hand.
+        bool select = true, enhanced = false, certain = false;
         Step step = Step::Download;
         QStringList approved;
         QList<TranscriptionModels *> fetched;
@@ -113,15 +138,22 @@ private:
     QString media, from, to, spoken, picked, failure;
     QVariantMap audio;
     QVariantList subtitles;
+    // The language that the text of a track turned out to be in. Empty when Player couldn't tell.
+    QHash<QString, QString> written;
+    MediaProcess *reader = nullptr;
     std::unique_ptr<Job> job;
     qint64 freeMemory = -1;
-    bool askLanguage = false, queued = false;
+    bool askLanguage = false, queued = false, chosen = false;
     // When this step first reported progress, and how far along it was.
     QElapsedTimer clock;
     double since = -1;
     QVariantMap track(const QString &key) const;
+    void learn(const QString &key, const QString &language);
+    void relabel();
     // Whether the source has to be translated once it's text.
     bool translates() const;
+    // Whether the source can be a track. It has to be text, and not in the target language already.
+    bool useful(const QVariantMap &track) const;
     QString suggestedSource() const;
     QString suggestedTarget() const;
     // Another source or spoken language can leave the target impossible.

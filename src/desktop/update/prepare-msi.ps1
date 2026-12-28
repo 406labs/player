@@ -22,7 +22,8 @@ $registration = Join-Path $Build 'Registration.wxs'
 $icon = Join-Path $Build 'player.ico'
 foreach ($required in @($registration, $icon, (Join-Path $Payload 'player.exe'), (Join-Path $Payload 'player-audio-thumbnail.dll'),
                         (Join-Path $Payload 'player-whisper.exe'), (Join-Path $Payload 'whisper-LICENSE.txt'),
-                        (Join-Path $Payload 'player-translate.exe'), (Join-Path $Payload 'translate-LICENSE.txt'))) {
+                        (Join-Path $Payload 'player-translate.exe'), (Join-Path $Payload 'translate-LICENSE.txt'),
+                        (Join-Path $Payload 'language-LICENSE.txt'))) {
     if (!(Test-Path -LiteralPath $required -PathType Leaf)) { throw "Missing $required" }
 }
 & wix build (Join-Path $here 'windows\Player.wxs') $registration -arch $Arch.ToLowerInvariant() `

@@ -9,7 +9,7 @@ SettingsCard {
     property string pending: ""
     signal reveal(Item section)
 
-    Component.onCompleted: { transcriptionModels.refresh(); translationModels.refresh() }
+    Component.onCompleted: { transcriptionModels.refresh(); translationModels.refresh(); languageModels.refresh() }
     Connections {
         target: transcriptionModels
         function onChanged() { if (transcriptionModels.busy) card.pending = "" }
@@ -17,6 +17,10 @@ SettingsCard {
     Connections {
         target: translationModels
         function onChanged() { if (translationModels.busy) card.pending = "" }
+    }
+    Connections {
+        target: languageModels
+        function onChanged() { if (languageModels.busy) card.pending = "" }
     }
 
     spacing: 16
@@ -57,6 +61,12 @@ SettingsCard {
         name: qsTr("Translation")
         about: qsTr("Translates subtitles into another language. Quality varies by language.")
         Choice { objectName: "translationModels"; manager: translationModels }
+    }
+    Rectangle { width: parent.width; height: 1; color: ui.border }
+    Group {
+        name: qsTr("Language detection")
+        about: qsTr("Finds out which language subtitles are in when they have no label, asks when the label looks wrong, and leaves scenes alone that are already in the language you want.")
+        Choice { objectName: "languageModels"; manager: languageModels }
     }
     Rectangle { width: parent.width; height: 1; color: ui.border }
     Item {
@@ -137,7 +147,7 @@ SettingsCard {
         id: row
         required property var manager
         required property var entry
-        readonly property bool translation: manager === translationModels
+        readonly property bool speech: manager === transcriptionModels
         readonly property bool confirming: card.pending === entry.id
         readonly property bool upgradable: !!entry.update.name && !entry.inUse && !transferring
         readonly property bool upgrading: upgradable && card.pending === "update-" + entry.id
@@ -145,9 +155,9 @@ SettingsCard {
         readonly property bool failed: !!row.manager.error && row.manager.errorId === entry.id
         // A video can be downloading a different Whisper model than the default.
         readonly property bool transferring: row.manager.busy &&
-            (translation || entry.detector === (row.manager.activeId === card.detector.id))
+            (!speech || entry.detector === (row.manager.activeId === card.detector.id))
         function chooseFile() {
-            const url = shell.chooseLocalModel(entry.name, translation)
+            const url = shell.chooseLocalModel(entry.name, entry.suffix)
             if (!url.toString()) return
             card.pending = ""
             manager.link(entry.id, url)
@@ -164,7 +174,7 @@ SettingsCard {
             Glyph { symbol: "tick"; ink: ui.text; width: 16; height: 16 }
         }
         SettingsText {
-            visible: row.entry.ready && !row.translation && !row.entry.detector
+            visible: row.entry.ready && row.speech && !row.entry.detector
             secondary: true; text: row.entry.detail
         }
         Column {
@@ -175,9 +185,9 @@ SettingsCard {
                 objectName: "modelUpdateConsent-" + row.entry.id
                 secondary: true
                 text: !row.upgrading ? row.entry.update.detail || ""
-                    : (row.entry.link ? qsTr("Download %1 from Hugging Face (%2)? Your linked file stays where it is.")
-                                      : qsTr("Download %1 from Hugging Face (%2)? Player then removes its copy of the old model."))
-                        .arg(row.entry.update.name).arg(row.entry.update.size)
+                    : (row.entry.link ? qsTr("Download %1 from %3 (%2)? Your linked file stays where it is.")
+                                      : qsTr("Download %1 from %3 (%2)? Player then removes its copy of the old model."))
+                        .arg(row.entry.update.name).arg(row.entry.update.size).arg(row.entry.host)
             }
             Flow {
                 width: parent.width; spacing: 6
@@ -204,7 +214,7 @@ SettingsCard {
                 text: row.entry.detector ? qsTr("Needs %1 · %2").arg(row.entry.name).arg(status) : status
             }
             SettingsText {
-                visible: !row.translation && !row.entry.detector
+                visible: row.speech && !row.entry.detector
                 secondary: true; text: row.entry.detail
             }
             SettingsText {
@@ -251,7 +261,7 @@ SettingsCard {
                 objectName: "modelConsent-" + row.entry.id
                 visible: row.confirming
                 text: row.removing ? qsTr("Remove Player’s download of %1?").arg(row.entry.name)
-                                    : qsTr("Download %1 from Hugging Face (%2)?").arg(row.entry.name).arg(row.entry.size)
+                                    : qsTr("Download %1 from %3 (%2)?").arg(row.entry.name).arg(row.entry.size).arg(row.entry.host)
             }
             Flow {
                 width: parent.width; spacing: 6; visible: row.confirming

@@ -691,7 +691,7 @@ FocusScope {
             objectName: "generationDetails"
             symbol: creation.error ? "alert" : "cc"
             text: generationStatus.running ? [qsTr("Subtitles"), creation.stage, creation.progress < 0 ? "" : Math.floor(creation.progress * 100) + "%"].filter(Boolean).join(" · ")
-                : creation.needsLanguage ? qsTr("Choose the spoken language") : creation.error ? qsTr("Subtitle error") : qsTr("Subtitles ready")
+                : creation.needsLanguage ? qsTr("Choose the language") : creation.error ? qsTr("Subtitle error") : qsTr("Subtitles ready")
             ToolTip.visible: hovered && !!ToolTip.text; ToolTip.delay: 400
             ToolTip.text: creation.error || [creation.status, creation.timeLeft].filter(Boolean).join("\n") || subtitleTranslation.resultTitle || transcription.resultTitle
             Accessible.description: ToolTip.text

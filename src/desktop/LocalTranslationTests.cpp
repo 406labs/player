@@ -1,6 +1,7 @@
 #include "LocalTranslation.h"
+#include "SimulatedDetector.h"
+#include "TestWait.h"
 #include "WhisperProtocol.h"
-#include <QElapsedTimer>
 #include <QJsonArray>
 #include <QProcess>
 #include <QSettings>
@@ -21,17 +22,6 @@ QByteArray readFile(const QString &path) {
     return file.open(QFile::ReadOnly) ? file.readAll() : QByteArray{};
 }
 
-bool until(const std::function<bool()> &condition) {
-    QElapsedTimer timer;
-    timer.start();
-    while (!condition()) {
-        if (timer.elapsed() > 12000) return false;
-        QCoreApplication::processEvents();
-        QThread::msleep(5);
-    }
-    return true;
-}
-
 // The GUI smoke test also uses this executable. No inference or remote
 // requests are necessary for a clean checkout to exercise the process boundary.
 int simulate() {
@@ -49,11 +39,16 @@ int simulate() {
         const auto path = job["source"].toString();
         const auto source = QJsonDocument::fromJson(readFile(path)).array();
         CHECK(!source.isEmpty());
+        // What the helper was asked to do.
+        if (const auto asked = qEnvironmentVariable("PLAYER_TEST_TRANSLATE_ASKED"); !asked.isEmpty()) {
+            QFile::remove(asked);
+            CHECK(writeFile(asked, job["from"].toString().toUtf8() + ' ' + QByteArray::number(source.size())));
+        }
         std::puts(R"({"event":"progress","pass":1,"percent":50})");
         std::fflush(stdout);
         if (mode == "wait") {
             CHECK(writeFile(qEnvironmentVariable("PLAYER_TEST_TRANSLATE_MARKER"), QFileInfo(path).absolutePath().toUtf8()));
-            QThread::sleep(20);
+            QThread::sleep(beyondPatience);
         }
         if (smoke) QThread::msleep(750);
         QJsonArray rows;
@@ -123,6 +118,8 @@ int main(int argc, char **argv) {
     };
     const auto cache = temp.filePath("cache");
     LocalTranslation task(models, record, attach, helper, cache);
+    QList<const QObject *> jobs{&task, &models};
+    const auto until = [&](auto condition) { return waitUntil(condition, jobs); };
     const auto idle = [&] { return !task.busy() && !models.busy(); };
     QVariantMap external{{"selected", true}, {"codec", "subrip"}, {"key", "source"}, {"external", file},
                          {"lang", "eng"}, {"label", "English"}};
@@ -202,6 +199,56 @@ int main(int argc, char **argv) {
     CHECK(changed.open(QFile::Append) && changed.write("\n") == 1);
     changed.close();
     CHECK(until(idle) && count == 4 && !task.error().isEmpty());
+
+    // With the language detector, the text says which language it's in.
+    qputenv("PLAYER_TEST_TRANSLATE", "normal");
+    const auto asked = temp.filePath("asked");
+    qputenv("PLAYER_TEST_TRANSLATE_ASKED", asked.toUtf8());
+    bool installed = true;
+    LocalTranslation knowing(models, record, attach, helper, cache, [&] { return installed ? testDetector() : nullptr; });
+    jobs << &knowing;
+    int made = 0;
+    // Translates subtitles into Spanish and says which language Player took them for, and how many lines it translated.
+    const auto run = [&](const QStringList &languages, const QString &label, const QString &from, bool certain = false) {
+        const auto path = temp.filePath(QString("Written %1.srt").arg(++made));
+        if (!writeFile(path, testSubtitles(languages))) return QByteArray("no file");
+        QFile::remove(asked);
+        const QVariantMap track{{"selected", true}, {"codec", "subrip"}, {"key", path}, {"external", path}, {"lang", label}};
+        knowing.setSource(video, {track});
+        count = 0;
+        knowing.start(track, from, "es", true, certain);
+        if (!until([&] { return !knowing.busy(); })) return QByteArray("no end");
+        return readFile(asked);
+    };
+    const QStringList japanese(8, "ja"), english(8, "en"), spanish(8, "es"), serbian(8, "sr");
+    CHECK(run(japanese, {}, "auto") == "Japanese 8" && attached.title() == "Spanish · Translated from Japanese" && knowing.detected() == "ja");
+    CHECK(run(english, "eng", "en") == "English 8" && knowing.error().isEmpty());
+    // The label and the text disagree. Either can be wrong, so someone has to say.
+    CHECK(run(japanese, "eng", "en").isEmpty() && !count && knowing.needsLanguage());
+    CHECK(knowing.error().contains("labeled English") && knowing.error().contains("like Japanese"));
+    CHECK(run(spanish, "eng", "en").isEmpty() && !count && knowing.needsLanguage());
+    CHECK(run(japanese, "eng", "en", true) == "English 8" && run(japanese, "eng", "ja", true) == "Japanese 8" && !knowing.needsLanguage());
+    // The detector can't know better about a language it has never seen.
+    CHECK(run(japanese, "ger", "de") == "German 8" && !knowing.needsLanguage());
+    // Someone who chose the language knows better.
+    CHECK(run(japanese, {}, "en", true) == "English 8" && attached.translatedFrom == "en" && knowing.detected().isEmpty());
+    CHECK(run(spanish, {}, "en", true) == "English 8");
+    // Nothing to translate.
+    CHECK(run(spanish, {}, "auto").isEmpty() && !count && knowing.error().contains("already in Spanish") && !knowing.needsLanguage());
+    // Too little to tell. A label is better than nothing, and without one Player asks.
+    CHECK(run({"ja", "ja"}, "eng", "en") == "English 2" && attached.translatedFrom == "en");
+    CHECK(run({"ja", "ja"}, {}, "auto").isEmpty() && !count && knowing.needsLanguage() && !knowing.error().isEmpty());
+    // A language that the model has no name for.
+    CHECK(run(serbian, {}, "auto") == " 8" && !knowing.needsLanguage());
+    CHECK(run({"sr", "sr"}, "srp", "auto") == " 2");
+    // Lines that are in Spanish already stay as they are, in their places.
+    CHECK(run(english + QStringList(4, "es") + english, "eng", "en") == "English 16");
+    const auto mixed = attached.read(attached.path);
+    CHECK(mixed.contains("\nES en 8 and") && mixed.contains("\nes 9 and") && mixed.contains("\nes 12 and") && mixed.contains("\nES en 13 and"));
+    CHECK(mixed.count("-->") == 20 && !mixed.contains("ES es"));
+    // Without the detector, the label decides.
+    installed = false;
+    CHECK(run(japanese, "eng", "en") == "English 8" && run(spanish, {}, "auto") == " 8" && knowing.detected().isEmpty());
     models.remove("index");
     CHECK(models.resolve("index").path.isEmpty() && readFile(modelFile) == "fixture");
     return 0;

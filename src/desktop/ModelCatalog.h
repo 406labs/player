@@ -3,7 +3,7 @@
 #include <QStringList>
 #include <QUrl>
 
-// Everything Player knows about a speech or translation model. To change
+// Everything Player knows about a speech, translation or language model. To change
 // models, add an entry and point the old one at it with replacedBy. Never
 // give a released id a different file: people who already have the old one
 // would lose it. See "Changing models" in README.md.
@@ -14,7 +14,8 @@ struct ModelCatalog {
         qint64 bytes = 0;
         QByteArray sha;
         // The kind of model the helper recognizes in a file. Different
-        // versions of the same weights share it.
+        // versions of the same weights share it. Without one, only the
+        // checksum says what a file is, and no helper has to look at it.
         QString family;
         // Sent to the helper with every job.
         QJsonObject tuning;
@@ -39,4 +40,5 @@ struct ModelCatalog {
 
     static ModelCatalog speech();
     static ModelCatalog translation();
+    static ModelCatalog languages();
 };

@@ -11,6 +11,7 @@
 #include "Preferences.h"
 #include "FinderTracking.h"
 #include "OnlineSubtitles.h"
+#include "LanguageDownload.h"
 #include "LocalTranscription.h"
 #include "SubtitleCreation.h"
 #include "WhisperProtocol.h"
@@ -155,9 +156,9 @@ public:
         else QGuiApplication::restoreOverrideCursor();
         emit pointerHiddenChanged();
     }
-    Q_INVOKABLE QUrl chooseLocalModel(const QString &model, bool translation) {
+    Q_INVOKABLE QUrl chooseLocalModel(const QString &model, const QString &suffix) {
         if (hidden) return {};
-        const auto filter = translation ? tr("GGUF models (*.gguf)") : tr("GGML models (*.bin)");
+        const auto filter = tr("%1 files (*.%2)").arg(suffix.toUpper(), suffix);
         return QUrl::fromLocalFile(QFileDialog::getOpenFileName(nullptr, tr("Choose a file for %1").arg(model), {}, filter));
     }
     Q_INVOKABLE QUrl chooseSubtitleFolder() {
@@ -704,8 +705,11 @@ int main(int argc, char **argv) {
     const auto translationDir = smoke ? settings.filePath("models/Translation")
         : Profile::models() + "/Translation";
     TranscriptionModels translationModels(modelNetwork, translationDir, translator, ModelCatalog::translation());
+    TranscriptionModels languageModels(modelNetwork, smoke ? settings.filePath("models/Languages") : Profile::models() + "/Languages", {},
+                                       ModelCatalog::languages());
+    LanguageDownload languageDetector(languageModels);
     LocalTranslation translation(translationModels, player.playbackRecord(), attach, translator,
-                                 smoke ? settings.filePath("translations") : QString());
+                                 smoke ? settings.filePath("translations") : QString(), [&] { return languageDetector.detector(); });
     SubtitleCreation creation(transcription, translation, transcriptionModels, translationModels);
     QObject::connect(&player, &Playback::mediaChanging, &translation, &LocalTranslation::clear);
     const auto setSource = [&] {
@@ -773,6 +777,7 @@ int main(int argc, char **argv) {
     engine.rootContext()->setContextProperty("transcriptionModels", &transcriptionModels);
     engine.rootContext()->setContextProperty("transcription", &transcription);
     engine.rootContext()->setContextProperty("translationModels", &translationModels);
+    engine.rootContext()->setContextProperty("languageModels", &languageModels);
     engine.rootContext()->setContextProperty("subtitleTranslation", &translation);
     engine.rootContext()->setContextProperty("creation", &creation);
     engine.rootContext()->setContextProperty("tvmaze", &tvmaze);

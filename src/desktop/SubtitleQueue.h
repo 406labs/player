@@ -33,6 +33,7 @@ public:
         Keep keep;
         Space space;
         QString whisper, translator, transcriptions, translations;
+        LocalTranslation::Detector detector;
     };
     SubtitleQueue(TranscriptionModels &speech, TranscriptionModels &translators, SubtitleTurn &turn, Setup setup = {});
     ~SubtitleQueue() override;
@@ -81,6 +82,8 @@ private:
     void show();
     void next();
     void begin(const VideoTracks &found);
+    // Chooses what to make the subtitles from, once the languages are known.
+    void decide();
     void settle();
     // Whether the disk is too full for the current video's audio.
     bool cramped() const;

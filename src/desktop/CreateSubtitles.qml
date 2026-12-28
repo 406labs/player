@@ -19,8 +19,25 @@ PanelPopup {
     readonly property bool resultOnly: showResult && hasResult && !creation.busy && !creation.error
     readonly property string issue: creation.error || creation.issue
     readonly property var languages: creation.languages
+    // Player couldn't tell what the subtitles are in, and nobody has said it yet.
+    readonly property bool asks: creation.unsure && !creation.chosenLanguage
+    // The video has them already, in the language that's asked for.
+    readonly property var existing: creation.existing
+    readonly property bool exists: !creation.busy && !!existing.text
+    readonly property bool existsOnScreen: exists && existing.selected && playback.subtitles
+    readonly property bool narrow: width < 400
     signal settingsRequested()
 
+    component Hint: SettingsText {
+        required property SettingsChoice field
+        x: field.stacked ? 0 : field.labelWidth + 8
+        width: parent.width - x
+        secondary: true; font.pixelSize: 12
+        text: field.description
+        Accessible.ignored: true
+    }
+
+    function nameOf(code) { return (languages.find(item => item.code === code) || {}).name || code }
     function show(details) {
         showResult = details
         open()
@@ -53,6 +70,10 @@ PanelPopup {
             if (panel.consent && creation.missing.ids.join() !== panel.consent.ids.join()) panel.consent = null
         }
         function onCreated() { panel.showResult = true }
+    }
+    Connections {
+        target: languageModels
+        function onChanged() { if (panel.visible && !languageModels.busy) creation.identify() }
     }
     Connections {
         target: prefs
@@ -107,41 +128,88 @@ PanelPopup {
                 Column {
                     objectName: "createForm"
                     visible: creation.available && !panel.resultOnly && !panel.consent
-                    width: parent.width; spacing: 11
-                    SettingsChoice {
-                        id: target
-                        objectName: "createTarget"
-                        label: qsTr("Subtitles in")
-                        labelWidth: Math.max(implicitLabelWidth, from.implicitLabelWidth, spoken.implicitLabelWidth)
-                        enabled: !creation.busy; height: 28
-                        model: creation.targets.map(item => item.name)
-                        currentIndex: creation.targets.findIndex(item => item.code === creation.target)
-                        onChosen: index => creation.target = creation.targets[index].code
+                    width: parent.width; spacing: 13
+                    Column {
+                        width: parent.width; spacing: 5
+                        SettingsChoice {
+                            id: target
+                            objectName: "createTarget"
+                            label: qsTr("Subtitles in")
+                            description: qsTr("The language you want to read.")
+                            stacked: panel.narrow
+                            labelWidth: stacked ? width : Math.max(implicitLabelWidth, from.implicitLabelWidth, spoken.implicitLabelWidth)
+                            enabled: !creation.busy; height: inputTop + 28
+                            model: creation.targets.map(item => item.name)
+                            currentIndex: creation.targets.findIndex(item => item.code === creation.target)
+                            onChosen: index => creation.target = creation.targets[index].code
+                        }
+                        Hint { field: target }
                     }
-                    SettingsChoice {
-                        id: from
-                        objectName: "createSource"
-                        label: qsTr("Made from")
-                        labelWidth: target.labelWidth
-                        enabled: !creation.busy; height: 28
-                        model: creation.sources.map(item => item.name)
-                        currentIndex: creation.sources.findIndex(item => item.key === creation.source)
-                        onChosen: index => creation.source = creation.sources[index].key
+                    Column {
+                        width: parent.width; spacing: 5
+                        SettingsChoice {
+                            id: from
+                            objectName: "createSource"
+                            label: qsTr("Made from")
+                            description: qsTr("What Player uses to make them: the sound, or subtitles this video already has.")
+                            stacked: panel.narrow; labelWidth: target.labelWidth
+                            enabled: !creation.busy; height: inputTop + 28
+                            model: creation.sources.map(item => item.name)
+                            currentIndex: creation.sources.findIndex(item => item.key === creation.source)
+                            refused: creation.refused
+                            onChosen: index => creation.source = creation.sources[index].key
+                        }
+                        Hint { field: from }
                     }
                     Column {
                         id: more
                         visible: !creation.busy && creation.asksLanguage
-                        width: parent.width; spacing: 11
-                        SettingsChoice {
-                            id: spoken
-                            objectName: "createLanguage"
-                            label: creation.transcribes ? qsTr("Spoken language") : qsTr("Written in")
-                            labelWidth: target.labelWidth; height: 28
-                            model: (creation.transcribes ? [] : [qsTr("Auto")]).concat(panel.languages.map(item => item.name))
-                            currentIndex: panel.languages.findIndex(item => item.code === creation.language) + (creation.transcribes ? 0 : 1)
-                            onChosen: index => {
-                                const at = creation.transcribes ? index : index - 1
-                                creation.language = at < 0 ? "auto" : panel.languages[at].code
+                        width: parent.width; spacing: 13
+                        Column {
+                            width: parent.width; spacing: 5
+                            SettingsChoice {
+                                id: spoken
+                                objectName: "createLanguage"
+                                readonly property string picked: creation.chosenLanguage && !creation.transcribes ? panel.nameOf(creation.chosenLanguage) : ""
+                                label: creation.transcribes ? qsTr("Spoken language") : qsTr("Written in")
+                                description: creation.transcribes ? qsTr("The language people speak in the video.")
+                                    : panel.asks ? qsTr("Choose the language of those subtitles.") : qsTr("The language of those subtitles.")
+                                stacked: panel.narrow; labelWidth: target.labelWidth; height: inputTop + 28
+                                model: (creation.transcribes ? [] : [qsTr("Auto")]).concat(panel.languages.map(item => item.name))
+                                // For subtitles, only what someone chose is a choice. The rest is what Player found.
+                                currentIndex: creation.transcribes ? panel.languages.findIndex(item => item.code === creation.language)
+                                    : panel.languages.findIndex(item => item.code === creation.chosenLanguage) + 1
+                                displayText: creation.transcribes ? panel.nameOf(creation.language)
+                                    : picked || (creation.detecting ? qsTr("Auto · finding out…") : panel.asks ? qsTr("Auto · not sure")
+                                        : creation.detectedLanguage ? qsTr("Auto · %1 detected").arg(panel.nameOf(creation.detectedLanguage)) : qsTr("Auto"))
+                                onChosen: index => {
+                                    const at = creation.transcribes ? index : index - 1
+                                    creation.language = at < 0 ? "auto" : panel.languages[at].code
+                                }
+                            }
+                            Hint {
+                                objectName: "createLanguageHint"
+                                field: spoken
+                                heading: panel.asks
+                                color: panel.asks ? (ui.dark ? "#ffc266" : "#7d4a00") : ui.muted
+                            }
+                        }
+                        Column {
+                            id: detector
+                            objectName: "createDetector"
+                            readonly property var file: languageModels.items[0]
+                            visible: !creation.transcribes && creation.language === "auto" && !file.managed && !file.link
+                            width: parent.width; spacing: 8
+                            SettingsText {
+                                secondary: true
+                                text: languageModels.busy ? languageModels.status : languageModels.formError ||
+                                    qsTr("Player can find out the language by itself. It needs a one-time download from %1 (%2).").arg(detector.file.host).arg(detector.file.size)
+                            }
+                            SettingsButton {
+                                objectName: "createDetectorDownload"
+                                enabled: !languageModels.busy
+                                height: 25; text: qsTr("Download language detector")
+                                onClicked: languageModels.download(detector.file.id, false)
                             }
                         }
                         Item {
@@ -238,10 +306,23 @@ PanelPopup {
                     }
                     // Choices above, what comes of them below.
                     Rectangle { visible: !creation.busy; width: parent.width; height: 1; color: ui.border }
-                    SettingsText { objectName: "createPlan"; visible: !creation.busy && !creation.issue; text: creation.plan }
+                    SettingsText { objectName: "createPlan"; visible: !creation.busy && !creation.issue && !panel.exists; text: creation.plan }
+                    NoticeCard {
+                        objectName: "createExisting"
+                        visible: panel.exists
+                        caution: true
+                        title: (panel.existsOnScreen ? qsTr("This video already has %1 subtitles, and they’re on")
+                                                     : qsTr("This video already has %1 subtitles")).arg(panel.existing.language || "")
+                        text: panel.existing.text || ""
+                        action: panel.existsOnScreen ? "" : qsTr("Turn them on")
+                        onActed: {
+                            playback.chooseTrack(false, panel.existing.trackId)
+                            panel.close()
+                        }
+                    }
                     NoticeCard {
                         objectName: "createEffort"
-                        visible: !creation.busy && !creation.issue && !!creation.effort && !creation.memoryWarning
+                        visible: !creation.busy && !creation.issue && !!creation.effort && !creation.memoryWarning && !panel.exists
                         caution: true
                         title: qsTr("Heavy work for your computer")
                         text: creation.effort
@@ -326,9 +407,9 @@ PanelPopup {
                 anchors.right: parent.right
                 height: parent.height
                 primary: true
-                enabled: !creation.issue
+                enabled: !creation.issue && !panel.asks
                 text: panel.consent ? qsTr("Download and create") : creation.error ? qsTr("Try again")
-                    : creation.memoryWarning ? qsTr("Create anyway") : qsTr("Create")
+                    : creation.memoryWarning || panel.exists ? qsTr("Create anyway") : qsTr("Create")
                 onClicked: panel.create()
             }
         }

@@ -5,7 +5,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/update"
-cp "$here"/{release-tag,release-notes,prepare-release,verify-release}.sh "$tmp/update/"
+cp "$here"/{release-tag,release-notes,prepare-release,verify-release,language-file}.sh "$tmp/update/"
 cd "$tmp"
 
 asset() {
@@ -65,3 +65,41 @@ for invalid in 1.0.0-beta.0 1.0.0-rc.0 1.0.0-rc.01 1.0.0-rc 1.0.0-rc.1.2 1.0.0-d
     echo "$invalid" > VERSION.txt
     reject bash update/release-tag.sh
 done
+
+# The language detector comes from the newest release that has the right one, and nothing else gets in.
+mkdir bin releases
+cat > bin/gh <<'GH'
+#!/usr/bin/env bash
+# Answers like the releases API: a list of files, or the contents of one.
+[[ $1 == api ]] || exit 1
+echo "$*" >> "$GH_LOG"
+request="$*"
+if [[ $request == *assets/* ]]; then cat "$GH_FILES/${request##*assets/}"; else ls "$GH_FILES"; echo gone; fi
+GH
+chmod +x bin/gh
+export GH_LOG="$tmp/requests" GH_FILES="$tmp/releases" GITHUB_REPOSITORY=example/player
+echo detector > good
+sum=$(sha256sum < good | cut -d ' ' -f 1)
+printf '    Model detector{"detector", QUrl("https://example.com/v" VERSION "/player-languages.tar"), 9,\n        "%s", {}};\n' "$sum" > ModelCatalog.cpp
+[[ $(bash update/language-file.sh --checksum) == "$sum" ]]
+language() { PATH="$tmp/bin:$PATH" bash update/language-file.sh "$@"; }
+reject language found
+[[ ! -e found/player-languages.tar ]]
+echo older > releases/1
+reject language found
+[[ ! -e found/player-languages.tar ]]
+cp good releases/2
+language found
+cmp good found/player-languages.tar
+# A file that's there already is used, unless it's damaged.
+: > requests
+language found
+[[ ! -s requests ]]
+echo damaged > found/player-languages.tar
+language found
+cmp good found/player-languages.tar
+echo "nothing here" > ModelCatalog.cpp
+reject language found
+# The real catalog has a checksum for it.
+cp "$here/../ModelCatalog.cpp" .
+[[ $(bash update/language-file.sh --checksum) =~ ^[0-9a-f]{64}$ ]]

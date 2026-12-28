@@ -25,6 +25,7 @@ PATH=/usr/bin:/bin "$helpers/player-whisper" --version
 PATH=/usr/bin:/bin "$helpers/player-translate" --version
 test -s "$app/Contents/Resources/whisper-LICENSE.txt"
 test -s "$app/Contents/Resources/translate-LICENSE.txt"
+test -s "$app/Contents/Resources/language-LICENSE.txt"
 # The fixture generator uses the build tools. Restrict PATH for the app itself.
 cat >"$out/test-player" <<'RUN'
 #!/bin/bash
