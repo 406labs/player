@@ -89,6 +89,20 @@
                 auto *control = modelAction(name);
                 return control && control->isVisible();
             };
+            auto *detector = modelAction("downloadModel-detector");
+            if (!detector) return false;
+            detector->forceActiveFocus(Qt::TabFocusReason);
+            keyPress(Qt::Key_Space);
+            auto *languages = qobject_cast<TranscriptionModels *>(context->contextProperty("languageModels").value<QObject *>());
+            if (!until("the language detector asks first and says where it comes from", [&] {
+                auto *prompt = modelAction("modelConsent-detector");
+                const auto text = prompt ? prompt->property("text").toString() : QString();
+                return prompt && prompt->isVisible() && text.contains("GitHub") && text.contains(languages->items().first().toMap()["size"].toString()) &&
+                       !languages->busy();
+            })) return false;
+            if (!output.isEmpty()) capture().save(output + ".detector.png");
+            // Scrolls back up.
+            modelAction("downloadModel-turbo")->forceActiveFocus(Qt::TabFocusReason);
             click(modelAction("downloadModel-turbo"), .5);
             if (!until("only the chosen model is offered for download", [&] {
                 auto *prompt = modelAction("modelConsent-turbo");

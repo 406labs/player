@@ -115,6 +115,20 @@
                 return showing() && creation->target() == "es" && prefs->subtitleLanguage() == spanish;
             })) return false;
             if (!output.isEmpty()) capture().save(output + ".translate.png");
+            if (item("createDetector")->isVisible()) return false;
+            // The same subtitles without their label.
+            auto bare = player.subtitleTracks[0].toMap();
+            bare["lang"] = QString();
+            creation->setMedia(sample, true, player.audioTracks, {bare});
+            if (!until("subtitles without a language offer the detector and say what it takes", [&] {
+                auto *offer = item("createDetector");
+                const auto text = offer->childItems().first()->property("text").toString();
+                return offer->isVisible() && item("createLanguage")->isVisible() && item("createDetectorDownload")->isEnabled() &&
+                       text.contains("GitHub") && text.contains("one-time download") && creation->language() == "auto";
+            })) return false;
+            if (!output.isEmpty()) capture().save(output + ".unlabeled.png");
+            creation->setMedia(sample, true, player.audioTracks, player.subtitleTracks);
+            if (!until("a label makes the detector unnecessary", [&] { return !item("createDetector")->isVisible() && creation->language() == "en"; })) return false;
             QMetaObject::invokeMethod(item("createStart"), "clicked");
             if (!until("download needs explicit approval before network or translation", [&] {
                 return item("createConsent") && item("createConsent")->isVisible() && !creation->busy() && !models->busy() &&

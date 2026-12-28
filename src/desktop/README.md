@@ -280,7 +280,7 @@ Starting from audio adds two choices:
 - **Spoken language.** Player reads the track’s language tag. Without one, it samples the audio and asks if the result is uncertain. If the tag is wrong, choose the language here. **Auto** ignores the tag and listens.
 - **Recommended** or **Faster.** Faster needs less memory and makes more mistakes.
 
-For subtitles without a language tag, **Written in** lets you say which language they’re in.
+For subtitles without a language tag, **Written in** lets you say which language they’re in. With the [language detector](#models), Player reads them and fills it in. You can still change it.
 
 #### Models
 
@@ -291,8 +291,9 @@ The first time, Player lists the files it needs and their total size, and downlo
 - **Transcription.** **Large v3 Turbo Q5** is recommended and **Small Q5** is the faster choice. Base Q5 is the fastest, for rough captions. Large v3 Q5 needs more space, memory and time than Turbo and wasn’t more accurate in our tests, but results vary by language. For Cantonese, choose Large v3 Turbo Q5 or Large v3 Q5. Q5 models use compressed weights.
 - **Extra pass for missed dialogue.** Off by default. Player listens a second time in long gaps and uses Silero v6.2.0 to check that repeated lines are really speech. It takes about twice as long and can give the same result.
 - **Translation.** [Index Translate 2B Q4_K_M](https://huggingface.co/IndexTeam/Index-Translate-2B-GGUF) (1.31 GB, Apache 2.0).
+- **Language detection.** A 2.5 MB file from this version’s [release on GitHub](https://github.com/406labs/player/releases). Player then finds out which language subtitles are in when they don’t say so, asks you when the tag and the text don’t match, and leaves longer scenes alone that are already in the language you want. It recognizes 46 languages. If there’s too little text, or it can’t be sure, it goes by the tag, or asks you when there is none. What you choose always counts. Without this file, Player only goes by the tags. [What’s in it and who made it](language/LICENSE.txt).
 
-Use **Already downloaded?** to link a file you have. Player checks its contents first. For transcription, it can be the file Player downloads or a different multilingual GGML file from the same model family. Translation and Silero need the exact file. If a linked file has gone missing, Player says so before it downloads a replacement.
+Use **Already downloaded?** to link a file you have. Player checks its contents first. For transcription, it can be the file Player downloads or a different multilingual GGML file from the same model family. Translation, Silero and language detection need the exact file. If a linked file has gone missing, Player says so before it downloads a replacement.
 
 **Total model storage** adds up the models in Player’s own folder. **Manage models…** lists every model with its size, what it’s for and whether Player uses it. **Delete…** asks first and then deletes the file for good, including a file you linked if it’s in Player’s folder. You can also unlink that file and keep it. A linked file anywhere else can only be unlinked, and doesn’t count towards the total.
 
@@ -523,7 +524,7 @@ In the Windows VM, Mesa initially selected D3D12 on the Microsoft Basic Render D
 
 ## Changing models
 
-[ModelCatalog.cpp](ModelCatalog.cpp) describes every speech and translation model: its download, checksum, languages, tuning and replacement. The list ships with the app, so each model is tested with the version that uses it.
+[ModelCatalog.cpp](ModelCatalog.cpp) describes every speech, translation and language model: its download, checksum, languages, tuning and replacement. The list ships with the app, so each model is tested with the version that uses it.
 
 To move to a new model:
 
@@ -533,6 +534,17 @@ To move to a new model:
 4. **Add the new checksum to the list in `TranscriptionModelsTests.cpp`** and update the models named in this guide.
 
 Weights that whisper.cpp or our llama.cpp version can already run need nothing else, as long as `identify()` in `WhisperHelper.cpp` knows the network’s shape. A different speech engine needs its own helper. It reads one JSON request from standard input, writes the events in [WhisperProtocol.h](WhisperProtocol.h) and leaves a timed `result.srt`. Word timing and speaker separation are Whisper-specific, so the new helper has to bring its own.
+
+### The language detector
+
+`player-languages.tar` holds two detectors, and Player only believes a language that both name. One is a small fastText classifier that [train.py](language/train.py) makes from openly licensed sentences. The other is the table file of [CLD2](https://github.com/CLD2Owners/cld2), whose code [Cld2.cmake](Cld2.cmake) builds. [LICENSE.txt](language/LICENSE.txt) names every source and its license. It’s in the file and in every package.
+
+Neither the file nor its texts are in this repository. Every release carries the file its version needs, and the catalog has its size and checksum. Player asks for the file of its own version only, and an unexpected file fails the checksum, so an older Player never reads a newer one.
+
+- **A build made from source** asks for the file of the version in `VERSION.txt`. When that version isn’t released yet, or its release is still a draft, Player says that the file isn’t online. Put a copy into the `Languages` folder with the other models and choose **Verify and use** in Settings, or link it with **Already downloaded?**.
+- **To change the file**, run `train.py`, compare the result with the current one on real subtitles, then follow the steps above. Attach it to a draft release before you tag the version. [Releases](BETA.md#5-distribution) says how it gets into a release.
+
+`PLAYER_LANGUAGE_FILE=path/to/player-languages.tar language-detector-tests` also checks the real file.
 
 ## Migration regression checks
 
