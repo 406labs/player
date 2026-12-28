@@ -1,9 +1,10 @@
 name: Website
 
 # Publishes site/ to GitHub Pages with the latest stable release's downloads.
-# Publishing a stable release (or promoting a prerelease to one) deploys it, so
-# the page never needs an edit per version. Betas, drafts and pushes to main
-# don't, and a pull request only builds the page.
+# Publishing a stable release (or promoting a prerelease to one) deploys site/ as
+# it is in the release's tag, so the page never describes later features and
+# never needs an edit per version. Betas, drafts and pushes to main don't deploy
+# it, and a pull request only builds the page.
 #
 # To deploy without a release, run this workflow by hand on main: Actions,
 # Website, Run workflow, or `gh workflow run site.yml --ref main`. This publishes
@@ -35,19 +36,23 @@ jobs:
   # GitHub Pages ignores a deployment from a release event when main has already
   # deployed the tagged commit, and still reports success. A manual run isn't
   # affected (https://github.com/actions/deploy-pages/issues/383), so a release
-  # starts one on main. It also builds the page as main has it, not as the tag did.
+  # starts one on main and names the tag to build. That's the latest release's tag,
+  # like the downloads, so a fix for an older version doesn't bring back its page.
   release:
     if: github.event_name == 'release'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       actions: write
+      contents: read
     steps:
       - name: Run this workflow on main
         env:
           GH_TOKEN: ${{ github.token }}
           BRANCH: ${{ github.event.repository.default_branch }}
-        run: gh workflow run site.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH"
+        run: |
+          tag=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
+          gh workflow run site.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH" -f commit="$tag"
 
   build:
     if: github.event_name != 'release'
@@ -128,5 +133,5 @@ jobs:
             echo "$URL has ${live:-an unknown build}, not $BUILT. Checking again in 20 seconds."
             sleep 20
           done
-          echo "::error::The deployment reported success, but after $((WAIT_SECONDS / 60)) minutes $URL still has ${live:-an unknown build} instead of $BUILT. To deploy again, run the Website workflow by hand on main."
+          echo "::error::The deployment reported success, but after $((WAIT_SECONDS / 60)) minutes $URL still has ${live:-an unknown build} instead of $BUILT. To deploy it again, run the Website workflow by hand on main with that commit."
           exit 1
