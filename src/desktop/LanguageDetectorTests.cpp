@@ -60,7 +60,7 @@ QByteArray packed(const QByteArray &name, const QByteArray &data) {
     return header + data + QByteArray((512 - data.size() % 512) % 512, '\0');
 }
 
-bool near(float value, double expected) { return std::abs(value - expected) < 1e-4; }
+bool nearly(float value, double expected) { return std::abs(value - expected) < 1e-4; }
 }
 
 int main(int argc, char **argv) {
@@ -71,9 +71,9 @@ int main(int argc, char **argv) {
     const auto file = tiny();
     CHECK(model.load(file) && model.languages() == QStringList({"en", "es"}));
     const auto word = model.rate("  Hola "), piece = model.rate(u8"élan"), both = model.rate(u8"HOLA É");
-    CHECK(word.size() == 2 && near(word[1], std::exp(2) / (1 + std::exp(2))) && near(word[0] + word[1], 1));
-    CHECK(piece.size() == 2 && near(piece[0], std::exp(1) / (1 + std::exp(1))));
-    CHECK(both.size() == 2 && near(both[1], std::exp(1) / (std::exp(.5) + std::exp(1))));
+    CHECK(word.size() == 2 && nearly(word[1], std::exp(2) / (1 + std::exp(2))) && nearly(word[0] + word[1], 1));
+    CHECK(piece.size() == 2 && nearly(piece[0], std::exp(1) / (1 + std::exp(1))));
+    CHECK(both.size() == 2 && nearly(both[1], std::exp(1) / (std::exp(.5) + std::exp(1))));
     CHECK(model.rate("xyz").empty() && model.rate("").empty());
     // A damaged file is refused, and nothing of it is kept.
     for (qsizetype size = 0; size < file.size(); size += size < 200 ? 1 : 97) CHECK(!model.load(file.left(size)) && model.empty());
