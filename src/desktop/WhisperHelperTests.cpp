@@ -55,6 +55,12 @@ int main(int argc, char **argv) {
     CHECK(x64.size() == 1 && QFile::copy(variants.filePath(x64.first()), QDir(baseline.path()).filePath(x64.first())));
     const auto [baseCode, baseOut, baseErr] = version(baseline.path());
     CHECK(baseCode == 0 && named.match(baseOut).hasMatch() && !named.match(baseOut).captured(1).contains("AVX2"));
+#ifdef Q_OS_LINUX
+    // The build itself has no AVX2, so seeing it means a faster variant loaded.
+    QFile cpuinfo("/proc/cpuinfo");
+    if (cpuinfo.open(QFile::ReadOnly) && cpuinfo.readAll().contains(" avx2"))
+        CHECK(named.match(printed).captured(1).split(' ').contains("AVX2"));
+#endif
 #endif
     CHECK(probe("bad json\n", "request"));
     CHECK(probe(R"({"action":"probe","model":"missing.bin"})", "model"));
