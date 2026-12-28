@@ -284,6 +284,27 @@ Starting from audio adds two choices:
 
 For subtitles without a language tag, **Written in** lets you say which language they’re in. With the [language detector](#models), Player reads them and shows what it found, for example **Auto · Spanish detected**. Choose a language yourself if that’s wrong. If Player isn’t sure, it asks you before it starts.
 
+#### Several videos at once
+
+Choose **File → Create Subtitles → For Files…** and select the videos. They don’t have to be open. The same dialog lists what Player found. **See videos** shows what each one’s subtitles would be made from. Click a video there to change that, or to leave it out.
+
+**Made from** starts on **Auto detect**, which decides for each video:
+
+| The video has | Player will |
+| --- | --- |
+| Subtitles in the language you want | Skip it, unless you choose something else for it |
+| Audio in the language you want | Transcribe it |
+| Text subtitles in another language | Translate them |
+| Neither, or only image subtitles or signs and songs | Transcribe the audio, then translate it |
+
+If you choose one language or the audio for all of them, Player names the videos that don’t have it and leaves those out.
+
+Player works on one video at a time and gives playback priority, so you can keep watching. The label over the video and the bar at the top of History say how far it is. Click either one for the list, where you can cancel one video or choose **Stop remaining**. Closing the list doesn’t stop anything. If you ask for subtitles for the video you’re watching, that one goes next.
+
+A video that doesn’t work doesn’t stop the others. The list says why, with **Try again**, or **Choose language…** when Player couldn’t tell which one is spoken. If the disk is too full or a model is missing, the rest wait until you choose to continue. When you quit Player, the work stops. Finished subtitles stay, and Player doesn’t start the rest by itself the next time.
+
+The new subtitles are in each video’s subtitle picker. Player doesn’t switch the video you’re watching to them. **Save beside each video** at the end copies them next to the videos, without overwriting anything.
+
 #### Models
 
 The first time, Player lists the files it needs and their total size, and downloads them from Hugging Face once you agree. If another Whisper model is already on your computer, Player uses that instead. After that, everything works offline without an account.

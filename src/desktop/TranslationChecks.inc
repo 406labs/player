@@ -298,6 +298,7 @@
             if (!until("the picker offers to save a restored translation", [&] {
                 return showing() && item("translationSave")->isVisible() && !item("createForm")->isVisible();
             }) || !closeDialog()) return false;
+#include "QueueChecks.inc"
             for (const auto &entry : speech->items())
                 if (entry.toMap()["ready"].toBool()) return false;
             models->remove("index");

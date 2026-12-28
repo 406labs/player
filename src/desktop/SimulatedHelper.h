@@ -10,6 +10,11 @@
 #include <QJsonObject>
 #include <QThread>
 #include <cstdio>
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#else
+#include <sys/resource.h>
+#endif
 
 #define CHECK(test) do { if (!(test)) { qCritical("Failure at %d: %s", __LINE__, #test); return 1; } } while (0)
 
@@ -31,12 +36,23 @@ bool useTemporaryFolder(const QString &path) {
     return QDir().mkdir(path) && QFileInfo(QDir::tempPath()) == QFileInfo(path);
 }
 
+// Whether everything else goes before this program.
+bool lowPriority() {
+#ifdef Q_OS_WIN
+    return GetPriorityClass(GetCurrentProcess()) == BELOW_NORMAL_PRIORITY_CLASS;
+#else
+    return getpriority(PRIO_PROCESS, 0) >= 10;
+#endif
+}
+
 // PLAYER_TEST_CREATE says what to do.
 int simulate() {
     QFile input;
     CHECK(input.open(stdin, QFile::ReadOnly));
     const auto job = QJsonDocument::fromJson(input.readAll()).object();
     const auto mode = qgetenv("PLAYER_TEST_CREATE");
+    if (const auto report = qEnvironmentVariable("PLAYER_TEST_PRIORITY"); !report.isEmpty() && job["action"] != "probe")
+        CHECK(writeFile(report, lowPriority() ? "low" : "normal"));
     const auto digest = QCryptographicHash::hash(readFile(job["model"].toString()), QCryptographicHash::Sha256).toHex();
     const bool translate = job["action"] == "translate";
     std::printf("{\"event\":\"ready\",\"backend\":\"cpu\",\"family\":\"%s\"}\n", translate ? "index" : "turbo");

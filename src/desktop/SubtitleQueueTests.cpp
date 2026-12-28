@@ -1,6 +1,6 @@
 #include "SimulatedDetector.h"
 #include "SimulatedHelper.h"
-#include "SubtitleQueue.h"
+#include "SubtitleBatch.h"
 #include <QCoreApplication>
 #include <QDir>
 #include <QProcess>
@@ -159,12 +159,19 @@ int main(int argc, char **argv) {
     SubtitleQueue::Choice choice;
     choice.target = "es";
 
+    // An early guess would jump around. The usual time for a video helps from the second one on.
+    CHECK(SubtitleQueue::remaining(5, .5, 0, 3) < 0 && SubtitleQueue::remaining(60, .01, 0, 3) < 0);
+    CHECK(SubtitleQueue::remaining(60, .5, 0, 2) == 300 && SubtitleQueue::remaining(10, .01, 100, 1) == 190);
+    CHECK(SubtitleQueue::remaining(150, .01, 100, 1) == 100);
+
     // Nothing is downloaded without asking.
     qputenv("PLAYER_TEST_CREATE", "normal");
     queue.add({japanese}, choice);
     CHECK(until([&] { return !queue.paused().isEmpty(); }) && !downloads && item(japanese).state == State::Waiting && queue.active());
 
-    // Each video gets what it needs, and one that can't be used doesn't stop the rest.
+    // Each video gets what it needs, and one that can't be used doesn't stop the rest. Playback goes before the work.
+    const auto priority = dir.filePath("priority");
+    qputenv("PLAYER_TEST_PRIORITY", QFile::encodeName(priority));
     queue.add({japanese, english, spanish, gone, unlabeled, broken}, choice, {"turbo", "index"});
     CHECK(queue.items().size() == 6 && until(done) && downloads == 2 && queue.paused().isEmpty());
     CHECK(item(japanese).state == State::Ready && saved(japanese) == QStringList({"Japanese · Transcribed", "Spanish · Translated from Japanese"}));
@@ -176,6 +183,22 @@ int main(int argc, char **argv) {
     CHECK(kept.size() == 4 && kept.first().startsWith("Tides 1") && kept.last().startsWith("Tides 5"));
     CHECK(readFile(PlaybackStore().load(english).externalSubtitles.value(0)).contains("English>Spanish Hello."));
     CHECK(!creation.busy() && opened.isEmpty() && until([&] { return leftovers().isEmpty(); }));
+    CHECK(readFile(priority) == "low");
+    qunsetenv("PLAYER_TEST_PRIORITY");
+    CHECK(queue.failed() && queue.summary() == "3 ready · 2 didn’t work · 1 skipped");
+    CHECK(queue.outcome() == "3 videos now have Spanish subtitles. 2 didn’t work. 1 skipped.");
+    // The copies next to the videos are optional, and never replace a file.
+    CHECK(queue.unsaved());
+    queue.saveBeside();
+    CHECK(!queue.unsaved() && item(japanese).note.isEmpty());
+    for (const auto &video : {japanese, english, unlabeled}) {
+        const auto copy = item(video).result.path;
+        CHECK(QFileInfo(copy).absolutePath() == QFileInfo(video).absolutePath() && PlaybackStore().load(video).externalSubtitles.contains(copy));
+        CHECK(QFile::remove(copy) && forget(video));
+    }
+    QDir(dir.filePath("transcriptions")).removeRecursively();
+    queue.add({japanese, english, unlabeled}, choice);
+    CHECK(until(done) && queue.outcome().startsWith("3 videos") && queue.unsaved());
 
     // Choosing the same videos again only makes what's missing.
     CHECK(QFile::copy(japanese, gone));
@@ -333,6 +356,89 @@ int main(int argc, char **argv) {
         installed = false;
         smart.add({written}, choice);
         CHECK(until(finished) && saved(written) == QStringList({"Japanese · Transcribed", "Spanish · Translated from Japanese"}));
+    }
+
+    // Several videos at once: what each one's subtitles would be made from, before anything starts.
+    {
+        for (const auto &video : {japanese, english, spanish, gone, unlabeled, path("Tides 7.mkv"), path("Tides 8.mkv")}) CHECK(forget(video));
+        QDir(dir.filePath("transcriptions")).removeRecursively();
+        bool installed = false;
+        QString other;
+        const auto detector = [&] { return installed ? testDetector() : nullptr; };
+        setup.detector = detector;
+        SubtitleQueue list(speech, translators, turn, setup);
+        SubtitleBatch batch(list, speech, translators, detector, [&](const QString &video) { return video == other ? QString() : QString("Tides"); },
+                            [] { return 1LL << 40; });
+        const auto read = [&] { return until([&] { return !batch.reading(); }); };
+        const auto made = [&](int video) { return batch.rows().value(video).toMap()["made"].toString(); };
+        const auto choices = [&](int video) { return batch.rows().value(video).toMap()["choices"].toStringList(); };
+        CHECK(!batch.available() && !batch.count());
+        // In the order of the episodes, and each one once.
+        batch.open({broken, gone, spanish, japanese, english, japanese});
+        CHECK(batch.available() && batch.reading() && !batch.count() && read() && batch.rows().size() == 5);
+        CHECK(batch.title() == "Tides · 5 videos" && batch.count() == 3 && batch.target() == "es" && batch.source().isEmpty());
+        CHECK(batch.summary() == "1 from subtitles · 2 from audio · 1 already in Spanish · 1 left out");
+        CHECK(made(1).contains("English") && made(2) == "Already in Spanish · Skipped" && made(4) == "Can’t be read");
+        CHECK(batch.leftOut()["title"] == "1 video is left out" && batch.leftOut()["text"].toString().startsWith("Tides 6: "));
+        CHECK(batch.issue().isEmpty() && batch.transcribes() && !batch.asksLanguage() && batch.missing()["ids"].toStringList().isEmpty() && !batch.unread());
+        // Another show among them.
+        other = gone;
+        CHECK(batch.title() == "5 videos");
+        // Every choice in the form is for all of them.
+        batch.setTarget("en");
+        CHECK(made(1) == "Already in English · Skipped" && made(2).contains("Spanish") && batch.count() == 3);
+        batch.setTarget("es");
+        batch.setSource("en");
+        CHECK(batch.count() == 1 && !batch.transcribes() && made(0) == "No English subtitles · Skipped" && batch.leftOut()["title"] == "4 videos are left out");
+        // The language to translate from can't be the one to translate into.
+        batch.setTarget("en");
+        CHECK(batch.source().isEmpty() && batch.count() == 3);
+        batch.setTarget("es");
+        batch.setSource("audio");
+        CHECK(batch.count() == 4 && batch.asksLanguage() && batch.language() == "auto");
+        batch.setLanguage("ja");
+        CHECK(made(0) == "Audio · Japanese" && batch.plan().contains("Japanese"));
+        batch.setSource("");
+        CHECK(batch.language() == "auto" && batch.count() == 3);
+        // One video can be different: skipped ones come back, and others stay out.
+        const auto audio = [&](int video) {
+            for (const auto &entry : choices(video)) if (entry.contains("Audio") || entry.contains("audio")) return int(choices(video).indexOf(entry));
+            return -1;
+        };
+        CHECK(audio(2) > 0);
+        batch.choose(2, audio(2));
+        CHECK(batch.count() == 4 && batch.rows()[2].toMap()["choice"] == audio(2) && !made(2).contains("Skipped"));
+        batch.choose(0, int(choices(0).size()) - 1);
+        CHECK(batch.count() == 3 && made(0) == "Left out" && batch.leftOut()["title"] == "1 video is left out");
+        batch.choose(0, 0);
+        batch.choose(3, int(choices(3).size()) - 1);
+        CHECK(batch.count() == 3 && !made(0).isEmpty() && made(0) != "Left out");
+        // The queue does what the list said.
+        int started = 0;
+        QObject::connect(&batch, &SubtitleBatch::started, &app, [&] { ++started; });
+        batch.start();
+        CHECK(started == 1 && list.items().size() == 3 && until([&] { return !list.active(); }));
+        CHECK(list.outcome() == "3 videos now have Spanish subtitles." && saved(japanese).size() == 2 && saved(gone).isEmpty());
+        CHECK(saved(english) == QStringList{"Spanish · Translated from English"});
+        CHECK(saved(spanish) == QStringList({"Japanese · Transcribed", "Spanish · Translated from Japanese"}));
+        // All of them done already.
+        batch.open({japanese, english});
+        CHECK(read() && !batch.count() && batch.issue() == "All of these videos already have Spanish subtitles." && batch.leftOut().isEmpty());
+
+        // Subtitles without a language: the audio, unless the detector can tell when it's their turn.
+        batch.open({path("Tides 7.mkv"), path("Tides 8.mkv")});
+        CHECK(read() && batch.count() == 2 && batch.unread() && batch.transcribes());
+        installed = true;
+        batch.identify();
+        CHECK(until([&] { return !batch.unread(); }) && batch.count() == 2 && batch.summary() == "2 to check first");
+        batch.start();
+        CHECK(until([&] { return !list.active(); }) && list.items().size() == 2);
+        CHECK(saved(path("Tides 7.mkv")) == QStringList{"Spanish · Translated from English"} && saved(path("Tides 8.mkv")).isEmpty());
+        CHECK(list.outcome() == "1 video now has Spanish subtitles. 1 skipped.");
+        // Closing the form while it's still looking.
+        batch.open({japanese, english});
+        batch.clear();
+        CHECK(!batch.available() && !batch.reading() && !batch.count());
     }
 
     // Results that can't be saved with their video aren't reported as ready.

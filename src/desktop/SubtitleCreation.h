@@ -86,6 +86,8 @@ public:
     QString modelName() const { return speech.find(model())->name; }
     Q_INVOKABLE void chooseModel(const QString &id);
     bool transcribes() const { return from == audioSource; }
+    // Whether the source has to be translated once it's text.
+    bool translates() const;
     QString plan() const;
     QString effort() const;
     QString memoryWarning() const;
@@ -93,6 +95,10 @@ public:
     QVariantMap missing() const;
     // Whether a track has all the dialogue in this language.
     bool has(const QString &language) const;
+    // Whether this is one of the sources.
+    bool offers(const QString &key) const;
+    // The first text track that says no language and hasn't been read yet.
+    QVariantMap unlabeled() const;
     // The best text track to translate, in any language but the target or in this one.
     QString textSource(const QString &language = {}) const;
     // The preferred language, when no track has it.
@@ -102,7 +108,15 @@ public:
     QString stage() const;
     QString status() const;
     double progress() const;
+    // The same over both steps, when there can be two. Negative during a download.
+    double overall() const;
     QString timeLeft() const;
+    // Seconds as "About 5 min left". Nothing for a negative number.
+    static QString timeText(double seconds);
+    // Languages by name, for a list to choose from.
+    static QVariantList named(QStringList codes);
+    // Adds up the files that several choices are missing.
+    static QVariantMap together(const QList<QVariantMap> &files);
     QString error() const { return failure; }
     bool needsLanguage() const { return askLanguage; }
     // Goes back to what Player suggests for this video.
@@ -150,8 +164,6 @@ private:
     QVariantMap track(const QString &key) const;
     void learn(const QString &key, const QString &language);
     void relabel();
-    // Whether the source has to be translated once it's text.
-    bool translates() const;
     // Whether the source can be a track. It has to be text, and not in the target language already.
     bool useful(const QVariantMap &track) const;
     QString suggestedSource() const;

@@ -154,6 +154,10 @@ public:
     Q_INVOKABLE bool addSubtitles(const QString &path);
     const PlaybackRecord &playbackRecord() const { return record; }
     bool attachGenerated(const GeneratedSubtitle &track, bool select);
+    // Whether this video is open, or opening.
+    bool isOpen(const QString &video) const { return !file.isEmpty() && QFileInfo(file) == QFileInfo(video); }
+    // Adds new subtitles to the open video without switching to them.
+    bool keepGenerated(const GeneratedSubtitle &track);
     Q_INVOKABLE void toggleSubtitles();
     Q_INVOKABLE void togglePause();
     Q_INVOKABLE void seek(double seconds);

@@ -7,6 +7,7 @@ Item {
     // What the choice is for, for screen readers. Shown by whoever uses this.
     property string description
     readonly property real implicitLabelWidth: caption.implicitWidth
+    property alias labelText: caption
     property real labelWidth: implicitLabelWidth
     property bool stacked: false
     readonly property real inputTop: stacked ? caption.implicitHeight + 6 : 0
