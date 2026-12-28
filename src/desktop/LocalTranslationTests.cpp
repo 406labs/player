@@ -5,6 +5,7 @@
 #include "WhisperProtocol.h"
 #include <QJsonArray>
 #include <QProcess>
+#include <QRegularExpression>
 #include <QSettings>
 #include <QTemporaryDir>
 #include <QThread>
@@ -82,6 +83,19 @@ int main(int argc, char **argv) {
     const auto modelFile = temp.filePath(ModelCatalog::translation().models.first().url.fileName());
     const auto wrong = temp.filePath("wrong.gguf");
     CHECK(writeFile(modelFile, "fixture") && writeFile(wrong, "different"));
+    // The real helper names the CPU features it runs with. The build itself has no AVX2, so
+    // seeing it on a processor that has it means a faster variant loaded.
+    QProcess version;
+    version.start(app.arguments().value(1), QStringList{"--version"});
+    CHECK(version.waitForFinished() && version.exitCode() == 0);
+    static const QRegularExpression named(R"(^Player Translate .+ \(CPU: ([A-Z0-9_ ]+)\)$)");
+    const auto features = named.match(QString::fromUtf8(version.readAllStandardOutput()).trimmed());
+    CHECK(features.hasMatch());
+#if defined(Q_OS_LINUX) && defined(PLAYER_GGML_VARIANTS)
+    QFile cpuinfo("/proc/cpuinfo");
+    if (cpuinfo.open(QFile::ReadOnly) && cpuinfo.readAll().contains(" avx2"))
+        CHECK(features.captured(1).split(' ').contains("AVX2"));
+#endif
     // The real helper should reject an unrelated file, even with a valid extension.
     QProcess probe;
     probe.start(app.arguments().value(1), QStringList{});
