@@ -55,6 +55,68 @@ static bool episode(const QString &path, int index) {
     return write(path,bytes);
 }
 
+// What counts as the same recording, with words that change slowly, as those of real sound do.
+static int recordings() {
+    QRandomGenerator random(21);
+    Words song{random.generate()};
+    while (song.size()<260) song << (song.last() ^ (1u<<random.bounded(32)));
+    const auto file=[&](const Words &piece) {
+        Words words;
+        for (int i=0; i<100; ++i) words << random.generate();
+        words += piece;
+        for (int i=0; i<200; ++i) words << random.generate();
+        return Part{words,0,true};
+    };
+    const auto same=[&](const Words &piece, bool expected, const Words &original) {
+        const auto a=file(original), b=file(piece);
+        const auto one=shared(a,1e6,b,1e6,longEnough), two=shared(b,1e6,a,1e6,longEnough);
+        return one.size()==1 && two.size()==1 && one[0].strong==expected && two[0].strong==expected;
+    };
+    CHECK(same(song,true,song));
+    // Half a second of something else is fine, a second isn't.
+    auto spoken=song;
+    for (int i=100; i<104; ++i) spoken[i] ^= 0xff;
+    CHECK(same(spoken,true,song));
+    for (int i=104; i<108; ++i) spoken[i] ^= 0xff;
+    CHECK(same(spoken,false,song));
+    // These words jump back and forth, so each word of the song fits between two of them. They don't fit the song.
+    auto jumping=song;
+    for (int i=0; i<jumping.size(); ++i) jumping[i] ^= i%2 ? 0x1f : 0x3e0;
+    CHECK(same(jumping,false,song));
+    // A few long notes are too little to recognize a recording by.
+    Words notes;
+    for (int i=0; i<260; ++i) notes << song[i/3];
+    CHECK(same(notes,false,notes));
+    return 0;
+}
+
+// Two files rarely start within the same step of the fingerprint. Whether they hold the same song must not depend
+// on that, nor on which of them is open.
+static int positions() {
+    const auto fingerprint=[](const QByteArray &sound) {
+        Fingerprinter printer;
+        printer.feed(sound);
+        return Part{printer.finish(),0,true};
+    };
+    const auto song=music(40,1234), other=music(40,99);
+    const auto a=fingerprint(music(40,1)+song+music(40,2));
+    // The second file has another sound over the song: a little, as after another encoder, or a lot.
+    for (const double loudness : {0.,.1,.3}) {
+        auto mixed=song;
+        auto *samples=reinterpret_cast<qint16 *>(mixed.data());
+        const auto *over=reinterpret_cast<const qint16 *>(other.constData());
+        for (int i=0; i<mixed.size()/2; ++i) samples[i]=qint16(samples[i]*(1-loudness)+over[i]*loudness);
+        const auto whole=music(50,3)+mixed+music(40,4);
+        for (int start=0; start<1365; start+=105) {
+            const auto b=fingerprint(whole.mid(start*2));
+            const auto one=shared(a,1e6,b,1e6,longEnough), two=shared(b,1e6,a,1e6,longEnough);
+            CHECK(one.size()==1 && two.size()==1 && qAbs(one[0].a.first-40)<2 && qAbs(one[0].a.second-80)<2);
+            CHECK(one[0].strong==(loudness<.2) && two[0].strong==one[0].strong);
+        }
+    }
+    return 0;
+}
+
 // Once QProcess has run on a Mac, Qt handles the end of every program on the main thread. This test
 // fingerprints there too, and an M4 can't run that handler in the middle of Apple's FFT.
 static int execute(const QString &program, const QStringList &arguments) {
@@ -147,7 +209,7 @@ int main(int argc,char **argv) {
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,dir.path());
     app.setOrganizationName("EpisodeTest");
-    CHECK(!matching());
+    CHECK(!matching() && !recordings() && !positions());
     QRandomGenerator random(20);
     std::atomic_uint generation{1};
     // Saves the fingerprint of an episode that isn't there to be read.

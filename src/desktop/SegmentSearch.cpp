@@ -204,12 +204,21 @@ void Search::compare(const Print &other) {
 }
 
 void Search::compareSaved() {
-    constexpr int most = 10;
+    const auto complete = [&] {
+        bool opening = false, ending = false;
+        for (const auto &f : segments(false)) {
+            opening |= kindOf(f.span,subject.source.duration) == Kind::Intro;
+            ending |= kindOf(f.span,subject.source.duration) == Kind::Outro;
+        }
+        return opening && ending;
+    };
     QList<Episode> compared;
     // Comparing doesn't change the list, only the themes.
     for (auto &print : library.prints) {
-        if (stopped() || compared.size() == most) return;
+        if (stopped()) return;
         if (print.source.sameFile(subject.source)) continue;
+        // The only other episode with the same ending can be farther away. The list has the nearest ones first.
+        if (compared.size() >= nearest && (distance(print.source.episode,subject.source.episode) > farthest || complete())) return;
         compare(print);
         // An episode counts once, even with several tracks.
         if (!print.source.episode.known() || !compared.contains(print.source.episode)) compared.append(print.source.episode);
@@ -245,7 +254,8 @@ QList<Search::Found> Search::segments(bool brief) const {
     // with music that a few episodes share there, so a shorter one that more episodes share wins. One episode more
     // is enough only for a near-perfect match over a weaker one. Otherwise an episode that cuts its ending short
     // would cut it for the others. After an opening it's more often a sponsor card that only some episodes have,
-    // so there the longer one has to be rare to lose. A much shorter find is only a piece of the segment.
+    // so there the longer one has to be rare to lose, or be in just two episodes, which can share a scene instead.
+    // A much shorter find is only a piece of the segment.
     QList<Found> kept;
     for (const auto &longest : std::as_const(found)) {
         if (std::any_of(kept.cbegin(),kept.cend(),[&](const Found &k) { return overlap(k.span,longest.span) > edge; })) continue;
@@ -253,7 +263,8 @@ QList<Search::Found> Search::segments(bool brief) const {
         for (const auto &f : std::as_const(found)) {
             if (!inside(f.span,longest.span) || length(f.span) < length(longest.span)-around) continue;
             const int with = episodes(*f.theme), more = with-episodes(*best.theme);
-            if (kindOf(longest.span,subject.source.duration) == Kind::Intro ? with > 3*(with-more) :
+            if (kindOf(longest.span,subject.source.duration) == Kind::Intro ?
+                with > 3*(with-more) || (with-more == 2 && more > 1) :
                 more > 1 || (more == 1 && f.exact && !best.exact)) best = f;
         }
         kept.append(best);
@@ -264,6 +275,10 @@ QList<Search::Found> Search::segments(bool brief) const {
 
 bool Search::undecided() const {
     const auto known = segments(false);
+    // One other episode is enough to show it, but the two can also share the scene next to it.
+    if (std::any_of(known.cbegin(),known.cend(),[&](const Found &f) {
+        return episodes(*f.theme) == 2 && kindOf(f.span,subject.source.duration) != Kind::Break;
+    })) return true;
     for (const auto &theme : std::as_const(library.themes))
         if (const auto *member = subjectIn(theme))
             for (const auto &p : member->places)
