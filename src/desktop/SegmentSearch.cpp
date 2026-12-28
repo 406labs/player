@@ -85,6 +85,9 @@ int Search::accepted(const Theme &theme, const Member &member, const Place &plac
                               qMax(place.bits,p.bits),qAbs(p.span.first/other.source.duration-at)});
     }
     for (const auto &w : theme.without) votes.append({{},w.episode});
+    for (const auto &episode : expected) votes.append({{},episode});
+    if (!recognized)
+        for (const auto &p : std::as_const(library.prints)) if (!theme.checked(p.source)) votes.append({{},p.source.episode});
     return EpisodeAudio::accepted(member.source.path,member.source.episode,kindOf(place.span,member.source.duration),length(theme.interval),votes);
 }
 
@@ -111,6 +114,7 @@ void Search::recognize() {
         for (const auto &p : std::as_const(library.prints)) check(theme,p,sure);
         if (theme.members.size()+theme.without.size() != known) library.save(theme);
     }
+    recognized = true;
     if (std::none_of(library.themes.cbegin(),library.themes.cend(),[&](const Theme &t) { return subjectIn(t); })) stretched();
 }
 

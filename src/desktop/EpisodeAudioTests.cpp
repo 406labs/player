@@ -206,6 +206,21 @@ static int matching() {
     }
     CHECK(visualCorrection(frames,other,true)==-.625);
     CHECK(visualCorrection(frames,frames,true)==0);
+
+    // 25 frames per second, from 0 to 4 seconds, with cuts at some of them.
+    const auto film=[](const QMap<int,double> &cuts, double motion=0) {
+        QList<Change> changes;
+        for (int i=0; i<100; ++i) changes.append({i/25.,cuts.value(i,motion)});
+        return changes;
+    };
+    const Span within{1,3};
+    // The last cut starts a segment and the first one ends it. Those outside the time don't count.
+    const auto several=film({{20,90},{40,60},{50,40},{80,90}});
+    CHECK(pictureCut(several,within,true)==2. && pictureCut(several,within,false)==1.6);
+    // A cut stands out from motion. A fade and motion alone don't, and neither does a small change.
+    CHECK(pictureCut(film({{50,75}},35),within,true)==2. && !pictureCut(film({},35),within,true));
+    CHECK(!pictureCut(film({{48,30},{49,30},{50,30},{51,30},{52,30}}),within,true) && !pictureCut(film({{50,15}}),within,false));
+    CHECK(!pictureCut({},within,true));
     CHECK(normalized("eng")==normalized("en") && normalized("und").isEmpty());
     return 0;
 }
@@ -443,6 +458,44 @@ int main(int argc,char **argv) {
     for (const auto &[name,from,to] : {std::tuple("Series S01E10.mkv",5,12),std::tuple("Series S01E11.mkv",290,300)}) {
         const auto drop=QString("noise=drop=gte(pts*tb\\,%1)*lt(pts*tb\\,%2)").arg(from).arg(to);
         CHECK(make(name,{},pcm+QStringList{"-bsf:a",drop}) && placed(timed(name,seconds),19,314));
+    }
+    // Three episodes with a 12-second card at 200, 213 and 226 seconds. The first one's picture has the card from
+    // 199.6 to 212.4, and other cuts around it. Its times begin at 5 seconds.
+    {
+        const auto card=music(12,777);
+        QStringList cards;
+        for (int i=0; i<3; ++i) {
+            auto bytes=music(seconds,100+i);
+            bytes.replace((200+i*13)*22050,card.size(),card);
+            cards << QString("Card S01E0%1.wav").arg(i+1);
+            CHECK(write(dir.filePath(cards.last()),bytes));
+        }
+        QStringList boxes;
+        for (const auto &[from,to] : {std::pair(150.,199.),std::pair(199.6,212.4),std::pair(213.,230.)})
+            boxes << QString("drawbox=color=white:t=fill:enable=gte(t\\,%1)*lt(t\\,%2)").arg(from-.02).arg(to-.02);
+        const auto shown=dir.filePath("Card S01E01.mkv");
+        CHECK(execute("ffmpeg",{"-nostdin","-loglevel","error","-f","lavfi","-i","color=black:s=64x64:r=25:d="+QString::number(seconds),
+            "-i",dir.filePath(cards[0]),"-vf",boxes.join(','),"-map","0:v","-map","1:a","-c:v","mpeg2video","-c:a","pcm_s16le","-output_ts_offset","5",shown})==0);
+        CHECK(began("Card S01E01.mkv")>4);
+        const auto cardCache=dir.filePath("card-cache");
+        const QStringList folder{"Card S01E01.mkv",cards[1],cards[2]};
+        QList<Segment> first;
+        const auto result=analyze(shown,{1,0,1,""},seconds,folder,cardCache,generation,1,began("Card S01E01.mkv"),[&](const QList<Segment> &found) {
+            if (first.isEmpty()) first=found;
+        });
+        CHECK(result.size()==1 && result[0].kind==Kind::Break && result[0].automatic && result[0].startCut && result[0].endCut);
+        qInfo() << "Card" << first.value(0).span << "by its sound," << result[0].span << "by its picture";
+        CHECK(qAbs(result[0].span.first-199.6)<.001 && qAbs(result[0].span.second-212.4)<.001 && result[0].offerStart==result[0].span.first);
+        // It shows before the picture is read, and at once with the exact times when the episode is opened again.
+        CHECK(first.size()==1 && !first[0].startCut && !first[0].endCut);
+        first.clear();
+        analyze(shown,{1,0,1,""},seconds,folder,cardCache,generation,1,began("Card S01E01.mkv"),[&](const QList<Segment> &found) {
+            if (first.isEmpty()) first=found;
+        });
+        CHECK(first.size()==1 && first[0].startCut && first[0].span==result[0].span);
+        // Without a picture, the sound decides.
+        const auto heard=analyze(dir.filePath(cards[1]),{0,0,1,""},seconds,folder,cardCache,generation,1);
+        CHECK(heard.size()==1 && !heard[0].startCut && !heard[0].endCut && qAbs(heard[0].span.first-213)<1.5);
     }
     // One channel is the inverse of the other, which mono silences. Its fingerprint still matches
     // the theme that the other episodes taught.

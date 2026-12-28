@@ -47,6 +47,7 @@ private:
     void maintain(bool clearAll);
     bool visible(const EpisodeAudio::Segment &segment) const;
     EpisodeAudio::Span range(const EpisodeAudio::Segment &segment) const;
+    bool plays(const EpisodeAudio::Segment &segment) const;
     Playback &player;
     QString cache, older, key, dismissalKey;
     std::atomic_uint generation{0};

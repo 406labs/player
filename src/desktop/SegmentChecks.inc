@@ -67,6 +67,22 @@
             if (!choose("Restore breaks") || !until("restoring breaks brings all of them back", [&] {
                 return starts() == QList<int>{0, 8, 12, 16, 20};
             })) return false;
+            // A break from 10 to 11 seconds has the frames 240 to 263, and the 8 on each side of it have the numbers
+            // 8 to 15. Slowed down, each frame stays long enough to be seen.
+            segments->assume(intro, {{{10, 11}, Kind::Break, 10, true, true, true}});
+            player.setSpeed(.25);
+            player.seek(9.75);
+            QSet<int> seen;
+            if (!until("the scene before the break is drawn", [&] { return frameNumber() >= 8 && frameNumber() <= 15; })) return false;
+            if (!until("a break is skipped at its cuts", [&] {
+                seen << frameNumber();
+                return player.position > 11.1 && player.position < 11.3;
+            })) return false;
+            if (std::any_of(seen.cbegin(), seen.cend(), [](int number) { return number < 8 || number > 15; }) || !seen.contains(8)) {
+                qCritical() << "FAIL a skipped break doesn't show a single frame" << seen;
+                return false;
+            }
+            player.setSpeed(1);
             segments->setProperty("autoBreak", false);
             segments->assume(intro, detected);
         }

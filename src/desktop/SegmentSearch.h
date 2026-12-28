@@ -7,6 +7,9 @@ class Search {
 public:
     // stopped ends the work between two steps.
     Search(Library &library, Print &subject, std::function<bool()> stopped);
+    // Which episodes are still to be read. They count as not having a short segment until then, so one that
+    // shows doesn't go away again.
+    void expect(const QList<Episode> &episodes) { expected = episodes; }
     // Looks for the saved themes in the subject and in every other recording that wasn't checked.
     void recognize();
     // Looks for new themes that the subject shares with another recording. Each pair is compared once.
@@ -35,5 +38,7 @@ private:
     Library &library;
     Print &subject;
     std::function<bool()> stopped;
+    QList<Episode> expected;
+    bool recognized = false;
 };
 }

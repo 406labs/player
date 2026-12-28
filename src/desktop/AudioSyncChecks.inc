@@ -167,17 +167,6 @@
             }
 
             // Match the sound at 6.4 s to the picture at 6 s.
-            // The panel leaves black bars beside the picture, so read its frame number (modulo 32) inside them.
-            const auto frameNumber = [&] {
-                const auto image = capture();
-                const double height = qMin(video->height(), video->width() * 9 / 16), scale = height / 360;
-                const QPointF corner((video->width() - 640 * scale) / 2, (video->height() - height) / 2);
-                int number = 0;
-                for (int bit = 0; bit < 5; ++bit)
-                    if (image.pixelColor(video->mapToScene(corner + QPointF(376 + 48 * bit, 90) * scale).toPoint()).green() > 128)
-                        number |= 1 << bit;
-                return number;
-            };
             // Player reports the position of a seek before its frame is drawn. The video has 24 frames per second.
             const int picture = 6 * 24 % 32;
             if (!until("the picture at 6 s is drawn", [&] { return frameNumber() == picture; })) return false;

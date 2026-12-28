@@ -2,6 +2,7 @@
 #include "EpisodeAudio.h"
 #include <algorithm>
 #include <memory>
+#include <optional>
 
 namespace EpisodeAudio {
 // Algorithm 2 reports one word per hop. The timestamp is the midpoint
@@ -46,4 +47,9 @@ bool sameRecording(const Words &a, const Words &b);
 QList<Shared> shared(const Part &a, double aDuration, const Part &b, double bDuration, double minimum, bool bIsTemplate = false);
 Span confirmed(const Words &a, const Words &b, Span known, bool ending = false);
 double visualCorrection(const QByteArray &a, const QByteArray &b, bool start);
+// How much each pixel changed since the frame before, of 255, on average.
+struct Change { double time = 0, amount = 0; };
+// The cut where a segment starts or ends. Of several, it's the one nearest to its middle: showing a moment of the
+// segment is better than cutting off some of the scene next to it.
+std::optional<double> pictureCut(const QList<Change> &changes, Span within, bool start);
 }

@@ -163,7 +163,16 @@ bool Segments::visible(const Segment &segment) const {
 }
 
 Span Segments::range(const Segment &segment) const {
-    return {qMax(0., segment.span.first + delay), qMin(player.duration, segment.span.second + delay)};
+    return {qMax(0., segment.span.first + (segment.startCut ? 0 : delay)), qMin(player.duration, segment.span.second + (segment.endCut ? 0 : delay))};
+}
+
+bool Segments::plays(const Segment &segment) const {
+    const double frame = player.frameRate() > 0 ? 1/player.frameRate() : 0;
+    // The frame before a cut is the last one of the scene. Skipping any later shows a moment of the segment.
+    const double start = segment.startCut ? segment.span.first - 1.5*frame : segment.offerStart + delay;
+    // A skip lands on the first frame after the cut, which can be a rounding error before it.
+    const double end = range(segment).second - (segment.endCut ? .5*frame : 0);
+    return player.position >= qMax(0., start) && player.position < end;
 }
 
 QVariantList Segments::ranges() const {
@@ -185,7 +194,7 @@ void Segments::update() {
     if (delay != player.audioDelay) { delay = player.audioDelay; emit rangesChanged(); }
     int kind = 0;
     for (const auto &segment : std::as_const(found))
-        if (visible(segment) && player.position >= qMax(0., segment.offerStart + delay) && player.position < range(segment).second) {
+        if (visible(segment) && plays(segment)) {
             kind = number(segment.kind);
             playing = segment;
         }
