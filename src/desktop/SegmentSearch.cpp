@@ -71,7 +71,7 @@ Search::Search(Library &library, Print &subject, std::function<bool()> stopped)
             }
 }
 
-int Search::accepted(const Theme &theme, const Member &member, const Place &place) const {
+bool Search::accepted(const Theme &theme, const Member &member, const Place &place) const {
     QList<Vote> votes;
     QSet<QString> heard{member.source.sound()};
     const double at = place.span.first/member.source.duration;
@@ -239,12 +239,11 @@ QList<Search::Found> Search::segments(bool brief) const {
         for (int i = 0; i < member->places.size(); ++i) {
             const auto &p = member->places[i];
             if (!brief && length(theme.interval) < longEnough) continue;
-            const int others = accepted(theme,*member,p);
-            if (!others) continue;
+            if (!accepted(theme,*member,p)) continue;
             // The first member is what the others were compared with.
             const bool exact = member == &theme.members.first() ? std::any_of(theme.members.cbegin()+1,theme.members.cend(),
                 [](const Member &m) { return m.places.first().strong; }) : p.strong;
-            found.append({&theme,i,p.span,exact,others});
+            found.append({&theme,i,p.span,exact});
         }
     }
     std::stable_sort(found.begin(),found.end(),[](const Found &a, const Found &b) { return length(a.span) > length(b.span); });

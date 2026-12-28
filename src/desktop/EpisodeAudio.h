@@ -13,7 +13,6 @@ struct Segment {
     Span span;
     Kind kind = Kind::Intro;
     double offerStart = 0; // Where the button appears.
-    bool automatic = false; // Sure enough to skip without asking.
     // Whether an edge is a cut in the picture, exact to the frame. Otherwise it's from the sound and moves with it.
     bool startCut = false, endCut = false;
 };

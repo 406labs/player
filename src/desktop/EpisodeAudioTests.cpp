@@ -261,7 +261,7 @@ int main(int argc,char **argv) {
             CHECK(!keep(folder,QString("Scene S01E0%1.mp4").arg(i+1),words,300).isEmpty());
         }
         const auto result = analyze(dir.filePath("Scene S01E01.mp4"),{1,0,1,"jpn"},300,{},folder,generation,1,1);
-        CHECK(result.size()==1 && result[0].kind==Kind::Intro && result[0].automatic);
+        CHECK(result.size()==1 && result[0].kind==Kind::Intro);
         CHECK(qAbs(result[0].offerStart-350*step)<.01 && qAbs(result[0].span.second-(1070*step+midpoint))<.01);
     }
 
@@ -312,12 +312,8 @@ int main(int argc,char **argv) {
         const auto learner=fill(folder,{"Learned S01E01.mp4",27,800,0},3700);
         CHECK(!fill(folder,{"Learned S01E02.mp4",100,800,0},3600).isEmpty());
         CHECK(ending(outro(learner,folder),3700,100,800));
-        // One other episode is enough for a button, but not to skip it without asking.
-        const auto sure=[&](const QString &path) { return analyze(path,{1,0,1,""},600,{},folder,generation,1).last().automatic; };
-        CHECK(!sure(learner));
         const auto next=fill(folder,{"Learned S01E03.mp4",27,800,31},3650);
         CHECK(ending(outro(next,folder),3650,100,800));
-        CHECK(sure(next) && sure(learner));
     }
     // An older theme that is 7 seconds shorter than the ending, because one of its episodes cuts it, doesn't cut
     // it for the next two. Nor does it when the shared music gets in the way as well.
@@ -499,7 +495,7 @@ int main(int argc,char **argv) {
         const auto result=analyze(shown,{1,0,1,""},seconds,folder,cardCache,generation,1,began("Card S01E01.mkv"),[&](const QList<Segment> &found) {
             if (first.isEmpty()) first=found;
         });
-        CHECK(result.size()==1 && result[0].kind==Kind::Break && result[0].automatic && result[0].startCut && result[0].endCut);
+        CHECK(result.size()==1 && result[0].kind==Kind::Break && result[0].startCut && result[0].endCut);
         qInfo() << "Card" << first.value(0).span << "by its sound," << result[0].span << "by its picture";
         CHECK(qAbs(result[0].span.first-199.6)<.001 && qAbs(result[0].span.second-212.4)<.001 && result[0].offerStart==result[0].span.first);
         // It shows before the picture is read, and at once with the exact times when the episode is opened again.

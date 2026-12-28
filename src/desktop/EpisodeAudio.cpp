@@ -225,8 +225,7 @@ static QList<Segment> describe(const Search &search, const Recording &source) {
             // The first moment two files share is found up to 1.2 seconds late.
             if (offer < 1.2) offer = 0;
         }
-        segments.append({span,kind,offer,automatic(kind,length(found.theme->interval),found.others),
-                         span.first!=found.span.first,span.second!=found.span.second});
+        segments.append({span,kind,offer,span.first!=found.span.first,span.second!=found.span.second});
     }
     return segments;
 }

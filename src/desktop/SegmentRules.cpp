@@ -57,10 +57,10 @@ Kind kindOf(Span segment, double duration) {
     return segment.first < duration*3/4 ? Kind::Break : Kind::Outro;
 }
 
-int accepted(const QString &path, const Episode &episode, Kind kind, double seconds, const QList<Vote> &votes) {
-    if (seconds < shortest) return 0;
+bool accepted(const QString &path, const Episode &episode, Kind kind, double seconds, const QList<Vote> &votes) {
+    if (seconds < shortest) return false;
     const bool brief = seconds < longEnough;
-    if (brief && !episode.known()) return 0;
+    if (brief && !episode.known()) return false;
 
     // One vote per episode, however many copies or dubs of it there are.
     struct Count { bool present = false, strong = false; };
@@ -82,7 +82,7 @@ int accepted(const QString &path, const Episode &episode, Kind kind, double seco
         std::for_each(numbered.cbegin(),numbered.cend(),add);
         std::for_each(unnumbered.cbegin(),unnumbered.cend(),add);
         // An episode can replay a long scene of the previous one, so a break always needs two others.
-        return present >= 2 || (strong && kind != Kind::Break) ? present : 0;
+        return present >= 2 || (strong && kind != Kind::Break);
     }
 
     // Seasons follow one another: the first episode of one comes right after the last known one before it.
@@ -101,7 +101,7 @@ int accepted(const QString &path, const Episode &episode, Kind kind, double seco
     // Stable, so two episodes equally far away always keep the same order.
     std::stable_sort(near.begin(),near.end(),[](const auto &a, const auto &b) { return a.first < b.first; });
     near.resize(qMin<int>(near.size(),nearest));
-    const int present = int(std::count_if(near.cbegin(),near.cend(),[](const auto &n) { return n.second; }));
-    return present >= 2 && present*2 >= near.size() ? present : 0;
+    const auto present = std::count_if(near.cbegin(),near.cend(),[](const auto &n) { return n.second; });
+    return present >= 2 && present*2 >= near.size();
 }
 }

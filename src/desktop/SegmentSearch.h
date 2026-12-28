@@ -21,7 +21,6 @@ public:
         int place = 0; // In the subject.
         Span span;
         bool exact = false; // A near-perfect match, at least 28 seconds long.
-        int others = 0;     // How many other episodes have it.
     };
     // What can be skipped in the subject, in order.
     QList<Found> segments(bool brief) const;
@@ -30,7 +29,7 @@ public:
     // Whether another episode could still make an opening or ending longer, or show one.
     bool undecided() const;
 private:
-    int accepted(const Theme &theme, const Member &member, const Place &place) const;
+    bool accepted(const Theme &theme, const Member &member, const Place &place) const;
     bool established(const Theme &theme) const;
     void check(Theme &theme, const Print &print, bool sure);
     void stretched();

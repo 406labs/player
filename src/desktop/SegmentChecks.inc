@@ -1,13 +1,22 @@
         {
             using EpisodeAudio::Kind;
             auto *skip = item("skipSegment");
-            // Two breaks that Player is sure about, and an intro and a break that it isn't.
-            segments->assume(intro, {{{0, 4}, Kind::Intro, 0, false}, {{8, 10}, Kind::Break, 8, true}, {{12, 14}, Kind::Break, 12, true},
-                                     {{16, 18}, Kind::Break, 16, false}, {{20, player.duration}, Kind::Outro, 20, true}});
+            segments->setProperty("autoIntro", false);
+            segments->assume(intro, {{{0, 4}, Kind::Intro, 0}, {{8, 10}, Kind::Break, 8}, {{12, 14}, Kind::Break, 12},
+                                     {{16, 18}, Kind::Break, 16}, {{20, 30}, Kind::Outro, 20}});
             segments->setProperty("autoBreak", true);
-            if (!until("an uncertain intro only gets a button", [&] {
+            if (!until("an intro only gets a button while just breaks are skipped on their own", [&] {
                 return player.position > 2 && player.position < 4 && segments->active() == 1 && segments->ranges().size() == 5;
             })) return false;
+            // Its 10 seconds are the shortest a segment can be.
+            segments->setProperty("autoOutro", true);
+            player.setSpeed(.25);
+            player.seek(20.1);
+            if (!until("a short outro is skipped on its own", [&] {
+                return player.position > 29.9 && player.position < 31 && feedbackMessage->property("text") == "Outro skipped";
+            })) return false;
+            player.setSpeed(1);
+            segments->setProperty("autoOutro", false);
             player.seek(7.5);
             bool played = false;
             if (!until("each break is skipped on its own", [&] {
@@ -15,7 +24,8 @@
                 return player.position > 14.1 && player.position < 16 && feedbackMessage->property("text") == "Break skipped";
             })) return false;
             if (played) { qCritical("FAIL a break played with automatic skipping on"); return false; }
-            if (!until("an uncertain break only gets a button", [&] {
+            segments->setProperty("autoBreak", false);
+            if (!until("a break only gets a button while nothing is skipped on its own", [&] {
                 return player.position > 16.7 && player.position < 18 && segments->active() == 4 &&
                     skip->isVisible() && skip->property("text") == "Skip Break";
             })) return false;
@@ -28,6 +38,7 @@
                 return false;
             }
             if (!until("I skips a break", [&] { return player.position >= 18 && segments->active() == 0; })) return false;
+            segments->setProperty("autoBreak", true);
             const auto watch = [&] {
                 player.seek(8.2);
                 return until("seeking back allows watching a break", [&] {
@@ -69,7 +80,7 @@
             })) return false;
             // A break from 10 to 11 seconds has the frames 240 to 263, and the 8 on each side of it have the numbers
             // 8 to 15. Slowed down, each frame stays long enough to be seen.
-            segments->assume(intro, {{{10, 11}, Kind::Break, 10, true, true, true}});
+            segments->assume(intro, {{{10, 11}, Kind::Break, 10, true, true}});
             player.setSpeed(.25);
             player.seek(9.75);
             QSet<int> seen;
@@ -84,5 +95,16 @@
             }
             player.setSpeed(1);
             segments->setProperty("autoBreak", false);
+            // Player finds this one itself, by comparing the two files.
+            segments->setProperty("autoIntro", true);
+            player.open(QFileInfo(originalFile).dir().filePath("Pair/Pair S01E02.mkv"));
+            if (!until("an intro that only one other episode has is skipped on its own", [&] {
+                return player.loaded && player.position > 36 && player.position < 45 && segments->ranges().size() == 1 &&
+                    segments->active() == 0 && feedbackMessage->property("text") == "Intro skipped";
+            })) return false;
             segments->assume(intro, detected);
+            player.open(intro);
+            if (!until("back in the file with the intro and outro", [&] {
+                return player.loaded && !player.paused && player.title == "Intro.mkv" && segments->ranges().size() == 2;
+            })) return false;
         }

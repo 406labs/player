@@ -199,7 +199,7 @@ void Segments::update() {
             playing = segment;
         }
     if (current != kind) { current = kind; emit activeChanged(); }
-    if (kind && playing.automatic && !holds(playing, skipped) && (kind == 1 ? autoIntro : kind == 2 ? autoOutro : autoBreak) &&
+    if (kind && !holds(playing, skipped) && (kind == 1 ? autoIntro : kind == 2 ? autoOutro : autoBreak) &&
         !player.paused && !player.clipEditing && !player.abLoop.active() && !player.seekInProgress()) skip();
 }
 
