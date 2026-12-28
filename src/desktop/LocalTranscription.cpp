@@ -1,4 +1,5 @@
 #include "LocalTranscription.h"
+#include "JobFolder.h"
 #include "MediaExtraction.h"
 #include "TranscriptionLanguage.h"
 #include "TranscriptionCues.h"
@@ -48,7 +49,7 @@ struct LocalTranscription::Job {
     TranscriptionModels::File model, detector;
     int stream = -1;
     bool select = true;
-    std::unique_ptr<QTemporaryDir> stage;
+    std::unique_ptr<JobFolder> stage;
 
     QString recipe(const QString &resolved) const {
         return checksum({"whisper.cpp-1.9.6", "beam-dtw-layout-3", result.source, stream, resolved,
@@ -202,7 +203,7 @@ void LocalTranscription::extract(bool difference) {
         stop(tr("This video has an unknown duration or is too long to transcribe."));
         return;
     }
-    if (!difference) job->stage = std::make_unique<QTemporaryDir>(QDir::tempPath() + "/player-speech-XXXXXX");
+    if (!difference) job->stage = std::make_unique<JobFolder>(QDir::tempPath() + "/player-speech-XXXXXX");
     if (!job->stage->isValid()) { stop(tr("Can’t create a temporary folder for the audio.")); return; }
     const QStorageInfo storage(job->stage->path());
     if (storage.isValid() && !fits(seconds, storage.bytesAvailable())) {

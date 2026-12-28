@@ -247,7 +247,7 @@ void Updates::getPage(int number) {
 void Updates::downloadUpdate() {
     if (offline || state != "available" || release.digest.size() != 32) return;
     stopRequest();
-    staging = std::make_unique<QTemporaryDir>(UpdateInstall::directoryTemplate());
+    staging = std::make_unique<JobFolder>(UpdateInstall::directoryTemplate());
     if (!staging->isValid()) { fail(tr("Can’t stage an update here. Check installation folder permissions.")); return; }
     download.setFileName(staging->filePath(release.filename()));
     if (!download.open(QIODevice::WriteOnly | QIODevice::NewOnly)) { fail(tr("Couldn’t create the download file.")); return; }
@@ -289,6 +289,8 @@ void Updates::readChunk() {
 
 void Updates::install() {
     if (offline || state != "ready") return;
+    // From here on the folder belongs to the installer, which still works in it after Player has quit.
+    staging->forget();
     show("installing", tr("Preparing the update…"));
     UpdateInstall::start(this, *staging, download.fileName(), release, [this](const QString &error) {
         if (!error.isEmpty()) { fail(error); return; }

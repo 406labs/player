@@ -9,7 +9,9 @@ case "$binary" in
     */test-player) app="$(dirname "$binary")/Player Dev.app" ;;
 esac
 tmp=$(mktemp -d)
+working=
 cleanup() {
+    if [ -n "$working" ]; then kill "$working" 2>/dev/null || true; fi
     rm -rf "$tmp"
     if [ -n "$app" ]; then sh "$here/macos/unregister-thumbnails.sh" "$app"; fi
 }
@@ -274,6 +276,23 @@ ffmpeg -nostdin -loglevel error -i "$tmp/Loudness/Episode 1.mkv" -c:v copy -c:a 
 cp "$tmp/Loudness/Theme.m4a" "$tmp/Loudness/Mixed/02.m4a"
 # A video behind an audio suffix.
 ffmpeg -nostdin -loglevel error -i "$tmp/Episode 2.mkv" -map 0:v -map 0:a:0 -c copy -f mp4 "$tmp/Blend/Hidden/2.m4a"
+# What each job leaves when Player crashes, with the note that says where. A folder without a note
+# can belong to an older Player. In a source build, another Player is still working too.
+native() { if command -v cygpath > /dev/null; then cygpath -am "$1"; else echo "$1"; fi; }
+mkdir -p "$tmp/Jobs" "$tmp/Crashed/player-speech-OldOne"
+for job in player-speech player-translate player-qt-update .player-clip .player-model; do
+    folder=$tmp/Crashed/$job-aBcDeF
+    mkdir "$folder"
+    echo half > "$folder/output.part"
+    printf %s "$(native "$folder")" > "$tmp/Jobs/note$job"
+done
+PLAYER_QT_JOB_NOTES=$(native "$tmp/Jobs")
+export PLAYER_QT_JOB_NOTES
+if [ -x "$(dirname "$binary")/job-folder-tests" ]; then
+    "$(dirname "$binary")/job-folder-tests" work "$PLAYER_QT_JOB_NOTES" "$(native "$tmp/Crashed")/player-speech-XXXXXX" > "$tmp/working.txt" &
+    working=$!
+    until [ -s "$tmp/working.txt" ] || ! kill -0 "$working"; do sleep 0.1; done
+fi
 # Source builds exercise the process handoff with a controlled decoder.
 # Installed packages still run the menu, consent and model setup checks.
 if [ -z "${PLAYER_QT_SOAK_SECONDS:-}" ]; then
@@ -291,3 +310,17 @@ elif [ "$#" -ge 2 ]; then
 else
     "$binary" --headless "$tmp/Episode 2.mkv"
 fi
+if [ -n "$working" ]; then
+    kill "$working"
+    wait "$working" 2> /dev/null || true
+    working=
+    folder=$(tr -d '\r' < "$tmp/working.txt")
+    test -f "$folder/output.part" || { echo "FAIL Player deleted the folder of a job that another Player was working on" >&2; exit 1; }
+    rm -r "$folder"
+fi
+if [ "$(ls -A "$tmp/Crashed")" != player-speech-OldOne ]; then
+    echo "FAIL Player left folders of crashed jobs, or deleted one that isn't noted:" >&2
+    ls -A "$tmp/Crashed" >&2
+    exit 1
+fi
+echo "PASS folders of crashed jobs are gone, and nothing else"

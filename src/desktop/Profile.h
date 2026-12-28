@@ -63,6 +63,10 @@ Identity source();
 // Downloaded transcription and translation models of this edition.
 QString models();
 
+// Where Player notes the temporary folders of its jobs (JobFolder.h). All editions share it. It's
+// outside the profiles because Player Dev copies Player's, and the copy of a note isn't locked.
+QString jobNotes();
+
 // The name of this edition’s credentials, and the names of the editions before it. Player
 // clears an earlier one’s credentials; Player Dev leaves the release build’s alone.
 QString credential();

@@ -226,6 +226,9 @@ int main(int argc, char **argv) {
     Profile::apply(Profile::dev());
     CHECK(Profile::isDev() && QCoreApplication::applicationName() == "Player Dev" && !Profile::movesCredentials());
     CHECK(Profile::credentialFallbacks() == QStringList({Profile::release().credential, Profile::legacy().credential}));
+    // A copy of the notes would let Player Dev delete the folders Player is using.
+    for (const auto &identity : {Profile::release(), Profile::dev(), Profile::legacy()})
+        for (const auto type : folders) CHECK(!Profile::jobNotes().startsWith(Profile::location(identity, type) + "/"));
     // Each edition keeps its own models.
     CHECK(Profile::models() == Profile::location(Profile::dev(), QStandardPaths::AppLocalDataLocation) + "/Models");
     qInfo("PASS profiles move, copy and keep each edition apart");

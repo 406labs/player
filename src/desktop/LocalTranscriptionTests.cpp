@@ -1,4 +1,5 @@
 #include "LocalTranscription.h"
+#include "CrashedJob.h"
 #include "TestWait.h"
 #include "TranscriptionLanguage.h"
 #include <QCoreApplication>
@@ -183,6 +184,11 @@ int main(int argc, char **argv) {
     CHECK(idle() && !models.busy() && task.error().contains("Cantonese"));
     task.setSource(video, true, 2, {japanese});
     qputenv("PLAYER_TEST_LANGUAGE", "ja");
+    if (willCrash()) {
+        task.start("base", false, "ja");
+        CHECK(crashDuringJob());
+    }
+    CHECK(removedAfterCrash(dir.filePath("crash"), "player-speech-"));
     task.start("base", false, "ja");
     task.cancel(); // During extraction or child start.
     CHECK(idle() && !successes);
