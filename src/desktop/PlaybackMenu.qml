@@ -70,16 +70,25 @@ Menu {
         objectName: "menuJump"; glyph: "target"; text: qsTr("Time, chapters and bookmarks…")
         keys: names.primary + "J"; onTriggered: host.jumpToTime()
     }
-    // Each submenu supplies its own row in the playback menu.
-    component PlaybackSubmenu: Menu {
-        required property string rowName
+    component Submenu: Menu {
         required property string glyph
         required property real preferredWidth
-        property bool showRow: true
         margins: 6; padding: 6; dim: false
         width: Math.min(host.width - 2 * margins, preferredWidth)
         height: Math.min(implicitHeight, host.height - 2 * margins)
         background: MenuPanel {}
+        // Qt opens a submenu a moment after the pointer reaches its row. A click opens it sooner but leaves
+        // that timer running, which would open it again after Escape. Only a new current row stops the timer.
+        onAboutToShow: {
+            const menu = parent.menu, row = menu.currentIndex
+            menu.currentIndex = -1
+            menu.currentIndex = row
+        }
+    }
+    // Each submenu supplies its own row in the playback menu.
+    component PlaybackSubmenu: Submenu {
+        required property string rowName
+        property bool showRow: true
     }
     delegate: Command {
         objectName: subMenu ? subMenu.rowName : ""
@@ -244,15 +253,11 @@ Menu {
         onTriggered: host.saveScreenshot()
     }
     // Each range exports straight to the clips folder in the format chosen beside it.
-    component ClipPreset: Menu {
+    component ClipPreset: Submenu {
         id: range
         required property string range
-        required property string glyph
         property bool available: clips.canExport && !clips.running
-        margins: 6; padding: 6; dim: false
-        width: Math.min(host.width - 2 * margins, 280)
-        height: Math.min(implicitHeight, host.height - 2 * margins)
-        background: MenuPanel {}
+        preferredWidth: 280
         Repeater {
             model: clips.formats
             Command {

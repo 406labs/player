@@ -1652,6 +1652,17 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             if (!until("Escape closes Subtitles and leaves the PiP menu open", [&] {
                 return menu->property("opened").toBool() && !item("menuVisualSync")->isVisible();
             })) return false;
+            // Qt opens a submenu 225 ms after the pointer reaches its row, which must not bring this one back.
+            QElapsedTimer closed;
+            closed.start();
+            bool back = false;
+            if (!until("Subtitles stays closed after Escape", [&] {
+                back = back || item("menuVisualSync")->isVisible() || !menu->property("opened").toBool();
+                return !back && closed.elapsed() > 300;
+            })) return false;
+            pointer(item("menuJump"), .5, QEvent::MouseMove);
+            pointer(item("menuSubtitles"), .5, QEvent::MouseMove);
+            if (!until("the pointer opens Subtitles without a click", [&] { return item("menuVisualSync")->isVisible(); })) return false;
             QMetaObject::invokeMethod(menu, "close");
             if (!until("PiP menu closes and PiP stays", [&] {
                 return !menu->property("visible").toBool() && root.property("compact").toBool();
