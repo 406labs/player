@@ -87,3 +87,13 @@ ModelCatalog ModelCatalog::translation() {
     index.memory = peak(1500, 2800);
     return {"translation", {index}, index.id, {}};
 }
+
+ModelCatalog ModelCatalog::languages() {
+    // Every release brings the file that belongs to it, so a version of Player never meets one
+    // it doesn't know. See language/LICENSE.txt for what's in it.
+    Model detector{"detector", text("Language detector"), text("Reads subtitles to find out which language they’re in."),
+                   QUrl("https://github.com/406labs/player/releases/download/v" PLAYER_QT_VERSION "/player-languages.tar"), 2549760,
+                   "71bae6a857dae97eb4dcbfec528ac280f9597313de73a274418e63efd112cca3", {}};
+    detector.exact = true;
+    return {"languages", {detector}, detector.id, {}};
+}

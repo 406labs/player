@@ -242,6 +242,7 @@ QVariantList TranscriptionModels::items() const {
                        : !catalog.faster.isEmpty() && m.id == faster() ? tr("Used for Faster") : QString();
         const auto bytes = ready && file.sha != m.sha ? QFileInfo(file.path).size() : m.bytes;
         list.append(QVariantMap{{"id", m.id}, {"name", m.name}, {"detail", m.detail}, {"size", sizeLabel(bytes)},
+                                {"host", m.url.host() == "github.com" ? "GitHub" : "Hugging Face"}, {"suffix", QFileInfo(m.url.fileName()).suffix()},
                                 {"candidate", candidate}, {"ready", ready}, {"managed", managed}, {"link", linked}, {"availability", availability},
                                 {"inUse", locked(m.id)}, {"detector", m.detector}, {"update", update},
                                 {"stored", stored}, {"storedSize", stored > 0 ? sizeLabel(stored) : QString()},
@@ -269,7 +270,7 @@ QVariantMap TranscriptionModels::missing(const QString &id, bool enhanced) const
     return {{"bytes", bytes}, {"size", sizeLabel(bytes)}, {"names", names}, {"ids", ids}, {"links", links}};
 }
 
-void TranscriptionModels::stop(const QString &reason) {
+void TranscriptionModels::stop(const QString &reason, const QString &elsewhere) {
     if (reply) {
         reply->disconnect(this);
         reply->abort();
@@ -284,6 +285,7 @@ void TranscriptionModels::stop(const QString &reason) {
     replacing.clear();
     message.clear();
     failure = reason;
+    directions = elsewhere;
     notify();
     emit transferred();
 }
@@ -301,8 +303,20 @@ void TranscriptionModels::link(const QString &id, const QUrl &url) {
         stop(tr("Remove the downloaded model before linking a different file."));
         return;
     }
+    if (model->family.isEmpty()) {
+        QFile file(path);
+        QCryptographicHash found(QCryptographicHash::Sha256);
+        if (file.size() != model->bytes || !file.open(QFile::ReadOnly) || !found.addData(&file) || found.result().toHex() != model->sha)
+            stop(tr("Choose the original %1 file. Player couldn’t verify this copy.").arg(model->url.fileName()));
+        else {
+            remember(id, {path, model->sha, stamp}, true);
+            stop();
+        }
+        return;
+    }
     message = tr("Checking %1…").arg(model->name);
     failure.clear();
+    directions.clear();
     probe = new WhisperProcess(this);
     connect(probe, &WhisperProcess::complete, this, [this, model, path, stamp](const QString &error) {
         const auto &result = probe->events;
@@ -425,6 +439,7 @@ void TranscriptionModels::nextDownload() {
     if (!part->open()) { stop(tr("Couldn’t write to the model folder.")); return; }
     message = tr("Downloading %1…").arg(model.name);
     failure.clear();
+    directions.clear();
     hash.reset();
     QNetworkRequest request(model.url);
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
@@ -439,7 +454,13 @@ void TranscriptionModels::nextDownload() {
         reply = nullptr;
         result->deleteLater();
         const auto &m = *find(active);
-        if (result->error() || result->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() != 200) {
+        const int status = result->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        if (status == 404) {
+            stop(tr("This download isn’t available for this version of Player. If you have the file, choose “Already downloaded?”."),
+                 tr("This download isn’t available for this version of Player. If you have the file, choose “Already downloaded?” in Settings → Subtitles."));
+            return;
+        }
+        if (result->error() || status != 200) {
             stop(tr("Download interrupted. Check your connection and retry."));
             return;
         }

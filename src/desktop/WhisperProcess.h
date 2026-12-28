@@ -1,5 +1,6 @@
 #pragma once
 #include "MediaProcess.h"
+#include "ProcessPriority.h"
 #include "WhisperProtocol.h"
 
 namespace WhisperProtocol {
@@ -36,6 +37,8 @@ public:
     void run(const QString &path, const QJsonObject &request) {
         start(path, QStringList{}, QIODevice::ReadWrite);
         if (state() == QProcess::NotRunning) return;
+        // It starts working once it has read what to do. A video may be playing meanwhile.
+        ProcessPriority::lower(processId());
         write(QJsonDocument(request).toJson(QJsonDocument::Compact));
         closeWriteChannel();
     }

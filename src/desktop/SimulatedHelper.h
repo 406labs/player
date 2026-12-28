@@ -1,12 +1,20 @@
 #pragma once
 // Stands in for the transcription and translation helpers in tests, which start themselves with it.
+#include "TestWait.h"
 #include <QCryptographicHash>
+#include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QThread>
 #include <cstdio>
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#else
+#include <sys/resource.h>
+#endif
 
 #define CHECK(test) do { if (!(test)) { qCritical("Failure at %d: %s", __LINE__, #test); return 1; } } while (0)
 
@@ -21,12 +29,30 @@ bool writeFile(const QString &path, const QByteArray &data) {
     return file.open(QFile::WriteOnly) && file.write(data) == data.size();
 }
 
+// Makes this empty folder the one for temporary files, so a test can tell what was left there.
+// Windows ignores TMP for programs that run as the system account, and reads SystemTemp instead.
+bool useTemporaryFolder(const QString &path) {
+    for (const char *name : {"TMPDIR", "TMP", "TEMP", "SystemTemp"}) qputenv(name, QFile::encodeName(path));
+    return QDir().mkdir(path) && QFileInfo(QDir::tempPath()) == QFileInfo(path);
+}
+
+// Whether everything else goes before this program.
+bool lowPriority() {
+#ifdef Q_OS_WIN
+    return GetPriorityClass(GetCurrentProcess()) == BELOW_NORMAL_PRIORITY_CLASS;
+#else
+    return getpriority(PRIO_PROCESS, 0) >= 10;
+#endif
+}
+
 // PLAYER_TEST_CREATE says what to do.
 int simulate() {
     QFile input;
     CHECK(input.open(stdin, QFile::ReadOnly));
     const auto job = QJsonDocument::fromJson(input.readAll()).object();
     const auto mode = qgetenv("PLAYER_TEST_CREATE");
+    if (const auto report = qEnvironmentVariable("PLAYER_TEST_PRIORITY"); !report.isEmpty() && job["action"] != "probe")
+        CHECK(writeFile(report, lowPriority() ? "low" : "normal"));
     const auto digest = QCryptographicHash::hash(readFile(job["model"].toString()), QCryptographicHash::Sha256).toHex();
     const bool translate = job["action"] == "translate";
     std::printf("{\"event\":\"ready\",\"backend\":\"cpu\",\"family\":\"%s\"}\n", translate ? "index" : "turbo");
@@ -36,10 +62,10 @@ int simulate() {
     }
     std::puts(R"({"event":"progress","pass":1,"percent":20})");
     std::fflush(stdout);
-    if (mode == (translate ? "wait-translate" : "wait")) QThread::sleep(20);
+    if (mode == (translate ? "wait-translate" : "wait")) QThread::sleep(beyondPatience);
     // Holds the job until the test says so.
     if (const auto gate = qEnvironmentVariable("PLAYER_TEST_GATE"); !translate && !gate.isEmpty())
-        for (int i = 0; i < 800 && !QFile::exists(gate); ++i) QThread::msleep(10);
+        for (int i = 0; i < patience * 100 && !QFile::exists(gate); ++i) QThread::msleep(10);
     if (translate) {
         if (mode == "fail-translate") {
             std::puts(R"({"event":"error","reason":"decode"})");

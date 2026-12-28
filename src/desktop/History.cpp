@@ -5,7 +5,6 @@
 #include "SwiftHistory.h"
 #include "PlaybackStore.h"
 #include "TVmaze.h"
-#include <QCollator>
 #include <QDateTime>
 #include <QDesktopServices>
 #include <QFileDialog>
@@ -263,13 +262,7 @@ QStringList History::folderFiles(const QDir &directory) {
     // macOS leaves a "._" file beside each file on a drive that can't hold its extra data. Only Windows lists them.
     for (const auto &entry : directory.entryInfoList(QDir::Files | QDir::Readable, QDir::Unsorted))
         if (supportsMedia(entry) && !entry.fileName().startsWith("._")) files.append(entry.fileName());
-    QCollator order(QLocale().language() == QLocale::C ? QLocale(QLocale::English) : QLocale());
-    order.setNumericMode(true);
-    order.setCaseSensitivity(Qt::CaseInsensitive);
-    std::sort(files.begin(), files.end(), [&](const QString &a, const QString &b) {
-        const int cmp = order.compare(a, b);
-        return cmp ? cmp < 0 : a < b;
-    });
+    sortNaturally(files);
     return files;
 }
 

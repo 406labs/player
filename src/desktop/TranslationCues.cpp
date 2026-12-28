@@ -38,6 +38,7 @@ QString formatLine(QString line, const QString &target) {
 
 bool TranslationCues::read(const QByteArray &source) {
     cues.clear();
+    kept.clear();
     rows = {};
     const auto parsed = SubtitleTiming::parseSrt(source);
     for (const auto &cue : parsed) {
@@ -49,14 +50,24 @@ bool TranslationCues::read(const QByteArray &source) {
     return !cues.isEmpty() && cues.size() <= 50000;
 }
 
+QStringList TranslationCues::lines() const {
+    QStringList result;
+    for (const auto &row : rows) result << row.toVariant().toStringList().join(' ');
+    return result;
+}
+
 QByteArray TranslationCues::request() const {
-    return QJsonDocument(rows).toJson(QJsonDocument::Compact);
+    QJsonArray wanted;
+    for (qsizetype i = 0; i < rows.size(); ++i) if (!kept.value(i)) wanted.append(rows[i]);
+    return QJsonDocument(wanted).toJson(QJsonDocument::Compact);
 }
 
 QByteArray TranslationCues::render(const QByteArray &reply, const QString &target, const SubtitleTiming &timing) const {
     if (!reply.isValidUtf8()) return {};
-    const auto results = QJsonDocument::fromJson(reply).array();
-    if (results.size() != cues.size()) return {};
+    const auto translated = QJsonDocument::fromJson(reply).array();
+    if (translated.size() != cues.size() - kept.count(true)) return {};
+    QJsonArray results;
+    for (qsizetype i = 0, next = 0; i < rows.size(); ++i) results.append(kept.value(i) ? rows[i] : translated[next++]);
     auto output = cues;
     static const QRegularExpression invalid(R"([\x00-\x1f\x{fffd}]|-->|<[^>]+>|\{\\)");
     static const QRegularExpression marker(R"(^[-–—]\s+)");

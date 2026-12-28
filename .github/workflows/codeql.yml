@@ -62,9 +62,10 @@ jobs:
       - name: Install build dependencies
         run: |
           # Checkout needs git, and update/apt-update.sh isn't checked out yet.
+          # The cache needs zstd to find what other runners saved.
           for attempt in 1 2 3; do apt-get update && break; sleep 30; done
           apt-get install -y --no-install-recommends \
-            ca-certificates git cmake build-essential qt6-declarative-dev libqt6opengl6-dev \
+            ca-certificates curl git zstd cmake build-essential qt6-declarative-dev libqt6opengl6-dev \
             libmpv-dev libchromaprint-dev libssl-dev libavformat-dev libavcodec-dev libswscale-dev libswresample-dev \
             qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts \
             qml6-module-qtquick-templates qml6-module-qtquick-window qml6-module-qtqml-workerscript
@@ -77,14 +78,22 @@ jobs:
       # commit. Trust this checkout alone.
       - name: Trust the checkout for Git
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-      # Build whisper.cpp, llama.cpp and their ggml libraries before
+      # build-player.yml keeps these. Cld2.cmake checks each file and downloads what's missing.
+      - name: Restore CLD2's source files
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: src/desktop/build/cld2-*
+          key: cld2-${{ hashFiles('src/desktop/language/cld2-files.txt') }}
+          enableCrossOsArchive: true
+      # Build whisper.cpp, llama.cpp, their ggml libraries and CLD2 before
       # CodeQL starts watching the compiler, so the
       # traced build finds them up to date and only Player's sources are
       # analyzed. paths-ignore can't do this for compiled C++.
       - name: Build third-party dependencies
         run: |
+          if [ -d src/desktop/build ]; then mv src/desktop/build build; fi
           cmake -S src/desktop -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
-          cmake --build build --parallel "$(nproc)" --target whisper translation-runtime-configure
+          cmake --build build --parallel "$(nproc)" --target whisper cld2 translation-runtime-configure
           cmake --build build/translation --parallel "$(nproc)" --target llama
       - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:

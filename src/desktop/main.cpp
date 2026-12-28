@@ -11,8 +11,10 @@
 #include "Preferences.h"
 #include "FinderTracking.h"
 #include "OnlineSubtitles.h"
+#include "LanguageDownload.h"
 #include "LocalTranscription.h"
-#include "SubtitleCreation.h"
+#include "MediaTypes.h"
+#include "SubtitleBatch.h"
 #include "WhisperProtocol.h"
 #include "TVmaze.h"
 #include "Segments.h"
@@ -34,7 +36,6 @@
 #ifdef Q_OS_LINUX
 #include "LinuxAppearance.h"
 #include "linux/AudioPreviews.h"
-#include "MediaTypes.h"
 #endif
 #include <QMessageBox>
 #include <QPushButton>
@@ -155,10 +156,16 @@ public:
         else QGuiApplication::restoreOverrideCursor();
         emit pointerHiddenChanged();
     }
-    Q_INVOKABLE QUrl chooseLocalModel(const QString &model, bool translation) {
+    Q_INVOKABLE QUrl chooseLocalModel(const QString &model, const QString &suffix) {
         if (hidden) return {};
-        const auto filter = translation ? tr("GGUF models (*.gguf)") : tr("GGML models (*.bin)");
+        const auto filter = tr("%1 files (*.%2)").arg(suffix.toUpper(), suffix);
         return QUrl::fromLocalFile(QFileDialog::getOpenFileName(nullptr, tr("Choose a file for %1").arg(model), {}, filter));
+    }
+    Q_INVOKABLE QStringList chooseVideos() {
+        if (hidden) return {};
+        QStringList types;
+        for (const auto &suffix : mediaSuffixes()) if (!audioSuffixes().contains(suffix)) types << "*." + suffix;
+        return QFileDialog::getOpenFileNames(nullptr, tr("Choose videos"), {}, tr("Videos (%1)").arg(types.join(' ')));
     }
     Q_INVOKABLE QUrl chooseSubtitleFolder() {
         if (hidden) return {};
@@ -704,9 +711,22 @@ int main(int argc, char **argv) {
     const auto translationDir = smoke ? settings.filePath("models/Translation")
         : Profile::models() + "/Translation";
     TranscriptionModels translationModels(modelNetwork, translationDir, translator, ModelCatalog::translation());
+    TranscriptionModels languageModels(modelNetwork, smoke ? settings.filePath("models/Languages") : Profile::models() + "/Languages", {},
+                                       ModelCatalog::languages());
+    LanguageDownload languageDetector(languageModels);
     LocalTranslation translation(translationModels, player.playbackRecord(), attach, translator,
-                                 smoke ? settings.filePath("translations") : QString());
-    SubtitleCreation creation(transcription, translation, transcriptionModels, translationModels);
+                                 smoke ? settings.filePath("translations") : QString(), [&] { return languageDetector.detector(); });
+    SubtitleTurn turn;
+    SubtitleCreation creation(transcription, translation, transcriptionModels, translationModels, {}, &turn);
+    // The open video's record is in use, so its new subtitles go through the player.
+    const auto keep = [&](const QString &video, const GeneratedSubtitle &track) {
+        return player.isOpen(video) ? player.keepGenerated(track) : SubtitleQueue::store(video, track);
+    };
+    const auto detector = [&] { return languageDetector.detector(); };
+    SubtitleQueue subtitleQueue(transcriptionModels, translationModels, turn, {keep, {}, testHelper, translator,
+        smoke ? settings.filePath("transcriptions") : QString(), smoke ? settings.filePath("translations") : QString(), detector});
+    SubtitleBatch subtitleBatch(subtitleQueue, transcriptionModels, translationModels, detector,
+                                [](const QString &video) { return TVmaze::parse(video)["name"].toString(); });
     QObject::connect(&player, &Playback::mediaChanging, &translation, &LocalTranslation::clear);
     const auto setSource = [&] {
         translation.setSource(player.mediaPath(), player.subtitleTracks);
@@ -773,8 +793,11 @@ int main(int argc, char **argv) {
     engine.rootContext()->setContextProperty("transcriptionModels", &transcriptionModels);
     engine.rootContext()->setContextProperty("transcription", &transcription);
     engine.rootContext()->setContextProperty("translationModels", &translationModels);
+    engine.rootContext()->setContextProperty("languageModels", &languageModels);
     engine.rootContext()->setContextProperty("subtitleTranslation", &translation);
     engine.rootContext()->setContextProperty("creation", &creation);
+    engine.rootContext()->setContextProperty("subtitleQueue", &subtitleQueue);
+    engine.rootContext()->setContextProperty("subtitleBatch", &subtitleBatch);
     engine.rootContext()->setContextProperty("tvmaze", &tvmaze);
     engine.rootContext()->setContextProperty("historyModel", &history);
     engine.rootContext()->setContextProperty("nav", &player.navigation);
