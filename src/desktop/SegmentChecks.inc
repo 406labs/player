@@ -2,9 +2,46 @@
             using EpisodeAudio::Kind;
             auto *skip = item("skipSegment");
             segments->setProperty("autoIntro", false);
-            segments->assume(intro, {{{0, 4}, Kind::Intro, 0}, {{8, 10}, Kind::Break, 8}, {{12, 14}, Kind::Break, 12},
-                                     {{16, 18}, Kind::Break, 16}, {{20, 30}, Kind::Outro, 20}});
+            // Player reads one episode after the other. What plays gets its button at once, and the other marks wait.
+            segments->assume(intro, {});
+            player.seek(1);
+            if (!until("nothing is marked before anything is known", [&] {
+                return player.position > 1.05 && player.position < 3 && segments->ranges().isEmpty() && !skip->isVisible();
+            })) return false;
+            const QList<EpisodeAudio::Segment> first{{{0, 9}, Kind::Intro}}, second{{{0, 9}, Kind::Intro}, {{20, 30}, Kind::Outro}},
+                third{{{0, 9}, Kind::Intro}, {{12, 14}, Kind::Break}, {{20, 30}, Kind::Outro}};
+            segments->receive(first, false);
+            const bool alone = segments->active() == 1 && segments->ranges().size() == 1;
+            segments->receive(second, false);
+            segments->receive(third, false);
+            const bool waited = segments->ranges().size() == 1;
+            segments->receive(third, true);
+            if (!alone || !waited || segments->ranges().size() != 3) {
+                qCritical() << "FAIL marks come up together, and what plays doesn't wait" << alone << waited << segments->ranges();
+                return false;
+            }
+            // The same with automatic skipping, for an intro at the very start, and for a break that playback reaches.
+            // An intro is skipped once each time its file is opened.
+            segments->assume(intro, {});
+            segments->setProperty("autoIntro", true);
+            player.openAt(intro, 0);
+            if (!until("the file starts again with nothing known", [&] {
+                return player.loaded && player.position > .05 && player.position < 1 && segments->ranges().isEmpty();
+            })) return false;
+            segments->receive(first, false);
+            if (!until("an intro at the start is skipped before the others are known", [&] {
+                return player.position >= 9 && player.position < 11 && feedbackMessage->property("text") == "Intro skipped";
+            })) return false;
+            segments->setProperty("autoIntro", false);
+            segments->receive(third, false);
+            if (!until("a break gets its button as soon as it plays", [&] {
+                if (player.position < 12 && segments->ranges().size() != 1) return false;
+                return player.position < 13 && segments->active() == 4 && segments->ranges().size() == 2;
+            })) return false;
+            segments->assume(intro, {{{0, 4}, Kind::Intro}, {{8, 10}, Kind::Break}, {{12, 14}, Kind::Break},
+                                     {{16, 18}, Kind::Break}, {{20, 30}, Kind::Outro}});
             segments->setProperty("autoBreak", true);
+            player.seek(1);
             if (!until("an intro only gets a button while just breaks are skipped on their own", [&] {
                 return player.position > 2 && player.position < 4 && segments->active() == 1 && segments->ranges().size() == 5;
             })) return false;
@@ -80,7 +117,7 @@
             })) return false;
             // A break from 10 to 11 seconds has the frames 240 to 263, and the 8 on each side of it have the numbers
             // 8 to 15. Slowed down, each frame stays long enough to be seen.
-            segments->assume(intro, {{{10, 11}, Kind::Break, 10, true, true}});
+            segments->assume(intro, {{{10, 11}, Kind::Break, true, true}});
             player.setSpeed(.25);
             player.seek(9.75);
             QSet<int> seen;
@@ -95,6 +132,28 @@
             }
             player.setSpeed(1);
             segments->setProperty("autoBreak", false);
+            // Frame by frame, the button comes with the first frame of the break, and goes with the one after it.
+            player.togglePause();
+            for (const double edge : {10., 11.}) {
+                player.seek(edge - 2.5/24);
+                // Between two frames, so the position only is one of a frame after the seek.
+                if (!until("paused just before a cut", [&] {
+                    const double frames = (player.position - edge)*24;
+                    return player.paused && qAbs(frames) < 3.1 && qAbs(frames - qRound(frames)) < .1;
+                })) return false;
+                QList<QPair<int, bool>> steps;
+                for (int i = 0; i < 4; ++i) {
+                    const double before = player.position;
+                    player.navigation.frame(1);
+                    if (!until("a step shows the next frame", [&] { return player.position > before; })) return false;
+                    steps << qMakePair(qRound((player.position - edge)*24), segments->active() == 4);
+                }
+                for (const auto &[frame, button] : std::as_const(steps)) if (button != ((frame >= 0) == (edge == 10))) {
+                    qCritical() << "FAIL the button follows the cut at" << edge << "to the frame" << steps;
+                    return false;
+                }
+            }
+            player.togglePause();
             // Player finds this one itself, by comparing the two files.
             segments->setProperty("autoIntro", true);
             player.open(QFileInfo(originalFile).dir().filePath("Pair/Pair S01E02.mkv"));
@@ -102,6 +161,43 @@
                 return player.loaded && player.position > 36 && player.position < 45 && segments->ranges().size() == 1 &&
                     segments->active() == 0 && feedbackMessage->property("text") == "Intro skipped";
             })) return false;
+            {
+                // With a store, it also prepares the episode after this one.
+                const auto pair = QFileInfo(originalFile).dir().filePath("Pair/Pair S01E0%1.mkv");
+                QTemporaryDir store;
+                // The first one is compared during a job, so the second one waits until that ends.
+                const auto begin = [&](Segments &ahead) {
+                    ahead.setBusy(true);
+                    bool compared = false;
+                    const auto done = QObject::connect(&ahead, &Segments::usedChanged, &ahead, [&] { compared = compared || !ahead.ranges().isEmpty(); });
+                    player.open(pair.arg(1));
+                    const bool ready = until("an episode is compared during a job", [&] { return compared && player.upcoming == pair.arg(2); });
+                    QObject::disconnect(done);
+                    const bool waited = ahead.preparing().isEmpty();
+                    ahead.setBusy(false);
+                    if (ready && waited && ahead.preparing() == pair.arg(2)) return true;
+                    qCritical() << "FAIL the next episode is prepared after a job" << waited << ahead.preparing();
+                    return false;
+                };
+                {
+                    Segments ahead(player, store.path());
+                    if (!begin(ahead)) return false;
+                    ahead.setBusy(true);
+                    const bool stopped = ahead.preparing().isEmpty();
+                    ahead.setBusy(false);
+                    if (!stopped || !ahead.preparing().isEmpty()) {
+                        qCritical() << "FAIL a job stops preparing an episode, which gets one try" << stopped << ahead.preparing();
+                        return false;
+                    }
+                }
+                Segments ahead(player, store.path());
+                if (!begin(ahead)) return false;
+                player.open(pair.arg(2));
+                if (!ahead.preparing().isEmpty()) { qCritical("FAIL opening an episode stops preparing it"); return false; }
+                if (!until("the last episode has nothing to prepare", [&] {
+                    return player.loaded && player.title == "Pair S01E02.mkv" && ahead.ranges().size() == 1;
+                }) || !ahead.preparing().isEmpty()) return false;
+            }
             segments->assume(intro, detected);
             player.open(intro);
             if (!until("back in the file with the intro and outro", [&] {

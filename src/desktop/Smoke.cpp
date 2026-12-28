@@ -2541,8 +2541,8 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             return player.loaded && player.position > .3 && player.navigation.chapterList().size() == 3 &&
                 segments->ranges().isEmpty() && !item("skipSegment")->isVisible();
         })) return false;
-        const QList<EpisodeAudio::Segment> detected{{{0, 10}, EpisodeAudio::Kind::Intro, 0},
-                                                    {{20, player.duration}, EpisodeAudio::Kind::Outro, 20}};
+        const QList<EpisodeAudio::Segment> detected{{{0, 10}, EpisodeAudio::Kind::Intro},
+                                                    {{20, player.duration}, EpisodeAudio::Kind::Outro}};
         segments->assume(intro, detected);
         if (!until("a detected opening offers a skip button", [&] {
             auto *skip = item("skipSegment");

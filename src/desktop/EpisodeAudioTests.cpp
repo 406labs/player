@@ -198,30 +198,72 @@ static int matching() {
     }
     // The sound stops long before both files do.
     CHECK(endsAt(same(early,b,earlyEnd+10,end+10),at(1080),at(1080)));
-    QByteArray frames, other;
-    for (int i=0; i<48; ++i) {
-        QByteArray frame(384,char(40+i*17%200));
-        frames += frame;
-        other += i<19 ? QByteArray(384,0) : frame;
-    }
-    CHECK(visualCorrection(frames,other,true)==-.625);
-    CHECK(visualCorrection(frames,frames,true)==0);
-
-    // 25 frames per second, from 0 to 4 seconds, with cuts at some of them.
-    const auto film=[](const QMap<int,double> &cuts, double motion=0) {
-        QList<Change> changes;
-        for (int i=0; i<100; ++i) changes.append({i/25.,cuts.value(i,motion)});
-        return changes;
-    };
-    const Span within{1,3};
-    // The last cut starts a segment and the first one ends it. Those outside the time don't count.
-    const auto several=film({{20,90},{40,60},{50,40},{80,90}});
-    CHECK(pictureCut(several,within,true)==2. && pictureCut(several,within,false)==1.6);
-    // A cut stands out from motion. A fade and motion alone don't, and neither does a small change.
-    CHECK(pictureCut(film({{50,75}},35),within,true)==2. && !pictureCut(film({},35),within,true));
-    CHECK(!pictureCut(film({{48,30},{49,30},{50,30},{51,30},{52,30}}),within,true) && !pictureCut(film({{50,15}}),within,false));
-    CHECK(!pictureCut({},within,true));
     CHECK(normalized("eng")==normalized("en") && normalized("und").isEmpty());
+    return 0;
+}
+
+// A video of 100 seconds with 25 frames a second. Each shot is a pattern of its own, from its time on.
+struct Shot { double time; int look; double motion = 0; };
+static View film(const QList<Shot> &shots, double around, double wide=viewed) {
+    constexpr double whole=100;
+    constexpr int size=View::size*viewScale*viewScale;
+    const Span span{qMax(0.,around-wide),qMin(whole,around+wide)};
+    QList<double> times;
+    QByteArray frames;
+    for (int i=int(std::ceil(span.first*25)); i<span.second*25; ++i) {
+        const auto *shot=&shots.first();
+        for (const auto &s : shots) if (s.time<=i/25.+1e-9) shot=&s;
+        times << i/25.;
+        // Blocks as large as a pixel of the saved frames. Motion makes the whole picture lighter and darker.
+        for (int k=0; k<size; ++k) {
+            const int row=k/(View::columns*viewScale)/viewScale, column=k%(View::columns*viewScale)/viewScale;
+            const quint32 block=quint32(shot->look*7919+row*31+column*17)*2654435761u;
+            frames.append(char(shot->look ? 40+(block>>24)%160+(i%2 ? int(shot->motion) : 0) : 0));
+        }
+    }
+    return viewOf(span,times,frames);
+}
+
+static int pictures() {
+    const auto near=[](std::optional<double> a, double b) { return a && qAbs(*a-b)<1e-6; };
+    // A song from 40 to 70 seconds, with a cut inside it, and in another episode 5 seconds later.
+    const QList<Shot> one{{0,1},{38.8,2},{40,3},{41.2,4},{68.7,5},{70,6},{71,7}}, two{{0,11},{43.4,12},{45,3},{46.2,4},{73.7,5},{75,16},{77,17}};
+    const auto exact=[&](const QList<Shot> &a, const QList<QList<Shot>> &others, double edge, bool start, double later=5) {
+        const auto mine=film(a,edge);
+        QList<Reference> references;
+        for (const auto &b : others) if (const auto r=linedUp(mine,film(b,edge+later).brief(),edge,start,later)) references << *r;
+        if (references.size()!=others.size()) qInfo() << others.size()-references.size() << "of" << others.size() << "didn't line up";
+        return exactEdge(mine,edge,start,references);
+    };
+    // Whatever the sound says, within a few seconds, and when the sound and picture of the other are half a second apart.
+    for (double off : {-1.5,0.,.7,1.3,3.}) CHECK(near(exact(one,{two},40+off,true),40) && near(exact(one,{two},40+off,true,5.5),40));
+    for (double off : {-2.,-1.,0.,1.2,3.}) CHECK(near(exact(one,{two},70+off,false),70) && near(exact(one,{two},70+off,false,4.5),70));
+    // Too far away. A cut there belongs to something else.
+    CHECK(!near(exact(one,{two},44,true),40) && !near(exact(one,{two},66,false),70));
+    // Alone, several cuts are as good as each other. A single one is clear.
+    CHECK(!exact(one,{},40.7,true) && !exact(one,{},69.7,false));
+    CHECK(near(exact({{0,1},{40,2}},{},40.9,true),40) && near(exact({{0,1},{70,2}},{},69.5,false),70));
+    // The song already plays under the last scene, and the credits start too far away. The other episode has no such cut,
+    // so the only one near the sound's edge is in that scene.
+    const QList<Shot> early{{0,1},{38.2,2},{42.6,3},{45,4}}, credits{{0,11},{47.6,3},{50,4}};
+    CHECK(near(exact(early,{},40,true),38.2) && !exact(early,{credits},40,true));
+    // Another picture inside means that the other episode can't help.
+    const QList<Shot> art{{0,11},{45,23},{46.2,24},{74,25},{75,16}};
+    CHECK(!linedUp(film(one,40),film(art,45),40,true,5) && linedUp(film(one,40),film(two,45),40,true,5));
+    // When both show the same before it, such as a card, the segment starts with that.
+    const QList<Shot> card{{0,1},{38,2},{40,3},{41.2,4}}, same{{0,11},{43,2},{45,3},{46.2,4}};
+    CHECK(near(exact(card,{same},40.5,true),38));
+    // Another episode has no cut at the start, only at the next one. That one looks clearer, but the segment starts before it.
+    CHECK(near(exact({{0,1},{40,3},{40.4,4}},{{{0,11},{44.8,3},{45.4,4}}},40.5,true),40));
+    // A flash is no cut, and neither is motion. A fade has none.
+    CHECK(film({{0,1},{40,0},{40.08,1}},40).cuts.isEmpty() && film({{0,1,60}},50).cuts.isEmpty());
+    const auto cuts=film(one,40).cuts;
+    CHECK(cuts.size()==3 && near(cuts[1].time,40));
+    // What is saved: two frames a second and both sides of each cut.
+    const auto brief=film(one,40).brief();
+    CHECK(brief.times.size()<=33+6 && brief.frames.size()==brief.times.size()*View::size && brief.cuts.size()==3);
+    for (double time : {39.96,40.,41.16,41.2}) CHECK(std::any_of(brief.times.cbegin(),brief.times.cend(),[&](double t) { return near(t,time); }));
+    CHECK(viewOf({0,8},{},{}).times.isEmpty() && !exactEdge({},40,true,{}));
     return 0;
 }
 
@@ -232,7 +274,7 @@ int main(int argc,char **argv) {
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,dir.path());
     app.setOrganizationName("EpisodeTest");
-    CHECK(!matching() && !recordings() && !positions());
+    CHECK(!matching() && !recordings() && !positions() && !pictures());
     QRandomGenerator random(20);
     std::atomic_uint generation{1};
     // Saves the fingerprint of an episode that isn't there to be read.
@@ -262,7 +304,7 @@ int main(int argc,char **argv) {
         }
         const auto result = analyze(dir.filePath("Scene S01E01.mp4"),{1,0,1,"jpn"},300,{},folder,generation,1,1);
         CHECK(result.size()==1 && result[0].kind==Kind::Intro);
-        CHECK(qAbs(result[0].offerStart-350*step)<.01 && qAbs(result[0].span.second-(1070*step+midpoint))<.01);
+        CHECK(qAbs(result[0].span.first-(350*step+midpoint))<.01 && qAbs(result[0].span.second-(1070*step+midpoint))<.01);
     }
 
     // Openings that begin with the file, but are found up to a second later, and one that starts after 5 seconds.
@@ -278,7 +320,7 @@ int main(int argc,char **argv) {
         }
         const auto result = analyze(dir.filePath("Start S01E01.mp4"),{1,0,1,""},300,{},folder,generation,1);
         CHECK(result.size()==1 && result[0].kind==Kind::Intro);
-        CHECK(late==40 ? qAbs(result[0].offerStart-late*step)<.2 : result[0].offerStart==0);
+        CHECK(late==40 ? qAbs(result[0].span.first-(late*step+midpoint))<.2 : result[0].span.first==0);
     }
 
     // Endings of 700 words in files of ten minutes. from and to say which of the words around the ending a file has.
@@ -471,43 +513,82 @@ int main(int argc,char **argv) {
         const auto drop=QString("noise=drop=gte(pts*tb\\,%1)*lt(pts*tb\\,%2)").arg(from).arg(to);
         CHECK(make(name,{},pcm+QStringList{"-bsf:a",drop}) && placed(timed(name,seconds),19,314));
     }
-    // Three episodes with a 12-second card at 200, 213 and 226 seconds. The first one's picture has the card from
-    // 199.6 to 212.4, and other cuts around it. Its times begin at 5 seconds.
+    // The opening begins one second after the file does, and the ending stops one second before it.
+    CHECK(execute("ffmpeg",{"-nostdin","-loglevel","error","-ss","18","-t","345","-i",dir.filePath(names[1]),dir.filePath("Series S01E13.wav")})==0);
+    const auto tight=analyze(dir.filePath("Series S01E13.wav"),{0,0,1,""},345,{},lateCache,generation,1);
+    CHECK(tight.size()==2 && tight[0].span.first==0 && tight[0].startCut && tight[1].span.second==345 && tight[1].endCut);
+    // Four episodes with a 12-second card in the middle, each 13 seconds later than in the one before. In the picture,
+    // it's there from 0.4 seconds before its sound until 0.4 seconds after it, with other cuts around it.
     {
         const auto card=music(12,777);
-        QStringList cards;
-        for (int i=0; i<3; ++i) {
+        const auto name=[](int i) { return QString("Card S01E0%1.mkv").arg(i+1); };
+        const auto begins=[](int i) { return 199.6+i*13; };
+        const auto sound=dir.filePath("card.wav");
+        for (int i=0; i<4; ++i) {
             auto bytes=music(seconds,100+i);
             bytes.replace((200+i*13)*22050,card.size(),card);
-            cards << QString("Card S01E0%1.wav").arg(i+1);
-            CHECK(write(dir.filePath(cards.last()),bytes));
+            CHECK(write(sound,bytes));
+            QStringList boxes;
+            const auto box=[&](double from, double to, const char *area) {
+                boxes << QString("drawbox=%1:color=white:t=fill:enable=gte(t\\,%2)*lt(t\\,%3)").arg(area).arg(from-.02).arg(to-.02);
+            };
+            // The scenes next to it are other ones in each episode.
+            const char *scenes[]{"x=0:y=0:w=64:h=32","x=0:y=32:w=64:h=32","x=16:y=0:w=32:h=64","x=0:y=16:w=64:h=32"};
+            box(150,begins(i)-.6,scenes[i]);
+            box(begins(i)-.6,begins(i),scenes[(i+1)%4]);
+            box(begins(i),begins(i)+12.8,"x=0:y=0:w=32:h=64");
+            box(begins(i)+12.8,begins(i)+13.4,scenes[(i+2)%4]);
+            box(begins(i)+13.4,280,scenes[i]);
+            // Their times begin at 5 seconds, or later.
+            CHECK(execute("ffmpeg",{"-nostdin","-loglevel","error","-f","lavfi","-i","color=black:s=64x64:r=25:d="+QString::number(seconds),
+                "-i",sound,"-vf",boxes.join(','),"-map","0:v","-map","1:a","-c:v","mpeg2video","-c:a","pcm_s16le",
+                "-output_ts_offset",QString::number(5+i),dir.filePath(name(i))})==0 && began(name(i))>4);
         }
-        QStringList boxes;
-        for (const auto &[from,to] : {std::pair(150.,199.),std::pair(199.6,212.4),std::pair(213.,230.)})
-            boxes << QString("drawbox=color=white:t=fill:enable=gte(t\\,%1)*lt(t\\,%2)").arg(from-.02).arg(to-.02);
-        const auto shown=dir.filePath("Card S01E01.mkv");
-        CHECK(execute("ffmpeg",{"-nostdin","-loglevel","error","-f","lavfi","-i","color=black:s=64x64:r=25:d="+QString::number(seconds),
-            "-i",dir.filePath(cards[0]),"-vf",boxes.join(','),"-map","0:v","-map","1:a","-c:v","mpeg2video","-c:a","pcm_s16le","-output_ts_offset","5",shown})==0);
-        CHECK(began("Card S01E01.mkv")>4);
         const auto cardCache=dir.filePath("card-cache");
-        const QStringList folder{"Card S01E01.mkv",cards[1],cards[2]};
         QList<Segment> first;
-        const auto result=analyze(shown,{1,0,1,""},seconds,folder,cardCache,generation,1,began("Card S01E01.mkv"),[&](const QList<Segment> &found) {
-            if (first.isEmpty()) first=found;
-        });
-        CHECK(result.size()==1 && result[0].kind==Kind::Break && result[0].startCut && result[0].endCut);
-        qInfo() << "Card" << first.value(0).span << "by its sound," << result[0].span << "by its picture";
-        CHECK(qAbs(result[0].span.first-199.6)<.001 && qAbs(result[0].span.second-212.4)<.001 && result[0].offerStart==result[0].span.first);
+        const auto play=[&](int i, const QStringList &folder, const QString &store) {
+            first.clear();
+            return analyze(dir.filePath(name(i)),{1,0,1,""},seconds,folder,store,generation,1,began(name(i)),[&](const QList<Segment> &found, bool) {
+                if (first.isEmpty()) first=found;
+            });
+        };
+        const auto cut=[&](const QList<Segment> &found, int i) {
+            const bool ok=found.size()==1 && found[0].kind==Kind::Break && found[0].startCut && found[0].endCut &&
+                qAbs(found[0].span.first-begins(i))<.001 && qAbs(found[0].span.second-begins(i)-12.8)<.001;
+            if (!ok) for (const auto &s : found) qCritical() << "Card" << s.span << s.startCut << s.endCut << "instead of" << begins(i);
+            return ok;
+        };
+        const auto views=[&](const QString &store) { return QDir(store).entryList({"*.views"}).size(); };
+        const QStringList three{name(0),name(1),name(2)};
+        CHECK(cut(play(0,three,cardCache),0) && views(cardCache)==3);
         // It shows before the picture is read, and at once with the exact times when the episode is opened again.
         CHECK(first.size()==1 && !first[0].startCut && !first[0].endCut);
+        CHECK(cut(play(0,three,cardCache),0) && cut(first,0));
+        // The next one is prepared, so its times are exact from the start.
+        prepare(dir.filePath(name(1)),{1,0,1,""},three,cardCache,generation,1);
         first.clear();
-        analyze(shown,{1,0,1,""},seconds,folder,cardCache,generation,1,began("Card S01E01.mkv"),[&](const QList<Segment> &found) {
-            if (first.isEmpty()) first=found;
-        });
-        CHECK(first.size()==1 && first[0].startCut && first[0].span==result[0].span);
-        // Without a picture, the sound decides.
-        const auto heard=analyze(dir.filePath(cards[1]),{0,0,1,""},seconds,folder,cardCache,generation,1);
-        CHECK(heard.size()==1 && !heard[0].startCut && !heard[0].endCut && qAbs(heard[0].span.first-213)<1.5);
+        CHECK(cut(play(1,three,cardCache),1) && cut(first,1));
+        // Without its picture, the sound decides.
+        const auto heard=dir.filePath("Card S01E05.wav");
+        CHECK(QFile::rename(sound,heard));
+        const auto only=analyze(heard,{0,0,1,""},seconds,{},cardCache,generation,1);
+        CHECK(only.size()==1 && !only[0].startCut && !only[0].endCut && qAbs(only[0].span.first-239)<1.5);
+        // The other files are gone. What was saved of their picture is enough for a new episode.
+        const auto soundCache=dir.filePath("card-sound");
+        CHECK(QDir().mkpath(soundCache));
+        for (const auto &file : QDir(cardCache).entryList({"*.print"}))
+            CHECK(QFile::copy(QDir(cardCache).filePath(file),QDir(soundCache).filePath(file)));
+        for (const auto &file : three) CHECK(QFile::rename(dir.filePath(file),dir.filePath("away "+file)));
+        CHECK(cut(play(3,{name(3)},cardCache),3));
+        // Without that, its own picture has too many cuts there. It's compared as soon as the others are back.
+        const auto alone=play(3,{name(3)},soundCache);
+        CHECK(alone.size()==1 && !alone[0].startCut);
+        for (const auto &file : three) CHECK(QFile::rename(dir.filePath("away "+file),dir.filePath(file)));
+        CHECK(cut(play(3,three+QStringList{name(3)},soundCache),3));
+        // No picture is read again after that.
+        for (const auto &file : QDir(soundCache).entryList({"*.views"})) CHECK(QFile::remove(QDir(soundCache).filePath(file)));
+        CHECK(cut(play(3,three+QStringList{name(3)},soundCache),3) && !views(soundCache));
+        CHECK(!trim(cardCache,0) && !views(cardCache));
     }
     // One channel is the inverse of the other, which mono silences. Its fingerprint still matches
     // the theme that the other episodes taught.

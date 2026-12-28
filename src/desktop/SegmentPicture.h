@@ -1,0 +1,31 @@
+#pragma once
+#include "FingerprintMatch.h"
+
+namespace EpisodeAudio {
+// The picture for a few seconds, small enough to save for every episode.
+struct View {
+    static constexpr int columns = 16, rows = 9, size = columns*rows;
+    struct Cut { double time = 0, amount = 0; }; // How much each pixel changed on average, of 255.
+    Span span;
+    QList<Cut> cuts;
+    QList<double> times;
+    QByteArray frames; // In gray, one for each time.
+    // Only two frames a second and those beside a cut. That's enough for comparing another episode with it.
+    View brief() const;
+};
+// The frames are in gray, and three times as wide and as high.
+constexpr int viewScale = 3;
+View viewOf(Span span, const QList<double> &times, const QByteArray &frames);
+
+// How far around the edge of a segment its picture is read, and how much of that comparing it needs. The same edge
+// can be a little off in another episode, so more is read.
+constexpr double viewed = 8;
+inline Span needed(double edge, bool start) { return start ? Span{edge-5,edge+6} : Span{edge-6,edge+4}; }
+
+// The same edge in another episode, which has everything this many seconds later.
+struct Reference { View view; double later = 0; };
+// Lines up the pictures inside the segment. Nothing when they aren't the same.
+std::optional<Reference> linedUp(const View &mine, View other, double edge, bool start, double later);
+// The cut where a segment starts or ends. edge is where it does by its sound. Nothing when no cut is clear.
+std::optional<double> exactEdge(const View &mine, double edge, bool start, const QList<Reference> &others);
+}

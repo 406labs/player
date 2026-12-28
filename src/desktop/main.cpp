@@ -687,7 +687,7 @@ int main(int argc, char **argv) {
     OnlineSubtitles onlineSubs(player, smoke);
     Preferences preferences(player);
     FinderTracking finder(player, smoke);
-    Segments segments(player, smoke);
+    Segments segments(player, smoke ? QString() : QStandardPaths::writableLocation(QStandardPaths::CacheLocation));
     AudioWaveform audioWave(player);
     SubtitleSync subtitleSync(player, audioWave);
     ClipExport exporter(player);
@@ -734,6 +734,11 @@ int main(int argc, char **argv) {
         creation.setMedia(player.mediaPath(), player.hasVideo, player.audioTracks, player.subtitleTracks);
     };
     QObject::connect(&player, &Playback::mediaChanging, &transcription, &LocalTranscription::clear);
+    // What the user started comes before what Player prepares on its own.
+    const auto setBusy = [&] { segments.setBusy(exporter.running() || creation.busy() || subtitleQueue.active()); };
+    QObject::connect(&exporter, &ClipExport::changed, &segments, setBusy);
+    QObject::connect(&creation, &SubtitleCreation::changed, &segments, setBusy);
+    QObject::connect(&subtitleQueue, &SubtitleQueue::changed, &segments, setBusy);
     QObject::connect(&player, &Playback::mediaChanging, &creation, &SubtitleCreation::clear);
     QObject::connect(&player, &Playback::subtitleChosen, &creation, &SubtitleCreation::subtitleChosen);
     QObject::connect(&player, &Playback::tracksChanged, &transcription, setSource);

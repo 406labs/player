@@ -69,19 +69,26 @@ static bool shows(const QList<Segment> &found, const QList<QPair<double,double>>
 static int breaks(const QDir &dir) {
     const auto cache = dir.filePath("breaks");
     // A 12-second card, each time somewhere else in the middle, and a 40-second replay of the previous episode.
+    // A replayed scene never sounds exactly the same.
     const auto card = noise(97), replay = noise(323);
+    constexpr quint32 replayed = 0x0f;
     CHECK(shows(open(cache,numbered(1,{{card,500},{replay,700}})),{}));
-    CHECK(shows(open(cache,numbered(2,{{card,620},{replay,800}})),{}));
+    CHECK(shows(open(cache,numbered(2,{{card,620},{replay,800,replayed}})),{}));
     const auto third = open(cache,numbered(3,{{card,560}}));
     CHECK(shows(third,{{560,572}}) && third[0].kind == Kind::Break);
     // The first two get theirs when they are opened again. A replay is never enough.
     CHECK(shows(open(cache,numbered(1,{{card,500},{replay,700}})),{{500,512}}));
-    CHECK(shows(open(cache,numbered(2,{{card,620},{replay,800}})),{{620,632}}));
+    CHECK(shows(open(cache,numbered(2,{{card,620},{replay,800,replayed}})),{{620,632}}));
     // Two cards in one episode.
     CHECK(shows(open(cache,numbered(4,{{card,400},{card,800}})),{{400,412},{800,812}}));
     // The same music with speech over it isn't the card, and neither is a card in a file without a number.
     CHECK(shows(open(cache,numbered(5,{{card,560,0x1f}})),{}));
     CHECK(shows(open(cache,episode("/shows/Extra.mkv",{{card,560}})),{}));
+    // A long break with the same sound needs only one other episode, as an intro or outro does.
+    const auto longer = dir.filePath("longer");
+    CHECK(open(longer,numbered(1,{{replay,500}})).isEmpty());
+    const auto pair = open(longer,numbered(2,{{replay,620}}));
+    CHECK(shows(pair,{{620,660}}) && pair[0].kind == Kind::Break);
     // Both cards of one episode are the same segment, not two.
     const auto twice = dir.filePath("twice");
     CHECK(open(twice,numbered(1,{{card,400},{card,800}})).isEmpty() && open(twice,numbered(2,{{card,500}})).isEmpty());
@@ -140,13 +147,14 @@ static int replays(const QDir &dir) {
         open(cache,numbered(1,{{scene,first}}));
         return open(cache,numbered(2,{{scene,again,change}}));
     };
-    // The end of one episode at the start of the next, and a scene from the middle.
-    CHECK(second("cliffhanger",1100,20).isEmpty() && second("flashback",500,520).isEmpty());
-    // The same start of the story, but with a voice or music over it.
-    CHECK(second("recap",20,40,7).isEmpty());
-    // An exact copy in the same part of both looks like an intro or outro that only these two have. #389 decided
-    // that one other episode is enough for those, so this is the rule and not an accident.
-    CHECK(shows(second("copied",20,40),{{40,40+323*step}}) && shows(second("copied-end",1000,1020),{{1020,1020+323*step}}));
+    // The end of one episode at the start of the next.
+    CHECK(second("cliffhanger",1100,20).isEmpty());
+    // The same start of the story, and a scene from the middle, but with a voice or music over it.
+    CHECK(second("recap",20,40,7).isEmpty() && second("flashback",500,520,7).isEmpty());
+    // An exact copy in the same part of both looks like a segment that only these two have. #389 decided that one
+    // other episode is enough for that, so this is the rule and not an accident.
+    CHECK(shows(second("copied",20,40),{{40,40+323*step}}) && shows(second("copied-middle",500,520),{{520,520+323*step}}) &&
+          shows(second("copied-end",1000,1020),{{1020,1020+323*step}}));
     // Under 28 seconds, it always takes a third.
     CHECK(open(dir.filePath("copied-short"),numbered(1,{{scene.mid(0,210),20}})).isEmpty());
     CHECK(open(dir.filePath("copied-short"),numbered(2,{{scene.mid(0,210),40}})).isEmpty());
@@ -217,16 +225,16 @@ static int undecided(const QDir &dir) {
     // The second and third episode share most of an ending. One other episode is enough to show it, but not to
     // settle where it starts, so it's worth reading another. The fourth has all of it, like the third, but not
     // closely enough for one episode to show that. Once the fifth has it too, nothing is left to find out.
-    // The scene that both have in the middle doesn't matter.
+    // The scene that both have in the middle, with music over it, doesn't matter. Most shows have no breaks.
     const auto cache = dir.filePath("undecided");
     const auto credits = noise(850), most = credits.mid(170,660), scene = noise(323);
     bool more = false;
     CHECK(open(cache,numbered(1,{}),&more).isEmpty() && !more);
     CHECK(open(cache,numbered(2,{{most,1021,1}}),&more).isEmpty() && !more);
     CHECK(open(cache,numbered(3,{{scene,600},{credits,1000}}),&more).size() == 1 && more);
-    CHECK(open(cache,numbered(4,{{scene,600},{credits,1000,0x1f}}),&more).size() == 1 && more);
+    CHECK(open(cache,numbered(4,{{scene,600,0x0f},{credits,1000,0x1f}}),&more).size() == 1 && more);
     CHECK(shows(open(cache,numbered(5,{{credits,1000,0x1e}}),&more),{{1000,1000+850*step}}) && !more);
-    CHECK(shows(open(cache,numbered(4,{{scene,600},{credits,1000,0x1f}}),&more),{{1000,1000+850*step}}) && !more);
+    CHECK(shows(open(cache,numbered(4,{{scene,600,0x0f},{credits,1000,0x1f}}),&more),{{1000,1000+850*step}}) && !more);
     return 0;
 }
 

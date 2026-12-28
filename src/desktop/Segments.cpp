@@ -3,7 +3,6 @@
 #include <QDir>
 #include <QLocale>
 #include <QSettings>
-#include <QStandardPaths>
 #include <algorithm>
 
 using EpisodeAudio::Kind;
@@ -20,20 +19,17 @@ static bool holds(const Segment &segment, const QVariantList &times) {
     });
 }
 
-Segments::Segments(Playback &p, bool headless) : player(p) {
+Segments::Segments(Playback &p, const QString &root) : player(p) {
     queue.setMaxThreadCount(1);
     queue.setThreadPriority(QThread::LowPriority);
-    if (!headless) {
-        auto root = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
-        if (!root.isEmpty()) {
-            cache = root + "/signatures-v3";
-            older = root + "/signatures-v2";
-            // The first version ignored gaps in the audio, so its times can be wrong.
-            queue.start([old = root + "/signatures-v1"] {
-                EpisodeAudio::trim(old, 0);
-                QDir().rmdir(old);
-            });
-        }
+    if (!root.isEmpty()) {
+        cache = root + "/signatures-v3";
+        older = root + "/signatures-v2";
+        // The first version ignored gaps in the audio, so its times can be wrong.
+        queue.start([old = root + "/signatures-v1"] {
+            EpisodeAudio::trim(old, 0);
+            QDir().rmdir(old);
+        });
     }
     QSettings settings;
     autoIntro = settings.value("segments/intro", false).toBool();
@@ -47,14 +43,15 @@ Segments::Segments(Playback &p, bool headless) : player(p) {
     });
     connect(this, &Segments::limitChanged, this, [this] {
         QSettings().setValue("segments/limit", limit);
-        ++generation;
+        restart();
         maintain(false);
         key.clear();
         detect();
     });
     connect(&p, &Playback::mediaChanging, this, [this] {
-        ++generation;
+        restart();
         found.clear();
+        latest.clear();
         playing = {};
         breaks.clear();
         skipped.clear();
@@ -68,13 +65,21 @@ Segments::Segments(Playback &p, bool headless) : player(p) {
     connect(&p, &Playback::folderChanged, this, &Segments::detect, Qt::QueuedConnection);
     connect(&p, &Playback::tracksChanged, this, &Segments::detect, Qt::QueuedConnection);
     connect(&p, &Playback::changed, this, &Segments::update);
+    connect(&p, &Playback::upcomingChanged, this, &Segments::prepareNext);
     if (!cache.isEmpty() && limit) queue.start([older = older, cache = cache] { EpisodeAudio::convert(older, cache); });
     maintain(false);
 }
 
 Segments::~Segments() {
-    ++generation;
+    restart();
     queue.waitForDone();
+}
+
+unsigned Segments::restart() {
+    ready = false;
+    prepared.clear();
+    ++preparation;
+    return ++generation;
 }
 
 void Segments::reset() {
@@ -98,7 +103,7 @@ void Segments::maintain(bool clearAll) {
 }
 
 void Segments::clear() {
-    ++generation;
+    restart();
     maintain(true);
 }
 
@@ -106,6 +111,15 @@ void Segments::assume(const QString &path, const QList<Segment> &known) {
     assumed[path] = known;
     key.clear();
     detect();
+}
+
+void Segments::receive(const QList<Segment> &segments, bool settled) {
+    latest = segments;
+    if (settled && found != segments) {
+        found = segments;
+        emit rangesChanged();
+    }
+    update();
 }
 
 void Segments::detect() {
@@ -128,34 +142,56 @@ void Segments::detect() {
     const auto next = QString::number(audio.stream) + "|" + player.episodes.join('\n');
     if (next == key) return;
     key = next;
-    unsigned request = ++generation;
+    const unsigned request = restart();
     dismissalKey = EpisodeAudio::dismissalKey(path);
     const QSettings settings;
     hidden = settings.value(dismissalKey, 0).toInt();
     breaks = settings.value(dismissalKey + "-breaks").toList();
-    found = assumed.value(path);
+    found = latest = assumed.value(path);
     emit rangesChanged();
     update();
     if (!selected || player.duration < 100 || assumed.contains(path) || ((!limit || cache.isEmpty()) && player.episodes.size()<2)) return;
     queue.start([this, request, path, audio, duration = player.duration, start = player.startTime(),
                  files = player.episodes, budget = limit] {
         if (request != generation) return;
-        const auto publish = [this, request](const QList<Segment> &segments) {
-            QMetaObject::invokeMethod(this, [this, segments, request] {
-                if (request != generation) return;
-                found = segments;
-                emit rangesChanged();
-                update();
+        const auto publish = [this, request](const QList<Segment> &segments, bool settled) {
+            QMetaObject::invokeMethod(this, [this, segments, settled, request] {
+                if (request == generation) receive(segments, settled);
             });
         };
-        publish(EpisodeAudio::analyze(path, audio, duration, files, budget ? cache : QString(), generation, request, start, publish));
+        const auto segments = EpisodeAudio::analyze(path, audio, duration, files, budget ? cache : QString(), generation, request, start, publish);
+        publish(segments, true);
         const auto count = EpisodeAudio::trim(cache, budget * 1000000LL, older);
-        QMetaObject::invokeMethod(this, [this, request, count] {
+        QMetaObject::invokeMethod(this, [this, request, count, audio, any = !segments.isEmpty()] {
             if (request != generation) return;
             bytes = count;
             emit usedChanged();
+            track = audio;
+            ready = any;
+            prepareNext();
         });
     });
+}
+
+// An intro can begin with the file, so its times have to be known before it's opened.
+void Segments::prepareNext() {
+    const auto path = player.upcoming;
+    if (!ready || busy || !limit || cache.isEmpty() || path.isEmpty() || tried.contains(path)) return;
+    tried << path;
+    prepared = path;
+    queue.start([this, request = ++preparation, path, audio = track, files = player.episodes] {
+        EpisodeAudio::prepare(path, audio, files, cache, preparation, request);
+        QMetaObject::invokeMethod(this, [this, request] { if (request == preparation) prepared.clear(); });
+    });
+    maintain(false);
+}
+
+void Segments::setBusy(bool value) {
+    if (busy == value) return;
+    busy = value;
+    if (!busy) { prepareNext(); return; }
+    ++preparation;
+    prepared.clear();
 }
 
 bool Segments::visible(const Segment &segment) const {
@@ -166,13 +202,12 @@ Span Segments::range(const Segment &segment) const {
     return {qMax(0., segment.span.first + (segment.startCut ? 0 : delay)), qMin(player.duration, segment.span.second + (segment.endCut ? 0 : delay))};
 }
 
-bool Segments::plays(const Segment &segment) const {
+bool Segments::plays(const Segment &segment, double framesBefore) const {
     const double frame = player.frameRate() > 0 ? 1/player.frameRate() : 0;
-    // The frame before a cut is the last one of the scene. Skipping any later shows a moment of the segment.
-    const double start = segment.startCut ? segment.span.first - 1.5*frame : segment.offerStart + delay;
-    // A skip lands on the first frame after the cut, which can be a rounding error before it.
+    // A frame can be a rounding error before the cut that it starts, also after a skip.
+    const double start = range(segment).first - (segment.startCut ? (framesBefore+.5)*frame : 0);
     const double end = range(segment).second - (segment.endCut ? .5*frame : 0);
-    return player.position >= qMax(0., start) && player.position < end;
+    return player.position >= start && player.position < end;
 }
 
 QVariantList Segments::ranges() const {
@@ -192,15 +227,29 @@ bool Segments::hasBreaks() const {
 
 void Segments::update() {
     if (delay != player.audioDelay) { delay = player.audioDelay; emit rangesChanged(); }
-    int kind = 0;
-    for (const auto &segment : std::as_const(found))
-        if (visible(segment) && plays(segment)) {
-            kind = number(segment.kind);
-            playing = segment;
+    // One that plays doesn't wait for the others.
+    for (const auto &segment : std::as_const(latest))
+        if (plays(segment, 1) && !found.contains(segment)) {
+            found.removeIf([&](const Segment &old) { return old.span.first < segment.span.second && segment.span.first < old.span.second; });
+            found << segment;
+            std::sort(found.begin(), found.end(), [](const Segment &a, const Segment &b) { return a.span.first < b.span.first; });
+            emit rangesChanged();
         }
+    const bool still = player.paused || player.clipEditing || player.abLoop.active() || player.seekInProgress();
+    int kind = 0;
+    bool skips = false;
+    for (const auto &segment : std::as_const(found)) {
+        const bool automatic = segment.kind == Kind::Intro ? autoIntro : segment.kind == Kind::Break ? autoBreak : autoOutro;
+        const bool now = automatic && !still && !holds(segment, skipped);
+        // The button is there from the first frame on. A skip starts at the last frame of the scene, because any
+        // later would show a moment of the segment.
+        if (!visible(segment) || !plays(segment, now ? 1 : 0)) continue;
+        kind = number(segment.kind);
+        playing = segment;
+        skips = now;
+    }
     if (current != kind) { current = kind; emit activeChanged(); }
-    if (kind && !holds(playing, skipped) && (kind == 1 ? autoIntro : kind == 2 ? autoOutro : autoBreak) &&
-        !player.paused && !player.clipEditing && !player.abLoop.active() && !player.seekInProgress()) skip();
+    if (skips) skip();
 }
 
 void Segments::skip() {

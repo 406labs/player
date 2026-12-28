@@ -21,6 +21,14 @@ Episode episodeOf(const QString &path, const QStringList &folder);
 // Files of one show sort by this. Without a number, they come last.
 int distance(const Episode &a, const Episode &b);
 Kind kindOf(Span segment, double duration);
+// The start and the end of a file are cuts too. Fingerprints find an edge up to a few seconds off, so one this close to
+// them is there. In 14 shows, 193 segments started at 2.3 seconds or before, and no other one before 8 seconds. After
+// the four that stopped this close to the end, only the logo of a studio was left.
+inline std::optional<double> fileEdge(double time, double duration) {
+    constexpr double close = 2.5;
+    if (time < close) return 0;
+    return duration-time < close ? std::optional(duration) : std::nullopt;
+}
 
 // Another file the segment was looked for in. Files that couldn't be read have no vote.
 struct Vote {
@@ -33,5 +41,5 @@ struct Vote {
 };
 // Whether enough other episodes have the segment to show it. seconds is how long the theme is. One episode can have
 // a little less of it, with speech over an edge, and that makes it no other kind of segment.
-bool accepted(const QString &path, const Episode &episode, Kind kind, double seconds, const QList<Vote> &votes);
+bool accepted(const QString &path, const Episode &episode, double seconds, const QList<Vote> &votes);
 }

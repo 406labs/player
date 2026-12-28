@@ -88,7 +88,7 @@ bool Search::accepted(const Theme &theme, const Member &member, const Place &pla
     for (const auto &episode : expected) votes.append({{},episode});
     if (!recognized)
         for (const auto &p : std::as_const(library.prints)) if (!theme.checked(p.source)) votes.append({{},p.source.episode});
-    return EpisodeAudio::accepted(member.source.path,member.source.episode,kindOf(place.span,member.source.duration),length(theme.interval),votes);
+    return EpisodeAudio::accepted(member.source.path,member.source.episode,length(theme.interval),votes);
 }
 
 bool Search::established(const Theme &theme) const {
@@ -282,9 +282,7 @@ bool Search::complete() const {
 bool Search::undecided() const {
     const auto known = segments(false);
     // One other episode is enough to show it, but the two can also share the scene next to it.
-    if (std::any_of(known.cbegin(),known.cend(),[&](const Found &f) {
-        return episodes(*f.theme) == 2 && kindOf(f.span,subject.source.duration) != Kind::Break;
-    })) return true;
+    if (std::any_of(known.cbegin(),known.cend(),[](const Found &f) { return episodes(*f.theme) == 2; })) return true;
     for (const auto &theme : std::as_const(library.themes))
         if (const auto *member = subjectIn(theme))
             for (const auto &p : member->places)

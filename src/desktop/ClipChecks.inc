@@ -50,8 +50,11 @@
                 return !clips.previewing() && player.paused && std::abs(player.position - 4.5) < .12;
             })) return false;
             if (!output.isEmpty()) capture().save(output + ".clip.png");
+            const auto waits = [&] { return qobject_cast<Segments *>(qmlContext(&root)->contextProperty("segments").value<QObject *>())->isBusy(); };
+            const bool idle = !waits();
             clips.exportTo(destination.path(), "Cut", 3, 1);
-            if (!until("export finished", [&] { return !clips.running(); })) return false;
+            if (!idle || !clips.running() || !waits()) { qCritical("FAIL no episode is prepared during an export"); return false; }
+            if (!until("export finished", [&] { return !clips.running() && !waits(); })) return false;
             QFile srt(destination.filePath("Cut/Cut.srt"));
             const auto captions = srt.open(QFile::ReadOnly) ? srt.readAll() : QByteArray();
             if (!captions.contains("00:00:00,000 --> 00:00:01,000") || !captions.contains(QStringLiteral("“café”").toUtf8()) ||

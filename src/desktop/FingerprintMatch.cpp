@@ -224,50 +224,28 @@ Span confirmed(const Words &a, const Words &b, Span known, bool ending) {
     return shifted(known,best*step);
 }
 
-double visualCorrection(const QByteArray &a, const QByteArray &b, bool start) {
-    constexpr int pixels = 24*16, count = 48;
-    if (a.size() != count*pixels || b.size() != a.size()) return 0;
-    auto distance = [&](int i, int j) {
-        const auto *x = reinterpret_cast<const uchar *>(a.constData()) + (start ? i : count-1-i)*pixels;
-        const auto *y = reinterpret_cast<const uchar *>(b.constData()) + (start ? j : count-1-j)*pixels;
-        int diff = 0;
-        for (int k = 0; k < pixels; ++k) diff += qAbs(int(x[k])-int(y[k]));
-        return double(diff)/pixels;
+std::optional<double> laterBy(const Part &a, const Part &b, Span stretch, double guess) {
+    // A few words at each end can already have other sound in them.
+    const int first = qMax(0,qRound((stretch.first-a.offset-midpoint)/step)+4);
+    const int last = qMin<int>(a.words.size(),qRound((stretch.second-a.offset-midpoint)/step)-4);
+    constexpr int most = 48;
+    const int expected = qRound((guess+a.offset-b.offset)/step);
+    if (last-first < 40) return std::nullopt;
+    const auto bits = [&](int shift) {
+        const int from = qMax(first,-shift), to = qMin<int>(last,b.words.size()-shift);
+        if (to-from < .6*(last-first)) return 32.;
+        int sum = 0;
+        for (int i = from; i < to; ++i) sum += qPopulationCount(a.words[i] ^ b.words[i+shift]);
+        return double(sum)/(to-from);
     };
-    // Require a unique alignment in moving footage before looking for the cut.
-    double errors[15]{};
-    for (int shift = -7; shift <= 7; ++shift)
-        for (int i = 30; i < 40; ++i) errors[shift+7] += distance(i,i+shift)/10;
-    const int best = int(std::min_element(errors,errors+15)-errors)-7;
-    if (errors[best+7] > 8) return 0;
-    for (int i = -7; i <= 7; ++i)
-        if (qAbs(i-best) > 1 && errors[i+7] <= errors[best+7]+2) return 0;
-    double diff[40]{};
-    for (int i = qMax(0,-best); i < 40; ++i) diff[i] = distance(i,i+best);
-    int cut = -1;
-    for (int i = qMax(8,3-best); i <= 36; ++i) {
-        if (*std::min_element(diff+i-3,diff+i) < 20 || *std::max_element(diff+i,diff+i+3) > 10) continue;
-        if (std::count_if(diff+i,diff+40,[](double e){ return e <= 12; })*5 < (40-i)*4) continue;
-        if (cut >= 0) return 0;
-        cut = i;
-    }
-    return cut < 0 ? 0 : (start ? cut : count-cut)/8. - 3;
-}
-
-std::optional<double> pictureCut(const QList<Change> &changes, Span within, bool start) {
-    constexpr int around = 3;
-    std::optional<double> found;
-    for (int i = around; i+around < changes.size(); ++i) {
-        const auto &change = changes[i];
-        if (change.time < within.first || change.time > within.second || change.amount < 20) continue;
-        // It has to stand out from the motion before and after it.
-        QList<double> near;
-        for (int k = -around; k <= around; ++k) if (k) near.append(changes[i+k].amount);
-        std::sort(near.begin(),near.end());
-        if (change.amount < 2*(near[around]+1)) continue;
-        found = change.time;
-        if (!start) break;
-    }
-    return found;
+    int best = expected;
+    double least = 32;
+    for (int shift = expected-most; shift <= expected+most; ++shift)
+        if (const double now = bits(shift); now < least) { least = now; best = shift; }
+    if (least > 8) return std::nullopt;
+    // The files rarely start within the same step, so the best place is between two words.
+    const double left = bits(best-1)-least, right = bits(best+1)-least;
+    const double part = left+right > 0 ? .5*(left-right)/(left+right) : 0;
+    return (best+part)*step + b.offset-a.offset;
 }
 }

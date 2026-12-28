@@ -50,11 +50,13 @@
                 queue->add({first, second, third}, {});
                 auto *label = item("queueDetails");
                 auto *status = item("queueStatus");
+                auto *segments = qobject_cast<Segments *>(context->contextProperty("segments").value<QObject *>());
                 if (!label || !status || !until("the label over the video says how far the queue is", [&] {
-                    return queue->active() && status->isVisible() && label->property("text").toString().contains("1 of 3");
+                    return queue->active() && segments->isBusy() && status->isVisible() && label->property("text").toString().contains("1 of 3");
                 })) return false;
                 if (!output.isEmpty()) capture().save(output + ".queue.png");
-                if (!until("the queue finishes without the videos that don't work", [&] { return !queue->active(); }, nullptr, 15000)) return false;
+                if (!until("the queue finishes without the videos that don't work", [&] { return !queue->active() && !segments->isBusy(); }, nullptr, 15000))
+                    return false;
                 if (queue->outcome() != "1 video now has Spanish subtitles. 1 didn’t work. 1 skipped.") {
                     qCritical() << "FAIL the end of the queue" << queue->outcome() << queue->rows();
                     return false;
