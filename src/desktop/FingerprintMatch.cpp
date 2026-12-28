@@ -84,6 +84,30 @@ static bool promising(const quint32 *a, const quint32 *b, int size) {
     return false;
 }
 
+// Whether both hold the same recording from first to last. Files rarely start within the same step, so a word
+// of one lies between two words of the other, and the same sound differs by 0.6 to 2.6 bits on average, by
+// chance. So only the bits that fit neither of those two words count. In 3,463 pairs of real files, a clean
+// copy has at most 1.03 of those, a replayed scene at least 1.55, and different sound at least 4.7.
+static bool nearPerfect(const Words &a, const Words &b, int first, int last, int offset) {
+    const int n = last-first+1;
+    const auto at = [](const Words &words, int i) { return words[qBound(0,i,int(words.size())-1)]; };
+    for (int side : {-1,1}) {
+        // Each file is held against the other, so it doesn't matter which one is open.
+        int aSum = 0, bSum = 0, aClose = 0, bClose = 0;
+        for (int i = first; i <= last; ++i) {
+            const auto x = a[i], y = b[i-offset];
+            const int aBits = qPopulationCount((x ^ y) & (x ^ at(b,i-offset+side)));
+            const int bBits = qPopulationCount((x ^ y) & (y ^ at(a,i-side)));
+            aSum += aBits;
+            bSum += bBits;
+            aClose += aBits <= 4;
+            bClose += bBits <= 4;
+        }
+        if (qMax(aSum,bSum) <= 1.25*n && qMin(aClose,bClose) >= .98*n) return true;
+    }
+    return false;
+}
+
 QList<Shared> shared(const Part &pa, double aDuration, const Part &pb, double bDuration, double minimum, bool bIsTemplate) {
     constexpr double longest = 300;
     constexpr int fewest = 180;
@@ -116,7 +140,8 @@ QList<Shared> shared(const Part &pa, double aDuration, const Part &pb, double bD
             const auto distinct = QSet<quint32>(a.begin()+first, a.begin()+last+1).size();
             if (distinct <= qMin(50., n*.5)) return;
             Shared s{{pa.time(first), pa.time(last+1)}, {pb.time(first-offset), pb.time(last+1-offset)}, double(sum)/n,
-                     seconds >= 28 && distinct >= 150 && sum <= 2*n && close >= .98*n && qMin(a.size(), b.size()) - n >= int(15 / step)};
+                     seconds >= 28 && distinct >= 150 && qMin(a.size(), b.size()) - n >= int(15 / step) &&
+                         nearPerfect(a, b, first, last, offset)};
             // Fingerprints stop a little before the sound does, and credits often fade out. When both files end
             // with the match, so does the segment. When one goes on, with a logo for example, it ends where the
             // other file does, but only a long and close match can show that.

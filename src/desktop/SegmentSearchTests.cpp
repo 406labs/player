@@ -101,18 +101,39 @@ static int breaks(const QDir &dir) {
     return 0;
 }
 
+static int replays(const QDir &dir) {
+    // A scene of 40 seconds that only two episodes have.
+    const auto scene = noise(323);
+    const auto second = [&](const char *name, double first, double again, quint32 change = 0) {
+        const auto cache = dir.filePath(name);
+        open(cache,numbered(1,{{scene,first}}));
+        return open(cache,numbered(2,{{scene,again,change}}));
+    };
+    // The end of one episode at the start of the next, and a scene from the middle.
+    CHECK(second("cliffhanger",1100,20).isEmpty() && second("flashback",500,520).isEmpty());
+    // The same start of the story, but with a voice or music over it.
+    CHECK(second("recap",20,40,7).isEmpty());
+    // An exact copy in the same part of both looks like an intro or outro that only these two have. #389 decided
+    // that one other episode is enough for those, so this is the rule and not an accident.
+    CHECK(shows(second("copied",20,40),{{40,40+323*step}}) && shows(second("copied-end",1000,1020),{{1020,1020+323*step}}));
+    // Under 28 seconds, it always takes a third.
+    CHECK(open(dir.filePath("copied-short"),numbered(1,{{scene.mid(0,210),20}})).isEmpty());
+    CHECK(open(dir.filePath("copied-short"),numbered(2,{{scene.mid(0,210),40}})).isEmpty());
+    return 0;
+}
+
 static int edges(const QDir &dir) {
     // Two episodes share 9 clean seconds of music before their endings. It counted as part of
     // the ending, and the button came up over the last scene.
     const auto credits = noise(800), ending = credits.mid(73);
-    const double early = 73*step;
+    const double later = 73*step;
     const auto cache = dir.filePath("edges");
     CHECK(shows(open(cache,numbered(1,{{credits,1000}})),{}));
     CHECK(open(cache,numbered(2,{{credits,1000}})).size() == 1);
     for (int i = 3; i <= 5; ++i) CHECK(shows(open(cache,numbered(i,{{ending,1000.+i}})),{{1000.+i,1000+i+727*step}}));
-    CHECK(shows(open(cache,numbered(1,{{credits,1000}})),{{1000+early,1000+800*step}}));
+    CHECK(shows(open(cache,numbered(1,{{credits,1000}})),{{1000+later,1000+800*step}}));
     bool more = true;
-    CHECK(shows(open(cache,numbered(2,{{credits,1000}}),&more),{{1000+early,1000+800*step}}) && !more);
+    CHECK(shows(open(cache,numbered(2,{{credits,1000}}),&more),{{1000+later,1000+800*step}}) && !more);
     // One episode that cuts its ending short doesn't cut it for the others.
     CHECK(shows(open(cache,numbered(6,{{ending.mid(0,660),1006}})),{{1006,1006+660*step}}));
     CHECK(shows(open(cache,numbered(4,{{ending,1004}})),{{1004,1004+727*step}}));
@@ -122,8 +143,8 @@ static int edges(const QDir &dir) {
     second.source.track = {1,1,2,"spa"};
     CHECK(shows(open(cache,second),{{1006,1006+660*step}}));
     CHECK(shows(open(cache,numbered(4,{{ending,1004}})),{{1004,1004+727*step}}));
-    // Some episodes have a 10-second sponsor card after their opening, and it's skipped with it. Two that share
-    // a scene there are too few.
+    // Some episodes have a 10-second sponsor card after their opening, and it's skipped with it. Three that
+    // share a scene there, of eleven, are too few.
     const auto opened = dir.filePath("opened");
     // The card can have a different voice in each.
     const auto song = noise(727), card = noise(81), scene = noise(81);
@@ -134,21 +155,26 @@ static int edges(const QDir &dir) {
     };
     for (int i = 1; i <= 8; ++i) open(opened,start(i,i <= 3 ? card : Words{}));
     CHECK(shows(open(opened,start(2,card)),{{62,62+808*step}}) && shows(open(opened,start(6,{})),{{66,66+727*step}}));
-    for (int i = 9; i <= 10; ++i) open(opened,start(i,scene));
+    for (int i = 9; i <= 11; ++i) open(opened,start(i,scene));
     CHECK(shows(open(opened,start(9,scene)),{{69,69+727*step}}));
+    // And two that share one always are, once two others have the opening without it.
+    const auto early = dir.filePath("early");
+    for (int i = 1; i <= 3; ++i) open(early,start(i,i == 3 ? scene : Words{}));
+    CHECK(shows(open(early,start(4,scene)),{{64,64+727*step}}));
     return 0;
 }
 
 static int undecided(const QDir &dir) {
-    // Three episodes share most of their ending. The third also shares all of it with the fourth, but not closely
-    // enough for one episode to show it. So it's worth reading another, and once that one is known, it isn't.
+    // The second and third episode share most of an ending. One other episode is enough to show it, but not to
+    // settle where it starts, so it's worth reading another. The fourth has all of it, like the third, but not
+    // closely enough for one episode to show that. Once the fifth has it too, nothing is left to find out.
     // The scene that both have in the middle doesn't matter.
     const auto cache = dir.filePath("undecided");
     const auto credits = noise(850), most = credits.mid(170,660), scene = noise(323);
     bool more = false;
     CHECK(open(cache,numbered(1,{}),&more).isEmpty() && !more);
     CHECK(open(cache,numbered(2,{{most,1021,1}}),&more).isEmpty() && !more);
-    CHECK(open(cache,numbered(3,{{scene,600},{credits,1000}}),&more).size() == 1 && !more);
+    CHECK(open(cache,numbered(3,{{scene,600},{credits,1000}}),&more).size() == 1 && more);
     CHECK(open(cache,numbered(4,{{scene,600},{credits,1000,0x1f}}),&more).size() == 1 && more);
     CHECK(shows(open(cache,numbered(5,{{credits,1000,0x1e}}),&more),{{1000,1000+850*step}}) && !more);
     CHECK(shows(open(cache,numbered(4,{{scene,600},{credits,1000,0x1f}}),&more),{{1000,1000+850*step}}) && !more);
@@ -341,5 +367,5 @@ int main(int argc, char **argv) {
     QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,temporary.path());
     app.setOrganizationName("SegmentTest");
     const QDir dir(temporary.path());
-    return breaks(dir) || edges(dir) || undecided(dir) || shortened(dir) || removal(dir) || longFiles(dir) || older(dir);
+    return breaks(dir) || replays(dir) || edges(dir) || undecided(dir) || shortened(dir) || removal(dir) || longFiles(dir) || older(dir);
 }
