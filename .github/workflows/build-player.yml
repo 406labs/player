@@ -122,6 +122,7 @@ jobs:
               /usr/bin/player-translate --version
               grep -Fq llama.cpp /usr/share/doc/player/copyright
               grep -Fq whisper.cpp /usr/share/doc/player/copyright
+              grep -Fq cld2 /usr/share/doc/player/copyright
               test -s /usr/share/thumbnailers/player-audio.thumbnailer
               python3 -B linux/test_emblem.py /usr/share/applications/player.desktop /usr/share/nautilus-python/extensions
               PLAYER_QT_SOAK_SECONDS="$INSTALLED_SOAK" xvfb-run -a bash smoke.sh /usr/bin/player
