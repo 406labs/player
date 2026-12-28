@@ -100,6 +100,11 @@
                 return prompt && prompt->isVisible() && text.contains("GitHub") && text.contains(languages->items().first().toMap()["size"].toString()) &&
                        !languages->busy();
             })) return false;
+            if (!until("the question about the detector scrolls into view with its buttons", [&] {
+                auto *choice = modelAction("modelConsent-detector")->parentItem();
+                auto *view = item("settingsScroll");
+                return choice->mapRectToItem(view, choice->boundingRect()).bottom() <= view->height();
+            })) return false;
             if (!output.isEmpty()) capture().save(output + ".detector.png");
             // Scrolls back up.
             modelAction("downloadModel-turbo")->forceActiveFocus(Qt::TabFocusReason);
