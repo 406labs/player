@@ -2,6 +2,7 @@
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDataStream>
+#include <QDateTime>
 #include <QFile>
 #include <QProcess>
 #include <QRandomGenerator>
@@ -163,6 +164,83 @@ int main(int argc,char **argv) {
             for (const auto &member : themes.first().members)
                 CHECK(qAbs(length(member.interval)-720*step)<.01);
         }
+    }
+
+    // Endings of 700 words from word 300 on, in files where the outro scan starts at 2:30.
+    struct File { QString name; int from, to; quint32 noise; };
+    Words credits700;
+    for (int i=0; i<1000; ++i) credits700 << random.generate();
+    const auto fill=[&](const Library &library, const File &f, int place, int age) {
+        // from and to say which of the words around the ending this file has. 100 to 800 is the ending itself.
+        const auto path=dir.filePath(f.name);
+        QFile file(path);
+        if (!file.open(QIODevice::WriteOnly) || file.write("test")!=4) return QString();
+        file.close();
+        auto rec=Recording::fromFile(path,{1,0,1,""},300);
+        Words words;
+        for (int i=0; i<1200; ++i) words << random.generate();
+        for (int i=f.from; i<f.to; ++i) words[place+i] = credits700[i] ^ f.noise;
+        auto raw=QByteArray::fromRawData(reinterpret_cast<const char *>(words.constData()),words.size()*4);
+        rec.hash=QCryptographicHash::hash(raw,QCryptographicHash::Sha256).toHex();
+        library.remember({rec,words,150});
+        // Newer observations are compared first.
+        const auto seen=library.observations();
+        for (const auto &saved : seen)
+            if (library.read(saved).source.path==rec.path) {
+                QFile window(saved);
+                if (!window.open(QIODevice::ReadWrite) ||
+                    !window.setFileTime(QDateTime::currentDateTimeUtc().addSecs(-age),QFileDevice::FileModificationTime)) return QString();
+            }
+        return path;
+    };
+    const auto outro=[&](const QString &path, const QString &folder) { return analyze(path,{1,0,1,""},300,{},folder,generation,1,2).ending; };
+    const auto ending=[](Span found, int place, int from, int to) {
+        const Span expected{150+(place+from)*step+midpoint,150+(place+to)*step+midpoint};
+        if (!agrees(found,expected) || qAbs(found.first-expected.first)>1) qCritical() << "Found" << found << "instead of" << expected;
+        return qAbs(found.first-expected.first)<=1 && qAbs(found.second-expected.second)<=1;
+    };
+    // The last scenes of the first two episodes share 9 seconds of music right before the ending. The third shares
+    // only the ending with them. That is where the button belongs, whether Player compares all three or
+    // has learned the ending from two of them.
+    {
+        const auto folder=dir.filePath("music");
+        Library library(folder,true);
+        const auto first=fill(library,{"music1.mp4",27,800,0},200,0);
+        CHECK(!fill(library,{"music2.mp4",27,800,31},150,1).isEmpty() && !fill(library,{"music3.mp4",100,800,0},100,2).isEmpty());
+        CHECK(ending(outro(first,folder),200,100,800));
+    }
+    {
+        const auto folder=dir.filePath("learned");
+        Library library(folder,true);
+        const auto learner=fill(library,{"learned1.mp4",27,800,0},200,0);
+        CHECK(!fill(library,{"learned2.mp4",100,800,0},100,1).isEmpty());
+        CHECK(ending(outro(learner,folder),200,100,800) && Library(folder,true).themes.size()==1);
+        const auto next=fill(library,{"learned3.mp4",27,800,31},150,0);
+        CHECK(ending(outro(next,folder),150,100,800));
+        CHECK(Library(folder,true).themes.size()==1 && Library(folder,true).themes.first().members.size()==3);
+    }
+    // An older theme that is 7 seconds shorter than the ending, because one of its episodes cuts it, doesn't cut
+    // it for the next two. Nor does it when the shared music gets in the way as well.
+    for (const bool music : {false,true}) {
+        const QString name=music ? "short-music%1" : "short%1", folder=dir.filePath(name.arg(""));
+        Library library(folder,true);
+        const auto learner=fill(library,{name.arg("1.mp4"),100,800,0},200,0);
+        CHECK(!fill(library,{name.arg("2.mp4"),100,740,0},100,1).isEmpty());
+        CHECK(ending(outro(learner,folder),200,100,740));
+        const auto next=fill(library,{name.arg("3.mp4"),music ? 27 : 100,800,0},150,0);
+        if (music) CHECK(!fill(library,{name.arg("4.mp4"),27,800,31},120,1).isEmpty());
+        CHECK(!fill(library,{name.arg("5.mp4"),100,800,0},250,2).isEmpty());
+        CHECK(ending(outro(next,folder),150,100,800));
+    }
+    // Other disagreements still give nothing: a near-perfect match with only a piece of the ending, and one
+    // that overlaps the match with another episode.
+    for (const File &other : {File{"piece",100,450,0},File{"overlap",40,740,0}}) {
+        const auto folder=dir.filePath(other.name);
+        Library library(folder,true);
+        const auto first=fill(library,{other.name+"1.mp4",40,800,0},200,0);
+        CHECK(!fill(library,{other.name+"2.mp4",100,800,31},150,1).isEmpty());
+        CHECK(!fill(library,{other.name+"3.mp4",other.from,other.to,0},100,2).isEmpty());
+        CHECK(!outro(first,folder).second);
     }
 
     if (QStandardPaths::findExecutable("ffmpeg").isEmpty() || QStandardPaths::findExecutable("ffprobe").isEmpty()) {

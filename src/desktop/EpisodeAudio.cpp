@@ -21,7 +21,7 @@ bool Theme::extends(const Theme &shorter) const {
     return false;
 }
 
-Span Theme::match(const Window &current, bool ending) const {
+Span Theme::match(const Window &current, bool ending, bool within) const {
     const auto &source = current.source;
     const auto &reference = members.first();
     for (const auto &m : members) {
@@ -42,7 +42,7 @@ Span Theme::match(const Window &current, bool ending) const {
         result = confirmed(current.words,words,known,ending);
         if (!result.second) return {};
         for (const auto &m : std::as_const(forward))
-            if (m.span.first < result.first-3 || m.span.second > result.second+3) return {};
+            if ((m.span.first < result.first-3 || m.span.second > result.second+3) && !(within && contains(m.span,result))) return {};
     }
     result = shifted(result,current.offset);
     if (ending && qAbs(reference.interval.second-reference.duration) < .05) {
@@ -59,7 +59,7 @@ struct Candidate {
     Theme *theme = nullptr;
     Span span, visual;
 };
-static Candidate lookup(Library &library, const Window &current, bool ending, bool *matched = nullptr) {
+static Candidate lookup(Library &library, const Window &current, bool ending, bool *matched = nullptr, bool within = false) {
     QList<Candidate> candidates;
     for (auto &theme : library.themes) {
         if (current.words.isEmpty()) {
@@ -70,7 +70,7 @@ static Candidate lookup(Library &library, const Window &current, bool ending, bo
                 }
             }
         } else {
-            const auto s = theme.match(current,ending);
+            const auto s = theme.match(current,ending,within);
             if (s.second) candidates.append(Candidate{&theme,s,{}});
         }
     }
@@ -184,6 +184,21 @@ public:
         if (!left) return confirmSharedOpening();
         if (!ending && length(agreed)<28) recover(agreed,*left,*right);
         return accept(agreed,*left,right);
+    }
+    // Two episodes can also share the music right before an ending, or right after an opening, and then
+    // match for longer. A near-perfect pair that every other match contains shows where the segment is.
+    // Only a few more seconds count as that. Otherwise the pair may be just a piece of the segment.
+    bool settle() {
+        for (const auto &e : std::as_const(evidence)) {
+            if (e.forward.size()!=1 || !e.forward.first().strong || !e.reverse.first().strong) continue;
+            const auto pair = e.forward.first().span;
+            const Span most{pair.first-15,pair.second+15};
+            bool shared = true;
+            for (const auto &other : std::as_const(evidence))
+                for (const auto &m : other.forward) shared &= contains(m.span,pair) && contains(most,m.span);
+            if (shared) return accept(pair,e,nullptr);
+        }
+        return false;
     }
     Theme learned;
 private:
@@ -371,13 +386,14 @@ public:
         bool matched = false;
         auto hit = lookup(library,current,ending,&matched);
         if (!matched) hit = stretched(library,current,ending);
-        if (hit.theme) {
+        const auto recognized = [&](const Candidate &known) {
             auto r = current.source;
-            r.interval = hit.span;
-            if (!ending) refine(r,hit.theme->members);
-            if (!stopped()) library.save(*hit.theme,{r});
+            r.interval = known.span;
+            if (!ending) refine(r,known.theme->members);
+            if (!stopped()) library.save(*known.theme,{r});
             return r;
-        }
+        };
+        if (hit.theme) return recognized(hit);
         library.remember(current);
         Consensus consensus(current,ending);
         // A file can have several tracks in the cache, and only one may match.
@@ -425,7 +441,12 @@ public:
             if (consensus.consider(window)) return finish();
             library.remember(window);
         }
-        return {};
+        if (stopped()) return {};
+        // Nothing agrees on both edges. Look for what the longer matches contain. A theme learned from a
+        // shorter ending must not cut a longer one that a nearby episode has too.
+        const auto part = lookup(library,current,ending,nullptr,true);
+        if (consensus.settle() && length(consensus.learned.members.first().interval) > length(part.span)+3) return finish();
+        return part.theme ? recognized(part) : Recording{};
     }
 private:
     const std::atomic_uint &generation;

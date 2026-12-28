@@ -31,7 +31,8 @@ struct Theme {
     int required = 0;
     QList<Recording> members;
     bool extends(const Theme &shorter) const;
-    Span match(const Window &current, bool ending) const;
+    // within also finds the theme when the file shares more than that with its first member.
+    Span match(const Window &current, bool ending, bool within = false) const;
 };
 
 class Library {
