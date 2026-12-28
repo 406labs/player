@@ -11,8 +11,7 @@ from the release, so a broken download link is never published.
 --release reads a saved `gh api repos/406labs/player/releases/latest` response
 instead of calling the API, for building offline. GITHUB_TOKEN, when set, is sent
 to avoid the anonymous rate limit. GOATCOUNTER, when set to a GoatCounter site
-code, adds its cookieless visit counter and the page's note about it. In GitHub
-Actions, the version is also written to the step's outputs.
+code, adds its cookieless visit counter and the page's note about it.
 """
 
 import argparse
@@ -147,9 +146,6 @@ def main():
             shutil.copy2(source, out / name)
     (out / ".nojekyll").write_text("")
     print(f"Built Player {values['version']} into {out}")
-    if os.environ.get("GITHUB_OUTPUT"):
-        with open(os.environ["GITHUB_OUTPUT"], "a") as output:
-            output.write(f"version={values['version']}\n")
 
 
 if __name__ == "__main__":
