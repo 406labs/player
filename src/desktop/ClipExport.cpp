@@ -476,7 +476,9 @@ void ClipExport::launch(const QString &directory) {
 void ClipExport::next(bool success) {
     checkLimit.stop();
     const auto printed = process.readAllStandardOutput();
-    if (phase == CheckEncoder) job.steadyQuality = success ? ClipFormat::needsSteadyQuality(printed) : ClipFormat::steadyByDefault;
+    if (phase == CheckEncoder)
+        job.steadyQuality = success || ClipFormat::answeredEncoderCheck(printed) ? ClipFormat::needsSteadyQuality(printed)
+                                                                                 : ClipFormat::steadyByDefault;
     if (phase != Export) {
         const bool found = phase == CheckKeyframe && ClipFormat::foundKeyframe(printed);
         phase = !found && job.extendLead() ? CheckKeyframe : Export;
