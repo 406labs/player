@@ -118,6 +118,13 @@ inline bool cancelled(QIODevice &mono, QIODevice &difference) {
 inline void stop(MediaProcess *&process) {
     if (!process) return;
     process->disconnect();
+    // Timers that watch the process, such as stream()'s idle limit, could otherwise still
+    // report back while a killed process takes its time to end, as on a drive that no
+    // longer answers.
+    for (auto *timer : process->findChildren<QTimer *>(Qt::FindDirectChildrenOnly)) {
+        timer->stop();
+        timer->disconnect();
+    }
     if (process->state() != QProcess::NotRunning) {
         // A Loader may destroy its item before the child reports termination.
         process->setParent(QCoreApplication::instance());
