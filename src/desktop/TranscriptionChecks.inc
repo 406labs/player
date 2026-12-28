@@ -89,9 +89,9 @@
                 auto *control = modelAction(name);
                 return control && control->isVisible();
             };
-            auto *detector = modelAction("downloadModel-detector");
-            if (!detector) return false;
-            detector->forceActiveFocus(Qt::TabFocusReason);
+            auto *download = modelAction("downloadModel-detector");
+            if (!download) return false;
+            download->forceActiveFocus(Qt::TabFocusReason);
             keyPress(Qt::Key_Space);
             auto *languages = qobject_cast<TranscriptionModels *>(context->contextProperty("languageModels").value<QObject *>());
             if (!until("the language detector asks first and says where it comes from", [&] {
