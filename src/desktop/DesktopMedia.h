@@ -6,6 +6,7 @@
 #include <QObject>
 #include <QString>
 #include <cmath>
+#include <functional>
 #include <memory>
 
 class Playback;
@@ -20,10 +21,15 @@ struct DesktopMediaState {
     double position = 0, duration = 0, rate = 1;
     int volume = 0;
     bool loaded = false, paused = false, video = false, previous = false, next = false;
+    // Nothing is open, and Play continues the last video from History.
+    bool resumable = false;
 
+    // Whether Play/Pause does something, so the system may send the key here.
+    bool playable() const { return loaded || resumable; }
     bool inhibitSleep() const { return loaded && video && !paused; }
     bool accepts(MediaCommand action) const {
         if (action == MediaCommand::Volume) return true;
+        if (resumable) return action == MediaCommand::Play || action == MediaCommand::Toggle;
         if (!loaded) return false;
         switch (action) {
         case MediaCommand::Previous: return previous;
@@ -36,7 +42,7 @@ struct DesktopMediaState {
         }
     }
     bool sameMetadata(const DesktopMediaState &other) const {
-        return loaded == other.loaded && title == other.title && video == other.video &&
+        return loaded == other.loaded && resumable == other.resumable && title == other.title && video == other.video &&
             duration == other.duration && rate == other.rate && paused == other.paused && previous == other.previous &&
             next == other.next && volume == other.volume && artwork.cacheKey() == other.artwork.cacheKey();
     }
@@ -55,17 +61,24 @@ struct DesktopMediaBackend {
     static std::unique_ptr<DesktopMediaBackend> create(DesktopMedia &controller, QWindow &window);
 };
 
+// Shows the window above the others and gives it the keyboard, as far as the system allows.
+void bringForward(QWindow &window);
+
 class DesktopMedia final : public QObject {
 public:
-    DesktopMedia(Playback &player, QWindow &window, bool enabled);
+    using Backend = std::function<std::unique_ptr<DesktopMediaBackend>(DesktopMedia &, QWindow &)>;
+    // Without a backend, as in headless runs, Player never claims system playback or keeps the display awake.
+    DesktopMedia(Playback &player, QWindow &window, const Backend &create);
     ~DesktopMedia() override;
     void command(MediaCommand action, double value = 0);
     double position() const;
 
 private:
     void refresh();
+    void resume();
     void requestArtwork(const QString &file, double seconds);
     Playback &player;
+    QWindow &window;
     MediaProcess still;
     QString artworkFile;
     QImage artwork;

@@ -2,11 +2,17 @@
 #include "History.h"
 #include "Playback.h"
 #include <QFileInfo>
+#include <QWindow>
 
-DesktopMedia::DesktopMedia(Playback &player, QWindow &window, bool enabled) : player(player) {
-    // Headless runs must never claim system playback or keep the display awake.
-    if (!enabled) return;
-    backend = DesktopMediaBackend::create(*this, window);
+void bringForward(QWindow &window) {
+    if (window.windowStates().testFlag(Qt::WindowMinimized)) window.showNormal();
+    window.raise();
+    window.requestActivate();
+}
+
+DesktopMedia::DesktopMedia(Playback &player, QWindow &window, const Backend &create) : player(player), window(window) {
+    if (!create) return;
+    backend = create(*this, window);
     still.setStandardErrorFile(MediaProcess::nullDevice());
     connect(&still, &MediaProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
         const QImage image = status == QProcess::NormalExit && code == 0
@@ -15,7 +21,7 @@ DesktopMedia::DesktopMedia(Playback &player, QWindow &window, bool enabled) : pl
         artwork = image;
         refresh();
     });
-    for (auto signal : {&Playback::changed, &Playback::tracksChanged,
+    for (auto signal : {&Playback::changed, &Playback::tracksChanged, &Playback::continuationChanged,
                         &Playback::folderChanged, &Playback::volumeChanged, &Playback::speedChanged})
         connect(&player, signal, this, &DesktopMedia::refresh);
     refresh();
@@ -63,6 +69,11 @@ void DesktopMedia::refresh() {
         state.previous = player.hasPrevious();
         state.next = player.hasNext();
     }
+    state.resumable = !state.loaded && !player.continuation.isEmpty();
+    if (state.resumable) {
+        state.title = QFileInfo(player.continuation).completeBaseName();
+        state.paused = state.video = true;
+    }
     const bool seeked = clock.isValid() && state.loaded && published.jumped(state.position, clock.elapsed() / 1000.);
     if (clock.isValid() && state.sameMetadata(published) && !seeked) return;
     published = state;
@@ -70,12 +81,21 @@ void DesktopMedia::refresh() {
     backend->publish(state, seeked);
 }
 
+// Continues the last video as its card in History does.
+void DesktopMedia::resume() {
+    const QFileInfo file(player.continuation);
+    // It may have gone since History last looked. Its card then says so, without an error.
+    if (!file.isFile()) return player.history.recheck(file.absolutePath());
+    player.open(file.filePath());
+    if (window.isVisible()) bringForward(window);
+}
+
 void DesktopMedia::command(MediaCommand action, double value) {
     if (!published.accepts(action) || !std::isfinite(value)) return;
     switch (action) {
     case MediaCommand::Play:
     case MediaCommand::Pause:
-    case MediaCommand::Toggle: player.togglePause(); break;
+    case MediaCommand::Toggle: published.resumable ? resume() : player.togglePause(); break;
     case MediaCommand::Previous: player.stepEpisode(-1); break;
     case MediaCommand::Next: player.stepEpisode(1); break;
     case MediaCommand::Seek: player.seek(value); break;

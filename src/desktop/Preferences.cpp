@@ -135,6 +135,7 @@ Preferences::Preferences(Playback &player) : player(player) {
     previews = settings.value("previews", true).toBool();
     rememberAspect = settings.value("rememberAspect", false).toBool();
     player.setRememberAspect(rememberAspect);
+    keyContinues = settings.value("keyContinues", false).toBool();
     rememberAudioChoice = TrackPreferences::remembers(true);
     rememberSubtitleChoice = TrackPreferences::remembers(false);
     subtitleFont = settings.value("subtitleFont", "sans-serif").toString();
@@ -166,6 +167,7 @@ Preferences::Preferences(Playback &player) : player(player) {
         settings.setValue("previews", previews);
         settings.setValue("rememberAspect", rememberAspect);
         this->player.setRememberAspect(rememberAspect);
+        settings.setValue("keyContinues", keyContinues);
         settings.setValue("rememberVolume", rememberVolume);
         settings.setValue("rememberAudioChoice", rememberAudioChoice);
         settings.setValue("rememberSubtitleChoice", rememberSubtitleChoice);
@@ -350,7 +352,7 @@ void Preferences::restoreVideo() {
     quality = 0;
     emit qualityChanged();
     previews = true;
-    rememberAspect = false;
+    rememberAspect = keyContinues = false;
     player.setVideoPolicy("ask");
     emit playbackChanged();
 }

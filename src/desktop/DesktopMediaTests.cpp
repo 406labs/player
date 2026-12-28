@@ -34,4 +34,16 @@ int main() {
     CHECK(updated.jumped(10.04, 30));
     updated.loaded = false;
     CHECK(!updated.inhibitSleep() && !updated.accepts(MediaCommand::Next));
+
+    // In History, Play/Pause can continue the last video. Nothing else has anything to act on.
+    DesktopMediaState history;
+    history.paused = history.video = true;
+    CHECK(!history.playable() && !history.accepts(MediaCommand::Play) && !history.accepts(MediaCommand::Toggle));
+    DesktopMediaState waiting = history;
+    waiting.resumable = true;
+    CHECK(waiting.playable() && !waiting.sameMetadata(history) && !waiting.inhibitSleep());
+    CHECK(waiting.accepts(MediaCommand::Play) && waiting.accepts(MediaCommand::Toggle));
+    for (auto action : {MediaCommand::Pause, MediaCommand::Previous, MediaCommand::Next, MediaCommand::Seek,
+                        MediaCommand::Skip, MediaCommand::Rate}) CHECK(!waiting.accepts(action));
+    CHECK(state.playable());
 }

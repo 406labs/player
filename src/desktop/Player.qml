@@ -143,6 +143,7 @@ FocusScope {
         function onPointerActivity(inside) { root.pointerMoved(inside) }
     }
     Binding { target: shell; property: "pointerHidden"; value: root.pointerHidden }
+    Binding { target: playback; property: "continuation"; value: prefs.keyContinues ? home.lastVideo : "" }
     DropArea {
         id: dropTarget
         anchors.fill: parent

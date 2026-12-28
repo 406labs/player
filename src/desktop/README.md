@@ -114,6 +114,8 @@ The menu bar exposes File, Edit, Playback, View and Help, with each command’s 
 
 Desktop playback publishes Now Playing information and receives transport commands through MediaPlayer on macOS, MPRIS on Linux and System Media Transport Controls on Windows. The player requests that the display stay awake while video is playing and releases the request on pause or close. Linux requires Qt DBus at build time and a session bus at runtime. Headless tests skip registration with the desktop.
 
+To use the Play/Pause key while Player shows History, turn on **Settings → Video → Continue the last video with the Play/Pause key**. It’s off by default. The key then does what **Continue Watching** does on your newest video’s card: it plays from where you stopped, or plays the next file if you finished that one. Audio in History isn’t affected. If the video is gone or its drive isn’t connected, the key does nothing, and it works again once the file is back. The system decides which app gets the key. If you played something in another app since, that’s usually the other app. While Player is closed, it can’t receive the key.
+
 Open a local file, drop it into the window, or pass its path on the command line. Right-click the video for navigation, settings, shortcut help and history. The Episodes sidebar lists readable media in the current folder in numeric order, skips subfolders and shows saved progress. Drop a subtitle file onto an open video or use the captions menu.
 
 | Action | Shortcut |
@@ -521,7 +523,7 @@ Trace each action from the rail, keyboard, PiP and system controls into the mode
 | `PictureInPicture.FloatingVideoIndicator` | A compact single-line card sits 10 points from the left and 48 from the top, without a progress bar. |
 | Track, delay and file actions in `PlayerModel` and tests in `PlayerApp.swift` | Check track number and label, subtitles off, signed offsets, destination file and folder boundaries. |
 
-The headless Qt run sends Space and arrow key events to the offscreen window and checks focus during playback and search. It clicks the transport and PiP buttons, exports a clip and exercises automatic intro skipping. System media key dispatch and physical power-source changes remain outside this coverage.
+The headless Qt run sends Space and arrow key events to the offscreen window and checks focus during playback and search. It clicks the transport and PiP buttons, exports a clip and exercises automatic intro skipping. It also calls the handler for the system’s Play/Pause key directly. How the system delivers that key, and physical power-source changes, remain outside this coverage.
 
 ## Earlier platform tests
 
