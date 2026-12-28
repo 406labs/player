@@ -34,19 +34,30 @@ bool partial(const QVariantMap &track) {
     return track.value("forced").toBool() || track.value("title").toString().contains(words);
 }
 
-QString trackName(const QVariantMap &track) {
-    const auto code = languageOf(track);
-    const auto title = track.value("title").toString();
+// What the track is and where it comes from. The exact name is for telling similar ones apart.
+QString trackName(const QVariantMap &track, const QString &video, bool exact = false) {
+    auto title = track.value("title").toString();
     if (track.value("generated").toBool()) return title;
-    if (code.isEmpty()) return SubtitleCreation::tr("Subtitles · %1").arg(track.value("label").toString());
-    return title.isEmpty() || title.compare(name(code), Qt::CaseInsensitive) == 0 ? SubtitleCreation::tr("%1 subtitles").arg(name(code))
-                                                                                  : name(code) + QStringLiteral(" · ") + title;
+    // A language that Player worked out is next to the question about it.
+    const auto code = track.contains("unlabeled") ? QString() : knownLanguage(track);
+    const auto external = track.value("external").toString();
+    auto text = code.isEmpty() ? SubtitleCreation::tr("Subtitles") : SubtitleCreation::tr("%1 subtitles").arg(name(code));
+    // The title of a file is what's left of its name.
+    if (!external.isEmpty() && !partial(track)) title.clear();
+    if (title.isEmpty() && track.value("forced").toBool()) title = SubtitleCreation::tr("Forced");
+    if (!title.isEmpty() && title.compare(name(languageOf(track)), Qt::CaseInsensitive) != 0) text += QStringLiteral(" · ") + title;
+    if (external.isEmpty())
+        return exact ? SubtitleCreation::tr("%1 (track %2 in the video)").arg(text).arg(track.value("trackId").toInt())
+                     : SubtitleCreation::tr("%1 (in the video)").arg(text);
+    const QFileInfo file(external);
+    if (exact) return QStringLiteral("%1 (%2)").arg(text, file.fileName());
+    return (file.absolutePath() == QFileInfo(video).absolutePath() ? SubtitleCreation::tr("%1 (file next to the video)")
+                                                                   : SubtitleCreation::tr("%1 (file in another folder)")).arg(text);
 }
 
-// The file, or what the subtitle picker calls the track.
-QString pickerName(const QVariantMap &track) {
-    const auto external = track.value("external").toString();
-    return external.isEmpty() || track.value("generated").toBool() ? track.value("label").toString() : QFileInfo(external).fileName();
+// The file, if it's one that someone can find.
+QString fileName(const QVariantMap &track) {
+    return track.value("generated").toBool() ? QString() : QFileInfo(track.value("external").toString()).fileName();
 }
 }
 
@@ -218,14 +229,17 @@ QVariantList SubtitleCreation::sources() const {
         result.append(QVariantMap{{"key", audioSource},
             {"name", detail.isEmpty() || detail.compare("audio", Qt::CaseInsensitive) == 0 ? tr("Audio") : tr("Audio · %1").arg(detail)}});
     }
-    QVariantList others;
-    for (const auto &entry : subtitles) {
-        const auto fields = entry.toMap();
-        if (!LocalTranslation::issue(media, fields).isEmpty()) continue;
-        auto &list = useful(fields) ? result : others;
-        list.append(QVariantMap{{"key", fields.value("key")}, {"name", trackName(fields)}});
+    QVariantList texts, others;
+    for (const auto &entry : subtitles)
+        if (LocalTranslation::issue(media, entry.toMap()).isEmpty()) (useful(entry.toMap()) ? texts : others).append(entry);
+    if (result.isEmpty() && texts.isEmpty()) texts = others;
+    QStringList names;
+    for (const auto &entry : std::as_const(texts)) names << trackName(entry.toMap(), media);
+    for (qsizetype i = 0; i < texts.size(); ++i) {
+        const auto fields = texts[i].toMap();
+        result.append(QVariantMap{{"key", fields.value("key")}, {"name", names.count(names[i]) > 1 ? trackName(fields, media, true) : names[i]}});
     }
-    return result.isEmpty() ? others : result;
+    return result;
 }
 
 bool SubtitleCreation::useful(const QVariantMap &track) const {
@@ -243,23 +257,25 @@ QVariantList SubtitleCreation::refused() const {
         const auto reason = knownLanguage(fields) == to ? tr("Already in %1").arg(name(to))
             : !LocalTranslation::textual(fields) ? tr("Image subtitles")
             : fields.contains("translationId") ? tr("Already a translation") : tr("Can’t be read");
-        result.append(QVariantMap{{"name", pickerName(fields)}, {"reason", reason}});
+        const auto file = fileName(fields);
+        result.append(QVariantMap{{"name", file.isEmpty() ? trackName(fields, media) : file}, {"reason", reason}});
     }
     return result;
 }
 
 QVariantMap SubtitleCreation::existing() const {
     QVariantMap best;
-    int count = 0;
     for (const auto &entry : subtitles) {
         const auto fields = entry.toMap();
         if (knownLanguage(fields) != to || partial(fields)) continue;
-        if (!count++ || fields.value("selected").toBool())
-            best = {{"trackId", fields.value("trackId")}, {"name", pickerName(fields)}, {"selected", fields.value("selected").toBool()},
-                    {"detected", fields.contains("unlabeled")}};
+        if (best.isEmpty() || fields.value("selected").toBool()) best = fields;
     }
-    if (count) best.insert("count", count);
-    return best;
+    if (best.isEmpty()) return {};
+    const auto file = fileName(best), title = best.value("title").toString();
+    auto text = !file.isEmpty() ? file + '.' : best.value("generated").toBool() ? title + '.'
+        : title.isEmpty() || title.compare(name(to), Qt::CaseInsensitive) == 0 ? tr("They’re inside the video file.") : tr("“%1”, inside the video file.").arg(title);
+    if (best.contains("unlabeled")) text += QLatin1Char(' ') + (file.isEmpty() ? tr("Player detected %1 in them.") : tr("Player detected %1 in this file.")).arg(name(to));
+    return {{"trackId", best.value("trackId")}, {"language", name(to)}, {"selected", best.value("selected").toBool()}, {"text", text}};
 }
 
 QVariantList SubtitleCreation::targets() const {

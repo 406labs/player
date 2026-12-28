@@ -148,7 +148,7 @@ int main(int argc, char **argv) {
     texts[2] = off;
     refresh();
     CHECK(creation.source() == "text-1"); // The language that's spoken.
-    CHECK(!creation.asksLanguage() && creation.sources()[1].toMap()["name"] == "German subtitles");
+    CHECK(!creation.asksLanguage() && creation.sources()[1].toMap()["name"].toString().startsWith("German subtitles ("));
     creation.setTarget("ja");
     CHECK(creation.source() == "audio" && !creation.plan().contains("translate") && creation.asksLanguage());
     CHECK(creation.sources().size() == 3); // Japanese subtitles can't become Japanese ones.
@@ -456,7 +456,9 @@ int main(int argc, char **argv) {
         // One became Japanese, two turned out to be Spanish already, and three is too short to tell. The label of four counts.
         CHECK(smart.source() == "one.srt" && smart.language() == "ja" && smart.plan().contains("Japanese") && smart.has("es"));
         CHECK(!smart.detecting() && smart.detectedLanguage() == "ja");
-        CHECK(smart.sources().size() == 3 && smart.sources()[0].toMap()["name"] == "Japanese subtitles");
+        CHECK(smart.sources().size() == 3 && smart.sources()[2].toMap()["name"] == "English subtitles (file next to the video)");
+        // A language that Player found isn't on the label. Files that would have the same name show which one they are.
+        CHECK(smart.sources()[0].toMap()["name"] == "Subtitles (one.srt)" && smart.sources()[1].toMap()["name"] == "Subtitles (three.srt)");
         CHECK(smart.asksLanguage() && smart.textSource("ja") == "one.srt" && smart.textSource("en") == "four.srt");
         // What Player found out stays when the tracks are listed again, and anyone can correct it.
         show(video, {track("one.srt", "", true), track("two.srt", "und"), track("three.srt", ""), track("four.srt", "eng")});
@@ -551,9 +553,11 @@ int main(int argc, char **argv) {
         for (const auto &[file, label] : {std::pair("Harbor Lights.srt", ""), std::pair("Harbor Lights.es.srt", "spa")}) {
             CHECK(open({track(file, label)}) && smart.target() == "es" && smart.source() == "audio" && keys() == QStringList{"audio"});
             CHECK(refusals() == QStringList{QString(file) + ": Already in Spanish"});
-            CHECK(smart.existing() == QVariantMap({{"trackId", 1}, {"name", file}, {"selected", false}, {"detected", !*label}, {"count", 1}}));
+            CHECK(smart.existing() == QVariantMap({{"trackId", 1}, {"language", "Spanish"}, {"selected", false},
+                {"text", QString(file) + (*label ? "." : ". Player detected Spanish in this file.")}}));
             // Another language can be made from them.
             smart.setTarget("en");
+            CHECK(smart.sources().last().toMap()["name"] == QString(*label ? "Spanish subtitles" : "Subtitles") + " (file next to the video)");
             CHECK(smart.existing().isEmpty() && smart.source() == file && smart.refused().isEmpty());
             // Player uses the language it found, but only one that someone chose counts as a choice.
             const QString found = *label ? "" : "es";
@@ -568,14 +572,39 @@ int main(int argc, char **argv) {
             CHECK(smart.source() == "audio" && smart.issue().isEmpty());
         }
         // The ones on screen come first.
-        CHECK(open({track("two.srt", ""), track("Harbor Lights.es.srt", "spa", true)}) && smart.existing()["name"] == "Harbor Lights.es.srt" &&
-              smart.existing()["trackId"] == 2 && smart.existing()["selected"].toBool() && smart.existing()["count"] == 2);
+        CHECK(open({track("two.srt", ""), track("Harbor Lights.es.srt", "spa", true)}) && smart.existing()["text"] == "Harbor Lights.es.srt." &&
+              smart.existing()["trackId"] == 2 && smart.existing()["selected"].toBool());
         // Signs leave out the dialogue, Player can't tell what three is in, and image subtitles have no text.
         auto signs = track("four.srt", "spa"), images = track("two.srt", "eng");
         signs["title"] = "Signs & Songs";
         images["codec"] = "hdmv_pgs_subtitle";
         CHECK(open({signs, track("three.srt", ""), images}) && smart.existing().isEmpty() && !smart.has("es"));
         CHECK(keys() == QStringList({"audio", "three.srt"}) && refusals() == QStringList({"four.srt: Already in Spanish", "two.srt: Image subtitles"}));
+        // Tracks without a file of their own say so, and only what sets them apart.
+        auto inside = track("", "eng"), full = track("", "eng"), forced = track("", "eng"), elsewhere = track("", "fre");
+        for (auto *entry : {&inside, &full, &forced}) (*entry)["external"] = QString();
+        inside["key"] = "a";
+        full["key"] = "b";
+        forced["key"] = "c";
+        full["title"] = "Commentary";
+        forced["forced"] = true;
+        elsewhere["external"] = QDir(dir.path()).filePath("Other/Harbor.srt");
+        elsewhere["key"] = "d";
+        const auto titles = [&] {
+            QStringList list;
+            for (const auto &entry : smart.sources()) list << entry.toMap()["name"].toString();
+            return list;
+        };
+        CHECK(open({inside, full, forced, elsewhere}) && titles() == QStringList({"Audio", "English subtitles (in the video)",
+            "English subtitles · Commentary (in the video)", "English subtitles · Forced (in the video)", "French subtitles (file in another folder)"}));
+        auto twin = inside;
+        twin["key"] = "e";
+        CHECK(open({inside, twin}) && titles() == QStringList({"Audio", "English subtitles (track 1 in the video)", "English subtitles (track 2 in the video)"}));
+        smart.setTarget("en");
+        CHECK(smart.existing()["text"] == "They’re inside the video file." && smart.existing()["trackId"] == 1);
+        CHECK(open({full}));
+        smart.setTarget("en");
+        CHECK(smart.existing()["text"] == "“Commentary”, inside the video file.");
         // Nor does it count when the text turned out not to match the label.
         CHECK(write("wrong.srt", "en", 8) && open({track("wrong.srt", "spa")}) && smart.has("es"));
         smart.setTarget("en");

@@ -4,6 +4,8 @@ import QtQuick.Controls.Basic
 Item {
     id: row
     required property string label
+    // What the choice is for, for screen readers. Shown by whoever uses this.
+    property string description
     readonly property real implicitLabelWidth: caption.implicitWidth
     property real labelWidth: implicitLabelWidth
     property bool stacked: false
@@ -22,6 +24,7 @@ Item {
         x: row.stacked ? 0 : caption.width + 8; y: row.inputTop
         width: Math.max(0, row.width - x); height: row.height - y
         Accessible.name: row.label
+        Accessible.description: row.description
         font.pixelSize: 13; font.weight: Font.Medium
         opacity: enabled ? 1 : .45
         hoverEnabled: true

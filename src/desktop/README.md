@@ -261,7 +261,9 @@ The folder’s History card shows the poster and details for the last video you 
 Right-click the video and choose **Subtitles → Create subtitles…**. It’s also in the subtitle picker and the **File** menu. When no track is in your preferred language, the picker names it, for example **Create Spanish subtitles…**. Player only starts when you ask.
 
 - **Subtitles in** is the language you want. It starts with your preferred subtitle language, and changing it here doesn’t change that preference.
-- **Made from** is the audio track you’re hearing or a text subtitle track. Player suggests one, and the sentence below says what it will do.
+- **Made from** is the audio track you’re hearing or a text subtitle track. Player suggests one, and the sentence below says what it will do. Tracks that can’t be used are greyed out with the reason, such as **Image subtitles**.
+
+If the video already has subtitles in that language, the dialog says which ones. If they’re off, **Turn them on** is all you need. **Create anyway** makes new ones, for example when the ones you have are bad. Signs, songs and forced lines don’t count, because they leave out the dialogue.
 
 There are three ways to get there:
 
@@ -280,7 +282,7 @@ Starting from audio adds two choices:
 - **Spoken language.** Player reads the track’s language tag. Without one, it samples the audio and asks if the result is uncertain. If the tag is wrong, choose the language here. **Auto** ignores the tag and listens.
 - **Recommended** or **Faster.** Faster needs less memory and makes more mistakes.
 
-For subtitles without a language tag, **Written in** lets you say which language they’re in. With the [language detector](#models), Player reads them and fills it in. You can still change it.
+For subtitles without a language tag, **Written in** lets you say which language they’re in. With the [language detector](#models), Player reads them and shows what it found, for example **Auto · Spanish detected**. Choose a language yourself if that’s wrong. If Player isn’t sure, it asks you before it starts.
 
 #### Models
 

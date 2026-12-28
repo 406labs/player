@@ -6,6 +6,9 @@ Rectangle {
     required property string text
     // Worth knowing before going on, but nothing is wrong.
     property bool caution: false
+    // A button for what someone can do about it.
+    property string action
+    signal acted()
     readonly property color warning: caution ? (ui.dark ? "#ffc266" : "#7d4a00") : (ui.dark ? "#ff928b" : "#a42319")
     width: parent.width
     implicitHeight: copy.implicitHeight + 22
@@ -26,5 +29,13 @@ Rectangle {
             text: notice.title
         }
         SettingsText { text: notice.text; heading: !notice.title }
+        Item { visible: act.visible; width: 1; height: 1 }
+        SettingsButton {
+            id: act
+            objectName: notice.objectName + "Action"
+            visible: !!notice.action
+            height: 26; text: notice.action
+            onClicked: notice.acted()
+        }
     }
 }

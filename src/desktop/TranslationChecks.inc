@@ -94,7 +94,7 @@
             QMetaObject::invokeMethod(picker, "clicked");
             if (!until("the panel opens in Spanish from the picker", [&] {
                 return showing() && item("createTargetInput")->property("displayText") == "Spanish" &&
-                       item("createSourceInput")->property("displayText") == "English subtitles" &&
+                       item("createSourceInput")->property("displayText") == "English subtitles (in the video)" &&
                        !item("createLanguage")->isVisible() && !item("createModel")->isVisible() &&
                        item("createPlan")->property("text").toString().contains("translate the English subtitles into Spanish");
             })) return false;
@@ -115,6 +115,28 @@
                 return showing() && creation->target() == "es" && prefs->subtitleLanguage() == spanish;
             })) return false;
             if (!output.isEmpty()) capture().save(output + ".translate.png");
+            // The video has English ones. The form says so, and turning them on is one click.
+            const auto notice = [&](const char *part) { return item("createExisting")->property(part).toString(); };
+            if (item("createExisting")->isVisible()) return false;
+            creation->setTarget("en");
+            if (!until("the form says that the subtitles are there and on", [&] {
+                return item("createExisting")->isVisible() && notice("title") == "This video already has English subtitles, and they’re on" &&
+                       notice("text").contains("inside the video file") && !item("createExistingAction")->isVisible() && !item("createPlan")->isVisible() &&
+                       !item("createEffort")->isVisible() && item("createStart")->property("text") == "Create anyway" && item("createStart")->isEnabled();
+            })) return false;
+            if (!output.isEmpty()) capture().save(output + ".existing.png");
+            player.chooseTrack(false, 0);
+            if (!until("no subtitles on screen for the form", [&] { return MediaExtraction::selectedTrack(player.subtitleTracks).isEmpty(); })) return false;
+            creation->setTarget("en");
+            if (!until("the form offers to turn on subtitles that are off", [&] {
+                return notice("title") == "This video already has English subtitles" && item("createExistingAction")->isVisible();
+            })) return false;
+            QMetaObject::invokeMethod(item("createExistingAction"), "clicked");
+            if (!until("turning them on closes the form", [&] {
+                return !dialog->property("visible").toBool() && MediaExtraction::selectedTrack(player.subtitleTracks).value("trackId").toInt() == original;
+            })) return false;
+            QMetaObject::invokeMethod(&root, "openCreation");
+            if (!until("the form opens again for the usual language", [&] { return showing() && creation->target() == "es" && !item("createExisting")->isVisible(); })) return false;
             if (item("createDetector")->isVisible()) return false;
             // The same subtitles without their label.
             auto bare = player.subtitleTracks[0].toMap();
@@ -126,6 +148,13 @@
                 return offer->isVisible() && item("createLanguage")->isVisible() && item("createDetectorDownload")->isEnabled() &&
                        text.contains("GitHub") && text.contains("one-time download") && creation->language() == "auto";
             })) return false;
+            // Only a language that someone chose looks like a choice.
+            const auto written = [&] { return item("createLanguageInput")->property("displayText").toString(); };
+            if (written() != "Auto" || !item("createLanguageHint")->isVisible()) { qCritical() << "FAIL the language field starts as" << written(); return false; }
+            creation->setLanguage("ja");
+            if (!until("a chosen language is in the field", [&] { return written() == "Japanese" && !item("createDetector")->isVisible(); })) return false;
+            creation->setLanguage("auto");
+            if (!until("the field goes back to Auto", [&] { return written() == "Auto" && item("createDetector")->isVisible(); })) return false;
             if (!output.isEmpty()) capture().save(output + ".unlabeled.png");
             creation->setMedia(sample, true, player.audioTracks, player.subtitleTracks);
             if (!until("a label makes the detector unnecessary", [&] { return !item("createDetector")->isVisible() && creation->language() == "en"; })) return false;
