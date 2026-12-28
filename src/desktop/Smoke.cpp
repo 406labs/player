@@ -3,6 +3,7 @@
 #include "AppIcon.h"
 #include "OnlineSubtitlesChecks.h"
 #include "LocalTranscription.h"
+#include "SubtitleBatch.h"
 #include "SubtitleCreation.h"
 #include "MediaExtraction.h"
 #include "ClipExport.h"

@@ -1,2 +1,3 @@
 *.sh text eol=lf
 VERSION.txt text eol=lf
+language/cld2-files.txt text eol=lf

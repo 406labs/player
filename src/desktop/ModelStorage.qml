@@ -8,7 +8,7 @@ PanelPopup {
     id: panel
     readonly property var models: {
         const found = []
-        for (const manager of [transcriptionModels, translationModels])
+        for (const manager of [transcriptionModels, translationModels, languageModels])
             for (const entry of manager.items) if (entry.managed || entry.link) found.push({manager: manager, entry: entry})
         return found
     }
@@ -31,6 +31,7 @@ PanelPopup {
         list.contentY = 0
         transcriptionModels.refresh()
         translationModels.refresh()
+        languageModels.refresh()
     }
 
     contentItem: Item {
@@ -108,7 +109,7 @@ PanelPopup {
                                 SettingsText {
                                     objectName: "modelPurpose-" + row.entry.id
                                     secondary: true
-                                    text: row.manager === translationModels ? qsTr("Translation")
+                                    text: row.manager === translationModels ? qsTr("Translation") : row.manager === languageModels ? qsTr("Language detection")
                                         : row.entry.detector ? qsTr("Extra pass for missed dialogue") : qsTr("Transcription")
                                 }
                                 Row {

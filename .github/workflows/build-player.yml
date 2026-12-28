@@ -53,6 +53,16 @@ jobs:
           path: .ccache
           key: ccache-${{ matrix.os }}/${{ github.sha }}
           restore-keys: ccache-${{ matrix.os }}/
+      # GitHub sometimes refuses to send CLD2's source files, so builds keep them for the next
+      # ones, tags included. It's one set of 1 MB for every runner. Wherever a file comes from,
+      # Cld2.cmake checks it against the list that names this cache.
+      - name: Restore CLD2's source files
+        id: cld2
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: src/desktop/build/cld2-*
+          key: cld2-${{ hashFiles('src/desktop/language/cld2-files.txt') }}
+          enableCrossOsArchive: true
       - name: Match the tag to the packaged version
         if: github.ref_type == 'tag'
         shell: bash
@@ -96,8 +106,8 @@ jobs:
               ccache --show-stats
               python3 update/rehearse.py preview Linux "$RUNNER_ARCH"
             '
-          # The container wrote the cache as root. Saving it runs as the runner's user.
-          sudo chown -R "$(id -u):$(id -g)" "$CCACHE_DIR"
+          # The container wrote the caches as root. Saving them runs as the runner's user.
+          sudo chown -R "$(id -u):$(id -g)" "$CCACHE_DIR" build/cld2-*
       - name: Install and remove the DEB in a clean Ubuntu container
         if: runner.os == 'Linux'
         working-directory: src/desktop
@@ -122,6 +132,7 @@ jobs:
               /usr/bin/player-translate --version
               grep -Fq llama.cpp /usr/share/doc/player/copyright
               grep -Fq whisper.cpp /usr/share/doc/player/copyright
+              grep -Fq cld2 /usr/share/doc/player/copyright
               test -s /usr/share/thumbnailers/player-audio.thumbnailer
               python3 -B linux/test_emblem.py /usr/share/applications/player.desktop /usr/share/nautilus-python/extensions
               PLAYER_QT_SOAK_SECONDS="$INSTALLED_SOAK" xvfb-run -a bash smoke.sh /usr/bin/player
@@ -175,6 +186,13 @@ jobs:
         with:
           path: .ccache
           key: ccache-${{ matrix.os }}/${{ github.sha }}
+      # A key can't be saved twice, so only a complete set is kept. Without one there's no library.
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ !cancelled() && steps.cld2.outputs.cache-hit != 'true' && hashFiles('src/desktop/build/libcld2.a') != '' }}
+        with:
+          path: src/desktop/build/cld2-*
+          key: ${{ steps.cld2.outputs.cache-primary-key }}
+          enableCrossOsArchive: true
       # The upgrade rehearsal and the installer checks take about 3 minutes and test the
       # packaging and update scripts. Pull requests run them only when they change those.
       - name: Decide whether to rehearse Windows upgrades

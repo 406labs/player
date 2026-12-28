@@ -300,7 +300,7 @@ APPIMAGE_EXTRACT_AND_RUN=1 "$work/linuxdeploy" --appdir "$app" --deploy-deps-onl
     --library "$lib/libjack.so.0" --library "$lib/libusb-1.0.so.0"
 doc=$app/usr/share/doc
 mkdir -p "$doc"/{player,mpv,ffmpeg,dav1d,libplacebo,libdisplay-info,chromaprint,librist,libjxl,highway,libva}
-cp "$here/../../LICENSE" "$build/whisper-LICENSE.txt" "$build/translate-LICENSE.txt" "$doc/player/"
+cp "$here/../../LICENSE" "$build/whisper-LICENSE.txt" "$build/translate-LICENSE.txt" "$build/language-LICENSE.txt" "$doc/player/"
 cp /usr/share/doc/fonts-noto-cjk/copyright "$doc/player/NotoSansCJK-LICENSE.txt"
 cp "$work/mpv-$mpv"/{Copyright,LICENSE.GPL,LICENSE.LGPL} "$doc/mpv/"
 cp "$work/ffmpeg-$ffmpeg"/{LICENSE.md,COPYING.GPLv3} "$doc/ffmpeg/"
