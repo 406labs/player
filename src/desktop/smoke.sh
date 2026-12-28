@@ -194,6 +194,41 @@ Before the doors
 The second door
 SUBTITLES
 cp "$tmp/Sync/Bursts.srt" "$tmp/Sync/Silent.srt"
+# Two subtitle tracks at once: episodes with English and Spanish lines, the last with English only,
+# and six minutes of speech-band bursts with a few English lines in time, too few to check on
+# their own, and a Spanish sidecar from another release with every line 2 s late.
+mkdir -p "$tmp/Dual/Episodes" "$tmp/Dual/Late"
+dual() {
+  printf '1\n00:00:00,000 --> 00:00:12,000\n%s\n' "$1" > "$tmp/Dual/$2"
+}
+dual 'BOTTOM ENGLISH LINE' english.srt
+dual 'TOP SPANISH LINE' spanish.srt
+for number in 1 2; do
+  ffmpeg -nostdin -loglevel error -i "$tmp/Episode 2.mkv" -i "$tmp/Dual/english.srt" -i "$tmp/Dual/spanish.srt" \
+    -map 0:v -map 0:a:0 -map 1:s -map 2:s -metadata:s:s:0 language=eng -metadata:s:s:1 language=spa -disposition:s:0 default \
+    -c:v copy -c:a copy -c:s srt "$tmp/Dual/Episodes/Episode $number.mkv"
+done
+ffmpeg -nostdin -loglevel error -i "$tmp/Episode 2.mkv" -i "$tmp/Dual/english.srt" \
+  -map 0:v -map 0:a:0 -map 1:s -metadata:s:s:0 language=eng -disposition:s:0 default -c:v copy -c:a copy -c:s srt "$tmp/Dual/Episodes/Episode 3.mkv"
+rm "$tmp/Dual/english.srt" "$tmp/Dual/spanish.srt"
+awk -v main="$tmp/Dual/main.srt" -v late="$tmp/Dual/Late/Show.es.srt" -v expr="$tmp/dual-expr.txt" 'function stamp(s) {
+    return sprintf("%02d:%02d:%02d,%03d", int(s / 3600), int(s / 60) % 60, int(s) % 60, int((s - int(s)) * 1000))
+  }
+  BEGIN {
+    srand(29); t = 3; n = 0; printf "0.6*sin(2*PI*700*t)*(" > expr
+    while (t < 356) {
+      len = 1 + rand() * 2.5; n++
+      if (n % 8 == 1) printf "%d\n%s --> %s\nLine %d\n\n", n, stamp(t), stamp(t + len), n > main
+      printf "%d\n%s --> %s\nLinea %d\n\n", n, stamp(t + 2), stamp(t + len + 2), n > late
+      printf "between(t\\,%.3f\\,%.3f)+", t, t + len > expr
+      t += len + 0.4 + rand() * 5
+    }
+    printf "0):s=16000:d=360" > expr
+  }'
+ffmpeg -nostdin -loglevel error -f lavfi -i 'color=gray:size=64x36:rate=1:duration=360' -f lavfi -i "aevalsrc=$(cat "$tmp/dual-expr.txt")" \
+  -i "$tmp/Dual/main.srt" -map 0:v -map 1:a -map 2:s -metadata:s:s:0 language=eng \
+  -c:v libx264 -preset ultrafast -pix_fmt yuv420p -c:a flac -c:s srt "$tmp/Dual/Late/Show.mkv"
+rm "$tmp/Dual/main.srt" "$tmp/dual-expr.txt"
 # Steady tones for crossfade. Every file in a folder sounds different.
 mkdir -p "$tmp/Blend/Short" "$tmp/Blend/Broken" "$tmp/Blend/Hidden" "$tmp/Blend/Cut" "$tmp/Blend/Gone"
 tone() { ffmpeg -nostdin -loglevel error -f lavfi -i "aevalsrc=0.8*sin(2*PI*$1*t):s=48000:d=$2" "$3"; }

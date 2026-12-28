@@ -11,6 +11,7 @@
 #include "FinderTracking.h"
 #include <QFile>
 #include "SubtitleSync.h"
+#include "SecondSubtitles.h"
 #include "Playback.h"
 #include "History.h"
 #include "Navigation.h"
@@ -2535,6 +2536,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             })) return false;
             subtitles->setAutoFix(false);
         }
+#include "DualSubtitlesChecks.inc"
         const auto intro = QFileInfo(originalFile).dir().filePath("Season 2/Intro.mkv");
         player.open(intro);
         if (!until("chapters named Intro and Outro mark nothing to skip", [&] {

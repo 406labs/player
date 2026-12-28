@@ -1,0 +1,248 @@
+        {
+            // A second subtitle track shows at the top, keeps its own timing fixes and comes back by language.
+            auto *tools = root.findChild<QObject *>("tools");
+            auto *popup = tools ? tools->property("contentItem").value<QQuickItem *>() : nullptr;
+            auto *second = qobject_cast<SecondSubtitles *>(qmlContext(&root)->contextProperty("secondSubtitles").value<QObject *>());
+            auto *mainSync = qobject_cast<SubtitleSync *>(qmlContext(&root)->contextProperty("subtitleSync").value<QObject *>());
+            if (!tools || !popup || !second || !mainSync) return false;
+            QSettings settings;
+            const auto mainChoice = settings.value("trackChoices/subtitles");
+            const QDir dual(QFileInfo(originalFile).dir().filePath("Dual"));
+            const auto episode = [&](int number) { return dual.filePath(QString("Episodes/Episode %1.mkv").arg(number)); };
+            // Repeater delegates belong to the visual tree, not the popup's QObject tree.
+            const auto menuRow = [&](const QString &name) -> QQuickItem * {
+                auto pending = popup->childItems();
+                while (!pending.isEmpty()) {
+                    auto *child = pending.takeLast();
+                    if (child->objectName() == name) return child;
+                    pending.append(child->childItems());
+                }
+                return nullptr;
+            };
+            const auto visibleRows = [&] {
+                QStringList names;
+                auto pending = popup->childItems();
+                while (!pending.isEmpty()) {
+                    auto *child = pending.takeFirst();
+                    if (!child->isVisible()) continue;
+                    if (child->inherits("QQuickItemDelegate")) names << child->property("text").toString();
+                    pending.append(child->childItems());
+                }
+                return names;
+            };
+            const auto closeTools = [&] {
+                QMetaObject::invokeMethod(tools, "close");
+                return until("the subtitle menu closes", [&] { return !tools->property("visible").toBool(); });
+            };
+            const auto trackId = [&](const QString &language) {
+                for (const auto &entry : std::as_const(player.subtitleTracks))
+                    if (entry.toMap()["lang"].toString() == language) return entry.toMap()["trackId"].toInt();
+                return 0;
+            };
+            const auto mpvTrack = [&](const char *property) {
+                char *value = mpv_get_property_string(player.handle(), property);
+                const QString text = value ? QString::fromUtf8(value) : QString();
+                mpv_free(value);
+                return text;
+            };
+            const auto mpvNumber = [&](const char *property) {
+                double value = -1;
+                mpv_get_property(player.handle(), property, MPV_FORMAT_DOUBLE, &value);
+                return value;
+            };
+            // Subtitle glyphs are white. The test video has none.
+            const auto whiteRows = [&](double from, double to) {
+                const auto im = capture();
+                const auto area = video->mapRectToScene(video->boundingRect());
+                int count = 0;
+                for (int y = int(area.top() + area.height() * from); y < int(area.top() + area.height() * to); ++y)
+                    for (int x = int(area.left()); x < int(area.right()); x += 2) {
+                        const auto pixel = im.pixelColor(x, y);
+                        if (pixel.red() > 220 && pixel.green() > 220 && pixel.blue() > 220) ++count;
+                    }
+                return count;
+            };
+
+            // A file with one subtitle track shows exactly the menu it always has.
+            player.open(episode(3));
+            if (!until("a file with one subtitle track opens", [&] {
+                return player.loaded && player.mediaPath() == episode(3) && player.subtitleTracks.size() == 1;
+            })) return false;
+            click(item("ccButton"), .5);
+            if (!until("with one track the subtitle menu has no second subtitle", [&] {
+                auto *row = menuRow("secondSubtitle");
+                const auto rows = visibleRows();
+                return tools->property("visible").toBool() && row && !row->isVisible() && !rows.isEmpty()
+                    && rows.first() == "Subtitles off" && !rows.join('\n').contains("Second");
+            })) return false;
+            if (!closeTools()) return false;
+            if (!until("with the second subtitle off, sync shows the main track and nothing new is saved", [&] {
+                return player.secondSubtitleId() == 0 && mpvTrack("secondary-sid") == "no" && mainSync->hasTrack()
+                    && second->fixStateValue() == 0 && PlaybackStore().load(episode(3)).secondSubtitleKey.isEmpty();
+            })) return false;
+
+            // English stays at the bottom and Spanish joins it at the top.
+            player.open(episode(1));
+            if (!until("a file with English and Spanish subtitles opens with one of them", [&] {
+                return player.loaded && player.mediaPath() == episode(1) && player.subtitleTracks.size() == 2
+                    && player.secondSubtitleId() == 0 && player.position > .3;
+            })) return false;
+            if (!player.paused) player.togglePause();
+            player.chooseTrack(false, trackId("eng"));
+            click(item("ccButton"), .5);
+            if (!until("the subtitle menu offers a second subtitle, Off", [&] {
+                auto *row = menuRow("secondSubtitle");
+                return tools->property("visible").toBool() && row && row->isVisible()
+                    && row->property("text").toString().startsWith("Second subtitle: Off");
+            })) return false;
+            click(menuRow("secondSubtitle"), .5);
+            const QString spanishRow = "second" + QString::number(trackId("spa"));
+            const QString englishRow = "second" + QString::number(trackId("eng"));
+            if (!until("the second subtitle page lists every track except the main one", [&] {
+                auto *off = menuRow("secondOff"), *spanish = menuRow(spanishRow), *english = menuRow(englishRow);
+                return off && off->isVisible() && off->property("highlighted").toBool() && spanish && spanish->isVisible()
+                    && english && !english->isVisible();
+            })) return false;
+            if (!output.isEmpty()) capture().save(output + ".second-subtitle-menu.png");
+            click(menuRow(spanishRow), .5);
+            if (!until("choosing Spanish shows it at the top with English at the bottom", [&] {
+                return !tools->property("visible").toBool() && player.secondSubtitleId() == trackId("spa")
+                    && mpvTrack("secondary-sid").toInt() == trackId("spa") && mpvTrack("sid").toInt() == trackId("eng")
+                    && card("cc", "Second subtitle · " + player.subtitleTracks.at(1).toMap()["label"].toString())
+                    && whiteRows(0, .3) > 30 && whiteRows(.7, 1) > 30;
+            })) return false;
+            if (!output.isEmpty()) capture().save(output + ".two-subtitles.png");
+            if (!until("the main track and the subtitle menu are unchanged by the second one", [&] {
+                return player.subtitleTracks.at(0).toMap()["selected"].toBool() && !player.subtitleTracks.at(1).toMap()["selected"].toBool()
+                    && player.subtitleTracks.at(1).toMap()["secondary"].toBool()
+                    && PlaybackStore().load(episode(1)).secondSubtitleKey == player.subtitleTracks.at(1).toMap()["key"].toString();
+            })) return false;
+            // Picture in picture keeps the top line clear of the band notices use while the controls show.
+            QMetaObject::invokeMethod(&root, "toggleCompact");
+            if (!until("in picture in picture with the controls showing, the top line moves down", [&] {
+                const double clearance = qualityPrefs->property("topClearance").toDouble();
+                return root.property("compact").toBool() && clearance > 0 && std::abs(mpvNumber("secondary-sub-pos") - clearance) < .001;
+            })) return false;
+            if (!output.isEmpty()) capture().save(output + ".two-subtitles-pip.png");
+            root.setProperty("controlsIdle", true);
+            if (!until("with the controls hidden, the top line returns to the top", [&] {
+                return std::abs(mpvNumber("secondary-sub-pos")) < .001;
+            })) return false;
+            QMetaObject::invokeMethod(&root, "toggleCompact");
+            if (!until("back from picture in picture with both lines", [&] {
+                return !root.property("compact").toBool() && std::abs(mpvNumber("secondary-sub-pos")) < .001
+                    && whiteRows(0, .3) > 30 && whiteRows(.7, 1) > 30;
+            })) return false;
+            // Choosing the second track as the main one turns the second subtitle off.
+            player.chooseTrack(false, trackId("spa"));
+            if (!until("the main track can't also be the second one", [&] {
+                return player.secondSubtitleId() == 0 && mpvTrack("secondary-sid") == "no" && mpvTrack("sid").toInt() == trackId("spa");
+            })) return false;
+            player.chooseTrack(false, trackId("eng"));
+            player.chooseSecondTrack(trackId("spa"));
+            if (!until("Spanish is the second subtitle again", [&] { return player.secondSubtitleId() == trackId("spa"); })) return false;
+
+            // The next episode picks Spanish again, and one without Spanish starts with it off.
+            player.stepEpisode(1);
+            if (!until("the next episode opens with Spanish as the second subtitle", [&] {
+                return player.loaded && player.mediaPath() == episode(2) && player.secondSubtitleId() == trackId("spa")
+                    && player.secondSubtitleId() > 0 && mpvTrack("secondary-sid").toInt() == trackId("spa")
+                    && mpvTrack("sid").toInt() == trackId("eng");
+            })) return false;
+            player.stepEpisode(1);
+            if (!until("an episode without Spanish opens with the second subtitle off", [&] {
+                return player.loaded && player.mediaPath() == episode(3) && player.secondSubtitleId() == 0
+                    && mpvTrack("secondary-sid") == "no" && settings.value("trackChoices/secondSubtitles").toMap().value("language").toString() == "es";
+            })) return false;
+            player.open(episode(1));
+            if (!until("the first episode remembers its own second subtitle", [&] {
+                return player.loaded && player.mediaPath() == episode(1) && player.secondSubtitleId() == trackId("spa");
+            })) return false;
+
+            // A second track from another release, 2 s late, is offered its own fix.
+            const auto late = dual.filePath("Late/Show.mkv");
+            player.open(late);
+            if (!until("the late release opens with English and the Spanish sidecar", [&] {
+                return player.loaded && player.mediaPath() == late && trackId("eng") > 0 && trackId("es") > 0;
+            })) return false;
+            player.chooseTrack(false, trackId("eng"));
+            player.chooseSecondTrack(trackId("es"));
+            auto *fix = item("fixSecondSubtitles");
+            auto *dismiss = item("dismissSecondSubtitleFix");
+            auto *mainFix = item("fixSubtitles");
+            if (!fix || !dismiss || !mainFix) return false;
+            if (!until("the late second track is offered its own fix", [&] {
+                return player.secondSubtitleId() == trackId("es") && second->fixStateValue() == 1 && fix->isVisible() && dismiss->isVisible()
+                    && fix->property("text") == "Fix Top Subtitles" && second->fixSummary().startsWith("These subtitles")
+                    && !mainFix->isVisible() && mainSync->fixStateValue() == 0;
+            }, nullptr, 60000)) return false;
+            if (!output.isEmpty()) capture().save(output + ".fix-top-subtitles.png");
+            const auto englishKey = player.subtitleTracks.at(0).toMap()["key"].toString();
+            click(fix, .5);
+            if (!until("fixing the top line moves only the second track", [&] {
+                const auto record = PlaybackStore().load(late);
+                const auto saved = record.subtitleTiming(record.secondSubtitleKey);
+                const auto main = record.subtitleTiming(englishKey);
+                return second->fixStateValue() == 2 && fix->property("text") == "Undo Fix" && !dismiss->isVisible()
+                    && std::abs(second->timing().videoTime(180, 180) - 178) < .3 && std::abs(saved.offset - second->timing().offset) < 1e-9
+                    && main.offset == 0 && main.rate == 1 && main.shifts.isEmpty()
+                    && player.timing().offset == 0 && player.subtitleDelay == 0 && mpvNumber("sub-delay") == 0
+                    && player.secondSubtitleId() == trackId("es") && mpvTrack("secondary-sid").toInt() != trackId("es");
+            })) return false;
+            click(fix, .5);
+            if (!until("Undo restores the second track's timing and stops the offer", [&] {
+                const auto record = PlaybackStore().load(late);
+                return second->fixStateValue() == 0 && !fix->isVisible() && second->timing().offset == 0
+                    && record.subtitleTiming(record.secondSubtitleKey).offset == 0
+                    && mpvTrack("secondary-sid").toInt() == trackId("es");
+            })) return false;
+            {
+                // The top line keeps its own timing while the main track plays at another speed, which mpv applies to both lines.
+                QFile sidecar(dual.filePath("Late/Show.es.srt"));
+                if (!sidecar.open(QIODevice::ReadOnly)) return false;
+                const auto lines = SubtitleTiming::parseSrt(sidecar.readAll());
+                // The test video has a frame a second, so pick a line around a whole second.
+                SubtitleCue line{0, 0, {}};
+                double at = 0;
+                for (qsizetype i = 20; i < lines.size() && line.text.isEmpty(); ++i) {
+                    const auto &candidate = lines.at(i);
+                    const double from = second->timing().videoTime(candidate.start, candidate.start);
+                    const double to = second->timing().videoTime(candidate.end, candidate.start);
+                    at = std::ceil(from + .4);
+                    if (at < to - .4) line = candidate;
+                }
+                if (line.text.isEmpty()) return false;
+                if (!player.paused) player.togglePause();
+                for (const char *speed : {"1.25", "1"}) {
+                    mpv_set_property_string(player.handle(), "sub-speed", speed);
+                    player.seek(at);
+                    const QString name = QString("at main subtitle speed %1 the top line keeps its own timing").arg(speed);
+                    if (!until(name.toUtf8().constData(), [&] {
+                        return std::abs(player.position - at) < .2 && mpvTrack("secondary-sub-text") == line.text.trimmed();
+                    })) return false;
+                }
+            }
+            // With fixes applied automatically, the second track is fixed on its own too.
+            const auto secondKey = PlaybackStore().load(late).secondSubtitleKey;
+            settings.remove("subtitles/fixDismissed/" + QCryptographicHash::hash((late + '\n' + secondKey).toUtf8(),
+                                                                                 QCryptographicHash::Sha256).toHex());
+            mainSync->setAutoFix(true);
+            player.open(episode(3));
+            if (!until("another file opens before the late release again", [&] { return player.loaded && player.mediaPath() == episode(3); })) return false;
+            player.open(late);
+            if (!until("automatic fixes move the top line on their own and still offer Undo", [&] {
+                return player.loaded && player.mediaPath() == late && player.secondSubtitleId() == trackId("es")
+                    && second->fixStateValue() == 2 && fix->isVisible() && std::abs(second->timing().videoTime(180, 180) - 178) < .3
+                    && player.timing().offset == 0 && mainSync->fixStateValue() == 0;
+            }, nullptr, 60000)) return false;
+            mainSync->setAutoFix(false);
+            player.chooseSecondTrack(0);
+            if (!until("the second subtitle turns off", [&] {
+                return player.secondSubtitleId() == 0 && mpvTrack("secondary-sid") == "no"
+                    && PlaybackStore().load(late).secondSubtitleKey == "off" && !settings.contains("trackChoices/secondSubtitles");
+            })) return false;
+            // Later checks expect playback, as a newly opened file has.
+            if (player.paused) player.togglePause();
+            if (mainChoice.isValid()) settings.setValue("trackChoices/subtitles", mainChoice);
+            else settings.remove("trackChoices/subtitles");
+        }
