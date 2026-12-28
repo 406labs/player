@@ -77,6 +77,24 @@ jobs:
       - name: Check the complete updater asset set
         if: github.event_name != 'pull_request'
         run: bash src/desktop/update/verify-release.sh dist
+      # Every release carries the language detector its version downloads. Only a cache saved on
+      # main is there for the next tag.
+      - name: Look up the language detector
+        if: github.event_name != 'pull_request'
+        id: detector
+        run: echo "checksum=$(bash src/desktop/update/language-file.sh --checksum)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.event_name != 'pull_request'
+        with:
+          path: language-file
+          key: player-languages-${{ steps.detector.outputs.checksum }}
+      - name: Keep the language detector for the next release
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash src/desktop/update/language-file.sh language-file ||
+            echo "::notice::No published release has this language detector yet. The draft job also looks in draft releases."
 
   draft:
     if: (github.event_name == 'push' && github.ref_type == 'tag') || (github.event_name == 'workflow_dispatch' && inputs.draft)
@@ -93,6 +111,19 @@ jobs:
           pattern: player-*
           merge-multiple: true
           path: dist
+      - name: Look up the language detector
+        id: detector
+        run: echo "checksum=$(bash src/desktop/update/language-file.sh --checksum)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: language-file
+          key: player-languages-${{ steps.detector.outputs.checksum }}
+      # Player checks this file against the checksum it was built with, so a release without the
+      # right one would have a download that never works. This job can read draft releases.
+      - name: Get the language detector
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash src/desktop/update/language-file.sh language-file
       - name: Prepare a draft for manual review
         working-directory: dist
         env:
@@ -120,4 +151,4 @@ jobs:
           notes="$changes"$'\n\n### Install\n\n'"$notes"
           shopt -s nullglob
           gh release create "$tag" --title "$title" --target "$GITHUB_SHA" --notes "$notes" \
-            "${flags[@]}" ./*.zip ./*.msi ./*.dmg ./*.deb ./*.AppImage ./*.sha256
+            "${flags[@]}" ./*.zip ./*.msi ./*.dmg ./*.deb ./*.AppImage ./*.sha256 ../language-file/player-languages.tar
