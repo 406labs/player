@@ -10,8 +10,8 @@
 #define CHECK(test) do { if (!(test)) { qCritical() << __LINE__ << #test; return 1; } } while (false)
 
 // 150 seconds of 8 kHz mono, with a tone for half of every few seconds.
-static bool wave(const QString &path, double pitch) {
-    constexpr int rate = 8000, seconds = 150;
+static bool wave(const QString &path, double pitch, int seconds = 150) {
+    constexpr int rate = 8000;
     QByteArray samples(rate * seconds * 2, Qt::Uninitialized);
     for (int i = 0; i < rate * seconds; ++i) {
         const double t = double(i) / rate;
@@ -61,12 +61,18 @@ int main(int argc, char **argv) {
     CHECK(!cached);
     CHECK(wait([&] { return cached; }) && speech.passes() == 1);
 
+    // A file replaced at the same path is read again.
+    CHECK(wave(first, 500, 160));
+    bool fresh = false;
+    CHECK(speech.listen(first, track(first), 0, &receiver, [&](bool ok, const QList<float> &frames) { fresh = ok && frames.size() > a.size(); }));
+    CHECK(wait([&] { return fresh; }) && speech.passes() == 2);
+
     // One of two waiting can stop waiting, and the other still gets its answer.
     bool cancelled = false, kept = false;
     const auto gone = speech.listen(second, track(second), 0, &receiver, [&](bool, const QList<float> &) { cancelled = true; });
     CHECK(speech.listen(second, track(second), 0, &receiver, [&](bool ok, const QList<float> &) { kept = ok; }));
     speech.cancel(gone);
-    CHECK(wait([&] { return kept; }) && !cancelled && speech.passes() == 2);
+    CHECK(wait([&] { return kept; }) && !cancelled && speech.passes() == 3);
 
     // A pass nobody waits for any more stops, and answers nobody.
     bool answered = false;
@@ -77,7 +83,7 @@ int main(int argc, char **argv) {
     QElapsedTimer pause;
     pause.start();
     while (pause.elapsed() < 3000) QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
-    CHECK(!answered && speech.passes() == 3);
+    CHECK(!answered && speech.passes() == 4);
 
     // A track that isn't a local file isn't read.
     CHECK(!speech.listen(dir.filePath("missing.wav"), track(dir.filePath("missing.wav")), 0, &receiver, [](bool, const QList<float> &) {}));

@@ -490,10 +490,10 @@ bool Playback::pickTrack(bool audio, int id) {
     if ((audio || id) && index == tracks.size()) return false;
     const auto choice = id ? tracks.at(index).toMap() : QVariantMap{};
     // One track can't be shown twice, so the second subtitle makes way. Subtitles off turns off both lines.
-    if (!audio && (!id || id == secondSubtitleId()) && secondSubtitleId() && setSecondTrack(0)) {
+    if (!audio && (!id || id == secondSubtitleId()) && secondSubtitleId() && setSecondTrack(0))
         record.secondSubtitleKey = QStringLiteral("off");
-        if (!id) TrackPreferences::rememberSecond({});
-    }
+    // Also when this file has no second subtitle, so the next one doesn't show one alone.
+    if (!audio && !id) TrackPreferences::rememberSecond({});
     if (!selectTrack(audio, id)) return false;
     if (!audio) emit subtitleChosen();
     TrackPreferences::remember(audio, choice);
@@ -739,7 +739,10 @@ Playback::Tracks Playback::listTracks(const mpv_node &tracks) const {
             }
             if (type == "sub" && secondCopies.contains(external)) {
                 found.copies.insert(external, id);
-                if (selected && slot == 1) found.secondRendered = true;
+                if (selected && slot == 1) {
+                    found.secondRendered = true;
+                    found.secondCopy = external;
+                }
                 continue;
             }
             // "selected" stays the main track. The second subtitle has its own flag.
@@ -800,6 +803,7 @@ void Playback::readTracks(const mpv_node &tracks) {
     }
     // A retimed copy shows in place of the second track, which stays the viewer's choice.
     for (auto it = secondCopies.begin(); it != secondCopies.end(); ++it) it.value() = found.copies.value(it.key(), -1);
+    secondCopyShown = found.secondCopy;
     secondSubtitleKey = found.secondRendered ? secondSubtitleKey : found.secondKey;
     if (found.secondRendered) {
         for (auto &row : subtitleTracks) {
@@ -1339,6 +1343,7 @@ void Playback::resetMedia(const QString &opening) {
     secondSubtitleKey.clear();
     renderedSubtitleId = -1;
     secondCopies.clear();
+    secondCopyShown.clear();
     subtitleSpeed = 1;
     audioTracks.clear();
     subtitleTracks.clear();

@@ -267,6 +267,7 @@ private:
         bool video = false, cover = false, rendered = false, secondRendered = false;
         // mpv's ids of the second subtitle's retimed copies, by file.
         QHash<QString, int> copies;
+        QString secondCopy;
     };
     // Null when mpv can't start another player.
     Deck *addDeck();
@@ -360,6 +361,8 @@ private:
     int renderedSubtitleId = -1;
     // Retimed copies of the second subtitle and their mpv ids, -1 until mpv lists them. They stay out of the track list.
     QHash<QString, int> secondCopies;
+    // The copy mpv shows as the second subtitle, if any.
+    QString secondCopyShown;
     // mpv's subtitle speed, which also applies to the second subtitle.
     double subtitleSpeed = 1;
     bool setSecondTrack(int id);

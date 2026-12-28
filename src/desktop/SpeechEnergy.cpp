@@ -2,6 +2,8 @@
 #include "DriftDetect.h"
 #include "MediaExtraction.h"
 #include <QCoreApplication>
+#include <QDateTime>
+#include <QFileInfo>
 #include <QTimer>
 
 SpeechEnergy &SpeechEnergy::shared() {
@@ -25,7 +27,10 @@ quint64 SpeechEnergy::listen(const QString &media, const QVariantMap &track, dou
     const auto args = input(media, track, true);
     if (args.isEmpty()) return 0;
     const auto at = origin(track, startTime);
-    const QString key = args.join('\n') + '\n' + (at ? QString::number(*at, 'f', 6) : QStringLiteral("-"));
+    // A file replaced at the same path has other sound, so its size and time are part of the key.
+    const QFileInfo source(args.at(1));
+    const QString key = args.join('\n') + '\n' + (at ? QString::number(*at, 'f', 6) : QStringLiteral("-")) + '\n' +
+        QString::number(source.size()) + '\n' + QString::number(source.lastModified().toMSecsSinceEpoch());
     const quint64 ticket = ++tickets;
     const Waiter waiter{receiver, std::move(done)};
     if (key == lastKey) {

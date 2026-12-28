@@ -162,6 +162,16 @@
                 return player.loaded && player.mediaPath() == episode(3) && player.secondSubtitleId() == 0
                     && mpvTrack("secondary-sid") == "no" && settings.value("trackChoices/secondSubtitles").toMap().value("language").toString() == "es";
             })) return false;
+            // Subtitles off here, with no second subtitle to turn off, still keeps the next episode from showing one alone.
+            player.chooseTrack(false, 0);
+            if (!until("Subtitles off forgets the second language too", [&] {
+                return mpvTrack("sid") == "no" && !settings.contains("trackChoices/secondSubtitles");
+            })) return false;
+            player.open(episode(2));
+            if (!until("after Subtitles off, an episode with Spanish opens without a second subtitle", [&] {
+                return player.loaded && player.mediaPath() == episode(2) && player.position > .3
+                    && player.secondSubtitleId() == 0 && mpvTrack("secondary-sid") == "no";
+            })) return false;
             player.open(episode(1));
             if (!until("the first episode remembers its own second subtitle", [&] {
                 return player.loaded && player.mediaPath() == episode(1) && player.secondSubtitleId() == trackId("spa");
@@ -227,13 +237,18 @@
             }, nullptr, 60000)) return false;
             const auto englishKey = player.subtitleTracks.at(0).toMap()["key"].toString();
             const auto originalSecond = mpvTrack("secondary-sid");
+            const auto sidecarKey = player.subtitleTracks.at(1).toMap()["key"].toString();
             click(fix, .5);
-            // The copy is written and added without making the window wait for mpv.
-            if (mpvTrack("secondary-sid") != originalSecond) {
-                qCritical("FAIL applying a fix swaps the top line in later, not while the click is handled");
-                return false;
+            // The copy is written and added without making the window wait for mpv, and the fix
+            // is saved and announced only once mpv shows it.
+            {
+                const auto saved = PlaybackStore().load(late).subtitleTiming(sidecarKey);
+                if (mpvTrack("secondary-sid") != originalSecond || second->fixStateValue() != 1 || saved.offset != 0 || saved.rate != 1) {
+                    qCritical("FAIL applying a fix waits for mpv to show it before saving it, not while the click is handled");
+                    return false;
+                }
             }
-            qInfo("PASS applying a fix swaps the top line in later, not while the click is handled");
+            qInfo("PASS applying a fix waits for mpv to show it before saving it, not while the click is handled");
             if (!until("fixing the top line moves only the second track", [&] {
                 const auto record = PlaybackStore().load(late);
                 const auto saved = record.subtitleTiming(record.secondSubtitleKey);

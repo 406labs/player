@@ -4,6 +4,8 @@
 #include "MediaProcess.h"
 #include <QObject>
 #include <QTemporaryDir>
+#include <QTimer>
+#include <functional>
 #include <optional>
 
 class Playback;
@@ -43,12 +45,16 @@ private:
     QString dismissalKey() const;
     QString audioIdentity() const;
     QVariantMap track() const;
-    void commit(const SubtitleTiming &value);
+    void save(const SubtitleTiming &value);
     // mpv plays the second subtitle at the main track's speed too, so a copy makes up for it.
     bool needsCopy(const SubtitleTiming &value) const;
     void speedChanged();
     // Copies are written off the window's thread and swapped in once mpv lists them.
-    void render(const SubtitleTiming &value);
+    // `done` learns whether mpv shows the timing.
+    using Applied = std::function<void(bool shows)>;
+    void render(const SubtitleTiming &value, Applied done = {});
+    void finishRender(bool shows);
+    void select(int id);
     void adoptCopy();
     void dropCopy(const QString &path);
     void showOriginal();
@@ -61,8 +67,12 @@ private:
     QString checked;
     // The audio the current check or offer was made for.
     QString audio, offeredFor;
-    // The copy being added and the one shown.
-    QString pending, shown;
+    // The copy being added, the one mpv is asked to show, and the one it shows.
+    QString pending, selecting, shown;
+    // The timing on its way to the screen, and who waits for it.
+    std::optional<SubtitleTiming> target;
+    Applied whenApplied;
+    QTimer applyTimeout;
     unsigned renders = 0;
     int originalId = -1;
     SubtitleTiming current;
