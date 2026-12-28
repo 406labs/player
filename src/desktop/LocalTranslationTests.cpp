@@ -1,4 +1,5 @@
 #include "LocalTranslation.h"
+#include "CrashedJob.h"
 #include "SimulatedDetector.h"
 #include "TestWait.h"
 #include "WhisperProtocol.h"
@@ -139,6 +140,11 @@ int main(int argc, char **argv) {
     CHECK(until(idle) && models.resolve("index").path == modelFile);
     task.start(external, "en", "en");
     CHECK(idle() && !task.error().isEmpty());
+    if (willCrash()) {
+        task.start(external, "en", "es");
+        CHECK(crashDuringJob());
+    }
+    CHECK(removedAfterCrash(temp.filePath("crash"), "player-translate-"));
 
     const auto marker = temp.filePath("running");
     qputenv("PLAYER_TEST_TRANSLATE_MARKER", marker.toUtf8());

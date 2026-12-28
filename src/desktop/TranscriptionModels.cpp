@@ -279,6 +279,7 @@ void TranscriptionModels::stop(const QString &reason, const QString &elsewhere) 
     }
     WhisperProtocol::reap(std::exchange(probe, nullptr), this);
     part.reset();
+    staging.reset();
     failed = reason.isEmpty() ? QString() : replacing.isEmpty() ? active : replacing;
     active.clear();
     queue.clear();
@@ -435,8 +436,10 @@ void TranscriptionModels::nextDownload() {
         stop(tr("Free at least %1 on this disk and try again.").arg(sizeLabel(model.bytes)));
         return;
     }
-    part = std::make_unique<QTemporaryFile>(QDir(directory).filePath(".model-XXXXXX"));
-    if (!part->open()) { stop(tr("Couldn’t write to the model folder.")); return; }
+    // In the model folder, so that a finished download only has to be renamed.
+    staging = std::make_unique<JobFolder>(QDir(directory).filePath(".player-model-XXXXXX"));
+    part = std::make_unique<QTemporaryFile>(staging->filePath("XXXXXX"));
+    if (!staging->isValid() || !part->open()) { stop(tr("Couldn’t write to the model folder.")); return; }
     message = tr("Downloading %1…").arg(model.name);
     failure.clear();
     directions.clear();
@@ -476,6 +479,7 @@ void TranscriptionModels::nextDownload() {
         }
         part->setAutoRemove(false);
         part.reset();
+        staging.reset();
         remember(active, {path, m.sha, stampFor(path)}, false);
         nextDownload();
     });

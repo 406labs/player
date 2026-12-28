@@ -1,4 +1,5 @@
 #include "Updates.h"
+#include "CrashedJob.h"
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDateTime>
@@ -75,6 +76,7 @@ int main(int argc, char **argv) {
     app.setApplicationName("PlayerUpdateTests");
     QTemporaryDir settings;
     CHECK(settings.isValid());
+    const bool crashes = willCrash();
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settings.path());
     if (app.arguments().contains("--live")) {
@@ -197,6 +199,8 @@ int main(int argc, char **argv) {
     CHECK(!updates.takeAnnouncement());
     CHECK(!timer->isActive() && updates.available() == "3.0.0-beta.2");
     CHECK(network.requests.size() == 4 && network.requests.last().host() == "github.com");
+    if (crashes) CHECK(crashDuringJob());
+    CHECK(removedAfterCrash(settings.filePath("crash"), "player-qt-update-"));
     updates.cancel();
     CHECK(updates.phase() == "idle" && updates.available().isEmpty() && updates.notes().isEmpty());
     updates.setAutomatic(false);
@@ -212,8 +216,24 @@ int main(int argc, char **argv) {
         updates.check();
         CHECK(await("available"));
     }
+    // The installer still works in this folder after Player has quit, so the next start mustn't remove it.
+    network.payload = package;
+    JobFolder::notes = settings.filePath("notes");
+    const QDir notes(JobFolder::notes);
+    bool forgotten = false;
+    QObject::connect(&updates, &Updates::changed, &app, [&] { if (updates.phase() == "installing") forgotten = notes.isEmpty(); });
     updates.downloadUpdate();
+    CHECK(await("ready") && !notes.isEmpty());
+    // This test has no installer to run.
+    updates.install();
+    CHECK(await("error") && forgotten);
+    network.pages = {second};
+    updates.check();
+    CHECK(await("available"));
+    updates.downloadUpdate();
+    CHECK(!notes.isEmpty());
     updates.cancel();
+    CHECK(notes.isEmpty());
     QCoreApplication::processEvents();
     CHECK(updates.phase() == "idle");
     network.pages = {QJsonDocument(QJsonArray{row("4.0.0", {})}).toJson()};

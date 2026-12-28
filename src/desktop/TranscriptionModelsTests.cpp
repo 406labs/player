@@ -1,4 +1,5 @@
 #include "TranscriptionModels.h"
+#include "CrashedJob.h"
 #include "TestWait.h"
 #include <QCoreApplication>
 #include <QDir>
@@ -131,6 +132,11 @@ int main(int argc, char **argv) {
     }
     models.remove("silero");
     qputenv("PLAYER_TEST_MODEL_PROBE", "base");
+    if (willCrash()) {
+        models.download("small", false);
+        CHECK(crashDuringJob());
+    }
+    CHECK(removedAfterCrash(dir.filePath("crash"), ".player-model-"));
     models.download("small", false);
     CHECK(until([&] { return requests > 0; }));
     models.cancel();
@@ -143,6 +149,8 @@ int main(int argc, char **argv) {
     body = bytes;
     models.download("small", true);
     CHECK(until(idle) && models.error().isEmpty());
+    // Neither the stopped and failed downloads nor the finished one leave a folder behind.
+    CHECK(QDir(root).entryList(QDir::Dirs | QDir::Hidden | QDir::NoDotAndDotDot).isEmpty());
     const auto managed = models.resolve("small");
     CHECK(!managed.path.isEmpty() && managed.sha == digest && QFile::exists(managed.path));
     CHECK(models.missing("small", true).value("bytes").toLongLong() == 0);

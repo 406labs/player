@@ -6,6 +6,7 @@
 #include "DefaultPlayer.h"
 #include "LinuxIntegration.h"
 #include "DesktopMenus.h"
+#include "JobFolder.h"
 #include "History.h"
 #include "Navigation.h"
 #include "Preferences.h"
@@ -70,6 +71,7 @@
 #include <QStandardPaths>
 #include <clocale>
 #include <cstdio>
+#include <thread>
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
 #endif
@@ -849,6 +851,10 @@ int main(int argc, char **argv) {
     const auto stallLog = qEnvironmentVariable("PLAYER_QT_STALL_LOG");
     if (!stallLog.isEmpty())
         watchdog = std::make_unique<UiWatchdog>(stallLog, ui);
+    // Headless runs keep their own notes, so they never touch the folders of the Player you use.
+    JobFolder::notes = qEnvironmentVariable("PLAYER_QT_JOB_NOTES", smoke ? settings.filePath("jobs") : Profile::jobNotes());
+    // Nothing waits for this, not even quitting, because a drive may take long to answer.
+    std::thread(JobFolder::removeAbandoned).detach();
     if (offscreen) return runSmoke(context, surface, *control, *window, *ui, player, args.value("capture"), soakSeconds, benchmark);
     QObject::connect(&app, &QCoreApplication::aboutToQuit, &player, [&player] {
         player.settledPosition();

@@ -1,11 +1,11 @@
 #include "LocalTranslation.h"
+#include "JobFolder.h"
 #include "SubtitleSource.h"
 #include "SubtitleLanguage.h"
 #include "TranscriptionLanguage.h"
 #include "TranslationCues.h"
 #include "WhisperProcess.h"
 #include <QStandardPaths>
-#include <QTemporaryDir>
 #include <QUuid>
 #include <utility>
 
@@ -30,7 +30,7 @@ struct LocalTranslation::Job {
     TranscriptionModels::File model;
     bool select = true, certain = false;
     TranslationCues cues;
-    std::unique_ptr<QTemporaryDir> stage;
+    std::unique_ptr<JobFolder> stage;
 };
 
 LocalTranslation::LocalTranslation(TranscriptionModels &catalog, const PlaybackRecord &record, Attach attach,
@@ -191,7 +191,7 @@ bool LocalTranslation::identify() {
 void LocalTranslation::translate(const QByteArray &source) {
     if (!job->cues.read(source)) { stop(tr("No readable subtitle text. Choose a different track.")); return; }
     if (!identify()) return;
-    job->stage = std::make_unique<QTemporaryDir>(QDir::tempPath() + "/player-translate-XXXXXX");
+    job->stage = std::make_unique<JobFolder>(QDir::tempPath() + "/player-translate-XXXXXX");
     const auto data = job->cues.request();
     QFile input(job->stage->filePath("source.json"));
     if (data.size() > 10000000) { stop(tr("This subtitle track is too large to translate.")); return; }

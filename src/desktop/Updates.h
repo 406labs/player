@@ -1,13 +1,13 @@
 #pragma once
 
 #include "Installation.h"
+#include "JobFolder.h"
 #include "ReleaseNotes.h"
 #include <QCryptographicHash>
 #include <QFile>
 #include <QNetworkAccessManager>
 #include <QPointer>
 #include <QSet>
-#include <QTemporaryDir>
 #include <QTimer>
 #include <memory>
 
@@ -77,7 +77,7 @@ private:
     QSet<QString> announced;
     QPointer<QNetworkReply> reply;
     QByteArray page;
-    std::unique_ptr<QTemporaryDir> staging;
+    std::unique_ptr<JobFolder> staging;
     QFile download;
     QCryptographicHash hash{QCryptographicHash::Sha256};
 };

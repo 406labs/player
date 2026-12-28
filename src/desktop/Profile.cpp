@@ -393,6 +393,10 @@ Identity source() {
 
 QString models() { return location(active, QStandardPaths::AppLocalDataLocation) + "/Models"; }
 
+QString jobNotes() {
+    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/" + release().organization + "/Jobs";
+}
+
 QString credential() { return active.credential; }
 
 QStringList credentialFallbacks() {

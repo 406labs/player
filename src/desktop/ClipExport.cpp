@@ -452,7 +452,7 @@ void ClipExport::exportTo(const QString &directory, QString name, int mode, int 
 }
 
 void ClipExport::launch(const QString &directory) {
-    staging = std::make_unique<QTemporaryDir>(QDir(directory).filePath(".player-clip-XXXXXX"));
+    staging = std::make_unique<JobFolder>(QDir(directory).filePath(".player-clip-XXXXXX"));
     if (!staging->isValid()) {
         error = tr("Could not create a folder for this clip. %1").arg(staging->errorString());
         staging.reset();

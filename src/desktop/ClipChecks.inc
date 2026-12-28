@@ -51,10 +51,17 @@
             })) return false;
             if (!output.isEmpty()) capture().save(output + ".clip.png");
             const auto waits = [&] { return qobject_cast<Segments *>(qmlContext(&root)->contextProperty("segments").value<QObject *>())->isBusy(); };
+            const auto notes = [] { return QDir(JobFolder::notes).entryList(QDir::Files).size(); };
             const bool idle = !waits();
+            const auto before = notes();
             clips.exportTo(destination.path(), "Cut", 3, 1);
+            const auto during = notes();
             if (!idle || !clips.running() || !waits()) { qCritical("FAIL no episode is prepared during an export"); return false; }
             if (!until("export finished", [&] { return !clips.running() && !waits(); })) return false;
+            if (during != before + 1 || notes() != before) {
+                qCritical() << "FAIL a crash during an export would leave its folder" << before << during << notes();
+                return false;
+            }
             QFile srt(destination.filePath("Cut/Cut.srt"));
             const auto captions = srt.open(QFile::ReadOnly) ? srt.readAll() : QByteArray();
             if (!captions.contains("00:00:00,000 --> 00:00:01,000") || !captions.contains(QStringLiteral("“café”").toUtf8()) ||
