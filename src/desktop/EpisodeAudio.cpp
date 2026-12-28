@@ -265,6 +265,7 @@ static QList<Segment> describe(const Search &search, const Recording &source) {
         const auto span = exact.second ? exact : Span{start.value_or(found.span.first),end.value_or(found.span.second)};
         segments.append({span,kindOf(found.span,source.duration),start || span.first!=found.span.first,end || span.second!=found.span.second});
     }
+    separate(segments);
     return segments;
 }
 

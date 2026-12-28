@@ -44,6 +44,8 @@ public:
     bool isBusy() const { return busy; }
     // The next episode, while its segments are found in the background.
     QString preparing() const { return prepared; }
+    // Whether anything is still read or compared in the background, also when nothing waits for it any more.
+    bool working() const { return queue.activeThreadCount() > 0; }
 signals:
     void activeChanged();
     void rangesChanged();
@@ -55,10 +57,11 @@ private:
     void prepareNext();
     unsigned restart();
     void update();
+    bool correct(const EpisodeAudio::Segment &segment);
     void maintain(bool clearAll);
     bool visible(const EpisodeAudio::Segment &segment) const;
     EpisodeAudio::Span range(const EpisodeAudio::Segment &segment) const;
-    bool plays(const EpisodeAudio::Segment &segment, double framesBefore) const;
+    bool plays(const EpisodeAudio::Segment &segment, bool early) const;
     Playback &player;
     QString cache, older, key, dismissalKey;
     std::atomic_uint generation{0}, preparation{0};
@@ -73,6 +76,8 @@ private:
     QSet<QString> tried;
     QString prepared;
     bool ready = false, busy = false;
+    // The audio track in the file that was selected when it was looked at, or -1.
+    int stream = -1;
     // Times inside the breaks that are hidden, and inside the segments that were skipped.
     QVariantList breaks, skipped;
     double delay = 0;

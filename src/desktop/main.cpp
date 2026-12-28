@@ -736,11 +736,13 @@ int main(int argc, char **argv) {
         creation.setMedia(player.mediaPath(), player.hasVideo, player.audioTracks, player.subtitleTracks);
     };
     QObject::connect(&player, &Playback::mediaChanging, &transcription, &LocalTranscription::clear);
-    // What the user started comes before what Player prepares on its own.
+    // What the user started comes before what Player prepares on its own. Quitting stops an export, which still says so
+    // when the two others are already gone, so this stops listening before any of them goes.
+    QObject jobs;
     const auto setBusy = [&] { segments.setBusy(exporter.running() || creation.busy() || subtitleQueue.active()); };
-    QObject::connect(&exporter, &ClipExport::changed, &segments, setBusy);
-    QObject::connect(&creation, &SubtitleCreation::changed, &segments, setBusy);
-    QObject::connect(&subtitleQueue, &SubtitleQueue::changed, &segments, setBusy);
+    QObject::connect(&exporter, &ClipExport::changed, &jobs, setBusy);
+    QObject::connect(&creation, &SubtitleCreation::changed, &jobs, setBusy);
+    QObject::connect(&subtitleQueue, &SubtitleQueue::changed, &jobs, setBusy);
     QObject::connect(&player, &Playback::mediaChanging, &creation, &SubtitleCreation::clear);
     QObject::connect(&player, &Playback::subtitleChosen, &creation, &SubtitleCreation::subtitleChosen);
     QObject::connect(&player, &Playback::tracksChanged, &transcription, setSource);

@@ -110,6 +110,19 @@ static int edges() {
     // Both ends of a file count, by the same distance. In between, the picture decides.
     CHECK(fileEdge(0,hour) == 0. && fileEdge(2.4,hour) == 0. && !fileEdge(2.5,hour));
     CHECK(fileEdge(hour,hour) == hour && fileEdge(hour-2.4,hour) == hour && !fileEdge(hour-2.5,hour));
+    // Two segments never overlap. A cut decides where one ends and the other starts, or else the end of the first one.
+    const auto apart = [](Segment a, Segment b) {
+        QList<Segment> two{a,b};
+        separate(two);
+        return two;
+    };
+    const Segment first{{100,110},Kind::Break}, second{{107,117},Kind::Break};
+    const auto at = [](Segment s, bool start, bool end) { s.startCut = start; s.endCut = end; return s; };
+    CHECK((apart(first,second) == QList<Segment>{first,{{110,117},Kind::Break}}));
+    CHECK((apart(first,at(second,true,false)) == QList<Segment>{{{100,107},Kind::Break,false,true},at(second,true,false)}));
+    for (const bool start : {false,true})
+        CHECK((apart(at(first,false,true),at(second,start,true)) == QList<Segment>{at(first,false,true),{{110,117},Kind::Break,true,true}}));
+    CHECK((apart(first,{{110,117},Kind::Break}) == QList<Segment>{first,{{110,117},Kind::Break}}));
     return 0;
 }
 
