@@ -1,7 +1,9 @@
 #pragma once
 // Stands in for the transcription and translation helpers in tests, which start themselves with it.
 #include <QCryptographicHash>
+#include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -19,6 +21,13 @@ QByteArray readFile(const QString &path) {
 bool writeFile(const QString &path, const QByteArray &data) {
     QFile file(path);
     return file.open(QFile::WriteOnly) && file.write(data) == data.size();
+}
+
+// Makes this empty folder the one for temporary files, so a test can tell what was left there.
+// Windows ignores TMP for programs that run as the system account, and reads SystemTemp instead.
+bool useTemporaryFolder(const QString &path) {
+    for (const char *name : {"TMPDIR", "TMP", "TEMP", "SystemTemp"}) qputenv(name, QFile::encodeName(path));
+    return QDir().mkdir(path) && QFileInfo(QDir::tempPath()) == QFileInfo(path);
 }
 
 // PLAYER_TEST_CREATE says what to do.

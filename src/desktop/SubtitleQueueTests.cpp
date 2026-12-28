@@ -16,8 +16,7 @@ int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
     if (qEnvironmentVariableIsSet("PLAYER_TEST_CREATE")) return simulate();
     QTemporaryDir dir;
-    CHECK(dir.isValid() && QDir(dir.path()).mkdir("temp") && QDir(dir.path()).mkdir("Tides"));
-    for (const char *name : {"TMPDIR", "TEMP", "TMP"}) qputenv(name, QFile::encodeName(dir.filePath("temp")));
+    CHECK(dir.isValid() && useTemporaryFolder(dir.filePath("temp")) && QDir(dir.path()).mkdir("Tides"));
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());
     QCoreApplication::setOrganizationName("test");

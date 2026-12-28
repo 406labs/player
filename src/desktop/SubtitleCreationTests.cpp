@@ -18,8 +18,7 @@ int main(int argc, char **argv) {
     QTemporaryDir dir;
     CHECK(dir.isValid());
     // Jobs keep their files in a folder of our own, so what they leave behind can be counted.
-    CHECK(QDir(dir.path()).mkdir("temp"));
-    for (const char *name : {"TMPDIR", "TEMP", "TMP"}) qputenv(name, QFile::encodeName(dir.filePath("temp")));
+    CHECK(useTemporaryFolder(dir.filePath("temp")));
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());
     QCoreApplication::setOrganizationName("test");
