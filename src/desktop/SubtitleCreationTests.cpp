@@ -1,5 +1,6 @@
 #include "SubtitleCreation.h"
 #include <QCoreApplication>
+#include <QDir>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QProcess>
@@ -9,6 +10,7 @@
 #include <QTemporaryDir>
 #include <QThread>
 #include <cstdio>
+#include <tuple>
 #include <utility>
 
 #define CHECK(test) do { if (!(test)) { qCritical("Failure at %d: %s", __LINE__, #test); return 1; } } while (0)
@@ -72,6 +74,9 @@ int main(int argc, char **argv) {
     if (qEnvironmentVariableIsSet("PLAYER_TEST_CREATE")) return simulate();
     QTemporaryDir dir;
     CHECK(dir.isValid());
+    // Jobs keep their files in a folder of our own, so what they leave behind can be counted.
+    CHECK(QDir(dir.path()).mkdir("temp"));
+    for (const char *name : {"TMPDIR", "TEMP", "TMP"}) qputenv(name, QFile::encodeName(dir.filePath("temp")));
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());
     QCoreApplication::setOrganizationName("test");
@@ -356,6 +361,43 @@ int main(int argc, char **argv) {
     CHECK(until([&] { return creation.stage() == "Step 1 of 2" && creation.progress() > 0; }) && creation.timeLeft().isEmpty());
     creation.clear();
     CHECK(idle() && !transcription.busy() && texts.isEmpty());
+
+    // The steps someone sees, in order. Choosing a subtitle meanwhile keeps that choice.
+    fresh("jpn");
+    qputenv("PLAYER_TEST_CREATE", "normal");
+    QStringList seen;
+    const auto watching = QObject::connect(&creation, &SubtitleCreation::changed, &app, [&] {
+        const auto step = creation.busy() ? creation.stage() : QStringLiteral("done");
+        if (seen.isEmpty() || seen.last() != step) seen << step;
+    });
+    creation.start();
+    creation.subtitleChosen();
+    CHECK(until(idle) && created == 1 && texts.size() == 2 && shown().isEmpty());
+    CHECK(seen == QStringList({"", "Step 1 of 2", "Step 2 of 2", "done"}));
+    QObject::disconnect(watching);
+
+    // Opening another video stops the job at either step. What was finished stays with the
+    // first video, the second gets nothing, and no temporary files are left.
+    const auto other = dir.filePath("Other.mkv");
+    CHECK(QFile::copy(video, other));
+    const auto leftovers = [] { return QDir(QDir::tempPath()).entryList(QDir::AllEntries | QDir::NoDotAndDotDot); };
+    for (const auto &[mode, step, kept] : {std::tuple{"wait", "Step 1 of 2", 0}, {"wait-translate", "Step 2 of 2", 1}}) {
+        fresh("jpn");
+        CHECK(until([&] { return leftovers().isEmpty(); }));
+        qputenv("PLAYER_TEST_CREATE", mode);
+        creation.start();
+        CHECK(until([&] { return creation.stage() == step && creation.progress() > 0; }) && !leftovers().isEmpty());
+        translation.clear();
+        transcription.clear();
+        creation.clear();
+        translation.setSource(other, {});
+        transcription.setSource(other, true, 2, audio);
+        creation.setMedia(other, true, audio, {});
+        CHECK(idle() && !transcription.busy() && !translation.busy() && creation.error().isEmpty());
+        CHECK(creation.available() && creation.source() == "audio" && creation.target() == "es");
+        CHECK(until([&] { return leftovers().isEmpty(); }) && idle() && !created && texts.size() == kept);
+        CHECK(record.generatedSubtitles().size() == kept && transcription.resultPath().isEmpty());
+    }
 
     // Nobody knows the language until it's heard.
     fresh("und");
