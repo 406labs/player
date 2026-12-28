@@ -140,6 +140,7 @@ PanelPopup {
             Column {
                 visible: tools.tracks
                 ActionRow {
+                    objectName: "subtitlesOff"
                     visible: !tools.audio
                     text: qsTr("Subtitles off")
                     highlighted: !playback.subtitles || !playback.subtitleTracks.some(item => item.selected)

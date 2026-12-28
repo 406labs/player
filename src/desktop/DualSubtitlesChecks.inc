@@ -6,7 +6,7 @@
             auto *mainSync = qobject_cast<SubtitleSync *>(qmlContext(&root)->contextProperty("subtitleSync").value<QObject *>());
             if (!tools || !popup || !second || !mainSync) return false;
             QSettings settings;
-            const auto mainChoice = settings.value("trackChoices/subtitles");
+            const auto mainChoice = settings.value("trackChoices/subtitles"), audioChoice = settings.value("trackChoices/audio");
             const QDir dual(QFileInfo(originalFile).dir().filePath("Dual"));
             const auto episode = [&](int number) { return dual.filePath(QString("Episodes/Episode %1.mkv").arg(number)); };
             // Repeater delegates belong to the visual tree, not the popup's QObject tree.
@@ -159,6 +159,26 @@
                 return player.loaded && player.mediaPath() == episode(1) && player.secondSubtitleId() == trackId("spa");
             })) return false;
 
+            // Subtitles off in the menu turns off both lines, also when the file opens again.
+            click(item("ccButton"), .5);
+            if (!until("the subtitle menu offers Subtitles off", [&] {
+                auto *off = menuRow("subtitlesOff");
+                return tools->property("visible").toBool() && off && off->isVisible();
+            })) return false;
+            click(menuRow("subtitlesOff"), .5);
+            if (!until("Subtitles off hides the top line too", [&] {
+                return !tools->property("visible").toBool() && mpvTrack("sid") == "no" && mpvTrack("secondary-sid") == "no"
+                    && player.secondSubtitleId() == 0 && PlaybackStore().load(episode(1)).secondSubtitleKey == "off"
+                    && !settings.contains("trackChoices/secondSubtitles") && whiteRows(.7, 1) == 0;
+            })) return false;
+            player.open(episode(3));
+            if (!until("another episode opens", [&] { return player.loaded && player.mediaPath() == episode(3); })) return false;
+            player.open(episode(1));
+            if (!until("with subtitles off, the file opens with neither line", [&] {
+                return player.loaded && player.mediaPath() == episode(1) && player.position > .3 && mpvTrack("sid") == "no"
+                    && mpvTrack("secondary-sid") == "no" && player.secondSubtitleId() == 0;
+            })) return false;
+
             // A second track from another release, 2 s late, is offered its own fix.
             const auto late = dual.filePath("Late/Show.mkv");
             player.open(late);
@@ -177,8 +197,35 @@
                     && !mainFix->isVisible() && mainSync->fixStateValue() == 0;
             }, nullptr, 60000)) return false;
             if (!output.isEmpty()) capture().save(output + ".fix-top-subtitles.png");
+            // A check or an offer belongs to the audio it was made for.
+            if (player.audioTracks.size() != 2) return false;
+            const int speech = player.audioTracks.at(0).toMap()["trackId"].toInt(), silent = player.audioTracks.at(1).toMap()["trackId"].toInt();
+            player.chooseTrack(true, silent);
+            if (!until("another audio track withdraws the offer made for the first one", [&] {
+                return second->fixStateValue() == 0 && !fix->isVisible();
+            })) return false;
+            player.chooseTrack(true, speech);
+            if (!second->checking()) { qCritical("FAIL back on the speech the top line is checked again"); return false; }
+            qInfo("PASS back on the speech the top line is checked again");
+            player.chooseTrack(true, silent);
+            QElapsedTimer settled;
+            settled.start();
+            if (!until("a check stopped by another audio track offers nothing for it", [&] {
+                return !second->checking() && settled.elapsed() > 4000 && second->fixStateValue() == 0;
+            }, nullptr, 60000)) return false;
+            player.chooseTrack(true, speech);
+            if (!until("on the speech again, the fix is offered again", [&] {
+                return second->fixStateValue() == 1 && fix->isVisible();
+            }, nullptr, 60000)) return false;
             const auto englishKey = player.subtitleTracks.at(0).toMap()["key"].toString();
+            const auto originalSecond = mpvTrack("secondary-sid");
             click(fix, .5);
+            // The copy is written and added without making the window wait for mpv.
+            if (mpvTrack("secondary-sid") != originalSecond) {
+                qCritical("FAIL applying a fix swaps the top line in later, not while the click is handled");
+                return false;
+            }
+            qInfo("PASS applying a fix swaps the top line in later, not while the click is handled");
             if (!until("fixing the top line moves only the second track", [&] {
                 const auto record = PlaybackStore().load(late);
                 const auto saved = record.subtitleTiming(record.secondSubtitleKey);
@@ -243,6 +290,8 @@
             })) return false;
             // Later checks expect playback, as a newly opened file has.
             if (player.paused) player.togglePause();
+            if (audioChoice.isValid()) settings.setValue("trackChoices/audio", audioChoice);
+            else settings.remove("trackChoices/audio");
             if (mainChoice.isValid()) settings.setValue("trackChoices/subtitles", mainChoice);
             else settings.remove("trackChoices/subtitles");
         }

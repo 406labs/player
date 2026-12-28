@@ -1,44 +1,43 @@
 #pragma once
-#include "DriftDetect.h"
-#include "MediaExtraction.h"
+#include "MediaProcess.h"
+#include <QHash>
+#include <QList>
+#include <QObject>
+#include <QPointer>
+#include <QVariantMap>
 #include <functional>
 #include <memory>
 
-namespace SpeechEnergy {
-// Streams an audio track through a speech band filter and keeps one power value per 25 ms,
-// so that a feature-length film never sits in memory as samples. `done` gets the frames, or
-// false when too little of the track could be read. Returns false when the track isn't local.
-inline bool listen(QObject *owner, MediaProcess *&listener, const QString &media, const QVariantMap &track,
-                   double startTime, std::function<void(bool, const QList<float> &)> done) {
-    using namespace MediaExtraction;
-    const auto args = input(media, track, true);
-    if (args.isEmpty()) return false;
-    auto energy = std::make_shared<DriftDetect::Energy>();
-    auto *process = listener = new MediaProcess(owner);
-    process->setStandardErrorFile(MediaProcess::nullDevice());
-    auto *slot = &listener;
-    auto finish = [slot, process, energy, done](bool ok) {
-        if (*slot == process) *slot = nullptr;
-        process->disconnect();
-        process->deleteLater();
-        energy->feed(process->readAllStandardOutput());
-        const auto decibels = energy->decibels();
-        done(ok && decibels.size() >= int(120 / DriftDetect::frameSeconds), decibels);
+namespace DriftDetect { class Energy; }
+
+// Reads an audio track through a speech band filter, keeping one power value per 25 ms, so that a
+// feature-length film never sits in memory as samples. Both subtitle tracks check the same audio, so
+// requests for a track already being read wait for that pass, and the last result is kept.
+class SpeechEnergy final : public QObject {
+    Q_OBJECT
+public:
+    using Done = std::function<void(bool ok, const QList<float> &decibels)>;
+    static SpeechEnergy &shared();
+    // Calls `done` later on the receiver's thread with the frames, or false when too little of the track
+    // could be read. Returns 0, and never calls `done`, when the track isn't local.
+    quint64 listen(const QString &media, const QVariantMap &track, double startTime, QObject *receiver, Done done);
+    void cancel(quint64 ticket);
+    // FFmpeg processes started, for the tests.
+    int passes() const { return started; }
+    explicit SpeechEnergy(QObject *parent = nullptr) : QObject(parent) {}
+    ~SpeechEnergy() override;
+private:
+    struct Waiter { QPointer<QObject> receiver; Done done; };
+    struct Pass {
+        MediaProcess *process = nullptr;
+        std::shared_ptr<DriftDetect::Energy> energy;
+        QHash<quint64, Waiter> waiters;
     };
-    QObject::connect(process, &MediaProcess::readyReadStandardOutput, owner, [process, energy] {
-        energy->feed(process->readAllStandardOutput());
-    });
-    QObject::connect(process, &MediaProcess::errorOccurred, owner, [finish](QProcess::ProcessError error) {
-        if (error == QProcess::FailedToStart) finish(false);
-    });
-    QObject::connect(process, &MediaProcess::finished, owner, [finish](int code, QProcess::ExitStatus status) {
-        finish(code == 0 && status == QProcess::NormalExit);
-    });
-    QTimer::singleShot(300000, process, [process] { if (process->state() != QProcess::NotRunning) process->kill(); });
-    process->start("ffmpeg", QStringList{"-nostdin", "-v", "error", "-threads", "1", "-protocol_whitelist", "file,pipe"} +
-        timedAudio(args, origin(track, startTime), DriftDetect::sampleRate, 0, 0,
-                   "highpass=f=300,lowpass=f=3400," + sumAndDifference(DriftDetect::sampleRate), 2) +
-        QStringList{"pipe:1"});
-    return true;
-}
-}
+    void finish(const QString &key, bool ok);
+    static void deliver(const Waiter &waiter, bool ok, const QList<float> &decibels);
+    QHash<QString, Pass> running;
+    QString lastKey;
+    QList<float> last;
+    quint64 tickets = 0;
+    int started = 0;
+};

@@ -196,7 +196,7 @@ SUBTITLES
 cp "$tmp/Sync/Bursts.srt" "$tmp/Sync/Silent.srt"
 # Two subtitle tracks at once: episodes with English and Spanish lines, the last with English only,
 # and six minutes of speech-band bursts with a few English lines in time, too few to check on
-# their own, and a Spanish sidecar from another release with every line 2 s late.
+# their own, a Spanish sidecar from another release with every line 2 s late, and a silent audio track.
 mkdir -p "$tmp/Dual/Episodes" "$tmp/Dual/Late"
 dual() {
   printf '1\n00:00:00,000 --> 00:00:12,000\n%s\n' "$1" > "$tmp/Dual/$2"
@@ -226,7 +226,8 @@ awk -v main="$tmp/Dual/main.srt" -v late="$tmp/Dual/Late/Show.es.srt" -v expr="$
     printf "0):s=16000:d=360" > expr
   }'
 ffmpeg -nostdin -loglevel error -f lavfi -i 'color=gray:size=64x36:rate=1:duration=360' -f lavfi -i "aevalsrc=$(cat "$tmp/dual-expr.txt")" \
-  -i "$tmp/Dual/main.srt" -map 0:v -map 1:a -map 2:s -metadata:s:s:0 language=eng \
+  -i "$tmp/Dual/main.srt" -f lavfi -i 'anullsrc=r=16000:cl=mono:d=360' -map 0:v -map 1:a -map 3:a -map 2:s \
+  -metadata:s:s:0 language=eng -metadata:s:a:0 title=Speech -metadata:s:a:1 title=Silent \
   -c:v libx264 -preset ultrafast -pix_fmt yuv420p -c:a flac -c:s srt "$tmp/Dual/Late/Show.mkv"
 rm "$tmp/Dual/main.srt" "$tmp/dual-expr.txt"
 # Steady tones for crossfade. Every file in a folder sounds different.

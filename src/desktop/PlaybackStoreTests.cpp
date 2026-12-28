@@ -147,8 +147,21 @@ int main(int argc, char **argv) {
         const auto reopened = store.load(moved);
         CHECK(reopened.secondSubtitleKey == "embedded:3:subrip:spa" && reopened.subtitleKey == "off");
         CHECK(reopened.subtitleTiming("embedded:3:subrip:spa").offset == -2 && reopened.delay(false, "English") == 2);
-        CHECK(!PlaybackStore::canRoundTrip(R"({"version":1,"position":4.1,"duration":20,"externalSubtitles":[],
-            "syncByTrack":{},"secondSubtitleKey":4})"));
+        // A second subtitle that can't be read drops only itself, never the position, bookmarks or timing.
+        {
+            QSettings raw;
+            const auto storage = raw.allKeys().first();
+            auto json = QJsonDocument::fromJson(raw.value(storage).toByteArray()).object();
+            json.insert("secondSubtitleKey", 4);
+            raw.setValue(storage, QJsonDocument(json).toJson(QJsonDocument::Compact));
+            auto damaged = store.load(moved);
+            CHECK(damaged.secondSubtitleKey.isEmpty() && damaged.duration == 100 && damaged.subtitleKey == "off");
+            CHECK(damaged.delay(false, "English") == 2 && damaged.subtitleTiming("embedded:3:subrip:spa").offset == -2);
+            CHECK(store.save(moved, damaged));
+            const auto again = store.load(moved);
+            CHECK(again.duration == 100 && again.delay(true, record.audioKey) == .2 && again.secondSubtitleKey.isEmpty());
+            CHECK(!QJsonDocument::fromJson(QSettings().value(storage).toByteArray()).object().contains("secondSubtitleKey"));
+        }
         CHECK(PlaybackStore::canRoundTrip(R"({"version":1,"position":4.1,"duration":20,"externalSubtitles":[],
             "syncByTrack":{},"secondSubtitleKey":"off"})"));
         CHECK(store.save(moved, restored));

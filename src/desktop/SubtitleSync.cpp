@@ -66,7 +66,7 @@ SubtitleSync::SubtitleSync(Playback &player, const AudioWaveform &wave) : player
 
 SubtitleSync::~SubtitleSync() {
     stop(extractor);
-    stop(listener);
+    SpeechEnergy::shared().cancel(listener);
 }
 
 void SubtitleSync::setActive(bool value) {
@@ -288,7 +288,7 @@ void SubtitleSync::setDetecting(bool value) {
 
 void SubtitleSync::cancelDetection() {
     ++detection;
-    stop(listener);
+    SpeechEnergy::shared().cancel(std::exchange(listener, 0));
     listening = false;
     if (detectingDrift && message == tr("Listening to the whole audio track…")) message.clear();
     setDetecting(false);
@@ -322,9 +322,11 @@ bool SubtitleSync::listen() {
     if (input(player.mediaPath(), selectedTrack(player.audioTracks), true).isEmpty()) return false;
     const unsigned request = ++detection;
     listening = true;
-    const bool started = SpeechEnergy::listen(this, listener, player.mediaPath(), selectedTrack(player.audioTracks), player.startTime(),
-                                              [this, request](bool ok, const QList<float> &decibels) {
+    // The second subtitle may already be reading this audio, and then both get the same pass.
+    listener = SpeechEnergy::shared().listen(player.mediaPath(), selectedTrack(player.audioTracks), player.startTime(), this,
+                                             [this, request](bool ok, const QList<float> &decibels) {
         if (request != detection) return;
+        listener = 0;
         if (!ok) {
             listening = false;
             if (!interactive) return;
@@ -336,8 +338,8 @@ bool SubtitleSync::listen() {
         }
         fitDrift(decibels, request);
     });
-    if (!started) listening = false;
-    return started;
+    if (!listener) listening = false;
+    return listener;
 }
 
 void SubtitleSync::fitDrift(const QList<float> &decibels, unsigned request) {

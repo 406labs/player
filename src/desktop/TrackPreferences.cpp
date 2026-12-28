@@ -132,10 +132,11 @@ int TrackPreferences::preferred(bool audio, const QVariantList &tracks, const QS
     return best;
 }
 
-QString TrackPreferences::summary(bool audio) {
-    const auto choice = QSettings().value(settingsKey(audio)).toMap();
+namespace {
+QString tr(const char *label) { return QCoreApplication::translate("TrackPreferences", label); }
+
+QString describe(const QVariantMap &choice) {
     if (choice.isEmpty()) return {};
-    auto tr = [](const char *label) { return QCoreApplication::translate("TrackPreferences", label); };
     if (choice.value("off").toBool()) return tr("Off");
     const auto code = choice.value("language").toString();
     QStringList parts{QLocale::languageToString(QLocale::codeToLanguage(code))};
@@ -144,6 +145,16 @@ QString TrackPreferences::summary(bool audio) {
     if (choice.value("description").toBool()) parts << tr("Audio description");
     if (choice.value("commentary").toBool()) parts << tr("Commentary");
     return parts.join(QStringLiteral(" \u00b7 "));
+}
+}
+
+QString TrackPreferences::summary(bool audio) {
+    QSettings settings;
+    const auto main = describe(settings.value(settingsKey(audio)).toMap());
+    const auto second = audio ? QString() : describe(settings.value(secondKey).toMap());
+    if (second.isEmpty()) return main;
+    // The main track may still be left to each file.
+    return tr("%1, second subtitle %2").arg(main.isEmpty() ? tr("File default") : main, second);
 }
 
 bool TrackPreferences::remembers(bool audio) {

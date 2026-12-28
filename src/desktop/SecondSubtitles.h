@@ -23,6 +23,8 @@ public:
     QString fixSummary() const { return summary; }
     const SubtitleTiming &timing() const { return current; }
     bool hasCues() const { return !cues.isEmpty(); }
+    // Whether the audio is being read or fitted for a fix.
+    bool checking() const { return listening; }
     Q_INVOKABLE void applyFix();
     Q_INVOKABLE void undoFix();
     Q_INVOKABLE void dismissFix();
@@ -39,28 +41,38 @@ private:
     void offer(const SubtitleTiming &next);
     void clearFix();
     QString dismissalKey() const;
+    QString audioIdentity() const;
     QVariantMap track() const;
-    bool commit(const SubtitleTiming &value);
+    void commit(const SubtitleTiming &value);
     // mpv plays the second subtitle at the main track's speed too, so a copy makes up for it.
     bool needsCopy(const SubtitleTiming &value) const;
-    double mainSpeed() const;
     void speedChanged();
-    bool render(const SubtitleTiming &value);
-    void removeRendered(bool restore);
+    // Copies are written off the window's thread and swapped in once mpv lists them.
+    void render(const SubtitleTiming &value);
+    void adoptCopy();
+    void dropCopy(const QString &path);
+    void showOriginal();
+    void async(const QList<QByteArray> &arguments);
 
     Playback &player;
     SubtitleSync &sync;
-    QString key, summary, renderedPath;
+    QString key, summary;
     // The track and audio a check found nothing to fix for, so it isn't read again.
     QString checked;
+    // The audio the current check or offer was made for.
+    QString audio, offeredFor;
+    // The copy being added and the one shown.
+    QString pending, shown;
+    unsigned renders = 0;
     int originalId = -1;
     SubtitleTiming current;
     std::optional<SubtitleTiming> suggested, before;
     enum { FixNone, FixOffered, FixApplied } fixState = FixNone;
     QByteArray source, ass;
     QList<SubtitleCue> cues;
-    bool requested = false, listening = false, committing = false;
-    unsigned detection = 0;
-    MediaProcess *extractor = nullptr, *listener = nullptr;
+    bool requested = false, listening = false;
+    unsigned detection = 0, applied = 0;
+    quint64 listener = 0;
+    MediaProcess *extractor = nullptr;
     QTemporaryDir directory;
 };

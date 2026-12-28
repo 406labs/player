@@ -110,7 +110,8 @@ QJsonObject decode(const QByteArray &bytes) {
     if (data.value("version").toInt() != 1 || !data.value("position").isDouble() ||
         !data.value("duration").isDouble() || !data.value("externalSubtitles").isArray() ||
         !data.value("syncByTrack").isObject()) return {};
-    for (const auto &field : {"audioKey", "subtitleKey", "secondSubtitleKey"}) {
+    // A second subtitle that can't be read is left out, keeping the rest of the record.
+    for (const auto &field : {"audioKey", "subtitleKey"}) {
         const auto value = data.value(field);
         if (!value.isUndefined() && !value.isNull() && !value.isString()) return {};
     }

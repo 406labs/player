@@ -135,7 +135,7 @@ private:
     void suggest();
     void offerFix(const SubtitleTiming &next, const QString &summary);
     void clearFix();
-    MediaProcess *listener = nullptr;
+    quint64 listener = 0;
     unsigned detection = 0;
     // listening: any detection is running. interactive: the drawer asked and shows it.
     bool detectingDrift = false, listening = false, interactive = false, fixing = false;

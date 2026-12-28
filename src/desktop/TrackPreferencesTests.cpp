@@ -140,8 +140,12 @@ int main(int argc, char **argv) {
         CHECK(Choices::preferredSecond({english, spanish}, "off", 1) == 0);
         CHECK(Choices::preferredSecond({english, spanish}, "1", 1) == 0);
         CHECK(Choices::preferredSecond({english, spanish}, "missing", 1) == 2);
-        // The main track's own choice is separate.
-        CHECK(Choices::summary(false).isEmpty());
+        // The main track's own choice is separate, and the summary names both.
+        CHECK(Choices::summary(false) == "File default, second subtitle Spanish");
+        Choices::remember(false, english);
+        CHECK(Choices::summary(false) == "English, second subtitle Spanish");
+        CHECK(Choices::summary(true).isEmpty() || !Choices::summary(true).contains("second"));
+        settings.remove("trackChoices/subtitles");
         setRemembers(false, false);
         CHECK(Choices::preferredSecond({english, spanish}, {}, 1) == 0);
         Choices::rememberSecond(english);

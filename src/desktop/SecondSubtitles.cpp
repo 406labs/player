@@ -8,12 +8,12 @@
 #include <QFile>
 #include <QFutureWatcher>
 #include <QSaveFile>
-#include <QScopeGuard>
 #include <QSettings>
 #include <QTimer>
 #include <QUuid>
 #include <QtConcurrentRun>
 #include <cmath>
+#include <vector>
 
 namespace {
 bool identity(const SubtitleTiming &timing) {
@@ -25,6 +25,10 @@ SecondSubtitles::SecondSubtitles(Playback &player, SubtitleSync &sync) : player(
     connect(&player, &Playback::mediaChanging, this, &SecondSubtitles::clear);
     connect(&player, &Playback::mediaReady, this, &SecondSubtitles::refresh);
     connect(&player, &Playback::tracksChanged, this, &SecondSubtitles::refresh);
+    connect(&player, &Playback::changed, this, [this] {
+        // A new audio offset moves where the speech is, like another audio track.
+        if (!audio.isEmpty() && audio != audioIdentity()) refresh();
+    });
     connect(&player, &Playback::subtitleSpeedChanged, this, &SecondSubtitles::speedChanged);
     connect(&sync, &SubtitleSync::optionsChanged, this, [this] {
         if (this->sync.suggestsFixes()) return suggest();
@@ -35,7 +39,7 @@ SecondSubtitles::SecondSubtitles(Playback &player, SubtitleSync &sync) : player(
 
 SecondSubtitles::~SecondSubtitles() {
     MediaExtraction::stop(extractor);
-    MediaExtraction::stop(listener);
+    SpeechEnergy::shared().cancel(listener);
 }
 
 QVariantMap SecondSubtitles::track() const {
@@ -44,10 +48,25 @@ QVariantMap SecondSubtitles::track() const {
     return {};
 }
 
+QString SecondSubtitles::audioIdentity() const {
+    return player.audioKey + '\n' + QString::number(player.audioDelay, 'f', 3);
+}
+
+void SecondSubtitles::async(const QList<QByteArray> &arguments) {
+    std::vector<const char *> args;
+    for (const auto &argument : arguments) args.push_back(argument.constData());
+    args.push_back(nullptr);
+    mpv_command_async(player.handle(), Playback::quietReply, args.data());
+}
+
 void SecondSubtitles::clear() {
     MediaExtraction::stop(extractor);
     cancelDetection();
-    removeRendered(false);
+    ++renders;
+    // Copies of a file still open go, and mpv drops them itself with a file that closes.
+    for (const auto &path : player.secondCopies.keys()) dropCopy(path);
+    pending.clear();
+    shown.clear();
     cues.clear();
     source.clear();
     ass.clear();
@@ -57,28 +76,23 @@ void SecondSubtitles::clear() {
     originalId = -1;
     requested = false;
     checked.clear();
+    audio.clear();
     clearFix();
 }
 
-double SecondSubtitles::mainSpeed() const {
-    double speed = 1;
-    mpv_get_property(player.handle(), "sub-speed", MPV_FORMAT_DOUBLE, &speed);
-    return speed > 0 && std::isfinite(speed) ? speed : 1;
-}
-
 bool SecondSubtitles::needsCopy(const SubtitleTiming &value) const {
-    return !identity(value) || mainSpeed() != 1;
+    return !identity(value) || player.subtitleSpeed != 1;
 }
 
 void SecondSubtitles::speedChanged() {
-    if (key.isEmpty() || committing || !player.loaded) return;
+    if (key.isEmpty() || !player.loaded) return;
     if (!cues.isEmpty()) {
-        if (needsCopy(current) || player.secondRenderedId >= 0) render(current);
+        if (needsCopy(current) || !shown.isEmpty() || !pending.isEmpty()) render(current);
     } else if (!requested && needsCopy(current)) decode();
 }
 
 void SecondSubtitles::refresh() {
-    if (!player.loaded || committing) return;
+    if (!player.loaded) return;
     if (key != player.secondSubtitleKey) {
         clear();
         key = player.secondSubtitleKey;
@@ -87,6 +101,13 @@ void SecondSubtitles::refresh() {
         originalId = track().value("trackId", -1).toInt();
     }
     if (key.isEmpty()) return;
+    adoptCopy();
+    // A check or an offer made for other audio no longer fits.
+    if (!audio.isEmpty() && audio != audioIdentity()) {
+        if (listening) cancelDetection();
+        if (fixState == FixOffered) clearFix();
+        audio.clear();
+    }
     // Saved corrections need a retimed copy, and a quiet check for a fix needs the lines.
     if (!requested && (needsCopy(current) || wantsSuggestion())) decode();
     else suggest();
@@ -115,28 +136,28 @@ QString SecondSubtitles::dismissalKey() const {
 bool SecondSubtitles::wantsSuggestion() const {
     return sync.suggestsFixes() && !key.isEmpty() && player.loaded && player.hasVideo &&
            player.duration >= TimingFix::minimumDuration && !track().contains("translationId") &&
-           identity(current) && fixState == FixNone && checked != key + '\n' + player.audioKey &&
+           identity(current) && fixState == FixNone && checked != key + '\n' + audioIdentity() &&
            !QSettings().value(dismissalKey(), false).toBool();
 }
 
 void SecondSubtitles::suggest() {
     if (listening || cues.size() < TimingFix::minimumLines || !wantsSuggestion()) return;
-    const auto audio = MediaExtraction::selectedTrack(player.audioTracks);
-    if (MediaExtraction::input(player.mediaPath(), audio, true).isEmpty()) return;
     const unsigned request = ++detection;
-    listening = true;
-    // A process that fails to start can report it before listen() returns.
-    if (!SpeechEnergy::listen(this, listener, player.mediaPath(), audio, player.startTime(),
-                              [this, request](bool ok, const QList<float> &decibels) {
+    // The main track may already be reading this audio, and then both get the same pass.
+    listener = SpeechEnergy::shared().listen(player.mediaPath(), MediaExtraction::selectedTrack(player.audioTracks),
+                                             player.startTime(), this, [this, request](bool ok, const QList<float> &decibels) {
         if (request != detection) return;
+        listener = 0;
         if (ok) fit(decibels, request);
         else listening = false;
-    })) listening = false;
+    });
+    listening = listener != 0;
+    if (listening) audio = audioIdentity();
 }
 
 void SecondSubtitles::cancelDetection() {
     ++detection;
-    MediaExtraction::stop(listener);
+    SpeechEnergy::shared().cancel(std::exchange(listener, 0));
     listening = false;
 }
 
@@ -146,17 +167,23 @@ void SecondSubtitles::fit(const QList<float> &decibels, unsigned request) {
     for (const auto &cue : std::as_const(cues)) lines.append({cue.start, cue.end, current.shift(cue.start)});
     // The fit works in the audio file's own time. The audio offset moves what is heard.
     const double delay = player.audioDelay;
+    const auto heard = audio;
     auto *watcher = new QFutureWatcher<DriftDetect::Result>(this);
-    connect(watcher, &QFutureWatcher<DriftDetect::Result>::finished, this, [this, watcher, request, delay] {
+    connect(watcher, &QFutureWatcher<DriftDetect::Result>::finished, this, [this, watcher, request, delay, heard] {
         watcher->deleteLater();
         if (request != detection) return;
         listening = false;
+        // Only a result for the audio playing now counts.
+        if (heard != audioIdentity()) return;
         auto result = watcher->result();
         result.offset += delay;
         QString found;
         const auto next = TimingFix::propose(result, current, false, found);
-        if (!next) checked = key + '\n' + player.audioKey;
-        else if (wantsSuggestion()) offer(*next);
+        if (!next) checked = key + '\n' + heard;
+        else if (wantsSuggestion()) {
+            offeredFor = heard;
+            offer(*next);
+        }
     });
     watcher->setFuture(QtConcurrent::run([decibels, lines] {
         return DriftDetect::detect(DriftDetect::speech(decibels), lines);
@@ -180,17 +207,20 @@ void SecondSubtitles::clearFix() {
 
 void SecondSubtitles::applyFix() {
     if (fixState != FixOffered || !suggested) return;
-    const auto previous = current;
-    if (!commit(*suggested)) { clearFix(); return; }
-    before = previous;
+    if (offeredFor != audioIdentity() || key.isEmpty() || player.secondSubtitleKey != key || !player.loaded) {
+        clearFix();
+        return;
+    }
+    before = current;
+    commit(*suggested);
     suggested.reset();
     fixState = FixApplied;
     emit fixChanged();
     emit player.indicatorRequested("cc", tr("Top subtitles fixed"), -1);
     // Offer Undo for a moment, as for the main track.
-    const unsigned request = detection;
+    const unsigned request = ++applied;
     QTimer::singleShot(8000, this, [this, request] {
-        if (request == detection && fixState == FixApplied) clearFix();
+        if (request == applied && fixState == FixApplied) clearFix();
     });
 }
 
@@ -198,7 +228,7 @@ void SecondSubtitles::undoFix() {
     if (fixState != FixApplied) return;
     QSettings().setValue(dismissalKey(), true);
     clearFix();
-    commit(before.value_or(SubtitleTiming{}));
+    if (!key.isEmpty() && player.secondSubtitleKey == key && player.loaded) commit(before.value_or(SubtitleTiming{}));
     before.reset();
 }
 
@@ -208,71 +238,83 @@ void SecondSubtitles::dismissFix() {
     clearFix();
 }
 
-bool SecondSubtitles::commit(const SubtitleTiming &value) {
-    if (key.isEmpty() || player.secondSubtitleKey != key || !player.loaded || !std::isfinite(value.offset)) return false;
-    if (!render(value)) return false;
+void SecondSubtitles::commit(const SubtitleTiming &value) {
+    if (!std::isfinite(value.offset)) return;
     current = value;
     player.record.setSubtitleTiming(key, current);
     player.save();
-    return true;
+    render(current);
 }
 
-void SecondSubtitles::removeRendered(bool restore) {
-    if (player.secondRenderedId < 0) return;
-    if (restore && originalId > 0)
-        mpv_set_property_string(player.handle(), "secondary-sid", QByteArray::number(originalId).constData());
-    player.command({"sub-remove", QString::number(player.secondRenderedId)});
-    player.secondRenderedId = -1;
-    if (!renderedPath.isEmpty()) QFile::remove(renderedPath);
-    renderedPath.clear();
+void SecondSubtitles::dropCopy(const QString &path) {
+    if (const int id = player.secondCopies.value(path, -1); id > 0) async({"sub-remove", QByteArray::number(id)});
+    player.secondCopies.remove(path);
+    QFile::remove(path);
 }
 
-// mpv has no speed setting for the secondary track, so any correction plays from a retimed copy.
-bool SecondSubtitles::render(const SubtitleTiming &value) {
-    committing = true;
-    const auto done = qScopeGuard([this] { committing = false; player.refreshTracks(); });
-    if (!needsCopy(value)) {
-        removeRendered(true);
-        return true;
+void SecondSubtitles::showOriginal() {
+    if (shown.isEmpty()) return;
+    if (originalId > 0) {
+        const auto value = QByteArray::number(originalId);
+        const char *data = value.constData();
+        mpv_set_property_async(player.handle(), Playback::quietReply, "secondary-sid", MPV_FORMAT_STRING, &data);
     }
+    dropCopy(std::exchange(shown, {}));
+}
+
+// Shows a copy once mpv lists it, and removes copies that are no longer wanted.
+void SecondSubtitles::adoptCopy() {
+    if (!pending.isEmpty()) {
+        if (const int id = player.secondCopies.value(pending, -1); id > 0) {
+            const auto value = QByteArray::number(id);
+            const char *data = value.constData();
+            mpv_set_property_async(player.handle(), Playback::quietReply, "secondary-sid", MPV_FORMAT_STRING, &data);
+            const auto previous = std::exchange(shown, std::exchange(pending, {}));
+            if (!previous.isEmpty()) dropCopy(previous);
+        }
+    }
+    for (auto it = player.secondCopies.cbegin(); it != player.secondCopies.cend(); ++it) {
+        if (it.value() > 0 && it.key() != pending && it.key() != shown) {
+            const auto stale = it.key();
+            dropCopy(stale);
+            return adoptCopy();
+        }
+    }
+}
+
+void SecondSubtitles::render(const SubtitleTiming &value) {
+    const unsigned request = ++renders;
+    if (!needsCopy(value)) {
+        pending.clear();
+        showOriginal();
+        return;
+    }
+    if (source.isEmpty() || !directory.isValid()) return;
     // mpv multiplies subtitle times by the main track's speed, so the copy's times are divided by it.
     auto played = value;
-    if (const double speed = mainSpeed(); speed != 1) {
+    if (const double speed = player.subtitleSpeed; speed > 0 && speed != 1) {
         played.rate /= speed;
         played.offset /= speed;
         for (auto &shift : played.shifts) shift /= speed;
     }
     const bool styled = !ass.isEmpty();
-    const auto data = styled ? SubtitleTiming::styledSource(ass, &played) : played.retimeSrt(source, 0, 360000000);
-    if (data.isEmpty() || !directory.isValid()) return false;
-    // Close the file handle before mpv reopens it, including on Windows.
     const auto name = directory.filePath(QUuid::createUuid().toString(QUuid::Id128) + (styled ? ".ass" : ".srt"));
-    QSaveFile file(name);
-    if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit()) return false;
-    const auto path = name.toUtf8();
-    const char *command[] = {"sub-add", path.constData(), "auto", nullptr};
-    int64_t count = 0, id = -1;
-    // The new track is the last one.
-    if (mpv_command(player.handle(), command) < 0 ||
-        mpv_get_property(player.handle(), "track-list/count", MPV_FORMAT_INT64, &count) < 0 || count < 1 ||
-        mpv_get_property(player.handle(), ("track-list/" + QByteArray::number(count - 1) + "/id").constData(), MPV_FORMAT_INT64, &id) < 0) {
-        QFile::remove(name);
-        return false;
-    }
-    const int previous = player.secondRenderedId;
-    const auto previousPath = renderedPath;
-    player.secondRenderedId = int(id);
-    renderedPath = name;
-    if (mpv_set_property_string(player.handle(), "secondary-sid", QByteArray::number(id).constData()) < 0) {
-        player.command({"sub-remove", QString::number(id)});
-        QFile::remove(name);
-        player.secondRenderedId = previous;
-        renderedPath = previousPath;
-        return false;
-    }
-    if (previous > 0) {
-        player.command({"sub-remove", QString::number(previous)});
-        QFile::remove(previousPath);
-    }
-    return true;
+    auto *watcher = new QFutureWatcher<bool>(this);
+    connect(watcher, &QFutureWatcher<bool>::finished, this, [this, watcher, request, name, forKey = key] {
+        watcher->deleteLater();
+        if (request != renders || forKey != key || !player.loaded) {
+            QFile::remove(name);
+            return;
+        }
+        if (!watcher->result()) return;
+        pending = name;
+        player.secondCopies.insert(name, -1);
+        async({"sub-add", name.toUtf8(), "auto"});
+    });
+    watcher->setFuture(QtConcurrent::run([source = source, ass = ass, played, styled, name] {
+        const auto data = styled ? SubtitleTiming::styledSource(ass, &played) : played.retimeSrt(source, 0, 360000000);
+        // Close the file handle before mpv reopens it, including on Windows.
+        QSaveFile file(name);
+        return !data.isEmpty() && file.open(QIODevice::WriteOnly) && file.write(data) == data.size() && file.commit();
+    }));
 }
