@@ -16,7 +16,7 @@
                 qCritical().noquote() << "FAIL the Mac" << name << "menu shows" << commands << "instead of" << expected;
                 return false;
             };
-            const QStringList file{"Open File…\t⌘O", "Open Subtitle File…\t⇧⌘O", "Find Subtitles Online…\t⇧⌘D", "Create Subtitles for This Video…", "Create Subtitles for Files…",
+            const QStringList file{"Open File…\t⌘O", "Open Subtitle File…\t⇧⌘O", "Find Subtitles Online…\t⇧⌘D", "Create Subtitles",
                 "Save Screenshot\tC", "Export Clip", "Playback History\t⇧⌘H", "Close Window\t⌘W"};
             const QStringList clip{"Current Subtitle Line", "Last 10 Seconds", "Last 20 Seconds", "Last 60 Seconds", "Between Bookmarks"};
             const auto playback = [](const QString &toggle, const QString &loop, const QString &mute) {
@@ -27,7 +27,7 @@
             const auto view = [](const QString &floating) {
                 return QStringList{"Aspect Ratio", "Episodes\t⌘E", "Visual Subtitle Sync\t⌘S", "Audio Sync", floating + "\t⌥⌘P", "Full Screen\tF"};
             };
-            if (!shows("File", file) || !shows("Export Clip", clip + QStringList{"Custom…\t⌥⌘E"}) ||
+            if (!shows("File", file) || !shows("Create Subtitles", {"For This Video…", "For Files…"}) || !shows("Export Clip", clip + QStringList{"Custom…\t⌥⌘E"}) ||
                 !shows("Edit", {"Undo\t⌘Z", "Redo\t⇧⌘Z", "Cut\t⌘X", "Copy\t⌘C", "Paste\t⌘V", "Select All\t⌘A"}) ||
                 !shows("Playback", playback(player.paused ? "Play" : "Pause", "Mark Loop Start", "Mute")) ||
                 !shows("Playback Speed", {"Slower (−1×)\t⌥↓", "Faster (+1×)\t⌥↑", "Slower (−0.1×)\t⌥⇧↓", "Faster (+0.1×)\t⌥⇧↑", "Normal Speed (1.000×)\t⌥⌫"}) ||
@@ -47,7 +47,7 @@
             player.toggleMute();
 
             // A closed menu leaves every key to QML, except the one with a real shortcut.
-            for (const char *name : {"File", "Export Clip", "Edit", "Playback", "Playback Speed", "View", "Help"}) {
+            for (const char *name : {"File", "Create Subtitles", "Export Clip", "Edit", "Playback", "Playback Speed", "View", "Help"}) {
                 const auto taken = keysTakenWhenClosed(*menu(name));
                 if (taken == (QByteArray(name) == "File" ? QStringList{"Close Window"} : QStringList())) continue;
                 qCritical() << "FAIL the closed Mac menu" << name << "takes the keys of" << taken;
@@ -72,6 +72,25 @@
             if (!until("audio for the Mac menus", [&] { return player.loaded && player.audioOnly(); })) return false;
             if (!shows("View", view("Mini Player"))) return false;
             qInfo("PASS Mac menu titles that change keep their shortcuts");
+
+            // Without a video on screen only the files are left to choose, and behind a dialog nothing is.
+            const auto creates = [&](bool video, bool files) {
+                openedMenu(*menu("File"));
+                auto *create = menu("Create Subtitles");
+                const QList<bool> enabled{create->menuAction()->isEnabled(), create->actions()[0]->isEnabled(), create->actions()[1]->isEnabled()};
+                if (enabled == QList<bool>{video || files, video, files}) return true;
+                qCritical() << "FAIL the Mac Create Subtitles menu and its commands are enabled as" << enabled;
+                return false;
+            };
+            if (!until("the dialog from before the audio closes", [&] { return !root.property("modalOpen").toBool(); })) return false;
+            if (!creates(false, true)) return false;
+            QMetaObject::invokeMethod(&root, "openShortcuts");
+            if (!until("a dialog opens over the audio", [&] { return root.property("modalOpen").toBool(); })) return false;
+            if (!creates(false, false)) return false;
+            QMetaObject::invokeMethod(root.findChild<QObject *>("shortcutsPopup"), "close");
+            if (!until("the dialog over the audio closes", [&] { return !root.property("modalOpen").toBool(); })) return false;
             player.open(originalFile);
             if (!until("video again after the Mac menus", [&] { return player.loaded && player.hasVideo && player.episode == 0 && !root.property("modalOpen").toBool(); })) return false;
+            if (!creates(true, true)) return false;
+            qInfo("PASS the Mac Create Subtitles menu offers what can be chosen");
         }

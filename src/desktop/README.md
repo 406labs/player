@@ -286,7 +286,7 @@ For subtitles without a language tag, **Written in** lets you say which language
 
 #### Several videos at once
 
-Choose **File → Create Subtitles for Files…** and select the videos. They don’t have to be open. The same dialog lists what Player found. **See videos** shows what each one’s subtitles would be made from. Click a video there to change that, or to leave it out.
+Choose **File → Create Subtitles → For Files…** and select the videos. They don’t have to be open. The same dialog lists what Player found. **See videos** shows what each one’s subtitles would be made from. Click a video there to change that, or to leave it out.
 
 **Made from** starts on **Auto detect**, which decides for each video:
 
