@@ -8,14 +8,23 @@
 #include <memory>
 
 namespace EpisodeAudio {
-Words fingerprint(const QByteArray &pcm) {
-    using Context = std::unique_ptr<ChromaprintContext, decltype(&chromaprint_free)>;
-    Context ctx(chromaprint_new(CHROMAPRINT_ALGORITHM_TEST2), chromaprint_free);
+struct Fingerprinter::Context {
+    std::unique_ptr<ChromaprintContext, decltype(&chromaprint_free)> chroma{chromaprint_new(CHROMAPRINT_ALGORITHM_TEST2), chromaprint_free};
+    bool ok = chroma && chromaprint_start(chroma.get(), 11025, 1);
+};
+Fingerprinter::Fingerprinter() : context(std::make_unique<Context>()) {}
+Fingerprinter::~Fingerprinter() = default;
+
+void Fingerprinter::feed(const QByteArray &pcm) {
+    context->ok = context->ok && pcm.size() % 2 == 0 &&
+        chromaprint_feed(context->chroma.get(), reinterpret_cast<const int16_t *>(pcm.constData()), int(pcm.size()/2));
+}
+
+Words Fingerprinter::finish() {
     uint32_t *raw = nullptr;
     int size = 0;
-    if (!ctx || pcm.isEmpty() || pcm.size() % 2 || !chromaprint_start(ctx.get(), 11025, 1) ||
-        !chromaprint_feed(ctx.get(), reinterpret_cast<const int16_t *>(pcm.constData()), int(pcm.size()/2)) ||
-        !chromaprint_finish(ctx.get()) || !chromaprint_get_raw_fingerprint(ctx.get(), &raw, &size)) return {};
+    if (!context->ok || !chromaprint_finish(context->chroma.get()) ||
+        !chromaprint_get_raw_fingerprint(context->chroma.get(), &raw, &size)) return {};
     Words words(raw, raw + size);
     chromaprint_dealloc(raw);
     return words;
@@ -54,31 +63,49 @@ static QList<int> offsets(const Words &a, const Words &b, int limit) {
     return keys.mid(0, limit);
 }
 
-QList<Match> matches(const Words &a, const Words &b, bool ending, double aEnd, double bEnd) {
-    QList<Match> found;
-    if (qMin(a.size(), b.size()) <= 180) return {};
-    for (int offset : offsets(a,b,12)) {
-        const int lo = qMax(0, offset), hi = qMin(a.size(), b.size() + offset);
-        if (hi - lo <= 180) continue;
+// Whether a stretch of 10 seconds or more could match at this alignment. Almost none can, so this
+// is most of the work. Every such stretch fills at least one whole block. The loop has no branches
+// and counts bits by hand, so compilers turn it into vector code on every processor.
+static bool promising(const quint32 *a, const quint32 *b, int size) {
+    constexpr int block = 32, few = 8;
+    for (int i = 0; i + block <= size; i += block) {
+        quint32 close = 0;
+        for (int k = i; k < i + block; ++k) {
+            quint32 x = a[k] ^ b[k];
+            x -= (x >> 1) & 0x55555555u;
+            x = (x & 0x33333333u) + ((x >> 2) & 0x33333333u);
+            x = (x + (x >> 4)) & 0x0f0f0f0fu;
+            x += x >> 8;
+            x += x >> 16;
+            close += (x & 63u) <= 8;
+        }
+        if (close >= few) return true;
+    }
+    return false;
+}
+
+QList<Shared> shared(const Part &pa, double aDuration, const Part &pb, double bDuration, double minimum, bool bIsTemplate) {
+    constexpr double longest = 300;
+    constexpr int fewest = 180;
+    const auto &a = pa.words, &b = pb.words;
+    struct Run { Shared shared; int a, b, size; double weight; };
+    QList<Run> runs;
+    if (qMin(a.size(), b.size()) <= fewest) return {};
+    for (int offset = fewest-int(b.size()); offset <= a.size()-fewest; ++offset) {
+        const int lo = qMax(0, offset), hi = int(qMin(a.size(), b.size() + offset));
+        if (!promising(a.constData()+lo, b.constData()+lo-offset, hi-lo)) continue;
         auto distance = [&](int i) { return int(qPopulationCount(a[i] ^ b[i-offset])); };
         int first = -1, last = -1, streak = 0, lastClose = -1;
         // Anchor both edges with eight consecutive matching words.
-        auto finish = [&](bool terminal) {
-            if (first < 0 || (ending && first <= lo + 8) || (terminal && last < hi - 9)) return;
-            int n = last - first + 1;
-            if (n * step < 20 || n * step > (ending ? 300 : 180)) return;
-            const double tail = aEnd - bEnd - offset*step;
-            const bool extraFootage = terminal && qAbs(tail) > 3;
-            if (extraFootage) {
-                // One cut can append a logo or scene after the shared credits.
-                // Require the match to reach the shorter file's final word.
-                if (qAbs(tail) > 10 || n*step < 60 || last != hi-1) return;
-            } else if (terminal) {
-                // Allow a shorter fade on long credits, measuring both tails
-                // from the last stable match rather than the overlap boundary.
-                const auto longer = qMax(a.size(), b.size() + offset);
-                if (longer - hi > 8 && (n * step < 40 || (longer - last - 1) * step > 3)) return;
-            }
+        auto finish = [&] {
+            if (first < 0) return;
+            const int n = last - first + 1;
+            const double seconds = n * step;
+            if (seconds < minimum || seconds > longest) return;
+            // What touches the edge of a cut part may go on outside it.
+            const bool aCut = (pa.offset > 0 && first <= 8) || (!pa.last && last >= a.size()-9);
+            const bool bCut = (pb.offset > 0 && first-offset <= 8) || (!pb.last && last-offset >= b.size()-9);
+            if (aCut || (bCut && !bIsTemplate)) return;
             int sum = 0, close = 0;
             for (int j = first; j <= last; ++j) {
                 const int d = distance(j);
@@ -87,21 +114,23 @@ QList<Match> matches(const Words &a, const Words &b, bool ending, double aEnd, d
             }
             if (sum >= 6 * n) return;
             const auto distinct = QSet<quint32>(a.begin()+first, a.begin()+last+1).size();
-            if (distinct <= 50) return;
-            if (extraFootage && (distinct < 150 || sum > 3*n || close < .90*n)) return;
-            const bool strong = n * step >= 28 && distinct >= 150 && sum <= 2*n && close >= .98*n &&
-                                qMin(a.size(), b.size()) - n >= int(15 / step);
-            const double end = extraFootage ? qMin(aEnd, bEnd + offset*step) : aEnd;
-            Span span{first * step + midpoint, terminal ? end : (last + 1) * step + midpoint};
-            // The 15-minute scan of a short episode can include its outro.
-            if (!ending && aEnd > 0 && span.first >= aEnd / 2) return;
-            const Match candidate{span, strong, extraFootage && tail > 0};
-            for (auto &m : found) {
-                if (!agrees(m.span, span)) continue;
-                if (strong && !m.strong) m = candidate;
-                return;
+            if (distinct <= qMin(50., n*.5)) return;
+            Shared s{{pa.time(first), pa.time(last+1)}, {pb.time(first-offset), pb.time(last+1-offset)}, double(sum)/n,
+                     seconds >= 28 && distinct >= 150 && sum <= 2*n && close >= .98*n && qMin(a.size(), b.size()) - n >= int(15 / step)};
+            // Fingerprints stop a little before the sound does, and credits often fade out. When both files end
+            // with the match, so does the segment. When one goes on, with a logo for example, it ends where the
+            // other file does, but only a long and close match can show that.
+            const double aLeft = aDuration - s.a.second, bLeft = bDuration - s.b.second;
+            const double fade = midpoint + (seconds >= 40 ? 3 : 1);
+            if (last >= hi-9 && qMax(aLeft,bLeft) <= fade) {
+                s.a.second = aDuration;
+                s.b.second = bDuration;
+            } else if (const double left = qMin(aLeft,bLeft); last == hi-1 && left > 0 && left <= fade && seconds >= 60 &&
+                       distinct >= 150 && sum <= 3*n && close >= .90*n) {
+                s.a.second += left;
+                s.b.second += left;
             }
-            found.append(candidate);
+            runs.append({s, first, first-offset, n, n*(8-s.bits)});
         };
         for (int i = lo; i < hi; ++i) {
             if (distance(i) <= 8) {
@@ -113,22 +142,23 @@ QList<Match> matches(const Words &a, const Words &b, bool ending, double aEnd, d
             } else {
                 streak = 0;
                 if (first >= 0 && i - lastClose > 8) {
-                    finish(false);
+                    finish();
                     first = -1;
                 }
             }
         }
-        if (ending &&
-            qAbs(aEnd - (a.size()*step + 2*midpoint)) <= 3 &&
-            qAbs(bEnd - (b.size()*step + 2*midpoint)) <= 3) finish(true);
+        finish();
     }
-    QList<Match> result;
-    for (const auto &m : std::as_const(found)) {
-        if (std::none_of(found.cbegin(),found.cend(),[&](const Match &other) {
-            return length(other.span) > length(m.span)+3 && other.span.first <= m.span.first+3 &&
-                   other.span.second >= m.span.second-3;
-        })) result.append(m);
-    }
+    // Neighboring alignments find the same thing again, only worse.
+    std::sort(runs.begin(), runs.end(), [](const Run &x, const Run &y) { return x.weight > y.weight; });
+    const auto common = [](int x, int xSize, int y, int ySize) { return qMin(x+xSize, y+ySize) - qMax(x, y); };
+    QList<Run> kept;
+    for (const auto &r : std::as_const(runs))
+        if (std::none_of(kept.cbegin(), kept.cend(), [&](const Run &k) {
+            return common(r.a,r.size,k.a,k.size) > r.size/2 && common(r.b,r.size,k.b,k.size) > r.size/2;
+        })) kept.append(r);
+    QList<Shared> result;
+    for (const auto &k : std::as_const(kept)) result.append(k.shared);
     return result;
 }
 
