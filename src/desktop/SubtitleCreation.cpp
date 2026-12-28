@@ -460,7 +460,7 @@ void SubtitleCreation::advance() {
             const auto ids = files.value("ids").toStringList();
             if (ids.isEmpty()) continue;
             // Tried already and still missing: it failed, or was cancelled in Settings.
-            if (job->fetched.contains(models)) { stop(models->error()); return; }
+            if (job->fetched.contains(models)) { stop(models->formError()); return; }
             // A file can disappear after the question was answered.
             for (const auto &id : ids) {
                 if (job->approved.contains(id)) continue;

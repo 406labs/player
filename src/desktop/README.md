@@ -541,7 +541,7 @@ Weights that whisper.cpp or our llama.cpp version can already run need nothing e
 
 Neither the file nor its texts are in this repository. Every release carries the file its version needs, and the catalog has its size and checksum. Player asks for the file of its own version only, and an unexpected file fails the checksum, so an older Player never reads a newer one.
 
-- **A build made from source** asks for the file of the version in `VERSION.txt`. When that version isn’t released yet, or its release is still a draft, Player says that the file isn’t online. Put a copy into the `Languages` folder with the other models and choose **Verify and use** in Settings, or link it with **Already downloaded?**.
+- **A build made from source** asks for the file of the version in `VERSION.txt`. When that version isn’t released yet, or its release is still a draft, Player says that it isn’t available for this version. Put a copy into the `Languages` folder with the other models and choose **Verify and use** in Settings, or link it with **Already downloaded?**.
 - **To change the file**, run `train.py`, compare the result with the current one on real subtitles, then follow the steps above. Attach it to a draft release before you tag the version. [Releases](BETA.md#5-distribution) says how it gets into a release.
 
 `PLAYER_LANGUAGE_FILE=path/to/player-languages.tar language-detector-tests` also checks the real file.

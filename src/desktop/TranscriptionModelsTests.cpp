@@ -468,7 +468,9 @@ int main(int argc, char **argv) {
     // A version that isn't published yet has no file to download.
     answer = "HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n";
     detectors.download("detector", false);
-    CHECK(until(settled) && detectors.error().contains("isn’t online") && detectors.resolve("detector").path.isEmpty());
+    CHECK(until(settled) && detectors.error().contains("isn’t available for this version") && detectors.resolve("detector").path.isEmpty());
+    // Settings has the button for a file someone already has; a form says where to find it.
+    CHECK(detectors.error().endsWith("choose “Already downloaded?”.") && detectors.formError().endsWith("in Settings → Subtitles."));
     answer.clear();
     // Offline, Player says so and that's all.
     {

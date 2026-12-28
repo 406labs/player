@@ -156,7 +156,7 @@ PanelPopup {
                             width: parent.width; spacing: 8
                             SettingsText {
                                 secondary: true
-                                text: languageModels.busy ? languageModels.status : languageModels.error ||
+                                text: languageModels.busy ? languageModels.status : languageModels.formError ||
                                     qsTr("Player can find out the language by itself. It needs a one-time download from %1 (%2).").arg(detector.file.host).arg(detector.file.size)
                             }
                             SettingsButton {

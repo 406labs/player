@@ -270,7 +270,7 @@ QVariantMap TranscriptionModels::missing(const QString &id, bool enhanced) const
     return {{"bytes", bytes}, {"size", sizeLabel(bytes)}, {"names", names}, {"ids", ids}, {"links", links}};
 }
 
-void TranscriptionModels::stop(const QString &reason) {
+void TranscriptionModels::stop(const QString &reason, const QString &elsewhere) {
     if (reply) {
         reply->disconnect(this);
         reply->abort();
@@ -285,6 +285,7 @@ void TranscriptionModels::stop(const QString &reason) {
     replacing.clear();
     message.clear();
     failure = reason;
+    directions = elsewhere;
     notify();
     emit transferred();
 }
@@ -315,6 +316,7 @@ void TranscriptionModels::link(const QString &id, const QUrl &url) {
     }
     message = tr("Checking %1…").arg(model->name);
     failure.clear();
+    directions.clear();
     probe = new WhisperProcess(this);
     connect(probe, &WhisperProcess::complete, this, [this, model, path, stamp](const QString &error) {
         const auto &result = probe->events;
@@ -437,6 +439,7 @@ void TranscriptionModels::nextDownload() {
     if (!part->open()) { stop(tr("Couldn’t write to the model folder.")); return; }
     message = tr("Downloading %1…").arg(model.name);
     failure.clear();
+    directions.clear();
     hash.reset();
     QNetworkRequest request(model.url);
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
@@ -453,7 +456,8 @@ void TranscriptionModels::nextDownload() {
         const auto &m = *find(active);
         const int status = result->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         if (status == 404) {
-            stop(tr("%1 isn’t online yet, or not any more. If you have the file, link it in Settings.").arg(m.url.fileName()));
+            stop(tr("This download isn’t available for this version of Player. If you have the file, choose “Already downloaded?”."),
+                 tr("This download isn’t available for this version of Player. If you have the file, choose “Already downloaded?” in Settings → Subtitles."));
             return;
         }
         if (result->error() || status != 200) {

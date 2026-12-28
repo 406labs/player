@@ -19,6 +19,7 @@ class TranscriptionModels final : public QObject {
     Q_PROPERTY(QString errorId READ errorId NOTIFY changed)
     Q_PROPERTY(QString status READ status NOTIFY changed)
     Q_PROPERTY(QString error READ error NOTIFY changed)
+    Q_PROPERTY(QString formError READ formError NOTIFY changed)
     Q_PROPERTY(double progress READ progress NOTIFY transferred)
 public:
     using Model = ModelCatalog::Model;
@@ -53,6 +54,8 @@ public:
     QString errorId() const { return failed; }
     QString status() const { return message; }
     QString error() const { return failure; }
+    // The same outside Settings, which has the button for a file someone already has.
+    QString formError() const { return directions.isEmpty() ? failure : directions; }
     double progress() const;
     File resolve(const QString &id) const;
     void setInUse(const QString &model, bool enhanced);
@@ -81,7 +84,7 @@ private:
     const QString directory, helper;
     const ModelCatalog catalog;
     // "recommended", "faster" or the id of a specific model.
-    QString choice, active, message, failure, failed, replacing, announced;
+    QString choice, active, message, failure, directions, failed, replacing, announced;
     QStringList queue, inUse, reserved;
     QNetworkReply *reply = nullptr;
     WhisperProcess *probe = nullptr;
@@ -107,7 +110,7 @@ private:
     bool discard(const Model &model, bool linkedToo = false);
     void drop(const QString &id, bool linkedToo);
     void finishUpdate();
-    void stop(const QString &reason = {});
+    void stop(const QString &reason = {}, const QString &elsewhere = {});
     void nextDownload();
     void receive();
 };
