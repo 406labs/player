@@ -17,6 +17,10 @@ class SubtitleCreation final : public QObject {
     Q_PROPERTY(QVariantMap existing READ existing NOTIFY changed)
     Q_PROPERTY(QVariantList languages READ languages NOTIFY changed)
     Q_PROPERTY(QString language READ language WRITE setLanguage NOTIFY changed)
+    Q_PROPERTY(QString chosenLanguage READ chosenLanguage NOTIFY changed)
+    Q_PROPERTY(QString detectedLanguage READ detectedLanguage NOTIFY changed)
+    Q_PROPERTY(bool detecting READ detecting NOTIFY changed)
+    Q_PROPERTY(bool unsure READ unsure NOTIFY changed)
     Q_PROPERTY(bool asksLanguage READ asksLanguage NOTIFY changed)
     Q_PROPERTY(QVariantList qualities READ qualities NOTIFY changed)
     Q_PROPERTY(QString model READ model NOTIFY changed)
@@ -67,6 +71,14 @@ public:
     // corrected it. "auto" when nobody knows.
     QString language() const;
     void setLanguage(const QString &code);
+    // Where that comes from. A language someone chose, one that Player found in the text and one
+    // on the label look the same otherwise. Empty when that isn't where.
+    QString chosenLanguage() const { return spoken; }
+    QString detectedLanguage() const;
+    // Player is still reading these subtitles.
+    bool detecting() const;
+    // It has read them and can't tell, or the label says something else.
+    bool unsure() const;
     QVariantList qualities() const { return speech.offered(); }
     // Can be one of the qualities, the model picked in Settings or, to avoid
     // a download, another that's on disk.

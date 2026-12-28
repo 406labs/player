@@ -101,8 +101,10 @@ void SubtitleCreation::relabel() {
         auto fields = entry.toMap();
         const auto language = written.value(fields.value("key").toString());
         if (language.isEmpty()) continue;
-        if (languageOf(fields).isEmpty()) fields["lang"] = language;
-        else if (languageOf(fields) != language) fields["disputed"] = true;
+        if (languageOf(fields).isEmpty()) {
+            fields["lang"] = language;
+            fields["unlabeled"] = true;
+        } else if (languageOf(fields) != language) fields["disputed"] = true;
         fields["detected"] = language;
         entry = fields;
     }
@@ -253,7 +255,8 @@ QVariantMap SubtitleCreation::existing() const {
         const auto fields = entry.toMap();
         if (knownLanguage(fields) != to || partial(fields)) continue;
         if (!count++ || fields.value("selected").toBool())
-            best = {{"trackId", fields.value("trackId")}, {"name", pickerName(fields)}, {"selected", fields.value("selected").toBool()}};
+            best = {{"trackId", fields.value("trackId")}, {"name", pickerName(fields)}, {"selected", fields.value("selected").toBool()},
+                    {"detected", fields.contains("unlabeled")}};
     }
     if (count) best.insert("count", count);
     return best;
@@ -313,6 +316,18 @@ QString SubtitleCreation::language() const {
     const auto code = languageOf(transcribes() ? audio : track(from));
     if (!transcribes() && track(from).contains("disputed")) return QStringLiteral("auto");
     return code.isEmpty() || (!transcribes() && !SubtitleLanguage::translationCodes().contains(code)) ? QStringLiteral("auto") : code;
+}
+
+QString SubtitleCreation::detectedLanguage() const {
+    return transcribes() || track(from).contains("disputed") ? QString() : written.value(from);
+}
+
+bool SubtitleCreation::detecting() const {
+    return reader && !transcribes() && languageOf(track(from)).isEmpty() && !written.contains(from);
+}
+
+bool SubtitleCreation::unsure() const {
+    return !transcribes() && written.contains(from) && detectedLanguage().isEmpty();
 }
 
 void SubtitleCreation::setLanguage(const QString &code) {

@@ -451,10 +451,11 @@ int main(int argc, char **argv) {
         show(video, {track("one.srt", "", true), track("two.srt", "und"), track("three.srt", ""), track("four.srt", "eng")});
         CHECK(smart.language() == "auto" && !read && !smart.has("es"));
         smart.refresh();
-        CHECK(smart.plan().contains("finding out") && smart.identify());
+        CHECK(smart.plan().contains("finding out") && smart.identify() && smart.detecting() && !smart.unsure() && smart.detectedLanguage().isEmpty());
         CHECK(until([&] { return read > 0; }) && read == 1 && !smart.identify());
         // One became Japanese, two turned out to be Spanish already, and three is too short to tell. The label of four counts.
         CHECK(smart.source() == "one.srt" && smart.language() == "ja" && smart.plan().contains("Japanese") && smart.has("es"));
+        CHECK(!smart.detecting() && smart.detectedLanguage() == "ja");
         CHECK(smart.sources().size() == 3 && smart.sources()[0].toMap()["name"] == "Japanese subtitles");
         CHECK(smart.asksLanguage() && smart.textSource("ja") == "one.srt" && smart.textSource("en") == "four.srt");
         // What Player found out stays when the tracks are listed again, and anyone can correct it.
@@ -479,6 +480,7 @@ int main(int argc, char **argv) {
             smart.start();
             CHECK(until([&] { return !smart.busy(); }) && smart.needsLanguage() && smart.error().contains("labeled English") && smart.error().contains("like Spanish"));
             CHECK(smart.language() == "auto" && smart.asksLanguage() && smart.issue().isEmpty() && offers(answer) && offers("es"));
+            CHECK(smart.unsure() && smart.detectedLanguage().isEmpty());
             // Trying again without an answer changes nothing.
             smart.start();
             CHECK(until([&] { return !smart.busy(); }) && smart.needsLanguage());
@@ -494,7 +496,7 @@ int main(int argc, char **argv) {
         }
         // Too little text. The choice made by hand works.
         smart.setSource("three.srt");
-        CHECK(smart.language() == "auto" && smart.issue().isEmpty());
+        CHECK(smart.language() == "auto" && smart.issue().isEmpty() && smart.unsure() && smart.detectedLanguage().isEmpty());
         smart.start();
         CHECK(until([&] { return !smart.busy(); }) && smart.needsLanguage() && !smart.error().isEmpty());
         smart.setLanguage("ja");
@@ -549,13 +551,18 @@ int main(int argc, char **argv) {
         for (const auto &[file, label] : {std::pair("Harbor Lights.srt", ""), std::pair("Harbor Lights.es.srt", "spa")}) {
             CHECK(open({track(file, label)}) && smart.target() == "es" && smart.source() == "audio" && keys() == QStringList{"audio"});
             CHECK(refusals() == QStringList{QString(file) + ": Already in Spanish"});
-            CHECK(smart.existing() == QVariantMap({{"trackId", 1}, {"name", file}, {"selected", false}, {"count", 1}}));
+            CHECK(smart.existing() == QVariantMap({{"trackId", 1}, {"name", file}, {"selected", false}, {"detected", !*label}, {"count", 1}}));
             // Another language can be made from them.
             smart.setTarget("en");
             CHECK(smart.existing().isEmpty() && smart.source() == file && smart.refused().isEmpty());
-            // Auto is the language Player found, also after another one was chosen.
-            for (const char *code : {"auto", "ja", "auto"}) smart.setLanguage(code);
-            CHECK(smart.language() == "es" && smart.plan().contains("Spanish"));
+            // Player uses the language it found, but only one that someone chose counts as a choice.
+            const QString found = *label ? "" : "es";
+            CHECK(smart.language() == "es" && smart.chosenLanguage().isEmpty() && smart.detectedLanguage() == found && !smart.unsure());
+            smart.setLanguage("ja");
+            CHECK(smart.language() == "ja" && smart.chosenLanguage() == "ja" && smart.detectedLanguage() == found && smart.plan().contains("Japanese"));
+            // Auto goes back to it.
+            smart.setLanguage("auto");
+            CHECK(smart.language() == "es" && smart.chosenLanguage().isEmpty() && smart.plan().contains("Spanish"));
             // So can new ones in the same language, from the audio.
             smart.setTarget("es");
             CHECK(smart.source() == "audio" && smart.issue().isEmpty());
