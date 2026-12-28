@@ -67,7 +67,7 @@ FocusScope {
     }
     // The Settings window takes the keys while it has focus. Otherwise the player's shortcuts would fire there too.
     readonly property bool keysBlocked: modalOpen || (settings.item?.focused ?? false) || (equalizerDialog.item?.focused ?? false)
-    readonly property bool modalOpen: home.modalOpen || downloads.shown || creationPanel.shown || navigation.visible || settingsOpen ||
+    readonly property bool modalOpen: home.modalOpen || downloads.shown || creationPanel.shown || queuePanel.shown || navigation.visible || settingsOpen ||
                                       (equalizerDialog.item?.embedded ?? false) || actions.shown || help.shown || whatsNew.shown
     // Full-size panels need the regular window. The track prompt fits either size.
     onModalOpenChanged: if (modalOpen && miniPlayer) shell.restore()
@@ -324,6 +324,7 @@ FocusScope {
         onPlayFile: path => playback.open(path)
         onSettingsRequested: settings.open()
         onUpdatesRequested: root.openAbout()
+        onQueueRequested: root.openQueue()
     }
     Rectangle {
         id: errorBanner
@@ -465,6 +466,16 @@ FocusScope {
     }
     function openDownloads() { downloads.open() }
     function openCreation() { creationPanel.load().show(false) }
+    function createForFiles() {
+        const files = shell.chooseVideos()
+        if (files.length) createFor(files)
+    }
+    function createFor(files) {
+        subtitleBatch.open(files)
+        creationPanel.load().showBatch()
+    }
+    function openQueue() { queuePanel.open() }
+    OnDemand { id: queuePanel; SubtitleJobs { objectName: "queuePanel" } }
     OnDemand {
         id: creationPanel
         CreateSubtitles {
@@ -711,6 +722,52 @@ FocusScope {
             running: generationStatus.visible && !generationStatus.running && !creation.error
             interval: 8000
             onTriggered: generationStatus.dismissed = true
+        }
+    }
+    // The videos in the subtitle queue. It can take hours, so while it runs this hides with the
+    // pointer. At the end it stays until someone has seen how it went.
+    Row {
+        id: queueStatus
+        objectName: "queueStatus"
+        readonly property bool running: subtitleQueue.active
+        readonly property bool waiting: !!subtitleQueue.paused
+        property bool resting: false
+        readonly property bool wanted: root.loaded && !root.miniPlayer && !root.modalOpen && !toolPopup.visible && !next.visible &&
+                                       subtitleQueue.videos.length > 0 && (!running || waiting || shell.screenReader || (!resting && rail.expanded) || queueDetails.hovered)
+        function wake() { resting = false; queueRest.restart() }
+        onRunningChanged: wake()
+        onWaitingChanged: wake()
+        anchors { left: parent.left; leftMargin: generationStatus.anchors.leftMargin
+                  bottom: generationStatus.visible ? generationStatus.top : clipStatus.visible ? clipStatus.top : rail.top
+                  bottomMargin: generationStatus.visible || clipStatus.visible ? 8 : root.compact ? 12 : 24 }
+        opacity: wanted ? 1 : 0
+        visible: opacity > 0
+        enabled: wanted
+        Behavior on opacity { NumberAnimation { duration: 150 } }
+        spacing: 4
+        Timer { id: queueRest; interval: 4000; onTriggered: queueStatus.resting = true }
+        Connections {
+            target: shell
+            enabled: queueStatus.running
+            function onPointerActivity(inside) { if (inside) queueStatus.wake() }
+        }
+        OverlayPill {
+            id: queueDetails
+            objectName: "queueDetails"
+            symbol: queueStatus.waiting || subtitleQueue.failed ? "alert" : "cc"
+            text: (queueStatus.waiting ? qsTr("Subtitles paused · %1") : qsTr("Subtitles · %1")).arg(subtitleQueue.summary)
+            ToolTip.visible: hovered && !!ToolTip.text; ToolTip.delay: 400
+            ToolTip.text: subtitleQueue.paused || subtitleQueue.timeLeft || subtitleQueue.outcome
+            Accessible.description: ToolTip.text
+            onClicked: root.openQueue()
+        }
+        OverlayPill {
+            objectName: "queueDismiss"
+            visible: !queueStatus.running
+            symbol: "close"
+            Accessible.name: qsTr("Dismiss")
+            ToolTip.visible: hovered; ToolTip.delay: 400; ToolTip.text: Accessible.name
+            onClicked: subtitleQueue.clear()
         }
     }
     // Clips exported from the menu, or left exporting when the clip panel closes, report here.

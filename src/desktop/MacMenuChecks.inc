@@ -16,7 +16,7 @@
                 qCritical().noquote() << "FAIL the Mac" << name << "menu shows" << commands << "instead of" << expected;
                 return false;
             };
-            const QStringList file{"Open File…\t⌘O", "Open Subtitle File…\t⇧⌘O", "Find Subtitles Online…\t⇧⌘D", "Create Subtitles…",
+            const QStringList file{"Open File…\t⌘O", "Open Subtitle File…\t⇧⌘O", "Find Subtitles Online…\t⇧⌘D", "Create Subtitles for This Video…", "Create Subtitles for Files…",
                 "Save Screenshot\tC", "Export Clip", "Playback History\t⇧⌘H", "Close Window\t⌘W"};
             const QStringList clip{"Current Subtitle Line", "Last 10 Seconds", "Last 20 Seconds", "Last 60 Seconds", "Between Bookmarks"};
             const auto playback = [](const QString &toggle, const QString &loop, const QString &mute) {

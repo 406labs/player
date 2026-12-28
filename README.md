@@ -69,6 +69,8 @@ Player can make subtitles in the language you want, even if the video has none.
 2. Check **Subtitles in** and **Made from**. Player can transcribe the audio, translate a text subtitle track, or do both.
 3. Click **Create** and keep watching. The new track appears when it's ready, next to the ones you had.
 
+For a whole season, choose **File → [Create Subtitles for Files…](src/desktop/README.md#several-videos-at-once)** and select the episodes. Player works through them one at a time while you watch.
+
 The first time, Player asks before it downloads the [models it needs](src/desktop/README.md#models). After that it works offline. Your audio and subtitles stay on your computer.
 
 Speed [depends on your computer](src/desktop/README.md#what-your-computer-needs). Some computers may be too slow or run out of memory, especially if Player has to transcribe and then translate.

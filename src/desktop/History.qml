@@ -17,6 +17,7 @@ Rectangle {
     signal playFile(string path)
     signal settingsRequested()
     signal updatesRequested()
+    signal queueRequested()
     color: ui.background
     readonly property bool editing: visible && search.activeFocus
     readonly property bool modalOpen: details.shown || options.visible || confirm.shown || unavailable.shown || mismatch.shown
@@ -255,6 +256,20 @@ Rectangle {
                     text: home.width < 420 ? qsTr("Update available")
                         : qsTr("Player %1 is here").arg(updater.available) + "  →"
                     onClicked: home.updatesRequested()
+                }
+                // An update comes first, but only for a moment.
+                Action {
+                    objectName: "historyQueue"
+                    visible: subtitleQueue.videos.length > 0 && !home.checkStatus && !notice.highlighting
+                    width: Math.min(implicitWidth, parent.width)
+                    x: statusSpace.centeredX(width)
+                    anchors.verticalCenter: parent.verticalCenter
+                    plain: true
+                    text: home.width < 480 ? subtitleQueue.summary
+                        : (subtitleQueue.paused ? qsTr("Subtitles paused · %1") : subtitleQueue.active ? qsTr("Creating subtitles · %1") : qsTr("Subtitles · %1"))
+                              .arg(subtitleQueue.summary)
+                    Accessible.description: subtitleQueue.paused || subtitleQueue.timeLeft || subtitleQueue.outcome
+                    onClicked: home.queueRequested()
                 }
             }
             Action {

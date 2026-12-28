@@ -588,6 +588,14 @@ bool Playback::attachGenerated(const GeneratedSubtitle &track, bool select) {
     return true;
 }
 
+bool Playback::keepGenerated(const GeneratedSubtitle &track) {
+    if (attachGenerated(track, false)) return true;
+    // A video that's still opening loads them with its other subtitles.
+    if (!track.current(file) || track.read(track.path).isEmpty()) return false;
+    record.rememberGenerated(track);
+    return store.save(file, record);
+}
+
 void Playback::restoreTracks() {
     refreshTracks();
     const auto generated = record.generatedSubtitles();

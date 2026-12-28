@@ -80,26 +80,32 @@ SubtitleCreation::SubtitleCreation(LocalTranscription &transcription, LocalTrans
 
 SubtitleCreation::~SubtitleCreation() { MediaExtraction::stop(reader); }
 
+QVariantMap SubtitleCreation::unlabeled() const {
+    for (const auto &entry : subtitles) {
+        const auto fields = entry.toMap();
+        if (languageOf(fields).isEmpty() && !written.contains(fields.value("key").toString()) && !partial(fields) &&
+            LocalTranslation::issue(media, fields).isEmpty()) return fields;
+    }
+    return {};
+}
+
 bool SubtitleCreation::identify() {
     if (reader) return true;
     if (job || !translation.detector()) return false;
-    for (const auto &entry : std::as_const(subtitles)) {
-        const auto fields = entry.toMap();
-        const auto key = fields.value("key").toString();
-        if (!languageOf(fields).isEmpty() || written.contains(key) || partial(fields) || !LocalTranslation::issue(media, fields).isEmpty()) continue;
-        SubtitleSource::extract(this, reader, MediaExtraction::input(media, fields, false), fields, [this, key](const QByteArray &srt, const QByteArray &) {
-            TranslationCues cues;
-            const auto *detector = translation.detector();
-            learn(key, detector && cues.read(srt) ? detector->detect(cues.lines()) : QString());
-            if (!chosen && spoken.isEmpty()) from = suggestedSource();
-            if (identify()) return;
-            emit changed();
-            emit identified();
-        });
+    const auto fields = unlabeled();
+    if (fields.isEmpty()) return false;
+    const auto key = fields.value("key").toString();
+    SubtitleSource::extract(this, reader, MediaExtraction::input(media, fields, false), fields, [this, key](const QByteArray &srt, const QByteArray &) {
+        TranslationCues cues;
+        const auto *detector = translation.detector();
+        learn(key, detector && cues.read(srt) ? detector->detect(cues.lines()) : QString());
+        if (!chosen && spoken.isEmpty()) from = suggestedSource();
+        if (identify()) return;
         emit changed();
-        return true;
-    }
-    return false;
+        emit identified();
+    });
+    emit changed();
+    return true;
 }
 
 void SubtitleCreation::learn(const QString &key, const QString &language) {
@@ -205,6 +211,11 @@ QString SubtitleCreation::suggestedSource() const {
     return choices.isEmpty() ? QString() : choices.first().toMap().value("key").toString();
 }
 
+bool SubtitleCreation::offers(const QString &key) const {
+    const auto choices = sources();
+    return std::any_of(choices.cbegin(), choices.cend(), [&](const QVariant &entry) { return entry.toMap().value("key") == key; });
+}
+
 QString SubtitleCreation::textSource(const QString &language) const {
     const auto heard = languageOf(audio);
     QString best;
@@ -283,6 +294,10 @@ QVariantList SubtitleCreation::targets() const {
     // Dialogue can be transcribed in more languages than it can be translated into.
     for (const auto &heard : {languageOf(audio), transcribes() ? spoken : QString()})
         if (!heard.isEmpty() && heard != "auto" && !codes.contains(heard)) codes << heard;
+    return named(codes);
+}
+
+QVariantList SubtitleCreation::named(QStringList codes) {
     std::sort(codes.begin(), codes.end(), [](const auto &a, const auto &b) { return name(a) < name(b); });
     QVariantList result;
     for (const auto &code : std::as_const(codes)) result.append(QVariantMap{{"code", code}, {"name", name(code)}});
@@ -315,10 +330,7 @@ QVariantList SubtitleCreation::languages() const {
     auto others = translation.detector() ? translation.detector()->languages() : QStringList{};
     others << languageOf(track(from));
     for (const auto &code : std::as_const(others)) if (!code.isEmpty() && !codes.contains(code)) codes << code;
-    std::sort(codes.begin(), codes.end(), [](const auto &a, const auto &b) { return name(a) < name(b); });
-    QVariantList result;
-    for (const auto &code : std::as_const(codes)) result.append(QVariantMap{{"code", code}, {"name", name(code)}});
-    return result;
+    return named(codes);
 }
 
 bool SubtitleCreation::asksLanguage() const {
@@ -423,20 +435,25 @@ QString SubtitleCreation::issue() const {
     return {};
 }
 
-QVariantMap SubtitleCreation::missing() const {
+QVariantMap SubtitleCreation::together(const QList<QVariantMap> &all) {
     QStringList names, ids, links;
     qint64 bytes = 0;
-    const auto add = [&](const QVariantMap &files) {
+    for (const auto &files : all) {
         names += files.value("names").toStringList();
         ids += files.value("ids").toStringList();
         links += files.value("links").toStringList();
         bytes += files.value("bytes").toLongLong();
-    };
-    if (!from.isEmpty()) {
-        if (transcribes()) add(speech.missing(model(), speech.extraPass()));
-        if (translates()) add(translators.missing(translators.preferred(), false));
     }
     return {{"names", names}, {"ids", ids}, {"links", links}, {"bytes", bytes}, {"size", sizeLabel(bytes)}};
+}
+
+QVariantMap SubtitleCreation::missing() const {
+    QList<QVariantMap> files;
+    if (!from.isEmpty()) {
+        if (transcribes()) files << speech.missing(model(), speech.extraPass());
+        if (translates()) files << translators.missing(translators.preferred(), false);
+    }
+    return together(files);
 }
 
 QString SubtitleCreation::suggestion() const {
@@ -621,6 +638,14 @@ double SubtitleCreation::progress() const {
     return job->step == Step::Transcribe ? transcription.progress() : translation.progress();
 }
 
+double SubtitleCreation::overall() const {
+    if (!job || job->step == Step::Wait || job->step == Step::Download) return -1;
+    const auto done = progress();
+    // Until Player has heard the language, there may be a second step.
+    if (job->source != audioSource || job->from == job->to) return done;
+    return job->step == Step::Translate ? .5 + std::max(0., done) / 2 : done / 2;
+}
+
 QString SubtitleCreation::status() const {
     if (!job) return {};
     if (job->step == Step::Wait) return tr("Waiting for another video’s subtitles…");
@@ -638,14 +663,18 @@ QString SubtitleCreation::stage() const {
     return job->from == "auto" ? QString() : tr("Step 1 of 2");
 }
 
+QString SubtitleCreation::timeText(double seconds) {
+    if (seconds < 0) return {};
+    const int minutes = int(std::ceil(seconds / 60));
+    return seconds < 60 ? tr("Less than a minute left")
+        : minutes < 90 ? tr("About %n min left", nullptr, minutes) : tr("About %1 h left").arg(QLocale().toString(minutes / 60., 'f', 1));
+}
+
 QString SubtitleCreation::timeLeft() const {
     const auto done = progress();
     // Early figures jump around too much to show.
     if (!job || since < 0 || clock.elapsed() < 5000 || done - since < .03) return {};
-    const auto seconds = clock.elapsed() / 1000. * (1 - done) / (done - since);
-    const int minutes = int(std::ceil(seconds / 60));
-    const auto left = seconds < 60 ? tr("Less than a minute left")
-        : minutes < 90 ? tr("About %n min left", nullptr, minutes) : tr("About %1 h left").arg(QLocale().toString(minutes / 60., 'f', 1));
+    const auto left = timeText(clock.elapsed() / 1000. * (1 - done) / (done - since));
     if (job->step != Step::Transcribe || job->from == job->to || job->from == "auto") return left;
     return tr("%1 in this step").arg(left);
 }
