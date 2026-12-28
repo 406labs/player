@@ -867,7 +867,7 @@ FocusScope {
         else return
         event.accepted = true
     }
-    Shortcut { sequence: "I"; enabled: root.canControl; onActivated: segments.skip() }
+    Shortcut { objectName: "skipKey"; sequence: "I"; enabled: root.canControl; onActivated: segments.skip() }
     Shortcut { objectName: "cycleLoop"; sequence: "L"; autoRepeat: false; enabled: root.canControl && !clips.editing; onActivated: abLoop.cycle() }
     Shortcut { sequence: "M"; enabled: root.canControl; onActivated: playback.toggleMute() }
     Shortcut { sequences: ["P", "F7"]; autoRepeat: false; enabled: root.canControl; onActivated: playback.stepEpisode(-1) }

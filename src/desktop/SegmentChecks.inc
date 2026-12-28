@@ -20,10 +20,23 @@
                     skip->isVisible() && skip->property("text") == "Skip Break";
             })) return false;
             if (!output.isEmpty()) capture().save(output + ".breaks.png");
+            // Keys only reach shortcuts in a real, active window, so this runs what I is bound to.
+            auto *skipKey = root.findChild<QObject *>("skipKey");
+            if (!skipKey || !skipKey->property("enabled").toBool() || skipKey->property("sequence") != "I" ||
+                !QMetaObject::invokeMethod(skipKey, "activated")) {
+                qCritical("FAIL I is bound to skipping");
+                return false;
+            }
+            if (!until("I skips a break", [&] { return player.position >= 18 && segments->active() == 0; })) return false;
+            const auto watch = [&] {
+                player.seek(8.2);
+                return until("seeking back allows watching a break", [&] {
+                    return player.position > 8.5 && player.position < 10 && segments->active() == 4;
+                });
+            };
+            if (!watch()) return false;
             click(skip, .5);
-            if (!until("the button skips a break", [&] { return player.position >= 18 && segments->active() == 0; })) return false;
-            player.seek(8.2);
-            if (!until("seeking back allows watching a break", [&] { return player.position > 8.5 && player.position < 10 && segments->active() == 4; }))
+            if (!until("the button skips a break", [&] { return player.position >= 10 && player.position < 12 && segments->active() == 0; }) || !watch())
                 return false;
 
             player.togglePause();
