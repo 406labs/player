@@ -231,10 +231,10 @@ static int pictures() {
     const auto near=[](std::optional<double> a, double b) { return a && qAbs(*a-b)<1e-6; };
     // A song from 40 to 70 seconds, with a cut inside it, and in another episode 5 seconds later.
     const QList<Shot> one{{0,1},{38.8,2},{40,3},{41.2,4},{68.7,5},{70,6},{71,7}}, two{{0,11},{43.4,12},{45,3},{46.2,4},{73.7,5},{75,16},{77,17}};
-    const auto exact=[&](const QList<Shot> &a, const QList<QList<Shot>> &others, double edge, bool start, double later=5) {
+    const auto exact=[&](const QList<Shot> &a, const QList<QList<Shot>> &others, double edge, bool start, double later=5, double saved=viewed) {
         const auto mine=film(a,edge);
         QList<Reference> references;
-        for (const auto &b : others) if (const auto r=linedUp(mine,film(b,edge+later).brief(),edge,start,later)) references << *r;
+        for (const auto &b : others) if (const auto r=linedUp(mine,film(b,edge+later,saved).brief(),edge,start,later)) references << *r;
         if (references.size()!=others.size()) qInfo() << others.size()-references.size() << "of" << others.size() << "didn't line up";
         return exactEdge(mine,edge,start,references);
     };
@@ -311,6 +311,29 @@ static int pictures() {
         }
     }
     CHECK(viewOf({0,8},{},{}).times.isEmpty() && !exactEdge({},40,true,{}));
+
+    // The sound finds the song up to 6 seconds late, or loses it as early. The picture is the same as in the other episode
+    // all that time, and it moves, so it's followed to the song's edge.
+    constexpr double moves=10;
+    const QList<Shot> song{{0,1},{40,3,moves},{60,4,moves},{75,5}}, again{{0,11},{46,3,moves},{66,4,moves},{81,15}};
+    for (double off : {4.,5.,6.})
+        CHECK(near(exact(song,{again},40+off,true,6),40) && near(exact(song,{again},75-off,false,6),75));
+    // Further away, there isn't enough of the picture to tell, in this episode or in what is saved of the other one.
+    for (double off : {7.,9.}) CHECK(!exact(song,{again},40+off,true,6,12) && !exact(song,{again},75-off,false,6,12));
+    CHECK(!exact(song,{again},45.5,true,6,6) && near(exact(song,{again},45.5,true,6,7.1),40));
+    // Near the sound's edge, there is a cut with another picture right before it. The sound shows that the song already
+    // plays there, so it's followed from the sound's edge.
+    const QList<Shot> gap{{0,1},{40,3,moves},{45,6,moves},{46,4,moves},{75,5}}, hole{{0,11},{46,3,moves},{51,16,moves},{52,4,moves},{81,15}};
+    CHECK(near(exact(gap,{hole},45,true,6),40));
+    // Another picture on the way there means that the song doesn't go on.
+    const QList<Shot> other{{0,11},{46,3,moves},{48,13,moves},{49,3,moves},{66,4,moves}};
+    CHECK(!exact(song,{other},46,true,6));
+    // A still picture proves nothing, such as a card that has another text in each episode. The song starts after it.
+    const QList<Shot> still{{0,1},{36,2},{40,3,moves}}, title{{0,11},{42,2},{46,3,moves}};
+    for (double sound : {40.3,41.,42.}) CHECK(!exact(still,{title},sound,true,6));
+    CHECK(!exact({{0,3,moves},{60,2},{65,1}},{{{0,3,moves},{66,2},{71,11}}},60,false,6));
+    // Not even when it's there for a second only.
+    for (double sound : {45.,45.4}) CHECK(!exact({{0,1},{39,2},{40,3,moves}},{{{0,11},{45,2},{46,3,moves}}},sound,true,6));
     return 0;
 }
 

@@ -28,6 +28,7 @@ inline Span needed(double edge, bool start) { return start ? Span{edge-5,edge+6}
 struct Reference { View view; double later = 0; };
 // Lines up the pictures inside the segment. Nothing when they aren't the same.
 std::optional<Reference> linedUp(const View &mine, View other, double edge, bool start, double later);
-// The cut where a segment starts or ends. edge is where it does by its sound. Nothing when no cut is clear.
+// The cut where a segment starts or ends. edge is where it does by its sound, which can miss it by up to
+// 6 seconds. Nothing when no cut is clear.
 std::optional<double> exactEdge(const View &mine, double edge, bool start, const QList<Reference> &others);
 }
