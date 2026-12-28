@@ -74,14 +74,18 @@ void LocalTranslation::clear() {
     stop();
 }
 
-QString LocalTranslation::issue(const QString &video, const QVariantMap &track) {
-    if (track.isEmpty() || !QFileInfo(video).isFile()) return tr("Select a text subtitle track first.");
+bool LocalTranslation::textual(const QVariantMap &track) {
     static const auto text = QStringLiteral(
         "subrip srt ass ssa webvtt vtt mov_text text microdvd mpl2 jacosub realtext sami subviewer subviewer1 "
         "vplayer pjs stl ssa_text eia_608").split(' ');
     auto codec = track.value("codec").toString().toLower();
     if (codec.isEmpty()) codec = QFileInfo(track.value("external").toString()).suffix().toLower();
-    if (!text.contains(codec)) return tr("Choose text subtitles. Image subtitles can’t be translated.");
+    return text.contains(codec);
+}
+
+QString LocalTranslation::issue(const QString &video, const QVariantMap &track) {
+    if (track.isEmpty() || !QFileInfo(video).isFile()) return tr("Select a text subtitle track first.");
+    if (!textual(track)) return tr("Choose text subtitles. Image subtitles can’t be translated.");
     if (track.value("key").toString().isEmpty() || MediaExtraction::input(video, track, false).isEmpty())
         return tr("Player can’t read this subtitle track. Choose another track.");
     return {};

@@ -19,6 +19,11 @@ QString languageOf(const QVariantMap &track) {
     return TranscriptionLanguage::tag(track.value("lang").toString());
 }
 
+// Nobody knows the language when the text doesn't match its label.
+QString knownLanguage(const QVariantMap &track) {
+    return track.contains("disputed") ? QString() : languageOf(track);
+}
+
 QString sizeLabel(qint64 bytes) {
     return QLocale().formattedDataSize(bytes, 1, QLocale::DataSizeSIFormat);
 }
@@ -36,6 +41,12 @@ QString trackName(const QVariantMap &track) {
     if (code.isEmpty()) return SubtitleCreation::tr("Subtitles · %1").arg(track.value("label").toString());
     return title.isEmpty() || title.compare(name(code), Qt::CaseInsensitive) == 0 ? SubtitleCreation::tr("%1 subtitles").arg(name(code))
                                                                                   : name(code) + QStringLiteral(" · ") + title;
+}
+
+// The file, or what the subtitle picker calls the track.
+QString pickerName(const QVariantMap &track) {
+    const auto external = track.value("external").toString();
+    return external.isEmpty() || track.value("generated").toBool() ? track.value("label").toString() : QFileInfo(external).fileName();
 }
 }
 
@@ -187,7 +198,7 @@ QString SubtitleCreation::textSource(const QString &language) const {
     int rank = 0;
     for (const auto &entry : subtitles) {
         const auto fields = entry.toMap();
-        const auto code = languageOf(fields);
+        const auto code = knownLanguage(fields);
         // Translating a translation adds its mistakes to the new ones.
         if ((language.isEmpty() ? code == to : code != language) || partial(fields) || fields.contains("translationId") ||
             !LocalTranslation::issue(media, fields).isEmpty()) continue;
@@ -209,13 +220,43 @@ QVariantList SubtitleCreation::sources() const {
     for (const auto &entry : subtitles) {
         const auto fields = entry.toMap();
         if (!LocalTranslation::issue(media, fields).isEmpty()) continue;
-        // Subtitles already in the chosen language have nothing to translate,
-        // and a translation is better made from what it was translated from.
-        const bool useful = fields.value("key") == from || (languageOf(fields) != to && !fields.contains("translationId"));
-        auto &list = useful ? result : others;
+        auto &list = useful(fields) ? result : others;
         list.append(QVariantMap{{"key", fields.value("key")}, {"name", trackName(fields)}});
     }
     return result.isEmpty() ? others : result;
+}
+
+bool SubtitleCreation::useful(const QVariantMap &track) const {
+    // Subtitles already in the chosen language have nothing to translate,
+    // and a translation is better made from what it was translated from.
+    return LocalTranslation::issue(media, track).isEmpty() &&
+        (track.value("key") == from || (knownLanguage(track) != to && !track.contains("translationId")));
+}
+
+QVariantList SubtitleCreation::refused() const {
+    QVariantList result;
+    for (const auto &entry : subtitles) {
+        const auto fields = entry.toMap();
+        if (useful(fields)) continue;
+        const auto reason = knownLanguage(fields) == to ? tr("Already in %1").arg(name(to))
+            : !LocalTranslation::textual(fields) ? tr("Image subtitles")
+            : fields.contains("translationId") ? tr("Already a translation") : tr("Can’t be read");
+        result.append(QVariantMap{{"name", pickerName(fields)}, {"reason", reason}});
+    }
+    return result;
+}
+
+QVariantMap SubtitleCreation::existing() const {
+    QVariantMap best;
+    int count = 0;
+    for (const auto &entry : subtitles) {
+        const auto fields = entry.toMap();
+        if (knownLanguage(fields) != to || partial(fields)) continue;
+        if (!count++ || fields.value("selected").toBool())
+            best = {{"trackId", fields.value("trackId")}, {"name", pickerName(fields)}, {"selected", fields.value("selected").toBool()}};
+    }
+    if (count) best.insert("count", count);
+    return best;
 }
 
 QVariantList SubtitleCreation::targets() const {
@@ -277,7 +318,8 @@ QString SubtitleCreation::language() const {
 void SubtitleCreation::setLanguage(const QString &code) {
     // Choosing what the label says already settles it too.
     if (job || code == spoken || (code == "auto" && language() == "auto")) return;
-    spoken = code;
+    // For subtitles, that's the language Player found. For audio, it's to listen, whatever the label says.
+    spoken = code == "auto" && !transcribes() ? QString() : code;
     keepTarget();
     failure.clear();
     askLanguage = false;
@@ -374,7 +416,7 @@ QString SubtitleCreation::suggestion() const {
 
 bool SubtitleCreation::has(const QString &language) const {
     return std::any_of(subtitles.cbegin(), subtitles.cend(), [&](const QVariant &entry) {
-        return languageOf(entry.toMap()) == language && !partial(entry.toMap());
+        return knownLanguage(entry.toMap()) == language && !partial(entry.toMap());
     });
 }
 

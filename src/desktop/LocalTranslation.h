@@ -26,6 +26,7 @@ public:
     void setSource(const QString &video, const QVariantList &tracks);
     void subtitleChosen();
     void clear();
+    static bool textual(const QVariantMap &track);
     // Why a subtitle track can't be translated, if it can't.
     static QString issue(const QString &video, const QVariantMap &track);
     QVariantList languages() const;

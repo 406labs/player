@@ -515,6 +515,67 @@ int main(int argc, char **argv) {
         smart.clear();
         QCoreApplication::processEvents();
         CHECK(read == 1);
+
+        // Subtitles that are already in the wanted language don't disappear without a reason. These ones
+        // don't say it, in the encoding of older files, and neither does the audio.
+        auto older = testSubtitles(QStringList(8, "es"));
+        older.replace("more words", "m\xE1s palabras");
+        CHECK(!older.isValidUtf8() && writeFile(path("Harbor Lights.srt"), older) && writeFile(path("Harbor Lights.es.srt"), older));
+        const QVariantList sound{QVariantMap{{"trackId", 1}, {"key", "sound"}, {"stream", 1}, {"selected", true}}};
+        const auto open = [&](QVariantList tracks) {
+            for (int i = 0; i < tracks.size(); ++i) {
+                auto fields = tracks[i].toMap();
+                fields["trackId"] = i + 1;
+                tracks[i] = fields;
+            }
+            smart.setMedia({}, false, {}, {});
+            read = 0;
+            knowing.setSource(video, tracks);
+            hearing.setSource(video, true, 2, sound);
+            smart.setMedia(video, true, sound, tracks);
+            smart.refresh();
+            return !smart.identify() || until([&] { return read > 0; });
+        };
+        const auto keys = [&] {
+            QStringList list;
+            for (const auto &entry : smart.sources()) list << entry.toMap()["key"].toString();
+            return list;
+        };
+        const auto refusals = [&] {
+            QStringList list;
+            for (const auto &entry : smart.refused()) list << entry.toMap()["name"].toString() + ": " + entry.toMap()["reason"].toString();
+            return list;
+        };
+        for (const auto &[file, label] : {std::pair("Harbor Lights.srt", ""), std::pair("Harbor Lights.es.srt", "spa")}) {
+            CHECK(open({track(file, label)}) && smart.target() == "es" && smart.source() == "audio" && keys() == QStringList{"audio"});
+            CHECK(refusals() == QStringList{QString(file) + ": Already in Spanish"});
+            CHECK(smart.existing() == QVariantMap({{"trackId", 1}, {"name", file}, {"selected", false}, {"count", 1}}));
+            // Another language can be made from them.
+            smart.setTarget("en");
+            CHECK(smart.existing().isEmpty() && smart.source() == file && smart.refused().isEmpty());
+            // Auto is the language Player found, also after another one was chosen.
+            for (const char *code : {"auto", "ja", "auto"}) smart.setLanguage(code);
+            CHECK(smart.language() == "es" && smart.plan().contains("Spanish"));
+            // So can new ones in the same language, from the audio.
+            smart.setTarget("es");
+            CHECK(smart.source() == "audio" && smart.issue().isEmpty());
+        }
+        // The ones on screen come first.
+        CHECK(open({track("two.srt", ""), track("Harbor Lights.es.srt", "spa", true)}) && smart.existing()["name"] == "Harbor Lights.es.srt" &&
+              smart.existing()["trackId"] == 2 && smart.existing()["selected"].toBool() && smart.existing()["count"] == 2);
+        // Signs leave out the dialogue, Player can't tell what three is in, and image subtitles have no text.
+        auto signs = track("four.srt", "spa"), images = track("two.srt", "eng");
+        signs["title"] = "Signs & Songs";
+        images["codec"] = "hdmv_pgs_subtitle";
+        CHECK(open({signs, track("three.srt", ""), images}) && smart.existing().isEmpty() && !smart.has("es"));
+        CHECK(keys() == QStringList({"audio", "three.srt"}) && refusals() == QStringList({"four.srt: Already in Spanish", "two.srt: Image subtitles"}));
+        // Nor does it count when the text turned out not to match the label.
+        CHECK(write("wrong.srt", "en", 8) && open({track("wrong.srt", "spa")}) && smart.has("es"));
+        smart.setTarget("en");
+        smart.start();
+        CHECK(until([&] { return !smart.busy(); }) && smart.needsLanguage());
+        smart.setTarget("es");
+        CHECK(smart.existing().isEmpty() && !smart.has("es") && refusals().isEmpty() && keys() == QStringList({"audio", "wrong.srt"}));
     }
     return 0;
 }

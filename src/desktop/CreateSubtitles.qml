@@ -130,6 +130,7 @@ PanelPopup {
                         enabled: !creation.busy; height: 28
                         model: creation.sources.map(item => item.name)
                         currentIndex: creation.sources.findIndex(item => item.key === creation.source)
+                        refused: creation.refused
                         onChosen: index => creation.source = creation.sources[index].key
                     }
                     Column {

@@ -13,6 +13,8 @@ class SubtitleCreation final : public QObject {
     Q_PROPERTY(QString target READ target WRITE setTarget NOTIFY changed)
     Q_PROPERTY(QVariantList sources READ sources NOTIFY changed)
     Q_PROPERTY(QString source READ source WRITE setSource NOTIFY changed)
+    Q_PROPERTY(QVariantList refused READ refused NOTIFY changed)
+    Q_PROPERTY(QVariantMap existing READ existing NOTIFY changed)
     Q_PROPERTY(QVariantList languages READ languages NOTIFY changed)
     Q_PROPERTY(QString language READ language WRITE setLanguage NOTIFY changed)
     Q_PROPERTY(bool asksLanguage READ asksLanguage NOTIFY changed)
@@ -53,6 +55,11 @@ public:
     QString target() const { return to; }
     void setTarget(const QString &code);
     QVariantList sources() const;
+    // The other subtitle tracks, and why they can't be the source.
+    QVariantList refused() const;
+    // The subtitles this video already has in the target language, if any: the ones on screen,
+    // or else the ones to turn on. Signs, forced lines and unknown languages don't count.
+    QVariantMap existing() const;
     QString source() const { return from; }
     void setSource(const QString &key);
     QVariantList languages() const;
@@ -133,6 +140,8 @@ private:
     void relabel();
     // Whether the source has to be translated once it's text.
     bool translates() const;
+    // Whether the source can be a track. It has to be text, and not in the target language already.
+    bool useful(const QVariantMap &track) const;
     QString suggestedSource() const;
     QString suggestedTarget() const;
     // Another source or spoken language can leave the target impossible.
