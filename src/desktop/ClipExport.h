@@ -2,6 +2,7 @@
 
 #include "ClipFormat.h"
 #include "ClipWatch.h"
+#include "JobFolder.h"
 #include "MediaProcess.h"
 #include "PlaybackStore.h"
 #include <QElapsedTimer>
@@ -91,7 +92,7 @@ private:
     QTimer previewTimer;
     QElapsedTimer elapsed;
     SubtitleTiming timing;
-    std::unique_ptr<QTemporaryDir> staging;
+    std::unique_ptr<JobFolder> staging;
     MediaProcess process;
     ClipWatch watch{process};
     // The encoder check only prints text. FFmpeg may have hung there once, and the export can do without it.

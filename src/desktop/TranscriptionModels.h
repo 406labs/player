@@ -1,4 +1,5 @@
 #pragma once
+#include "JobFolder.h"
 #include "ModelCatalog.h"
 #include <QCryptographicHash>
 #include <QNetworkAccessManager>
@@ -88,6 +89,7 @@ private:
     QStringList queue, inUse, reserved;
     QNetworkReply *reply = nullptr;
     WhisperProcess *probe = nullptr;
+    std::unique_ptr<JobFolder> staging;
     std::unique_ptr<QTemporaryFile> part;
     QCryptographicHash hash{QCryptographicHash::Sha256};
     QString key(const QString &id) const;
