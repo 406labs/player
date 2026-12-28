@@ -18,6 +18,10 @@ attach_image() {
     # Ask hdiutil for the actual path in case another Player disk is mounted,
     # and for the whole disk the volume lives on, so it can be ejected even
     # after a failed attempt has already unmounted the volume.
+    # Remember the image by its resolved path, the form hdiutil info lists,
+    # so a detach never reaches another image that later receives the same
+    # disk number.
+    image=$(python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "${@: -1}")
     local attached
     attached=$(hdiutil attach -nobrowse -noautoopen -plist "$@" | python3 -c '
 import plistlib, re, sys
@@ -28,14 +32,10 @@ print(mounted["mount-point"])
 ')
     disk=${attached%%$'\n'*}
     volume=${attached#*$'\n'}
-    # Remember which image owns the disk, as hdiutil names it, so a detach
-    # never reaches another image that later receives the same disk number.
-    image=$(hdiutil info -plist | python3 -c '
-import plistlib, sys
-images = plistlib.loads(sys.stdin.buffer.read()).get("images", [])
-print(next(i["image-path"] for i in images
-           if any(e["dev-entry"] == sys.argv[1] for e in i.get("system-entities", []))))
-' "$disk")
+    [[ $(image_disk) == "$disk" ]] || {
+        echo "$disk is not the disk hdiutil lists for $image." >&2
+        return 1
+    }
 }
 image_disk() {
     # Print the whole disk the image is attached to now, or nothing once it
