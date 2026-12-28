@@ -147,6 +147,11 @@
                            part("modelStorageSummary")->property("text").toString().contains("somewhere else");
                 })) return false;
                 if (!output.isEmpty()) capture().save(output + ".storage.png");
+                click(part("closeModelStorage"), .5);
+                if (!until("the X closes the storage dialog", [&] { return !storage->property("visible").toBool(); })) return false;
+                click(manage, .5);
+                if (!until("the storage dialog opens again", [&] { return storage->property("opened").toBool() && part("eraseModel-large"); }))
+                    return false;
                 // The same file in Player's own folder.
                 const auto folder = QDir::cleanPath(QFileInfo(QSettings().fileName()).dir().filePath("../models"));
                 const auto copy = folder + "/copy.bin";
@@ -340,13 +345,22 @@
                     const auto point = cancel->mapToScene(QPointF());
                     return point.y() >= 0 && point.y() + cancel->height() <= window.height();
                 })) return false;
+                if (auto *closer = item("closeCreateSubtitles"); !closer || !closer->isVisible()
+                    || !closer->property("label").toString().contains("continues")) {
+                    qCritical("FAIL the close button says the job keeps running");
+                    return false;
+                }
+                qInfo("PASS the close button says the job keeps running");
                 if (!output.isEmpty()) capture().save(output + ".progress.png");
                 prefs->setProperty("appearance", QVariantMap{{"mode", 2}});
                 if (item("createTargetInput")->isEnabled() || item("createStart")->isVisible()) {
                     qCritical("FAIL choices are locked while subtitles are created");
                     return false;
                 }
-                QMetaObject::invokeMethod(dialog, "close");
+                click(item("closeCreateSubtitles"), .5);
+                if (!until("the close button hides Create subtitles and the job keeps running", [&] {
+                    return !dialog->property("visible").toBool() && creation->busy();
+                })) return false;
                 window.resize(previousSize);
                 QMetaObject::invokeMethod(item("generationDismiss"), "clicked");
                 if (creation->busy() || task->busy() || player.subtitleTracks.size() != 1 || !task->resultPath().isEmpty()) return false;

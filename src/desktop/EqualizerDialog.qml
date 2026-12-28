@@ -103,11 +103,9 @@ Item {
                             width: parent.width - 36; anchors.verticalCenter: parent.verticalCenter
                             title: true; text: qsTr("Custom equalizer")
                         }
-                        IconButton {
+                        CloseButton {
                             objectName: "closeEqualizer"
                             anchors { right: parent.right; verticalCenter: parent.verticalCenter }
-                            width: 28; height: 28
-                            symbol: "close"; label: qsTr("Close")
                             visible: !equalizer.windowed
                             onClicked: equalizer.close()
                         }

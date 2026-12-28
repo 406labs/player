@@ -5,6 +5,7 @@ import QtQuick.Layouts
 Rectangle {
     id: home
     objectName: "historyHome"
+    function showDetails(path) { details.load().show(path) }
     required property color accent
     required property bool canAnnounce
     required property string checkStatus
@@ -673,7 +674,7 @@ Rectangle {
                     Action {
                         visible: !card.group.audio && tvmaze.enabled
                         glyph: "info"; plain: true; hint: qsTr("Series details and TVmaze match")
-                        onClicked: details.load().show(card.group.path)
+                        onClicked: home.showDetails(card.group.path)
                     }
                     Item { Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.preferredWidth: 0 }
                     Text {

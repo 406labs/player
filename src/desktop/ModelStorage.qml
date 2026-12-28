@@ -39,11 +39,10 @@ PanelPopup {
             title: true; text: qsTr("Models on this computer")
             width: parent.width - done.width - 8
         }
-        SettingsButton {
+        CloseButton {
             id: done
             objectName: "closeModelStorage"
-            anchors { right: parent.right; top: parent.top }
-            height: 25; text: qsTr("Close")
+            anchors { right: parent.right; top: parent.top; topMargin: -2 }
             onClicked: panel.close()
         }
         SettingsText {

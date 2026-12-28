@@ -58,6 +58,17 @@
                 return !item("historyHome")->property("modalOpen").toBool() && history.groups().size() == 1;
             })) return false;
             qualityPrefs->setProperty("appearance", savedAppearance);
+            {
+                // The series details close with their X.
+                auto *home = item("historyHome");
+                QMetaObject::invokeMethod(home, "showDetails", Q_ARG(QVariant, history.groups().value(0).toMap()["path"]));
+                auto *details = root.findChild<QObject *>("historyDetails");
+                if (!until("the series details open", [&] { return details && details->property("opened").toBool(); })) return false;
+                click(item("closeHistoryDetails"), .5);
+                if (!until("the X closes the series details", [&] {
+                    return !details->property("visible").toBool() && !home->property("modalOpen").toBool();
+                })) return false;
+            }
             auto *historyList = item("historyList");
             auto *searchHistory = item("historySearch");
             auto *entries = item("historyCards");
