@@ -803,7 +803,17 @@ void Playback::readTracks(const mpv_node &tracks) {
         }
     }
     // A retimed copy shows in place of the second track, which stays the viewer's choice.
-    for (auto it = secondCopies.begin(); it != secondCopies.end(); ++it) it.value() = found.copies.value(it.key(), -1);
+    // A copy stays known from its sub-add until mpv lists it and then no longer does, so none is ever lost track of.
+    for (auto it = secondCopies.begin(); it != secondCopies.end();) {
+        const int id = found.copies.value(it.key(), -1);
+        if (it.value() > 0 && id < 0) {
+            QFile::remove(it.key());
+            it = secondCopies.erase(it);
+        } else {
+            it.value() = id;
+            ++it;
+        }
+    }
     secondCopyShown = found.secondCopy;
     secondSubtitleKey = found.secondRendered ? secondSubtitleKey : found.secondKey;
     if (found.secondRendered) {
@@ -1343,6 +1353,8 @@ void Playback::resetMedia(const QString &opening) {
     subtitleKey.clear();
     secondSubtitleKey.clear();
     renderedSubtitleId = -1;
+    // mpv drops a file's added tracks when it closes.
+    for (auto it = secondCopies.cbegin(); it != secondCopies.cend(); ++it) QFile::remove(it.key());
     secondCopies.clear();
     secondCopyShown.clear();
     subtitleSpeed = 1;

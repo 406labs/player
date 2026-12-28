@@ -53,7 +53,7 @@ private:
     // don't wait for mpv, or the track itself. `done` learns whether mpv shows it.
     using Applied = std::function<void(bool shows)>;
     struct Job {
-        // Every cancellation retires the token, so late answers for it change nothing.
+        // Every cancellation retires the token, so a late worker changes nothing.
         unsigned id;
         SubtitleTiming timing;
         Applied done;
@@ -65,11 +65,11 @@ private:
     };
     void start(const SubtitleTiming &value, Applied done = {}, const QString &forAudio = {});
     void cancelJob(bool tell);
-    void finish();
     void advance();
-    bool showing(const Job &work) const;
+    void collect();
+    bool showing(const QString &copy) const;
     void select(int id);
-    void dropCopy(const QString &path);
+    void hideUndoLater();
     void async(const QList<QByteArray> &arguments);
 
     Playback &player;

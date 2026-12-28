@@ -269,6 +269,27 @@
             if (!until("back at the first offset, the fix is offered again", [&] {
                 return second->fixStateValue() == 1 && fix->isVisible() && std::abs(player.audioDelay) < .001;
             }, nullptr, 60000)) return false;
+            // Turning the second subtitle off while a fix applies keeps it off, and no copy is left in mpv's list.
+            const auto listed = [&] {
+                int64_t count = -1;
+                mpv_get_property(player.handle(), "track-list/count", MPV_FORMAT_INT64, &count);
+                return count;
+            };
+            const auto tracksBefore = listed();
+            click(fix, .5);
+            player.chooseSecondTrack(0);
+            {
+                QElapsedTimer since;
+                since.start();
+                if (!until("turning the second subtitle off while a fix applies keeps it off and leaves no copy", [&] {
+                    return since.elapsed() > 3000 && mpvTrack("secondary-sid") == "no" && listed() == tracksBefore && unfixed()
+                        && PlaybackStore().load(late).secondSubtitleKey == "off" && second->fixStateValue() == 0;
+                })) return false;
+            }
+            player.chooseSecondTrack(trackId("es"));
+            if (!until("the sidecar is the second subtitle again, with its fix on offer", [&] {
+                return player.secondSubtitleId() == trackId("es") && second->fixStateValue() == 1 && fix->isVisible();
+            }, nullptr, 60000)) return false;
             click(fix, .5);
             // The copy is written and added without making the window wait for mpv, and the fix
             // is saved and announced only once mpv shows it.

@@ -359,7 +359,8 @@ private:
     void setPolicy(bool audio, const QString &value);
     QString audioKey, subtitleKey, secondSubtitleKey;
     int renderedSubtitleId = -1;
-    // Retimed copies of the second subtitle and their mpv ids, -1 until mpv lists them. They stay out of the track list.
+    // Retimed copies of the second subtitle and their mpv ids, -1 until mpv lists them. They stay out of the track list,
+    // and each stays here until mpv no longer lists it, when its file goes too.
     QHash<QString, int> secondCopies;
     // The copy mpv shows as the second subtitle, if any.
     QString secondCopyShown;
