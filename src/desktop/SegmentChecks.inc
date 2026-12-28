@@ -20,6 +20,12 @@
                 qCritical() << "FAIL marks come up together, and what plays doesn't wait" << alone << waited << segments->ranges();
                 return false;
             }
+            // Two that overlap a little both stay, such as when only one of them has its exact end yet.
+            segments->receive({{{0, 9.5}, Kind::Intro}, {{9, 14}, Kind::Break}, {{20, 30}, Kind::Outro}}, false);
+            if (segments->ranges().size() != 3 || segments->ranges()[1].toMap()["end"] != 14.) {
+                qCritical() << "FAIL segments next to each other both stay" << segments->ranges();
+                return false;
+            }
             // The same with automatic skipping, for an intro at the very start, and for a break that playback reaches.
             // An intro is skipped once each time its file is opened.
             segments->assume(intro, {});
@@ -38,6 +44,46 @@
                 if (player.position < 12 && segments->ranges().size() != 1) return false;
                 return player.position < 13 && segments->active() == 4 && segments->ranges().size() == 2;
             })) return false;
+            // The picture of a segment can give better times while the next one is still compared. They count at once.
+            const auto known = [&](double from, double to) {
+                return QList<EpisodeAudio::Segment>{{{0, 9}, Kind::Intro}, {{from, to}, Kind::Break}, {{20, 30}, Kind::Outro}};
+            };
+            const auto opened = [&](double at) {
+                segments->assume(intro, {});
+                player.openAt(intro, at);
+                return until("the file is open again", [&] {
+                    return player.loaded && player.position > at && player.position < at + 1 && segments->ranges().isEmpty();
+                });
+            };
+            if (!opened(11)) return false;
+            segments->receive(known(12, 16), true);
+            segments->receive(known(13, 15), false);
+            segments->setProperty("autoBreak", true);
+            double scene = 0;
+            if (!until("a skip takes the better times of a segment", [&] {
+                if (player.position < 14) scene = player.position;
+                return player.position >= 15 && player.position < 15.9;
+            }) || scene < 12.6) { qCritical() << "FAIL the scene before a segment is played to its end" << scene; return false; }
+            // Neither a later end nor an earlier one moves playback again.
+            double before = player.position;
+            for (const double end : {17., 14.5}) {
+                segments->receive(known(13, end), false);
+                bool steady = true;
+                if (!until("playback goes on after a skip", [&] {
+                    steady = steady && player.position >= before - .05 && player.position < before + 1;
+                    before = player.position;
+                    return player.position > (end == 17 ? 15.9 : 16.6);
+                }) || !steady) { qCritical() << "FAIL a segment is skipped once" << end << before; return false; }
+            }
+            // The button also goes to the end that is known by then. None of the breaks below has the middle of this one,
+            // or it would count as skipped already.
+            segments->setProperty("autoBreak", false);
+            if (!opened(12)) return false;
+            segments->receive(known(11, 19), true);
+            if (!until("a break plays", [&] { return segments->active() == 4; })) return false;
+            segments->receive(known(11, 18), false);
+            segments->skip();
+            if (!until("the button goes to the better end", [&] { return player.position >= 18 && player.position < 18.9; })) return false;
             segments->assume(intro, {{{0, 4}, Kind::Intro}, {{8, 10}, Kind::Break}, {{12, 14}, Kind::Break},
                                      {{16, 18}, Kind::Break}, {{20, 30}, Kind::Outro}});
             segments->setProperty("autoBreak", true);

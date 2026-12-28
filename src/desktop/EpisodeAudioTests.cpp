@@ -4,6 +4,9 @@
 #include <QDataStream>
 #include <QDir>
 #include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QRandomGenerator>
 #include <QSettings>
 #include <QStandardPaths>
@@ -257,12 +260,56 @@ static int pictures() {
     CHECK(near(exact({{0,1},{40,3},{40.4,4}},{{{0,11},{44.8,3},{45.4,4}}},40.5,true),40));
     // A flash is no cut, and neither is motion. A fade has none.
     CHECK(film({{0,1},{40,0},{40.08,1}},40).cuts.isEmpty() && film({{0,1,60}},50).cuts.isEmpty());
+    // Close to the start or end of what was read, a cut counts too. An opening can come right after the first frames of a file.
+    CHECK(film({{0,1},{.12,2}},5).cuts.size()==1 && film({{0,1},{47.9,2}},40).cuts.size()==1);
+    CHECK(film({{0,1},{.08,0},{.16,1}},5).cuts.isEmpty());
     const auto cuts=film(one,40).cuts;
     CHECK(cuts.size()==3 && near(cuts[1].time,40));
+    // A recording can start over in the middle. Then only the frames before that count, and those later than all of them.
+    {
+        constexpr int large=View::size*viewScale*viewScale;
+        QList<double> times;
+        QByteArray frames;
+        const auto add=[&](double from, int count, char look) {
+            for (int i=0; i<count; ++i) { times << from+i/25.; frames.append(QByteArray(large,look)); }
+        };
+        add(4,100,40);
+        add(0,125,120);
+        add(4.98,50,120);
+        times << times[99];
+        frames.append(QByteArray(large,120));
+        const auto view=viewOf({0,8},times,frames);
+        CHECK(std::adjacent_find(view.times.cbegin(),view.times.cend(),std::greater_equal<>())==view.times.cend());
+        CHECK(view.times.size()==100 && near(view.times.last(),7.96) && view.frames==QByteArray(100*View::size,40) && view.cuts.isEmpty());
+        CHECK(view.brief().times.size()<=9);
+        // Of two frames at the same time, only the second one is seen. Here that's the first one after a cut.
+        times.clear();
+        frames.clear();
+        add(4,50,40);
+        add(6,50,120);
+        times[50]=times[49];
+        const auto twice=viewOf({0,8},times,frames);
+        CHECK(twice.times.size()==99 && std::adjacent_find(twice.times.cbegin(),twice.times.cend(),std::greater_equal<>())==twice.times.cend());
+        CHECK(twice.cuts.size()==1 && near(twice.cuts[0].time,times[49]) && twice.frames.mid(49*View::size,View::size)==QByteArray(View::size,120));
+    }
     // What is saved: two frames a second and both sides of each cut.
     const auto brief=film(one,40).brief();
     CHECK(brief.times.size()<=33+6 && brief.frames.size()==brief.times.size()*View::size && brief.cuts.size()==3);
     for (double time : {39.96,40.,41.16,41.2}) CHECK(std::any_of(brief.times.cbegin(),brief.times.cend(),[&](double t) { return near(t,time); }));
+    // Two saved pieces that overlap are as good as one longer piece, also with a rounding error in between.
+    auto later=film(one,43).brief();
+    for (auto &time : later.times) time+=1e-9;
+    for (auto &cut : later.cuts) cut.time+=1e-9;
+    const auto whole=film(one,41.5,9.5).brief();
+    for (const auto &joined : {brief.joined(later),later.joined(brief)}) {
+        // The first piece also has its last picture.
+        CHECK(joined.span==whole.span && joined.cuts.size()==3 && joined.times.size()==whole.times.size()+1);
+        CHECK(std::is_sorted(joined.times.cbegin(),joined.times.cend()));
+        for (int i=0; i<whole.times.size(); ++i) {
+            const auto at=std::find_if(joined.times.cbegin(),joined.times.cend(),[&](double t) { return near(t,whole.times[i]); });
+            CHECK(at!=joined.times.cend() && joined.frames.mid((at-joined.times.cbegin())*View::size,View::size)==whole.frames.mid(i*View::size,View::size));
+        }
+    }
     CHECK(viewOf({0,8},{},{}).times.isEmpty() && !exactEdge({},40,true,{}));
     return 0;
 }
@@ -585,7 +632,37 @@ int main(int argc,char **argv) {
         CHECK(alone.size()==1 && !alone[0].startCut);
         for (const auto &file : three) CHECK(QFile::rename(dir.filePath("away "+file),dir.filePath(file)));
         CHECK(cut(play(3,three+QStringList{name(3)},soundCache),3));
-        // No picture is read again after that.
+        // Each of the others asked for its picture at a slightly different time, and it's still saved as one piece.
+        for (const auto &file : three) {
+            const auto path=dir.filePath(file);
+            const auto pieces=Library(cardCache,episodeOf(path,{})).views(Recording::fromFile(path,{1,0,1,""},seconds));
+            CHECK(pieces.size()==1 && length(pieces[0].span)<12.8+2*viewed+3);
+        }
+        // A damaged file is ignored, such as one with its times in another order.
+        {
+            const auto path=dir.filePath(name(3));
+            const auto own=[&] { return Library(soundCache,episodeOf(path,{})).views(Recording::fromFile(path,{1,0,1,""},seconds)); };
+            CHECK(own().size()==1);
+            for (const auto &name : QDir(soundCache).entryList({"*.views"})) {
+                QFile file(QDir(soundCache).filePath(name));
+                CHECK(file.open(QIODevice::ReadWrite));
+                auto object=QJsonDocument::fromJson(file.readAll()).object();
+                auto items=object["views"].toArray();
+                auto item=items[0].toObject();
+                QJsonArray turned;
+                for (const auto &time : item["times"].toArray()) turned.prepend(time);
+                item["times"]=turned;
+                items[0]=item;
+                object["views"]=items;
+                CHECK(file.resize(0) && file.seek(0) && file.write(QJsonDocument(object).toJson(QJsonDocument::Compact))>0);
+            }
+            CHECK(own().isEmpty());
+        }
+        // Without space for everything, the pictures go first.
+        const auto prints=[&] { return QDir(cardCache).entryList({"*.print","*.theme"}).size(); };
+        const auto kept=prints(), pictures=views(cardCache);
+        CHECK(trim(cardCache,trim(cardCache,1000000000)-1)>0 && prints()==kept && views(cardCache)==pictures-1);
+        // No picture is read again when they are gone.
         for (const auto &file : QDir(soundCache).entryList({"*.views"})) CHECK(QFile::remove(QDir(soundCache).filePath(file)));
         CHECK(cut(play(3,three+QStringList{name(3)},soundCache),3) && !views(soundCache));
         CHECK(!trim(cardCache,0) && !views(cardCache));

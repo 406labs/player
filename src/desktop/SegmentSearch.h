@@ -26,7 +26,7 @@ public:
     QList<Found> segments(bool brief) const;
     // Whether it has an opening and an ending.
     bool complete() const;
-    // Whether another episode could still make a segment longer, or show an opening or ending.
+    // Whether another episode could still make an opening or ending longer, or show one.
     bool undecided() const;
 private:
     bool accepted(const Theme &theme, const Member &member, const Place &place) const;

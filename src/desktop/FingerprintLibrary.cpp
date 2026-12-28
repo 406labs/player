@@ -164,7 +164,7 @@ static Theme readTheme(const QString &file) {
         for (const auto &p : object["places"].toArray()) {
             const auto place = p.toObject();
             m.places.append({decodeSpan(place["span"]),place["bits"].toDouble(32),place["strong"].toBool(),
-                             decodeSpan(place["exact"]),place["compared"].toBool()});
+                             decodeSpan(place["edges"]),place["settled"].toBool()});
             if (!within(m.places.last().span,m.source.duration)) return {};
         }
         if (!valid(m.source) || m.places.isEmpty()) return {};
@@ -184,7 +184,7 @@ static bool writeTheme(const Theme &theme) {
         QJsonArray places;
         for (const auto &p : m.places)
             places.append(QJsonObject{{"span",encode(p.span)},{"bits",p.bits},{"strong",p.strong},
-                                      {"exact",encode(p.exact)},{"compared",p.compared}});
+                                      {"edges",encode(p.exact)},{"settled",p.compared}});
         object.insert("places",places);
         members.append(object);
     }
@@ -260,9 +260,11 @@ QList<View> Library::views(const Recording &r) const {
     return *seen.insert(r.path,all);
 }
 
-void Library::save(const Recording &r, const View &view) {
+void Library::save(const Recording &r, View view) {
     auto all = views(r);
-    all.removeIf([&](const View &old) { return old.span.first >= view.span.first && old.span.second <= view.span.second; });
+    // Every other episode asks for the same place a little earlier or later.
+    for (int i = int(all.size()); i--;)
+        if (all[i].span.first <= view.span.second && view.span.first <= all[i].span.second) view = view.joined(all.takeAt(i));
     all.append(view);
     seen.insert(r.path,all);
     if (root.isEmpty()) return;

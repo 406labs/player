@@ -41,5 +41,5 @@ struct Vote {
 };
 // Whether enough other episodes have the segment to show it. seconds is how long the theme is. One episode can have
 // a little less of it, with speech over an edge, and that makes it no other kind of segment.
-bool accepted(const QString &path, const Episode &episode, double seconds, const QList<Vote> &votes);
+bool accepted(const QString &path, const Episode &episode, Kind kind, double seconds, const QList<Vote> &votes);
 }

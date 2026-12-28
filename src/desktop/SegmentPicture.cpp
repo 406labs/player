@@ -17,9 +17,16 @@ static int frameAt(const QList<double> &times, double time) {
 
 View viewOf(Span span, const QList<double> &times, const QByteArray &frames) {
     constexpr int large = View::size*viewScale*viewScale;
-    View view{span,{},times.first(qMin(times.size(),frames.size()/large)),{}};
-    const int count = int(view.times.size());
-    const auto frame = [&](int i) { return frames.constData() + qsizetype(i)*large; };
+    View view{span,{},{},{}};
+    // The times in a file can start over, such as in a recording. Only what comes after everything before it counts.
+    QList<int> kept;
+    for (int i = 0; i < qMin(times.size(),frames.size()/large); ++i) {
+        if (kept.isEmpty() || times[i] > view.times.last()) { kept.append(i); view.times.append(times[i]); }
+        // Of two frames at the same time, only the second one is seen.
+        else if (times[i] == view.times.last() && kept.last() == i-1) kept.last() = i;
+    }
+    const int count = int(kept.size());
+    const auto frame = [&](int i) { return frames.constData() + qsizetype(kept[i])*large; };
     QList<double> changes(count);
     for (int i = 1; i < count; ++i) changes[i] = difference(frame(i),frame(i-1),large);
 
@@ -71,6 +78,25 @@ View View::brief() const {
         view.times.append(times[i]);
         view.frames.append(frames.constData()+qsizetype(i)*size,size);
     }
+    return view;
+}
+
+View View::joined(const View &other) const {
+    View view{{qMin(span.first,other.span.first),qMax(span.second,other.span.second)},cuts,{},{}};
+    // The same time, up to a rounding error.
+    constexpr double equal = .001;
+    int mine = 0, theirs = 0;
+    while (mine < times.size() || theirs < other.times.size()) {
+        const bool first = theirs == other.times.size() || (mine < times.size() && times[mine] <= other.times[theirs]);
+        const View &from = first ? *this : other;
+        const int i = first ? mine++ : theirs++;
+        if (!view.times.isEmpty() && from.times[i]-view.times.last() < equal) continue;
+        view.times.append(from.times[i]);
+        view.frames.append(from.frames.constData()+qsizetype(i)*size,size);
+    }
+    for (const auto &cut : other.cuts)
+        if (std::none_of(cuts.cbegin(),cuts.cend(),[&](const Cut &c) { return qAbs(c.time-cut.time) < equal; })) view.cuts.append(cut);
+    std::sort(view.cuts.begin(),view.cuts.end(),[](const Cut &a, const Cut &b) { return a.time < b.time; });
     return view;
 }
 

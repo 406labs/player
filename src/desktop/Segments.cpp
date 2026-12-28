@@ -13,6 +13,10 @@ using EpisodeAudio::Span;
 static int number(Kind kind) { return kind == Kind::Intro ? 1 : kind == Kind::Outro ? 2 : 4; }
 // Its edges can move a little when another episode is compared, so the middle stands for a segment.
 static double middle(const Segment &segment) { return (segment.span.first + segment.span.second) / 2; }
+static bool same(const Segment &a, const Segment &b) {
+    const auto in = [](const Segment &one, const Segment &other) { return middle(one) >= other.span.first && middle(one) < other.span.second; };
+    return in(a, b) || in(b, a);
+}
 static bool holds(const Segment &segment, const QVariantList &times) {
     return std::any_of(times.cbegin(), times.cend(), [&](const QVariant &time) {
         return time.toDouble() >= segment.span.first && time.toDouble() < segment.span.second;
@@ -227,14 +231,15 @@ bool Segments::hasBreaks() const {
 
 void Segments::update() {
     if (delay != player.audioDelay) { delay = player.audioDelay; emit rangesChanged(); }
-    // One that plays doesn't wait for the others.
-    for (const auto &segment : std::as_const(latest))
-        if (plays(segment, 1) && !found.contains(segment)) {
-            found.removeIf([&](const Segment &old) { return old.span.first < segment.span.second && segment.span.first < old.span.second; });
-            found << segment;
-            std::sort(found.begin(), found.end(), [](const Segment &a, const Segment &b) { return a.span.first < b.span.first; });
-            emit rangesChanged();
-        }
+    // Only a new mark waits for the others. One that plays doesn't, and neither do better times for one that is there.
+    for (const auto &segment : std::as_const(latest)) {
+        if (found.contains(segment)) continue;
+        const auto replaced = found.removeIf([&](const Segment &old) { return same(old, segment); });
+        if (!replaced && !plays(segment, 1)) continue;
+        found << segment;
+        std::sort(found.begin(), found.end(), [](const Segment &a, const Segment &b) { return a.span.first < b.span.first; });
+        emit rangesChanged();
+    }
     const bool still = player.paused || player.clipEditing || player.abLoop.active() || player.seekInProgress();
     int kind = 0;
     bool skips = false;

@@ -67,7 +67,7 @@ public:
     void save(Theme &theme) const;
     // The picture around the segments of this file.
     QList<View> views(const Recording &file) const;
-    void save(const Recording &file, const View &view);
+    void save(const Recording &file, View view);
     // Whether it counts as evidence for a segment at this time. It doesn't after its segment was
     // dismissed, or when another file has taken its place.
     bool usable(const Recording &recording, double time) const;

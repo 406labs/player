@@ -8,10 +8,12 @@ struct View {
     struct Cut { double time = 0, amount = 0; }; // How much each pixel changed on average, of 255.
     Span span;
     QList<Cut> cuts;
-    QList<double> times;
-    QByteArray frames; // In gray, one for each time.
+    QList<double> times; // In order, or searching them fails.
+    QByteArray frames;   // In gray, one for each time.
     // Only two frames a second and those beside a cut. That's enough for comparing another episode with it.
     View brief() const;
+    // Together with one of the same file that overlaps it.
+    View joined(const View &other) const;
 };
 // The frames are in gray, and three times as wide and as high.
 constexpr int viewScale = 3;
