@@ -51,7 +51,7 @@ Player's packages aren't signed by a registered publisher, so macOS and Windows 
 ## Watching a series
 
 - **Pick up where you stopped.** History groups episodes by folder. **Continue Watching** opens the last one at the second you left it, and **See Files** lists every episode, including the ones you haven't played yet. Removed a card by mistake? Select **Undo** within five seconds.
-- **Skip the intro.** Player compares the audio of nearby episodes to find opening and closing titles. Press **I** to skip one, or let Player skip them on its own.
+- **Skip the intro.** Player compares nearby episodes to find opening and closing titles, and the short breaks some shows have in the middle. Press **I** to skip one, or let Player skip them on its own.
 - **Fix late subtitles.** Player compares subtitles with the audio when a video opens. If they're out of sync or drifting, choose **Fix Subtitles**. You can undo it.
 - **Drag subtitles into time.** To align them by hand, press **⌘S** on a Mac or **Ctrl+S** on Windows and Linux. Find a line, drag it against the audio waveform until the words land on the voice, then export a synced SRT or styled ASS file. If the sound is out of step with the picture, drag the audio on the same timeline.
 - **Keep your languages.** Player remembers the audio and subtitle languages you choose for the next episode. Change the subtitle font, size, outline and position in **Settings → Subtitles**.
@@ -69,7 +69,9 @@ Player can make subtitles in the language you want, even if the video has none.
 2. Check **Subtitles in** and **Made from**. Player can transcribe the audio, translate a text subtitle track, or do both.
 3. Click **Create** and keep watching. The new track appears when it's ready, next to the ones you had.
 
-The first time, Player asks before it downloads the [models it needs](src/desktop/README.md#models). After that it works offline. Your audio and subtitles stay on your computer.
+For a whole season, choose **File → Create Subtitles → [For Files…](src/desktop/README.md#several-videos-at-once)** and select the episodes. Player works through them one at a time while you watch.
+
+The first time, Player asks before it downloads the [models it needs](src/desktop/README.md#models). After that it works offline. Your audio and subtitles stay on your computer. If your subtitles don't say which language they're in, the optional [language detector](src/desktop/README.md#models) finds out.
 
 Speed [depends on your computer](src/desktop/README.md#what-your-computer-needs). Some computers may be too slow or run out of memory, especially if Player has to transcribe and then translate.
 

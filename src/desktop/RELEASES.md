@@ -4,6 +4,23 @@ Player shows these notes in **Settings → Updates → What’s New** and **Help
 
 Give each version a `## X.Y.Z (YYYY-MM-DD)` heading, newest first, with the planned release date. Inside it, write a short single-level `-` list with the biggest changes first. Start each item with a bold name of a few words, then say in a sentence or two what people notice. Keep steps they must take, such as a new key or a moved profile. End with how many other fixes there are, if any, and a **See every change** link that compares the two tags. The app shows bold, code, links, paragraphs and `###` headings. Leave downloads and install steps to the GitHub release. Player also reads that page to preview an available update, skipping sections whose heading starts with Install, Upgrading or Download.
 
+## 1.12.0 (2026-12-28)
+
+- **Skip every segment.** Player now also finds the short breaks some shows have in the middle, and episodes with several intros or outros. Each one has its own mark on the timeline and its own button. Choose what Player skips on its own in **Settings → Video → Skippable segments**.
+- **Exact skips.** Where the picture has a clear cut, the button appears with the first frame of a segment and the skip ends right after the last.
+- **Subtitles for a whole season.** Choose **File → Create Subtitles → For Files…** and select the episodes. Player works through them one at a time while you watch. [How it works](https://github.com/406labs/player/blob/main/src/desktop/README.md#several-videos-at-once)
+- **Language detection.** Player can find out which language a subtitle track is in, even if its label is missing or wrong. It needs a 2.5 MB download in **Settings → Subtitles → Offline models**.
+- **Clearer subtitle form.** **Create subtitles** says what each choice is for, and tells you when the video already has the subtitles you want.
+- **Tidier Settings.** The **General** options are now in the **Video**, **Audio** and **Subtitles** tabs. Player can remember your audio track and your subtitles separately.
+- **More outros found.** Player recognizes outros it used to miss, and no longer trusts chapter names, which can be on the wrong scene.
+- **Cleaner sound.** Turning up the volume no longer distorts Bass boost, and playing on after a seek no longer lets out a moment of the old sound.
+- **Damaged audio tracks.** A song with a damaged audio track keeps playing with one that works.
+- **No leftovers.** If Player crashes during a job, the next start deletes its temporary files, including unfinished model downloads.
+- **Readable notices.** Short messages stay on screen long enough to read.
+- **One way to close.** Dialogs now close with an X in the top right corner.
+
+**Plus 7 other fixes.** [See every change](https://github.com/406labs/player/compare/v1.11.0...v1.12.0)
+
 ## 1.11.0 (2026-12-27)
 
 - **SubDL subtitles.** Find subtitles online with SubDL and your own [free API key](https://subdl.com/panel/api). It replaces OpenSubtitles. Subtitles you already downloaded keep working, but Player deletes your saved OpenSubtitles key and sign-in.
