@@ -609,6 +609,7 @@
             if (!until("intro preference is saved", [&] {
                 return QSettings().value("segments/intro").toBool();
             })) return false;
+            if (!scrollTo(item("autoBreak"))) return false;
             click(item("autoBreak"), .5);
             if (!until("break preference is saved", [&] {
                 return QSettings().value("segments/break").toBool();
