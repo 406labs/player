@@ -238,6 +238,37 @@
             const auto englishKey = player.subtitleTracks.at(0).toMap()["key"].toString();
             const auto originalSecond = mpvTrack("secondary-sid");
             const auto sidecarKey = player.subtitleTracks.at(1).toMap()["key"].toString();
+            const auto unfixed = [&] {
+                const auto saved = PlaybackStore().load(late).subtitleTiming(sidecarKey);
+                return saved.offset == 0 && saved.rate == 1 && saved.shifts.isEmpty() && second->timing().offset == 0;
+            };
+            // A fix stopped while its copy is prepared changes nothing: by the × still showing, or by another audio offset.
+            const auto stoppedFix = [&](const char *name) {
+                QElapsedTimer since;
+                since.start();
+                return until(name, [&] {
+                    // A new offset can bring a new offer, found for it, but never the old fix.
+                    return since.elapsed() > 3000 && second->fixStateValue() != 2 && unfixed()
+                        && mpvTrack("secondary-sid") == originalSecond;
+                });
+            };
+            click(fix, .5);
+            click(dismiss, .5);
+            if (!stoppedFix("dismissing a fix while it is prepared leaves the top line and the saved timing alone")
+                || second->fixStateValue() != 0 || fix->isVisible()) return false;
+            settings.remove("subtitles/fixDismissed/" + QCryptographicHash::hash((late + '\n' + sidecarKey).toUtf8(),
+                                                                                 QCryptographicHash::Sha256).toHex());
+            player.chooseTrack(true, silent);
+            player.chooseTrack(true, speech);
+            if (!until("offered again once no longer dismissed", [&] { return second->fixStateValue() == 1 && fix->isVisible(); }, nullptr, 60000))
+                return false;
+            click(fix, .5);
+            player.setDelay(true, .3);
+            if (!stoppedFix("another audio offset while a fix is prepared leaves the top line and the saved timing alone")) return false;
+            player.setDelay(true, 0);
+            if (!until("back at the first offset, the fix is offered again", [&] {
+                return second->fixStateValue() == 1 && fix->isVisible() && std::abs(player.audioDelay) < .001;
+            }, nullptr, 60000)) return false;
             click(fix, .5);
             // The copy is written and added without making the window wait for mpv, and the fix
             // is saved and announced only once mpv shows it.
@@ -260,6 +291,12 @@
                     && player.secondSubtitleId() == trackId("es") && mpvTrack("secondary-sid").toInt() != trackId("es");
             })) return false;
             click(fix, .5);
+            // Undo keeps the fix saved and offered until mpv shows the original track again.
+            if (unfixed() || second->fixStateValue() != 2) {
+                qCritical("FAIL Undo waits for mpv to show the original track before saving");
+                return false;
+            }
+            qInfo("PASS Undo waits for mpv to show the original track before saving");
             if (!until("Undo restores the second track's timing and stops the offer", [&] {
                 const auto record = PlaybackStore().load(late);
                 return second->fixStateValue() == 0 && !fix->isVisible() && second->timing().offset == 0

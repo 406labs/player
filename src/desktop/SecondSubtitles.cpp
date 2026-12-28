@@ -25,13 +25,14 @@ bool identity(const SubtitleTiming &timing) {
 SecondSubtitles::SecondSubtitles(Playback &player, SubtitleSync &sync) : player(player), sync(sync) {
     applyTimeout.setSingleShot(true);
     applyTimeout.setInterval(8000);
-    connect(&applyTimeout, &QTimer::timeout, this, [this] { finishRender(false); });
+    connect(&applyTimeout, &QTimer::timeout, this, [this] { cancelJob(true); });
     connect(&player, &Playback::mediaChanging, this, &SecondSubtitles::clear);
     connect(&player, &Playback::mediaReady, this, &SecondSubtitles::refresh);
     connect(&player, &Playback::tracksChanged, this, &SecondSubtitles::refresh);
     connect(&player, &Playback::changed, this, [this] {
         // A new audio offset moves where the speech is, like another audio track.
-        if (!audio.isEmpty() && audio != audioIdentity()) refresh();
+        const auto now = audioIdentity();
+        if ((!audio.isEmpty() && audio != now) || (job && !job->audio.isEmpty() && job->audio != now)) refresh();
     });
     connect(&player, &Playback::subtitleSpeedChanged, this, &SecondSubtitles::speedChanged);
     connect(&sync, &SubtitleSync::optionsChanged, this, [this] {
@@ -66,14 +67,9 @@ void SecondSubtitles::async(const QList<QByteArray> &arguments) {
 void SecondSubtitles::clear() {
     MediaExtraction::stop(extractor);
     cancelDetection();
-    ++renders;
-    applyTimeout.stop();
-    target.reset();
-    whenApplied = {};
-    selecting.clear();
+    cancelJob(false);
     // Copies of a file still open go, and mpv drops them itself with a file that closes.
     for (const auto &path : player.secondCopies.keys()) dropCopy(path);
-    pending.clear();
     shown.clear();
     cues.clear();
     source.clear();
@@ -94,8 +90,14 @@ bool SecondSubtitles::needsCopy(const SubtitleTiming &value) const {
 
 void SecondSubtitles::speedChanged() {
     if (key.isEmpty() || !player.loaded) return;
-    // Every change replaces a copy still being made for the previous speed, and one on its way keeps its purpose.
-    if (!cues.isEmpty()) render(target.value_or(current), std::exchange(whenApplied, {}));
+    // Every change replaces a copy still being made for the previous speed. A fix or Undo on its way keeps its purpose.
+    if (!cues.isEmpty()) {
+        if (job) {
+            const auto timing = job->timing;
+            const auto forAudio = job->audio;
+            start(timing, std::exchange(job->done, {}), forAudio);
+        } else start(current);
+    }
     else if (!requested && needsCopy(current)) decode();
 }
 
@@ -109,7 +111,9 @@ void SecondSubtitles::refresh() {
         originalId = track().value("trackId", -1).toInt();
     }
     if (key.isEmpty()) return;
-    adoptCopy();
+    // A fix on its way for other audio no longer fits.
+    if (job && !job->audio.isEmpty() && job->audio != audioIdentity()) cancelJob(true);
+    advance();
     // A check or an offer made for other audio no longer fits.
     if (!audio.isEmpty() && audio != audioIdentity()) {
         if (listening) cancelDetection();
@@ -131,7 +135,7 @@ void SecondSubtitles::decode() {
         ass = styled;
         source = data;
         cues = SubtitleTiming::parseSrt(source);
-        if (!cues.isEmpty() && needsCopy(current)) render(current);
+        if (!cues.isEmpty() && needsCopy(current)) start(current);
         suggest();
     });
 }
@@ -214,15 +218,15 @@ void SecondSubtitles::clearFix() {
 }
 
 void SecondSubtitles::applyFix() {
-    // A fix already on its way waits for mpv.
-    if (fixState != FixOffered || !suggested || whenApplied) return;
+    // A fix or Undo already on its way waits for mpv.
+    if (fixState != FixOffered || !suggested || (job && job->done)) return;
     if (offeredFor != audioIdentity() || key.isEmpty() || player.secondSubtitleKey != key || !player.loaded) {
         clearFix();
         return;
     }
     const auto next = *suggested, previous = current;
-    // Saved and announced only once mpv shows it. Otherwise the previous timing stays, unsaved.
-    render(next, [this, next, previous](bool shows) {
+    // Saved and announced only once mpv shows it, for the audio it was found for. Otherwise nothing changes.
+    start(next, [this, next, previous](bool shows) {
         if (!shows) return clearFix();
         save(next);
         before = previous;
@@ -235,22 +239,28 @@ void SecondSubtitles::applyFix() {
         QTimer::singleShot(8000, this, [this, request] {
             if (request == applied && fixState == FixApplied) clearFix();
         });
-    });
+    }, offeredFor);
 }
 
 void SecondSubtitles::undoFix() {
-    if (fixState != FixApplied) return;
-    QSettings().setValue(dismissalKey(), true);
-    clearFix();
+    if (fixState != FixApplied || (job && job->done)) return;
+    if (key.isEmpty() || player.secondSubtitleKey != key || !player.loaded) return;
     const auto previous = before.value_or(SubtitleTiming{});
-    before.reset();
-    if (!key.isEmpty() && player.secondSubtitleKey == key && player.loaded)
-        render(previous, [this, previous](bool shows) { if (shows) save(previous); });
+    // The fixed timing stays saved, and Undo stays offered, until mpv shows the previous one.
+    start(previous, [this, previous](bool shows) {
+        if (!shows) return;
+        QSettings().setValue(dismissalKey(), true);
+        save(previous);
+        before.reset();
+        clearFix();
+    });
 }
 
 void SecondSubtitles::dismissFix() {
     if (fixState != FixOffered) return;
     QSettings().setValue(dismissalKey(), true);
+    // A fix on its way stops, and the top line stays as it is.
+    if (job && job->done) cancelJob(true);
     clearFix();
 }
 
@@ -261,6 +271,7 @@ void SecondSubtitles::save(const SubtitleTiming &value) {
 }
 
 void SecondSubtitles::dropCopy(const QString &path) {
+    if (path.isEmpty()) return;
     if (const int id = player.secondCopies.value(path, -1); id > 0) async({"sub-remove", QByteArray::number(id)});
     player.secondCopies.remove(path);
     QFile::remove(path);
@@ -272,62 +283,68 @@ void SecondSubtitles::select(int id) {
     mpv_set_property_async(player.handle(), Playback::quietReply, "secondary-sid", MPV_FORMAT_STRING, &data);
 }
 
-void SecondSubtitles::showOriginal() {
-    if (!selecting.isEmpty()) dropCopy(std::exchange(selecting, {}));
-    if (shown.isEmpty()) return;
-    if (originalId > 0) select(originalId);
-    dropCopy(std::exchange(shown, {}));
+bool SecondSubtitles::showing(const Job &work) const {
+    if (work.copy.isEmpty()) return player.secondCopyShown.isEmpty() && player.secondSubtitleId() == originalId;
+    return player.secondCopyShown == work.copy;
 }
 
-void SecondSubtitles::finishRender(bool shows) {
+// Ends the job: its copy and any request it made are undone, what showed before shows again, and whoever waits
+// learns that it didn't apply. Its token goes with it, so a late worker or answer only cleans up after itself.
+void SecondSubtitles::cancelJob(bool tell) {
     applyTimeout.stop();
-    target.reset();
-    if (!shows) {
-        // Back to what showed before: the previous copy or the track itself.
-        if (!pending.isEmpty()) dropCopy(std::exchange(pending, {}));
-        if (!selecting.isEmpty()) {
-            dropCopy(std::exchange(selecting, {}));
-            const int previous = shown.isEmpty() ? originalId : player.secondCopies.value(shown, -1);
-            if (previous > 0) select(previous);
-        }
+    if (!job) return;
+    auto work = std::move(*job);
+    job.reset();
+    if (work.stage == Job::Selecting) {
+        const int previous = shown.isEmpty() ? originalId : player.secondCopies.value(shown, -1);
+        if (previous > 0) select(previous);
     }
-    if (const auto done = std::exchange(whenApplied, {})) done(shows);
+    dropCopy(work.copy);
+    if (tell && work.done) work.done(false);
 }
 
-// Shows a copy once mpv lists it, confirms it once mpv shows it, and removes copies no longer wanted.
-void SecondSubtitles::adoptCopy() {
-    if (!pending.isEmpty()) {
-        if (const int id = player.secondCopies.value(pending, -1); id > 0) {
+void SecondSubtitles::finish() {
+    applyTimeout.stop();
+    auto work = std::move(*job);
+    job.reset();
+    // The copy that showed before is no longer needed, or the original shows again.
+    const auto previous = std::exchange(shown, work.copy);
+    if (previous != work.copy) dropCopy(previous);
+    if (work.done) work.done(true);
+}
+
+// Moves the job on as mpv lists the copy and then shows it, and removes copies nothing uses.
+void SecondSubtitles::advance() {
+    if (job && job->stage == Job::Adding) {
+        if (const int id = player.secondCopies.value(job->copy, -1); id > 0) {
+            job->stage = Job::Selecting;
             select(id);
-            selecting = std::exchange(pending, {});
         }
     }
-    if (!selecting.isEmpty() && player.secondCopyShown == selecting) {
-        const auto previous = std::exchange(shown, std::exchange(selecting, {}));
-        if (!previous.isEmpty()) dropCopy(previous);
-        finishRender(true);
-    }
+    if (job && job->stage == Job::Selecting && showing(*job)) finish();
     for (auto it = player.secondCopies.cbegin(); it != player.secondCopies.cend(); ++it) {
-        if (it.value() > 0 && it.key() != pending && it.key() != selecting && it.key() != shown) {
+        if (it.value() > 0 && it.key() != shown && (!job || it.key() != job->copy)) {
             const auto stale = it.key();
             dropCopy(stale);
-            return adoptCopy();
+            return advance();
         }
     }
 }
 
-void SecondSubtitles::render(const SubtitleTiming &value, Applied done) {
-    const unsigned request = ++renders;
-    // A newer request replaces one still under way, which then never shows.
-    if (const auto superseded = std::exchange(whenApplied, std::move(done))) superseded(false);
-    if (!pending.isEmpty()) dropCopy(std::exchange(pending, {}));
-    if (!selecting.isEmpty()) dropCopy(std::exchange(selecting, {}));
-    target = value;
+void SecondSubtitles::start(const SubtitleTiming &value, Applied done, const QString &forAudio) {
+    // A newer request replaces one still under way, which then never applies.
+    cancelJob(true);
+    const unsigned token = ++generation;
+    job = Job{token, value, std::move(done), forAudio};
+    // mpv answers within moments. A request it never carries out counts as refused.
+    applyTimeout.start();
     if (!needsCopy(value)) {
-        showOriginal();
-        return finishRender(true);
+        job->stage = Job::Selecting;
+        if (showing(*job)) return finish();
+        if (originalId > 0) select(originalId);
+        return;
     }
-    if (source.isEmpty() || !directory.isValid()) return finishRender(false);
+    if (source.isEmpty() || !directory.isValid()) return cancelJob(true);
     // mpv multiplies subtitle times by the main track's speed, so the copy's times are divided by it.
     auto played = value;
     if (const double speed = player.subtitleSpeed; speed > 0 && speed != 1) {
@@ -338,17 +355,19 @@ void SecondSubtitles::render(const SubtitleTiming &value, Applied done) {
     const bool styled = !ass.isEmpty();
     // Playback finds the copy in mpv's list by this clean form of its path.
     const auto name = QDir::cleanPath(directory.filePath(QUuid::createUuid().toString(QUuid::Id128) + (styled ? ".ass" : ".srt")));
-    // mpv answers within moments. A copy it never lists or shows counts as refused.
-    applyTimeout.start();
     auto *watcher = new QFutureWatcher<bool>(this);
-    connect(watcher, &QFutureWatcher<bool>::finished, this, [this, watcher, request, name, forKey = key] {
+    connect(watcher, &QFutureWatcher<bool>::finished, this, [this, watcher, token, name] {
         watcher->deleteLater();
-        if (request != renders || forKey != key || !player.loaded) {
+        if (!job || job->id != token) {
             QFile::remove(name);
             return;
         }
-        if (!watcher->result()) return finishRender(false);
-        pending = name;
+        if (!watcher->result()) {
+            QFile::remove(name);
+            return cancelJob(true);
+        }
+        job->copy = name;
+        job->stage = Job::Adding;
         player.secondCopies.insert(name, -1);
         async({"sub-add", name.toUtf8(), "auto"});
     });

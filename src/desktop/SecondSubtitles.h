@@ -49,15 +49,27 @@ private:
     // mpv plays the second subtitle at the main track's speed too, so a copy makes up for it.
     bool needsCopy(const SubtitleTiming &value) const;
     void speedChanged();
-    // Copies are written off the window's thread and swapped in once mpv lists them.
-    // `done` learns whether mpv shows the timing.
+    // Puts a timing on screen: a copy written off the window's thread, added and selected with requests that
+    // don't wait for mpv, or the track itself. `done` learns whether mpv shows it.
     using Applied = std::function<void(bool shows)>;
-    void render(const SubtitleTiming &value, Applied done = {});
-    void finishRender(bool shows);
+    struct Job {
+        // Every cancellation retires the token, so late answers for it change nothing.
+        unsigned id;
+        SubtitleTiming timing;
+        Applied done;
+        // The audio a fix was found for. It stops when that changes.
+        QString audio;
+        // Empty while it is written, and for the track itself.
+        QString copy;
+        enum Stage { Writing, Adding, Selecting } stage = Writing;
+    };
+    void start(const SubtitleTiming &value, Applied done = {}, const QString &forAudio = {});
+    void cancelJob(bool tell);
+    void finish();
+    void advance();
+    bool showing(const Job &work) const;
     void select(int id);
-    void adoptCopy();
     void dropCopy(const QString &path);
-    void showOriginal();
     void async(const QList<QByteArray> &arguments);
 
     Playback &player;
@@ -67,13 +79,11 @@ private:
     QString checked;
     // The audio the current check or offer was made for.
     QString audio, offeredFor;
-    // The copy being added, the one mpv is asked to show, and the one it shows.
-    QString pending, selecting, shown;
-    // The timing on its way to the screen, and who waits for it.
-    std::optional<SubtitleTiming> target;
-    Applied whenApplied;
+    // The copy mpv shows, or empty for the track itself.
+    QString shown;
+    std::optional<Job> job;
+    unsigned generation = 0;
     QTimer applyTimeout;
-    unsigned renders = 0;
     int originalId = -1;
     SubtitleTiming current;
     std::optional<SubtitleTiming> suggested, before;
