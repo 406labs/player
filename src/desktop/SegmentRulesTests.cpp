@@ -11,7 +11,7 @@ static Vote vote(int season, int number, bool present, double bits = 1.5, double
     return {QString("/show/%1-%2.mkv").arg(season).arg(number),{"show",season,number},present,strong,bits,shift};
 }
 static int shows(Span span, int season, int number, const QList<Vote> &votes) {
-    return accepted("/show/this.mkv",{"show",season,number},span,hour,votes);
+    return accepted("/show/this.mkv",{"show",season,number},kindOf(span,hour),length(span),votes);
 }
 
 static int names() {
@@ -98,11 +98,11 @@ static int longSegments() {
     CHECK(!shows(opening,1,5,{vote(1,4,true,1,.9,true)}));
     // They need no episode number, only the same folder.
     const auto file = [](int i) { return Vote{QString("/show/%1.mkv").arg(i),{"/show"},true,false,4,.1}; };
-    CHECK(accepted("/show/a.mkv",{"/show"},opening,hour,{file(1),file(2)}));
-    CHECK(!accepted("/show/a.mkv",{"/show"},opening,hour,{file(1),file(1)}));
+    CHECK(accepted("/show/a.mkv",{"/show"},Kind::Intro,30,{file(1),file(2)}));
+    CHECK(!accepted("/show/a.mkv",{"/show"},Kind::Intro,30,{file(1),file(1)}));
 
     // Skipping without asking takes two other episodes, and 20 seconds of an intro or outro. Any break counts.
-    CHECK(accepted("/show/a.mkv",{"/show"},opening,hour,{file(1),file(2)}) == 2);
+    CHECK(accepted("/show/a.mkv",{"/show"},Kind::Intro,30,{file(1),file(2)}) == 2);
     CHECK(shows(cut,1,5,{vote(1,3,true),vote(1,4,true),vote(1,6,true),vote(1,7,false)}) == 3);
     CHECK(automatic(Kind::Intro,20,2) && !automatic(Kind::Intro,19.9,9) && !automatic(Kind::Outro,90,1));
     CHECK(automatic(Kind::Break,10,2));

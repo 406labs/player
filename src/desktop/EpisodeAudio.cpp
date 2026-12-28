@@ -191,7 +191,7 @@ static QList<Segment> describe(const Search &search, const Recording &source, bo
         // A word's time is the middle of what it covers, so an opening can start a little earlier, often at 0.
         // Anywhere else, that would be the end of the scene before it.
         const double offer = kind == Kind::Intro && span.first==found.span.first ? qMax(0.,span.first-midpoint) : span.first;
-        segments.append({span,kind,offer,automatic(kind,length(found.span),found.others)});
+        segments.append({span,kind,offer,automatic(kind,length(found.theme->interval),found.others)});
     }
     return segments;
 }

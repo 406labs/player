@@ -31,8 +31,9 @@ struct Vote {
     double bits = 32;    // Average difference between the fingerprints, of 32.
     double shift = 1;    // How far apart the starts are, as a share of each length.
 };
-// How many other episodes have the segment, or 0 when that isn't enough to show it.
-int accepted(const QString &path, const Episode &episode, Span segment, double duration, const QList<Vote> &votes);
+// How many other episodes have the segment, or 0 when that isn't enough to show it. seconds is how long the theme
+// is. One episode can have a little less of it, with speech over an edge, and that makes it no other kind of segment.
+int accepted(const QString &path, const Episode &episode, Kind kind, double seconds, const QList<Vote> &votes);
 // Whether Player may skip a segment on its own once that is turned on. A button can be ignored, so it needs less.
 // Two episodes alone can also share the scene next to it. Breaks are mostly short, intros and outros aren't.
 constexpr bool automatic(Kind kind, double seconds, int others) {

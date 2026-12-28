@@ -213,6 +213,12 @@ static int shortened(const QDir &dir) {
         for (int i = 4; i <= 6; ++i) CHECK(open(cache,numbered(i,{})).isEmpty());
         CHECK(open(cache,first).isEmpty());
     }
+    // Titles of 22 seconds. One episode has speech over both edges, so only 19 seconds of them match. They are still
+    // the same titles, and don't have to match as closely as a short segment.
+    const auto titles = noise(178);
+    const auto spoken = dir.filePath("spoken");
+    for (int i = 1; i <= 3; ++i) open(spoken,numbered(i,{{titles,100.+i}}));
+    CHECK(shows(open(spoken,numbered(4,{{titles.mid(12,154),105,0x1f}})),{{105,105+154*step}}));
     // An episode's own segment never goes on past what it has of it, however long it is in the others.
     const auto cache = dir.filePath("own");
     const auto credits = noise(727);
