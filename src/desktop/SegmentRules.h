@@ -31,5 +31,7 @@ struct Vote {
     double bits = 32;    // Average difference between the fingerprints, of 32.
     double shift = 1;    // How far apart the starts are, as a share of each length.
 };
-bool accepted(const QString &path, const Episode &episode, Span segment, double duration, const QList<Vote> &votes);
+// Whether enough other episodes have the segment to show it. seconds is how long the theme is. One episode can have
+// a little less of it, with speech over an edge, and that makes it no other kind of segment.
+bool accepted(const QString &path, const Episode &episode, Kind kind, double seconds, const QList<Vote> &votes);
 }

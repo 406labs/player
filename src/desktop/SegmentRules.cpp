@@ -57,9 +57,8 @@ Kind kindOf(Span segment, double duration) {
     return segment.first < duration*3/4 ? Kind::Break : Kind::Outro;
 }
 
-bool accepted(const QString &path, const Episode &episode, Span segment, double duration, const QList<Vote> &votes) {
-    const double seconds = length(segment);
-    if (seconds < shortest || duration <= 0) return false;
+bool accepted(const QString &path, const Episode &episode, Kind kind, double seconds, const QList<Vote> &votes) {
+    if (seconds < shortest) return false;
     const bool brief = seconds < longEnough;
     if (brief && !episode.known()) return false;
 
@@ -83,7 +82,7 @@ bool accepted(const QString &path, const Episode &episode, Span segment, double 
         std::for_each(numbered.cbegin(),numbered.cend(),add);
         std::for_each(unnumbered.cbegin(),unnumbered.cend(),add);
         // An episode can replay a long scene of the previous one, so a break always needs two others.
-        return present >= 2 || (strong && kindOf(segment,duration) != Kind::Break);
+        return present >= 2 || (strong && kind != Kind::Break);
     }
 
     // Seasons follow one another: the first episode of one comes right after the last known one before it.

@@ -85,7 +85,10 @@ bool Search::accepted(const Theme &theme, const Member &member, const Place &pla
                               qMax(place.bits,p.bits),qAbs(p.span.first/other.source.duration-at)});
     }
     for (const auto &w : theme.without) votes.append({{},w.episode});
-    return EpisodeAudio::accepted(member.source.path,member.source.episode,place.span,member.source.duration,votes);
+    for (const auto &episode : expected) votes.append({{},episode});
+    if (!recognized)
+        for (const auto &p : std::as_const(library.prints)) if (!theme.checked(p.source)) votes.append({{},p.source.episode});
+    return EpisodeAudio::accepted(member.source.path,member.source.episode,kindOf(place.span,member.source.duration),length(theme.interval),votes);
 }
 
 bool Search::established(const Theme &theme) const {
@@ -111,6 +114,7 @@ void Search::recognize() {
         for (const auto &p : std::as_const(library.prints)) check(theme,p,sure);
         if (theme.members.size()+theme.without.size() != known) library.save(theme);
     }
+    recognized = true;
     if (std::none_of(library.themes.cbegin(),library.themes.cend(),[&](const Theme &t) { return subjectIn(t); })) stretched();
 }
 
@@ -179,7 +183,7 @@ void Search::compare(const Print &other) {
             if (!x || !y) return false;
             for (const auto &p : x->places)
                 for (const auto &q : y->places) {
-                    if (length(p.span) >= longEnough ? inside(s.a,p.span) && inside(s.b,q.span)
+                    if (length(t.interval) >= longEnough ? inside(s.a,p.span) && inside(s.b,q.span)
                                                      : agrees(s.a,p.span) && agrees(s.b,q.span) && qMax(p.bits,q.bits) <= closeMatch) return true;
                 }
             return false;
@@ -204,14 +208,6 @@ void Search::compare(const Print &other) {
 }
 
 void Search::compareSaved() {
-    const auto complete = [&] {
-        bool opening = false, ending = false;
-        for (const auto &f : segments(false)) {
-            opening |= kindOf(f.span,subject.source.duration) == Kind::Intro;
-            ending |= kindOf(f.span,subject.source.duration) == Kind::Outro;
-        }
-        return opening && ending;
-    };
     QList<Episode> compared;
     // Comparing doesn't change the list, only the themes.
     for (auto &print : library.prints) {
@@ -242,7 +238,8 @@ QList<Search::Found> Search::segments(bool brief) const {
         if (!member) continue;
         for (int i = 0; i < member->places.size(); ++i) {
             const auto &p = member->places[i];
-            if ((!brief && length(p.span) < longEnough) || !accepted(theme,*member,p)) continue;
+            if (!brief && length(theme.interval) < longEnough) continue;
+            if (!accepted(theme,*member,p)) continue;
             // The first member is what the others were compared with.
             const bool exact = member == &theme.members.first() ? std::any_of(theme.members.cbegin()+1,theme.members.cend(),
                 [](const Member &m) { return m.places.first().strong; }) : p.strong;
@@ -273,6 +270,15 @@ QList<Search::Found> Search::segments(bool brief) const {
     return kept;
 }
 
+bool Search::complete() const {
+    bool opening = false, ending = false;
+    for (const auto &f : segments(false)) {
+        opening |= kindOf(f.span,subject.source.duration) == Kind::Intro;
+        ending |= kindOf(f.span,subject.source.duration) == Kind::Outro;
+    }
+    return opening && ending;
+}
+
 bool Search::undecided() const {
     const auto known = segments(false);
     // One other episode is enough to show it, but the two can also share the scene next to it.
@@ -282,7 +288,7 @@ bool Search::undecided() const {
     for (const auto &theme : std::as_const(library.themes))
         if (const auto *member = subjectIn(theme))
             for (const auto &p : member->places)
-                if (length(p.span) >= longEnough && kindOf(p.span,subject.source.duration) != Kind::Break && !accepted(theme,*member,p) &&
+                if (length(theme.interval) >= longEnough && kindOf(p.span,subject.source.duration) != Kind::Break && !accepted(theme,*member,p) &&
                     std::none_of(known.cbegin(),known.cend(),[&](const Found &f) { return inside(p.span,f.span); })) return true;
     return false;
 }

@@ -148,6 +148,35 @@ public:
         return decode(recording);
     }
 
+    // A break starts and ends with a cut, which its own picture shows. Fingerprints of sound that is the same from
+    // one moment on find that moment up to 1.3 seconds late. They find the end up to 0.8 seconds early, or up to
+    // 1.4 seconds late when the next scene starts quietly. Without a clear cut, the sound decides. Nothing at all
+    // when the picture can't be read.
+    Span cuts(const Recording &r, Span sound) const {
+        const auto edge = [&](double time, bool start) -> std::optional<double> {
+            const Span within{qMax(0.,time-1.5),start ? time : time+.8};
+            constexpr double margin = .25;
+            const auto from = qMax(0.,within.first-margin);
+            const auto text = output("ffmpeg",{"-v","error","-nostdin","-threads","1","-copyts",
+                "-ss",QString::number(from,'f',6),"-t",QString::number(within.second+margin-from,'f',6),
+                "-protocol_whitelist","file,pipe","-i",r.path,"-map","0:V:0",
+                "-vf","scale=48:27:flags=area,format=yuv444p,settb=1/1000000,signalstats,metadata=print:key=lavfi.signalstats.YDIF:file=-",
+                "-threads","1","-f","null","-"});
+            // Two lines for each frame, such as "frame:0 pts:720219500 pts_time:720.22" and "lavfi.signalstats.YDIF=0.7".
+            QList<Change> changes;
+            for (const auto &line : text.split('\n')) {
+                if (const auto pts = line.indexOf("pts:"); line.startsWith("frame:") && pts > 0)
+                    changes.append({line.mid(pts+4).trimmed().split(' ').first().toLongLong()/1e6-r.start,0});
+                else if (const auto value = line.indexOf('='); value > 0 && !changes.isEmpty())
+                    changes.last().amount = line.mid(value+1).trimmed().toDouble();
+            }
+            if (changes.isEmpty()) return std::nullopt;
+            return pictureCut(changes,within,start).value_or(time);
+        };
+        const auto first = edge(sound.first,true), second = edge(sound.second,false);
+        return first && second && *first < *second ? Span{*first,*second} : Span{};
+    }
+
     // The picture shows the exact cuts, when another episode with the same opening is there to compare.
     Span refine(const Recording &target, Span interval, const Theme &theme) const {
         // Only decode a live neighbor, never a path that is only in the saved data.
@@ -182,29 +211,28 @@ private:
     QDeadlineTimer deadline{300000};
 };
 
-static Result describe(const Search &search, const Recording &source, bool brief) {
-    Result result;
-    const double duration = source.duration;
-    for (const auto &found : search.segments(brief)) {
+static QList<Segment> describe(const Search &search, const Recording &source) {
+    QList<Segment> segments;
+    for (const auto &found : search.segments(true)) {
         const auto &visual = found.theme->member(source)->places[found.place].visual;
         const auto span = visual.second ? visual : found.span;
-        const double offer = span.first==found.span.first ? qMax(0.,span.first-midpoint) : span.first;
-        result.segments.append({span,kindOf(found.span,duration),offer});
-        // Until breaks have their own button, show one opening and one ending, where they were always looked for.
-        const double seconds = length(found.span);
-        if (seconds < longEnough) continue;
-        if (found.span.first < duration/2) {
-            if (seconds > 180 || found.span.second > fromStart || seconds <= length(result.opening)) continue;
-            result.opening = span;
-            result.offerStart = offer;
-        } else if (found.span.first >= duration-fromEnd && seconds > length(result.ending)) result.ending = span;
+        const auto kind = kindOf(found.span,source.duration);
+        // A word's time is the middle of what it covers, so an opening can start a little earlier, often at 0.
+        // Anywhere else, that would be the end of the scene before it.
+        double offer = span.first;
+        if (kind == Kind::Intro && span.first==found.span.first) {
+            offer -= midpoint;
+            // The first moment two files share is found up to 1.2 seconds late.
+            if (offer < 1.2) offer = 0;
+        }
+        segments.append({span,kind,offer,span.first!=found.span.first,span.second!=found.span.second});
     }
-    return result;
+    return segments;
 }
 
-Result analyze(const QString &path, Track track, double duration, const QStringList &files,
-               const QString &cache, const std::atomic_uint &generation, unsigned request, double start,
-               const std::function<void(const Result &)> &progress) {
+QList<Segment> analyze(const QString &path, Track track, double duration, const QStringList &files,
+                       const QString &cache, const std::atomic_uint &generation, unsigned request, double start,
+                       const std::function<void(const QList<Segment> &)> &progress) {
     if (generation.load()!=request || !std::isfinite(duration) || duration<100) return {};
     auto source = Recording::fromFile(path,track,duration);
     if (source.path.isEmpty()) return {};
@@ -223,26 +251,8 @@ Result analyze(const QString &path, Track track, double duration, const QStringL
             subject.source.start = start;
             subject.source.episode = source.episode;
         }
-    // What is known about this file already needs no reading.
-    if (progress && std::any_of(library.themes.cbegin(),library.themes.cend(),[&](const Theme &t) { return t.member(source); }))
-        progress(describe(Search(library,subject,stopped),source,false));
-    if (!subject.complete) {
-        auto print = analysis.decode(source);
-        // Without sound to compare, what is known stands.
-        if (print.parts.isEmpty()) return describe(Search(library,subject,stopped),source,false);
-        subject = print;
-        library.save(subject);
-    }
-    Search search(library,subject,stopped);
-    const auto report = [&] { if (progress && !stopped()) progress(describe(search,source,false)); };
-    library.add(subject);
-    search.recognize();
-    report();
 
-    search.compareSaved();
-    report();
-
-    // Then the nearest episodes in the folder. Files without an episode number go by their place in the list.
+    // The nearest episodes in the folder. Files without an episode number go by their place in the list.
     struct Nearby { int away, apart; QString name; Episode episode; };
     QList<Nearby> nearby;
     const int index = files.indexOf(QFileInfo(path).fileName());
@@ -255,21 +265,63 @@ Result analyze(const QString &path, Track track, double duration, const QStringL
     std::stable_sort(nearby.begin(),nearby.end(),[](const Nearby &a, const Nearby &b) {
         return a.away==b.away ? a.apart<b.apart : a.away<b.away;
     });
-    // The three nearest. While the opening or the ending is missing, or could be longer, up to three more that
-    // were never read.
     constexpr int always = 3, more = 3, furthest = 13;
-    int seen = 0, extra = 0;
+    struct Other { QString file; Episode episode; bool saved; };
+    QList<Other> others;
     for (const auto &other : std::as_const(nearby)) {
-        if (stopped() || seen==furthest) break;
+        if (others.size()==furthest) break;
         const auto file = QFileInfo(folder,other.name).canonicalFilePath();
         if (file.isEmpty() || file==source.path) continue;
-        if (++seen > always) {
-            const auto found = describe(search,source,false);
-            if (extra==more || (found.opening.second && found.ending.second && !search.undecided())) break;
+        others.append({file,other.episode,std::any_of(library.prints.cbegin(),library.prints.cend(),[&](const Print &p) {
+            return p.complete && p.source.path==file;
+        })});
+    }
+    // How many of them to compare, by what is known now: the three nearest. While the opening or the ending is
+    // missing, or could be longer, up to three more that were never read.
+    const auto wanted = [&](const Search &search) {
+        const bool enough = search.complete() && !search.undecided();
+        int count = 0, read = 0;
+        while (count < others.size() && (count < always || (!enough && read < more))) {
+            if (count >= always && !others[count].saved) ++read;
+            ++count;
         }
+        return count;
+    };
+    int seen = 0;
+    const auto describeNow = [&](Search &search) {
+        QList<Episode> unread;
+        for (int i = seen; i < wanted(search); ++i) if (!others[i].saved) unread.append(others[i].episode);
+        search.expect(unread);
+        return describe(search,source);
+    };
+
+    if (!subject.complete) {
+        // What is known about this file already needs no reading.
+        Search known(library,subject,stopped);
+        if (progress && std::any_of(library.themes.cbegin(),library.themes.cend(),[&](const Theme &t) { return t.member(source); }))
+            progress(describeNow(known));
+        auto print = analysis.decode(source);
+        // Without sound to compare, what is known stands.
+        if (print.parts.isEmpty()) return describeNow(known);
+        subject = print;
+        library.save(subject);
+    }
+    Search search(library,subject,stopped);
+    const auto report = [&] { if (progress && !stopped()) progress(describeNow(search)); };
+    report();
+    library.add(subject);
+    search.recognize();
+    report();
+
+    search.compareSaved();
+    report();
+
+    while (!stopped() && seen < wanted(search)) {
+        auto &other = others[seen];
         bool read = false;
-        const auto print = analysis.neighbor(file,other.episode,source.track,library,read);
-        if (seen > always && read) ++extra;
+        const auto print = analysis.neighbor(other.file,other.episode,source.track,library,read);
+        other.saved = !read;
+        ++seen;
         if (print.parts.isEmpty()) continue;
         library.save(print);
         library.add(print);
@@ -278,18 +330,23 @@ Result analyze(const QString &path, Track track, double duration, const QStringL
         report();
     }
     library.save(subject);
+    report();
 
-    // Short openings are refined once, with the picture.
-    for (const auto &found : search.segments(false)) {
-        auto &place = found.theme->members[found.theme->member(source)-found.theme->members.constData()].places[found.place];
-        if (place.visual.second || found.span.first>=duration/2 || length(found.span)<28 || length(found.span)>=40) continue;
-        const auto visual = analysis.refine(source,found.span,*found.theme);
-        if (stopped()) break;
-        place.visual = visual;
-        library.save(*found.theme);
-    }
-    // A slow drive can use up the time. Short segments need every nearby episode, so they wait for the next try.
-    const auto result = describe(search,source,!stopped());
-    return generation.load()==request && source.sameFile(Recording::fromFile(path,track,duration)) ? result : Result{};
+    // The picture is read once, for breaks and short openings. Breaks need only this file, so they come first.
+    for (const bool breaks : {true,false})
+        for (const auto &found : search.segments(true)) {
+            auto &place = found.theme->members[found.theme->member(source)-found.theme->members.constData()].places[found.place];
+            const bool isBreak = kindOf(found.span,duration) == Kind::Break;
+            if (stopped() || place.visual.second || isBreak != breaks) continue;
+            if (!isBreak && (found.span.first>=duration/2 || length(found.span)<28 || length(found.span)>=40)) continue;
+            const auto visual = isBreak ? analysis.cuts(source,found.span) : analysis.refine(source,found.span,*found.theme);
+            if (stopped() || !visual.second) continue;
+            place.visual = visual;
+            library.save(*found.theme);
+            report();
+        }
+    // A slow drive can use up the time. What the unread episodes could still change waits for the next try.
+    const auto result = describeNow(search);
+    return generation.load()==request && source.sameFile(Recording::fromFile(path,track,duration)) ? result : QList<Segment>{};
 }
 }

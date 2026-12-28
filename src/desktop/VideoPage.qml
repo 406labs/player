@@ -79,16 +79,20 @@ Column {
         }
     }
     SettingsCard {
-        SettingsText { heading: true; text: qsTr("Intros and outros") }
+        SettingsText { heading: true; text: qsTr("Skippable segments") }
         SettingsCheck {
             objectName: "autoIntro"; text: qsTr("Automatically skip intros")
             checked: segments.autoIntro; onToggled: segments.autoIntro = checked
         }
         SettingsCheck {
+            objectName: "autoBreak"; text: qsTr("Automatically skip breaks")
+            checked: segments.autoBreak; onToggled: segments.autoBreak = checked
+        }
+        SettingsCheck {
             objectName: "autoOutro"; text: qsTr("Automatically skip outros")
             checked: segments.autoOutro; onToggled: segments.autoOutro = checked
         }
-        SettingsText { secondary: true; text: qsTr("Skip detected intros and outros. Seek back to watch a skipped segment.") }
+        SettingsText { secondary: true; text: qsTr("Breaks repeat in the middle of episodes, like the cards around ads. Short or uncertain intros and outros only get a button. Seek back to watch a skipped segment.") }
         Rectangle { width: parent.width; height: 1; color: ui.border }
         SettingsChoice {
             label: qsTr("Fingerprint storage limit")
@@ -104,14 +108,14 @@ Column {
         }
         SettingsText {
             secondary: true
-            text: segments.limit ? qsTr("Save fingerprints to recognize intros and outros. Least recently used data is removed when the cache is full.")
+            text: segments.limit ? qsTr("Save fingerprints to recognize skippable segments. Least recently used data is removed when the cache is full.")
                                  : qsTr("Fingerprints aren’t saved. Detection still works with nearby episodes.")
         }
     }
     RestoreDefaults {
         objectName: "restoreVideo"
         text: qsTr("Restore video defaults")
-        note: qsTr("Resets every option on this tab, including intros and outros. Up to 100 MB of stored fingerprints are kept.")
+        note: qsTr("Resets every option on this tab, including skippable segments. Up to 100 MB of stored fingerprints are kept.")
         onRestored: { prefs.restoreVideo(); segments.reset() }
     }
 }

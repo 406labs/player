@@ -223,6 +223,15 @@ Menu {
         glyph: "previous"; text: (segments.dismissed & 1) ? qsTr("Restore intro") : qsTr("Dismiss intro")
         onTriggered: segments.toggle(1)
     }
+    // Only the break that plays can be dismissed, because an episode can have several.
+    Command {
+        objectName: "menuBreaks"
+        readonly property bool restores: segments.active !== 4 && (segments.dismissed & 4)
+        visible: segments.hasBreaks; height: visible ? implicitHeight : 0
+        enabled: visible && (restores || segments.active === 4)
+        glyph: "pause"; text: restores ? qsTr("Restore breaks") : qsTr("Dismiss break")
+        onTriggered: segments.toggle(4)
+    }
     Command {
         glyph: "next"; text: (segments.dismissed & 2) ? qsTr("Restore outro") : qsTr("Dismiss outro")
         onTriggered: segments.toggle(2)

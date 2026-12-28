@@ -139,7 +139,7 @@ PanelPopup {
                     Entry { action: qsTr("Volume up / down"); keys: qsTr("↑ / ↓ or scroll") }
                     Entry { action: qsTr("Mute / unmute"); keys: "M" }
                     Entry { action: qsTr("Jump to time"); keys: panel.primary + "J" }
-                    Entry { action: qsTr("Skip intro or outro"); keys: "I" }
+                    Entry { action: qsTr("Skip intro, break or outro"); keys: "I" }
                     Entry { action: qsTr("Loop a passage (start, end, clear)"); keys: "L" }
                     Entry { action: qsTr("Adjust loop start or end"); keys: qsTr("Drag on timeline") }
                     Entry { action: qsTr("Previous / next frame"); keys: ", / ." }

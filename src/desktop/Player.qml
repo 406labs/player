@@ -624,7 +624,7 @@ FocusScope {
         anchors { right: parent.right; bottom: rail.top; margins: root.compact ? 12 : 24 }
         visible: root.loaded && !root.miniPlayer && !root.editingMedia && segments.active !== 0 && !root.modalOpen && !toolPopup.visible && !next.visible
         height: 32; horizontalPadding: 12; verticalPadding: 0
-        text: segments.active === 1 ? qsTr("Skip Intro") : qsTr("Skip Outro")
+        text: segments.active === 1 ? qsTr("Skip Intro") : segments.active === 4 ? qsTr("Skip Break") : qsTr("Skip Outro")
         ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: text + " (I)"
         background: Rectangle {
             radius: 8; color: skipSegment.down ? "#eb000000" : "#cc000000"
@@ -924,7 +924,7 @@ FocusScope {
         else return
         event.accepted = true
     }
-    Shortcut { sequence: "I"; enabled: root.canControl; onActivated: segments.skip() }
+    Shortcut { objectName: "skipKey"; sequence: "I"; enabled: root.canControl; onActivated: segments.skip() }
     Shortcut { objectName: "cycleLoop"; sequence: "L"; autoRepeat: false; enabled: root.canControl && !clips.editing; onActivated: abLoop.cycle() }
     Shortcut { sequence: "M"; enabled: root.canControl; onActivated: playback.toggleMute() }
     Shortcut { sequences: ["P", "F7"]; autoRepeat: false; enabled: root.canControl; onActivated: playback.stepEpisode(-1) }

@@ -101,6 +101,37 @@ static int breaks(const QDir &dir) {
     return 0;
 }
 
+// A short segment shows while other episodes are still being read, once they can't take it away again.
+static int waiting(const QDir &dir) {
+    const auto cache = dir.filePath("waiting");
+    const auto card = noise(97);
+    for (int i = 1; i <= 2; ++i) open(cache,numbered(i,{{card,500}}));
+    auto third = numbered(3,{{card,560}});
+    Library library(cache,third.source.episode);
+    Search search(library,third,[] { return false; });
+    library.add(third);
+    search.recognize();
+    search.compareSaved();
+    const auto shown = [&](const QList<int> &unread) {
+        QList<Episode> episodes;
+        for (int i : unread) episodes.append(numbered(i,{}).source.episode);
+        search.expect(episodes);
+        return search.segments(true).size() == 1;
+    };
+    // Two have it, so with two that don't, it's still half of them.
+    CHECK(shown({}) && shown({4,5}) && !shown({4,5,6}));
+    for (int i : {4,5}) library.add(numbered(i,{}));
+    search.recognize();
+    // Saved episodes that weren't compared with it yet count the same way.
+    CHECK(shown({}) && !shown({6}));
+    library.save(third);
+    for (int i : {4,5,6}) library.save(numbered(i,{}));
+    Library later(cache,third.source.episode);
+    Search again(later,third,[] { return false; });
+    CHECK(again.segments(true).isEmpty());
+    return 0;
+}
+
 static int replays(const QDir &dir) {
     // A scene of 40 seconds that only two episodes have.
     const auto scene = noise(323);
@@ -213,6 +244,12 @@ static int shortened(const QDir &dir) {
         for (int i = 4; i <= 6; ++i) CHECK(open(cache,numbered(i,{})).isEmpty());
         CHECK(open(cache,first).isEmpty());
     }
+    // Titles of 22 seconds. One episode has speech over both edges, so only 19 seconds of them match. They are still
+    // the same titles, and don't have to match as closely as a short segment.
+    const auto titles = noise(178);
+    const auto spoken = dir.filePath("spoken");
+    for (int i = 1; i <= 3; ++i) open(spoken,numbered(i,{{titles,100.+i}}));
+    CHECK(shows(open(spoken,numbered(4,{{titles.mid(12,154),105,0x1f}})),{{105,105+154*step}}));
     // An episode's own segment never goes on past what it has of it, however long it is in the others.
     const auto cache = dir.filePath("own");
     const auto credits = noise(727);
@@ -385,5 +422,5 @@ int main(int argc, char **argv) {
     QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,temporary.path());
     app.setOrganizationName("SegmentTest");
     const QDir dir(temporary.path());
-    return breaks(dir) || replays(dir) || edges(dir) || reach(dir) || undecided(dir) || shortened(dir) || removal(dir) || longFiles(dir) || older(dir);
+    return breaks(dir) || waiting(dir) || replays(dir) || edges(dir) || reach(dir) || undecided(dir) || shortened(dir) || removal(dir) || longFiles(dir) || older(dir);
 }

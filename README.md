@@ -51,7 +51,7 @@ Player's packages aren't signed by a registered publisher, so macOS and Windows 
 ## Watching a series
 
 - **Pick up where you stopped.** History groups episodes by folder. **Continue Watching** opens the last one at the second you left it, and **See Files** lists every episode, including the ones you haven't played yet. Removed a card by mistake? Select **Undo** within five seconds.
-- **Skip the intro.** Player compares the audio of nearby episodes to find opening and closing titles. Press **I** to skip one, or let Player skip them on its own.
+- **Skip the intro.** Player compares the audio of nearby episodes to find opening and closing titles. It also finds the short breaks some shows have in the middle. Press **I** to skip one, or let Player skip them on its own.
 - **Fix late subtitles.** Player compares subtitles with the audio when a video opens. If they're out of sync or drifting, choose **Fix Subtitles**. You can undo it.
 - **Drag subtitles into time.** To align them by hand, press **⌘S** on a Mac or **Ctrl+S** on Windows and Linux. Find a line, drag it against the audio waveform until the words land on the voice, then export a synced SRT or styled ASS file. If the sound is out of step with the picture, drag the audio on the same timeline.
 - **Keep your languages.** Player remembers the audio and subtitle languages you choose for the next episode. Change the subtitle font, size, outline and position in **Settings → Subtitles**.

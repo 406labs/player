@@ -379,6 +379,17 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             mouse(item->mapToScene({item->width()*fraction, item->height()/2}), type,
                   type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton);
         };
+        // The test videos have their frame number, modulo 32, in the picture. A panel can leave black bars beside it.
+        const auto frameNumber = [&] {
+            const auto image = capture();
+            const double height = qMin(video->height(), video->width() * 9 / 16), scale = height / 360;
+            const QPointF corner((video->width() - 640 * scale) / 2, (video->height() - height) / 2);
+            int number = 0;
+            for (int bit = 0; bit < 5; ++bit)
+                if (image.pixelColor(video->mapToScene(corner + QPointF(376 + 48 * bit, 90) * scale).toPoint()).green() > 128)
+                    number |= 1 << bit;
+            return number;
+        };
         const auto click = [&](QQuickItem *item, qreal fraction) {
             if (!item) { player.fail("Missing control"); return; }
             pointer(item, fraction, QEvent::MouseButtonPress);
@@ -2530,7 +2541,9 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             return player.loaded && player.position > .3 && player.navigation.chapterList().size() == 3 &&
                 segments->ranges().isEmpty() && !item("skipSegment")->isVisible();
         })) return false;
-        segments->assume(intro, {{0, 10}, {20, player.duration}});
+        const QList<EpisodeAudio::Segment> detected{{{0, 10}, EpisodeAudio::Kind::Intro, 0},
+                                                    {{20, player.duration}, EpisodeAudio::Kind::Outro, 20}};
+        segments->assume(intro, detected);
         if (!until("a detected opening offers a skip button", [&] {
             auto *skip = item("skipSegment");
             return player.loaded && !player.paused && segments->active() == 1 && skip->isVisible()
@@ -2648,6 +2661,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         if (!until("seeking back allows watching the intro", [&] {
             return player.position > 1.15 && player.position < 2 && segments->active() == 1;
         })) return false;
+#include "SegmentChecks.inc"
         player.seek(21.);
         if (!until("closing segment offers Skip Outro", [&] {
             return segments->active() == 2 && item("skipSegment")->property("text") == "Skip Outro";

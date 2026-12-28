@@ -14,6 +14,14 @@ using namespace EpisodeAudio;
 
 #define CHECK(x) do { if (!(x)) { qCritical("Failed at %d: %s",__LINE__,#x); return 1; } } while(false)
 
+static Span longest(const QList<Segment> &segments, Kind kind) {
+    Span span;
+    for (const auto &s : segments) if (s.kind == kind && s.span.second-s.span.first > span.second-span.first) span = s.span;
+    return span;
+}
+static Span openingOf(const QList<Segment> &segments) { return longest(segments,Kind::Intro); }
+static Span endingOf(const QList<Segment> &segments) { return longest(segments,Kind::Outro); }
+
 // Changing chords with deterministic but independent surrounding material.
 static QByteArray music(int seconds, quint32 seed) {
     QRandomGenerator rng(seed);
@@ -198,6 +206,21 @@ static int matching() {
     }
     CHECK(visualCorrection(frames,other,true)==-.625);
     CHECK(visualCorrection(frames,frames,true)==0);
+
+    // 25 frames per second, from 0 to 4 seconds, with cuts at some of them.
+    const auto film=[](const QMap<int,double> &cuts, double motion=0) {
+        QList<Change> changes;
+        for (int i=0; i<100; ++i) changes.append({i/25.,cuts.value(i,motion)});
+        return changes;
+    };
+    const Span within{1,3};
+    // The last cut starts a segment and the first one ends it. Those outside the time don't count.
+    const auto several=film({{20,90},{40,60},{50,40},{80,90}});
+    CHECK(pictureCut(several,within,true)==2. && pictureCut(several,within,false)==1.6);
+    // A cut stands out from motion. A fade and motion alone don't, and neither does a small change.
+    CHECK(pictureCut(film({{50,75}},35),within,true)==2. && !pictureCut(film({},35),within,true));
+    CHECK(!pictureCut(film({{48,30},{49,30},{50,30},{51,30},{52,30}}),within,true) && !pictureCut(film({{50,15}}),within,false));
+    CHECK(!pictureCut({},within,true));
     CHECK(normalized("eng")==normalized("en") && normalized("und").isEmpty());
     return 0;
 }
@@ -238,8 +261,24 @@ int main(int argc,char **argv) {
             CHECK(!keep(folder,QString("Scene S01E0%1.mp4").arg(i+1),words,300).isEmpty());
         }
         const auto result = analyze(dir.filePath("Scene S01E01.mp4"),{1,0,1,"jpn"},300,{},folder,generation,1,1);
-        CHECK(qAbs(result.offerStart-350*step)<.01 && qAbs(result.opening.second-(1070*step+midpoint))<.01);
-        CHECK(result.segments.size()==1 && result.segments[0].span==result.opening && result.segments[0].offerStart==result.offerStart);
+        CHECK(result.size()==1 && result[0].kind==Kind::Intro);
+        CHECK(qAbs(result[0].offerStart-350*step)<.01 && qAbs(result[0].span.second-(1070*step+midpoint))<.01);
+    }
+
+    // Openings that begin with the file, but are found up to a second later, and one that starts after 5 seconds.
+    for (int late : {0, 1, 8, 40}) {
+        const auto folder = dir.filePath("start" + QString::number(late));
+        Words theme;
+        for (int i=0; i<800; ++i) theme << random.generate();
+        for (int i=0; i<3; ++i) {
+            Words words;
+            for (int j=0; j<2400; ++j) words << random.generate();
+            for (int j=0; j<800; ++j) words[late+j] = theme[j];
+            CHECK(!keep(folder,QString("Start S01E0%1.mp4").arg(i+1),words,300).isEmpty());
+        }
+        const auto result = analyze(dir.filePath("Start S01E01.mp4"),{1,0,1,""},300,{},folder,generation,1);
+        CHECK(result.size()==1 && result[0].kind==Kind::Intro);
+        CHECK(late==40 ? qAbs(result[0].offerStart-late*step)<.2 : result[0].offerStart==0);
     }
 
     // Endings of 700 words in files of ten minutes. from and to say which of the words around the ending a file has.
@@ -253,7 +292,7 @@ int main(int argc,char **argv) {
         for (int i=f.from; i<f.to; ++i) words[place+i] = credits700[i] ^ f.noise;
         return keep(folder,f.name,words,600);
     };
-    const auto outro=[&](const QString &path, const QString &folder) { return analyze(path,{1,0,1,""},600,{},folder,generation,1).ending; };
+    const auto outro=[&](const QString &path, const QString &folder) { return endingOf(analyze(path,{1,0,1,""},600,{},folder,generation,1)); };
     const auto ending=[](Span found, int place, int from, int to) {
         const Span expected{(place+from)*step+midpoint,(place+to)*step+midpoint};
         if (qAbs(found.first-expected.first)>1 || qAbs(found.second-expected.second)>1) qCritical() << "Found" << found << "instead of" << expected;
@@ -306,15 +345,15 @@ int main(int argc,char **argv) {
     };
     const QStringList names{"Series S01E01.wav","Series S01E02.wav","Series S01E03.wav","Series S01E04.wav"};
     for (int i=0; i<names.size(); ++i) CHECK(episode(dir.filePath(names[i]),i));
-    auto check = [](const Result &r, int i) {
-        qInfo() << "Episode" << i << r.opening << r.ending;
-        return qAbs(r.opening.first-opens-i*13)<2 && qAbs(r.opening.second-opens-32-i*13)<2 &&
-               qAbs(r.ending.first-ends-i*13)<2 && qAbs(r.ending.second-ends-48-i*13)<2;
+    auto check = [](const QList<Segment> &r, int i) {
+        qInfo() << "Episode" << i << openingOf(r) << endingOf(r);
+        return qAbs(openingOf(r).first-opens-i*13)<2 && qAbs(openingOf(r).second-opens-32-i*13)<2 &&
+               qAbs(endingOf(r).first-ends-i*13)<2 && qAbs(endingOf(r).second-ends-48-i*13)<2;
     };
     const auto prints = [](const QString &folder) { return QDir(folder).entryList({"*.print"}).size(); };
-    CHECK(!test(0,{},cache).opening.second);
+    CHECK(!openingOf(test(0,{},cache)).second);
     CHECK(prints(cache)==1);
-    CHECK(!test(0,{},cache).opening.second);
+    CHECK(!openingOf(test(0,{},cache)).second);
     CHECK(check(test(0,names,{}),0));
     // The three nearest files are no help here. The next ones are, but only as many as needed are read.
     const QStringList season{"Far S01E01.wav","Far S01E02.wav","Far S01E03.wav","Far S01E04.wav","Far S01E05.wav","Far S01E06.wav","Far S01E07.wav"};
@@ -346,7 +385,7 @@ int main(int argc,char **argv) {
     };
     CHECK(check(dubbed({1,1,2,"jpn"}),0));
     const auto silent=dubbed({0,0,2,"eng"});
-    CHECK(!silent.opening.second && !silent.ending.second);
+    CHECK(!openingOf(silent).second && !endingOf(silent).second);
     CHECK(check(dubbed({1,1,2,"ja"}),0));
     // One episode of a Japanese season is tagged as English. It must learn from
     // its neighbors, and meet the theme they learned without it.
@@ -369,7 +408,7 @@ int main(int argc,char **argv) {
     CHECK(QFile::copy(dir.filePath(dual[2]),led));
     CHECK(check(analyze(led,{1,1,2,"jpn"},seconds,{},ledCache,generation,1),2));
     const auto quiet=analyze(led,{0,0,2,"eng"},seconds,{},ledCache,generation,1);
-    CHECK(!quiet.opening.second && !quiet.ending.second);
+    CHECK(!openingOf(quiet).second && !endingOf(quiet).second);
     // The silent track of a neighbor, played last, must not hide its Japanese
     // track. That one may be in the cache too, or only in the folder.
     for (bool cached : {true,false}) {
@@ -392,7 +431,7 @@ int main(int argc,char **argv) {
         CHECK((QFile::exists(first) || QFile::copy(dir.filePath(names[1]),first)) && QFile::copy(dir.filePath(names[2]),second));
         analyze(first,{0,0,1,"jpn"},seconds,{},twinCache,generation,1);
         const auto twin=analyze(second,{0,0,1,"spa"},seconds,{},twinCache,generation,1);
-        CHECK(other.contains("1x02") ? check(twin,2) : !twin.opening.second && !twin.ending.second);
+        CHECK(other.contains("1x02") ? check(twin,2) : !openingOf(twin).second && !endingOf(twin).second);
     }
     // Times follow the picture when the audio starts late or has a gap. The
     // second episode has its opening at 19 s and its ending at 314 s.
@@ -407,10 +446,10 @@ int main(int argc,char **argv) {
         probe.start("ffprobe",{"-v","error","-show_entries","format=start_time","-of","csv=p=0",dir.filePath(name)});
         return probe.waitForFinished(30000) ? probe.readAllStandardOutput().trimmed().toDouble() : -1;
     };
-    const auto placed=[](const Result &r, double opening, double ending) {
-        const bool ok = qAbs(r.opening.first-opening)<2 && qAbs(r.opening.second-opening-32)<2 &&
-                        qAbs(r.ending.first-ending)<2 && qAbs(r.ending.second-ending-48)<2;
-        if (!ok) qCritical() << r.opening << r.ending << "instead of" << opening << ending;
+    const auto placed=[](const QList<Segment> &r, double opening, double ending) {
+        const bool ok = qAbs(openingOf(r).first-opening)<2 && qAbs(openingOf(r).second-opening-32)<2 &&
+                        qAbs(endingOf(r).first-ending)<2 && qAbs(endingOf(r).second-ending-48)<2;
+        if (!ok) qCritical() << openingOf(r) << endingOf(r) << "instead of" << opening << ending;
         return ok;
     };
     const auto lateCache=dir.filePath("late-cache");
@@ -432,6 +471,44 @@ int main(int argc,char **argv) {
         const auto drop=QString("noise=drop=gte(pts*tb\\,%1)*lt(pts*tb\\,%2)").arg(from).arg(to);
         CHECK(make(name,{},pcm+QStringList{"-bsf:a",drop}) && placed(timed(name,seconds),19,314));
     }
+    // Three episodes with a 12-second card at 200, 213 and 226 seconds. The first one's picture has the card from
+    // 199.6 to 212.4, and other cuts around it. Its times begin at 5 seconds.
+    {
+        const auto card=music(12,777);
+        QStringList cards;
+        for (int i=0; i<3; ++i) {
+            auto bytes=music(seconds,100+i);
+            bytes.replace((200+i*13)*22050,card.size(),card);
+            cards << QString("Card S01E0%1.wav").arg(i+1);
+            CHECK(write(dir.filePath(cards.last()),bytes));
+        }
+        QStringList boxes;
+        for (const auto &[from,to] : {std::pair(150.,199.),std::pair(199.6,212.4),std::pair(213.,230.)})
+            boxes << QString("drawbox=color=white:t=fill:enable=gte(t\\,%1)*lt(t\\,%2)").arg(from-.02).arg(to-.02);
+        const auto shown=dir.filePath("Card S01E01.mkv");
+        CHECK(execute("ffmpeg",{"-nostdin","-loglevel","error","-f","lavfi","-i","color=black:s=64x64:r=25:d="+QString::number(seconds),
+            "-i",dir.filePath(cards[0]),"-vf",boxes.join(','),"-map","0:v","-map","1:a","-c:v","mpeg2video","-c:a","pcm_s16le","-output_ts_offset","5",shown})==0);
+        CHECK(began("Card S01E01.mkv")>4);
+        const auto cardCache=dir.filePath("card-cache");
+        const QStringList folder{"Card S01E01.mkv",cards[1],cards[2]};
+        QList<Segment> first;
+        const auto result=analyze(shown,{1,0,1,""},seconds,folder,cardCache,generation,1,began("Card S01E01.mkv"),[&](const QList<Segment> &found) {
+            if (first.isEmpty()) first=found;
+        });
+        CHECK(result.size()==1 && result[0].kind==Kind::Break && result[0].startCut && result[0].endCut);
+        qInfo() << "Card" << first.value(0).span << "by its sound," << result[0].span << "by its picture";
+        CHECK(qAbs(result[0].span.first-199.6)<.001 && qAbs(result[0].span.second-212.4)<.001 && result[0].offerStart==result[0].span.first);
+        // It shows before the picture is read, and at once with the exact times when the episode is opened again.
+        CHECK(first.size()==1 && !first[0].startCut && !first[0].endCut);
+        first.clear();
+        analyze(shown,{1,0,1,""},seconds,folder,cardCache,generation,1,began("Card S01E01.mkv"),[&](const QList<Segment> &found) {
+            if (first.isEmpty()) first=found;
+        });
+        CHECK(first.size()==1 && first[0].startCut && first[0].span==result[0].span);
+        // Without a picture, the sound decides.
+        const auto heard=analyze(dir.filePath(cards[1]),{0,0,1,""},seconds,folder,cardCache,generation,1);
+        CHECK(heard.size()==1 && !heard[0].startCut && !heard[0].endCut && qAbs(heard[0].span.first-213)<1.5);
+    }
     // One channel is the inverse of the other, which mono silences. Its fingerprint still matches
     // the theme that the other episodes taught.
     CHECK(execute("ffmpeg",{"-nostdin","-loglevel","error","-i",dir.filePath(names[1]),
@@ -452,12 +529,12 @@ int main(int argc,char **argv) {
     CHECK(execute("ffmpeg",{"-nostdin","-loglevel","error","-i",dir.filePath(names[3]),
         "-af","atempo=1.02","-c:a","pcm_s16le",faster})==0);
     const auto sped=analyze(faster,{0,0,1,""},seconds/1.02,{},cache,generation,1);
-    qInfo() << "Faster" << sped.opening << sped.ending;
-    CHECK(qAbs(sped.opening.first-45.5/1.02)<2 && qAbs(sped.opening.second-77.3/1.02)<2);
-    CHECK(qAbs(sped.ending.first-340.5/1.02)<2 && qAbs(sped.ending.second-388.1/1.02)<2);
+    qInfo() << "Faster" << openingOf(sped) << endingOf(sped);
+    CHECK(qAbs(openingOf(sped).first-45.5/1.02)<2 && qAbs(openingOf(sped).second-77.3/1.02)<2);
+    CHECK(qAbs(endingOf(sped).first-340.5/1.02)<2 && qAbs(endingOf(sped).second-388.1/1.02)<2);
     CHECK(trim(cache,1000000)>0);
     CHECK(!trim(cache,0) && saved().themes.isEmpty() && saved().prints.isEmpty());
     generation = 2;
-    CHECK(!test(3,{},cache).opening.second && !trim(cache,1000000));
+    CHECK(!openingOf(test(3,{},cache)).second && !trim(cache,1000000));
     return 0;
 }

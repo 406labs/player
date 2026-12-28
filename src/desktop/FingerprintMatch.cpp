@@ -253,4 +253,21 @@ double visualCorrection(const QByteArray &a, const QByteArray &b, bool start) {
     }
     return cut < 0 ? 0 : (start ? cut : count-cut)/8. - 3;
 }
+
+std::optional<double> pictureCut(const QList<Change> &changes, Span within, bool start) {
+    constexpr int around = 3;
+    std::optional<double> found;
+    for (int i = around; i+around < changes.size(); ++i) {
+        const auto &change = changes[i];
+        if (change.time < within.first || change.time > within.second || change.amount < 20) continue;
+        // It has to stand out from the motion before and after it.
+        QList<double> near;
+        for (int k = -around; k <= around; ++k) if (k) near.append(changes[i+k].amount);
+        std::sort(near.begin(),near.end());
+        if (change.amount < 2*(near[around]+1)) continue;
+        found = change.time;
+        if (!start) break;
+    }
+    return found;
+}
 }

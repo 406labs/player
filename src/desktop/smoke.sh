@@ -99,6 +99,18 @@ INTRO
 ffmpeg -nostdin -loglevel error -stream_loop 2 -i "$tmp/Episode 2.mkv" -f ffmetadata -i "$tmp/intro.txt" \
   -map 0 -map_chapters 1 -t 32 -c copy "$tmp/Season 2/Intro.mkv"
 ffmpeg -nostdin -loglevel error -i "$tmp/Episode 2.mkv" -vn -c:a copy "$tmp/Season 2/Audio only.m4a"
+# Two episodes with nothing in common but a 32-second opening, which starts after 2 seconds in one and after 5 in
+# the other. Each has a new note every quarter of a second, in an order that doesn't repeat.
+mkdir "$tmp/Pair"
+notes() {
+  printf 'aevalsrc=0.4*sin(2*PI*t*220*pow(2\,floor(24*mod(abs(sin((floor(t*4)+%s)*12.9898)*43758.5453)\,1))/12)):s=11025:d=%s' "$1" "$2"
+}
+for episode in 1 2; do
+  ffmpeg -nostdin -loglevel error -f lavfi -i 'color=red:size=64x36:rate=5:duration=120' \
+    -f lavfi -i "$(notes ${episode}000 $((3 * episode - 1)))" -f lavfi -i "$(notes 0 32)" -f lavfi -i "$(notes ${episode}500 90)" \
+    -filter_complex '[1][2][3]concat=n=3:v=0:a=1[a]' -map 0:v -map '[a]' -t 120 \
+    -c:v libx264 -preset ultrafast -pix_fmt yuv420p -c:a flac "$tmp/Pair/Pair S01E0$episode.mkv"
+done
 # A recording without a keyframe index, whose only keyframes are 12 seconds apart.
 mkdir "$tmp/Broadcast"
 ffmpeg -nostdin -loglevel error -i "$tmp/Season 2/Intro.mkv" -map 0:v -map 0:a:0 -c copy "$tmp/Broadcast/Recording.ts"
