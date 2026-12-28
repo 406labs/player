@@ -8,7 +8,7 @@ web (the landing page). The product itself is a desktop app for macOS, Windows a
 
 ## Stack
 
-Landing page: hand-written static HTML and CSS, published to GitHub Pages at `406labs.github.io/player` by a workflow. The workflow fills in the version and download links from the latest stable release whenever a release is published, so the page needs no edit per version and its downloads work without JavaScript. A small script only picks the visitor's platform. (Confirmed 2026-12-18, issue #125.)
+Landing page: hand-written static HTML and CSS, published to GitHub Pages at `406labs.github.io/player` by a workflow. The workflow fills in the version and download links from the latest stable release whenever one is published, so the page needs no edit per version and its downloads work without JavaScript. A push to `main` doesn't deploy the page; without a release, the workflow is run by hand on `main`. A small script only picks the visitor's platform. (Confirmed 2026-12-18, issue #125.)
 
 ## Users
 

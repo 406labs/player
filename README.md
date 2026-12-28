@@ -126,7 +126,7 @@ With a single-configuration generator, run `.build/desktop/src/desktop/player` (
 
 Bug reports, ideas and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first, use the [issue forms](https://github.com/406labs/player/issues/new/choose) for bugs and requests, and start a [discussion](https://github.com/406labs/player/discussions) for questions. Report security problems privately, as the [security policy](SECURITY.md) describes.
 
-The website lives in [`site/`](site/) and redeploys on its own when a stable release is published.
+The website lives in [`site/`](site/) and deploys when a stable release is published, not when `main` changes. To deploy it without a release, open the [Website workflow](https://github.com/406labs/player/actions/workflows/site.yml) and choose **Run workflow** on `main`. That publishes `site/` as it is there, unreleased features included, unless you enter an earlier commit or a release tag.
 
 ## Credits and license
 

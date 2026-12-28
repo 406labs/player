@@ -1,22 +1,28 @@
 name: Website
 
 # Publishes site/ to GitHub Pages with the latest stable release's downloads.
-# Publishing a stable release (or promoting a prerelease to one) rebuilds it,
-# so the page never needs an edit per version. Betas and drafts don't. After a
-# deploy, the workflow fails unless the live page offers the version it built.
+# Publishing a stable release (or promoting a prerelease to one) deploys it, so
+# the page never needs an edit per version. Betas, drafts and pushes to main
+# don't, and a pull request only builds the page.
+#
+# To deploy without a release, run this workflow by hand on main: Actions,
+# Website, Run workflow, or `gh workflow run site.yml --ref main`. This publishes
+# site/ as it is on main now, which can describe features that aren't released
+# yet. To publish an earlier site/, give a commit or a release tag from main's
+# history (`-f commit=v1.11.0`). The downloads are always the latest release's.
+#
+# After a deploy, the workflow fails unless the live page is the one it built.
 on:
   release:
     types: [released]
-  push:
-    branches: [main]
-    paths:
-      - "site/**"
-      - ".github/workflows/site.yml"
   pull_request:
     paths:
       - "site/**"
       - ".github/workflows/site.yml"
   workflow_dispatch:
+    inputs:
+      commit:
+        description: "Commit or release tag from main's history. Empty deploys main as it is, unreleased features included."
 
 permissions:
   contents: read
@@ -47,25 +53,52 @@ jobs:
     if: github.event_name != 'release'
     runs-on: ubuntu-24.04
     outputs:
-      version: ${{ steps.page.outputs.version }}
+      built: ${{ steps.mark.outputs.built }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+          fetch-depth: 0
+      # The next step runs this commit's site/build.py, so it must be one that was
+      # merged to main. This job's token can only read.
+      - name: Switch to the chosen commit
+        if: inputs.commit
+        env:
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          if [[ ! "$COMMIT" =~ ^(v[0-9.]+|[0-9a-f]{7,40})$ ]]; then
+            echo "::error::The commit must be a hash of 7 to 40 characters or a stable release's tag, such as v1.11.0."
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$COMMIT^{commit}" origin/main; then
+            echo "::error::$COMMIT isn't in main's history. Only what was merged to main can be deployed."
+            exit 1
+          fi
+          git checkout --quiet --detach "$COMMIT"
       - name: Build the page for the latest stable release
-        id: page
         env:
           GITHUB_TOKEN: ${{ github.token }}
           # A GoatCounter site code turns on the page's cookieless visit counter
           # and its note about it. Unset, the page counts nothing.
           GOATCOUNTER: ${{ vars.GOATCOUNTER }}
         run: python3 site/build.py --out _site
+      # Tells apart two builds of the same version. It's added here because an
+      # older commit's build.py wouldn't do it.
+      - name: Mark the page with its version and commit
+        id: mark
+        run: |
+          version=$(grep -oE '/releases/download/v[0-9.]+/' _site/index.html | cut -d/ -f4 | sort -u | xargs)
+          built="Player $version, commit $(git rev-parse HEAD)"
+          echo "<!-- Built: $built -->" >> _site/index.html
+          echo "built=$built" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: _site
 
+  # Only a run started on main, by hand or by the release job, may deploy. Any
+  # other event, branch or tag stops after the build.
   deploy:
-    if: github.event_name != 'pull_request'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-24.04
     permissions:
@@ -78,22 +111,22 @@ jobs:
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
-      - name: Check that the live page offers the version just built
+      - name: Check that the live page is the one just built
         env:
           URL: ${{ steps.deployment.outputs.page_url }}
-          VERSION: ${{ needs.build.outputs.version }}
+          BUILT: ${{ needs.build.outputs.built }}
           # Pages lets caches keep the old page for 10 minutes.
           WAIT_SECONDS: 720
         run: |
           while true; do
-            live=$(curl -fsSL --max-time 20 "$URL" | grep -oE '/releases/download/v[0-9.]+/' | cut -d/ -f4 | sort -u | xargs) || true
-            if [ "$live" = "v$VERSION" ]; then
-              echo "$URL offers Player $VERSION."
+            live=$(curl -fsSL --max-time 20 "$URL" | sed -n 's/.*<!-- Built: \(.*\) -->.*/\1/p') || true
+            if [ "$live" = "$BUILT" ]; then
+              echo "$URL is live with $BUILT." | tee -a "$GITHUB_STEP_SUMMARY"
               exit 0
             fi
             [ "$SECONDS" -lt "$WAIT_SECONDS" ] || break
-            echo "$URL offers ${live:-no version}, not v$VERSION. Checking again in 20 seconds."
+            echo "$URL has ${live:-an unknown build}, not $BUILT. Checking again in 20 seconds."
             sleep 20
           done
-          echo "::error::The deployment reported success, but after $((WAIT_SECONDS / 60)) minutes $URL still offers ${live:-no version} instead of v$VERSION. Run the Website workflow on main again."
+          echo "::error::The deployment reported success, but after $((WAIT_SECONDS / 60)) minutes $URL still has ${live:-an unknown build} instead of $BUILT. To deploy again, run the Website workflow by hand on main."
           exit 1
