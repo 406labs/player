@@ -71,7 +71,7 @@ Search::Search(Library &library, Print &subject, std::function<bool()> stopped)
             }
 }
 
-bool Search::accepted(const Theme &theme, const Member &member, const Place &place) const {
+int Search::accepted(const Theme &theme, const Member &member, const Place &place) const {
     QList<Vote> votes;
     QSet<QString> heard{member.source.sound()};
     const double at = place.span.first/member.source.duration;
@@ -204,14 +204,6 @@ void Search::compare(const Print &other) {
 }
 
 void Search::compareSaved() {
-    const auto complete = [&] {
-        bool opening = false, ending = false;
-        for (const auto &f : segments(false)) {
-            opening |= kindOf(f.span,subject.source.duration) == Kind::Intro;
-            ending |= kindOf(f.span,subject.source.duration) == Kind::Outro;
-        }
-        return opening && ending;
-    };
     QList<Episode> compared;
     // Comparing doesn't change the list, only the themes.
     for (auto &print : library.prints) {
@@ -242,11 +234,13 @@ QList<Search::Found> Search::segments(bool brief) const {
         if (!member) continue;
         for (int i = 0; i < member->places.size(); ++i) {
             const auto &p = member->places[i];
-            if ((!brief && length(p.span) < longEnough) || !accepted(theme,*member,p)) continue;
+            if (!brief && length(p.span) < longEnough) continue;
+            const int others = accepted(theme,*member,p);
+            if (!others) continue;
             // The first member is what the others were compared with.
             const bool exact = member == &theme.members.first() ? std::any_of(theme.members.cbegin()+1,theme.members.cend(),
                 [](const Member &m) { return m.places.first().strong; }) : p.strong;
-            found.append({&theme,i,p.span,exact});
+            found.append({&theme,i,p.span,exact,others});
         }
     }
     std::stable_sort(found.begin(),found.end(),[](const Found &a, const Found &b) { return length(a.span) > length(b.span); });
@@ -271,6 +265,15 @@ QList<Search::Found> Search::segments(bool brief) const {
     }
     std::sort(kept.begin(),kept.end(),[](const Found &a, const Found &b) { return a.span.first < b.span.first; });
     return kept;
+}
+
+bool Search::complete() const {
+    bool opening = false, ending = false;
+    for (const auto &f : segments(false)) {
+        opening |= kindOf(f.span,subject.source.duration) == Kind::Intro;
+        ending |= kindOf(f.span,subject.source.duration) == Kind::Outro;
+    }
+    return opening && ending;
 }
 
 bool Search::undecided() const {

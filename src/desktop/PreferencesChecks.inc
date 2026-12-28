@@ -609,6 +609,10 @@
             if (!until("intro preference is saved", [&] {
                 return QSettings().value("segments/intro").toBool();
             })) return false;
+            click(item("autoBreak"), .5);
+            if (!until("break preference is saved", [&] {
+                return QSettings().value("segments/break").toBool();
+            })) return false;
             const auto italian = QVariantMap{{"language", "it"}}, spanish = QVariantMap{{"language", "es"}};
             QSettings().setValue("trackChoices/audio", italian);
             QSettings().setValue("trackChoices/subtitles", spanish);
@@ -621,7 +625,7 @@
             click(item("restoreVideoButton"), .5);
             if (!until("Video restores its own defaults, including intros and folders", [&] {
                 return prefs->property("previews").toBool() && !prefs->property("rememberAspect").toBool() &&
-                    prefs->property("quality").toInt() == 0 && player.videoPolicy() == "ask" && !QSettings().value("segments/intro").toBool() &&
+                    prefs->property("quality").toInt() == 0 && player.videoPolicy() == "ask" && !QSettings().value("segments/intro").toBool() && !QSettings().value("segments/break").toBool() &&
                     !qualityPrefs->customScreenshotFolder() && !qualityPrefs->customClipFolder();
             }) || !until("restoring Video leaves Audio and Subtitles alone", [&] {
                 QSettings settings;

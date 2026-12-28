@@ -2529,7 +2529,9 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             return player.loaded && player.position > .3 && player.navigation.chapterList().size() == 3 &&
                 segments->ranges().isEmpty() && !item("skipSegment")->isVisible();
         })) return false;
-        segments->assume(intro, {{0, 10}, {20, player.duration}});
+        const QList<EpisodeAudio::Segment> detected{{{0, 10}, EpisodeAudio::Kind::Intro, 0, true},
+                                                    {{20, player.duration}, EpisodeAudio::Kind::Outro, 20, true}};
+        segments->assume(intro, detected);
         if (!until("a detected opening offers a skip button", [&] {
             auto *skip = item("skipSegment");
             return player.loaded && !player.paused && segments->active() == 1 && skip->isVisible()
@@ -2647,6 +2649,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         if (!until("seeking back allows watching the intro", [&] {
             return player.position > 1.15 && player.position < 2 && segments->active() == 1;
         })) return false;
+#include "SegmentChecks.inc"
         player.seek(21.);
         if (!until("closing segment offers Skip Outro", [&] {
             return segments->active() == 2 && item("skipSegment")->property("text") == "Skip Outro";

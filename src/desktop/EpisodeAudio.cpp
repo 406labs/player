@@ -182,29 +182,23 @@ private:
     QDeadlineTimer deadline{300000};
 };
 
-static Result describe(const Search &search, const Recording &source, bool brief) {
-    Result result;
-    const double duration = source.duration;
+static QList<Segment> describe(const Search &search, const Recording &source, bool brief) {
+    QList<Segment> segments;
     for (const auto &found : search.segments(brief)) {
         const auto &visual = found.theme->member(source)->places[found.place].visual;
         const auto span = visual.second ? visual : found.span;
-        const double offer = span.first==found.span.first ? qMax(0.,span.first-midpoint) : span.first;
-        result.segments.append({span,kindOf(found.span,duration),offer});
-        // Until breaks have their own button, show one opening and one ending, where they were always looked for.
-        const double seconds = length(found.span);
-        if (seconds < longEnough) continue;
-        if (found.span.first < duration/2) {
-            if (seconds > 180 || found.span.second > fromStart || seconds <= length(result.opening)) continue;
-            result.opening = span;
-            result.offerStart = offer;
-        } else if (found.span.first >= duration-fromEnd && seconds > length(result.ending)) result.ending = span;
+        const auto kind = kindOf(found.span,source.duration);
+        // A word's time is the middle of what it covers, so an opening can start a little earlier, often at 0.
+        // Anywhere else, that would be the end of the scene before it.
+        const double offer = kind == Kind::Intro && span.first==found.span.first ? qMax(0.,span.first-midpoint) : span.first;
+        segments.append({span,kind,offer,automatic(kind,length(found.span),found.others)});
     }
-    return result;
+    return segments;
 }
 
-Result analyze(const QString &path, Track track, double duration, const QStringList &files,
-               const QString &cache, const std::atomic_uint &generation, unsigned request, double start,
-               const std::function<void(const Result &)> &progress) {
+QList<Segment> analyze(const QString &path, Track track, double duration, const QStringList &files,
+                       const QString &cache, const std::atomic_uint &generation, unsigned request, double start,
+                       const std::function<void(const QList<Segment> &)> &progress) {
     if (generation.load()!=request || !std::isfinite(duration) || duration<100) return {};
     auto source = Recording::fromFile(path,track,duration);
     if (source.path.isEmpty()) return {};
@@ -263,10 +257,7 @@ Result analyze(const QString &path, Track track, double duration, const QStringL
         if (stopped() || seen==furthest) break;
         const auto file = QFileInfo(folder,other.name).canonicalFilePath();
         if (file.isEmpty() || file==source.path) continue;
-        if (++seen > always) {
-            const auto found = describe(search,source,false);
-            if (extra==more || (found.opening.second && found.ending.second && !search.undecided())) break;
-        }
+        if (++seen > always && (extra==more || (search.complete() && !search.undecided()))) break;
         bool read = false;
         const auto print = analysis.neighbor(file,other.episode,source.track,library,read);
         if (seen > always && read) ++extra;
@@ -290,6 +281,6 @@ Result analyze(const QString &path, Track track, double duration, const QStringL
     }
     // A slow drive can use up the time. Short segments need every nearby episode, so they wait for the next try.
     const auto result = describe(search,source,!stopped());
-    return generation.load()==request && source.sameFile(Recording::fromFile(path,track,duration)) ? result : Result{};
+    return generation.load()==request && source.sameFile(Recording::fromFile(path,track,duration)) ? result : QList<Segment>{};
 }
 }
