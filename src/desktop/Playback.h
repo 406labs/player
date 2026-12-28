@@ -92,6 +92,8 @@ public:
     const QString &mediaPath() const { return file; }
     // The file's own timestamp at position 0.
     double startTime() const { return demuxerStart; }
+    // Of the picture, or 0 if it isn't known.
+    double frameRate() const { return framesPerSecond; }
     SubtitleTiming timing() const { return record.subtitleTiming(subtitleKey); }
     QString videoPolicy() const { return videoCompletion; }
     QString audioPolicy() const { return audioCompletion; }
@@ -446,7 +448,7 @@ private:
     QTimer refine;
     MediaProcess decoder;
     bool decodingDraft = false;
-    double demuxerStart = 0;
+    double demuxerStart = 0, framesPerSecond = 0;
     qint64 desiredUsec = -1, decodingUsec = -1;
     QString decodingFile;
     unsigned revision = 0;

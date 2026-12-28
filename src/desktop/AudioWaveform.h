@@ -38,7 +38,8 @@ private:
     void decode();
     void refresh();
     void receive(const QByteArray &data);
-    void publish();
+    bool begun(bool complete);
+    void publish(bool complete = false);
     void finish(MediaExtraction::Outcome outcome);
     void say(const QString &text);
     bool failed(const WaveformBuffer::Piece &piece, bool fresh) const;
@@ -50,6 +51,7 @@ private:
         bool fresh; // Starts a new buffer, which is added with its first samples.
         QByteArray rest;
         QList<double> bins; // Not in the buffer yet.
+        bool checked = false; // For sound missing at the beginning.
     };
     // A part that couldn't be read. It's left alone for a while, as each movement of the view asks again.
     struct Failure {
@@ -65,5 +67,6 @@ private:
     std::optional<Reading> reading;
     std::optional<Failure> failure;
     QElapsedTimer published;
+    double back = 0; // How far before a piece FFmpeg starts to read, in this track.
     double delay = 0, desiredStart = 0, desiredSpan = 0;
 };

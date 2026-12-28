@@ -1328,8 +1328,9 @@ void Playback::fileLoaded(std::optional<double> blendStart) {
     endFound = estimatedLength = false;
     mpv_get_property(handle(), "duration", MPV_FORMAT_DOUBLE, &duration);
     mpv_get_property(handle(), "video-out-params/aspect", MPV_FORMAT_DOUBLE, &videoAspect);
-    demuxerStart = 0;
+    demuxerStart = framesPerSecond = 0;
     mpv_get_property(handle(), "demuxer-start-time", MPV_FORMAT_DOUBLE, &demuxerStart);
+    mpv_get_property(handle(), "container-fps", MPV_FORMAT_DOUBLE, &framesPerSecond);
     restoreTracks();
     if (hasVideo && rememberAspect) {
         const int index = aspectRatios.indexOf(record.aspectRatio);
