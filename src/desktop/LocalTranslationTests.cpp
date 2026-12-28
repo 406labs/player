@@ -1,7 +1,7 @@
 #include "LocalTranslation.h"
 #include "SimulatedDetector.h"
+#include "TestWait.h"
 #include "WhisperProtocol.h"
-#include <QElapsedTimer>
 #include <QJsonArray>
 #include <QProcess>
 #include <QSettings>
@@ -20,17 +20,6 @@ bool writeFile(const QString &path, const QByteArray &data) {
 QByteArray readFile(const QString &path) {
     QFile file(path);
     return file.open(QFile::ReadOnly) ? file.readAll() : QByteArray{};
-}
-
-bool until(const std::function<bool()> &condition) {
-    QElapsedTimer timer;
-    timer.start();
-    while (!condition()) {
-        if (timer.elapsed() > 12000) return false;
-        QCoreApplication::processEvents();
-        QThread::msleep(5);
-    }
-    return true;
 }
 
 // The GUI smoke test also uses this executable. No inference or remote
@@ -59,7 +48,7 @@ int simulate() {
         std::fflush(stdout);
         if (mode == "wait") {
             CHECK(writeFile(qEnvironmentVariable("PLAYER_TEST_TRANSLATE_MARKER"), QFileInfo(path).absolutePath().toUtf8()));
-            QThread::sleep(20);
+            QThread::sleep(beyondPatience);
         }
         if (smoke) QThread::msleep(750);
         QJsonArray rows;
@@ -129,6 +118,8 @@ int main(int argc, char **argv) {
     };
     const auto cache = temp.filePath("cache");
     LocalTranslation task(models, record, attach, helper, cache);
+    QList<const QObject *> jobs{&task, &models};
+    const auto until = [&](auto condition) { return waitUntil(condition, jobs); };
     const auto idle = [&] { return !task.busy() && !models.busy(); };
     QVariantMap external{{"selected", true}, {"codec", "subrip"}, {"key", "source"}, {"external", file},
                          {"lang", "eng"}, {"label", "English"}};
@@ -215,6 +206,7 @@ int main(int argc, char **argv) {
     qputenv("PLAYER_TEST_TRANSLATE_ASKED", asked.toUtf8());
     bool installed = true;
     LocalTranslation knowing(models, record, attach, helper, cache, [&] { return installed ? testDetector() : nullptr; });
+    jobs << &knowing;
     int made = 0;
     // Translates subtitles into Spanish and says which language Player took them for, and how many lines it translated.
     const auto run = [&](const QStringList &languages, const QString &label, const QString &from, bool certain = false) {

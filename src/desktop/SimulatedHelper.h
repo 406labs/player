@@ -1,5 +1,6 @@
 #pragma once
 // Stands in for the transcription and translation helpers in tests, which start themselves with it.
+#include "TestWait.h"
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
@@ -45,10 +46,10 @@ int simulate() {
     }
     std::puts(R"({"event":"progress","pass":1,"percent":20})");
     std::fflush(stdout);
-    if (mode == (translate ? "wait-translate" : "wait")) QThread::sleep(20);
+    if (mode == (translate ? "wait-translate" : "wait")) QThread::sleep(beyondPatience);
     // Holds the job until the test says so.
     if (const auto gate = qEnvironmentVariable("PLAYER_TEST_GATE"); !translate && !gate.isEmpty())
-        for (int i = 0; i < 800 && !QFile::exists(gate); ++i) QThread::msleep(10);
+        for (int i = 0; i < patience * 100 && !QFile::exists(gate); ++i) QThread::msleep(10);
     if (translate) {
         if (mode == "fail-translate") {
             std::puts(R"({"event":"error","reason":"decode"})");

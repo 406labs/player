@@ -118,12 +118,7 @@ int main(int argc, char **argv) {
         for (const auto &entry : std::as_const(texts)) if (entry.toMap()["selected"].toBool()) return entry.toMap()["title"].toString();
         return QString();
     };
-    const auto until = [&](auto condition) {
-        QElapsedTimer clock;
-        clock.start();
-        while (!condition() && clock.elapsed() < 8000) app.processEvents(QEventLoop::AllEvents, 10);
-        return condition();
-    };
+    const auto until = [&](auto condition) { return waitUntil(condition, {&creation, &transcription, &translation, &speech, &translators}); };
     const auto idle = [&] { return !creation.busy(); };
     int created = 0;
     QObject::connect(&creation, &SubtitleCreation::created, &app, [&] { ++created; });

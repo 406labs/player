@@ -1,8 +1,8 @@
 #include "LocalTranscription.h"
+#include "TestWait.h"
 #include "TranscriptionLanguage.h"
 #include <QCoreApplication>
 #include <QDebug>
-#include <QElapsedTimer>
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -25,7 +25,7 @@ int waitForCancellation() {
     CHECK(marker.open(QFile::WriteOnly));
     marker.write(QDir::currentPath().toUtf8());
     marker.close();
-    QThread::sleep(15); // Fail if the parent never cancels the helper.
+    QThread::sleep(beyondPatience); // Fail if the parent never cancels the helper.
     return 1;
 }
 
@@ -148,12 +148,8 @@ int main(int argc, char **argv) {
     CHECK(model.open(QFile::WriteOnly) && model.write("test") == 4);
     model.close();
     models.link("base", QUrl::fromLocalFile(weights));
-    auto until = [&](auto condition) {
-        QElapsedTimer clock;
-        clock.start();
-        while (!condition() && clock.elapsed() < 5000) app.processEvents(QEventLoop::AllEvents, 10);
-        return condition();
-    };
+    QList<const QObject *> jobs{&models};
+    const auto until = [&](auto condition) { return waitUntil(condition, jobs); };
     CHECK(until([&] { return !models.busy(); }));
     CHECK(models.resolve("base").path == weights);
     PlaybackRecord record;
@@ -164,6 +160,7 @@ int main(int argc, char **argv) {
         return true;
     };
     LocalTranscription task(models, record, attach, helper, dir.filePath("cache"));
+    jobs << &task;
     const QVariantMap english{{"trackId", 1}, {"stream", 1}, {"lang", "eng"}, {"selected", true}};
     QVariantMap japanese{{"trackId", 7}, {"stream", 2}, {"lang", "jpn"}, {"selected", true}, {"label", "Japanese"}};
     int successes = 0;

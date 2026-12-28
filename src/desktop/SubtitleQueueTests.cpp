@@ -3,7 +3,6 @@
 #include "SubtitleQueue.h"
 #include <QCoreApplication>
 #include <QDir>
-#include <QElapsedTimer>
 #include <QProcess>
 #include <QSettings>
 #include <QTcpServer>
@@ -141,12 +140,8 @@ int main(int argc, char **argv) {
     QObject::connect(&creation, &SubtitleCreation::changed, &app, watch);
     QObject::connect(&queue, &SubtitleQueue::changed, &app, watch);
 
-    const auto until = [&](auto condition) {
-        QElapsedTimer clock;
-        clock.start();
-        while (!condition() && clock.elapsed() < 8000) app.processEvents(QEventLoop::AllEvents, 10);
-        return condition();
-    };
+    // The queue doesn't show its programs, but its status says whether it's FFmpeg's or the helper's turn.
+    const auto until = [&](auto condition) { return waitUntil(condition, {&queue, &creation, &transcription, &translation, &speech, &translators}); };
     const auto done = [&] { return !queue.active(); };
     const auto item = [&](const QString &video) {
         for (const auto &entry : queue.items()) if (entry.file == video) return entry;

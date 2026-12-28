@@ -1,7 +1,7 @@
 #include "TranscriptionModels.h"
+#include "TestWait.h"
 #include <QCoreApplication>
 #include <QDir>
-#include <QElapsedTimer>
 #include <QSettings>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -86,12 +86,7 @@ int main(int argc, char **argv) {
     QFile file(existing);
     CHECK(file.open(QFile::WriteOnly) && file.write(bytes) == bytes.size());
     file.close();
-    auto until = [&](auto condition) {
-        QElapsedTimer clock;
-        clock.start();
-        while (!condition() && clock.elapsed() < 5000) app.processEvents(QEventLoop::AllEvents, 10);
-        return condition();
-    };
+    const auto until = [&](auto condition) { return waitUntil(condition, {}); };
     {
         TranscriptionModels models(network, root, helper, catalog);
         CHECK(models.preferred() == "turbo");
