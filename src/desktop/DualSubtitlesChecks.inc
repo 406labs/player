@@ -341,6 +341,18 @@
                 }
                 if (line.text.isEmpty()) return false;
                 if (!player.paused) player.togglePause();
+                // Speed changes in quick succession replace copies while mpv is still adding or selecting earlier ones.
+                for (int i = 0; i < 24; ++i) {
+                    mpv_set_property_string(player.handle(), "sub-speed", i % 2 ? "1" : "1.25");
+                    QElapsedTimer step;
+                    step.start();
+                    while (step.elapsed() < 20 + 15 * (i % 4)) processSmokeEvents();
+                    if (player.secondSubtitleId() != trackId("es")) {
+                        qCritical("FAIL quick speed changes never leave the top line without its track");
+                        return false;
+                    }
+                }
+                qInfo("PASS quick speed changes never leave the top line without its track");
                 for (const char *speed : {"1.25", "1"}) {
                     mpv_set_property_string(player.handle(), "sub-speed", speed);
                     player.seek(at);

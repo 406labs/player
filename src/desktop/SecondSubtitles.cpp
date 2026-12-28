@@ -312,7 +312,9 @@ void SecondSubtitles::advance() {
         shown = work.copy;
         if (work.done) work.done(true);
     }
-    if (!job && !showing(shown)) {
+    // Whatever mpv shows that isn't the confirmed timing, such as a copy a cancelled job selected late, is put right,
+    // unless a job is waiting for mpv to show its own copy.
+    if ((!job || job->stage != Job::Selecting) && !showing(shown)) {
         const int wanted = shown.isEmpty() ? originalId : player.secondCopies.value(shown, -1);
         if (wanted > 0) select(wanted);
     }
@@ -320,8 +322,9 @@ void SecondSubtitles::advance() {
 }
 
 void SecondSubtitles::collect() {
+    // The copy mpv shows stays until mpv shows something else: removing it would leave no second subtitle at all.
     for (auto it = player.secondCopies.cbegin(); it != player.secondCopies.cend(); ++it)
-        if (it.value() > 0 && it.key() != shown && (!job || it.key() != job->copy))
+        if (it.value() > 0 && it.key() != shown && it.key() != player.secondCopyShown && (!job || it.key() != job->copy))
             async({"sub-remove", QByteArray::number(it.value())});
 }
 
