@@ -45,6 +45,8 @@ struct PlaybackRecord {
     double position = 0;
     double duration = 0;
     QString audioKey, subtitleKey, aspectRatio;
+    // The subtitle track shown at the top as well, or "off" once the viewer turned it off.
+    QString secondSubtitleKey;
     QStringList externalSubtitles;
     QVariantList bookmarks;
 

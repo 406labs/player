@@ -1,5 +1,7 @@
 #include "SubtitleSync.h"
 #include "SubtitleSource.h"
+#include "SpeechEnergy.h"
+#include "TimingFix.h"
 #include "Playback.h"
 #include <QCryptographicHash>
 #include <QFileDialog>
@@ -317,24 +319,13 @@ void SubtitleSync::detectDrift() {
 }
 
 bool SubtitleSync::listen() {
-    const auto track = selectedTrack(player.audioTracks);
-    const auto args = input(player.mediaPath(), track, true);
-    if (args.isEmpty()) return false;
+    if (input(player.mediaPath(), selectedTrack(player.audioTracks), true).isEmpty()) return false;
     const unsigned request = ++detection;
     listening = true;
-    // Stream the track through a speech band filter and keep one power value per
-    // 25 ms, so that a feature-length film never sits in memory as samples.
-    auto energy = std::make_shared<DriftDetect::Energy>();
-    auto *process = listener = new MediaProcess(this);
-    process->setStandardErrorFile(MediaProcess::nullDevice());
-    auto finish = [this, process, energy, request](bool ok) {
-        if (listener == process) listener = nullptr;
-        process->disconnect();
-        process->deleteLater();
+    const bool started = SpeechEnergy::listen(this, listener, player.mediaPath(), selectedTrack(player.audioTracks), player.startTime(),
+                                              [this, request](bool ok, const QList<float> &decibels) {
         if (request != detection) return;
-        energy->feed(process->readAllStandardOutput());
-        const auto decibels = energy->decibels();
-        if (!ok || decibels.size() < int(120 / DriftDetect::frameSeconds)) {
+        if (!ok) {
             listening = false;
             if (!interactive) return;
             interactive = false;
@@ -344,22 +335,9 @@ bool SubtitleSync::listen() {
             return;
         }
         fitDrift(decibels, request);
-    };
-    connect(process, &MediaProcess::readyReadStandardOutput, this, [process, energy] {
-        energy->feed(process->readAllStandardOutput());
     });
-    connect(process, &MediaProcess::errorOccurred, this, [finish](QProcess::ProcessError error) {
-        if (error == QProcess::FailedToStart) finish(false);
-    });
-    connect(process, &MediaProcess::finished, this, [finish](int code, QProcess::ExitStatus status) {
-        finish(code == 0 && status == QProcess::NormalExit);
-    });
-    QTimer::singleShot(300000, process, [process] { if (process->state() != QProcess::NotRunning) process->kill(); });
-    process->start("ffmpeg", QStringList{"-nostdin", "-v", "error", "-threads", "1", "-protocol_whitelist", "file,pipe"} +
-        timedAudio(args, origin(track, player.startTime()), DriftDetect::sampleRate, 0, 0,
-                   "highpass=f=300,lowpass=f=3400," + sumAndDifference(DriftDetect::sampleRate), 2) +
-        QStringList{"pipe:1"});
-    return true;
+    if (!started) listening = false;
+    return started;
 }
 
 void SubtitleSync::fitDrift(const QList<float> &decibels, unsigned request) {
@@ -381,7 +359,7 @@ void SubtitleSync::fitDrift(const QList<float> &decibels, unsigned request) {
         auto result = watcher->result();
         result.offset += delay;
         QString summary;
-        const auto next = proposal(result, pinned, summary);
+        const auto next = TimingFix::propose(result, timing, pinned, summary);
         if (interactive) {
             interactive = false;
             setDetecting(false);
@@ -395,40 +373,6 @@ void SubtitleSync::fitDrift(const QList<float> &decibels, unsigned request) {
     }));
 }
 
-// The timing a detection result calls for, or none when the current one is as good.
-std::optional<SubtitleTiming> SubtitleSync::proposal(const DriftDetect::Result &result, bool pinned, QString &summary) const {
-    if (result.outcome == DriftDetect::Outcome::Unclear) {
-        summary = tr("Couldn't find a clear timing in the audio. Pin a line and match a second one instead.");
-        return {};
-    }
-    // Any offset from where line ends meet speech ends to where line starts meet
-    // speech starts fits the audio: keep the author's lead-in, moving no further than
-    // needed. Each stretch between jumps gets the same leeway, so a jump that only
-    // brings early lines closer to their words isn't worth fixing.
-    const auto placement = DriftDetect::settle(result, timing.offset);
-    double moved = placement.offset - timing.offset, furthest = std::abs(moved);
-    for (const auto &jump : placement.jumps) furthest = std::max(furthest, std::abs(moved += jump.delta));
-    if (std::abs(result.rate - timing.rate) < .0005 && furthest < .3 &&
-        std::none_of(placement.jumps.cbegin(), placement.jumps.cend(), [](const auto &jump) { return std::abs(jump.delta) >= .2; })) {
-        // Within what onset matching can tell apart from the subtitle author's own timing.
-        summary = tr("These subtitles already match the audio.");
-        return {};
-    }
-    auto next = timing;
-    const bool drift = std::abs(result.rate - 1) >= .0005;
-    next.rate = drift ? result.rate : 1;
-    next.offset = placement.offset;
-    // Jumps where this release was edited differently become shifts from a line onward.
-    for (const auto &jump : placement.jumps) next.shiftFollowing(jump.cueStart, jump.delta);
-    const auto jumps = placement.jumps.size();
-    summary = drift && jumps ? tr("Drift detected (%1×), with %n jump(s) where this release was edited differently.", nullptr, int(jumps)).arg(next.rate, 0, 'f', 4) :
-        drift ? tr("Drift detected (%1×).").arg(next.rate, 0, 'f', 4) :
-        jumps ? tr("No drift found. Fixed %n jump(s) where this release was edited differently.", nullptr, int(jumps)) :
-        tr("No drift found. The offset now matches the audio.");
-    if (pinned) summary += ' ' + tr("The pinned line stayed in place.");
-    return next;
-}
-
 // Suggestions run on their own only for subtitles nobody has adjusted, in
 // videos long enough to tell, and stop for good once dismissed or undone.
 QString SubtitleSync::dismissalKey() const {
@@ -437,14 +381,14 @@ QString SubtitleSync::dismissalKey() const {
 }
 
 bool SubtitleSync::wantsSuggestion() const {
-    return suggestFixes && !key.isEmpty() && player.loaded && player.hasVideo && player.duration >= 300 &&
+    return suggestFixes && !key.isEmpty() && player.loaded && player.hasVideo && player.duration >= TimingFix::minimumDuration &&
            !selectedTrack(player.subtitleTracks).contains("translationId") &&
            timing.offset == 0 && timing.rate == 1 && timing.shifts.isEmpty() && fixState == FixNone &&
            !QSettings().value(dismissalKey(), false).toBool();
 }
 
 void SubtitleSync::suggest() {
-    if (listening || detectingDrift || cues.size() < 40 || !wantsSuggestion()) return;
+    if (listening || detectingDrift || cues.size() < TimingFix::minimumLines || !wantsSuggestion()) return;
     interactive = false;
     listen();
 }
@@ -452,12 +396,7 @@ void SubtitleSync::suggest() {
 void SubtitleSync::offerFix(const SubtitleTiming &next, const QString &summary) {
     suggested = next;
     suggestedMessage = summary;
-    const double drift = std::abs(next.rate - 1) * 100;
-    const auto jumps = next.shifts.size();
-    fixSummaryText = drift >= .05 ? tr("These subtitles drift %1% from the audio.").arg(drift, 0, 'f', 1) :
-        jumps ? tr("These subtitles jump out of sync in %n place(s).", nullptr, int(jumps)) :
-        next.offset < 0 ? tr("These subtitles are %1 s late.").arg(-next.offset, 0, 'f', 1)
-                        : tr("These subtitles are %1 s early.").arg(next.offset, 0, 'f', 1);
+    fixSummaryText = TimingFix::describe(next);
     fixState = FixOffered;
     emit fixChanged();
     if (autoFix) applyFix();

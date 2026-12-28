@@ -129,7 +129,6 @@ private:
     std::optional<SubtitleTiming> stretchedTiming(int id, double videoTime) const;
     bool listen();
     void fitDrift(const QList<float> &decibels, unsigned request);
-    std::optional<SubtitleTiming> proposal(const DriftDetect::Result &result, bool pinned, QString &summary) const;
     void setDetecting(bool value);
     QString dismissalKey() const;
     bool wantsSuggestion() const;

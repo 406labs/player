@@ -238,6 +238,10 @@ void Preferences::applyPosition() {
     if (appliedPosition != pos &&
         mpv_set_property_async(player.videoHandle(), 0, "sub-pos", MPV_FORMAT_DOUBLE, &pos) >= 0)
         appliedPosition = pos;
+    double top = qBound(0., topClearance, 100.);
+    if (appliedTopPosition != top &&
+        mpv_set_property_async(player.videoHandle(), 0, "secondary-sub-pos", MPV_FORMAT_DOUBLE, &top) >= 0)
+        appliedTopPosition = top;
 }
 
 void Preferences::resetSubtitleAppearance() {

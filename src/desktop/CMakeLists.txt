@@ -109,6 +109,9 @@ if(BUILD_TESTING)
     add_executable(drift-detect-tests DriftDetectTests.cpp DriftDetect.cpp)
     target_link_libraries(drift-detect-tests PRIVATE Qt6::Core)
     add_test(NAME drift-detect COMMAND drift-detect-tests)
+    add_executable(timing-fix-tests TimingFixTests.cpp TimingFix.cpp DriftDetect.cpp)
+    target_link_libraries(timing-fix-tests PRIVATE playback-store)
+    add_test(NAME timing-fix COMMAND timing-fix-tests)
     add_executable(audio-palette-tests AudioPaletteTests.cpp AudioPalette.cpp AudioPalette.h)
     target_link_libraries(audio-palette-tests PRIVATE Qt6::Gui media-process)
     add_test(NAME audio-palette COMMAND audio-palette-tests)
@@ -250,7 +253,7 @@ add_executable(player-qt main.cpp AppIcon.cpp Playback.cpp Playback.h DelayedSet
     WindowPlacement.cpp WindowPlacement.h
     AudioWaveform.cpp AudioWaveform.h WaveformBuffer.h AudioDecoder.cpp AudioDecoder.h
     AudioEqualizer.cpp AudioEqualizer.h Crossfade.cpp Crossfade.h SleepTimer.cpp SleepTimer.h Loudness.cpp Loudness.h
-    SubtitleSync.cpp SubtitleSync.h DriftDetect.cpp DriftDetect.h ClipExport.cpp ClipExport.h ClipFormat.cpp ClipFormat.h ClipWatch.cpp ClipWatch.h
+    SubtitleSync.cpp SubtitleSync.h SecondSubtitles.cpp SecondSubtitles.h TimingFix.cpp TimingFix.h SpeechEnergy.h DriftDetect.cpp DriftDetect.h ClipExport.cpp ClipExport.h ClipFormat.cpp ClipFormat.h ClipWatch.cpp ClipWatch.h
     AudioVisualizer.cpp AudioVisualizer.h AudioArtwork.cpp AudioPalette.cpp AudioPalette.h AudioSpectrum.cpp AudioSpectrum.h MediaExtraction.h
     Segments.cpp Segments.h
     TVmaze.cpp TVmaze.h OnlineSubtitles.cpp OnlineSubtitles.h SubtitleStore.cpp SubtitleStore.h Profile.cpp Profile.h

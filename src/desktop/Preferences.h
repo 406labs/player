@@ -44,6 +44,8 @@ class Preferences final : public QObject {
     Q_PROPERTY(bool supportsBackground MEMBER supportsBackground CONSTANT)
     Q_PROPERTY(bool floatingControls MEMBER floatingControls NOTIFY floatingControlsChanged)
     Q_PROPERTY(double clearance MEMBER clearance NOTIFY clearanceChanged)
+    // How far the second subtitle moves down from the top, in percent of the height, to clear overlays there.
+    Q_PROPERTY(double topClearance MEMBER topClearance NOTIFY clearanceChanged)
 public:
     explicit Preferences(Playback &player);
     void powerSourceChanged(bool battery);
@@ -104,7 +106,7 @@ private:
     double subtitleSize, subtitleOutline, subtitleBackground, subtitlePosition;
     bool overrideASS, supportsBackground;
     bool floatingControls = false;
-    double clearance = 0;
-    double appliedPosition = -1;
+    double clearance = 0, topClearance = 0;
+    double appliedPosition = -1, appliedTopPosition = 0;
     QByteArray appliedASSMode;
 };

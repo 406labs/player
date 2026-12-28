@@ -110,7 +110,7 @@ QJsonObject decode(const QByteArray &bytes) {
     if (data.value("version").toInt() != 1 || !data.value("position").isDouble() ||
         !data.value("duration").isDouble() || !data.value("externalSubtitles").isArray() ||
         !data.value("syncByTrack").isObject()) return {};
-    for (const auto &field : {"audioKey", "subtitleKey"}) {
+    for (const auto &field : {"audioKey", "subtitleKey", "secondSubtitleKey"}) {
         const auto value = data.value(field);
         if (!value.isUndefined() && !value.isNull() && !value.isString()) return {};
     }
@@ -581,6 +581,7 @@ void PlaybackRecord::rememberGenerated(const GeneratedSubtitle &track) {
             data.insert("syncByTrack", sync);
         }
         if (subtitleKey == oldKey) subtitleKey = newKey;
+        if (secondSubtitleKey == oldKey) secondSubtitleKey = newKey;
         externalSubtitles.removeAll(previous);
     }
     if (!externalSubtitles.contains(track.path)) externalSubtitles.append(track.path);
@@ -633,6 +634,7 @@ void PlaybackStore::populate(PlaybackRecord &record, const QJsonObject &data) {
     record.duration = data.value("duration").toDouble();
     record.audioKey = data.value("audioKey").toString();
     record.subtitleKey = data.value("subtitleKey").toString();
+    record.secondSubtitleKey = data.value("secondSubtitleKey").toString();
     record.aspectRatio = data.value("aspectRatio").toString();
     for (const auto &value : data.value("externalSubtitles").toArray())
         record.externalSubtitles << value.toString();
@@ -648,6 +650,7 @@ QByteArray PlaybackStore::encode(const PlaybackRecord &record) {
     else data.remove("legacyResume");
     data.insert("audioKey", record.audioKey.isEmpty() ? QJsonValue::Undefined : QJsonValue(record.audioKey));
     data.insert("subtitleKey", record.subtitleKey.isEmpty() ? QJsonValue::Undefined : QJsonValue(record.subtitleKey));
+    data.insert("secondSubtitleKey", record.secondSubtitleKey.isEmpty() ? QJsonValue::Undefined : QJsonValue(record.secondSubtitleKey));
     data.insert("aspectRatio", record.aspectRatio.isEmpty() ? QJsonValue::Undefined : QJsonValue(record.aspectRatio));
     data.insert("externalSubtitles", QJsonArray::fromStringList(record.externalSubtitles));
     data.insert("bookmarks", QJsonArray::fromVariantList(record.bookmarks));

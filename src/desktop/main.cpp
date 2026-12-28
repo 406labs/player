@@ -22,6 +22,7 @@
 #include "ClipExport.h"
 #include "AudioWaveform.h"
 #include "SubtitleSync.h"
+#include "SecondSubtitles.h"
 #include "Smoke.h"
 #include "VideoSurface.h"
 #include "UiWatchdog.h"
@@ -692,6 +693,7 @@ int main(int argc, char **argv) {
     Segments segments(player, smoke ? QString() : QStandardPaths::writableLocation(QStandardPaths::CacheLocation));
     AudioWaveform audioWave(player);
     SubtitleSync subtitleSync(player, audioWave);
+    SecondSubtitles secondSubtitles(player, subtitleSync);
     ClipExport exporter(player);
     QNetworkAccessManager updateNetwork;
     Updates updater(updateNetwork, smoke);
@@ -819,6 +821,7 @@ int main(int argc, char **argv) {
     engine.rootContext()->setContextProperty("finderTracking", &finder);
     engine.rootContext()->setContextProperty("segments", &segments);
     engine.rootContext()->setContextProperty("subtitleSync", &subtitleSync);
+    engine.rootContext()->setContextProperty("secondSubtitles", &secondSubtitles);
     engine.rootContext()->setContextProperty("audioWave", &audioWave);
     engine.rootContext()->setContextProperty("clips", &exporter);
     QQmlComponent style(&engine, QUrl("qrc:/InterfaceStyle.qml"));

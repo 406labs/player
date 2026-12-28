@@ -10,6 +10,8 @@ QString settingsKey(bool audio) {
     return audio ? "trackChoices/audio" : "trackChoices/subtitles";
 }
 
+const QString secondKey = QStringLiteral("trackChoices/secondSubtitles");
+
 QString switchKey(bool audio) {
     return audio ? "playbackSettings/rememberAudioChoice" : "playbackSettings/rememberSubtitleChoice";
 }
@@ -42,6 +44,42 @@ void TrackPreferences::remember(bool audio, const QVariantMap &track) {
     if (!audio && track.isEmpty()) choice.insert("off", true);
     if (choice.isEmpty()) settings.remove(settingsKey(audio));
     else settings.setValue(settingsKey(audio), choice);
+}
+
+void TrackPreferences::rememberSecond(const QVariantMap &track) {
+    if (track.value("generated").toBool() || !remembers(false)) return;
+    const auto choice = preference(track);
+    QSettings settings;
+    if (choice.isEmpty()) settings.remove(secondKey);
+    else settings.setValue(secondKey, choice);
+}
+
+int TrackPreferences::preferredSecond(const QVariantList &tracks, const QString &savedKey, int mainId) {
+    if (savedKey == "off") return 0;
+    if (!savedKey.isEmpty()) {
+        for (const auto &entry : tracks) {
+            const auto track = entry.toMap();
+            const int id = track.value("trackId").toInt();
+            if (track.value("key") == savedKey) return id == mainId ? 0 : id;
+        }
+    }
+    auto choice = remembers(false) ? QSettings().value(secondKey).toMap() : QVariantMap{};
+    const auto name = choice.take("name").toString();
+    if (choice.value("language").toString().isEmpty()) return 0;
+    int best = 0, bestRank = -1;
+    for (const auto &entry : tracks) {
+        const auto track = entry.toMap();
+        const int id = track.value("trackId").toInt();
+        auto candidate = preference(track);
+        const auto title = candidate.take("name").toString();
+        if (id == mainId || candidate != choice) continue;
+        const int rank = (!name.isEmpty() && title == name ? 2 : 0) + (track.value("default").toBool() ? 1 : 0);
+        if (rank > bestRank) {
+            best = id;
+            bestRank = rank;
+        }
+    }
+    return best;
 }
 
 QString TrackPreferences::subtitleLanguage() {
@@ -116,4 +154,5 @@ bool TrackPreferences::remembers(bool audio) {
 
 void TrackPreferences::clear(bool audio) {
     QSettings().remove(settingsKey(audio));
+    if (!audio) QSettings().remove(secondKey);
 }

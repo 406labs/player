@@ -42,6 +42,7 @@ class Playback : public QObject {
     friend class Segments;
     friend class AudioWaveform;
     friend class SubtitleSync;
+    friend class SecondSubtitles;
     friend class ClipExport;
     Q_OBJECT
     Q_PROPERTY(QString title MEMBER title NOTIFY changed)
@@ -71,6 +72,8 @@ class Playback : public QObject {
     Q_PROPERTY(int episode MEMBER episode NOTIFY folderChanged)
     Q_PROPERTY(QVariantList audioTracks MEMBER audioTracks NOTIFY tracksChanged)
     Q_PROPERTY(QVariantList subtitleTracks MEMBER subtitleTracks NOTIFY tracksChanged)
+    // The subtitle track also shown at the top, or 0.
+    Q_PROPERTY(int secondSubtitleId READ secondSubtitleId NOTIFY tracksChanged)
     Q_PROPERTY(int volume READ volume WRITE setVolume NOTIFY volumeChanged)
     Q_PROPERTY(double speed READ speed WRITE setSpeed NOTIFY speedChanged)
     Q_PROPERTY(QString speedText READ speedText NOTIFY speedChanged)
@@ -141,6 +144,9 @@ public:
     Q_INVOKABLE void stepEpisode(int direction);
     Q_INVOKABLE void cycleTrack(bool audio);
     Q_INVOKABLE void chooseTrack(bool audio, int id);
+    // Shows another subtitle track at the top as well, or none with 0. The main track can't be both.
+    Q_INVOKABLE void chooseSecondTrack(int id);
+    int secondSubtitleId() const;
     Q_INVOKABLE void setDelay(bool audio, double seconds);
     int volume() const { return level; }
     void setVolume(int value);
@@ -195,6 +201,8 @@ signals:
     void rendererConfigured(bool software);
     void videoAspectChanged();
     void subtitleTimingChanged();
+    // mpv's subtitle speed, which also applies to the second subtitle.
+    void subtitleSpeedChanged();
     void subtitleChosen();
     void subtitleLineChanged();
     void audioDelayEdited(double previous);
@@ -253,8 +261,8 @@ private:
     };
     struct Tracks {
         QVariantList audio, subtitles;
-        QString audioKey, subtitleKey;
-        bool video = false, cover = false, rendered = false;
+        QString audioKey, subtitleKey, secondKey;
+        bool video = false, cover = false, rendered = false, secondRendered = false;
     };
     // Null when mpv can't start another player.
     Deck *addDeck();
@@ -344,8 +352,9 @@ private:
         return sleep.overridesCompletion() ? QStringLiteral("always") : hasVideo ? videoCompletion : audioCompletion;
     }
     void setPolicy(bool audio, const QString &value);
-    QString audioKey, subtitleKey;
-    int renderedSubtitleId = -1;
+    QString audioKey, subtitleKey, secondSubtitleKey;
+    int renderedSubtitleId = -1, secondRenderedId = -1;
+    bool setSecondTrack(int id);
     bool clipEditing = false;
     bool completed = false;
     unsigned scanId = 0;

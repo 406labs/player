@@ -128,6 +128,8 @@ int main(int argc, char **argv) {
     CHECK(settings.allKeys().size() == 1);
     const auto saved = QJsonDocument::fromJson(settings.value(settings.allKeys().first()).toByteArray()).object();
     CHECK(saved.value("futureField").toBool());
+    // Without a second subtitle nothing new is saved.
+    CHECK(!saved.contains("secondSubtitleKey"));
     CHECK(saved.value("syncByTrack").toObject().value("English").toObject().value("shifts").toArray().size() == 1);
 
     const auto moved = dir.filePath("Renamed.mkv");
@@ -135,6 +137,22 @@ int main(int argc, char **argv) {
     auto restored = store.load(moved);
     CHECK(restored.watched() && restored.resumePosition() == 0 && restored.duration == 100);
     CHECK(restored.audioKey == record.audioKey && restored.subtitleKey == "off");
+    CHECK(restored.secondSubtitleKey.isEmpty());
+    {
+        // The second subtitle has its own saved key and its own timing.
+        auto second = restored;
+        second.secondSubtitleKey = "embedded:3:subrip:spa";
+        second.setSubtitleTiming(second.secondSubtitleKey, {-2, 1, {}});
+        CHECK(store.save(moved, second));
+        const auto reopened = store.load(moved);
+        CHECK(reopened.secondSubtitleKey == "embedded:3:subrip:spa" && reopened.subtitleKey == "off");
+        CHECK(reopened.subtitleTiming("embedded:3:subrip:spa").offset == -2 && reopened.delay(false, "English") == 2);
+        CHECK(!PlaybackStore::canRoundTrip(R"({"version":1,"position":4.1,"duration":20,"externalSubtitles":[],
+            "syncByTrack":{},"secondSubtitleKey":4})"));
+        CHECK(PlaybackStore::canRoundTrip(R"({"version":1,"position":4.1,"duration":20,"externalSubtitles":[],
+            "syncByTrack":{},"secondSubtitleKey":"off"})"));
+        CHECK(store.save(moved, restored));
+    }
     CHECK(restored.aspectRatio == "1.85:1" && store.load(other).aspectRatio.isEmpty());
     restored.aspectRatio.clear();
     CHECK(restored.delay(true, record.audioKey) == .2 && restored.delay(true, "Spanish") == -.1);

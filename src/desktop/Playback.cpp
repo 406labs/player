@@ -134,6 +134,7 @@ Playback::Deck *Playback::addDeck() {
     mpv_observe_property(mpv, 0, "track-list", MPV_FORMAT_NODE);
     mpv_observe_property(mpv, 0, "audio-delay", MPV_FORMAT_DOUBLE);
     mpv_observe_property(mpv, 0, "sub-delay", MPV_FORMAT_DOUBLE);
+    mpv_observe_property(mpv, 0, "sub-speed", MPV_FORMAT_DOUBLE);
     mpv_observe_property(mpv, 0, "sub-start", MPV_FORMAT_DOUBLE);
     mpv_set_wakeup_callback(mpv, [](void *ctx) {
         auto *self = static_cast<Playback *>(ctx);
@@ -488,6 +489,8 @@ bool Playback::pickTrack(bool audio, int id) {
     while (index < tracks.size() && tracks[index].toMap()["trackId"].toInt() != id) ++index;
     if ((audio || id) && index == tracks.size()) return false;
     const auto choice = id ? tracks.at(index).toMap() : QVariantMap{};
+    // One track can't be shown twice, so the second subtitle makes way.
+    if (!audio && id && id == secondSubtitleId() && setSecondTrack(0)) record.secondSubtitleKey = QStringLiteral("off");
     if (!selectTrack(audio, id)) return false;
     if (!audio) emit subtitleChosen();
     TrackPreferences::remember(audio, choice);
@@ -499,6 +502,31 @@ bool Playback::pickTrack(bool audio, int id) {
             .arg(index + 1).arg(tracks.size()).arg(choice["label"].toString());
     emit indicatorRequested(audio ? "audio" : "cc", label, -1);
     return true;
+}
+int Playback::secondSubtitleId() const {
+    for (const auto &entry : subtitleTracks)
+        if (entry.toMap()["secondary"].toBool()) return entry.toMap()["trackId"].toInt();
+    return 0;
+}
+bool Playback::setSecondTrack(int id) {
+    const auto value = id ? QByteArray::number(id) : QByteArray("no");
+    if (mpv_set_property_string(handle(), "secondary-sid", value.constData()) < 0) return false;
+    refreshTracks();
+    return true;
+}
+void Playback::chooseSecondTrack(int id) {
+    if (!loaded) return;
+    QVariantMap choice;
+    if (id) {
+        for (const auto &entry : std::as_const(subtitleTracks))
+            if (entry.toMap()["trackId"].toInt() == id) choice = entry.toMap();
+        if (choice.isEmpty() || choice["selected"].toBool()) return;
+    }
+    if (id != secondSubtitleId() && !setSecondTrack(id)) return;
+    TrackPreferences::rememberSecond(choice);
+    record.secondSubtitleKey = id ? secondSubtitleKey : QStringLiteral("off");
+    save();
+    emit indicatorRequested("cc", id ? tr("Second subtitle · %1").arg(choice["label"].toString()) : tr("Second subtitle off"), -1);
 }
 bool Playback::selectTrack(bool audio, int id) {
     const auto value = id ? QByteArray::number(id) : QByteArray("no");
@@ -576,6 +604,11 @@ bool Playback::attachGenerated(const GeneratedSubtitle &track, bool select) {
     // Move the timing before refreshing the selected key. SubtitleSync can
     // immediately request a temporary rendered track for scoped shifts.
     record.rememberGenerated(track);
+    // A replaced second subtitle carries on as the new copy, unless that is now the main track.
+    if (oldId > 0 && oldId != id && oldId == secondSubtitleId()) {
+        if (select) record.secondSubtitleKey = QStringLiteral("off");
+        setSecondTrack(select ? 0 : id);
+    }
     if (oldId > 0 && oldId != id) {
         const auto value = QByteArray::number(oldId);
         const char *args[] = {"sub-remove", value.constData(), nullptr};
@@ -632,6 +665,8 @@ void Playback::restoreTracks() {
         })) continue;
         if (id >= 0) selectTrack(audio, id);
     }
+    if (const int second = TrackPreferences::preferredSecond(subtitleTracks, record.secondSubtitleKey, selectedTrack(subtitleTracks)); second > 0)
+        setSecondTrack(second);
     // Not every mpv moves on by itself when it can't decode its first choice.
     for (const auto &track : decodable(audioTracks))
         if (selectedTrack(audioTracks) < 0) selectTrack(true, track.toMap()["trackId"].toInt());
@@ -663,7 +698,7 @@ Playback::Tracks Playback::listTracks(const mpv_node &tracks) const {
             const auto &track = tracks.u.list->values[i];
             if (track.format != MPV_FORMAT_NODE_MAP) continue;
             QString type, name, language, codec, external;
-            int id = 0, stream = -1;
+            int id = 0, stream = -1, slot = 0;
             bool selected = false, albumArt = false;
             QVariantMap metadata;
             const auto &fields = *track.u.list;
@@ -674,6 +709,8 @@ Playback::Tracks Playback::listTracks(const mpv_node &tracks) const {
                 if (key == "ff-index" && v.format == MPV_FORMAT_INT64) stream = int(v.u.int64);
                 if (key == "albumart" && v.format == MPV_FORMAT_FLAG) albumArt = v.u.flag;
                 if (key == "selected" && v.format == MPV_FORMAT_FLAG) selected = v.u.flag;
+                // 1 for the secondary subtitle.
+                if (key == "main-selection" && v.format == MPV_FORMAT_INT64) slot = int(v.u.int64);
                 if (v.format == MPV_FORMAT_FLAG && (key == "forced" || key == "default" ||
                     key == "hearing-impaired" || key == "visual-impaired" || key == "commentary"))
                     metadata.insert(QString::fromLatin1(key), bool(v.u.flag));
@@ -692,6 +729,13 @@ Playback::Tracks Playback::listTracks(const mpv_node &tracks) const {
                 found.rendered = selected;
                 continue;
             }
+            if (type == "sub" && id == secondRenderedId) {
+                found.secondRendered = selected;
+                continue;
+            }
+            // "selected" stays the main track. The second subtitle has its own flag.
+            const bool secondary = type == "sub" && selected && slot == 1;
+            if (secondary) selected = false;
             if (type == "sub" && !external.isEmpty()) {
                 for (const auto &result : generated) {
                     if (QFileInfo(result.path) != QFileInfo(external)) continue;
@@ -704,6 +748,8 @@ Playback::Tracks Playback::listTracks(const mpv_node &tracks) const {
             }
             const auto key = PlaybackStore::trackKey(type == "audio", id, stream, codec, name, language, external);
             if (selected) (type == "audio" ? found.audioKey : found.subtitleKey) = key;
+            if (secondary) found.secondKey = key;
+            if (type == "sub") metadata.insert("secondary", secondary);
             metadata.insert("stream", stream);
             metadata.insert("external", external);
             metadata.insert("codec", codec);
@@ -740,6 +786,15 @@ void Playback::readTracks(const mpv_node &tracks) {
         for (auto &row : subtitleTracks) {
             auto fields = row.toMap();
             fields["selected"] = fields.value("key").toString() == subtitle;
+            row = fields;
+        }
+    }
+    // A retimed copy shows in place of the second track, which stays the viewer's choice.
+    secondSubtitleKey = found.secondRendered ? secondSubtitleKey : found.secondKey;
+    if (found.secondRendered) {
+        for (auto &row : subtitleTracks) {
+            auto fields = row.toMap();
+            fields["secondary"] = !secondSubtitleKey.isEmpty() && fields.value("key").toString() == secondSubtitleKey;
             row = fields;
         }
     }
@@ -1271,7 +1326,8 @@ void Playback::resetMedia(const QString &opening) {
     record = {};
     audioKey.clear();
     subtitleKey.clear();
-    renderedSubtitleId = -1;
+    secondSubtitleKey.clear();
+    renderedSubtitleId = secondRenderedId = -1;
     audioTracks.clear();
     subtitleTracks.clear();
     undecodable.clear();
@@ -1339,7 +1395,7 @@ int Playback::loadInto(Deck &deck, const QString &path, const QByteArray &option
     reopenOutput(deck);
     // Hold the new file until its selected tracks, timing and start time are restored.
     const auto name = path.toUtf8();
-    const auto settings = "pause=yes,aid=" + audio + ",sid=auto,sub-visibility=yes,audio-delay=0,sub-delay=0,sub-speed=1,af=" + options;
+    const auto settings = "pause=yes,aid=" + audio + ",sid=auto,secondary-sid=no,sub-visibility=yes,secondary-sub-visibility=yes,audio-delay=0,sub-delay=0,secondary-sub-delay=0,sub-speed=1,af=" + options;
     const char *args[] = {"loadfile", name.constData(), "replace", "-1", settings.constData(), nullptr};
     mpv_node reply{};
     const int result = mpv_command_ret(deck.client.get(), args, &reply);
@@ -1935,6 +1991,7 @@ void Playback::drain() {
             }
             if (name == "audio-delay") audioDelay = *static_cast<double *>(p->data);
             if (name == "sub-delay" && renderedSubtitleId < 0) subtitleDelay = *static_cast<double *>(p->data);
+            if (name == "sub-speed") emit subtitleSpeedChanged();
             if (name == "time-pos" && !completed) positionChanged(*static_cast<double *>(p->data));
             // An estimate can be too short for a seek that is still underway.
             if (name == "duration" && !(estimatedLength && seekTimeout.isActive())) duration = *static_cast<double *>(p->data);
@@ -1945,6 +2002,8 @@ void Playback::drain() {
             if (name == "pause" && !deck.pauses) paused = completed || scrubbing || pausedNow();
             if (name == "sub-visibility") {
                 subtitles = *static_cast<int *>(p->data);
+                // Hiding subtitles hides both lines.
+                mpv_set_property_async(deck.client.get(), 0, "secondary-sub-visibility", MPV_FORMAT_FLAG, p->data);
                 emit subtitleLineChanged();
             }
             dirty = true;
