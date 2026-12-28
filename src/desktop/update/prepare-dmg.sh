@@ -12,6 +12,7 @@ cd "${1:?provide the directory containing the verified Player ZIP}"
 work=$(mktemp -d)
 volume=
 disk=
+image=
 attach_image() {
     # Create the native background bookmark at Finder's normal mount location.
     # Ask hdiutil for the actual path in case another Player disk is mounted,
@@ -27,15 +28,36 @@ print(mounted["mount-point"])
 ')
     disk=${attached%%$'\n'*}
     volume=${attached#*$'\n'}
+    # Remember which image owns the disk, as hdiutil names it, so a detach
+    # never reaches another image that later receives the same disk number.
+    image=$(hdiutil info -plist | python3 -c '
+import plistlib, sys
+images = plistlib.loads(sys.stdin.buffer.read()).get("images", [])
+print(next(i["image-path"] for i in images
+           if any(e["dev-entry"] == sys.argv[1] for e in i.get("system-entities", []))))
+' "$disk")
+}
+image_disk() {
+    # Print the whole disk the image is attached to now, or nothing once it
+    # has been ejected. hdiutil info keeps the mapping after an unmount.
+    hdiutil info -plist | python3 -c '
+import plistlib, sys
+for i in plistlib.loads(sys.stdin.buffer.read()).get("images", []):
+    if i.get("image-path") == sys.argv[1]:
+        print(min((e["dev-entry"] for e in i.get("system-entities", [])), key=len))
+' "$image"
 }
 detach_image() {
     sh "$here/../macos/unregister-thumbnails.sh" "$volume/Player.app"
     # macOS sometimes keeps the disk busy for a moment after it was written to
     # or checked. Try again after a short pause; a disk that stays busy fails.
-    local attempt
+    # Another process may eject the image between attempts, and macOS can
+    # then give its disk number to a different image, so look up the image's
+    # disk before each attempt instead of reusing the first one.
+    local attempt current
     for attempt in 1 2 3 4 5; do
-        if hdiutil detach "$disk"; then
-            volume= disk=
+        if current=$(image_disk) && { [[ -z $current ]] || hdiutil detach "$current"; }; then
+            volume= disk= image=
             return 0
         fi
         (( attempt < 5 )) && sleep 3
