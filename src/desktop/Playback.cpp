@@ -215,6 +215,18 @@ Playback::Playback(PreviewImages *provider, History &recent, bool headless) : hi
         decoderSeek = DecoderSeek::Started;
         askForSeeking();
     });
+    resumeTimeout.setSingleShot(true);
+    resumeTimeout.setInterval(1000);
+    connect(&resumeTimeout, &QTimer::timeout, this, [this] {
+        // mpv's word may be here already, if this thread was busy.
+        drain();
+        // decoderSettled() looks after a decoder change.
+        if (!resumeAfterSeek || decoderSeek != DecoderSeek::No) return;
+        resumeAfterSeek = false;
+        if (sendPaused(false) >= 0) return;
+        paused = true;
+        emit changed();
+    });
     outputSettling.setSingleShot(true);
     outputSettling.setInterval(1000);
     connect(&outputSettling, &QTimer::timeout, this, &Playback::updateOutput);
@@ -955,18 +967,30 @@ void Playback::decoderSettled(const mpv_event &event) {
     }
     decoderSeek = DecoderSeek::No;
     decoderTimeout.stop();
-    if (!resumeAfterDecoder || setPaused(false) >= 0) return;
+    resumeIfWaiting();
+}
+void Playback::resumeIfWaiting() {
+    // setPaused() goes on waiting if another seek has yet to start.
+    if (!resumeAfterSeek || setPaused(false) >= 0) return;
     paused = true;
     emit changed();
 }
-bool Playback::pausedNow() const { return active->paused && !resumeAfterDecoder; }
+bool Playback::pausedNow() const { return active->paused && !resumeAfterSeek; }
 bool Playback::atEnd() const {
     return active->ended && seekState != SeekState::Sent && seekState != SeekState::Accepted;
 }
 int Playback::setPaused(bool value) {
-    // Sound that starts now would be cut off by the seek that comes with the decoder.
-    resumeAfterDecoder = !value && decoderSeek != DecoderSeek::No;
-    if (resumeAfterDecoder) return 0;
+    // mpv takes every request that waits before it starts a seek, which is what clears the old sound.
+    // Sent now, the start could come first and let some of that sound out.
+    resumeAfterSeek = !value && (decoderSeek != DecoderSeek::No || seekState == SeekState::Sent || seekState == SeekState::Accepted);
+    if (resumeAfterSeek) {
+        if (!resumeTimeout.isActive()) resumeTimeout.start();
+        return 0;
+    }
+    resumeTimeout.stop();
+    return sendPaused(value);
+}
+int Playback::sendPaused(bool value) {
     int flag = value;
     int result = 0;
     for (auto *deck : {active, outgoing}) {
@@ -1120,6 +1144,7 @@ void Playback::seekAnswered(const mpv_event &event) {
     }
     seekState = SeekState::Landed;
     seekTimeout.stop();
+    resumeIfWaiting();
     updateEstimate();
     askForPosition();
     // The refused seek had a new number, so an answer already on its way was ignored.
@@ -1202,7 +1227,8 @@ void Playback::resetMedia(const QString &opening) {
     restoreDecoder();
     decoderSeek = DecoderSeek::No;
     decoderTimeout.stop();
-    resumeAfterDecoder = false;
+    resumeAfterSeek = false;
+    resumeTimeout.stop();
     holding = false;
     emit mediaChanging();
     loudness.leaving(opening);
@@ -1840,7 +1866,10 @@ void Playback::drain() {
             seekAnswered(*event);
             continue;
         }
-        if (event->event_id == MPV_EVENT_SEEK && seekState == SeekState::Accepted) seekState = SeekState::Started;
+        if (event->event_id == MPV_EVENT_SEEK && seekState == SeekState::Accepted) {
+            seekState = SeekState::Started;
+            resumeIfWaiting();
+        }
         if (event->event_id == MPV_EVENT_PLAYBACK_RESTART && seekState == SeekState::Started) {
             seekState = SeekState::Landed;
             askForPosition();

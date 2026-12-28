@@ -60,11 +60,13 @@
 #include <QQuickWindow>
 #include <QQuickItem>
 #include <QScreen>
+#include <QSemaphore>
 #include <QStyleHints>
 #include <QTemporaryDir>
 #include <QThread>
 #include <QThreadPool>
 #include <QTimer>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <condition_variable>

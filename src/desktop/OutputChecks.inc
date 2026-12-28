@@ -56,6 +56,10 @@
                 for (auto *mpv : player.handles()) mpv_set_property_string(mpv, "ao", "null");
             };
             const auto driver = [&] { return text(player.handle(), "current-ao"); };
+            const auto enginePaused = [&] {
+                int flag = 0;
+                return mpv_get_property(player.handle(), "pause", MPV_FORMAT_FLAG, &flag) >= 0 && flag;
+            };
             const auto told = [&] {
                 return banner->isVisible() && banner->property("notice").toString().contains("no sound output") && player.error.isEmpty();
             };
@@ -153,6 +157,36 @@
             })) return false;
 
             // Playback that starts right after a seek must not let out any sound from before it.
+            // mpv takes every request that waits before it starts a seek. Holding its thread makes the
+            // seek and the start wait together, and then gives any old sound time to come out.
+            struct Hold {
+                QSemaphore reached, released;
+                std::atomic<bool> armed = false;
+                mpv_handle *client;
+                explicit Hold(mpv_handle *mpv) : client(mpv_create_client(mpv, "hold")) {
+                    for (int event = MPV_EVENT_START_FILE; event <= MPV_EVENT_HOOK; ++event)
+                        mpv_request_event(client, mpv_event_id(event), event == MPV_EVENT_GET_PROPERTY_REPLY);
+                    // mpv calls this from its own thread when it answers.
+                    mpv_set_wakeup_callback(client, [](void *context) {
+                        auto *hold = static_cast<Hold *>(context);
+                        if (!hold->armed.exchange(false)) return;
+                        hold->reached.release();
+                        hold->released.tryAcquire(1, 5000);
+                    }, this);
+                    while (mpv_wait_event(client, 0)->event_id != MPV_EVENT_NONE) {}
+                }
+                ~Hold() {
+                    released.release();
+                    // This waits for a call that is still running.
+                    mpv_set_wakeup_callback(client, nullptr, nullptr);
+                    mpv_destroy(client);
+                }
+                void request() {
+                    armed = true;
+                    mpv_get_property_async(client, 0, "pause", MPV_FORMAT_FLAG);
+                }
+                bool wait() { return reached.tryAcquire(1, 5000); }
+            };
             for (int i = 0; i < 5; ++i) {
                 headlessOutput();
                 if (!play("Order.mkv", 3.5)) return false;
@@ -161,10 +195,63 @@
                 const auto path = sink.filePath(QString("order%1.wav").arg(i));
                 mpv_set_property_string(player.handle(), "ao-pcm-file", path.toUtf8().constData());
                 mpv_set_property_string(player.handle(), "ao", "pcm");
-                if (!until("the recording is ready", [&] { return driver() == "pcm" && player.paused; }) || !wait(200)) return false;
-                player.seek(6);
-                player.togglePause();
-                QThread::msleep(200);
+                if (!until("the recording is ready", [&] { return driver() == "pcm" && player.paused; })) return false;
+                // Changing the output drops some sound. A seek inside the tone has mpv ready to play it.
+                const double inside = (player.position < 3.9 ? 4.2 : 3.3) + i * .1;
+                player.seek(inside);
+                const auto readyAt = [&](double expected) {
+                    int seeking = 1;
+                    double time = 0;
+                    return mpv_get_property(player.handle(), "seeking", MPV_FORMAT_FLAG, &seeking) >= 0 && !seeking &&
+                        mpv_get_property(player.handle(), "time-pos", MPV_FORMAT_DOUBLE, &time) >= 0 && std::abs(time - expected) < .1;
+                };
+                if (!until("mpv has the sound from before the seek ready", [&] { return player.paused && readyAt(inside); })) return false;
+                {
+                    // mpv finishes this seek, but Player hears of it only after it has sent the next one.
+                    if (i == 4) {
+                        player.seek(3.2);
+                        for (int tries = 0; tries < 300 && !readyAt(3.2); ++tries) QThread::msleep(10);
+                    }
+                    Hold before(player.handle()), after(player.handle());
+                    before.request();
+                    if (!before.wait()) {
+                        qCritical("FAIL mpv waits for the seek and the start");
+                        return false;
+                    }
+                    // Playback waits for the last of several seeks, also one sent after it was asked to start.
+                    if (i == 1) player.seek(4);
+                    if (i == 2) {
+                        player.seek(4);
+                        player.togglePause();
+                    }
+                    player.seek(6);
+                    if (i != 2) player.togglePause();
+                    if (i == 3) player.togglePause();
+                    if (player.paused != (i == 3)) {
+                        qCritical("FAIL the play button follows a start that waits for a seek");
+                        return false;
+                    }
+                    after.request();
+                    before.released.release();
+                    if (!after.wait()) {
+                        qCritical("FAIL mpv takes the seek and the start together");
+                        return false;
+                    }
+                    // Player hears of the first seek while mpv has yet to start the last one.
+                    QElapsedTimer held;
+                    held.start();
+                    while (held.elapsed() < 200) {
+                        processSmokeEvents();
+                        QThread::msleep(5);
+                    }
+                }
+                if (i == 3) {
+                    if (!wait(1500) || !player.paused || !enginePaused()) {
+                        qCritical("FAIL a pause replaces a start that waits for a seek");
+                        return false;
+                    }
+                    player.togglePause();
+                }
                 if (!until("playback goes on after the seek", [&] { return !player.paused && player.position > 6.5; })) return false;
                 headlessOutput();
                 // The file writer takes sound as fast as it comes, so near the end mpv may have nothing
@@ -186,6 +273,71 @@
                 }
             }
             qInfo("PASS only sound from after a seek is played");
+
+            // Without mpv's word that a seek began, playback still starts, unless it's no longer wanted.
+            headlessOutput();
+            if (!play("Order.mkv", 1)) return false;
+            mpv_request_event(player.handle(), MPV_EVENT_SEEK, 0);
+            const auto waitingStart = [&](double target) {
+                if (!player.paused) player.togglePause();
+                if (!stopped("playback stops before a seek mpv says nothing about")) return false;
+                player.seek(target);
+                player.togglePause();
+                return !player.paused;
+            };
+            if (!waitingStart(6) || !until("playback starts without mpv's word", [&] {
+                return !player.paused && !enginePaused() && player.position > 6.3;
+            })) return false;
+            if (!waitingStart(3)) return false;
+            player.togglePause();
+            if (!wait(1500) || !player.paused || !enginePaused()) {
+                qCritical("FAIL a pause also replaces a start without mpv's word");
+                return false;
+            }
+            if (!waitingStart(6) || !play("Silent.mkv", 0)) return false;
+            player.togglePause();
+            if (!wait(1500) || !player.paused || !enginePaused()) {
+                qCritical("FAIL a waiting start doesn't reach the next file");
+                return false;
+            }
+            mpv_request_event(player.handle(), MPV_EVENT_SEEK, 1);
+            // mpv refuses a seek once it has closed the file, which Player hears of later here.
+            if (!play("Order.mkv", 1)) return false;
+            player.togglePause();
+            if (!stopped("playback stops before a refused seek")) return false;
+            const char *stop[] = {"stop", nullptr};
+            mpv_command_async(player.handle(), 0, stop);
+            for (int idle = 0, tries = 0; !idle && tries < 200; ++tries) {
+                QThread::msleep(10);
+                mpv_get_property(player.handle(), "idle-active", MPV_FORMAT_FLAG, &idle);
+            }
+            player.seek(6);
+            player.togglePause();
+            QElapsedTimer refused;
+            refused.start();
+            while (refused.elapsed() < 800 && (player.error.isEmpty() || enginePaused())) {
+                processSmokeEvents();
+                QThread::msleep(5);
+            }
+            if (player.error.isEmpty() || player.paused || enginePaused()) {
+                qCritical("FAIL a refused seek doesn't hold playback back");
+                return false;
+            }
+            // Opening a file clears the error. Playing it at a saved time is a seek and a start as well.
+            if (!play("Order.mkv", 5)) return false;
+            // A seek during playback leaves mpv running.
+            int stops = 0;
+            const auto watching = QObject::connect(&player, &Playback::changed, &player, [&] { stops += player.paused; });
+            for (const double target : {8., 2., 7.}) {
+                player.seek(target);
+                if (!until("playback goes on through a seek", [&] { return player.position > target + .2 && player.position < target + 2; })) return false;
+            }
+            QObject::disconnect(watching);
+            if (stops) {
+                qCritical("FAIL a seek during playback doesn't pause it");
+                return false;
+            }
+            qInfo("PASS playback starts after a seek unless it's no longer wanted");
 
             headlessOutput();
             auto *prefs = qmlContext(&root)->contextProperty("prefs").value<QObject *>();

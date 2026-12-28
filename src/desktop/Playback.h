@@ -263,7 +263,9 @@ private:
     void outputChanged(Deck &deck, const mpv_event &event);
     void reopenOutput(Deck &deck);
     void updateOutput();
+    // Playback that would start before a seek does waits for it.
     int setPaused(bool value);
+    int sendPaused(bool value);
     static bool filter(Deck &deck, const char *action, const QByteArray &value, bool wait = true);
     // Puts a fade at the end of the chain, after the equalizer and its limiter.
     static bool fadeLast(Deck &deck, const char *label, const QByteArray &value, bool wait = true);
@@ -304,8 +306,11 @@ private:
     // Asks without waiting, since mpv can be waiting for a picture from this thread.
     void askForSeeking();
     void decoderSettled(const mpv_event &event);
-    // Playback was asked to start during that seek, so it starts after it.
-    bool resumeAfterDecoder = false;
+    // Playback was asked to start before mpv began a seek, so it starts once mpv has.
+    bool resumeAfterSeek = false;
+    void resumeIfWaiting();
+    // Starts playback anyway if mpv never says that the seek began.
+    QTimer resumeTimeout;
     // Whether the viewer has playback paused.
     bool pausedNow() const;
     bool atEnd() const;
