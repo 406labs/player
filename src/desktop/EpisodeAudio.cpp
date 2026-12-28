@@ -219,7 +219,12 @@ static QList<Segment> describe(const Search &search, const Recording &source) {
         const auto kind = kindOf(found.span,source.duration);
         // A word's time is the middle of what it covers, so an opening can start a little earlier, often at 0.
         // Anywhere else, that would be the end of the scene before it.
-        const double offer = kind == Kind::Intro && span.first==found.span.first ? qMax(0.,span.first-midpoint) : span.first;
+        double offer = span.first;
+        if (kind == Kind::Intro && span.first==found.span.first) {
+            offer -= midpoint;
+            // The first moment two files share is found up to 1.2 seconds late.
+            if (offer < 1.2) offer = 0;
+        }
         segments.append({span,kind,offer,automatic(kind,length(found.theme->interval),found.others),
                          span.first!=found.span.first,span.second!=found.span.second});
     }

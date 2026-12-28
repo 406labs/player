@@ -265,6 +265,22 @@ int main(int argc,char **argv) {
         CHECK(qAbs(result[0].offerStart-350*step)<.01 && qAbs(result[0].span.second-(1070*step+midpoint))<.01);
     }
 
+    // Openings that begin with the file, but are found up to a second later, and one that starts after 5 seconds.
+    for (int late : {0, 1, 8, 40}) {
+        const auto folder = dir.filePath("start" + QString::number(late));
+        Words theme;
+        for (int i=0; i<800; ++i) theme << random.generate();
+        for (int i=0; i<3; ++i) {
+            Words words;
+            for (int j=0; j<2400; ++j) words << random.generate();
+            for (int j=0; j<800; ++j) words[late+j] = theme[j];
+            CHECK(!keep(folder,QString("Start S01E0%1.mp4").arg(i+1),words,300).isEmpty());
+        }
+        const auto result = analyze(dir.filePath("Start S01E01.mp4"),{1,0,1,""},300,{},folder,generation,1);
+        CHECK(result.size()==1 && result[0].kind==Kind::Intro);
+        CHECK(late==40 ? qAbs(result[0].offerStart-late*step)<.2 : result[0].offerStart==0);
+    }
+
     // Endings of 700 words in files of ten minutes. from and to say which of the words around the ending a file has.
     // 100 to 800 is the ending itself.
     struct File { QString name; int from, to; quint32 noise; };
