@@ -1,0 +1,68 @@
+#pragma once
+// Stands in for the transcription and translation helpers in tests, which start themselves with it.
+#include <QCryptographicHash>
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QThread>
+#include <cstdio>
+
+#define CHECK(test) do { if (!(test)) { qCritical("Failure at %d: %s", __LINE__, #test); return 1; } } while (0)
+
+namespace {
+QByteArray readFile(const QString &path) {
+    QFile file(path);
+    return file.open(QFile::ReadOnly) ? file.readAll() : QByteArray{};
+}
+
+bool writeFile(const QString &path, const QByteArray &data) {
+    QFile file(path);
+    return file.open(QFile::WriteOnly) && file.write(data) == data.size();
+}
+
+// PLAYER_TEST_CREATE says what to do.
+int simulate() {
+    QFile input;
+    CHECK(input.open(stdin, QFile::ReadOnly));
+    const auto job = QJsonDocument::fromJson(input.readAll()).object();
+    const auto mode = qgetenv("PLAYER_TEST_CREATE");
+    const auto digest = QCryptographicHash::hash(readFile(job["model"].toString()), QCryptographicHash::Sha256).toHex();
+    const bool translate = job["action"] == "translate";
+    std::printf("{\"event\":\"ready\",\"backend\":\"cpu\",\"family\":\"%s\"}\n", translate ? "index" : "turbo");
+    if (job["action"] == "probe") {
+        std::printf("{\"event\":\"done\",\"digest\":\"%s\"}\n", digest.constData());
+        return 0;
+    }
+    std::puts(R"({"event":"progress","pass":1,"percent":20})");
+    std::fflush(stdout);
+    if (mode == (translate ? "wait-translate" : "wait")) QThread::sleep(20);
+    // Holds the job until the test says so.
+    if (const auto gate = qEnvironmentVariable("PLAYER_TEST_GATE"); !translate && !gate.isEmpty())
+        for (int i = 0; i < 800 && !QFile::exists(gate); ++i) QThread::msleep(10);
+    if (translate) {
+        if (mode == "fail-translate") {
+            std::puts(R"({"event":"error","reason":"decode"})");
+            return 1;
+        }
+        QJsonArray rows;
+        const auto source = QJsonDocument::fromJson(readFile(job["source"].toString())).array();
+        for (const auto &cue : source) {
+            QJsonArray row;
+            for (const auto &part : cue.toArray()) row.append(job["from"].toString() + ">" + job["to"].toString() + " " + part.toString());
+            rows.append(row);
+        }
+        CHECK(writeFile(job["destination"].toString(), QJsonDocument(rows).toJson()));
+        std::printf("{\"event\":\"done\",\"warning\":false,\"digest\":\"%s\"}\n", digest.constData());
+        return 0;
+    }
+    if (mode == "unsure" && job["language"] == "auto") {
+        std::puts(R"({"event":"error","reason":"language","likely":"ja"})");
+        return 1;
+    }
+    CHECK(writeFile("result.srt", "1\n00:00:00,500 --> 00:00:01,000\nTest.\n\n"));
+    const auto language = job["language"] == "auto" ? QStringLiteral("es") : job["language"].toString();
+    std::printf("{\"event\":\"done\",\"language\":\"%s\"}\n", qPrintable(language));
+    return 0;
+}
+}
