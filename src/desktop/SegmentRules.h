@@ -1,0 +1,33 @@
+#pragma once
+#include "FingerprintMatch.h"
+
+namespace EpisodeAudio {
+// Reused background music rarely lasts 20 seconds, so only shorter segments need the stricter checks.
+constexpr double shortest = 10, longEnough = 20;
+constexpr double samePlace = .3, closeMatch = 3;
+// Where a file sits in its show. Only skippable segments use this. History, the
+// next episode and the show lookup have their own rules.
+struct Episode {
+    QString show;
+    int season = 1, number = -1; // -1 when the name has no clear number.
+    bool known() const { return number >= 0; }
+    bool operator==(const Episode &o) const { return show == o.show && season == o.season && number == o.number; }
+};
+// folder holds the names of the videos next to the file.
+Episode episodeOf(const QString &path, const QStringList &folder);
+
+// Files of one show sort by this. Without a number, they come last.
+int distance(const Episode &a, const Episode &b);
+Kind kindOf(Span segment, double duration);
+
+// Another file the segment was looked for in. Files that couldn't be read have no vote.
+struct Vote {
+    QString path;
+    Episode episode;
+    bool present = false;
+    bool strong = false; // Near-perfect and at least 28 seconds long.
+    double bits = 32;    // Average difference between the fingerprints, of 32.
+    double shift = 1;    // How far apart the starts are, as a share of each length.
+};
+bool accepted(const QString &path, const Episode &episode, Span segment, double duration, const QList<Vote> &votes);
+}

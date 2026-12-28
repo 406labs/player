@@ -260,8 +260,9 @@ bool History::supportsMedia(const QFileInfo &info) {
 
 QStringList History::folderFiles(const QDir &directory) {
     QStringList files;
+    // macOS leaves a "._" file beside each file on a drive that can't hold its extra data. Only Windows lists them.
     for (const auto &entry : directory.entryInfoList(QDir::Files | QDir::Readable, QDir::Unsorted))
-        if (supportsMedia(entry)) files.append(entry.fileName());
+        if (supportsMedia(entry) && !entry.fileName().startsWith("._")) files.append(entry.fileName());
     QCollator order(QLocale().language() == QLocale::C ? QLocale(QLocale::English) : QLocale());
     order.setNumericMode(true);
     order.setCaseSensitivity(Qt::CaseInsensitive);
