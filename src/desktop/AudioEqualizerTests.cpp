@@ -86,6 +86,16 @@ struct Player {
         args.push_back(nullptr);
         if (mpv_command(mpv, args.data()) < 0) { qCritical() << "mpv refused" << args[0]; failed = true; }
     }
+    // Stops the file one second after this volume is heard. The file has to be a long one: after
+    // a delay it plays faster to catch up, so a short one could end before the volume rises.
+    void stopAfter(double volume) {
+        watch = [this, volume, end = -1.]() mutable {
+            double now = 0;
+            mpv_get_property(mpv, "volume", MPV_FORMAT_DOUBLE, &now);
+            if (end < 0 && now == volume) end = position() + 1;
+            if (end > 0 && position() >= end) command({"stop"});
+        };
+    }
     // Opens the file paused, as Player does, then runs each step at its position.
     bool play(const QString &file, const std::vector<std::pair<double, std::function<void()>>> &steps) {
         command({"loadfile", file.toUtf8().constData(), "replace", "-1", "pause=yes"});
@@ -369,19 +379,20 @@ int main(int argc, char **argv) {
         // Modern masters stay near full level, with bass and treble at once. Below full
         // volume a boost has to raise its own band and leave the others where they were.
         CHECK(generate("'clip(0.75*sin(2*PI*60*t)+0.23*sin(2*PI*3500*t),-1,1)'", "master.wav"));
+        CHECK(ffmpeg({"-stream_loop", "9", "-i", file("master.wav"), "-c", "copy", file("long.wav")}));
         const auto master = decode(file("master.wav"));
         const double quieter = 60 * std::log10(.8);
         Player player(file("master-out.wav"), true, 80);
         player.equalizer.setSound(AudioEqualizer::preset("bass"));
-        CHECK(player.play(file("master.wav"), {{3, [&] { player.equalizer.setVolume(100); }}}));
+        CHECK(player.play(file("long.wav"), {{3, [&] { player.equalizer.setVolume(100); player.stopAfter(100); }}}));
         const auto result = decode(file("master-out.wav"));
         CHECK(within(result.tone(2, 3500), master.tone(2, 3500) + quieter, .7), << "the boost turned the treble down"
               << result.tone(2, 3500) - master.tone(2, 3500) - quieter);
         CHECK(result.tone(2, 60) > master.tone(2, 60) + quieter + 5, << result.tone(2, 60) - master.tone(2, 60) - quieter);
         Track loud;
-        loud.samples = result.samples.mid(5 * rate);
-        CHECK(result.peak() <= 1.0001 && loud.peak() <= 1.0001, << "full volume still limits. Peak" << result.peak() << "at" << result.peakTime()
-              << "s, volume raised at" << player.at[0] << "s, peak after 5 s" << loud.peak());
+        loud.samples = result.samples.last(rate / 2);
+        CHECK(result.peak() <= 1.0001 && loud.peak() > .95, << "full volume still limits. Peak" << result.peak() << "at" << result.peakTime()
+              << "s, volume raised at" << player.at[0] << "s, peak at the end" << loud.peak());
     }
     {
         // mpv applies the volume to sound it has buffered, which passed the limiter before the
@@ -391,19 +402,20 @@ int main(int argc, char **argv) {
         for (const auto &steps : {std::vector<int>{100}, {100, 90}, {85, 90, 85}}) {
             Player player(file("resumed.wav"), true, 80);
             player.equalizer.setSound(AudioEqualizer::preset("bass"));
-            CHECK(player.play(file("master.wav"), {{2, [&] {
+            CHECK(player.play(file("long.wav"), {{2, [&] {
                 mpv_set_property_string(player.mpv, "pause", "yes");
                 QThread::msleep(500);
                 for (const int volume : steps) player.equalizer.setVolume(volume);
                 // However long the pause is, the volume waits for the sound.
                 for (int i = 0; i < 10; ++i) { player.equalizer.raiseVolume(true); QThread::msleep(50); }
                 mpv_set_property_string(player.mpv, "pause", "no");
+                player.stopAfter(steps.back());
             }}}));
             const auto result = decode(file("resumed.wav"));
             Track loud;
-            loud.samples = result.samples.mid(5 * rate);
+            loud.samples = result.samples.last(rate / 2);
             CHECK(result.peak() <= 1.0001 && loud.peak() > .95, << "raised while paused" << steps << "Peak" << result.peak() << "at" << result.peakTime()
-                  << "s, peak after 5 s" << loud.peak());
+                  << "s, peak at the end" << loud.peak());
         }
     }
     {
@@ -422,7 +434,7 @@ int main(int argc, char **argv) {
             if (now != heard) changes.push_back({heard = now, clock.elapsed()});
         };
         qint64 raised = 0;
-        CHECK(player.play(file("master.wav"), {
+        CHECK(player.play(file("long.wav"), {
             // Steps keep their order and wait, also when the last one goes back.
             {1, [&] {
                 raised = clock.elapsed();
@@ -440,7 +452,8 @@ int main(int argc, char **argv) {
             // Turned down again before the louder volume was heard.
             {3.5, [&] { player.equalizer.setVolume(100); player.equalizer.setVolume(60); }},
             // Below 50% the limiter has nothing to lower.
-            {5, [&] { player.equalizer.setVolume(30); player.equalizer.setVolume(45); }}}));
+            {5, [&] { player.equalizer.setVolume(30); player.equalizer.setVolume(45); }},
+            {6, [&] { player.command({"stop"}); }}}));
         CHECK(mpv_get_property(player.mpv, "audio-buffer", MPV_FORMAT_DOUBLE, &buffer) >= 0 && buffer > 0);
         std::vector<double> volumes;
         for (const auto &[volume, time] : changes) {
