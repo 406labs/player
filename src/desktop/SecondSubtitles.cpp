@@ -61,7 +61,7 @@ void SecondSubtitles::async(const QList<QByteArray> &arguments) {
     std::vector<const char *> args;
     for (const auto &argument : arguments) args.push_back(argument.constData());
     args.push_back(nullptr);
-    mpv_command_async(player.handle(), Playback::quietReply, args.data());
+    mpv_command_async(player.handle(), player.secondRequest(), args.data());
 }
 
 void SecondSubtitles::clear() {
@@ -103,6 +103,16 @@ void SecondSubtitles::speedChanged() {
 
 void SecondSubtitles::refresh() {
     if (!player.loaded) return;
+    // A fix, check or offer for other audio no longer fits. None of this asks mpv for anything.
+    if (job && !job->audio.isEmpty() && job->audio != audioIdentity()) cancelJob(true);
+    if (!audio.isEmpty() && audio != audioIdentity()) {
+        if (listening) cancelDetection();
+        if (fixState == FixOffered) clearFix();
+        audio.clear();
+    }
+    // Everything below reads the track list, which is only complete once mpv has answered every request of ours.
+    // Playback reads it again then.
+    if (player.secondRequests) return;
     if (key != player.secondSubtitleKey) {
         clear();
         key = player.secondSubtitleKey;
@@ -112,15 +122,7 @@ void SecondSubtitles::refresh() {
         }
     }
     if (key.isEmpty()) return collect();
-    // A fix on its way for other audio no longer fits.
-    if (job && !job->audio.isEmpty() && job->audio != audioIdentity()) cancelJob(true);
     advance();
-    // A check or an offer made for other audio no longer fits.
-    if (!audio.isEmpty() && audio != audioIdentity()) {
-        if (listening) cancelDetection();
-        if (fixState == FixOffered) clearFix();
-        audio.clear();
-    }
     // Saved corrections need a retimed copy, and a quiet check for a fix needs the lines.
     if (!requested && (needsCopy(current) || wantsSuggestion())) decode();
     else suggest();
@@ -278,7 +280,7 @@ void SecondSubtitles::save(const SubtitleTiming &value) {
 void SecondSubtitles::select(int id) {
     const auto value = QByteArray::number(id);
     const char *data = value.constData();
-    mpv_set_property_async(player.handle(), Playback::quietReply, "secondary-sid", MPV_FORMAT_STRING, &data);
+    mpv_set_property_async(player.handle(), player.secondRequest(), "secondary-sid", MPV_FORMAT_STRING, &data);
 }
 
 bool SecondSubtitles::showing(const QString &copy) const {
@@ -299,6 +301,7 @@ void SecondSubtitles::cancelJob(bool tell) {
 // Everything follows mpv's track list: a copy is selected once it is listed, a job ends once mpv shows its timing,
 // and with no job left, mpv is asked to show the timing last confirmed. A copy nothing uses is removed once listed.
 void SecondSubtitles::advance() {
+    if (player.secondRequests) return;
     if (job && job->stage == Job::Adding) {
         if (const int id = player.secondCopies.value(job->copy, -1); id > 0) {
             job->stage = Job::Selecting;
@@ -322,6 +325,7 @@ void SecondSubtitles::advance() {
 }
 
 void SecondSubtitles::collect() {
+    if (player.secondRequests) return;
     // The copy mpv shows stays until mpv shows something else: removing it would leave no second subtitle at all.
     for (auto it = player.secondCopies.cbegin(); it != player.secondCopies.cend(); ++it)
         if (it.value() > 0 && it.key() != shown && it.key() != player.secondCopyShown && (!job || it.key() != job->copy))
@@ -336,9 +340,11 @@ void SecondSubtitles::start(const SubtitleTiming &value, Applied done, const QSt
     // mpv answers within moments. A request it never carries out counts as refused.
     applyTimeout.start();
     if (!needsCopy(value)) {
+        // Asked for even when the list says it shows, as that list may predate a request still on its way. The job
+        // ends once a list read after mpv's answer shows it.
         job->stage = Job::Selecting;
-        if (showing({})) return advance();
         if (originalId > 0) select(originalId);
+        else cancelJob(true);
         return;
     }
     if (source.isEmpty() || !directory.isValid()) return cancelJob(true);

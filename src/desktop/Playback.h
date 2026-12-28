@@ -82,6 +82,9 @@ class Playback : public QObject {
 public:
     // Asynchronous requests whose failure needs no message, such as removing a copy of a file already closed.
     static constexpr uint64_t quietReply = 14;
+    // The second subtitle's requests carry this in the low byte and the open file's number above it, like seeks.
+    // Its decisions wait until mpv has answered all of the open file's requests.
+    static constexpr uint64_t secondReply = 15;
     Playback(PreviewImages *images, History &history, bool headless);
     History &history;
     void attachTVmaze(TVmaze &service);
@@ -366,6 +369,11 @@ private:
     QString secondCopyShown;
     // mpv's subtitle speed, which also applies to the second subtitle.
     double subtitleSpeed = 1;
+    // The second subtitle's requests mpv has yet to answer. The track list is read again once it has answered them all.
+    int secondRequests = 0;
+    uint64_t secondFile = 0;
+    // Counts a request and returns the reply id it is to carry.
+    uint64_t secondRequest() { ++secondRequests; return secondReply | secondFile << 8; }
     bool setSecondTrack(int id);
     bool clipEditing = false;
     bool completed = false;

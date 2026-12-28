@@ -1357,6 +1357,9 @@ void Playback::resetMedia(const QString &opening) {
     for (auto it = secondCopies.cbegin(); it != secondCopies.cend(); ++it) QFile::remove(it.key());
     secondCopies.clear();
     secondCopyShown.clear();
+    // Answers still on their way are for the closed file.
+    secondRequests = 0;
+    ++secondFile;
     subtitleSpeed = 1;
     audioTracks.clear();
     subtitleTracks.clear();
@@ -1908,6 +1911,13 @@ void Playback::drain() {
         if (event->event_id == MPV_EVENT_COMMAND_REPLY && event->reply_userdata == screenshotReply) {
             if (event->error < 0) fail(tr("Couldn’t save the screenshot. Check the folder in Settings → Video."));
             else emit indicatorRequested("camera", tr("Screenshot saved"), -1);
+            continue;
+        }
+        if ((event->event_id == MPV_EVENT_COMMAND_REPLY || event->event_id == MPV_EVENT_SET_PROPERTY_REPLY) &&
+            (event->reply_userdata & ((1 << seekShift) - 1)) == secondReply) {
+            // A list read after every answer has every change in it. Answers for a closed file count for nothing.
+            if (event->reply_userdata >> seekShift == secondFile && secondRequests > 0 && --secondRequests == 0 && loaded)
+                refreshTracks();
             continue;
         }
         if (event->event_id == MPV_EVENT_SET_PROPERTY_REPLY && event->reply_userdata == texturesReply) {
