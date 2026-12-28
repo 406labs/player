@@ -577,14 +577,18 @@ int main(int argc, char **argv) {
         CHECK(keys() == QStringList({"audio", "three.srt"}) && refusals() == QStringList({"four.srt: Already in Spanish", "two.srt: Image subtitles"}));
         // Tracks without a file of their own say so, and only what sets them apart.
         auto inside = track("", "eng"), full = track("", "eng"), forced = track("", "eng"), elsewhere = track("", "fre");
-        for (auto *entry : {&inside, &full, &forced}) (*entry)["external"] = QString();
+        for (auto *entry : {&inside, &full, &forced}) {
+            (*entry)["external"] = QString();
+            (*entry)["stream"] = 2;
+        }
         inside["key"] = "a";
         full["key"] = "b";
         forced["key"] = "c";
         full["title"] = "Commentary";
         forced["forced"] = true;
-        elsewhere["external"] = QDir(dir.path()).filePath("Other/Harbor.srt");
+        elsewhere["external"] = path("Other/Harbor.srt");
         elsewhere["key"] = "d";
+        CHECK(QDir(dir.path()).mkdir("Other") && QFile::copy(path("four.srt"), path("Other/Harbor.srt")));
         const auto titles = [&] {
             QStringList list;
             for (const auto &entry : smart.sources()) list << entry.toMap()["name"].toString();
