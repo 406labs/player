@@ -49,6 +49,11 @@ int main(int argc, char **argv) {
         QObject::connect(client, &QTcpSocket::readyRead, client, [&, client] {
             client->readAll();
             ++downloads;
+            if (body.isEmpty()) {
+                client->write("HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+                client->disconnectFromHost();
+                return;
+            }
             client->write("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\n\r\n" + body.chopped(1));
             if (holding) held.append(client);
             else finish(client);
@@ -205,6 +210,10 @@ int main(int argc, char **argv) {
     body = "bad!";
     creation.start(needed);
     CHECK(creation.busy() && until(idle) && !creation.error().isEmpty() && downloads == 1 && texts.isEmpty());
+    // The form has no button for a file someone already has, so it says where to find it.
+    body.clear();
+    creation.start(needed);
+    CHECK(until(idle) && creation.error().endsWith("in Settings → Subtitles.") && texts.isEmpty());
     body = "test";
     creation.start(needed);
     speech.cancel(); // From Settings.
