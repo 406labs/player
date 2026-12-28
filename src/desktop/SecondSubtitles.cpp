@@ -5,6 +5,7 @@
 #include "SubtitleSync.h"
 #include "TimingFix.h"
 #include <QCryptographicHash>
+#include <QDir>
 #include <QFile>
 #include <QFutureWatcher>
 #include <QSaveFile>
@@ -335,7 +336,8 @@ void SecondSubtitles::render(const SubtitleTiming &value, Applied done) {
         for (auto &shift : played.shifts) shift /= speed;
     }
     const bool styled = !ass.isEmpty();
-    const auto name = directory.filePath(QUuid::createUuid().toString(QUuid::Id128) + (styled ? ".ass" : ".srt"));
+    // Playback finds the copy in mpv's list by this clean form of its path.
+    const auto name = QDir::cleanPath(directory.filePath(QUuid::createUuid().toString(QUuid::Id128) + (styled ? ".ass" : ".srt")));
     // mpv answers within moments. A copy it never lists or shows counts as refused.
     applyTimeout.start();
     auto *watcher = new QFutureWatcher<bool>(this);

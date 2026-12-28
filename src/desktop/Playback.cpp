@@ -737,11 +737,12 @@ Playback::Tracks Playback::listTracks(const mpv_node &tracks) const {
                 found.rendered = selected;
                 continue;
             }
-            if (type == "sub" && secondCopies.contains(external)) {
-                found.copies.insert(external, id);
+            // mpv reports the path with the system's separators, backslashes on Windows.
+            if (const auto copy = QDir::cleanPath(QDir::fromNativeSeparators(external)); type == "sub" && secondCopies.contains(copy)) {
+                found.copies.insert(copy, id);
                 if (selected && slot == 1) {
                     found.secondRendered = true;
-                    found.secondCopy = external;
+                    found.secondCopy = copy;
                 }
                 continue;
             }
