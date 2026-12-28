@@ -40,7 +40,7 @@ private:
     void maintain(bool clearAll);
     EpisodeAudio::Span range(int kind) const;
     Playback &player;
-    QString cache, key, dismissalKey;
+    QString cache, older, key, dismissalKey;
     std::atomic_uint generation{0};
     QThreadPool queue;
     EpisodeAudio::Result result;

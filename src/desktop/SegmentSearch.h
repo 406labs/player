@@ -1,0 +1,36 @@
+#pragma once
+#include "FingerprintLibrary.h"
+
+namespace EpisodeAudio {
+// Finds what one recording shares with others, using only fingerprints. The library must hold its show.
+class Search {
+public:
+    // stopped ends the work between two steps.
+    Search(Library &library, Print &subject, std::function<bool()> stopped);
+    // Looks for the saved themes in the subject and in every other recording that wasn't checked.
+    void recognize();
+    // Looks for new themes that the subject shares with another recording. Each pair is compared once.
+    void compare(const Print &other);
+    // Compares it with the nearest episodes that are saved.
+    void compareSaved();
+    struct Found {
+        Theme *theme = nullptr;
+        int place = 0; // In the subject.
+        Span span;
+        bool exact = false; // A near-perfect match, at least 28 seconds long.
+    };
+    // What can be skipped in the subject, in order.
+    QList<Found> segments(bool brief) const;
+    // Whether another episode could still make an opening or ending longer, or show one.
+    bool undecided() const;
+private:
+    bool accepted(const Theme &theme, const Member &member, const Place &place) const;
+    bool established(const Theme &theme) const;
+    void check(Theme &theme, const Print &print, bool sure);
+    void stretched();
+    const Member *subjectIn(const Theme &theme) const { return theme.member(subject.source); }
+    Library &library;
+    Print &subject;
+    std::function<bool()> stopped;
+};
+}

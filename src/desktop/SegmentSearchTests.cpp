@@ -1,0 +1,345 @@
+#include "SegmentSearch.h"
+#include <QCoreApplication>
+#include <QCryptographicHash>
+#include <QDateTime>
+#include <QDir>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QRandomGenerator>
+#include <QSettings>
+#include <QTemporaryDir>
+#ifndef Q_OS_WIN
+#include <csignal>
+#include <sys/resource.h>
+#endif
+using namespace EpisodeAudio;
+
+#define CHECK(x) do { if (!(x)) { qCritical("Failed at %d: %s",__LINE__,#x); return 1; } } while(false)
+
+// Fingerprints without any sound behind them: random words, with pieces that several episodes share.
+constexpr double duration = 1200;
+static QRandomGenerator rng(389);
+static Words noise(int size) {
+    Words words;
+    for (int i = 0; i < size; ++i) words << rng.generate();
+    return words;
+}
+static int word(double time) { return qRound((time-midpoint)/step); }
+struct Piece { Words words; double time; quint32 change = 0; };
+
+static Print episode(const QString &path, const QList<Piece> &pieces, double seconds = duration) {
+    auto words = noise(int((seconds-2*midpoint)/step));
+    for (const auto &p : pieces)
+        for (int i = 0; i < p.words.size(); ++i) words[word(p.time)+i] = p.words[i]^p.change;
+    Print print{{path,1,1,{0,0,1,""},seconds,episodeOf(path,{}),{},{},0},{{words,0,true}},true,{}};
+    print.source.hash = soundOf(print.parts);
+    return print;
+}
+static Print numbered(int number, const QList<Piece> &pieces) {
+    return episode(QString("/shows/Show S01E%1.mkv").arg(number,2,10,QChar('0')),pieces);
+}
+
+// Opens an episode with only what is saved, as Player does when the others aren't on this computer.
+static QList<Segment> open(const QString &cache, Print print, bool *undecided = nullptr) {
+    Library library(cache,print.source.episode);
+    for (const auto &p : std::as_const(library.prints)) if (p.source.sameFile(print.source)) print = p;
+    library.save(print);
+    Search search(library,print,[] { return false; });
+    library.add(print);
+    search.recognize();
+    search.compareSaved();
+    library.save(print);
+    if (undecided) *undecided = search.undecided();
+    QList<Segment> segments;
+    for (const auto &f : search.segments(true)) segments.append({f.span,kindOf(f.span,print.source.duration)});
+    return segments;
+}
+static bool shows(const QList<Segment> &found, const QList<QPair<double,double>> &expected) {
+    bool same = found.size() == expected.size();
+    for (int i = 0; same && i < found.size(); ++i)
+        same = qAbs(found[i].span.first-expected[i].first) < 1 && qAbs(found[i].span.second-expected[i].second) < 1;
+    if (!same) {
+        qCritical() << "Instead of" << expected;
+        for (const auto &s : found) qCritical() << "  found" << s.span;
+    }
+    return same;
+}
+
+static int breaks(const QDir &dir) {
+    const auto cache = dir.filePath("breaks");
+    // A 12-second card, each time somewhere else in the middle, and a 40-second replay of the previous episode.
+    const auto card = noise(97), replay = noise(323);
+    CHECK(shows(open(cache,numbered(1,{{card,500},{replay,700}})),{}));
+    CHECK(shows(open(cache,numbered(2,{{card,620},{replay,800}})),{}));
+    const auto third = open(cache,numbered(3,{{card,560}}));
+    CHECK(shows(third,{{560,572}}) && third[0].kind == Kind::Break);
+    // The first two get theirs when they are opened again. A replay is never enough.
+    CHECK(shows(open(cache,numbered(1,{{card,500},{replay,700}})),{{500,512}}));
+    CHECK(shows(open(cache,numbered(2,{{card,620},{replay,800}})),{{620,632}}));
+    // Two cards in one episode.
+    CHECK(shows(open(cache,numbered(4,{{card,400},{card,800}})),{{400,412},{800,812}}));
+    // The same music with speech over it isn't the card, and neither is a card in a file without a number.
+    CHECK(shows(open(cache,numbered(5,{{card,560,0x1f}})),{}));
+    CHECK(shows(open(cache,episode("/shows/Extra.mkv",{{card,560}})),{}));
+    // Both cards of one episode are the same segment, not two.
+    const auto twice = dir.filePath("twice");
+    CHECK(open(twice,numbered(1,{{card,400},{card,800}})).isEmpty() && open(twice,numbered(2,{{card,500}})).isEmpty());
+    CHECK(QDir(twice).entryList({"*.theme"}).size() == 1);
+    // A dub isn't another episode, and the scenes without speech that it shares are no segments. Nor is a copy
+    // of an episode under another number.
+    const auto scene = noise(323);
+    const auto original = numbered(1,{{card,500},{scene,700}});
+    const auto dub = episode("/shows/Show S01E01 dub.mkv",{{card,500},{scene,700}});
+    const auto renamed = episode("/shows/Show S01E09.mkv",{{original.parts.first().words,midpoint,1}});
+    for (const auto &other : {dub,renamed}) {
+        const auto copies = dir.filePath(QFileInfo(other.source.path).completeBaseName());
+        CHECK(open(copies,original).isEmpty() && open(copies,other).isEmpty() && QDir(copies).entryList({"*.theme"}).isEmpty());
+        CHECK(shows(open(copies,numbered(2,{{card,620}})),{}));
+        CHECK(shows(open(copies,numbered(3,{{card,620}})),{{620,632}}));
+    }
+    return 0;
+}
+
+static int edges(const QDir &dir) {
+    // Two episodes share 9 clean seconds of music before their endings. It counted as part of
+    // the ending, and the button came up over the last scene.
+    const auto credits = noise(800), ending = credits.mid(73);
+    const double early = 73*step;
+    const auto cache = dir.filePath("edges");
+    CHECK(shows(open(cache,numbered(1,{{credits,1000}})),{}));
+    CHECK(open(cache,numbered(2,{{credits,1000}})).size() == 1);
+    for (int i = 3; i <= 5; ++i) CHECK(shows(open(cache,numbered(i,{{ending,1000.+i}})),{{1000.+i,1000+i+727*step}}));
+    CHECK(shows(open(cache,numbered(1,{{credits,1000}})),{{1000+early,1000+800*step}}));
+    bool more = true;
+    CHECK(shows(open(cache,numbered(2,{{credits,1000}}),&more),{{1000+early,1000+800*step}}) && !more);
+    // One episode that cuts its ending short doesn't cut it for the others.
+    CHECK(shows(open(cache,numbered(6,{{ending.mid(0,660),1006}})),{{1006,1006+660*step}}));
+    CHECK(shows(open(cache,numbered(4,{{ending,1004}})),{{1004,1004+727*step}}));
+    CHECK(shows(open(cache,numbered(7,{{ending,1007}})),{{1007,1007+727*step}}));
+    // Nor do the two audio tracks of that episode.
+    auto second = numbered(6,{{ending.mid(0,660),1006}});
+    second.source.track = {1,1,2,"spa"};
+    CHECK(shows(open(cache,second),{{1006,1006+660*step}}));
+    CHECK(shows(open(cache,numbered(4,{{ending,1004}})),{{1004,1004+727*step}}));
+    // Some episodes have a 10-second sponsor card after their opening, and it's skipped with it. Two that share
+    // a scene there are too few.
+    const auto opened = dir.filePath("opened");
+    // The card can have a different voice in each.
+    const auto song = noise(727), card = noise(81), scene = noise(81);
+    const auto start = [&](int number, const Words &after) {
+        auto pieces = QList<Piece>{{song,60.+number}};
+        if (!after.isEmpty()) pieces.append({after,60+number+727*step,number == 2 ? 0x1fu : 0u});
+        return numbered(number,pieces);
+    };
+    for (int i = 1; i <= 8; ++i) open(opened,start(i,i <= 3 ? card : Words{}));
+    CHECK(shows(open(opened,start(2,card)),{{62,62+808*step}}) && shows(open(opened,start(6,{})),{{66,66+727*step}}));
+    for (int i = 9; i <= 10; ++i) open(opened,start(i,scene));
+    CHECK(shows(open(opened,start(9,scene)),{{69,69+727*step}}));
+    return 0;
+}
+
+static int undecided(const QDir &dir) {
+    // Three episodes share most of their ending. The third also shares all of it with the fourth, but not closely
+    // enough for one episode to show it. So it's worth reading another, and once that one is known, it isn't.
+    // The scene that both have in the middle doesn't matter.
+    const auto cache = dir.filePath("undecided");
+    const auto credits = noise(850), most = credits.mid(170,660), scene = noise(323);
+    bool more = false;
+    CHECK(open(cache,numbered(1,{}),&more).isEmpty() && !more);
+    CHECK(open(cache,numbered(2,{{most,1021,1}}),&more).isEmpty() && !more);
+    CHECK(open(cache,numbered(3,{{scene,600},{credits,1000}}),&more).size() == 1 && !more);
+    CHECK(open(cache,numbered(4,{{scene,600},{credits,1000,0x1f}}),&more).size() == 1 && more);
+    CHECK(shows(open(cache,numbered(5,{{credits,1000,0x1e}}),&more),{{1000,1000+850*step}}) && !more);
+    CHECK(shows(open(cache,numbered(4,{{scene,600},{credits,1000,0x1f}}),&more),{{1000,1000+850*step}}) && !more);
+    return 0;
+}
+
+static int shortened(const QDir &dir) {
+    // Two episodes share 25 seconds in the middle, and a third only the first 14 of them. What all three have is a
+    // short segment, with the rules of one: it must match closely, and at least half of the episodes must have it.
+    const auto scene = noise(202), start = scene.mid(0,113);
+    const auto first = numbered(1,{{scene,500}});
+    for (const bool loose : {false,true}) {
+        const auto cache = dir.filePath(loose ? "loose" : "shortened");
+        CHECK(open(cache,first).isEmpty() && open(cache,numbered(2,{{scene,520}})).isEmpty());
+        const auto third = open(cache,numbered(3,{{start,540,loose ? 0x1fu : 0u}}));
+        if (loose) CHECK(third.isEmpty() && open(cache,first).isEmpty());
+        else CHECK(shows(third,{{540,540+113*step}}) && shows(open(cache,first),{{500,500+113*step}}));
+        for (int i = 4; i <= 6; ++i) CHECK(open(cache,numbered(i,{})).isEmpty());
+        CHECK(open(cache,first).isEmpty());
+    }
+    // An episode's own segment never goes on past what it has of it, however long it is in the others.
+    const auto cache = dir.filePath("own");
+    const auto credits = noise(727);
+    for (int i = 1; i <= 4; ++i) open(cache,numbered(i,{{credits,1000}}));
+    int number = 10;
+    for (const int words : {700,560,330}) {
+        const auto cut = open(cache,numbered(number++,{{credits.mid(0,words),1000}}));
+        CHECK(cut.size() == 1 && cut[0].span.second < 1000+words*step+1);
+    }
+    return 0;
+}
+
+static qint64 size(const QString &folder, const QString &pattern) {
+    qint64 total = 0;
+    for (const auto &f : QDir(folder).entryInfoList({pattern},QDir::Files)) total += f.size();
+    return total;
+}
+
+static int removal(const QDir &dir) {
+    // Three episodes share 12 seconds of music. More episodes show that it isn't a card, and the button goes.
+    const auto cache = dir.filePath("removal");
+    const auto music = noise(97);
+    const auto third = numbered(3,{{music,560}});
+    CHECK(open(cache,numbered(1,{{music,500}})).isEmpty() && open(cache,numbered(2,{{music,620}})).isEmpty());
+    CHECK(shows(open(cache,third),{{560,572}}));
+    CHECK(open(cache,numbered(4,{})).isEmpty() && shows(open(cache,third),{{560,572}}));
+    for (int i = 5; i <= 6; ++i) CHECK(open(cache,numbered(i,{})).isEmpty());
+    CHECK(open(cache,third).isEmpty());
+    // Nothing that is removed to save space brings it back. The fingerprints go first, and the themes know enough.
+    const auto themes = size(cache,"*.theme");
+    const auto room = QDir(cache).entryInfoList({"*.print"},QDir::Files,QDir::Size).first().size();
+    CHECK(themes > 0 && themes < room);
+    CHECK(trim(cache,room) == themes && size(cache,"*.theme") == themes && size(cache,"*.print") == 0);
+    CHECK(open(cache,third).isEmpty() && open(cache,third).isEmpty());
+    CHECK(trim(cache,0) == 0 && open(cache,third).isEmpty());
+    return 0;
+}
+
+static int longFiles(const QDir &dir) {
+    // Of a long file, only the first 15 minutes and the last 10 are known. Something that goes on past that
+    // has no known end, and what lies between them was never looked for.
+    const auto cache = dir.filePath("long");
+    const auto song = noise(400), card = noise(97);
+    const auto print = [&](int number) {
+        auto p = episode(QString("/shows/Long S01E0%1.mkv").arg(number),{{song,870},{card,100.+number}},6000);
+        const auto words = p.parts.first().words;
+        const int from = word(5400);
+        p.parts = {{words.mid(0,word(900)),0,false},{words.mid(from),from*step,true}};
+        p.source.hash = soundOf(p.parts);
+        return p;
+    };
+    CHECK(open(cache,print(1)).isEmpty() && open(cache,print(2)).isEmpty());
+    CHECK(shows(open(cache,print(3)),{{103,115}}));
+    // Another episode of 25 minutes has a card where the long ones weren't read.
+    const auto other = noise(97);
+    for (int i = 4; i <= 6; ++i) open(cache,episode(QString("/shows/Long S01E0%1.mkv").arg(i),{{other,1000}},1500));
+    const auto sixth = episode("/shows/Long S01E06.mkv",{});
+    Library library(cache,sixth.source.episode);
+    const auto theme = std::find_if(library.themes.cbegin(),library.themes.cend(),[](const Theme &t) { return t.interval.first > 900; });
+    CHECK(theme != library.themes.cend() && theme->members.size() == 3 && theme->without.isEmpty());
+    return 0;
+}
+
+// What 1.11 saved: one file for the start of an episode, one for its end, and the themes.
+static QJsonObject oldRecording(const Recording &r, const QByteArray &words) {
+    return {{"path",r.path},{"size",r.size},{"modified",r.modified},{"stream",0},{"ordinal",0},{"count",1},{"language",""},
+            {"duration",r.duration},{"hash",QString(QCryptographicHash::hash(words,QCryptographicHash::Sha256).toHex())}};
+}
+static QByteArray bytes(const Words &words) { return {reinterpret_cast<const char *>(words.constData()),words.size()*4}; }
+static bool write(const QString &path, const QJsonObject &object, int age) {
+    QFile file(path);
+    return file.open(QIODevice::WriteOnly) && file.write(QJsonDocument(object).toJson(QJsonDocument::Compact)) > 0 && file.flush() &&
+           file.setFileTime(QDateTime::currentDateTimeUtc().addSecs(-age),QFileDevice::FileModificationTime);
+}
+static QMap<QString,QPair<QByteArray,QDateTime>> contents(const QString &folder) {
+    QMap<QString,QPair<QByteArray,QDateTime>> all;
+    for (const auto &info : QDir(folder).entryInfoList(QDir::Files)) {
+        QFile file(info.filePath());
+        if (file.open(QIODevice::ReadOnly)) all.insert(info.fileName(),{file.readAll(),info.lastModified()});
+    }
+    return all;
+}
+
+static int older(const QDir &dir) {
+    const auto old = dir.filePath("signatures-v2"), cache = dir.filePath("signatures-v3");
+    CHECK(QDir().mkpath(old));
+    const auto song = noise(500), credits = noise(600);
+    QList<Print> prints;
+    for (int i = 1; i <= 5; ++i) prints << numbered(i,{{song,60.+i},{credits,1000.+i}});
+    // The first two and an ending of theirs are a theme. The third has only its start saved, and the others nothing.
+    const auto saved = [&](const Print &p, bool ending, int age) {
+        const int from = ending ? int(600/step) : 0;
+        const auto words = p.parts.first().words.mid(from,ending ? -1 : int(900/step));
+        auto object = oldRecording(p.source,bytes(words));
+        object.insert("words",QString(bytes(words).toBase64()));
+        return write(QString("%1/%2-%3.window").arg(old,ending ? "end" : "start").arg(p.source.episode.number),object,age);
+    };
+    CHECK(saved(prints[0],false,5000) && saved(prints[1],false,4000) && saved(prints[2],false,3000));
+    {
+        const int from = word(1001)-120;
+        const auto words = prints[0].parts.first().words.mid(from,840);
+        QJsonArray members;
+        for (int i : {0,1}) {
+            auto m = oldRecording(prints[i].source,bytes(words));
+            m.insert("start",1001.+i);
+            m.insert("end",1001.+i+600*step);
+            members.append(m);
+        }
+        CHECK(write(old+"/end-0123.theme",{{"words",QString(bytes(words).toBase64())},{"offset",from*step},{"required",2},{"members",members}},6000));
+    }
+    CHECK(write(old+"/start-broken.window",{{"words","?"}},100));
+    const auto before = contents(old);
+    convert(old,cache);
+    // Going back to 1.11 finds everything as it was.
+    CHECK(contents(old) == before);
+    CHECK(QDir(cache).entryList({"*.print"}).size() == 3 && QDir(cache).entryList({"*.theme"}).size() == 1);
+    // Old data stays old, so it's the first to go.
+    for (const auto &f : QDir(cache).entryInfoList({"*.print","*.theme"},QDir::Files))
+        CHECK(f.lastModified().secsTo(QDateTime::currentDateTime()) > 2900);
+
+    // A new episode has its ending from the theme, and its opening from the saved starts, without any other file.
+    CHECK(shows(open(cache,prints[4]),{{65,65+500*step},{1005,1005+600*step}}));
+    // What an earlier version saved covers only some of the file, so it has to be read again.
+    const auto third = Library(cache,prints[2].source.episode).saved(prints[2].source);
+    CHECK(third.size() == 1 && !third[0].complete);
+    // The unread half of the third doesn't count as an episode without the ending.
+    for (const auto &t : Library(cache,prints[4].source.episode).themes)
+        if (t.interval.first > 900) CHECK(t.without.isEmpty());
+
+    // Converting again changes nothing, and only new data from 1.11 is added.
+    const auto converted = contents(cache);
+    convert(old,cache);
+    CHECK(contents(cache) == converted && saved(prints[3],false,10));
+    convert(old,cache);
+    CHECK(QDir(cache).entryList({"*.print"}).size() == 5);
+
+    // Quitting in the middle leaves no record. The rest is converted at the next launch, and what is there stays.
+    CHECK(QFile::remove(cache+"/converted.json"));
+    for (const auto &f : QDir(cache).entryInfoList({"*-1.1-*.print","*.theme"},QDir::Files)) CHECK(QFile::remove(f.filePath()));
+    CHECK(QDir(cache).entryList({"*.print"}).size() == 4 && contents(cache) != converted);
+    convert(old,cache);
+    CHECK(QDir(cache).entryList({"*.print"}).size() == 5 && !QDir(cache).entryList({"*.theme"}).isEmpty());
+#ifndef Q_OS_WIN
+    // On a full disk the small record can still fit when the rest doesn't. What is missing counts as not done.
+    const auto full = dir.filePath("full");
+    rlimit usual;
+    CHECK(getrlimit(RLIMIT_FSIZE,&usual) == 0);
+    const rlimit small{4096,usual.rlim_max};
+    const auto handler = std::signal(SIGXFSZ,SIG_IGN);
+    CHECK(setrlimit(RLIMIT_FSIZE,&small) == 0);
+    convert(old,full);
+    CHECK(setrlimit(RLIMIT_FSIZE,&usual) == 0);
+    std::signal(SIGXFSZ,handler);
+    CHECK(QDir(full).entryList({"converted.json"}).size() == 1 && QDir(full).entryList({"*.print","*.theme"}).isEmpty());
+    convert(old,full);
+    CHECK(QDir(full).entryList({"*.print"}).size() == 4 && QDir(full).entryList({"*.theme"}).size() == 1);
+#endif
+
+    // When space runs out, the old copies go before anything else.
+    const auto used = size(cache,"*.theme")+size(cache,"*.print");
+    CHECK(trim(cache,used,old) <= used && size(cache,"*.theme")+size(cache,"*.print") == used && size(old,"*") == 0);
+    CHECK(saved(prints[3],false,10) && trim(cache,0,old) == 0 && size(old,"*") == 0);
+    return 0;
+}
+
+int main(int argc, char **argv) {
+    QCoreApplication app(argc,argv);
+    QTemporaryDir temporary;
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,temporary.path());
+    app.setOrganizationName("SegmentTest");
+    const QDir dir(temporary.path());
+    return breaks(dir) || edges(dir) || undecided(dir) || shortened(dir) || removal(dir) || longFiles(dir) || older(dir);
+}

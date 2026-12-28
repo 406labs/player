@@ -61,6 +61,9 @@ cat >> "$tmp/Episode 2.srt" <<'SUBTITLES'
 Closing line
 SUBTITLES
 cp "$tmp/Episode 2.mkv" "$tmp/Episode 10.mkv"
+# What macOS leaves on a shared drive, and a note for a missing episode. Neither is an episode.
+cp "$tmp/Episode 2.srt" "$tmp/._Episode 2.mkv"
+cp "$tmp/Episode 2.srt" "$tmp/Episode 3.mkv.missing"
 mkdir "$tmp/CJK"
 cat > "$tmp/CJK/Chinese.srt" <<'SUBTITLES'
 1

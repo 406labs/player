@@ -7,10 +7,12 @@
 
 Segments::Segments(Playback &p, bool headless) : player(p) {
     queue.setMaxThreadCount(1);
+    queue.setThreadPriority(QThread::LowPriority);
     if (!headless) {
         auto root = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
         if (!root.isEmpty()) {
-            cache = root + "/signatures-v2";
+            cache = root + "/signatures-v3";
+            older = root + "/signatures-v2";
             // The first version ignored gaps in the audio, so its times can be wrong.
             queue.start([old = root + "/signatures-v1"] {
                 EpisodeAudio::trim(old, 0);
@@ -46,6 +48,7 @@ Segments::Segments(Playback &p, bool headless) : player(p) {
     connect(&p, &Playback::folderChanged, this, &Segments::detect, Qt::QueuedConnection);
     connect(&p, &Playback::tracksChanged, this, &Segments::detect, Qt::QueuedConnection);
     connect(&p, &Playback::changed, this, &Segments::update);
+    if (!cache.isEmpty() && limit) queue.start([older = older, cache = cache] { EpisodeAudio::convert(older, cache); });
     maintain(false);
 }
 
@@ -66,7 +69,7 @@ QString Segments::used() const { return QLocale().formattedDataSize(bytes); }
 void Segments::maintain(bool clearAll) {
     if (cache.isEmpty()) return;
     queue.start([this, maximum = clearAll ? 0 : limit * 1000000LL] {
-        const auto count = EpisodeAudio::trim(cache, maximum);
+        const auto count = EpisodeAudio::trim(cache, maximum, older);
         QMetaObject::invokeMethod(this, [this, count] {
             bytes = count;
             emit usedChanged();
@@ -113,20 +116,28 @@ void Segments::detect() {
     update();
     const int kinds = ((result.opening.second ? 0 : 1) | (result.ending.second ? 0 : 2)) & ~dismissed;
     if (!found || player.duration < 100 || !kinds || ((!limit || cache.isEmpty()) && player.episodes.size()<2)) return;
-    queue.start([this, request, path, audio, kinds, duration = player.duration, start = player.startTime(),
+    queue.start([this, request, path, audio, given = result, duration = player.duration, start = player.startTime(),
                  files = player.episodes, budget = limit] {
         if (request != generation) return;
-        auto matches = EpisodeAudio::analyze(path, audio, duration, files, budget ? cache : QString(), generation, request, kinds, start);
-        auto count = EpisodeAudio::trim(cache, budget * 1000000LL);
-        QMetaObject::invokeMethod(this, [this, matches, request, count] {
+        const auto publish = [this, request, given](EpisodeAudio::Result matches) {
+            if (given.opening.second) {
+                matches.opening = given.opening;
+                matches.offerStart = given.offerStart;
+            }
+            if (given.ending.second) matches.ending = given.ending;
+            QMetaObject::invokeMethod(this, [this, matches, request] {
+                if (request != generation) return;
+                result = matches;
+                emit rangesChanged();
+                update();
+            });
+        };
+        publish(EpisodeAudio::analyze(path, audio, duration, files, budget ? cache : QString(), generation, request, start, publish));
+        const auto count = EpisodeAudio::trim(cache, budget * 1000000LL, older);
+        QMetaObject::invokeMethod(this, [this, request, count] {
             if (request != generation) return;
             bytes = count;
-            if (!result.opening.second) result.opening = matches.opening;
-            result.offerStart = matches.offerStart;
-            if (!result.ending.second) result.ending = matches.ending;
             emit usedChanged();
-            emit rangesChanged();
-            update();
         });
     });
 }

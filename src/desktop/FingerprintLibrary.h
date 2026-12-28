@@ -1,53 +1,74 @@
 #pragma once
-#include "FingerprintMatch.h"
+#include "SegmentRules.h"
 #include <QFileInfo>
+#include <QHash>
 
 namespace EpisodeAudio {
 QString normalized(QString tag);
+QString soundOf(const QList<Part> &parts);
 struct Recording {
     QString path;
     qint64 size = 0, modified = 0;
     Track track;
     double duration = 0;
+    Episode episode;
     QString hash;
-    Span interval, visual;
+    QString original; // Another recording with the same sound, when it's a copy.
     double start = 0; // Its first timestamp. Only decoding needs it, so it isn't saved.
+    const QString &sound() const { return original.isEmpty() ? hash : original; }
     bool sameFile(const Recording &other) const;
-    bool valid(Span span, bool ending) const;
-    bool usable(bool ending) const;
     static Recording fromFile(const QString &name, Track track, double duration);
 };
 
-struct Window {
+// The fingerprints of one recording.
+struct Print {
     Recording source;
-    Words words;
-    double offset = 0;
-    double end() const { return source.duration-offset; }
-};
-struct Theme {
-    QString file;
-    Words words;
-    double offset = 0;
-    int required = 0;
-    QList<Recording> members;
-    bool extends(const Theme &shorter) const;
-    // within also finds the theme when the file shares more than that with its first member.
-    Span match(const Window &current, bool ending, bool within = false) const;
+    QList<Part> parts;
+    bool complete = true;  // False for what an earlier version saved, which covers only some of the file.
+    QStringList compared;  // The sounds it was compared with.
 };
 
+// Where a theme is in a recording.
+struct Place {
+    Span span;
+    double bits = 0;     // From the theme's own words.
+    bool strong = true;
+    Span visual;         // After comparing pictures. Empty before that.
+};
+struct Member {
+    Recording source;
+    QList<Place> places;
+};
+// Something that at least two episodes share. The first member is the one its words come from.
+struct Theme {
+    QString file;
+    Part part; // The segment with some sound around it.
+    Span interval;
+    QList<Member> members;
+    struct Without { QString sound; Episode episode; };
+    QList<Without> without; // Episodes that don't have it. The others weren't checked.
+    double duration() const { return members.first().source.duration; }
+    const Member *member(const Recording &recording) const;
+    bool checked(const Recording &recording) const;
+};
+
+// What is saved about one show.
 class Library {
 public:
-    Library(const QString &root, bool ending);
+    Library(const QString &root, const Episode &episode);
     QList<Theme> themes;
-    QStringList observations() const;
-    Window read(const QString &file) const;
-    Window cached(const Recording &recording) const;
-    void remember(const Window &window) const;
-    void save(Theme &theme, const QList<Recording> &members) const;
-    static void touch(const QString &file);
+    QList<Print> prints; // The nearest episodes first.
+    // The saved fingerprints of this file, for any of its tracks.
+    QList<Print> saved(const Recording &file) const;
+    void add(const Print &print);
+    void save(const Print &print) const;
+    void save(Theme &theme) const;
+    // Whether it counts as evidence for a segment at this time. It doesn't after its segment was
+    // dismissed, or when another file has taken its place.
+    bool usable(const Recording &recording, double time) const;
 private:
-    QString filename(const Recording &recording) const;
     QString root, prefix;
-    bool ending;
+    Episode episode;
+    mutable QHash<QString,int> dismissed; // -1 for a replaced file.
 };
 }
