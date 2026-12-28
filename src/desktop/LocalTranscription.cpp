@@ -116,6 +116,10 @@ QString LocalTranscription::unavailable() const {
     return {};
 }
 
+bool LocalTranscription::fits(double seconds, qint64 free) {
+    return free < 0 || free >= seconds * samplesPerSecond * 2 + 1048576;
+}
+
 void LocalTranscription::clear() {
     last = {};
     media.clear();
@@ -201,7 +205,7 @@ void LocalTranscription::extract(bool difference) {
     if (!difference) job->stage = std::make_unique<QTemporaryDir>(QDir::tempPath() + "/player-speech-XXXXXX");
     if (!job->stage->isValid()) { stop(tr("Can’t create a temporary folder for the audio.")); return; }
     const QStorageInfo storage(job->stage->path());
-    if (storage.isValid() && storage.bytesAvailable() >= 0 && storage.bytesAvailable() < seconds * samplesPerSecond * 2 + 1048576) {
+    if (storage.isValid() && !fits(seconds, storage.bytesAvailable())) {
         stop(tr("Free disk space for the temporary audio and try again."));
         return;
     }

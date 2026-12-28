@@ -29,6 +29,8 @@ public:
     void clear();
     bool available() const { return unavailable().isEmpty(); }
     QString unavailable() const;
+    // Whether the temporary audio of a video this long fits in the free space.
+    static bool fits(double seconds, qint64 free);
     QString track() const { return audio.value("label").toString(); }
     QVariantList languages() const;
     Q_INVOKABLE QString languageIssue(const QString &model, const QString &language) const;

@@ -1,6 +1,7 @@
 #pragma once
 #include "LocalTranscription.h"
 #include "LocalTranslation.h"
+#include "SubtitleTurn.h"
 #include <QElapsedTimer>
 
 // Decides how to get subtitles in the language someone asked for, then runs
@@ -34,8 +35,9 @@ class SubtitleCreation final : public QObject {
     Q_PROPERTY(bool needsLanguage READ needsLanguage NOTIFY changed)
 public:
     using Memory = std::function<qint64()>;
+    // With a turn, a job waits until the queue has finished its current video.
     SubtitleCreation(LocalTranscription &transcription, LocalTranslation &translation, TranscriptionModels &speech,
-                     TranscriptionModels &translators, Memory memory = {});
+                     TranscriptionModels &translators, Memory memory = {}, SubtitleTurn *turn = nullptr);
     void setMedia(const QString &video, bool hasVideo, const QVariantList &audio, const QVariantList &subtitles);
     void clear();
     void subtitleChosen();
@@ -66,6 +68,10 @@ public:
     QString memoryWarning() const;
     QString issue() const;
     QVariantMap missing() const;
+    // Whether a track has all the dialogue in this language.
+    bool has(const QString &language) const;
+    // The best text track to translate, in any language but the target or in this one.
+    QString textSource(const QString &language = {}) const;
     // The preferred language, when no track has it.
     QString suggestion() const;
     bool busy() const { return bool(job); }
@@ -87,7 +93,7 @@ signals:
     void changed();
     void created();
 private:
-    enum class Step { Download, Transcribe, Translate };
+    enum class Step { Wait, Download, Transcribe, Translate };
     struct Job {
         QString source, from, to, model;
         QVariantMap track;
@@ -103,6 +109,7 @@ private:
     LocalTranslation &translation;
     TranscriptionModels &speech, &translators;
     const Memory memory;
+    SubtitleTurn *const turn;
     QString media, from, to, spoken, picked, failure;
     QVariantMap audio;
     QVariantList subtitles;
@@ -120,6 +127,7 @@ private:
     // Another source or spoken language can leave the target impossible.
     void keepTarget();
     void check();
+    void prepare();
     void advance();
     void transcribe();
     void translate(const QVariantMap &track, const QString &language);

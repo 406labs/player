@@ -1,77 +1,24 @@
+#include "SimulatedHelper.h"
 #include "SubtitleCreation.h"
 #include <QCoreApplication>
+#include <QDir>
 #include <QFileInfo>
-#include <QJsonArray>
 #include <QProcess>
 #include <QSettings>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTemporaryDir>
-#include <QThread>
-#include <cstdio>
+#include <tuple>
 #include <utility>
-
-#define CHECK(test) do { if (!(test)) { qCritical("Failure at %d: %s", __LINE__, #test); return 1; } } while (0)
-
-namespace {
-QByteArray readFile(const QString &path) {
-    QFile file(path);
-    return file.open(QFile::ReadOnly) ? file.readAll() : QByteArray{};
-}
-
-bool writeFile(const QString &path, const QByteArray &data) {
-    QFile file(path);
-    return file.open(QFile::WriteOnly) && file.write(data) == data.size();
-}
-
-// Stands in for both helpers. PLAYER_TEST_CREATE says what to do.
-int simulate() {
-    QFile input;
-    CHECK(input.open(stdin, QFile::ReadOnly));
-    const auto job = QJsonDocument::fromJson(input.readAll()).object();
-    const auto mode = qgetenv("PLAYER_TEST_CREATE");
-    const auto digest = QCryptographicHash::hash(readFile(job["model"].toString()), QCryptographicHash::Sha256).toHex();
-    const bool translate = job["action"] == "translate";
-    std::printf("{\"event\":\"ready\",\"backend\":\"cpu\",\"family\":\"%s\"}\n", translate ? "index" : "turbo");
-    if (job["action"] == "probe") {
-        std::printf("{\"event\":\"done\",\"digest\":\"%s\"}\n", digest.constData());
-        return 0;
-    }
-    std::puts(R"({"event":"progress","pass":1,"percent":20})");
-    std::fflush(stdout);
-    if (mode == (translate ? "wait-translate" : "wait")) QThread::sleep(20);
-    if (translate) {
-        if (mode == "fail-translate") {
-            std::puts(R"({"event":"error","reason":"decode"})");
-            return 1;
-        }
-        QJsonArray rows;
-        const auto source = QJsonDocument::fromJson(readFile(job["source"].toString())).array();
-        for (const auto &cue : source) {
-            QJsonArray row;
-            for (const auto &part : cue.toArray()) row.append(job["from"].toString() + ">" + job["to"].toString() + " " + part.toString());
-            rows.append(row);
-        }
-        CHECK(writeFile(job["destination"].toString(), QJsonDocument(rows).toJson()));
-        std::printf("{\"event\":\"done\",\"warning\":false,\"digest\":\"%s\"}\n", digest.constData());
-        return 0;
-    }
-    if (mode == "unsure" && job["language"] == "auto") {
-        std::puts(R"({"event":"error","reason":"language","likely":"ja"})");
-        return 1;
-    }
-    CHECK(writeFile("result.srt", "1\n00:00:00,500 --> 00:00:01,000\nTest.\n\n"));
-    const auto language = job["language"] == "auto" ? QStringLiteral("es") : job["language"].toString();
-    std::printf("{\"event\":\"done\",\"language\":\"%s\"}\n", qPrintable(language));
-    return 0;
-}
-}
 
 int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
     if (qEnvironmentVariableIsSet("PLAYER_TEST_CREATE")) return simulate();
     QTemporaryDir dir;
     CHECK(dir.isValid());
+    // Jobs keep their files in a folder of our own, so what they leave behind can be counted.
+    CHECK(QDir(dir.path()).mkdir("temp"));
+    for (const char *name : {"TMPDIR", "TEMP", "TMP"}) qputenv(name, QFile::encodeName(dir.filePath("temp")));
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());
     QCoreApplication::setOrganizationName("test");
@@ -356,6 +303,44 @@ int main(int argc, char **argv) {
     CHECK(until([&] { return creation.stage() == "Step 1 of 2" && creation.progress() > 0; }) && creation.timeLeft().isEmpty());
     creation.clear();
     CHECK(idle() && !transcription.busy() && texts.isEmpty());
+
+    // The steps someone sees, in order. Choosing a subtitle meanwhile keeps that choice.
+    fresh("jpn");
+    qputenv("PLAYER_TEST_CREATE", "normal");
+    QStringList seen;
+    const auto watching = QObject::connect(&creation, &SubtitleCreation::changed, &app, [&] {
+        const auto step = creation.busy() ? creation.stage() : QStringLiteral("done");
+        if (seen.isEmpty() || seen.last() != step) seen << step;
+    });
+    creation.start();
+    creation.subtitleChosen();
+    CHECK(until(idle) && created == 1 && texts.size() == 2 && shown().isEmpty());
+    CHECK(seen == QStringList({"", "Step 1 of 2", "Step 2 of 2", "done"}));
+    QObject::disconnect(watching);
+
+    // Opening another video stops the job at either step. What was finished stays with the
+    // first video, the second gets nothing, and no temporary files are left.
+    const auto other = dir.filePath("Other.mkv");
+    CHECK(QFile::copy(video, other));
+    const auto leftovers = [] { return QDir(QDir::tempPath()).entryList(QDir::AllEntries | QDir::NoDotAndDotDot); };
+    for (const auto &[mode, reached, kept] : {std::tuple{"wait", "Step 1 of 2", 0}, {"wait-translate", "Step 2 of 2", 1}}) {
+        const QString step = reached;
+        fresh("jpn");
+        CHECK(until([&] { return leftovers().isEmpty(); }));
+        qputenv("PLAYER_TEST_CREATE", mode);
+        creation.start();
+        CHECK(until([&] { return creation.stage() == step && creation.progress() > 0; }) && !leftovers().isEmpty());
+        translation.clear();
+        transcription.clear();
+        creation.clear();
+        translation.setSource(other, {});
+        transcription.setSource(other, true, 2, audio);
+        creation.setMedia(other, true, audio, {});
+        CHECK(idle() && !transcription.busy() && !translation.busy() && creation.error().isEmpty());
+        CHECK(creation.available() && creation.source() == "audio" && creation.target() == "es");
+        CHECK(until([&] { return leftovers().isEmpty(); }) && idle() && !created && texts.size() == kept);
+        CHECK(record.generatedSubtitles().size() == kept && transcription.resultPath().isEmpty());
+    }
 
     // Nobody knows the language until it's heard.
     fresh("und");

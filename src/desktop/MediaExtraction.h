@@ -131,7 +131,7 @@ inline void stop(MediaProcess *&process) {
 // One bounded, cancellable child for each source. Disconnected completions cannot
 // publish old results after a file/track change.
 template<typename Done>
-void extract(QObject *owner, MediaProcess *&slot, const QStringList &args, Done done, int timeoutMs = 45000) {
+void run(QObject *owner, MediaProcess *&slot, const QString &program, const QStringList &args, Done done, int timeoutMs = 45000) {
     stop(slot);
     auto *task = slot = new MediaProcess(owner);
     auto finish = [task, &slot, done](bool ok) {
@@ -151,7 +151,13 @@ void extract(QObject *owner, MediaProcess *&slot, const QStringList &args, Done 
         if (task->bytesAvailable() > 24 * 1024 * 1024) task->kill();
     });
     QTimer::singleShot(timeoutMs, task, [task] { if (task->state() != QProcess::NotRunning) task->kill(); });
-    task->start("ffmpeg", QStringList{"-nostdin", "-v", "error", "-threads", "1", "-protocol_whitelist", "file,pipe"} + args);
+    task->start(program, args);
+}
+
+template<typename Done>
+void extract(QObject *owner, MediaProcess *&slot, const QStringList &args, Done done, int timeoutMs = 45000) {
+    run(owner, slot, "ffmpeg", QStringList{"-nostdin", "-v", "error", "-threads", "1", "-protocol_whitelist", "file,pipe"} + args,
+        done, timeoutMs);
 }
 
 enum class Outcome { Finished, Failed, TimedOut };
