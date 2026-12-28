@@ -11,19 +11,58 @@ cd "${1:?provide the directory containing the verified Player ZIP}"
 [[ $(cat "$name.zip.sha256") == "$(shasum -a 256 -b "$name.zip")" ]]
 work=$(mktemp -d)
 volume=
+disk=
+image=
 attach_image() {
     # Create the native background bookmark at Finder's normal mount location.
-    # Ask hdiutil for the actual path in case another Player disk is mounted.
-    volume=$(hdiutil attach -nobrowse -noautoopen -plist "$@" | python3 -c '
-import plistlib, sys
+    # Ask hdiutil for the actual path in case another Player disk is mounted,
+    # and for the whole disk the volume lives on, so it can be ejected even
+    # after a failed attempt has already unmounted the volume.
+    # Remember the image by its resolved path, so a detach never reaches
+    # another image that later receives the same disk number.
+    image=$(python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "${@: -1}")
+    local attached
+    attached=$(hdiutil attach -nobrowse -noautoopen -plist "$@" | python3 -c '
+import plistlib, re, sys
 entities = plistlib.loads(sys.stdin.buffer.read())["system-entities"]
-print(next(e["mount-point"] for e in entities if "mount-point" in e))
+mounted = next(e for e in entities if "mount-point" in e)
+print(re.sub(r"s[0-9]+$", "", mounted["dev-entry"]))
+print(mounted["mount-point"])
 ')
+    disk=${attached%%$'\n'*}
+    volume=${attached#*$'\n'}
+    [[ $(image_disk) == "$disk" ]] || {
+        echo "$disk is not the disk hdiutil lists for $image." >&2
+        return 1
+    }
+}
+image_disk() {
+    # Print the whole disk the image is attached to now, or nothing once it
+    # has been ejected. hdiutil info keeps the mapping after an unmount, but
+    # lists the path as given, such as /var for mktemp's /private/var.
+    hdiutil info -plist | python3 -c '
+import os, plistlib, sys
+for i in plistlib.loads(sys.stdin.buffer.read()).get("images", []):
+    if os.path.realpath(i.get("image-path", "")) == sys.argv[1]:
+        print(min((e["dev-entry"] for e in i.get("system-entities", [])), key=len))
+' "$image"
 }
 detach_image() {
     sh "$here/../macos/unregister-thumbnails.sh" "$volume/Player.app"
-    hdiutil detach "$volume" || return 1
-    volume=
+    # macOS sometimes keeps the disk busy for a moment after it was written to
+    # or checked. Try again after a short pause; a disk that stays busy fails.
+    # Another process may eject the image between attempts, and macOS can
+    # then give its disk number to a different image, so look up the image's
+    # disk before each attempt instead of reusing the first one.
+    local attempt current
+    for attempt in 1 2 3 4 5; do
+        if current=$(image_disk) && { [[ -z $current ]] || hdiutil detach "$current"; }; then
+            volume= disk= image=
+            return 0
+        fi
+        (( attempt < 5 )) && sleep 3
+    done
+    return 1
 }
 cleanup() {
     if [[ -n $volume ]]; then
