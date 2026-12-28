@@ -681,6 +681,11 @@ void Playback::applyTiming(bool audio, const QString &key) {
     if (!audio) {
         double rate = key.isEmpty() ? 1 : record.subtitleRate(key);
         mpv_set_property(handle(), "sub-speed", MPV_FORMAT_DOUBLE, &rate);
+        // mpv's own notice of the change is ignored while a file opens.
+        if (subtitleSpeed != rate) {
+            subtitleSpeed = rate;
+            emit subtitleSpeedChanged();
+        }
         emit subtitleTimingChanged();
     }
     emit changed();
@@ -1334,6 +1339,7 @@ void Playback::resetMedia(const QString &opening) {
     secondSubtitleKey.clear();
     renderedSubtitleId = -1;
     secondCopies.clear();
+    subtitleSpeed = 1;
     audioTracks.clear();
     subtitleTracks.clear();
     undecodable.clear();
@@ -1998,7 +2004,7 @@ void Playback::drain() {
             }
             if (name == "audio-delay") audioDelay = *static_cast<double *>(p->data);
             if (name == "sub-delay" && renderedSubtitleId < 0) subtitleDelay = *static_cast<double *>(p->data);
-            if (name == "sub-speed") {
+            if (name == "sub-speed" && subtitleSpeed != *static_cast<double *>(p->data)) {
                 subtitleSpeed = *static_cast<double *>(p->data);
                 emit subtitleSpeedChanged();
             }

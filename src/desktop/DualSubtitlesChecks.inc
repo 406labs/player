@@ -105,12 +105,20 @@
             })) return false;
             if (!output.isEmpty()) capture().save(output + ".second-subtitle-menu.png");
             click(menuRow(spanishRow), .5);
+            const auto spanishLabel = player.subtitleTracks.at(1).toMap()["label"].toString();
+            if (!until("choosing Spanish names it in a notice", [&] { return card("cc", "Second subtitle · " + spanishLabel); })) {
+                qCritical() << "The notice shows" << feedback->isVisible() << feedback->property("symbol") << feedbackMessage->property("text");
+                return false;
+            }
             if (!until("choosing Spanish shows it at the top with English at the bottom", [&] {
                 return !tools->property("visible").toBool() && player.secondSubtitleId() == trackId("spa")
                     && mpvTrack("secondary-sid").toInt() == trackId("spa") && mpvTrack("sid").toInt() == trackId("eng")
-                    && card("cc", "Second subtitle · " + player.subtitleTracks.at(1).toMap()["label"].toString())
                     && whiteRows(0, .3) > 30 && whiteRows(.7, 1) > 30;
-            })) return false;
+            })) {
+                qCritical() << "Tracks" << tools->property("visible") << player.secondSubtitleId() << mpvTrack("secondary-sid") << mpvTrack("sid")
+                            << trackId("spa") << trackId("eng") << "white" << whiteRows(0, .3) << whiteRows(.7, 1);
+                return false;
+            }
             if (!output.isEmpty()) capture().save(output + ".two-subtitles.png");
             if (!until("the main track and the subtitle menu are unchanged by the second one", [&] {
                 return player.subtitleTracks.at(0).toMap()["selected"].toBool() && !player.subtitleTracks.at(1).toMap()["selected"].toBool()
