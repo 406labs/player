@@ -4,7 +4,8 @@
     train.py build FOLDER --fasttext PATH --cld2 cld2-languages.bin
     train.py pack FOLDER
 
-build fetches the texts into FOLDER (about 90 MB), trains and packs. It takes about three minutes.
+build fetches the texts into FOLDER (about 65 MB), trains and packs. It takes about four minutes,
+most of them for the downloads.
 pack only puts player-languages.ftz and cld2-languages.bin from FOLDER together again.
 
 fastText is https://github.com/facebookresearch/fastText at v0.9.2, built with make. The CLD2
