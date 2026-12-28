@@ -14,11 +14,12 @@ qint64 freeSpace(const QString &folder) {
 SubtitleQueue::SubtitleQueue(TranscriptionModels &speech, TranscriptionModels &translators, SubtitleTurn &turn, Setup choices)
     : speech(speech), translators(translators), turn(turn),
       setup{choices.keep ? choices.keep : Keep(store), choices.space ? choices.space : Space(freeSpace), choices.whisper,
-            choices.translator, choices.transcriptions, choices.translations},
+            choices.translator, choices.transcriptions, choices.translations, choices.detector},
       transcription(speech, record, [this](const GeneratedSubtitle &track, bool) { return attach(track); }, setup.whisper, setup.transcriptions),
-      translation(translators, record, [this](const GeneratedSubtitle &track, bool) { return attach(track); }, setup.translator, setup.translations),
+      translation(translators, record, [this](const GeneratedSubtitle &track, bool) { return attach(track); }, setup.translator, setup.translations, setup.detector),
       creation(transcription, translation, speech, translators) {
     connect(&creation, &SubtitleCreation::created, this, [this] { made = true; });
+    connect(&creation, &SubtitleCreation::identified, this, [this] { if (current >= 0 && !running) decide(); });
     connect(&creation, &SubtitleCreation::changed, this, [this] {
         if (!running) return;
         // The job says that it's done before it says whether there's a result.
@@ -113,6 +114,13 @@ void SubtitleQueue::begin(const VideoTracks &found) {
     show();
     const auto choice = videos[current].choice;
     if (!choice.target.isEmpty()) creation.setTarget(choice.target);
+    // Reading the text takes a while, so only when it can make a difference.
+    const bool settled = choice.source == "audio" || (choice.source.isEmpty() && creation.has(creation.target()));
+    if (settled || !creation.identify()) decide();
+}
+
+void SubtitleQueue::decide() {
+    const auto choice = videos[current].choice;
     const auto target = TranscriptionLanguage::name(creation.target());
     if (!creation.available() || (choice.source == "audio" && !transcription.available())) {
         finish(State::Failed, creation.available() ? tr("This video has no audio that Player can transcribe.")
@@ -135,6 +143,11 @@ void SubtitleQueue::begin(const VideoTracks &found) {
     }
     if (!choice.language.isEmpty()) creation.setLanguage(choice.language);
     if (!choice.model.isEmpty()) creation.chooseModel(choice.model);
+    // That's what someone answered when the label and the text disagreed.
+    if (!creation.transcribes() && creation.language() == creation.target()) {
+        finish(State::Skipped, tr("Already has %1 subtitles.").arg(target));
+        return;
+    }
     // Another source or language can rule out the target.
     if (!choice.target.isEmpty() && creation.target() != choice.target) {
         finish(State::Failed, tr("Player can’t create %1 subtitles for this video.").arg(target));
@@ -196,6 +209,11 @@ void SubtitleQueue::settle() {
         return;
     }
     const auto error = creation.error();
+    // The text turned out to be in the wanted language.
+    if (translation.detected() == creation.target() && !creation.needsLanguage()) {
+        finish(State::Skipped, tr("Already has %1 subtitles.").arg(TranscriptionLanguage::name(creation.target())));
+        return;
+    }
     if (!creation.missing()["ids"].toStringList().isEmpty())
         pause(error.isEmpty() ? tr("The model wasn’t downloaded.") : error);
     else if (cramped()) pause(tr("There isn’t enough free disk space to finish this video."));

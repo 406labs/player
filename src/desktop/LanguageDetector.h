@@ -18,9 +18,12 @@ public:
     // Reads the downloaded files. Only one detector can have them at a time.
     bool load(const QByteArray &model, const QByteArray &tables);
     bool ready() const { return rate && name; }
+    // The ones it can tell apart.
+    const QStringList &languages() const { return codes; }
     // The language that most of these subtitles are in, or nothing when Player can't be sure.
     QString detect(const QStringList &cues) const;
-    // The language of each one. A film can switch between several.
+    // The language of each one. A film can switch between several, but a short or doubtful scene
+    // counts as the film's main language. Empty where the detectors don't agree.
     QStringList each(const QStringList &cues) const;
 private:
     LanguageModel model;

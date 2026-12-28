@@ -9,7 +9,7 @@ mkdir "$out"
 dir="$out/Player"
 mkdir "$dir"
 cp "$exe" "$dir/player.exe"
-cp "$(dirname "$exe")"/{player-audio-thumbnail.dll,player-whisper.exe,whisper-LICENSE.txt,player-translate.exe,translate-LICENSE.txt} "$dir/"
+cp "$(dirname "$exe")"/{player-audio-thumbnail.dll,player-whisper.exe,whisper-LICENSE.txt,player-translate.exe,translate-LICENSE.txt,language-LICENSE.txt} "$dir/"
 cp "$here/VERSION.txt" "$dir/Player.version"
 if [[ -f "$(dirname "$exe")/libchromaprint.dll" ]]; then
     cp "$(dirname "$exe")/libchromaprint.dll" "$dir/"

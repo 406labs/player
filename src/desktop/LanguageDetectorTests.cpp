@@ -1,7 +1,8 @@
-#include "LanguageDetector.h"
+#include "LanguageDownload.h"
 #include "SimulatedHelper.h"
 #include <QCoreApplication>
-#include <QDir>
+#include <QSettings>
+#include <QTemporaryDir>
 #include <cmath>
 
 namespace {
@@ -48,6 +49,15 @@ QByteArray tiny() {
     put<qint64>(file, 2);
     for (const float value : {0.f, 1.f, 1.f, 0.f}) put(file, value);
     return file;
+}
+
+// One file as tar stores it.
+QByteArray packed(const QByteArray &name, const QByteArray &data) {
+    QByteArray header(512, '\0');
+    header.replace(0, name.size(), name);
+    const auto size = QByteArray::number(data.size(), 8).rightJustified(11, '0');
+    header.replace(124, size.size(), size);
+    return header + data + QByteArray((512 - data.size() % 512) % 512, '\0');
 }
 
 bool near(float value, double expected) { return std::abs(value - expected) < 1e-4; }
@@ -126,11 +136,45 @@ int main(int argc, char **argv) {
     CHECK(detector.each(film) == QStringList(12, ""));
     CHECK(detector.each({}).isEmpty() && detector.each({"", ""}) == QStringList({"", ""}));
 
-    // The published files, when they're here.
-    const auto folder = qEnvironmentVariable("PLAYER_LANGUAGE_FILES");
-    if (folder.isEmpty()) return 0;
-    LanguageDetector real;
-    CHECK(real.load(readFile(QDir(folder).filePath("player-languages.ftz")), readFile(QDir(folder).filePath("cld2-languages.bin"))));
+    // The download holds several files.
+    const auto archive = packed("first.txt", QByteArray(700, 'a')) + packed("empty.txt", "") + packed("second.bin", "tables") + QByteArray(1024, '\0');
+    CHECK(LanguageDownload::unpack(archive, "first.txt") == QByteArray(700, 'a') && LanguageDownload::unpack(archive, "second.bin") == "tables");
+    CHECK(LanguageDownload::unpack(archive, "third.txt").isEmpty() && LanguageDownload::unpack({}, "first.txt").isEmpty());
+    for (qsizetype size = 0; size < archive.size(); size += 61) LanguageDownload::unpack(archive.left(size), "second.bin");
+    CHECK(LanguageDownload::unpack(archive.left(900), "first.txt").isEmpty());
+    auto broken = archive;
+    broken.replace(124, 11, "77777777777");
+    CHECK(LanguageDownload::unpack(broken, "first.txt").isEmpty() && LanguageDownload::unpack(broken, "second.bin").isEmpty());
+
+    QTemporaryDir dir;
+    CHECK(dir.isValid());
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());
+    QCoreApplication::setOrganizationName("test");
+    QNetworkAccessManager network;
+    // A file with the right checksum that no detector can read.
+    {
+        const auto useless = dir.filePath("player-languages.tar");
+        CHECK(writeFile(useless, archive));
+        auto catalog = ModelCatalog::languages();
+        catalog.models[0].bytes = archive.size();
+        catalog.models[0].sha = QCryptographicHash::hash(archive, QCryptographicHash::Sha256).toHex();
+        TranscriptionModels models(network, dir.filePath("models"), {}, catalog);
+        LanguageDownload download(models);
+        CHECK(!download.detector());
+        models.link("detector", QUrl::fromLocalFile(useless));
+        CHECK(!models.resolve("detector").path.isEmpty() && !download.detector());
+        models.remove("detector");
+    }
+
+    // The published file, when it's here.
+    const auto published = qEnvironmentVariable("PLAYER_LANGUAGE_FILE");
+    if (published.isEmpty()) return 0;
+    TranscriptionModels models(network, dir.filePath("models"), {}, ModelCatalog::languages());
+    LanguageDownload download(models);
+    models.link("detector", QUrl::fromLocalFile(published));
+    CHECK(models.error().isEmpty() && download.detector() && download.detector() == download.detector());
+    const auto &real = *download.detector();
     const QStringList spanish{u8"¿Has cerrado la puerta del faro?", u8"No me acuerdo, pero creo que sí.", "Entonces vamos a esperar aquí hasta mañana.",
         u8"Mi hermano dice que la marea sube muy rápido.", "Tenemos que volver antes de que sea de noche."};
     const QStringList english{"Did you close the door of the lighthouse?", "I can't remember, but I think so.", "Then we'll wait here until tomorrow.",
@@ -138,5 +182,8 @@ int main(int argc, char **argv) {
     CHECK(real.detect(spanish) == "es" && real.detect(english) == "en");
     CHECK(real.detect({"Tom!", "Mary?", "Tom Baker.", "Oh!"}).isEmpty());
     CHECK(real.each(spanish + english + spanish) == QStringList(5, "es") + QStringList(5, "en") + QStringList(5, "es"));
+    // Removing it takes effect right away.
+    models.remove("detector");
+    CHECK(!download.detector());
     return 0;
 }

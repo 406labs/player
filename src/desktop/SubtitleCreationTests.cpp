@@ -1,3 +1,4 @@
+#include "SimulatedDetector.h"
 #include "SimulatedHelper.h"
 #include "SubtitleCreation.h"
 #include <QCoreApplication>
@@ -421,5 +422,91 @@ int main(int argc, char **argv) {
     CHECK(until([&] { return !speech.busy(); }) && speech.error().isEmpty() && creation.missing()["links"].toStringList().isEmpty());
     CHECK(QFile::rename(dir.filePath("own.bin"), dir.filePath("away.bin")));
     CHECK(creation.missing()["links"].toStringList() == QStringList{dir.filePath("own.bin")});
+
+    // With the language detector, Player reads subtitles that don't say which language they're in.
+    {
+        const auto path = [&](const char *name) { return dir.filePath(name); };
+        const auto write = [&](const char *name, const char *language, int lines) { return writeFile(path(name), testSubtitles(QStringList(lines, language))); };
+        CHECK(write("one.srt", "ja", 8) && write("two.srt", "es", 8) && write("three.srt", "ja", 2) && write("four.srt", "es", 8));
+        const auto track = [&](const char *name, const char *lang, bool selected = false) {
+            return QVariantMap{{"key", name}, {"external", path(name)}, {"codec", "subrip"}, {"lang", lang}, {"label", name}, {"selected", selected}};
+        };
+        LocalTranscription hearing(speech, record, attach, helper, path("transcriptions"));
+        LocalTranslation knowing(translators, record, attach, helper, path("translations"), testDetector);
+        SubtitleCreation smart(hearing, knowing, speech, translators, [&] { return memory; });
+        int read = 0;
+        QObject::connect(&smart, &SubtitleCreation::identified, &app, [&] { ++read; });
+        const auto show = [&](const QString &file, const QVariantList &tracks) {
+            knowing.setSource(file, tracks);
+            smart.setMedia(file, true, {}, tracks);
+        };
+        show(video, {track("one.srt", "", true), track("two.srt", "und"), track("three.srt", ""), track("four.srt", "eng")});
+        CHECK(smart.language() == "auto" && !read && !smart.has("es"));
+        smart.refresh();
+        CHECK(smart.plan().contains("finding out") && smart.identify());
+        CHECK(until([&] { return read > 0; }) && read == 1 && !smart.identify());
+        // One became Japanese, two turned out to be Spanish already, and three is too short to tell. The label of four counts.
+        CHECK(smart.source() == "one.srt" && smart.language() == "ja" && smart.plan().contains("Japanese") && smart.has("es"));
+        CHECK(smart.sources().size() == 3 && smart.sources()[0].toMap()["name"] == "Japanese subtitles");
+        CHECK(smart.asksLanguage() && smart.textSource("ja") == "one.srt" && smart.textSource("en") == "four.srt");
+        // What Player found out stays when the tracks are listed again, and anyone can correct it.
+        show(video, {track("one.srt", "", true), track("two.srt", "und"), track("three.srt", ""), track("four.srt", "eng")});
+        CHECK(smart.language() == "ja" && smart.has("es"));
+        smart.setLanguage("en");
+        qputenv("PLAYER_TEST_CREATE", "normal");
+        smart.start(smart.missing()["ids"].toStringList());
+        CHECK(smart.busy() && until([&] { return !smart.busy(); }) && smart.error().isEmpty());
+        CHECK(readFile(knowing.resultPath()).contains("English>Spanish ja 1"));
+        smart.reset();
+        smart.start();
+        CHECK(until([&] { return !smart.busy(); }) && readFile(knowing.resultPath()).contains("Japanese>Spanish ja 1"));
+        // When the job reads a text that doesn't match its label, someone has to say which is right.
+        const auto offers = [&](const char *code) {
+            for (const auto &entry : smart.languages()) if (entry.toMap()["code"] == code) return true;
+            return false;
+        };
+        for (const char *answer : {"en", "sr"}) {
+            smart.setSource("four.srt");
+            CHECK(smart.issue().isEmpty());
+            smart.start();
+            CHECK(until([&] { return !smart.busy(); }) && smart.needsLanguage() && smart.error().contains("labeled English") && smart.error().contains("like Spanish"));
+            CHECK(smart.language() == "auto" && smart.asksLanguage() && smart.issue().isEmpty() && offers(answer) && offers("es"));
+            // Trying again without an answer changes nothing.
+            smart.start();
+            CHECK(until([&] { return !smart.busy(); }) && smart.needsLanguage());
+            smart.setLanguage("es");
+            CHECK(smart.issue().contains("already in Spanish"));
+            smart.setLanguage(answer);
+            CHECK(smart.issue().isEmpty() && !smart.needsLanguage());
+            smart.start();
+            CHECK(until([&] { return !smart.busy(); }) && smart.error().isEmpty());
+            // The model gets no name for a language it isn't made for.
+            CHECK(readFile(knowing.resultPath()).contains(QByteArray(answer) == "en" ? "English>Spanish es 1" : "\n>Spanish es 1"));
+            smart.reset();
+        }
+        // Too little text. The choice made by hand works.
+        smart.setSource("three.srt");
+        CHECK(smart.language() == "auto" && smart.issue().isEmpty());
+        smart.start();
+        CHECK(until([&] { return !smart.busy(); }) && smart.needsLanguage() && !smart.error().isEmpty());
+        smart.setLanguage("ja");
+        CHECK(!smart.needsLanguage() && smart.error().isEmpty());
+        smart.start();
+        CHECK(until([&] { return !smart.busy(); }) && smart.error().isEmpty() && readFile(knowing.resultPath()).contains("Japanese>Spanish ja 1"));
+        // A choice made while Player is still reading stays. Another video starts from nothing, even with the same track names.
+        read = 0;
+        show(path("Another.mkv"), {});
+        CHECK(QFile::copy(video, path("Another.mkv")));
+        show(video, {track("one.srt", "", true), track("two.srt", ""), track("four.srt", "eng")});
+        CHECK(smart.language() == "auto" && smart.identify());
+        smart.setSource("four.srt");
+        CHECK(until([&] { return read > 0; }) && smart.source() == "four.srt" && smart.has("es"));
+        show(path("Another.mkv"), {track("one.srt", "", true)});
+        CHECK(smart.language() == "auto" && !smart.has("es"));
+        CHECK(smart.identify());
+        smart.clear();
+        QCoreApplication::processEvents();
+        CHECK(read == 1);
+    }
     return 0;
 }

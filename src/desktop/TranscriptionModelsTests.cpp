@@ -1,5 +1,6 @@
 #include "TranscriptionModels.h"
 #include <QCoreApplication>
+#include <QDir>
 #include <QElapsedTimer>
 #include <QSettings>
 #include <QTcpServer>
@@ -31,13 +32,16 @@ int main(int argc, char **argv) {
     QTcpServer server;
     CHECK(server.listen(QHostAddress::LocalHost, 0));
     int requests = 0;
-    QByteArray body;
+    QByteArray body, answer;
     QObject::connect(&server, &QTcpServer::newConnection, &app, [&] {
         auto *client = server.nextPendingConnection();
         QObject::connect(client, &QTcpSocket::readyRead, client, [&, client] {
             client->readAll();
             ++requests;
-            if (!body.isEmpty()) {
+            if (!answer.isEmpty()) {
+                client->write(answer);
+                client->disconnectFromHost();
+            } else if (!body.isEmpty()) {
                 client->write("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: "
                               + QByteArray::number(body.size()) + "\r\n\r\n" + body);
                 client->disconnectFromHost();
@@ -53,15 +57,18 @@ int main(int argc, char **argv) {
         {"large-q5", "d75795ecff3f83b5faa89d1900604ad8c780abd5739fae406de19f23ecd98ad1"},
         {"large", "64d182b440b98d5203c4f9bd541544d84c605196c4f7b845dfa11fb23594d1e2"},
         {"silero", "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"},
-        {"index", "044b313d29342bd3b2c77cbb64023ca0d209bd9b3247763f9d162767ef2d746a"}};
+        {"index", "044b313d29342bd3b2c77cbb64023ca0d209bd9b3247763f9d162767ef2d746a"},
+        {"detector", "71bae6a857dae97eb4dcbfec528ac280f9597313de73a274418e63efd112cca3"}};
     int entries = 0;
-    for (const auto &offered : {ModelCatalog::speech(), ModelCatalog::translation()}) {
+    for (const auto &offered : {ModelCatalog::speech(), ModelCatalog::translation(), ModelCatalog::languages()}) {
         const auto *recommended = offered.find(offered.recommended), *faster = offered.find(offered.faster);
         CHECK(recommended && recommended->replacedBy.isEmpty() && !recommended->detector);
         CHECK(offered.faster.isEmpty() || (faster && faster->replacedBy.isEmpty() && !faster->detector));
         for (const auto &item : offered.models) {
             CHECK(released.value(item.id) == item.sha && offered.find(item.id) == &item);
-            CHECK(!item.family.isEmpty() && item.bytes > 0 && offered.latest(item.id));
+            CHECK(item.bytes > 0 && offered.latest(item.id));
+            // A helper checks a file of a known family. Without one, only the exact file will do.
+            CHECK(!item.family.isEmpty() || item.exact);
             ++entries;
         }
     }
@@ -430,5 +437,59 @@ int main(int argc, char **argv) {
     }
     QSettings().setValue("transcription/preferred", "turbo");
     CHECK(TranscriptionModels(network, root, helper).items().at(2).toMap()["role"] == "Recommended");
+
+    // The language detector comes from the release this version belongs to. No helper checks it.
+    auto languages = ModelCatalog::languages();
+    CHECK(languages.models.size() == 1 && languages.models[0].url.toString().startsWith("https://github.com/406labs/player/releases/download/v"));
+    CHECK(languages.models[0].url.fileName() == "player-languages.tar");
+    languages.models[0].url = QUrl(QString("http://127.0.0.1:%1/player-languages.tar").arg(server.serverPort()));
+    languages.models[0].bytes = bytes.size();
+    languages.models[0].sha = digest;
+    TranscriptionModels detectors(network, dir.filePath("languages"), "/no/helper", languages);
+    const auto settled = [&] { return !detectors.busy(); };
+    const auto first = [&] { return detectors.items().first().toMap(); };
+    CHECK(first()["suffix"] == "tar");
+    // The question before a download names where it comes from.
+    const auto host = [&](const ModelCatalog &catalog) { return TranscriptionModels(network, root, helper, catalog).items().first().toMap()["host"]; };
+    CHECK(host(ModelCatalog::languages()) == "GitHub" && host(ModelCatalog::speech()) == "Hugging Face");
+    const auto stranger = dir.filePath("other.tar"), genuine = dir.filePath("player-languages.tar");
+    QFile other(stranger);
+    CHECK(other.open(QFile::WriteOnly) && other.write(QByteArray(bytes.size(), 'a')) == bytes.size());
+    other.close();
+    detectors.link("detector", QUrl::fromLocalFile(stranger));
+    CHECK(until(settled) && detectors.error().contains("player-languages.tar") && detectors.resolve("detector").path.isEmpty());
+    QFile published(genuine);
+    CHECK(published.open(QFile::WriteOnly) && published.write(bytes) == bytes.size());
+    published.close();
+    detectors.link("detector", QUrl::fromLocalFile(genuine));
+    CHECK(until(settled) && detectors.error().isEmpty() && detectors.resolve("detector").path == genuine);
+    detectors.remove("detector");
+    CHECK(detectors.resolve("detector").path.isEmpty() && QFileInfo::exists(genuine));
+    // A version that isn't published yet has no file to download.
+    answer = "HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n";
+    detectors.download("detector", false);
+    CHECK(until(settled) && detectors.error().contains("isn’t online") && detectors.resolve("detector").path.isEmpty());
+    answer.clear();
+    // Offline, Player says so and that's all.
+    {
+        auto unreachable = languages;
+        QTcpServer closed;
+        CHECK(closed.listen(QHostAddress::LocalHost, 0));
+        unreachable.models[0].url.setPort(closed.serverPort());
+        closed.close();
+        TranscriptionModels offline(network, dir.filePath("languages"), {}, unreachable);
+        offline.download("detector", false);
+        CHECK(until([&] { return !offline.busy(); }) && offline.error().contains("connection") && offline.resolve("detector").path.isEmpty());
+        CHECK(QDir(dir.filePath("languages")).entryList(QDir::Files | QDir::Hidden).isEmpty());
+    }
+    // A newer or damaged file doesn't get in, however it's named.
+    body = QByteArray(bytes.size(), 'b');
+    detectors.download("detector", false);
+    CHECK(until(settled) && !detectors.error().isEmpty() && detectors.resolve("detector").path.isEmpty());
+    body = bytes;
+    detectors.download("detector", false);
+    CHECK(until(settled) && detectors.error().isEmpty() && detectors.resolve("detector").sha == digest);
+    detectors.remove("detector");
+    CHECK(QDir(dir.filePath("languages")).entryList(QDir::Files).isEmpty());
     return 0;
 }

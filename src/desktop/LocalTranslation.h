@@ -1,6 +1,7 @@
 #pragma once
 #include "MediaProcess.h"
 #include "PlaybackStore.h"
+#include "LanguageDetector.h"
 #include "TranscriptionModels.h"
 #include <functional>
 
@@ -17,8 +18,10 @@ class LocalTranslation final : public QObject {
     Q_PROPERTY(bool resultSelected READ resultSelected NOTIFY changed)
 public:
     using Attach = std::function<bool(const GeneratedSubtitle &, bool)>;
+    // The language detector, or nothing while it isn't downloaded.
+    using Detector = std::function<const LanguageDetector *()>;
     LocalTranslation(TranscriptionModels &models, const PlaybackRecord &record, Attach attach,
-                     QString helper = {}, QString cache = {});
+                     QString helper = {}, QString cache = {}, Detector detector = {});
     ~LocalTranslation() override;
     void setSource(const QString &video, const QVariantList &tracks);
     void subtitleChosen();
@@ -36,8 +39,14 @@ public:
     // Leaves the track, but stops offering it as the latest result.
     void forget() { last = {}; emit changed(); }
     bool saved() const { return !last.path.isEmpty() && last.path != last.cache; }
-    // The model has to be on disk already.
-    void start(const QVariantMap &track, const QString &from, const QString &to, bool select = true);
+    const LanguageDetector *detector() const { return find ? find() : nullptr; }
+    // The model has to be on disk already. A certain language was heard or chosen by hand.
+    // Otherwise it's what the track says, and the text itself decides if Player can tell.
+    void start(const QVariantMap &track, const QString &from, const QString &to, bool select = true, bool certain = false);
+    // The language the text seems to be in, from the last job.
+    QString detected() const { return written; }
+    // The last job stopped because nobody knows the language, or the label and the text disagree.
+    bool needsLanguage() const { return ask; }
     Q_INVOKABLE void cancel();
     Q_INVOKABLE void saveBeside();
     Q_INVOKABLE void saveTo(const QUrl &folder);
@@ -50,7 +59,9 @@ private:
     const PlaybackRecord &record;
     const Attach attach;
     const QString helper, cache;
-    QString media, message, failure;
+    const Detector find;
+    QString media, message, failure, written;
+    bool ask = false;
     QVariantMap selected;
     GeneratedSubtitle last;
     std::unique_ptr<Job> job;
@@ -59,5 +70,7 @@ private:
     void stop(const QString &reason = {});
     void prepare();
     void translate(const QByteArray &source);
+    // Sets the language of the text. False if there's nothing to translate, or no telling.
+    bool identify();
     void finish();
 };

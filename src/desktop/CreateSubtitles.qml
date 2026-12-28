@@ -55,6 +55,10 @@ PanelPopup {
         function onCreated() { panel.showResult = true }
     }
     Connections {
+        target: languageModels
+        function onChanged() { if (panel.visible && !languageModels.busy) creation.identify() }
+    }
+    Connections {
         target: prefs
         function onSubtitleLanguageChanged() { if (!creation.busy) creation.reset() }
     }
@@ -142,6 +146,24 @@ PanelPopup {
                             onChosen: index => {
                                 const at = creation.transcribes ? index : index - 1
                                 creation.language = at < 0 ? "auto" : panel.languages[at].code
+                            }
+                        }
+                        Column {
+                            id: detector
+                            objectName: "createDetector"
+                            readonly property var file: languageModels.items[0]
+                            visible: !creation.transcribes && creation.language === "auto" && !file.managed && !file.link
+                            width: parent.width; spacing: 8
+                            SettingsText {
+                                secondary: true
+                                text: languageModels.busy ? languageModels.status : languageModels.error ||
+                                    qsTr("Player can find out the language by itself. It needs a one-time download from %1 (%2).").arg(detector.file.host).arg(detector.file.size)
+                            }
+                            SettingsButton {
+                                objectName: "createDetectorDownload"
+                                enabled: !languageModels.busy
+                                height: 25; text: qsTr("Download language detector")
+                                onClicked: languageModels.download(detector.file.id, false)
                             }
                         }
                         Item {

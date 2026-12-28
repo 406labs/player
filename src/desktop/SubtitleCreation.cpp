@@ -1,8 +1,10 @@
 #include "SubtitleCreation.h"
 #include "SubtitleLanguage.h"
+#include "SubtitleSource.h"
 #include "SystemMemory.h"
 #include "TrackPreferences.h"
 #include "TranscriptionLanguage.h"
+#include "TranslationCues.h"
 #include "MediaExtraction.h"
 #include <QFileInfo>
 #include <QRegularExpression>
@@ -54,6 +56,47 @@ SubtitleCreation::SubtitleCreation(LocalTranscription &transcription, LocalTrans
     reset();
 }
 
+SubtitleCreation::~SubtitleCreation() { MediaExtraction::stop(reader); }
+
+bool SubtitleCreation::identify() {
+    if (reader) return true;
+    if (job || !translation.detector()) return false;
+    for (const auto &entry : std::as_const(subtitles)) {
+        const auto fields = entry.toMap();
+        const auto key = fields.value("key").toString();
+        if (!languageOf(fields).isEmpty() || written.contains(key) || partial(fields) || !LocalTranslation::issue(media, fields).isEmpty()) continue;
+        SubtitleSource::extract(this, reader, MediaExtraction::input(media, fields, false), fields, [this, key](const QByteArray &srt, const QByteArray &) {
+            TranslationCues cues;
+            const auto *detector = translation.detector();
+            learn(key, detector && cues.read(srt) ? detector->detect(cues.lines()) : QString());
+            if (!chosen && spoken.isEmpty()) from = suggestedSource();
+            if (identify()) return;
+            emit changed();
+            emit identified();
+        });
+        emit changed();
+        return true;
+    }
+    return false;
+}
+
+void SubtitleCreation::learn(const QString &key, const QString &language) {
+    written.insert(key, language);
+    relabel();
+}
+
+void SubtitleCreation::relabel() {
+    for (auto &entry : subtitles) {
+        auto fields = entry.toMap();
+        const auto language = written.value(fields.value("key").toString());
+        if (language.isEmpty()) continue;
+        if (languageOf(fields).isEmpty()) fields["lang"] = language;
+        else if (languageOf(fields) != language) fields["disputed"] = true;
+        fields["detected"] = language;
+        entry = fields;
+    }
+}
+
 QVariantMap SubtitleCreation::track(const QString &key) const {
     for (const auto &entry : subtitles)
         if (const auto fields = entry.toMap(); fields.value("key") == key) return fields;
@@ -68,15 +111,19 @@ void SubtitleCreation::setMedia(const QString &video, bool hasVideo, const QVari
     media = path;
     audio = heard;
     subtitles = texts;
-    if (another) clear();
+    // Tracks of different videos can have the same key.
+    if (another) { clear(); return; }
+    relabel();
     // Downloads for a job nobody can see the source of any more.
-    else if (retuned && job && job->source == audioSource && (job->step == Step::Wait || job->step == Step::Download)) stop();
+    if (retuned && job && job->source == audioSource && (job->step == Step::Wait || job->step == Step::Download)) stop();
     const bool gone = !transcribes() && track(from).isEmpty();
-    if (!job && (another || retuned || gone || shown != MediaExtraction::selectedTrack(subtitles).value("key"))) reset();
+    if (!job && (retuned || gone || shown != MediaExtraction::selectedTrack(subtitles).value("key"))) reset();
     else emit changed();
 }
 
 void SubtitleCreation::clear() {
+    MediaExtraction::stop(reader);
+    written.clear();
     stop();
     askLanguage = false;
     reset();
@@ -91,6 +138,7 @@ void SubtitleCreation::subtitleChosen() {
 void SubtitleCreation::reset() {
     spoken.clear();
     picked.clear();
+    chosen = false;
     to = suggestedTarget();
     from = suggestedSource();
     emit changed();
@@ -118,7 +166,8 @@ void SubtitleCreation::refresh() {
     translators.refresh();
     // After a failure, keep the choices for another try.
     if (!job && failure.isEmpty()) reset();
-    else emit changed();
+    identify();
+    emit changed();
 }
 
 QString SubtitleCreation::suggestedSource() const {
@@ -192,6 +241,7 @@ void SubtitleCreation::setTarget(const QString &code) {
 void SubtitleCreation::setSource(const QString &key) {
     if (job || key == from) return;
     from = key;
+    chosen = true;
     spoken.clear();
     keepTarget();
     failure.clear();
@@ -199,21 +249,34 @@ void SubtitleCreation::setSource(const QString &key) {
 }
 
 QVariantList SubtitleCreation::languages() const {
-    return transcribes() ? transcription.languages() : translation.languages();
+    if (transcribes()) return transcription.languages();
+    // The model manages some languages without knowing their names, and Player can take one for a similar one.
+    auto codes = SubtitleLanguage::translationCodes();
+    auto others = translation.detector() ? translation.detector()->languages() : QStringList{};
+    others << languageOf(track(from));
+    for (const auto &code : std::as_const(others)) if (!code.isEmpty() && !codes.contains(code)) codes << code;
+    std::sort(codes.begin(), codes.end(), [](const auto &a, const auto &b) { return name(a) < name(b); });
+    QVariantList result;
+    for (const auto &code : std::as_const(codes)) result.append(QVariantMap{{"code", code}, {"name", name(code)}});
+    return result;
 }
 
 bool SubtitleCreation::asksLanguage() const {
-    return !from.isEmpty() && (transcribes() || !SubtitleLanguage::translationCodes().contains(languageOf(track(from))));
+    if (from.isEmpty() || transcribes()) return !from.isEmpty();
+    const auto text = track(from);
+    return text.contains("detected") || !SubtitleLanguage::translationCodes().contains(languageOf(text));
 }
 
 QString SubtitleCreation::language() const {
     if (!spoken.isEmpty()) return spoken;
     const auto code = languageOf(transcribes() ? audio : track(from));
+    if (!transcribes() && track(from).contains("disputed")) return QStringLiteral("auto");
     return code.isEmpty() || (!transcribes() && !SubtitleLanguage::translationCodes().contains(code)) ? QStringLiteral("auto") : code;
 }
 
 void SubtitleCreation::setLanguage(const QString &code) {
-    if (job || code == language()) return;
+    // Choosing what the label says already settles it too.
+    if (job || code == spoken || (code == "auto" && language() == "auto")) return;
     spoken = code;
     keepTarget();
     failure.clear();
@@ -237,6 +300,7 @@ bool SubtitleCreation::translates() const { return !transcribes() || language() 
 QString SubtitleCreation::plan() const {
     if (from.isEmpty()) return {};
     const auto code = language();
+    if (!transcribes() && reader && code == "auto") return tr("Player is finding out which language these subtitles are in.");
     if (!transcribes())
         return code == "auto" ? tr("Player will translate these subtitles into %1.").arg(name(to))
                               : tr("Player will translate the %1 subtitles into %2.").arg(name(code), name(to));
@@ -331,9 +395,14 @@ void SubtitleCreation::start(const QStringList &approved) {
     }
     QSettings().setValue("translation/target", to);
     askLanguage = false;
+    // The job looks at the text itself.
+    MediaExtraction::stop(reader);
     job = std::make_unique<Job>();
     job->source = from;
     job->from = language();
+    job->certain = !spoken.isEmpty() && spoken != "auto";
+    // The model gets no name for a language it isn't made for.
+    if (!transcribes() && !SubtitleLanguage::translationCodes().contains(job->from)) job->from = QStringLiteral("auto");
     job->to = to;
     job->model = model();
     job->enhanced = speech.extraPass();
@@ -422,6 +491,7 @@ void SubtitleCreation::advance() {
         for (const auto &entry : std::as_const(subtitles)) {
             const auto fields = entry.toMap();
             if (QFileInfo(fields.value("external").toString()) != QFileInfo(transcription.resultPath())) continue;
+            job->certain = true;
             translate(fields, SubtitleLanguage::translationCodes().contains(heard) ? heard : QStringLiteral("auto"));
             return;
         }
@@ -430,6 +500,8 @@ void SubtitleCreation::advance() {
         const auto reason = translation.error();
         const bool done = reason.isEmpty() && !translation.resultPath().isEmpty();
         const bool kept = !done && !reason.isEmpty() && listens;
+        if (!translation.detected().isEmpty()) learn(job->source, translation.detected());
+        askLanguage = translation.needsLanguage();
         stop(kept ? tr("%1 The %2 subtitles were kept.").arg(reason, name(transcription.resultLanguage())) : reason);
         if (!done) return;
         if (!listens) transcription.forget();
@@ -444,7 +516,7 @@ void SubtitleCreation::transcribe() {
 
 void SubtitleCreation::translate(const QVariantMap &track, const QString &language) {
     begin(Step::Translate);
-    translation.start(track, language, job->to, job->select);
+    translation.start(track, language, job->to, job->select, job->certain);
 }
 
 void SubtitleCreation::cancel() {

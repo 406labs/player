@@ -31,6 +31,7 @@ tools=$work/squashfs-root/usr/bin
 "$tools/player-whisper" --version
 "$tools/player-translate" --version
 test -s "$work/squashfs-root/usr/share/doc/player/translate-LICENSE.txt"
+test -s "$work/squashfs-root/usr/share/doc/player/language-LICENSE.txt"
 test -s "$work/squashfs-root/usr/share/doc/player/whisper-LICENSE.txt"
 test -s "$work/squashfs-root/usr/share/doc/player/NotoSansCJK-LICENSE.txt"
 test -s "$work/squashfs-root/usr/share/player/NotoSansCJK-Regular.ttc"

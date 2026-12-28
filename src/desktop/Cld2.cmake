@@ -60,6 +60,8 @@ function(player_cld2)
     # It was written for C++03, and its warnings aren't ours to fix.
     set_target_properties(cld2 PROPERTIES AUTOMOC OFF CXX_STANDARD 11)
     target_compile_options(cld2 PRIVATE -w -Wno-narrowing)
-    set(cld2_notice "${source}/LICENSE" PARENT_SCOPE)
 endfunction()
 player_cld2()
+
+configure_file(language/LICENSE.txt language-LICENSE.txt COPYONLY)
+set(language_notice "${CMAKE_CURRENT_BINARY_DIR}/language-LICENSE.txt")

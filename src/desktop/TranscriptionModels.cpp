@@ -242,6 +242,7 @@ QVariantList TranscriptionModels::items() const {
                        : !catalog.faster.isEmpty() && m.id == faster() ? tr("Used for Faster") : QString();
         const auto bytes = ready && file.sha != m.sha ? QFileInfo(file.path).size() : m.bytes;
         list.append(QVariantMap{{"id", m.id}, {"name", m.name}, {"detail", m.detail}, {"size", sizeLabel(bytes)},
+                                {"host", m.url.host() == "github.com" ? "GitHub" : "Hugging Face"}, {"suffix", QFileInfo(m.url.fileName()).suffix()},
                                 {"candidate", candidate}, {"ready", ready}, {"managed", managed}, {"link", linked}, {"availability", availability},
                                 {"inUse", locked(m.id)}, {"detector", m.detector}, {"update", update},
                                 {"stored", stored}, {"storedSize", stored > 0 ? sizeLabel(stored) : QString()},
@@ -299,6 +300,17 @@ void TranscriptionModels::link(const QString &id, const QUrl &url) {
     if (stamp.isEmpty()) { stop(tr("Choose a readable model file.")); return; }
     if (!resolve(id).path.isEmpty() && QSettings().value(key(id) + "link").toString().isEmpty()) {
         stop(tr("Remove the downloaded model before linking a different file."));
+        return;
+    }
+    if (model->family.isEmpty()) {
+        QFile file(path);
+        QCryptographicHash found(QCryptographicHash::Sha256);
+        if (file.size() != model->bytes || !file.open(QFile::ReadOnly) || !found.addData(&file) || found.result().toHex() != model->sha)
+            stop(tr("Choose the original %1 file. Player couldn’t verify this copy.").arg(model->url.fileName()));
+        else {
+            remember(id, {path, model->sha, stamp}, true);
+            stop();
+        }
         return;
     }
     message = tr("Checking %1…").arg(model->name);
@@ -439,7 +451,12 @@ void TranscriptionModels::nextDownload() {
         reply = nullptr;
         result->deleteLater();
         const auto &m = *find(active);
-        if (result->error() || result->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() != 200) {
+        const int status = result->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        if (status == 404) {
+            stop(tr("%1 isn’t online yet, or not any more. If you have the file, link it in Settings.").arg(m.url.fileName()));
+            return;
+        }
+        if (result->error() || status != 200) {
             stop(tr("Download interrupted. Check your connection and retry."));
             return;
         }

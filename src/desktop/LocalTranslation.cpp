@@ -28,16 +28,17 @@ struct LocalTranslation::Job {
     QVariantMap track;
     QString fingerprint, from, to, modelId;
     TranscriptionModels::File model;
-    bool select = true;
+    bool select = true, certain = false;
     TranslationCues cues;
     std::unique_ptr<QTemporaryDir> stage;
 };
 
 LocalTranslation::LocalTranslation(TranscriptionModels &catalog, const PlaybackRecord &record, Attach attach,
-                                   QString helper, QString cache)
+                                   QString helper, QString cache, Detector detector)
     : models(catalog), record(record), attach(std::move(attach)),
       helper(helper.isEmpty() ? WhisperProtocol::executable("player-translate") : helper),
-      cache(cache.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + "/Translations" : cache) {
+      cache(cache.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + "/Translations" : cache),
+      find(std::move(detector)) {
     connect(qApp, &QCoreApplication::aboutToQuit, this, &LocalTranslation::clear);
 }
 
@@ -67,6 +68,8 @@ void LocalTranslation::subtitleChosen() {
 void LocalTranslation::clear() {
     media.clear();
     selected.clear();
+    written.clear();
+    ask = false;
     last = {};
     stop();
 }
@@ -112,8 +115,10 @@ void LocalTranslation::stop(const QString &reason) {
     emit changed();
 }
 
-void LocalTranslation::start(const QVariantMap &track, const QString &from, const QString &to, bool select) {
+void LocalTranslation::start(const QVariantMap &track, const QString &from, const QString &to, bool select, bool certain) {
     if (busy()) return;
+    written.clear();
+    ask = false;
     if (const auto reason = issue(media, track); !reason.isEmpty()) { stop(reason); return; }
     if (!translationCodes().contains(to) || (from != "auto" && !translationCodes().contains(from)) || from == to) {
         stop(tr("Choose a different target language."));
@@ -127,6 +132,7 @@ void LocalTranslation::start(const QVariantMap &track, const QString &from, cons
     job = std::make_unique<Job>();
     job->track = track;
     job->select = select;
+    job->certain = certain;
     job->fingerprint = source;
     job->from = from;
     job->to = to;
@@ -149,8 +155,38 @@ void LocalTranslation::prepare() {
     emit changed();
 }
 
+bool LocalTranslation::identify() {
+    const auto *detector = this->detector();
+    if (!detector) return true;
+    const auto lines = job->cues.lines();
+    if (!job->certain) {
+        using TranscriptionLanguage::name;
+        written = detector->detect(lines);
+        const auto label = TranscriptionLanguage::tag(job->track.value("lang").toString());
+        if (label.isEmpty() ? written.isEmpty() : !written.isEmpty() && written != label && detector->languages().contains(label)) {
+            // Either of them can be wrong. The detector has no say about languages it doesn't know.
+            ask = true;
+            stop(label.isEmpty() ? tr("Player couldn’t tell which language these subtitles are in. Choose it and try again.")
+                                 : tr("These subtitles are labeled %1, but they look like %2. Choose the language and try again.").arg(name(label), name(written)));
+            return false;
+        }
+        if (label.isEmpty()) job->from = translationCodes().contains(written) ? written : QStringLiteral("auto");
+        if (written == job->to) {
+            stop(tr("These subtitles are already in %1.").arg(name(job->to)));
+            return false;
+        }
+    }
+    // Films can have scenes in the wanted language already.
+    QList<bool> kept;
+    for (const auto &language : detector->each(lines)) kept << (language == job->to);
+    // Someone who says that these are in another language knows better.
+    if (kept.count(true) * 2 <= kept.size()) job->cues.keep(kept);
+    return true;
+}
+
 void LocalTranslation::translate(const QByteArray &source) {
     if (!job->cues.read(source)) { stop(tr("No readable subtitle text. Choose a different track.")); return; }
+    if (!identify()) return;
     job->stage = std::make_unique<QTemporaryDir>(QDir::tempPath() + "/player-translate-XXXXXX");
     const auto data = job->cues.request();
     QFile input(job->stage->filePath("source.json"));

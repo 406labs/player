@@ -69,11 +69,12 @@ include(Translation.cmake)
 include(Cld2.cmake)
 add_library(transcription-models STATIC TranscriptionModels.cpp ModelCatalog.cpp WhisperProcess.h)
 target_link_libraries(transcription-models PUBLIC Qt6::Network media-process)
+set_source_files_properties(ModelCatalog.cpp PROPERTIES COMPILE_DEFINITIONS "PLAYER_QT_VERSION=\"${PLAYER_QT_VERSION}\"")
 add_library(local-transcription STATIC LocalTranscription.cpp LocalTranslation.cpp TranslationCues.cpp SubtitleCreation.cpp SubtitleQueue.cpp
     SubtitleTurn.h VideoTracks.cpp SystemMemory.cpp)
-target_link_libraries(local-transcription PUBLIC transcription-models transcription-cues media-process)
-add_library(language-detector STATIC LanguageDetector.cpp LanguageModel.cpp)
-target_link_libraries(language-detector PUBLIC Qt6::Core PRIVATE cld2)
+target_link_libraries(local-transcription PUBLIC transcription-models transcription-cues media-process language-detector)
+add_library(language-detector STATIC LanguageDetector.cpp LanguageModel.cpp LanguageDownload.cpp)
+target_link_libraries(language-detector PUBLIC transcription-models PRIVATE cld2)
 if(BUILD_TESTING)
     add_executable(language-detector-tests LanguageDetectorTests.cpp)
     target_link_libraries(language-detector-tests PRIVATE language-detector)
@@ -347,11 +348,13 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # Minimal Debian installations can exclude all documentation except copyright.
     file(READ "${CMAKE_CURRENT_BINARY_DIR}/whisper-LICENSE.txt" whisper_notice)
     file(READ "${translation_notice}" translate_notice)
+    file(READ "${language_notice}" detector_notice)
     file(CONFIGURE OUTPUT copyright CONTENT [=[Player — https://github.com/406labs/player
 GPL-3.0-or-later. See /usr/share/common-licenses/GPL-3 for the full license.
 
 @whisper_notice@
 @translate_notice@
+@detector_notice@
 @cjk_notice@]=] @ONLY)
     install(FILES "${CMAKE_CURRENT_BINARY_DIR}/copyright" DESTINATION share/doc/player)
     install(FILES linux/player-audio.thumbnailer DESTINATION share/thumbnailers)
@@ -515,8 +518,8 @@ if(APPLE)
             add_test(NAME mac-bundle COMMAND "${PLAYER_PYTHON}" "${CMAKE_CURRENT_SOURCE_DIR}/macos/test_bundle.py")
         endif()
         set(whisper_notice "${CMAKE_CURRENT_BINARY_DIR}/whisper-LICENSE.txt")
-        target_sources(player-qt PRIVATE "${whisper_notice}" "${translation_notice}")
-        set_source_files_properties("${whisper_notice}" "${translation_notice}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+        target_sources(player-qt PRIVATE "${whisper_notice}" "${translation_notice}" "${language_notice}")
+        set_source_files_properties("${whisper_notice}" "${translation_notice}" "${language_notice}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
         if(NOT PLAYER_QT_ICON)
             set(PLAYER_QT_ICON "${CMAKE_CURRENT_BINARY_DIR}/Player.icns")
             # The bundle shows the badged icon and also carries the clean one, which Player.app keeps.

@@ -1,3 +1,4 @@
+#include "SimulatedDetector.h"
 #include "SimulatedHelper.h"
 #include "SubtitleQueue.h"
 #include <QCoreApplication>
@@ -294,6 +295,51 @@ int main(int argc, char **argv) {
     speech.download({"small"});
     queue.add({japanese}, choice);
     CHECK(until(done) && item(japanese).state == State::Ready && !speech.resolve("small").path.isEmpty() && !overlap);
+
+    // With the language detector, subtitles without a language are worth more than the audio.
+    {
+        const auto written = path("Tides 7.mkv"), already = path("Tides 8.mkv"), wrong = path("Tides 9.mkv"), brief = path("Tides 10.mkv");
+        for (const auto &video : {written, already, wrong, brief}) CHECK(QFile::copy(japanese, video));
+        CHECK(writeFile(path("Tides 7.srt"), testSubtitles(QStringList(8, "en"))) && writeFile(path("Tides 8.srt"), testSubtitles(QStringList(8, "es"))));
+        CHECK(writeFile(path("Tides 9.en.srt"), testSubtitles(QStringList(8, "es"))) && writeFile(path("Tides 10.srt"), testSubtitles({"en", "en"})));
+        bool installed = true;
+        setup.detector = [&] { return installed ? testDetector() : nullptr; };
+        SubtitleQueue smart(speech, translators, turn, setup);
+        const auto state = [&](const QString &video) {
+            for (const auto &entry : smart.items()) if (entry.file == video) return entry;
+            return SubtitleQueue::Item{};
+        };
+        const auto finished = [&] { return !smart.active(); };
+        smart.add({written, already, wrong, brief}, choice);
+        CHECK(until(finished) && state(written).state == State::Ready && saved(written) == QStringList{"Spanish · Translated from English"});
+        CHECK(state(already).state == State::Skipped && state(already).note.contains("Spanish") && saved(already).isEmpty());
+        // A label that doesn't match the text waits for an answer. The others continue.
+        CHECK(state(wrong).state == State::Failed && state(wrong).needsLanguage && state(wrong).note.contains("labeled English") && saved(wrong).isEmpty());
+        smart.retry(wrong, "es");
+        CHECK(until(finished) && state(wrong).state == State::Skipped && state(wrong).note.contains("Spanish") && saved(wrong).isEmpty());
+        smart.retry(wrong, "en");
+        CHECK(until(finished) && state(wrong).state == State::Ready && saved(wrong) == QStringList{"Spanish · Translated from English"});
+        CHECK(state(brief).state == State::Ready && saved(brief) == QStringList({"Japanese · Transcribed", "Spanish · Translated from Japanese"}));
+        // Asking for a language finds it, whatever the label says.
+        CHECK(forget(written));
+        choice.source = "en";
+        smart.add({written, already}, choice);
+        CHECK(until(finished) && state(written).state == State::Ready && state(already).state == State::Skipped && state(already).note.contains("English"));
+        choice.source.clear();
+        // Stopping while Player is still reading.
+        CHECK(forget(written));
+        bool stopped = false;
+        const auto early = QObject::connect(&smart, &SubtitleQueue::changed, &app, [&] {
+            if (!stopped && state(written).state == State::Working) { stopped = true; QMetaObject::invokeMethod(&smart, &SubtitleQueue::stop, Qt::QueuedConnection); }
+        });
+        smart.add({written, already}, choice);
+        CHECK(until([&] { return stopped && finished(); }) && state(written).state == State::Stopped && saved(written).isEmpty());
+        QObject::disconnect(early);
+        // Without the detector, the audio is the safer choice.
+        installed = false;
+        smart.add({written}, choice);
+        CHECK(until(finished) && saved(written) == QStringList({"Japanese · Transcribed", "Spanish · Translated from Japanese"}));
+    }
 
     // Results that can't be saved with their video aren't reported as ready.
     CHECK(forget(japanese));
