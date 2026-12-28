@@ -2,6 +2,7 @@
 #include "EpisodeAudio.h"
 #include <QHash>
 #include <QObject>
+#include <QSet>
 #include <QThreadPool>
 #include <QVariantList>
 
@@ -19,7 +20,8 @@ class Segments final : public QObject {
     Q_PROPERTY(bool hasBreaks READ hasBreaks NOTIFY rangesChanged)
     Q_PROPERTY(QVariantList ranges READ ranges NOTIFY rangesChanged)
 public:
-    explicit Segments(Playback &p, bool headless);
+    // Without a folder for the saved data, nothing is saved and no episode is prepared.
+    Segments(Playback &p, const QString &root);
     ~Segments() override;
     QString used() const;
     // What kind of segment is playing: 1 intro, 2 outro, 4 break, or 0.
@@ -35,6 +37,15 @@ public:
     Q_INVOKABLE void reset();
     // Smoke tests give the times themselves, because their videos are too short to compare.
     void assume(const QString &path, const QList<EpisodeAudio::Segment> &known);
+    // The marks come up together once the results are settled, not one by one with each episode that is read.
+    void receive(const QList<EpisodeAudio::Segment> &segments, bool settled);
+    // While a job of the user's runs, no episode is prepared.
+    void setBusy(bool value);
+    bool isBusy() const { return busy; }
+    // The next episode, while its segments are found in the background.
+    QString preparing() const { return prepared; }
+    // Whether anything is still read or compared in the background, also when nothing waits for it any more.
+    bool working() const { return queue.activeThreadCount() > 0; }
 signals:
     void activeChanged();
     void rangesChanged();
@@ -43,18 +54,30 @@ signals:
     void usedChanged();
 private:
     void detect();
+    void prepareNext();
+    unsigned restart();
     void update();
+    bool correct(const EpisodeAudio::Segment &segment);
     void maintain(bool clearAll);
     bool visible(const EpisodeAudio::Segment &segment) const;
     EpisodeAudio::Span range(const EpisodeAudio::Segment &segment) const;
-    bool plays(const EpisodeAudio::Segment &segment) const;
+    bool plays(const EpisodeAudio::Segment &segment, bool early) const;
     Playback &player;
     QString cache, older, key, dismissalKey;
-    std::atomic_uint generation{0};
+    std::atomic_uint generation{0}, preparation{0};
     QThreadPool queue;
-    QList<EpisodeAudio::Segment> found;
+    // What is shown, and the latest results.
+    QList<EpisodeAudio::Segment> found, latest;
     QHash<QString, QList<EpisodeAudio::Segment>> assumed;
     EpisodeAudio::Segment playing;
+    // The track that was compared, and the episodes that were already prepared. Each gets one try, so a sleeping drive
+    // isn't woken again and again.
+    EpisodeAudio::Track track;
+    QSet<QString> tried;
+    QString prepared;
+    bool ready = false, busy = false;
+    // The audio track in the file that was selected when it was looked at, or -1.
+    int stream = -1;
     // Times inside the breaks that are hidden, and inside the segments that were skipped.
     QVariantList breaks, skipped;
     double delay = 0;

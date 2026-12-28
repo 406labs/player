@@ -352,7 +352,8 @@
                 creation->setLanguage("en");
                 QMetaObject::invokeMethod(item("createStart"), "clicked");
                 if (!until("progress over video with no modal", [&] {
-                    return creation->busy() && creation->progress() >= 0 && item("generationDismiss")->isVisible() && !showing();
+                    return creation->busy() && creation->progress() >= 0 && item("generationDismiss")->isVisible() && !showing() &&
+                           qobject_cast<Segments *>(context->contextProperty("segments").value<QObject *>())->isBusy();
                 })) return false;
                 if (!output.isEmpty()) capture().save(output + ".pill.png");
                 qunsetenv("PLAYER_TEST_WAIT");

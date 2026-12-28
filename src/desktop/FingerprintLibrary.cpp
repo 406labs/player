@@ -141,6 +141,20 @@ static bool writePrint(const QString &root, const Print &print) {
     return store(QDir(root).filePath(printName(print.source)),object);
 }
 
+static QJsonObject encode(const View &view) {
+    QJsonArray times, cuts;
+    for (const double time : view.times) times.append(time);
+    for (const auto &cut : view.cuts) cuts.append(QJsonArray{cut.time,cut.amount});
+    return {{"span",encode(view.span)},{"times",times},{"cuts",cuts},{"frames",QString::fromLatin1(view.frames.toBase64())}};
+}
+static View decodeView(const QJsonObject &o) {
+    View view{decodeSpan(o["span"]),{},{},QByteArray::fromBase64(o["frames"].toString().toLatin1())};
+    for (const auto &time : o["times"].toArray()) view.times.append(time.toDouble());
+    for (const auto &cut : o["cuts"].toArray()) view.cuts.append({cut[0].toDouble(),cut[1].toDouble()});
+    return length(view.span) > 0 && view.frames.size() == view.times.size()*View::size &&
+           std::is_sorted(view.times.cbegin(),view.times.cend()) ? view : View{};
+}
+
 static Theme readTheme(const QString &file) {
     const auto o = load(file);
     Theme theme{file,decodePart(o),decodeSpan(o["interval"]),{},{}};
@@ -149,7 +163,8 @@ static Theme readTheme(const QString &file) {
         Member m{decode(object),{}};
         for (const auto &p : object["places"].toArray()) {
             const auto place = p.toObject();
-            m.places.append({decodeSpan(place["span"]),place["bits"].toDouble(32),place["strong"].toBool(),decodeSpan(place["visual"])});
+            m.places.append({decodeSpan(place["span"]),place["bits"].toDouble(32),place["strong"].toBool(),
+                             decodeSpan(place["edges"]),place["settled"].toBool()});
             if (!within(m.places.last().span,m.source.duration)) return {};
         }
         if (!valid(m.source) || m.places.isEmpty()) return {};
@@ -168,7 +183,8 @@ static bool writeTheme(const Theme &theme) {
         auto object = encode(m.source);
         QJsonArray places;
         for (const auto &p : m.places)
-            places.append(QJsonObject{{"span",encode(p.span)},{"bits",p.bits},{"strong",p.strong},{"visual",encode(p.visual)}});
+            places.append(QJsonObject{{"span",encode(p.span)},{"bits",p.bits},{"strong",p.strong},
+                                      {"edges",encode(p.exact)},{"settled",p.compared}});
         object.insert("places",places);
         members.append(object);
     }
@@ -232,6 +248,31 @@ void Library::save(Theme &theme) const {
     writeTheme(theme);
 }
 
+static QString viewsFile(const QString &root, const Recording &r) { return QDir(root).filePath(fileKey(r)+".views"); }
+QList<View> Library::views(const Recording &r) const {
+    if (const auto it = seen.constFind(r.path); it != seen.cend()) return *it;
+    QList<View> all;
+    const auto o = root.isEmpty() ? QJsonObject{} : load(viewsFile(root,r));
+    if (o["path"].toString() == r.path && o["size"].toInteger() == r.size && o["modified"].toInteger() == r.modified)
+        for (const auto &item : o["views"].toArray())
+            if (const auto view = decodeView(item.toObject()); !view.times.isEmpty()) all.append(view);
+    if (!all.isEmpty()) setTime(viewsFile(root,r),QDateTime::currentDateTimeUtc());
+    return *seen.insert(r.path,all);
+}
+
+void Library::save(const Recording &r, View view) {
+    auto all = views(r);
+    // Every other episode asks for the same place a little earlier or later.
+    for (int i = int(all.size()); i--;)
+        if (all[i].span.first <= view.span.second && view.span.first <= all[i].span.second) view = view.joined(all.takeAt(i));
+    all.append(view);
+    seen.insert(r.path,all);
+    if (root.isEmpty()) return;
+    QJsonArray items;
+    for (const auto &v : std::as_const(all)) items.append(encode(v));
+    store(viewsFile(root,r),{{"path",r.path},{"size",r.size},{"modified",r.modified},{"views",items}});
+}
+
 bool Library::usable(const Recording &r, double time) const {
     const auto key = identityKey(r.path,r.size,r.modified);
     auto it = dismissed.constFind(key);
@@ -261,8 +302,7 @@ static bool convertTheme(const QJsonObject &o, bool ending, const QString &name,
         const Span span{object["start"].toDouble(),object["end"].toDouble()};
         if (!valid(m.source) || !within(span,m.source.duration)) return true;
         // Only a near-perfect match could make a theme of two files.
-        m.places.append({span,theme.members.isEmpty() ? 0. : 32.,required == 2 && theme.members.size() < 2,
-                         {object["visualStart"].toDouble(),object["visualEnd"].toDouble()}});
+        m.places.append({span,theme.members.isEmpty() ? 0. : 32.,required == 2 && theme.members.size() < 2,{}});
         theme.members.append(m);
         if (!shows.contains(m.source.episode.show)) shows.append(m.source.episode.show);
     }
@@ -334,6 +374,7 @@ qint64 trim(const QString &cache, qint64 limit, const QString &older) {
     };
     keep(cache,{"*.theme"});
     keep(cache,{"*.print"});
+    keep(cache,{"*.views"});
     keep(older,{"*.sig","*.window","*.theme"});
     if (!limit && !cache.isEmpty()) QFile::remove(QDir(cache).filePath("converted.json"));
     return used;

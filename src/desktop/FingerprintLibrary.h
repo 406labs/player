@@ -1,4 +1,5 @@
 #pragma once
+#include "SegmentPicture.h"
 #include "SegmentRules.h"
 #include <QFileInfo>
 #include <QHash>
@@ -33,7 +34,8 @@ struct Place {
     Span span;
     double bits = 0;     // From the theme's own words.
     bool strong = true;
-    Span visual;         // After comparing pictures. Empty before that.
+    Span exact;          // After looking at the picture. Empty before that.
+    bool compared = false; // Whether that included the picture of other episodes, or none of them could help.
 };
 struct Member {
     Recording source;
@@ -63,6 +65,9 @@ public:
     void add(const Print &print);
     void save(const Print &print) const;
     void save(Theme &theme) const;
+    // The picture around the segments of this file.
+    QList<View> views(const Recording &file) const;
+    void save(const Recording &file, View view);
     // Whether it counts as evidence for a segment at this time. It doesn't after its segment was
     // dismissed, or when another file has taken its place.
     bool usable(const Recording &recording, double time) const;
@@ -70,5 +75,6 @@ private:
     QString root, prefix;
     Episode episode;
     mutable QHash<QString,int> dismissed; // -1 for a replaced file.
+    mutable QHash<QString,QList<View>> seen; // By path.
 };
 }

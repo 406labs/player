@@ -57,6 +57,15 @@ Kind kindOf(Span segment, double duration) {
     return segment.first < duration*3/4 ? Kind::Break : Kind::Outro;
 }
 
+void separate(QList<Segment> &segments) {
+    for (int i = 1; i < segments.size(); ++i) {
+        auto &before = segments[i-1], &after = segments[i];
+        if (before.span.second <= after.span.first) continue;
+        if (after.startCut && !before.endCut) { before.span.second = after.span.first; before.endCut = true; }
+        else { after.span.first = before.span.second; after.startCut = before.endCut; }
+    }
+}
+
 bool accepted(const QString &path, const Episode &episode, Kind kind, double seconds, const QList<Vote> &votes) {
     if (seconds < shortest) return false;
     const bool brief = seconds < longEnough;
@@ -81,7 +90,8 @@ bool accepted(const QString &path, const Episode &episode, Kind kind, double sec
         const auto add = [&](const Count &count) { present += count.present; strong |= count.strong; };
         std::for_each(numbered.cbegin(),numbered.cend(),add);
         std::for_each(unnumbered.cbegin(),unnumbered.cend(),add);
-        // An episode can replay a long scene of the previous one, so a break always needs two others.
+        // An episode can replay a long scene of another one at the same place, such as a film the characters watch
+        // again, so a break always needs two others.
         return present >= 2 || (strong && kind != Kind::Break);
     }
 

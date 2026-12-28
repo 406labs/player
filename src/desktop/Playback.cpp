@@ -827,9 +827,9 @@ int Playback::autoplayFollowing(QString *path) const {
 }
 void Playback::updateFollowing() {
     if (loaded && episode >= 0) sleep.setFollowing(autoplayFollowing(nullptr));
-    updateLoudnessNext();
+    updateUpcoming();
 }
-void Playback::updateLoudnessNext() {
+void Playback::updateUpcoming() {
     // A file still loading keeps what was wanted, so a measurement of it isn't cancelled first.
     if (!loaded) return;
     QString path;
@@ -843,6 +843,9 @@ void Playback::updateLoudnessNext() {
             path = QFileInfo(file).dir().filePath(episodes.at(nextIndex));
     }
     loudness.setNext(path);
+    if (upcoming == path) return;
+    upcoming = path;
+    emit upcomingChanged();
 }
 int Playback::loudnessStream(int trackId) const {
     for (const auto &track : std::as_const(audioTracks)) {
@@ -1276,6 +1279,7 @@ void Playback::resetMedia(const QString &opening) {
     requestedStart = -1;
     episode = previousIndex = nextIndex = -1;
     episodes.clear();
+    upcoming.clear();
     emit tracksChanged();
     emit folderChanged();
 }
@@ -1411,7 +1415,7 @@ void Playback::fileLoaded(std::optional<double> blendStart) {
     else if (equalized) seekTo(0, false, false);
     emit mediaReady();
     loudness.started();
-    updateLoudnessNext();
+    updateUpcoming();
     history.opened(file, duration, record.bookmarks.size(), navigation.chapterTitle(record.position),
                    !hasVideo, audioTitle, audioArtist);
     setPaused(false);
@@ -1433,7 +1437,7 @@ void Playback::setPolicy(bool audio, const QString &value) {
     (audio ? audioCompletion : videoCompletion) = value;
     QSettings().setValue(audio ? "audioCompletion" : "videoCompletion", value);
     emit policyChanged();
-    updateLoudnessNext();
+    updateUpcoming();
 }
 void Playback::clearCompletion() {
     completed = false;

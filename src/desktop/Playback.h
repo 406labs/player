@@ -184,6 +184,8 @@ public:
     bool previewApproximate = false;
     qint64 previewUsec = -1;
     QStringList episodes;
+    // What Player would open next, such as the next episode, or empty.
+    QString upcoming;
     int episode = -1;
     QVariantList audioTracks, subtitleTracks;
     double audioDelay = 0, subtitleDelay = 0;
@@ -200,6 +202,7 @@ signals:
     void previewChanged();
     void frameRequested();
     void folderChanged();
+    void upcomingChanged();
     void tracksChanged();
     void volumeChanged();
     void speedChanged();
@@ -383,7 +386,7 @@ private:
     int autoplayFollowing(QString *path) const;
     void updateFollowing();
     // The video to measure after this one: what autoplay loads or offers, or else what Next opens.
-    void updateLoudnessNext();
+    void updateUpcoming();
     // The selected audio stream of the file itself. An external track has none.
     int loudnessStream(int trackId) const;
     // One step of a loudness ramp. False when the step has to wait.
