@@ -374,10 +374,21 @@ int test() {
     if (after > before + 3'000'000) qCritical() << "The helper's memory went from" << before << "to" << after;
     CHECK(before && after <= before + 3'000'000);
 
-    // Turning the setting off ends it, also one that was left over.
+    // Turning the setting off ends it. After Player quits, nothing is left that a key could reach, and the next
+    // Player doesn't start one either.
+    const NSUInteger started = lines(@"helpers").count;
     order(MediaKeyPort::End);
     CHECK(gone(helped) && last(@"helper", @"ends") && last(@"own", @"Episode playing 0"));
+    order(MediaKeyPort::Leaving);
+    CHECK(closed());
+    press();
+    pass(.5);
+    CHECK([lines(@"helper").lastObject isEqual:@"ends"]);
+    CHECK(launch(program, @"off"));
+    pass(.5);
+    CHECK(lines(@"helpers").count == started);
     crashPlayer();
+    // That goes for one that was left over as well.
     CHECK(launch(program) && playsThroughHelper());
     crashPlayer();
     CHECK(last(@"helper", @"Episode paused 0"));

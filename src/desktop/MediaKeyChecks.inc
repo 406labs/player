@@ -284,7 +284,8 @@
             if (!until("the key has the first video again", [&] { return state.resumable && state.path == first; })) return false;
 
             qualityPrefs->setProperty("keyContinues", false);
-            if (!until("turning the setting off gives the key back", idle)) return false;
+            if (!until("turning the setting off gives the key back", [&] { return idle() && !state.continues && state.lastVideo.isEmpty(); }))
+                return false;
             player.open(first);
             if (!until("a video is open with the setting off", [&] { return player.loaded && player.path() == first && state.loaded; })) return false;
             shown = 0;
