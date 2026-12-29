@@ -26,6 +26,8 @@ class Preferences final : public QObject {
     Q_PROPERTY(bool rememberVolume MEMBER rememberVolume NOTIFY playbackChanged)
     Q_PROPERTY(bool previews MEMBER previews NOTIFY playbackChanged)
     Q_PROPERTY(bool rememberAspect MEMBER rememberAspect NOTIFY playbackChanged)
+    // The system's Play/Pause key continues the last video while Player shows History.
+    Q_PROPERTY(bool keyContinues MEMBER keyContinues NOTIFY playbackChanged)
     Q_PROPERTY(QString screenshotFolder READ screenshotFolder WRITE setScreenshotFolder NOTIFY screenshotFolderChanged)
     Q_PROPERTY(bool customScreenshotFolder READ customScreenshotFolder NOTIFY screenshotFolderChanged)
     // Where clips exported straight from the menu go.
@@ -94,7 +96,7 @@ private:
     Playback &player;
     DelayedSettings settings;
     QString screenshotOverride, clipOverride;
-    bool rememberVolume, previews, rememberAudioChoice, rememberSubtitleChoice, rememberAspect;
+    bool rememberVolume, previews, rememberAudioChoice, rememberSubtitleChoice, rememberAspect, keyContinues;
     bool evenLoudness = false;
     QString audioView, audioColors, audioIntensity;
     int crossfade = 0;

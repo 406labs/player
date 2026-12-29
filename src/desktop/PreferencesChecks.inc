@@ -599,12 +599,19 @@
                 return scale() == highScale && QSettings().value("playbackSettings/quality").toInt() == 2 &&
                     status && status->property("text").toString().contains("Software rendering") == softwareVideo;
             })) return false;
+            click(item("keyContinues"), .5);
+            if (!until("Video can let the Play/Pause key continue the last video", [&] {
+                return QSettings().value("playbackSettings/keyContinues").toBool();
+            })) return false;
+            if (!scrollTo(item("rememberAspect"))) return false;
             click(item("rememberAspect"), .5);
             if (!until("Video can remember each file's aspect ratio", [&] {
                 return QSettings().value("playbackSettings/rememberAspect").toBool();
             })) return false;
+            if (!scrollTo(item("timelinePreviews"))) return false;
             click(item("timelinePreviews"), .5);
             if (!until("preview setting switches off", [&] { return !prefs->property("previews").toBool(); })) return false;
+            if (!scrollTo(item("autoIntro"))) return false;
             click(item("autoIntro"), .5);
             if (!until("intro preference is saved", [&] {
                 return QSettings().value("segments/intro").toBool();
@@ -625,7 +632,7 @@
             }) || !shot("video-restore")) return false;
             click(item("restoreVideoButton"), .5);
             if (!until("Video restores its own defaults, including intros and folders", [&] {
-                return prefs->property("previews").toBool() && !prefs->property("rememberAspect").toBool() &&
+                return prefs->property("previews").toBool() && !prefs->property("rememberAspect").toBool() && !prefs->property("keyContinues").toBool() &&
                     prefs->property("quality").toInt() == 0 && player.videoPolicy() == "ask" && !QSettings().value("segments/intro").toBool() && !QSettings().value("segments/break").toBool() &&
                     !qualityPrefs->customScreenshotFolder() && !qualityPrefs->customClipFolder();
             }) || !until("restoring Video leaves Audio and Subtitles alone", [&] {

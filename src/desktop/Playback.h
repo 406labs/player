@@ -56,6 +56,8 @@ class Playback : public QObject {
     Q_PROPERTY(QStringList aspectRatios MEMBER aspectRatios CONSTANT)
     Q_PROPERTY(int aspectIndex MEMBER aspectIndex NOTIFY changed)
     Q_PROPERTY(QString nextFile MEMBER nextFile NOTIFY completionChanged)
+    Q_PROPERTY(QString continuation MEMBER continuation NOTIFY continuationChanged)
+    Q_PROPERTY(bool keyContinues MEMBER keyContinues)
     Q_PROPERTY(QString videoPolicy READ videoPolicy WRITE setVideoPolicy NOTIFY policyChanged)
     Q_PROPERTY(QString audioPolicy READ audioPolicy WRITE setAudioPolicy NOTIFY policyChanged)
     Q_PROPERTY(QString error MEMBER error NOTIFY changed)
@@ -106,6 +108,10 @@ public:
     void setRememberAspect(bool enabled);
     Q_INVOKABLE void chooseAspect(int index);
     QString nextFile;
+    // The video that the system's Play/Pause key opens from History. Empty while the key does nothing there.
+    QString continuation;
+    // The setting for that, which also shows the window when the key starts a video.
+    bool keyContinues = false;
     ~Playback() override;
     // The player of the open file. Crossfade moves audio files between players.
     mpv_handle *handle() const { return active->client.get(); }
@@ -214,6 +220,7 @@ signals:
     void progressSaved(const QString &path, int percent);
     void policyChanged();
     void completionChanged();
+    void continuationChanged();
     void outputNoticeChanged();
     void restoreWindow();
 private:
@@ -234,6 +241,9 @@ private:
         // No sound output opened, so mpv plays into its null output.
         bool outputLost = false;
         bool wantsNull = false;
+        // The tracks this player had selected last, and whether they have changed since its latest seek.
+        QByteArray selection;
+        bool tracksSwitched = false;
     };
     // The next track, loaded and paused in a silent player.
     struct Next {
@@ -252,6 +262,7 @@ private:
         bool fading = false;
     };
     struct Tracks {
+        QByteArray selection;
         QVariantList audio, subtitles;
         QString audioKey, subtitleKey;
         bool video = false, cover = false, rendered = false;
@@ -325,6 +336,8 @@ private:
     bool backstepAfterRestart = false;
     // False when mpv can't decode the audio track. The one that was playing then plays on.
     bool selectTrack(bool audio, int id);
+    // mpv's result. Without an id, mpv plays none.
+    int switchTrack(const char *property, int id);
     // Whether mpv has a video track or cover selected, which keeps a file open without sound.
     bool showsPicture() const;
     bool decoderStarts(int id) const;

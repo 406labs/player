@@ -1,4 +1,5 @@
 #include "Smoke.h"
+#include "DesktopMedia.h"
 #include "DesktopMenus.h"
 #include "AppIcon.h"
 #include "OnlineSubtitlesChecks.h"
@@ -31,6 +32,7 @@
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QProcess>
+#include <QDeadlineTimer>
 #include <QDir>
 #include <QDragEnterEvent>
 #include <QElapsedTimer>
@@ -40,6 +42,7 @@
 #include <QRegularExpression>
 #include <QIcon>
 #include <QJSValue>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QOffscreenSurface>
@@ -73,6 +76,8 @@
 #include <condition_variable>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
+#include <mpv/stream_cb.h>
 #include <mutex>
 #include <thread>
 #include "PlaybackSoak.h"
@@ -2324,6 +2329,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
 #include "EmptyHistoryChecks.inc"
 #include "WhatsNewChecks.inc"
 #include "HistoryCardsChecks.inc"
+#include "MediaKeyChecks.inc"
         // A build made from source says so, and only such a build does.
         const QString appName = AppIcon::devBuild() ? "Player Dev" : "Player";
 #ifdef Q_OS_LINUX
@@ -2849,6 +2855,8 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
 #include "OutputChecks.inc"
 #include "UndecodableChecks.inc"
 #include "LoudnessChecks.inc"
+#include "MediaArtworkChecks.inc"
+#include "TrackSwitchChecks.inc"
         return true;
     };
     VideoSurface::Counters counters;

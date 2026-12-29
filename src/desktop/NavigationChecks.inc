@@ -129,6 +129,23 @@
                             time > target + .1 && time < target + 1.5 && std::abs(player.position - time) < .2;
                     })) return false;
                 }
+                // After a track change Player seeks to the current picture before it steps. Resuming meanwhile sends that
+                // seek again, not the last one the viewer made.
+                player.seek(1);
+                if (!until("playback runs well past its last seek", [&] { return !player.paused && player.position > 4; }) || !stepBack()) return false;
+                const double inspected = player.position;
+                player.chooseTrack(false, player.subtitleTracks.first().toMap()["trackId"].toInt());
+                navigation->frame(-1);
+                player.togglePause();
+                double resumed = -1;
+                if (!until("playback resumes after a track change and a step back", [&] {
+                    return !held() && !player.paused && mpv_get_property(player.handle(), "time-pos", MPV_FORMAT_DOUBLE, &resumed) >= 0;
+                })) return false;
+                if (std::abs(resumed - inspected) > 1) {
+                    qCritical("FAIL it resumes where it was, %.3f, not at %.3f", inspected, resumed);
+                    return false;
+                }
+                player.chooseTrack(false, 0);
             } else if (!space()) return false;
             if (!player.paused) player.togglePause();
             for (int i = 0; i < 5; ++i) {

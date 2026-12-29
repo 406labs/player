@@ -501,7 +501,6 @@ bool Playback::pickTrack(bool audio, int id) {
     return true;
 }
 bool Playback::selectTrack(bool audio, int id) {
-    const auto value = id ? QByteArray::number(id) : QByteArray("no");
     const int previous = audio ? selectedTrack(audioTracks) : -1;
     // mpv closes a file that has neither a picture nor sound left, before another track can be chosen.
     if (audio && id && id != previous && !showsPicture() && !decoderStarts(id)) {
@@ -519,7 +518,7 @@ bool Playback::selectTrack(bool audio, int id) {
         // Choosing the same track again changes nothing in mpv.
         reopenOutput(*active);
     }
-    if (mpv_set_property_string(handle(), audio ? "aid" : "sid", value.constData()) < 0) return false;
+    if (switchTrack(audio ? "aid" : "sid", id) < 0) return false;
     if (!audio && id) mpv_set_property_string(handle(), "sub-visibility", "yes");
     refreshTracks();
     // mpv opened the decoder before it returned, and deselected the track if that failed.
@@ -528,6 +527,11 @@ bool Playback::selectTrack(bool audio, int id) {
     // Bring back what was playing.
     if (previous < 0 || previous == id || !selectTrack(true, previous)) refreshTracks();
     return false;
+}
+int Playback::switchTrack(const char *property, int id) {
+    // A seek can follow before mpv reports the change.
+    active->tracksSwitched = true;
+    return mpv_set_property_string(handle(), property, id ? QByteArray::number(id).constData() : "no");
 }
 bool Playback::showsPicture() const {
     int64_t id = 0;
@@ -571,8 +575,7 @@ bool Playback::attachGenerated(const GeneratedSubtitle &track, bool select) {
         id = externalTrack(track.path);
         if (id < 0) return false;
     }
-    if ((select || replacing) && mpv_set_property_string(handle(), "sid", QByteArray::number(id).constData()) < 0)
-        return false;
+    if ((select || replacing) && switchTrack("sid", id) < 0) return false;
     // Move the timing before refreshing the selected key. SubtitleSync can
     // immediately request a temporary rendered track for scoped shifts.
     record.rememberGenerated(track);
@@ -663,7 +666,7 @@ Playback::Tracks Playback::listTracks(const mpv_node &tracks) const {
             const auto &track = tracks.u.list->values[i];
             if (track.format != MPV_FORMAT_NODE_MAP) continue;
             QString type, name, language, codec, external;
-            int id = 0, stream = -1;
+            int id = 0, stream = -1, slot = 0;
             bool selected = false, albumArt = false;
             QVariantMap metadata;
             const auto &fields = *track.u.list;
@@ -672,6 +675,7 @@ Playback::Tracks Playback::listTracks(const mpv_node &tracks) const {
                 const auto &v = fields.values[j];
                 if (key == "id" && v.format == MPV_FORMAT_INT64) id = int(v.u.int64);
                 if (key == "ff-index" && v.format == MPV_FORMAT_INT64) stream = int(v.u.int64);
+                if (key == "main-selection" && v.format == MPV_FORMAT_INT64) slot = int(v.u.int64);
                 if (key == "albumart" && v.format == MPV_FORMAT_FLAG) albumArt = v.u.flag;
                 if (key == "selected" && v.format == MPV_FORMAT_FLAG) selected = v.u.flag;
                 if (v.format == MPV_FORMAT_FLAG && (key == "forced" || key == "default" ||
@@ -684,6 +688,7 @@ Playback::Tracks Playback::listTracks(const mpv_node &tracks) const {
                 if (key == "title") name = QString::fromUtf8(v.u.string);
                 if (key == "lang") language = QString::fromUtf8(v.u.string);
             }
+            if (selected) found.selection += type.toUtf8() + ' ' + QByteArray::number(id) + ' ' + QByteArray::number(slot) + '\n';
             if (type == "video" && !albumArt) found.video = true;
             if (type == "video" && albumArt && external.isEmpty()) found.cover = true;
             if (type != "audio" && type != "sub") continue;
@@ -727,6 +732,12 @@ void Playback::readTracks(const mpv_node &tracks) {
     hasVideo = found.video;
     audioTracks = found.audio;
     subtitleTracks = found.subtitles;
+    if (!active->selection.isEmpty() && active->selection != found.selection) {
+        active->tracksSwitched = true;
+        // The change can go ahead of a seek that mpv hasn't begun, so send that one again.
+        if (seekTimeout.isActive() && (seekState == SeekState::Sent || seekState == SeekState::Accepted)) sendSeek(seekTarget);
+    }
+    active->selection = found.selection;
     // FFmpeg has a decoder for these, but it refused the track.
     if (!undecodable.isEmpty()) for (auto &row : audioTracks) {
         auto fields = row.toMap();
@@ -927,6 +938,8 @@ void Playback::stepFrame(bool back) {
     // Both switching decoders and stepping back seek in mpv, which rebuilds
     // the audio filters from their last written levels.
     active->equalizer->commit();
+    // The step is a seek of mpv's own, so send one before it.
+    if (active->tracksSwitched && sendSeek(exactPosition()) >= 0) { backstepAfterRestart = true; return; }
     // VideoToolbox can take hundreds of milliseconds to decode a long GOP
     // on every backstep. Keep mpv's exact previous-frame operation, but use
     // the software decoder for this paused inspection session.
@@ -1054,10 +1067,17 @@ void Playback::skip(double seconds) {
 int Playback::sendSeek(double target) {
     const auto time = QByteArray::number(target, 'g', 15);
     const char *args[] = {"seek", time.constData(), "absolute+exact", nullptr};
+    // After a track change mpv reads the file again, up to where it was. A seek during that drops the picture's next
+    // keyframe, so playback goes on at a later one, or at the end. On a network drive a seek can also return to what
+    // mpv read before the change, without the new track. So the first seek after a change starts afresh.
+    const char *drop[] = {"drop-buffers", nullptr};
     // mpv can wait for this thread to draw a picture before it answers, so don't wait for mpv.
     // It takes these requests in order, but a call that waits goes ahead of them.
+    if (std::exchange(active->tracksSwitched, false)) mpv_command_async(handle(), 0, drop);
     const int result = mpv_command_async(handle(), seekReply | uint64_t(++seekNumber) << seekShift, args);
-    if (result >= 0) seekState = SeekState::Sent;
+    if (result < 0) return result;
+    seekState = SeekState::Sent;
+    seekTarget = target;
     return result;
 }
 void Playback::seekTo(double seconds, bool forward, bool feedback) {
@@ -1067,14 +1087,15 @@ void Playback::seekTo(double seconds, bool forward, bool feedback) {
     const double target = qBound(0., seconds, duration);
     // A scrub is judged once, where it is released.
     if (!scrubbing) abLoop.judge(target);
-    if (!seekTimeout.isActive() || seekTarget != target) {
+    // A jump to where the last one is still going adds nothing, unless the tracks have changed since.
+    if (!seekTimeout.isActive() || seekTarget != target || active->tracksSwitched) {
         endBlend();
         uncueNext();
         noBlend = false;
         active->equalizer->commit();
         const int result = sendSeek(target);
         if (result < 0) { fail(mpv_error_string(result)); return; }
-        seekTarget = silentFrom = target;
+        silentFrom = target;
         seekTimeout.start();
         startedAt = qMin(startedAt, target);
         // A minute timer's fade starts over from where the seek lands, so it still fades before the pause.
@@ -1337,6 +1358,8 @@ bool Playback::openAnotherTrack() {
 int Playback::loadInto(Deck &deck, const QString &path, const QByteArray &options, const QByteArray &audio) {
     // mpv can keep an output from file to file, the null one included.
     reopenOutput(deck);
+    deck.selection.clear();
+    deck.tracksSwitched = false;
     // Hold the new file until its selected tracks, timing and start time are restored.
     const auto name = path.toUtf8();
     const auto settings = "pause=yes,aid=" + audio + ",sid=auto,sub-visibility=yes,audio-delay=0,sub-delay=0,sub-speed=1,af=" + options;

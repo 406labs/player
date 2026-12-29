@@ -3,6 +3,7 @@
 #include <QFutureWatcher>
 #include <QCache>
 #include <QQuickImageProvider>
+#include <QSet>
 #include <QThreadPool>
 #include <QTimer>
 #include <QObject>
@@ -34,6 +35,8 @@ class History final : public QObject {
     Q_OBJECT
     Q_PROPERTY(QVariantList groups READ groups NOTIFY changed)
     Q_PROPERTY(bool empty READ empty NOTIFY changed)
+    // The video the Play/Pause key continues with. While it's gone, History notices when it comes back.
+    Q_PROPERTY(QString followed MEMBER followed)
     Q_PROPERTY(QString removedName READ removedName NOTIFY removalChanged)
     Q_PROPERTY(QString folderName READ folderName NOTIFY folderChanged)
     Q_PROPERTY(QVariantMap records READ records NOTIFY folderChanged)
@@ -72,6 +75,10 @@ public:
     Q_INVOKABLE void locate(const QString &folder);
     // Looks at a folder again, such as after one of its files failed to open.
     void recheck(const QString &folder);
+    // Whether a folder is being read or its card doesn't have the result yet, so nothing can continue there.
+    bool loading(const QString &folder) const {
+        return unannounced.contains(folder) || (folders.contains(folder) && folders[folder].loading);
+    }
     // While History is on screen, notice drives being plugged in or unplugged.
     Q_INVOKABLE void setWatching(bool enabled);
     // Points History at a moved folder that holds at least one of its files.
@@ -91,6 +98,7 @@ private:
     void scan(const QString &folder);
     void watchMounts();
     void pollMounts();
+    QString missing() const;
     QHash<QString, bool> folderTypes(const QString &folder, QStringList *bookmarked = nullptr) const;
     struct Section {
         QStringList files;
@@ -106,14 +114,18 @@ private:
         unsigned revision = 0;
     };
     QHash<QString, Folder> folders;
-    bool scanUpdatePending = false;
+    // Folders that have been read, until the cards hear of it.
+    QSet<QString> unannounced;
     bool needsProgress = false;
     QVariantList entries;
     QList<QPair<int, QVariant>> removed;
     QString removalName;
     QTimer removalTimer, mountTimer;
     QString mounts;
-    QFutureWatcher<QString> *mountPoll = nullptr;
+    // The drives, and which file is back.
+    struct Poll { QString mounts, returned; };
+    QFutureWatcher<Poll> *mountPoll = nullptr;
+    QString followed, returned;
     int quietPolls = 0;
     bool watching = false;
     std::function<QList<Volume>()> volumes = mountedVolumes;
