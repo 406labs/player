@@ -41,6 +41,16 @@
                     action();
                 }, Qt::QueuedConnection);
             };
+            // Each file whose measurement starts, in order. The next file's turn comes when FFmpeg is done with
+            // this one, however long that takes, so a check about one file counts only that file's tries.
+            QStringList tried;
+            int seenRuns = runs();
+            QObject observer;
+            QObject::connect(&loudness, &Loudness::changed, &observer, [&] {
+                if (runs() == seenRuns) return;
+                seenRuns = runs();
+                tried.append(measuring());
+            });
             QSettings().remove("loudness");
             prefs->setProperty("evenLoudness", false);
             player.setVideoPolicy("never");
@@ -170,15 +180,22 @@
 
             // Silence and a video without audio play uncorrected, with no error, and silence is remembered.
             if (!play(path("Episode 4.mkv"), "a silent video plays") ||
-                !until("a silent video is measured as having no level", [&] { return stored("Episode 4.mkv") && target() == 0 && applied() == 0; }) ||
-                !play(sync.filePath("Silent.mkv"), "a video without audio plays") || !settle(2600)) return false;
+                !until("a silent video is measured as having no level", [&] { return stored("Episode 4.mkv") && target() == 0 && applied() == 0; })) return false;
+            // With Never load next, the video without audio stays open however long measuring takes.
+            player.setVideoPolicy("never");
+            tried.clear();
+            if (!play(sync.filePath("Silent.mkv"), "a video without audio plays")) return false;
+            const QString unmeasurable = player.mediaPath();
+            if (!until("a video without audio is tried once, then the next file has its turn", [&] {
+                    return tried.count(unmeasurable) == 1 && measuring().isEmpty();
+                }, nullptr, 20000)) return false;
             if (target() != 0 || !player.error.isEmpty()) { qCritical("FAIL a video without audio plays uncorrected"); return false; }
             // A file that can't be measured isn't tried again while it plays.
-            const int unmeasurable = runs();
-            if (!settle(2600) || runs() != unmeasurable || !measuring().isEmpty()) {
-                qCritical("FAIL a file that can't be measured isn't tried again while it plays");
+            if (!settle(2600) || tried.count(unmeasurable) != 1) {
+                qCritical() << "FAIL a file that can't be measured isn't tried again while it plays" << tried;
                 return false;
             }
+            player.setVideoPolicy("always");
             const int silentRuns = runs();
             if (!play(path("Episode 4.mkv"), "the silent video opens again") || !settle(2600) || runs() != silentRuns) {
                 qCritical("FAIL a silent video isn't measured twice");
@@ -243,10 +260,13 @@
             // Next never measures music: a song after the video in the folder is left alone.
             player.setVideoPolicy("never");
             const QDir mixed(folder.filePath("Mixed"));
-            const int beforeMixed = runs();
-            if (!play(mixed.filePath("01.mp4"), "a video plays before a song in the folder") || !settle(4000)) return false;
-            if (LoudnessScan::stored(mixed.filePath("02.m4a")) || runs() > beforeMixed + 1 || !measuring().isEmpty()) {
-                qCritical() << "FAIL Next never measures a song" << runs() - beforeMixed;
+            tried.clear();
+            if (!play(mixed.filePath("01.mp4"), "a video plays before a song in the folder") ||
+                !until("the video before the song is measured", [&] {
+                    return LoudnessScan::stored(mixed.filePath("01.mp4")) && measuring().isEmpty();
+                }, nullptr, 20000) || !settle(2600)) return false;
+            if (tried != QStringList{player.mediaPath()}) {
+                qCritical() << "FAIL Next never measures a song" << tried;
                 return false;
             }
             qInfo("PASS Next never measures a song");
