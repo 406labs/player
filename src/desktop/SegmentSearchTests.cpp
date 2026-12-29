@@ -195,6 +195,78 @@ static int edges(const QDir &dir) {
     return 0;
 }
 
+static int pieces(const QDir &dir) {
+    // An opening of 71 seconds that starts with 33 seconds of logos. All five episodes have the logos, and only the last
+    // three have the rest. Those are too far apart in the first 5 seconds to match each other there, but not the first
+    // two. So the longest find starts after 5 seconds, and another one has the logos as a whole.
+    const auto logos = noise(268), rest = noise(310);
+    const quint32 changes[]{0,0,0x1f,0x3e0,0x7c00};
+    const auto start = [&](int number, double at) {
+        auto pieces = QList<Piece>{{logos.mid(0,40),at,changes[number-1]},{logos.mid(40),at+40*step}};
+        if (number > 2) pieces.append({rest,at+268*step});
+        return numbered(number,pieces);
+    };
+    for (const double at : {midpoint,60.}) {
+        const auto cache = dir.filePath(QString("pieces%1").arg(int(at)));
+        for (int i = 1; i <= 5; ++i) open(cache,start(i,at));
+        for (int i = 3; i <= 5; ++i) CHECK(shows(open(cache,start(i,at)),{{at,at+578*step}}));
+        for (int i = 1; i <= 2; ++i) CHECK(shows(open(cache,start(i,at)),{{at,at+268*step}}));
+    }
+    // The same for an ending whose last part only one find has.
+    const auto finish = [&](int number) {
+        auto pieces = QList<Piece>{{logos.mid(0,228),1000+310*step},{logos.mid(228),1000+538*step,changes[number-1]}};
+        if (number > 2) pieces.append({rest,1000});
+        return numbered(number,pieces);
+    };
+    const auto ending = dir.filePath("pieces-ending");
+    for (int i = 1; i <= 5; ++i) open(ending,finish(i));
+    for (int i = 3; i <= 5; ++i) CHECK(shows(open(ending,finish(i)),{{1000,1000+578*step}}));
+
+    // Nine episodes have an opening. Three of them have the same scene after it, and four the same one before it. That
+    // one is in more episodes than the longest find, but not in most of those with the opening, so it stays out.
+    const auto song = noise(480), before = noise(81), after = noise(162);
+    const auto scenes = [&](int number) {
+        auto pieces = QList<Piece>{{song,60}};
+        if (number <= 3) pieces.append({after,60+480*step});
+        if (number == 1 || (number >= 4 && number <= 6)) pieces.append({before,60-81*step});
+        return numbered(number,pieces);
+    };
+    const auto few = dir.filePath("pieces-few");
+    for (int i = 1; i <= 9; ++i) open(few,scenes(i));
+    CHECK(shows(open(few,scenes(1)),{{60,60+642*step}}));
+    // Nor is a scene that only two episodes share a part of it, while few episodes are known.
+    const auto two = dir.filePath("pieces-two");
+    for (int i : {2,4,1}) open(two,scenes(i));
+    CHECK(shows(open(two,scenes(1)),{{60,60+642*step}}));
+
+    // Four of six episodes have the same scene before an opening. The end of the opening is too different in those four
+    // to match each other, so that find is shorter than the opening. All six have the opening, so it starts without it.
+    const auto often = [&](int number) {
+        const quint32 change = number <= 4 ? 0x1fu << 5*(number-1) : 0;
+        auto pieces = QList<Piece>{{song.mid(0,200),60},{song.mid(200),60+200*step,change}};
+        if (number <= 4) pieces.append({before,60-81*step});
+        return numbered(number,pieces);
+    };
+    const auto most = dir.filePath("pieces-most");
+    for (int i = 1; i <= 6; ++i) open(most,often(i));
+    CHECK(shows(open(most,often(1)),{{60,60+480*step}}));
+
+    // Two segments that follow each other. More episodes have the end of the first and the start of the second than
+    // have one of them as a whole. They stay two, with the same times.
+    const auto one = noise(323), other = noise(400);
+    const auto pair = [&](int number) {
+        QList<Piece> pieces;
+        if (number <= 3) pieces.append({one,60});
+        if (number == 1 || number == 4 || number == 5) pieces.append({other,60+323*step});
+        if (number >= 6) pieces.append({one.mid(162),60+162*step}), pieces.append({other.mid(0,162),60+323*step});
+        return numbered(number,pieces);
+    };
+    const auto both = dir.filePath("pieces-both");
+    for (int i = 1; i <= 8; ++i) open(both,pair(i));
+    CHECK(shows(open(both,pair(1)),{{60,60+323*step},{60+323*step,60+723*step}}));
+    return 0;
+}
+
 static int reach(const QDir &dir) {
     // The only other episode with this ending is 12 numbers away, and ten others are nearer.
     const auto credits = noise(727);
@@ -422,5 +494,5 @@ int main(int argc, char **argv) {
     QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,temporary.path());
     app.setOrganizationName("SegmentTest");
     const QDir dir(temporary.path());
-    return breaks(dir) || waiting(dir) || replays(dir) || edges(dir) || reach(dir) || undecided(dir) || shortened(dir) || removal(dir) || longFiles(dir) || older(dir);
+    return breaks(dir) || waiting(dir) || replays(dir) || edges(dir) || pieces(dir) || reach(dir) || undecided(dir) || shortened(dir) || removal(dir) || longFiles(dir) || older(dir);
 }

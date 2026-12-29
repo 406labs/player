@@ -270,6 +270,30 @@ QList<Search::Found> Search::segments(bool brief) const {
         }
         kept.append(best);
     }
+    // The longest find can miss a part of the segment, such as the logos at the start of an opening, because only a few
+    // episodes have all the rest of it in the same way. Another find has that part then: it overlaps the longest one and
+    // goes on past it. It counts when at least as many episodes share it, and most of those that have any of this. A
+    // scene or a sponsor card next to a segment isn't in that many, but two episodes can always share one. What reaches
+    // into another segment is a part of neither.
+    const auto alone = kept;
+    for (auto &k : kept) {
+        const auto own = k.span;
+        QList<const Found *> pieces;
+        int most = 0;
+        for (const auto &f : std::as_const(found)) {
+            if (overlap(f.span,own) <= edge) continue;
+            pieces.append(&f);
+            most = qMax(most,episodes(*f.theme));
+        }
+        for (const auto *f : std::as_const(pieces)) {
+            const int with = episodes(*f->theme);
+            if (with < qMax(3,episodes(*k.theme)) || 2*with <= most || std::any_of(alone.cbegin(),alone.cend(),[&](const Found &other) {
+                return other.span != own && overlap(other.span,f->span) > edge;
+            })) continue;
+            if (f->span.first < own.first-edge) k.span.first = qMin(k.span.first,f->span.first);
+            if (f->span.second > own.second+edge) k.span.second = qMax(k.span.second,f->span.second);
+        }
+    }
     std::sort(kept.begin(),kept.end(),[](const Found &a, const Found &b) { return a.span.first < b.span.first; });
     return kept;
 }

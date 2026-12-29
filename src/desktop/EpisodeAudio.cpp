@@ -187,10 +187,10 @@ public:
             const auto print = std::find_if(library.prints.cbegin(),library.prints.cend(),[&](const Print &p) { return p.source.sameFile(member.source); });
             if (print == library.prints.cend() || sameEpisode(*print,subject)) continue;
             for (const auto &p : member.places) {
-                if (qAbs(p.span.first/member.source.duration-found.span.first/source.duration) > samePlace) continue;
+                if (qAbs(p.span.first/member.source.duration-place.span.first/source.duration) > samePlace) continue;
                 std::optional<double> later;
                 for (const auto &a : subject.parts)
-                    for (const auto &b : print->parts) if (!later) later = laterBy(a,b,found.span,p.span.first-found.span.first);
+                    for (const auto &b : print->parts) if (!later) later = laterBy(a,b,place.span,p.span.first-place.span.first);
                 if (later) others.append({&*print,*later});
             }
         }
@@ -268,12 +268,12 @@ static Span roomFor(const QList<Search::Found> &segments, int which) {
     for (const auto &found : segments) spans.append(found.span);
     return roomFor(spans,which);
 }
-// Where a segment starts and ends by its picture. Another segment can be found later where this one had grown to. Then that
-// edge is the one by the sound again.
+// Where a segment starts and ends by its picture. Another segment can be found later where this one had grown to, or more
+// of this one than it had when it was compared. Then that edge is the one by the sound again.
 static Span fitted(Span exact, Span sound, Span room) {
     if (!exact.second) return exact;
-    if (exact.first < qMin(room.first,sound.first-early)) exact.first = sound.first;
-    if (exact.second > qMax(room.second,sound.second+late)) exact.second = sound.second;
+    if (exact.first < qMin(room.first,sound.first-early) || exact.first > sound.first+late) exact.first = sound.first;
+    if (exact.second > qMax(room.second,sound.second+late) || exact.second < sound.second-early) exact.second = sound.second;
     return exact;
 }
 
@@ -285,7 +285,8 @@ static QList<Segment> describe(const Search &search, const Recording &source) {
         const auto exact = fitted(found.theme->member(source)->places[found.place].exact,found.span,roomFor(all,i));
         // The edges of the file are known without the picture, so an intro at its start is exact at once.
         const auto start = fileEdge(found.span.first,source.duration), end = fileEdge(found.span.second,source.duration);
-        const auto span = exact.second ? exact : Span{start.value_or(found.span.first),end.value_or(found.span.second)};
+        const auto known = exact.second ? exact : found.span;
+        const Span span{start.value_or(known.first),end.value_or(known.second)};
         segments.append({span,kindOf(found.span,source.duration),start || span.first!=found.span.first,end || span.second!=found.span.second});
     }
     separate(segments);
