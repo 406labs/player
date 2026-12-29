@@ -174,9 +174,10 @@ public:
         return viewOf(span,times,frames);
     }
 
-    // Where a segment starts and ends by its picture. Its sound gives both only to within a few seconds.
+    // Where a segment starts and ends by its picture. Its sound gives both only to within a few seconds. room is what the
+    // segments next to it leave.
     struct Exact { Span span; bool compared = false; };
-    std::optional<Exact> exact(const Print &subject, const Search::Found &found, Library &library) const {
+    std::optional<Exact> exact(const Print &subject, const Search::Found &found, Span room, Library &library) const {
         const auto &source = subject.source;
         const auto &place = found.theme->member(source)->places[found.place];
         // The other episodes with this segment.
@@ -223,11 +224,15 @@ public:
             if (!mine) return std::nullopt;
             library.save(source,mine->brief());
             QList<Reference> references;
+            QList<Episode> compared;
             constexpr int enough = 3;
             int read = 0;
             bool any = false;
             for (const auto &other : std::as_const(others)) {
                 if (references.size() == enough || stopped()) break;
+                // Another copy of the same episode, such as a dub, shows nothing new.
+                const auto &episode = other.recording.episode;
+                if (episode.known() && compared.contains(episode)) continue;
                 auto view = saved(other,edge,start);
                 if (!view && read < enough && readable(other.recording)) {
                     ++read;
@@ -240,10 +245,13 @@ public:
                 }
                 if (!view) continue;
                 any = true;
-                if (auto reference = linedUp(*mine,*view,edge,start,other.later)) references.append(*reference);
+                if (auto reference = linedUp(*mine,*view,edge,start,other.later)) {
+                    references.append(*reference);
+                    compared.append(episode);
+                }
             }
             result.compared &= any;
-            edge = exactEdge(*mine,edge,start,references).value_or(edge);
+            edge = exactEdge(*mine,edge,start,references,room).value_or(edge);
         }
         if (stopped()) return std::nullopt;
         if (length(result.span) <= 0) result.span = found.span;
@@ -372,11 +380,22 @@ QList<Segment> analyze(const QString &path, Track track, double duration, const 
     report(true);
 
     // The picture is compared once. Without the other episodes, that waits until they are there.
-    for (const auto &found : search.segments(true)) {
+    const auto segments = search.segments(true);
+    QList<Span> spans;
+    for (const auto &found : segments) spans.append(found.span);
+    for (int i = 0; i < segments.size(); ++i) {
+        const auto &found = segments[i];
         auto &place = found.theme->members[found.theme->member(source)-found.theme->members.constData()].places[found.place];
         if (stopped()) break;
+        const auto room = roomFor(spans,i);
+        // Another segment was found since then, where this one had grown to.
+        if (place.exact.second && (place.exact.first < qMin(room.first,found.span.first-early) ||
+                                   place.exact.second > qMax(room.second,found.span.second+late))) {
+            place.exact = {};
+            place.compared = false;
+        }
         if (place.compared) continue;
-        const auto exact = analysis.exact(subject,found,library);
+        const auto exact = analysis.exact(subject,found,room,library);
         if (!exact) continue;
         place.exact = exact->span;
         place.compared = exact->compared;

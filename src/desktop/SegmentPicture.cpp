@@ -165,54 +165,64 @@ static Clear clearAt(double time, const View &mine, bool start, const QList<Refe
     return count ? Clear{clear.cut/count,clear.right/count} : Clear{};
 }
 
-// Whether the segment goes on during a stretch: in every second of it, the picture is the same as in the others, and it
-// moves. A still one proves nothing. The card with an episode's title is the same in all of them but for its text.
-static bool goesOn(const View &mine, Span stretch, bool start, const QList<Reference> &others) {
+// Whether the picture moves. A still one proves nothing: the card with an episode's title is the same in all of them but
+// for its text.
+static bool moves(const View &mine, Span during) {
     constexpr double moving = 5;
-    const int seconds = qMax(1,qRound(stretch.second-stretch.first));
-    for (int i = 0; i < seconds; ++i) {
-        // From the outside in, so a still picture at the far end has a second of its own.
-        const Span part = start ? Span{stretch.first+i,i+1 == seconds ? stretch.second : stretch.first+i+1}
-                                : Span{i+1 == seconds ? stretch.first : stretch.second-i-1,stretch.second-i};
-        double sum = 0, most = 0;
-        int count = 0;
-        for (const auto &other : others)
-            if (const auto apart = difference(mine,other.view,other.later,part)) { sum += *apart; ++count; }
-        if (!count || sum/count > same) return false;
-        for (double time = part.first; time+.2 < part.second; time += .2) {
-            const int a = frameAt(mine.times,time), b = frameAt(mine.times,time+.2);
-            if (b < mine.times.size() && mine.times[b]-mine.times[a] < .5)
-                most = qMax(most,difference(mine.frames.constData()+qsizetype(a)*View::size,mine.frames.constData()+qsizetype(b)*View::size,View::size));
-        }
-        if (most < moving) return false;
+    for (int a = frameAt(mine.times,during.first); a < mine.times.size(); ++a) {
+        const int b = frameAt(mine.times,mine.times[a]+.2);
+        if (b >= mine.times.size() || mine.times[b] >= during.second-.001) break;
+        // Another still picture is no movement either.
+        if (mine.times[b]-mine.times[a] > .5 || std::any_of(mine.cuts.cbegin(),mine.cuts.cend(),[&](const View::Cut &c) {
+            return c.time > mine.times[a]+.001 && c.time < mine.times[b]+.001;
+        })) continue;
+        if (difference(mine.frames.constData()+qsizetype(a)*View::size,mine.frames.constData()+qsizetype(b)*View::size,View::size) >= moving) return true;
     }
-    return true;
+    return false;
 }
 
-// The sound can also miss an edge by far. Then it's the cut further out up to which the segment goes on.
-static std::optional<double> furtherEdge(const View &mine, double edge, bool start, const QList<Reference> &others) {
+// The sound can also miss an edge by far. Then it's the cut further out up to which the segment goes on: its picture moves
+// in every second, and it's the same in at least two other episodes. One alone can be a replay of the same scene.
+static std::optional<double> furtherEdge(const View &mine, double edge, bool start, const QList<Reference> &others, Span room) {
     // Whether there is enough of the picture on the outside of a cut.
     const auto reaches = [&](Span span, double cut) { return start ? span.first <= qMax(0.,cut-beside) : span.second >= cut+beside; };
     std::optional<double> found;
     for (const auto &cut : mine.cuts) {
-        if ((cut.time < edge) != start || !reaches(mine.span,cut.time)) continue;
+        if ((cut.time < edge) != start || cut.time < room.first || cut.time > room.second || !reaches(mine.span,cut.time)) continue;
         // The last one of them is the edge: the first at the start, and the last at the end.
         if (start && found) break;
-        QList<Reference> far;
-        for (const auto &other : others) if (reaches(other.view.span,cut.time+other.later)) far.append(other);
-        if (clearAt(cut.time,mine,start,far).cut >= clearEnough &&
-            goesOn(mine,start ? Span{cut.time,edge} : Span{edge,cut.time-.01},start,far)) found = cut.time;
+        const Span stretch = start ? Span{cut.time,edge} : Span{edge,cut.time-.01};
+        const int seconds = qMax(1,qRound(length(stretch)));
+        QList<Span> parts;
+        // From the outside in, so a still picture at the far end has a second of its own.
+        for (int i = 0; i < seconds; ++i)
+            parts.append(start ? Span{stretch.first+i,i+1 == seconds ? stretch.second : stretch.first+i+1}
+                               : Span{i+1 == seconds ? stretch.first : stretch.second-i-1,stretch.second-i});
+        if (!std::all_of(parts.cbegin(),parts.cend(),[&](Span part) { return moves(mine,part); })) continue;
+        QList<Reference> agreeing;
+        bool another = false;
+        for (const auto &other : others) {
+            int alike = 0;
+            for (const auto &part : std::as_const(parts))
+                if (const auto apart = difference(mine,other.view,other.later,part)) {
+                    if (*apart <= same) ++alike;
+                    else another = true;
+                }
+            if (alike == seconds && reaches(other.view.span,cut.time+other.later)) agreeing.append(other);
+        }
+        // An episode with another picture counts even when it doesn't reach the cut.
+        if (!another && agreeing.size() >= 2 && clearAt(cut.time,mine,start,agreeing).cut >= clearEnough) found = cut.time;
     }
     return found;
 }
 
-std::optional<double> exactEdge(const View &mine, double edge, bool start, const QList<Reference> &others) {
+std::optional<double> exactEdge(const View &mine, double edge, bool start, const QList<Reference> &others, Span room) {
     // Of the cuts near the edge, the one with the same picture on its inside and another one on its outside.
     std::optional<double> found;
     QList<double> possible;
     double best = 0;
     for (const auto &cut : mine.cuts) {
-        if (cut.time < edge-3.5 || cut.time > edge+2.2) continue;
+        if (cut.time < edge-early || cut.time > edge+late) continue;
         const auto clear = clearAt(cut.time,mine,start,others);
         if (clear.cut < clearEnough) continue;
         possible.append(cut.time);
@@ -238,7 +248,7 @@ std::optional<double> exactEdge(const View &mine, double edge, bool start, const
     if (!others.isEmpty()) {
         // What the sound has confirmed needs no proof from the picture.
         const double confirmed = start ? qMin(edge,found.value_or(edge)) : qMax(edge,found.value_or(edge));
-        const auto further = furtherEdge(mine,confirmed,start,others);
+        const auto further = furtherEdge(mine,confirmed,start,others,room);
         return further ? further : found;
     }
     // Without them, it's the only big cut near the edge. The sound is late more often than early.
