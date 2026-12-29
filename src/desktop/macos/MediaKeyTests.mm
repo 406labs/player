@@ -327,9 +327,37 @@ int test() {
     order(MediaKeyPort::End);
     CHECK(gone(helper()));
     crashPlayer();
+    // It's also ended when Player quits right after that, and by a Player that starts with the setting off.
+    CHECK(stall(true) && launch(program) && until(^BOOL { return lines(@"helpers").count == soFar + 3; }));
+    order(MediaKeyPort::End);
+    order(MediaKeyPort::Leaving);
+    CHECK(closed() && gone(helper()));
+    CHECK(launch(program) && until(^BOOL { return lines(@"helpers").count == soFar + 4; }));
+    crashPlayer();
+    CHECK(running(helper()) && launch(program, @"off") && gone(helper()) && stall(false));
+    crashPlayer();
+    // A Player with the setting off leaves alone the helper of another one that has turned it on since.
+    for (const bool quits : {false, true}) {
+        const NSUInteger before = lines(@"helpers").count;
+        CHECK(launch(program) && until(^BOOL { return lines(@"helpers").count == before + 1; }));
+        order(MediaKeyPort::State, @{@"number": @2, @"later": video(true)});
+        CHECK(wrote(@"helper", @"nothing"));
+        order(MediaKeyPort::End);
+        CHECK(gone(helper()));
+        const pid_t off = player;
+        CHECK(launch(program) && until(^BOOL { return lines(@"helpers").count == before + 2; }));
+        if (quits) order(MediaKeyPort::Leaving);
+        pass(3);
+        CHECK(running(helper()) && lines(@"helpers").count == before + 2);
+        crashPlayer();
+        CHECK(gone(helper()));
+        if (!quits) kill(off, SIGKILL);
+        CHECK(waitpid(off, nullptr, 0) == off);
+    }
 
     // Player quits while its helper starts, and is opened again right away. The helper belongs to the new one.
-    CHECK(stall(true) && launch(program) && until(^BOOL { return lines(@"helpers").count == soFar + 3; }));
+    const NSUInteger late = lines(@"helpers").count;
+    CHECK(stall(true) && launch(program) && until(^BOOL { return lines(@"helpers").count == late + 1; }));
     order(MediaKeyPort::Leaving);
     const pid_t quitting = player;
     CHECK(launch(program));
@@ -339,7 +367,7 @@ int test() {
     pass(.3);
     press(MediaCommand::Pause);
     CHECK(last(@"player", @"key 1 0.0") && [lines(@"helper").lastObject isEqual:@"Episode playing 0"]);
-    CHECK(lines(@"helpers").count == soFar + 3);
+    CHECK(lines(@"helpers").count == late + 1);
     order(MediaKeyPort::End);
     CHECK(gone(helper()));
     crashPlayer();

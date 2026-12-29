@@ -34,6 +34,7 @@ private:
     void report();
     void connect();
     void disconnect();
+    void endLeft();
     void look();
     void start();
     void watch(pid_t running);

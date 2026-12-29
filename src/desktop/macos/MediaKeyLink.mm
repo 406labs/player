@@ -38,7 +38,10 @@ MediaKeyLink::~MediaKeyLink() {
         MediaKeyPort::send(name, MediaKeyPort::Leaving, content);
     }
     unwatch();
-    if (timer) dispatch_source_cancel(timer);
+    if (!timer) return;
+    dispatch_source_cancel(timer);
+    // The setting is off, and that hasn't been checked yet.
+    if (!port) endLeft();
 }
 
 void MediaKeyLink::publish(bool on, bool isOpen) {
@@ -112,9 +115,6 @@ void MediaKeyLink::connect() {
         ^(MediaKeyPort::Message message, NSDictionary *content) { received(message, content); });
     // Another Player has the helper.
     if (!port->listening()) return;
-    timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
-    dispatch_source_set_event_handler(timer, ^{ check(); });
-    dispatch_resume(timer);
     look();
 }
 
@@ -139,13 +139,20 @@ void MediaKeyLink::disconnect() {
     checkIn(2);
 }
 
+// Ends a helper that still runs with the setting off. Another Player that listens has the setting on, and it's
+// that one's helper by now.
+void MediaKeyLink::endLeft() {
+    if (MediaKeyPort::send([name stringByAppendingString:@".player"], MediaKeyPort::Hello, @{@"process": @(getpid())})) return;
+    if (const pid_t left = find(program)) end(left, program);
+}
+
 // Tells a helper that hangs from one that has nothing to say. macOS would still give it the keys. A single
 // answer can be missing when Player itself was held up, so it takes two.
 void MediaKeyLink::check() {
     if (!port) {
         dispatch_source_cancel(timer);
         timer = nil;
-        if (const pid_t left = find(program)) end(left, program);
+        endLeft();
     } else if (process && ++unanswered > 2) {
         checkIn(60);
         lost();
@@ -159,7 +166,11 @@ void MediaKeyLink::check() {
 }
 
 void MediaKeyLink::checkIn(int seconds) {
-    if (!timer) return;
+    if (!timer) {
+        timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
+        dispatch_source_set_event_handler(timer, ^{ check(); });
+        dispatch_resume(timer);
+    }
     dispatch_source_set_timer(timer, dispatch_time(DISPATCH_TIME_NOW, seconds * NSEC_PER_SEC), DISPATCH_TIME_FOREVER, seconds * NSEC_PER_SEC / 8);
 }
 
