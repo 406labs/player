@@ -1114,7 +1114,9 @@ void Playback::observePosition(double seconds, bool answer) {
         // A seek lands on the first picture from its target on, which can be far after it. What mpv reports by itself
         // can be from before the seek, so only its answer to Player counts there. Without a picture after the target,
         // mpv is at the last one before it, and the end of the file decides.
-        if (seekState != SeekState::Landed || seconds < seekTarget - .5 || (!answer && seconds > seekTarget + .5)) return;
+        // Without any picture from the target on, mpv can also go to the file's length by itself, and gives that as its time.
+        const bool noPicture = std::abs(seconds - duration) < .001;
+        if (seekState != SeekState::Landed || seconds < seekTarget - .5 || (seconds > seekTarget + .5 && (!answer || noPicture))) return;
         seekTimeout.stop();
         updateEstimate();
     }
