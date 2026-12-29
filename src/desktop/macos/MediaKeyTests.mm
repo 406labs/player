@@ -478,13 +478,16 @@ int test() {
     order(MediaKeyPort::End);
     CHECK(gone(helped));
     crashPlayer();
-    const auto parent = [](NSString *app) { return [app containsString:@"parentASN"]; };
-    const auto known = [](NSString *app) { return [app containsString:@"pid ="]; };
-    if (!known(itself) || !known(opened) || parent(opened))
+    // macOS 15 notes the "open" command, which has ended, and later ones note nothing.
+    const auto known = [](NSString *app) {
+        const NSRange found = [app rangeOfString:@"ASN:0x[0-9a-f]+-0x[0-9a-f]+:" options:NSRegularExpressionSearch];
+        return found.length ? [app substringWithRange:found] : nil;
+    };
+    if (!known(itself) || !known(opened) || [opened containsString:known(itself)])
         qCritical().noquote() << "macOS about the app:" << itself.UTF8String << "\nabout its helper:" << opened.UTF8String;
     CHECK(known(itself));
     CHECK(known(opened));
-    CHECK(!parent(opened));
+    CHECK(![opened containsString:known(itself)]);
 
     // This program is the helper for once, and doesn't say that it has told macOS.
     {
