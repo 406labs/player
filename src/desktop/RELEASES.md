@@ -8,6 +8,7 @@ Give each version a `## X.Y.Z (YYYY-MM-DD)` heading, newest first, with the plan
 
 - **Play/Pause key.** Continue your last video with the Play/Pause key while Player shows History. On a Mac, the key also works after you quit Player. Turn it on in **Settings → Video → Continue the last video with the Play/Pause key**.
 - **Saved places.** Videos no longer open paused at their end instead of where you stopped.
+- **Subtitles on network drives.** After you change the subtitle track, lines no longer go missing in parts you've already watched.
 - **Unfinished downloads.** A file that ends too early keeps your place. It no longer counts as watched or starts the next episode.
 - **Earlier Skip Intro.** The button no longer appears up to half a minute late when an opening varies between episodes.
 - **More exact outros.** Skip buttons follow the picture further where the sound alone misses the edge.
