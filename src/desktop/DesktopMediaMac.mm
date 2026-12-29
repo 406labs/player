@@ -79,7 +79,7 @@ public:
         DesktopMediaState closed;
         closed.title = s.lastVideo;
         closed.resumable = closed.paused = closed.video = true;
-        link.publish(s.continues, s.lastVideo.isEmpty() ? nil : describe(closed, 0));
+        link.publish(s.continues, s.loaded, s.lastVideo.isEmpty() ? nil : describe(closed, 0));
     }
 
     ~MacMedia() override { preventSleep(false); }

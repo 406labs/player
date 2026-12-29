@@ -85,25 +85,27 @@ int runPlayer(const char *program, NSString *setting) {
             told = next;
         },
     });
-    // The test tells it what to do with the messages that Player would send itself.
+    // The test tells it what to do with the messages that Player would send itself. A state with number 1 is
+    // an open file, and one with number 2 is History.
     static MediaKeyPort orders([name stringByAppendingString:@".orders"], ^(MediaKeyPort::Message message, NSDictionary *content) {
         if (message == MediaKeyPort::State) {
             now = content[@"now"];
             // Normal playback moves on without anybody hearing of it.
-            if ([content[@"number"] intValue]) link->publish(true, content[@"later"]);
+            const int number = [content[@"number"] intValue];
+            if (number) link->publish(true, number == 1, content[@"later"]);
             else note(@"player", @"plays on");
         } else if (message == MediaKeyPort::End) {
-            link->publish(false, nil);
+            link->publish(false, false, nil);
         } else if (message == MediaKeyPort::Leaving) {
             // Player needs a moment to quit.
             delete link;
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{ exit(0); });
         }
     });
-    link->publish(![setting isEqual:@"off"], nil);
+    link->publish(![setting isEqual:@"off"], false, nil);
     // The helper is only starting here.
-    if ([setting hasPrefix:@"on, off"]) link->publish(false, nil);
-    if ([setting isEqual:@"on, off, on"]) link->publish(true, nil);
+    if ([setting hasPrefix:@"on, off"]) link->publish(false, false, nil);
+    if ([setting isEqual:@"on, off, on"]) link->publish(true, false, nil);
     note(@"player", @"started");
     CFRunLoopRun();
     return 0;
@@ -308,9 +310,14 @@ int test() {
     {
         NSString *receiver = [name stringByAppendingString:@".player"];
         __block NSDictionary *heard = nil;
-        __block bool answers = true;
+        __block bool answers = true, confirms = false;
+        __block int asked = 0;
         MediaKeyPort standIn(name, ^(MediaKeyPort::Message message, NSDictionary *content) {
-            if (message == MediaKeyPort::State) heard = content;
+            if (message == MediaKeyPort::State) {
+                heard = content;
+                if (confirms) MediaKeyPort::send(receiver, MediaKeyPort::Reported, @{@"number": content[@"number"]});
+            }
+            if (message == MediaKeyPort::Hello) ++asked;
             if (message == MediaKeyPort::Hello && answers)
                 MediaKeyPort::send(receiver, MediaKeyPort::Hello, @{@"process": @(getpid()), @"file": MediaKeyPort::fileIdentity(program)});
         });
@@ -324,12 +331,21 @@ int test() {
         sendNonsense(receiver);
         MediaKeyPort::send(receiver, MediaKeyPort::Command, @{@"action": @2, @"value": @0});
         CHECK(last(@"player", @"key 2 0.0") && lines(@"player").count == 2 && lines(@"own").count == 1);
-        CHECK(until(^BOOL {
-            MediaKeyPort::send(receiver, MediaKeyPort::Reported, @{@"number": heard[@"number"]});
-            return [lines(@"own").lastObject isEqual:@"nothing"];
-        }));
+        confirms = true;
+        CHECK(last(@"own", @"nothing"));
+        // Player asks often whether it's still there while a file is open, but not in History.
+        const int before = asked;
+        CHECK(until(^BOOL { return asked > before + 1; }));
+        order(MediaKeyPort::State, @{@"number": @2, @"now": video(true), @"later": video(true)});
+        CHECK(until(^BOOL { return [heard[@"now"][@"paused"] boolValue]; }));
+        pass(.3);
+        const int idle = asked;
+        pass(5);
+        CHECK(asked == idle);
+        order(MediaKeyPort::State, @{@"number": @1, @"now": video(false), @"later": video(true)});
+        CHECK(until(^BOOL { return asked > idle + 1; }) && [lines(@"own").lastObject isEqual:@"nothing"]);
         CHECK(playsOn(70));
-        answers = false;
+        answers = confirms = false;
         CHECK(last(@"own", @"Episode playing 70") && running(player));
         crash();
     }

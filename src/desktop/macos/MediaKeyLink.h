@@ -22,8 +22,9 @@ public:
     MediaKeyLink(NSString *program, NSString *name, Events events);
     ~MediaKeyLink();
     // What plays has changed, or the setting, or what the key continues once Player is closed, which can be nil.
-    // With the setting off, this also ends a helper that was left over.
-    void publish(bool on, NSDictionary *later);
+    // A file is open while it plays or is paused, but not in History. With the setting off, this also ends a
+    // helper that was left over.
+    void publish(bool on, bool open, NSDictionary *later);
 
 private:
     void received(MediaKeyPort::Message message, NSDictionary *content);
@@ -34,6 +35,8 @@ private:
     void watch(pid_t running);
     void unwatch();
     void check();
+    void checkIn(int seconds);
+    void answered();
     void lost();
     NSString *name, *program, *file;
     Events events;
@@ -47,6 +50,7 @@ private:
     // The last state the helper got, and whether macOS doesn't have it yet.
     int number = 0;
     bool waiting = false;
+    bool open = false;
     // The helper answers. It's told what plays, so that it can take over. It has done so.
     bool answers = false, offered = false, held = false;
     // macOS has heard from Player itself that something plays.

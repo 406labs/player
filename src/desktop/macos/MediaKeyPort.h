@@ -4,6 +4,8 @@
 
 // Messages between Player and its media key helper, through a named port of the login session. A name goes
 // away with its process, so nothing is left behind after a crash. There's no Qt in it, like in the helper.
+// Nobody checks who sends one. Player's ad hoc signature doesn't say who made it, and what a message can do,
+// any program of the same user can do without one. With a Developer ID signature, that check would be worth it.
 class MediaKeyPort {
 public:
     // Player and the helper can come from different versions for a moment, after an update. Hello and End

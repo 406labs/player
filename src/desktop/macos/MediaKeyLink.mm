@@ -5,6 +5,7 @@
 #include <libproc.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include <utility>
 
 // Ends a helper that hangs. Its number can belong to another program by now.
 static void end(pid_t process, NSString *program) {
@@ -22,9 +23,10 @@ MediaKeyLink::~MediaKeyLink() {
     if (timer) dispatch_source_cancel(timer);
 }
 
-void MediaKeyLink::publish(bool on, NSDictionary *next) {
+void MediaKeyLink::publish(bool on, bool isOpen, NSDictionary *next) {
     const bool changed = enabled != on;
     enabled = on;
+    open = isOpen;
     later = next;
     // Turning the setting off ends the helper, so Player reports by itself first.
     report();
@@ -44,7 +46,8 @@ void MediaKeyLink::report() {
         NSMutableDictionary *content = [NSMutableDictionary dictionaryWithObject:@(++number) forKey:@"number"];
         if (offered) content[@"now"] = now;
         content[@"later"] = later;
-        waiting = true;
+        // One after the other without an answer doesn't put off the check.
+        if (!std::exchange(waiting, true)) checkIn(2);
         MediaKeyPort::send(name, MediaKeyPort::State, content);
     }
     if (held) return;
@@ -56,7 +59,7 @@ void MediaKeyLink::received(MediaKeyPort::Message message, NSDictionary *content
     switch (message) {
     case MediaKeyPort::Hello:
         if (const pid_t running = [content[@"process"] intValue]; running != process) watch(running);
-        unanswered = 0;
+        answered();
         // Player was updated or built again since this helper started. Its end starts the new one.
         if (![content[@"file"] isEqual:file]) MediaKeyPort::send(name, MediaKeyPort::End);
         else if (!answers) {
@@ -65,11 +68,10 @@ void MediaKeyLink::received(MediaKeyPort::Message message, NSDictionary *content
         }
         break;
     case MediaKeyPort::Reported:
-        unanswered = 0;
         // One for an earlier state says nothing about this one.
-        if ([content[@"number"] intValue] != number) break;
-        waiting = false;
-        if (!offered || held) break;
+        if ([content[@"number"] intValue] == number) waiting = false;
+        answered();
+        if (waiting || !offered || held) break;
         held = true;
         played = false;
         events.report(nil);
@@ -89,8 +91,8 @@ void MediaKeyLink::connect() {
     // Another Player has the helper.
     if (!port->listening()) return;
     timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
-    dispatch_source_set_timer(timer, dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC), 2 * NSEC_PER_SEC, NSEC_PER_SEC / 4);
     dispatch_source_set_event_handler(timer, ^{ check(); });
+    checkIn(2);
     dispatch_resume(timer);
     if (!MediaKeyPort::send(name, MediaKeyPort::Hello, @{@"process": @(getpid())})) start();
 }
@@ -114,7 +116,9 @@ void MediaKeyLink::disconnect() {
 // Tells a helper that hangs from one that has nothing to say. macOS would still give it the keys. A single
 // answer can be missing when Player itself was held up, so it takes two.
 void MediaKeyLink::check() {
+    checkIn(2);
     if (process && ++unanswered > 2) {
+        checkIn(60);
         lost();
         end(process, program);
     } else if (waiting) {
@@ -122,6 +126,17 @@ void MediaKeyLink::check() {
     } else if (!MediaKeyPort::send(name, MediaKeyPort::Hello, @{@"process": @(getpid())}) && !process) {
         start();
     }
+}
+
+void MediaKeyLink::checkIn(int seconds) {
+    if (!timer) return;
+    dispatch_source_set_timer(timer, dispatch_time(DISPATCH_TIME_NOW, seconds * NSEC_PER_SEC), DISPATCH_TIME_FOREVER, seconds * NSEC_PER_SEC / 8);
+}
+
+// In History, Player can be open for days, and shouldn't wake up often for this.
+void MediaKeyLink::answered() {
+    unanswered = 0;
+    checkIn(open || waiting ? 2 : 60);
 }
 
 void MediaKeyLink::lost() {
@@ -137,6 +152,7 @@ void MediaKeyLink::start() {
         timer = nil;
         return;
     }
+    checkIn(2);
     // It's a program of its own to macOS, not a part of Player, and stays when Player quits. It also mustn't
     // keep the folder that Player was started from, which can be on a drive.
     const pid_t child = SpawnedProcess::start(QStringLiteral("/usr/bin/env"), {"-u", "__CFBundleIdentifier", "-u", "XPC_SERVICE_NAME",

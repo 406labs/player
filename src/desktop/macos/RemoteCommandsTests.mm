@@ -1,5 +1,6 @@
 #include "RemoteCommands.h"
 #include <QDebug>
+#include <QObject>
 #include <cstring>
 #include <memory>
 #include <vector>
