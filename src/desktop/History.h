@@ -3,6 +3,7 @@
 #include <QFutureWatcher>
 #include <QCache>
 #include <QQuickImageProvider>
+#include <QSet>
 #include <QThreadPool>
 #include <QTimer>
 #include <QObject>
@@ -74,8 +75,10 @@ public:
     Q_INVOKABLE void locate(const QString &folder);
     // Looks at a folder again, such as after one of its files failed to open.
     void recheck(const QString &folder);
-    // Whether a folder is being read, so its card can't continue yet.
-    bool loading(const QString &folder) const { return folders.contains(folder) && folders[folder].loading; }
+    // Whether a folder is being read or its card doesn't have the result yet, so nothing can continue there.
+    bool loading(const QString &folder) const {
+        return unannounced.contains(folder) || (folders.contains(folder) && folders[folder].loading);
+    }
     // While History is on screen, notice drives being plugged in or unplugged.
     Q_INVOKABLE void setWatching(bool enabled);
     // Points History at a moved folder that holds at least one of its files.
@@ -111,7 +114,8 @@ private:
         unsigned revision = 0;
     };
     QHash<QString, Folder> folders;
-    bool scanUpdatePending = false;
+    // Folders that have been read, until the cards hear of it.
+    QSet<QString> unannounced;
     bool needsProgress = false;
     QVariantList entries;
     QList<QPair<int, QVariant>> removed;

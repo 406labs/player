@@ -514,10 +514,11 @@ void History::scan(const QString &folder) {
         watchMounts();
         // Each notification rebuilds every History card. Publish scans that
         // finish together in one update without waiting for slower folders.
-        if (scanUpdatePending) return;
-        scanUpdatePending = true;
+        const bool pending = !unannounced.isEmpty();
+        unannounced.insert(folder);
+        if (pending) return;
         QMetaObject::invokeMethod(this, [this] {
-            scanUpdatePending = false;
+            unannounced.clear();
             emit changed();
         }, Qt::QueuedConnection);
     });

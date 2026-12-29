@@ -88,9 +88,21 @@
             history.expand(season, false, true);
             press();
             if (!player.path().isEmpty()) { qCritical("FAIL the key waits until the last video's folder has been read"); return false; }
-            if (!until("a new episode in the folder is next, and the early press opened nothing", [&] {
+            // Hold the event loop until the result is ready. A press queued behind it arrives when History
+            // has the result, but before the card hears of it.
+            if (!QThreadPool::globalInstance()->waitForDone(5000)) { qCritical("FAIL waiting for the last video's folder"); return false; }
+            bool between = false;
+            QMetaObject::invokeMethod(&media, [&] {
+                for (const auto &entry : history.groups()) {
+                    const auto group = entry.toMap();
+                    if (group["path"] == second) between = !group["loading"].toBool() && group["next"] == third && lastVideo() == second;
+                }
+                press();
+            }, Qt::QueuedConnection);
+            if (!until("a new episode in the folder is next, and the early presses opened nothing", [&] {
                 return state.resumable && state.path == third && !player.loaded && player.path().isEmpty();
             })) return false;
+            if (!between) { qCritical("FAIL the second press comes before the card has the new episode"); return false; }
             history.expand(season, false, false);
             // On Windows a thumbnail can hold a file open for a moment.
             if (!until("the new episode is deleted", [&] { return QFile::remove(third) || !QFile::exists(third); })) return false;
@@ -127,6 +139,8 @@
             if (!until("undo offers it again", [&] { return state.path == twin; })) return false;
             history.removeFolder(drive + "/Twin", false);
 
+            // A press does nothing while a folder is read, and the next one has to count.
+            if (!scansDone("History has read both folders")) return false;
             if (!until("the last video is deleted", [&] { return QFile::remove(second) || !QFile::exists(second); })) return false;
             history.removeFile(second);
             // The one before continued with the deleted file, so this press only reads the folder again.
