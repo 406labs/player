@@ -21,9 +21,12 @@ DesktopMedia::DesktopMedia(Playback &player, QWindow &window, const Backend &cre
         artwork = image;
         refresh();
     });
-    for (auto signal : {&Playback::changed, &Playback::tracksChanged, &Playback::continuationChanged,
-                        &Playback::folderChanged, &Playback::volumeChanged, &Playback::speedChanged})
+    for (auto signal : {&Playback::changed, &Playback::continuationChanged, &Playback::volumeChanged, &Playback::speedChanged})
         connect(&player, signal, this, &DesktopMedia::refresh);
+    // A closing file loses its tracks and folder before History is back with the last video. The change
+    // that follows covers them, so the system never hears that there's nothing to play.
+    for (auto signal : {&Playback::tracksChanged, &Playback::folderChanged})
+        connect(&player, signal, this, [this] { if (this->player.loaded) refresh(); });
     refresh();
 }
 
@@ -60,6 +63,7 @@ void DesktopMedia::refresh() {
     }
     if (state.loaded) {
         state.artwork = artwork;
+        state.path = published.loaded ? published.path : player.path();
         state.title = published.loaded ? published.title : QFileInfo(player.title).completeBaseName();
         state.position = position();
         state.duration = player.duration;
@@ -71,7 +75,8 @@ void DesktopMedia::refresh() {
     }
     state.resumable = !state.loaded && !player.continuation.isEmpty();
     if (state.resumable) {
-        state.title = QFileInfo(player.continuation).completeBaseName();
+        state.path = player.continuation;
+        state.title = QFileInfo(state.path).completeBaseName();
         state.paused = state.video = true;
     }
     const bool seeked = clock.isValid() && state.loaded && published.jumped(state.position, clock.elapsed() / 1000.);
@@ -83,7 +88,11 @@ void DesktopMedia::refresh() {
 
 // Continues the last video as its card in History does.
 void DesktopMedia::resume() {
+    // Another file is opening.
+    if (!player.path().isEmpty()) return;
     const QFileInfo file(player.continuation);
+    // Its card can't continue yet either, and may continue with another file in a moment.
+    if (player.history.loading(file.absolutePath())) return;
     // It may have gone since History last looked. Its card then says so, without an error.
     if (!file.isFile()) return player.history.recheck(file.absolutePath());
     player.open(file.filePath());

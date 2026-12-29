@@ -51,11 +51,10 @@ Rectangle {
     }
     // What a card continues with: its file, or the next one once that is finished.
     function continuation(group) { return group.watched && nextFile(group) || group.path }
-    // The last video, or empty while its file can't be opened.
-    readonly property string lastVideo: {
-        const group = groups.find(group => !group.audio)
-        return group && group.available ? continuation(group) : ""
-    }
+    readonly property var lastGroup: groups.find(group => !group.audio) ?? null
+    // The last video, or empty when its card can't continue. It stays while its folder is read, which
+    // also happens whenever a video closes. Player would lose its place as the app that played last.
+    readonly property string lastVideo: lastGroup && (lastGroup.loading || lastGroup.available && !lastGroup.place) ? continuation(lastGroup) : ""
     function reveal(folder) {
         if (!historyModel.reveal(folder)) unavailable.open()
     }

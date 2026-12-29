@@ -85,7 +85,7 @@ public:
     }
     void publish(const DesktopMediaState &s, bool seeked) {
         const bool changed = !s.sameMetadata(state);
-        if ((s.loaded && !state.loaded) || (s.resumable && !state.resumable)) ++session;
+        if (s.playable() && !s.sameTrack(state)) ++session;
         state = s;
         if (seeked) emit Seeked(position());
         if (!changed) return;
@@ -116,7 +116,7 @@ class LinuxMedia final : public QObject, public DesktopMediaBackend {
     QDBusConnection bus = QDBusConnection::sessionBus();
     const QString service = QString("org.mpris.MediaPlayer2.Player.instance%1").arg(QCoreApplication::applicationPid());
     PlayerAdaptor *adaptor;
-    bool registered = false;
+    bool appeared = false, registered = false;
     bool playingVideo = false;
     bool pending = false;
     bool gnome = false;
@@ -161,11 +161,15 @@ public:
     LinuxMedia(DesktopMedia &controller, QWindow &window) {
         new RootAdaptor(this, window);
         adaptor = new PlayerAdaptor(this, controller);
-        if (!bus.isConnected()) return;
+    }
+    // GNOME sends the keys to the player that appeared or played last. Showing History is neither.
+    void appear() {
+        appeared = true;
         registered = bus.registerObject(path, this, QDBusConnection::ExportAdaptors) && bus.registerService(service);
         if (!registered) qWarning("Could not register Player with MPRIS");
     }
     void publish(const DesktopMediaState &s, bool seeked) override {
+        if (s.loaded && !appeared && bus.isConnected()) appear();
         if (registered) adaptor->publish(s, seeked);
         if (playingVideo == s.inhibitSleep() || !bus.isConnected()) return;
         playingVideo = s.inhibitSleep();

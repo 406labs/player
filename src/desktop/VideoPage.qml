@@ -6,14 +6,18 @@ Column {
     DefaultPlayerCard { forAudio: false }
     SettingsCard {
         CompletionChoice { forAudio: false }
-        SettingsCheck {
-            objectName: "keyContinues"
-            text: qsTr("Continue the last video with the Play/Pause key")
-            checked: prefs.keyContinues; onToggled: prefs.keyContinues = checked
-        }
-        SettingsText {
-            secondary: true
-            text: qsTr("Works while Player is open and shows History. If you play something in another app, the key controls that app.")
+        Rectangle { width: parent.width; height: 1; color: ui.border }
+        Column {
+            width: parent.width; spacing: 6
+            SettingsCheck {
+                objectName: "keyContinues"
+                text: qsTr("Continue the last video with the Play/Pause key")
+                checked: prefs.keyContinues; onToggled: prefs.keyContinues = checked
+            }
+            SettingsText {
+                secondary: true
+                text: qsTr("Only when Player was the last app to play media.")
+            }
         }
     }
     SettingsCard {

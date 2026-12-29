@@ -16,6 +16,7 @@ class DesktopMedia;
 enum class MediaCommand { Play, Pause, Toggle, Previous, Next, Seek, Skip, Volume, Rate };
 
 struct DesktopMediaState {
+    QString path;
     QString title;
     QImage artwork;
     double position = 0, duration = 0, rate = 1;
@@ -41,8 +42,10 @@ struct DesktopMediaState {
         default: return true;
         }
     }
+    // Whether it's the same file, still open or still waiting. Two files can share a title.
+    bool sameTrack(const DesktopMediaState &other) const { return path == other.path && loaded == other.loaded; }
     bool sameMetadata(const DesktopMediaState &other) const {
-        return loaded == other.loaded && resumable == other.resumable && title == other.title && video == other.video &&
+        return sameTrack(other) && resumable == other.resumable && title == other.title && video == other.video &&
             duration == other.duration && rate == other.rate && paused == other.paused && previous == other.previous &&
             next == other.next && volume == other.volume && artwork.cacheKey() == other.artwork.cacheKey();
     }

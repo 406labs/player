@@ -3,19 +3,26 @@
             // for the system keeps what Player publishes, since a headless run never registers for the keys.
             struct System final : DesktopMediaBackend {
                 DesktopMediaState &state;
-                explicit System(DesktopMediaState &state) : state(state) {}
-                void publish(const DesktopMediaState &published, bool) override { state = published; }
+                int &withdrawn;
+                System(DesktopMediaState &state, int &withdrawn) : state(state), withdrawn(withdrawn) {}
+                void publish(const DesktopMediaState &published, bool) override {
+                    if (!published.playable()) ++withdrawn;
+                    state = published;
+                }
             };
             DesktopMediaState state;
-            DesktopMedia media(player, window, [&](DesktopMedia &, QWindow &) { return std::make_unique<System>(state); });
+            int withdrawn = 0;
+            DesktopMedia media(player, window, [&](DesktopMedia &, QWindow &) { return std::make_unique<System>(state, withdrawn); });
             const auto press = [&] { media.command(MediaCommand::Toggle); };
             const auto idle = [&] { return !state.playable() && !player.loaded && player.path().isEmpty(); };
 
             QTemporaryDir drives;
             const auto base = QFileInfo(drives.path()).canonicalFilePath(), drive = base + "/Series";
             const auto season = drive + "/Show", first = season + "/Show S01E01.mkv", second = season + "/Show S01E02.mkv";
-            const auto song = QFileInfo(originalFile).dir().filePath("Season 2/Audio only.m4a");
-            if (!QDir().mkpath(season) || !QFile::copy(originalFile, first) || !QFile::copy(originalFile, second)) return false;
+            const auto song = base + "/Music/Song.m4a";
+            if (!QDir().mkpath(season) || !QFile::copy(originalFile, first) || !QFile::copy(originalFile, second) ||
+                !QDir().mkpath(base + "/Music") || !QFile::copy(QFileInfo(originalFile).dir().filePath("Season 2/Audio only.m4a"), song))
+                return false;
             const auto mounted = [&](bool connected) {
                 history.setVolumes([drive, connected] {
                     return connected ? QList<Volume>{{drive, "Series", "smoke:keys"}} : QList<Volume>{};
@@ -48,10 +55,20 @@
             })) return false;
             press();
             if (!until("with a video open, the key still pauses it", [&] { return player.paused && state.paused; })) return false;
+            const int offered = withdrawn;
             player.showHistory();
             if (!until("back in History, the key has the same video again", [&] {
                 return state.resumable && state.title == "Show S01E01" && !player.loaded;
-            })) return false;
+            }) || !scansDone("History has read its folders again")) return false;
+            if (withdrawn != offered || !state.resumable) {
+                qCritical("FAIL Player stays the app that played last while a video closes");
+                return false;
+            }
+            player.open(song);
+            press();
+            if (!until("the key leaves a file alone that is just opening", [&] { return player.loaded && player.path() == song; })) return false;
+            player.showHistory();
+            if (!until("after a song, the key still has the last video", [&] { return state.resumable && state.path == first; })) return false;
 
             history.updateProgress(first, 12, 12);
             if (!until("after a finished video, the key has the next one, like its card", [&] {
@@ -64,17 +81,58 @@
             player.showHistory();
             if (!until("the next video is now the last one", [&] { return state.resumable && lastVideo() == second; })) return false;
 
-            // Its file goes without History noticing. On Windows a thumbnail can hold it open for a moment.
+            // The card can't continue while its folder is read, because that can find a next episode.
+            history.updateProgress(second, 12, 12);
+            const auto third = season + "/Show S01E03.mkv";
+            if (!QFile::copy(originalFile, third)) return false;
+            history.expand(season, false, true);
+            press();
+            if (!player.path().isEmpty()) { qCritical("FAIL the key waits until the last video's folder has been read"); return false; }
+            if (!until("a new episode in the folder is next, and the early press opened nothing", [&] {
+                return state.resumable && state.path == third && !player.loaded && player.path().isEmpty();
+            })) return false;
+            history.expand(season, false, false);
+            // On Windows a thumbnail can hold a file open for a moment.
+            if (!until("the new episode is deleted", [&] { return QFile::remove(third) || !QFile::exists(third); })) return false;
+            press();
+            if (!until("a press finds that the next episode is gone, and the card's video is the target again", [&] {
+                return state.resumable && state.path == second && !player.loaded && player.path().isEmpty();
+            })) return false;
+
+            // Its file goes, and the key is pressed before History notices.
             const auto saved = [] { return QSettings().value("history/recent").toByteArray(); };
-            if (!until("the last video is deleted", [&] { return QFile::remove(second) || !QFile::exists(second); })) return false;
+            const auto trash = base + "/Trash.mkv";
+            if (!until("the last video is moved to the trash", [&] { return QFile::rename(second, trash); })) return false;
             auto before = saved();
             press();
             if (!until("the key opens nothing when the last video is gone, without an error or a change to History", [&] {
                 return idle() && player.error.isEmpty() && saved() == before && lastVideo().isEmpty();
             })) return false;
+            if (!until("the last video is put back", [&] { return QFile::rename(trash, second); }) ||
+                !until("the key has the last video again once its file is back", [&] { return state.resumable && state.path == second; }))
+                return false;
 
+            // Another folder's video with the same title, removed and brought back.
+            const auto twin = drive + "/Twin/Show S01E02.mkv";
+            if (!QDir().mkpath(drive + "/Twin") || !QFile::copy(originalFile, twin)) return false;
+            history.opened(twin, 12, 0, {}, false, {}, {});
+            history.refresh();
+            if (!until("a video with the same title in another folder is a different track", [&] {
+                return state.path == twin && state.title == "Show S01E02";
+            })) return false;
+            history.removeFolder(drive + "/Twin", false);
+            if (!until("removing it offers the other one, not the same track", [&] { return state.path == second && state.title == "Show S01E02"; }))
+                return false;
+            history.undoRemoval();
+            if (!until("undo offers it again", [&] { return state.path == twin; })) return false;
+            history.removeFolder(drive + "/Twin", false);
+
+            if (!until("the last video is deleted", [&] { return QFile::remove(second) || !QFile::exists(second); })) return false;
             history.removeFile(second);
-            if (!until("removing it from History brings back the one before", [&] { return state.resumable; })) return false;
+            // The one before continued with the deleted file, so this press only reads the folder again.
+            press();
+            if (!until("removing it from History brings back the one before", [&] { return state.path == first && player.path().isEmpty(); }))
+                return false;
             if (!until("the drive is unplugged", [&] { return QDir().rename(drive, base + "/unplugged"); })) return false;
             mounted(false);
             // History looks at the drives every few seconds. One that is back before that look isn't noticed.

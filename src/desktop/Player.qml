@@ -144,6 +144,7 @@ FocusScope {
     }
     Binding { target: shell; property: "pointerHidden"; value: root.pointerHidden }
     Binding { target: playback; property: "continuation"; value: prefs.keyContinues ? home.lastVideo : "" }
+    Binding { target: historyModel; property: "followed"; value: prefs.keyContinues && home.lastGroup ? home.lastGroup.path : "" }
     DropArea {
         id: dropTarget
         anchors.fill: parent

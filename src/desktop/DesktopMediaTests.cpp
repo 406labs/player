@@ -46,4 +46,13 @@ int main() {
     for (auto action : {MediaCommand::Pause, MediaCommand::Previous, MediaCommand::Next, MediaCommand::Seek,
                         MediaCommand::Skip, MediaCommand::Rate}) CHECK(!waiting.accepts(action));
     CHECK(state.playable());
+    // Two videos can share a title. Opening the one that waits starts a new track as well.
+    waiting.path = "/a/Episode 1.mkv";
+    DesktopMediaState other = waiting, opened = waiting;
+    CHECK(other.sameTrack(waiting) && other.sameMetadata(waiting));
+    other.path = "/b/Episode 1.mkv";
+    CHECK(!other.sameTrack(waiting) && !other.sameMetadata(waiting));
+    opened.loaded = true;
+    opened.resumable = false;
+    CHECK(!opened.sameTrack(waiting));
 }

@@ -28,6 +28,7 @@ class WindowsMedia final : public DesktopMediaBackend {
     EventRegistrationToken buttons{}, seeks{};
     qint64 artworkKey = 0;
     QByteArray thumbnail;
+    bool played = false;
     bool inhibited = false;
 
     HRESULT initialize(DesktopMedia &controller, QWindow &window) {
@@ -107,18 +108,21 @@ public:
                 inhibited = s.inhibitSleep();
         }
         if (!controls) return;
-        controls->put_IsEnabled(s.playable());
-        controls->put_IsPlayEnabled(s.playable());
-        controls->put_IsPauseEnabled(s.playable());
+        // Windows could favor controls that were just enabled, and showing History isn't playing.
+        played = played || s.loaded;
+        const bool offered = played && s.playable();
+        controls->put_IsEnabled(offered);
+        controls->put_IsPlayEnabled(offered);
+        controls->put_IsPauseEnabled(offered);
         controls->put_IsNextEnabled(s.accepts(MediaCommand::Next));
         controls->put_IsPreviousEnabled(s.accepts(MediaCommand::Previous));
-        controls->put_PlaybackStatus(!s.playable() ? MediaPlaybackStatus_Closed :
+        controls->put_PlaybackStatus(!offered ? MediaPlaybackStatus_Closed :
             s.paused ? MediaPlaybackStatus_Paused : MediaPlaybackStatus_Playing);
         publishTimeline(s);
         ComPtr<ISystemMediaTransportControlsDisplayUpdater> updater;
         if (FAILED(controls->get_DisplayUpdater(updater.GetAddressOf()))) return;
         updater->ClearAll();
-        if (s.playable()) {
+        if (offered) {
             HSTRING title;
             const auto text = s.title.toStdWString();
             if (FAILED(WindowsCreateString(text.c_str(), UINT32(text.size()), &title))) return;

@@ -565,14 +565,26 @@ void History::scan(const QString &folder) {
     }));
 }
 
+// The followed video, if its folder is connected but didn't hold it when it was last read.
+QString History::missing() const {
+    if (followed.isEmpty()) return {};
+    const QFileInfo file(followed);
+    const auto folder = folders.constFind(file.absolutePath());
+    if (folder == folders.cend() || folder->loading || folder->place == Whereabouts::Disconnected) return {};
+    return folder->video.files.contains(file.fileName()) ? QString() : followed;
+}
+
 void History::pollMounts() {
     if (mountPoll) return;
-    mountPoll = new QFutureWatcher<QString>(this);
+    mountPoll = new QFutureWatcher<Poll>(this);
     connect(mountPoll, &QFutureWatcherBase::finished, this, [this, poll = mountPoll] {
         poll->deleteLater();
         mountPoll = nullptr;
-        const auto now = poll->result();
+        const auto [now, back] = poll->result();
         if (!mountTimer.isActive()) return;
+        // Read its folder once per return, even if History still can't use the file.
+        if (!back.isEmpty() && back != returned && back == missing()) recheck(QFileInfo(back).absolutePath());
+        returned = back;
         // A network path such as \\nas\share comes back without mounting anything,
         // so look at waiting cards again every 30 seconds as well.
         const bool changed = now != mounts;
@@ -587,7 +599,9 @@ void History::pollMounts() {
             if (it->place == Whereabouts::Disconnected || (changed && !first)) stale << it.key();
         for (const auto &folder : std::as_const(stale)) scan(folder);
     });
-    mountPoll->setFuture(QtConcurrent::run(mountState));
+    mountPoll->setFuture(QtConcurrent::run([state = mountState, file = missing()] {
+        return Poll{state(), !file.isEmpty() && QFileInfo(file).isFile() ? file : QString()};
+    }));
 }
 
 void History::watchMounts() {
