@@ -5,10 +5,13 @@
 #include <QWindow>
 
 void bringForward(QWindow &window) {
+    if (!window.isVisible()) return;
     if (window.windowStates().testFlag(Qt::WindowMinimized)) window.showNormal();
     window.raise();
     window.requestActivate();
 }
+
+void DesktopMediaBackend::bringForward(QWindow &window) { ::bringForward(window); }
 
 DesktopMedia::DesktopMedia(Playback &player, QWindow &window, const Backend &create) : player(player), window(window) {
     if (!create) return;
@@ -96,7 +99,16 @@ void DesktopMedia::resume() {
     // It may have gone since History last looked. Its card then says so, without an error.
     if (!file.isFile()) return player.history.recheck(file.absolutePath());
     player.open(file.filePath());
-    if (window.isVisible()) bringForward(window);
+    backend->bringForward(window);
+}
+
+// With the setting on, a paused video that the key starts is shown too. Pausing one, or playing music, isn't
+// a reason to leave another app. The mini player is always in front already.
+void DesktopMedia::toggle() {
+    const bool paused = player.paused;
+    player.togglePause();
+    if (paused && !player.paused && player.hasVideo && player.keyContinues && !window.flags().testFlag(Qt::WindowStaysOnTopHint))
+        backend->bringForward(window);
 }
 
 void DesktopMedia::command(MediaCommand action, double value) {
@@ -104,7 +116,7 @@ void DesktopMedia::command(MediaCommand action, double value) {
     switch (action) {
     case MediaCommand::Play:
     case MediaCommand::Pause:
-    case MediaCommand::Toggle: published.resumable ? resume() : player.togglePause(); break;
+    case MediaCommand::Toggle: published.resumable ? resume() : toggle(); break;
     case MediaCommand::Previous: player.stepEpisode(-1); break;
     case MediaCommand::Next: player.stepEpisode(1); break;
     case MediaCommand::Seek: player.seek(value); break;

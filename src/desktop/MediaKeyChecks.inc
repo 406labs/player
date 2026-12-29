@@ -3,16 +3,17 @@
             // for the system keeps what Player publishes, since a headless run never registers for the keys.
             struct System final : DesktopMediaBackend {
                 DesktopMediaState &state;
-                int &withdrawn;
-                System(DesktopMediaState &state, int &withdrawn) : state(state), withdrawn(withdrawn) {}
+                int &withdrawn, &shown;
+                System(DesktopMediaState &state, int &withdrawn, int &shown) : state(state), withdrawn(withdrawn), shown(shown) {}
+                void bringForward(QWindow &) override { ++shown; }
                 void publish(const DesktopMediaState &published, bool) override {
                     if (!published.playable()) ++withdrawn;
                     state = published;
                 }
             };
             DesktopMediaState state;
-            int withdrawn = 0;
-            DesktopMedia media(player, window, [&](DesktopMedia &, QWindow &) { return std::make_unique<System>(state, withdrawn); });
+            int withdrawn = 0, shown = 0;
+            DesktopMedia media(player, window, [&](DesktopMedia &, QWindow &) { return std::make_unique<System>(state, withdrawn, shown); });
             const auto press = [&] { media.command(MediaCommand::Toggle); };
             const auto idle = [&] { return !state.playable() && !player.loaded && player.path().isEmpty(); };
 
@@ -53,8 +54,19 @@
                 return player.loaded && !player.paused && player.path() == first && player.position >= 5
                     && player.episodes.size() == 2 && player.episode == 0 && state.loaded && !state.resumable;
             })) return false;
+            if (shown != 1) { qCritical("FAIL the video that the key continues comes to the front"); return false; }
             press();
             if (!until("with a video open, the key still pauses it", [&] { return player.paused && state.paused; })) return false;
+            if (shown != 1) { qCritical("FAIL a video that the key pauses stays where it is"); return false; }
+            press();
+            if (!until("the key plays it again", [&] { return !player.paused && !state.paused; })) return false;
+            if (shown != 2) { qCritical("FAIL a paused video that the key plays comes to the front"); return false; }
+            press();
+            window.setFlag(Qt::WindowStaysOnTopHint);
+            press();
+            window.setFlag(Qt::WindowStaysOnTopHint, false);
+            if (!until("the key pauses and plays in the mini player", [&] { return !player.paused && !state.paused; })) return false;
+            if (shown != 2) { qCritical("FAIL the mini player doesn't take the keyboard"); return false; }
             const int offered = withdrawn;
             player.showHistory();
             if (!until("back in History, the key has the same video again", [&] {
@@ -67,6 +79,11 @@
             player.open(song);
             press();
             if (!until("the key leaves a file alone that is just opening", [&] { return player.loaded && player.path() == song; })) return false;
+            shown = 0;
+            press();
+            press();
+            if (!until("the key pauses and plays a song", [&] { return !player.paused && !state.paused; })) return false;
+            if (shown) { qCritical("FAIL a song that the key plays stays in the background"); return false; }
             player.showHistory();
             if (!until("after a song, the key still has the last video", [&] { return state.resumable && state.path == first; })) return false;
 
@@ -168,6 +185,14 @@
 
             qualityPrefs->setProperty("keyContinues", false);
             if (!until("turning the setting off gives the key back", idle)) return false;
+            player.open(first);
+            if (!until("a video is open with the setting off", [&] { return player.loaded && player.path() == first && state.loaded; })) return false;
+            shown = 0;
+            press();
+            press();
+            if (!until("the key pauses and plays it", [&] { return !player.paused && !state.paused; })) return false;
+            if (shown) { qCritical("FAIL with the setting off, the key leaves the window where it is"); return false; }
+            player.showHistory();
             history.removeFolder(season, false);
             history.removeFolder(QFileInfo(song).absolutePath(), true);
             history.setVolumes();
