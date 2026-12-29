@@ -1075,7 +1075,9 @@ int Playback::sendSeek(double target) {
     // It takes these requests in order, but a call that waits goes ahead of them.
     if (std::exchange(active->tracksSwitched, false)) mpv_command_async(handle(), 0, drop);
     const int result = mpv_command_async(handle(), seekReply | uint64_t(++seekNumber) << seekShift, args);
-    if (result >= 0) seekState = SeekState::Sent;
+    if (result < 0) return result;
+    seekState = SeekState::Sent;
+    seekTarget = target;
     return result;
 }
 void Playback::seekTo(double seconds, bool forward, bool feedback) {
@@ -1092,7 +1094,7 @@ void Playback::seekTo(double seconds, bool forward, bool feedback) {
         active->equalizer->commit();
         const int result = sendSeek(target);
         if (result < 0) { fail(mpv_error_string(result)); return; }
-        seekTarget = silentFrom = target;
+        silentFrom = target;
         seekTimeout.start();
         startedAt = qMin(startedAt, target);
         // A minute timer's fade starts over from where the seek lands, so it still fades before the pause.
