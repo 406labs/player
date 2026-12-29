@@ -212,7 +212,15 @@ static int pieces(const QDir &dir) {
         for (int i = 3; i <= 5; ++i) CHECK(shows(open(cache,start(i,at)),{{at,at+578*step}}));
         for (int i = 1; i <= 2; ++i) CHECK(shows(open(cache,start(i,at)),{{at,at+268*step}}));
     }
-    // The same for an ending whose last part only one find has.
+    // The sixth has the third's opening from its start, but not closely enough for two episodes to show that. Another one
+    // could still make it longer, so it's worth reading more. It doesn't matter that the start is known already.
+    const auto cache = dir.filePath("pieces1");
+    bool more = true;
+    CHECK(shows(open(cache,start(3,midpoint),&more),{{midpoint,midpoint+578*step}}) && !more);
+    const quint32 apart = 0x700000;
+    open(cache,numbered(6,{{logos.mid(0,40),midpoint,changes[2]^apart},{logos.mid(40),midpoint+40*step,apart},{rest,midpoint+268*step,apart}}));
+    CHECK(shows(open(cache,start(3,midpoint),&more),{{midpoint,midpoint+578*step}}) && more);
+    // Only the start works like this. An ending whose last part another find has keeps its end.
     const auto finish = [&](int number) {
         auto pieces = QList<Piece>{{logos.mid(0,228),1000+310*step},{logos.mid(228),1000+538*step,changes[number-1]}};
         if (number > 2) pieces.append({rest,1000});
@@ -220,7 +228,7 @@ static int pieces(const QDir &dir) {
     };
     const auto ending = dir.filePath("pieces-ending");
     for (int i = 1; i <= 5; ++i) open(ending,finish(i));
-    for (int i = 3; i <= 5; ++i) CHECK(shows(open(ending,finish(i)),{{1000,1000+578*step}}));
+    for (int i = 3; i <= 5; ++i) CHECK(shows(open(ending,finish(i)),{{1000,1000+538*step}}));
 
     // Nine episodes have an opening. Three of them have the same scene after it, and four the same one before it. That
     // one is in more episodes than the longest find, but not in most of those with the opening, so it stays out.

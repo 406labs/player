@@ -23,7 +23,7 @@ public:
     struct Found {
         Theme *theme = nullptr;
         int place = 0; // In the subject.
-        Span span;     // It can go on past the place, where another theme has more of the segment.
+        Span span;     // It starts before the place where another theme has more of the segment.
         bool exact = false; // A near-perfect match, at least 28 seconds long.
     };
     // What can be skipped in the subject, in order.

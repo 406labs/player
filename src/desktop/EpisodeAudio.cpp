@@ -268,12 +268,12 @@ static Span roomFor(const QList<Search::Found> &segments, int which) {
     for (const auto &found : segments) spans.append(found.span);
     return roomFor(spans,which);
 }
-// Where a segment starts and ends by its picture. Another segment can be found later where this one had grown to, or more
-// of this one than it had when it was compared. Then that edge is the one by the sound again.
+// Where a segment starts and ends by its picture. Another segment can be found later where this one had grown to, or an
+// earlier start of this one than when it was compared. Then that edge is the one by the sound again.
 static Span fitted(Span exact, Span sound, Span room) {
     if (!exact.second) return exact;
     if (exact.first < qMin(room.first,sound.first-early) || exact.first > sound.first+late) exact.first = sound.first;
-    if (exact.second > qMax(room.second,sound.second+late) || exact.second < sound.second-early) exact.second = sound.second;
+    if (exact.second > qMax(room.second,sound.second+late)) exact.second = sound.second;
     return exact;
 }
 

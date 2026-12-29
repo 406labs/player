@@ -439,27 +439,24 @@ int main(int argc,char **argv) {
         CHECK(late==40 ? qAbs(result[0].span.first-(late*step+midpoint))<.2 : result[0].span.first==0);
     }
 
-    // Three episodes know an opening without its first or last 5 seconds, and its picture was compared there. Then two
-    // more show that this part belongs to it. That edge isn't the saved one any longer, and the other one stays.
-    for (const bool last : {false, true}) for (int late : {0, 400}) {
-        const auto folder = dir.filePath(QString("part%1-%2").arg(last).arg(late));
+    // Three episodes know an opening without its first 5 seconds, and its picture was compared there. Then two more show
+    // that this part belongs to it. The saved start is too late now, and the saved end stays.
+    for (int late : {0, 400}) {
+        const auto folder = dir.filePath("logos" + QString::number(late));
         Words opening;
         for (int i=0; i<578; ++i) opening << random.generate();
-        const auto name=[](int i) { return QString("Part S01E0%1.mp4").arg(i); };
-        const auto put=[&](int i, quint32 change) {
+        const auto name=[](int i) { return QString("Logos S01E0%1.mp4").arg(i); };
+        const auto put=[&](int i, int size, quint32 change) {
             Words words;
             for (int j=0; j<2400; ++j) words << random.generate();
-            for (int j=0; j<578; ++j) {
-                const int inwards = last ? 577-j : j;
-                if (change || inwards<268) words[late+j] = opening[j] ^ (inwards<40 ? change : 0);
-            }
+            for (int j=0; j<size; ++j) words[late+j] = opening[j] ^ (j<40 ? change : 0);
             return !keep(folder,name(i),words,300).isEmpty();
         };
         const auto found=[&] { return analyze(dir.filePath(name(3)),{1,0,1,""},300,{},folder,generation,1); };
         const auto near=[&](double time, int word) { return qAbs(time-(late+word)*step-midpoint)<1; };
-        CHECK(put(3,0x1f) && put(4,0x3e0) && put(5,0x7c00));
+        CHECK(put(3,578,0x1f) && put(4,578,0x3e0) && put(5,578,0x7c00));
         const auto part=found();
-        CHECK(part.size()==1 && part[0].span.second>60 && (last ? near(part[0].span.second,538) : near(part[0].span.first,40)));
+        CHECK(part.size()==1 && near(part[0].span.first,40) && near(part[0].span.second,578));
         const Span exact{part[0].span.first+.4,part[0].span.second-.4};
         const auto own=Recording::fromFile(dir.filePath(name(3)),{1,0,1,""},300);
         Library library(folder,episodeOf(own.path,{}));
@@ -470,13 +467,11 @@ int main(int argc,char **argv) {
                 library.save(theme);
             }
         const auto compared=found();
-        CHECK(compared.size()==1 && compared[0].startCut && compared[0].endCut && compared[0].span.second==exact.second);
-        CHECK(put(1,0) && put(2,0));
+        CHECK(compared.size()==1 && compared[0].span==exact && compared[0].startCut && compared[0].endCut);
+        CHECK(put(1,268,0) && put(2,268,0));
         const auto whole=found();
-        CHECK(whole.size()==1);
-        const auto &now=whole[0];
-        if (last) CHECK(near(now.span.second,578) && !now.endCut && now.startCut && now.span.first==(late ? exact.first : 0));
-        else CHECK(now.span.second==exact.second && now.endCut && (late ? near(now.span.first,0) && !now.startCut : now.span.first==0 && now.startCut));
+        CHECK(whole.size()==1 && whole[0].span.second==exact.second && whole[0].endCut);
+        CHECK(late ? near(whole[0].span.first,0) && !whole[0].startCut : whole[0].span.first==0 && whole[0].startCut);
     }
 
     // Endings of 700 words in files of ten minutes. from and to say which of the words around the ending a file has.
