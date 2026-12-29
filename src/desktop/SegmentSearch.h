@@ -2,6 +2,10 @@
 #include "FingerprintLibrary.h"
 
 namespace EpisodeAudio {
+// Whether two files hold the same episode, as another track, a copy or a dub. Without a number, only the file and its sound
+// can tell.
+bool sameEpisode(const Print &a, const Print &b);
+
 // Finds what one recording shares with others, using only fingerprints. The library must hold its show.
 class Search {
 public:
