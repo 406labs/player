@@ -1,6 +1,7 @@
 name: Mac runner fallback
 
-# Rerun the Mac job on Blacksmith when GitHub never assigned it a runner.
+# Rerun the Mac job when GitHub never assigned it a runner, until one is free.
+# Each try waits about 15 minutes, so 24 of them cover six hours.
 # A Mac job that started and then failed is left alone.
 on:
   workflow_run:
@@ -15,7 +16,7 @@ permissions:
 jobs:
   rerun:
     # Superseded and manually cancelled runs conclude as "cancelled", not "failure".
-    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt == 1
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 24
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -24,12 +25,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
           EVENT: ${{ github.event.workflow_run.event }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
           HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
           HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
         run: |
-          job=$(gh api "repos/$REPO/actions/runs/$RUN_ID/attempts/1/jobs?per_page=100" --jq '
+          job=$(gh api "repos/$REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs?per_page=100" --jq '
             .jobs[] | select((.name | endswith("Player on macos-15")) and .conclusion == "cancelled"
               and (.runner_name // "") == "" and (.steps // [] | length) == 0) | .id')
           if [[ -z $job ]]; then
@@ -50,9 +52,9 @@ jobs:
           fi
           # Someone may have rerun it already.
           state=$(gh api "repos/$REPO/actions/runs/$RUN_ID" --jq '"\(.run_attempt) \(.status) \(.conclusion)"')
-          if [[ $state != "1 completed failure" ]]; then
+          if [[ $state != "$ATTEMPT completed failure" ]]; then
             echo "The run has moved on ($state). Nothing to rerun."
             exit 0
           fi
           gh api --method POST "repos/$REPO/actions/jobs/$job/rerun"
-          echo "Reran the Mac job on Blacksmith." >> "$GITHUB_STEP_SUMMARY"
+          echo "Reran the Mac job after attempt $ATTEMPT." >> "$GITHUB_STEP_SUMMARY"

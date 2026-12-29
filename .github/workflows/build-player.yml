@@ -25,8 +25,9 @@ jobs:
       matrix:
         os: ${{ fromJSON(inputs.platforms) }}
     # GitHub gives up on a Mac job after about 15 minutes without a free runner.
-    # mac-fallback.yml then reruns it, and reruns use a paid Blacksmith Mac.
-    runs-on: ${{ matrix.os == 'macos-15' && github.run_attempt > 1 && 'blacksmith-6vcpu-macos-15' || matrix.os }}
+    # mac-fallback.yml then reruns it. Reruns wait for a GitHub Mac again, unless the
+    # repository variable MAC_RETRY_RUNNER names another one, such as blacksmith-6vcpu-macos-15.
+    runs-on: ${{ matrix.os == 'macos-15' && github.run_attempt > 1 && vars.MAC_RETRY_RUNNER || matrix.os }}
     timeout-minutes: 60
     env:
       # The 90-second playback soak runs on main and tags, not on pull requests.
