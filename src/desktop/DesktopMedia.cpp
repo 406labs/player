@@ -2,11 +2,21 @@
 #include "History.h"
 #include "Playback.h"
 #include <QFileInfo>
+#include <QWindow>
+#include <utility>
 
-DesktopMedia::DesktopMedia(Playback &player, QWindow &window, bool enabled) : player(player) {
-    // Headless runs must never claim system playback or keep the display awake.
-    if (!enabled) return;
-    backend = DesktopMediaBackend::create(*this, window);
+void bringForward(QWindow &window) {
+    if (!window.isVisible()) return;
+    if (window.windowStates().testFlag(Qt::WindowMinimized)) window.showNormal();
+    window.raise();
+    window.requestActivate();
+}
+
+void DesktopMediaBackend::bringForward(QWindow &window) { ::bringForward(window); }
+
+DesktopMedia::DesktopMedia(Playback &player, QWindow &window, const Backend &create) : player(player), window(window) {
+    if (!create) return;
+    backend = create(*this, window);
     still.setStandardErrorFile(MediaProcess::nullDevice());
     connect(&still, &MediaProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
         const QImage image = status == QProcess::NormalExit && code == 0
@@ -15,9 +25,18 @@ DesktopMedia::DesktopMedia(Playback &player, QWindow &window, bool enabled) : pl
         artwork = image;
         refresh();
     });
-    for (auto signal : {&Playback::changed, &Playback::tracksChanged,
-                        &Playback::folderChanged, &Playback::volumeChanged, &Playback::speedChanged})
+    for (auto signal : {&Playback::changed, &Playback::continuationChanged, &Playback::volumeChanged, &Playback::speedChanged})
         connect(&player, signal, this, &DesktopMedia::refresh);
+    // A closing file loses its tracks and folder before History is back with the last video. The change
+    // that follows covers them, so the system never hears that there's nothing to play.
+    for (auto signal : {&Playback::tracksChanged, &Playback::folderChanged})
+        connect(&player, signal, this, [this] { if (this->player.loaded) refresh(); });
+    // The window comes to the front once the file has loaded and has a picture. A file that fails to load,
+    // or that another one replaces, no longer counts.
+    connect(&player, &Playback::mediaChanging, this, [this] { showWhenLoaded = false; });
+    connect(&player, &Playback::mediaReady, this, [this] {
+        if (this->player.loaded && std::exchange(showWhenLoaded, false) && this->player.hasVideo) backend->bringForward(this->window);
+    }, Qt::QueuedConnection);
     refresh();
 }
 
@@ -54,6 +73,7 @@ void DesktopMedia::refresh() {
     }
     if (state.loaded) {
         state.artwork = artwork;
+        state.path = published.loaded ? published.path : player.path();
         state.title = published.loaded ? published.title : QFileInfo(player.title).completeBaseName();
         state.position = position();
         state.duration = player.duration;
@@ -63,6 +83,12 @@ void DesktopMedia::refresh() {
         state.previous = player.hasPrevious();
         state.next = player.hasNext();
     }
+    state.resumable = !state.loaded && !player.continuation.isEmpty();
+    if (state.resumable) {
+        state.path = player.continuation;
+        state.title = QFileInfo(state.path).completeBaseName();
+        state.paused = state.video = true;
+    }
     const bool seeked = clock.isValid() && state.loaded && published.jumped(state.position, clock.elapsed() / 1000.);
     if (clock.isValid() && state.sameMetadata(published) && !seeked) return;
     published = state;
@@ -70,12 +96,34 @@ void DesktopMedia::refresh() {
     backend->publish(state, seeked);
 }
 
+// Continues the last video as its card in History does.
+void DesktopMedia::resume() {
+    // Another file is opening.
+    if (!player.path().isEmpty()) return;
+    const QFileInfo file(player.continuation);
+    // Its card can't continue yet either, and may continue with another file in a moment.
+    if (player.history.loading(file.absolutePath())) return;
+    // It may have gone since History last looked. Its card then says so, without an error.
+    if (!file.isFile()) return player.history.recheck(file.absolutePath());
+    player.open(file.filePath());
+    showWhenLoaded = !player.path().isEmpty();
+}
+
+// With the setting on, a paused video that the key starts is shown too. Pausing one, or playing music, isn't
+// a reason to leave another app. Picture in picture is always in front already, unless it's minimized.
+void DesktopMedia::toggle() {
+    const bool paused = player.paused;
+    player.togglePause();
+    const bool inFront = window.flags().testFlag(Qt::WindowStaysOnTopHint) && !window.windowStates().testFlag(Qt::WindowMinimized);
+    if (paused && !player.paused && player.hasVideo && player.keyContinues && !inFront) backend->bringForward(window);
+}
+
 void DesktopMedia::command(MediaCommand action, double value) {
     if (!published.accepts(action) || !std::isfinite(value)) return;
     switch (action) {
     case MediaCommand::Play:
     case MediaCommand::Pause:
-    case MediaCommand::Toggle: player.togglePause(); break;
+    case MediaCommand::Toggle: published.resumable ? resume() : toggle(); break;
     case MediaCommand::Previous: player.stepEpisode(-1); break;
     case MediaCommand::Next: player.stepEpisode(1); break;
     case MediaCommand::Seek: player.seek(value); break;

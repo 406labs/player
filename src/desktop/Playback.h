@@ -56,6 +56,8 @@ class Playback : public QObject {
     Q_PROPERTY(QStringList aspectRatios MEMBER aspectRatios CONSTANT)
     Q_PROPERTY(int aspectIndex MEMBER aspectIndex NOTIFY changed)
     Q_PROPERTY(QString nextFile MEMBER nextFile NOTIFY completionChanged)
+    Q_PROPERTY(QString continuation MEMBER continuation NOTIFY continuationChanged)
+    Q_PROPERTY(bool keyContinues MEMBER keyContinues)
     Q_PROPERTY(QString videoPolicy READ videoPolicy WRITE setVideoPolicy NOTIFY policyChanged)
     Q_PROPERTY(QString audioPolicy READ audioPolicy WRITE setAudioPolicy NOTIFY policyChanged)
     Q_PROPERTY(QString error MEMBER error NOTIFY changed)
@@ -106,6 +108,10 @@ public:
     void setRememberAspect(bool enabled);
     Q_INVOKABLE void chooseAspect(int index);
     QString nextFile;
+    // The video that the system's Play/Pause key opens from History. Empty while the key does nothing there.
+    QString continuation;
+    // The setting for that, which also shows the window when the key starts a video.
+    bool keyContinues = false;
     ~Playback() override;
     // The player of the open file. Crossfade moves audio files between players.
     mpv_handle *handle() const { return active->client.get(); }
@@ -214,6 +220,7 @@ signals:
     void progressSaved(const QString &path, int percent);
     void policyChanged();
     void completionChanged();
+    void continuationChanged();
     void outputNoticeChanged();
     void restoreWindow();
 private:

@@ -1,4 +1,5 @@
 #include "Smoke.h"
+#include "DesktopMedia.h"
 #include "DesktopMenus.h"
 #include "AppIcon.h"
 #include "OnlineSubtitlesChecks.h"
@@ -2324,6 +2325,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
 #include "EmptyHistoryChecks.inc"
 #include "WhatsNewChecks.inc"
 #include "HistoryCardsChecks.inc"
+#include "MediaKeyChecks.inc"
         // A build made from source says so, and only such a build does.
         const QString appName = AppIcon::devBuild() ? "Player Dev" : "Player";
 #ifdef Q_OS_LINUX
