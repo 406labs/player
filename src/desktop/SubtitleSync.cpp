@@ -646,7 +646,7 @@ QByteArray SubtitleSync::contents(const SubtitleTiming &value, bool styles) cons
 void SubtitleSync::removeRendered(bool restore) {
     if (player.renderedSubtitleId < 0) return;
     if (restore && originalId > 0)
-        mpv_set_property_string(player.handle(), "sid", QByteArray::number(originalId).constData());
+        player.switchTrack("sid", originalId);
     player.command({"sub-remove", QString::number(player.renderedSubtitleId)});
     player.renderedSubtitleId = -1;
     if (!renderedPath.isEmpty()) QFile::remove(renderedPath);

@@ -241,6 +241,9 @@ private:
         // No sound output opened, so mpv plays into its null output.
         bool outputLost = false;
         bool wantsNull = false;
+        // The tracks this player had selected last, and whether they have changed since its latest seek.
+        QByteArray selection;
+        bool tracksSwitched = false;
     };
     // The next track, loaded and paused in a silent player.
     struct Next {
@@ -259,6 +262,7 @@ private:
         bool fading = false;
     };
     struct Tracks {
+        QByteArray selection;
         QVariantList audio, subtitles;
         QString audioKey, subtitleKey;
         bool video = false, cover = false, rendered = false;
@@ -332,6 +336,8 @@ private:
     bool backstepAfterRestart = false;
     // False when mpv can't decode the audio track. The one that was playing then plays on.
     bool selectTrack(bool audio, int id);
+    // mpv's result. Without an id, mpv plays none.
+    int switchTrack(const char *property, int id);
     // Whether mpv has a video track or cover selected, which keeps a file open without sound.
     bool showsPicture() const;
     bool decoderStarts(int id) const;
