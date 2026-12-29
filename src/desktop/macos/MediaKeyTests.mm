@@ -183,7 +183,9 @@ NSString *information(pid_t process) {
     tool.arguments = @[@"info", @(process).stringValue];
     tool.standardOutput = output;
     if (![tool launchAndReturnError:nil]) return nil;
-    return [[NSString alloc] initWithData:[output.fileHandleForReading readDataToEndOfFile] encoding:NSUTF8StringEncoding];
+    NSString *text = [[NSString alloc] initWithData:[output.fileHandleForReading readDataToEndOfFile] encoding:NSUTF8StringEncoding];
+    [tool waitUntilExit];
+    return [text stringByAppendingFormat:@"lsappinfo ended with %d", tool.terminationStatus];
 }
 pid_t player = 0;
 bool launch(NSString *program, NSString *setting = @"on") {
@@ -467,7 +469,6 @@ int test() {
     player = openApp(opener, @[@"--player", program, @"on"]);
     CHECK(player > 0 && wrote(@"player", @"started") && playsThroughHelper());
     NSString *itself = information(player), *opened = information(helper());
-    CHECK([itself containsString:@"pid ="] && [opened containsString:@"pid ="] && ![opened containsString:@"parentASN"]);
     CHECK(coalition(helper()) != coalition(player));
     // Neither a force quit of that app nor its end reaches the helper.
     helped = helper();
@@ -477,6 +478,13 @@ int test() {
     order(MediaKeyPort::End);
     CHECK(gone(helped));
     crashPlayer();
+    const auto parent = [](NSString *app) { return [app containsString:@"parentASN"]; };
+    const auto known = [](NSString *app) { return [app containsString:@"pid ="]; };
+    if (!known(itself) || !known(opened) || parent(opened))
+        qCritical().noquote() << "macOS about the app:" << itself.UTF8String << "\nabout its helper:" << opened.UTF8String;
+    CHECK(known(itself));
+    CHECK(known(opened));
+    CHECK(!parent(opened));
 
     // This program is the helper for once, and doesn't say that it has told macOS.
     {
