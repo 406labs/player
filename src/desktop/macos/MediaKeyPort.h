@@ -16,10 +16,10 @@ public:
         Hello = 1,
         // The helper withdraws from macOS and ends.
         End = 2,
-        // Player: "number", "now", what it plays, and "later", what the key continues once Player is closed.
-        // Either can be missing. Both are NowPlaying states.
+        // Player: "number", "now", what it plays, and "later", the paused video that the key continues once
+        // Player is closed. Either can be missing. Both are NowPlaying states.
         State = 3,
-        // Player is about to end.
+        // Player is about to end. "later" is the same, with the place where the video stopped.
         Leaving = 4,
         // The helper: "action", a MediaCommand, and "value".
         Command = 5,

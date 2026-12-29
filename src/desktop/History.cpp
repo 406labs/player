@@ -417,6 +417,12 @@ QVariantMap History::lastVideo() const {
     return {};
 }
 
+QVariantMap History::entry(const QString &path) const {
+    for (const auto &entry : entries)
+        if (const auto row = entry.toMap(); row["path"] == path) return row;
+    return {};
+}
+
 bool History::matches(const QString &text, const QString &query) const {
     const auto words = normalize(query).split(' ', Qt::SkipEmptyParts);
     if (words.isEmpty()) return true;

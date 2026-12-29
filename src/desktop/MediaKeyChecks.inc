@@ -52,6 +52,11 @@
                 return state.resumable && state.title == "Show S01E01" && state.paused && state.video && !state.inhibitSleep()
                     && state.continues && state.lastVideo == "Show S01E01";
             })) return false;
+            const auto stopped = [&](const QString &path, double position) {
+                const auto last = media.last();
+                return last.resumable && last.paused && last.video && last.path == path && qAbs(last.position - position) < .01 && qAbs(last.duration - 12) < .5;
+            };
+            if (!stopped(first, 5)) { qCritical("FAIL the system can show where the last video stopped"); return false; }
             press();
             press(); // Still opening, so there's nothing to pause yet.
             if (!until("the key continues the last video where it stopped, with its folder's files", [&] {
@@ -106,7 +111,7 @@
 
             history.updateProgress(first, 12, 12);
             if (!until("after a finished video, the key has the next one, like its card", [&] {
-                return state.resumable && state.title == "Show S01E02";
+                return state.resumable && state.title == "Show S01E02" && media.last().path == second && media.last().position == 0;
             })) return false;
             press();
             if (!until("the key plays the next video", [&] {

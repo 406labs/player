@@ -54,6 +54,8 @@ public:
     bool empty() const { return entries.isEmpty(); }
     // The entry of the video that was open last, or empty. Its file can be gone by now.
     QVariantMap lastVideo() const;
+    // A file's entry, or empty.
+    QVariantMap entry(const QString &path) const;
     QString removedName() const { return removalName; }
     QString folderName() const { return activeFolder.isEmpty() ? QString() : QDir(activeFolder).dirName(); }
     QVariantMap records() const { return episodeRecords; }

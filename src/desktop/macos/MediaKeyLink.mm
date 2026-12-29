@@ -1,33 +1,52 @@
 #include "MediaKeyLink.h"
 #include "SpawnedProcess.h"
 #include <QDebug>
+#import <CoreServices/CoreServices.h>
 #include <csignal>
 #include <libproc.h>
+#include <vector>
 #include <sys/wait.h>
 #include <unistd.h>
 #include <utility>
 
+static bool runs(pid_t process, NSString *program) {
+    char path[PROC_PIDPATHINFO_MAXSIZE];
+    return process > 0 && proc_pidpath(process, path, sizeof path) > 0 && [MediaKeyPort::fileIdentity(@(path)) isEqual:MediaKeyPort::fileIdentity(program)];
+}
+
+// The process that runs a program, or 0.
+static pid_t find(NSString *program) {
+    std::vector<pid_t> all(4096);
+    const int bytes = proc_listpids(PROC_UID_ONLY, getuid(), all.data(), int(all.size() * sizeof(pid_t)));
+    all.resize(bytes > 0 ? bytes / sizeof(pid_t) : 0);
+    for (const pid_t process : all) @autoreleasepool {
+        if (runs(process, program)) return process;
+    }
+    return 0;
+}
+
 // Ends a helper that hangs. Its number can belong to another program by now.
 static void end(pid_t process, NSString *program) {
-    char path[PROC_PIDPATHINFO_MAXSIZE];
-    if (proc_pidpath(process, path, sizeof path) > 0 && [MediaKeyPort::fileIdentity(@(path)) isEqual:MediaKeyPort::fileIdentity(program)])
-        kill(process, SIGKILL);
+    if (runs(process, program)) kill(process, SIGKILL);
 }
 
 MediaKeyLink::MediaKeyLink(NSString *program, NSString *name, Events events)
     : name(name), program(program), file(MediaKeyPort::fileIdentity(program)), events(std::move(events)) {}
 
 MediaKeyLink::~MediaKeyLink() {
-    if (answers) MediaKeyPort::send(name, MediaKeyPort::Leaving);
+    if (answers) {
+        NSMutableDictionary *content = [NSMutableDictionary dictionary];
+        content[@"later"] = events.later();
+        MediaKeyPort::send(name, MediaKeyPort::Leaving, content);
+    }
     unwatch();
     if (timer) dispatch_source_cancel(timer);
 }
 
-void MediaKeyLink::publish(bool on, bool isOpen, NSDictionary *next) {
+void MediaKeyLink::publish(bool on, bool isOpen) {
     const bool changed = enabled != on;
     enabled = on;
     open = isOpen;
-    later = next;
     // Turning the setting off ends the helper, so Player reports by itself first.
     report();
     if (!changed || !file.length) return;
@@ -45,7 +64,7 @@ void MediaKeyLink::report() {
     if (answers) {
         NSMutableDictionary *content = [NSMutableDictionary dictionaryWithObject:@(++number) forKey:@"number"];
         if (offered) content[@"now"] = now;
-        content[@"later"] = later;
+        content[@"later"] = events.later();
         // One after the other without an answer doesn't put off the check.
         if (!std::exchange(waiting, true)) checkIn(2);
         MediaKeyPort::send(name, MediaKeyPort::State, content);
@@ -58,6 +77,8 @@ void MediaKeyLink::report() {
 void MediaKeyLink::received(MediaKeyPort::Message message, NSDictionary *content) {
     switch (message) {
     case MediaKeyPort::Hello:
+        // A helper always says which file it is.
+        if (![content[@"file"] length]) break;
         if (const pid_t running = [content[@"process"] intValue]; running != process) watch(running);
         answered();
         // Player was updated or built again since this helper started. Its end starts the new one.
@@ -94,7 +115,9 @@ void MediaKeyLink::connect() {
     dispatch_source_set_event_handler(timer, ^{ check(); });
     checkIn(2);
     dispatch_resume(timer);
-    if (!MediaKeyPort::send(name, MediaKeyPort::Hello, @{@"process": @(getpid())})) start();
+    // One that hangs since an earlier Player never answers, so its process has to be known without that.
+    if (const pid_t running = find(program)) watch(running);
+    if (!MediaKeyPort::send(name, MediaKeyPort::Hello, @{@"process": @(getpid())}) && !process) start();
 }
 
 void MediaKeyLink::disconnect() {
@@ -153,6 +176,11 @@ void MediaKeyLink::start() {
         return;
     }
     checkIn(2);
+    // Control Center gets the helper's identifier. It finds the icon with it, and the app to open for a click.
+    // macOS doesn't look for apps inside another one, so it has to hear of this one, also after an update or a move.
+    NSURL *app = [NSURL fileURLWithPath:program].URLByDeletingLastPathComponent.URLByDeletingLastPathComponent.URLByDeletingLastPathComponent;
+    if ([app.pathExtension isEqual:@"app"])
+        if (const OSStatus error = LSRegisterURL((__bridge CFURLRef)app, true)) qWarning("Could not register the media key helper: %d", int(error));
     // It's a program of its own to macOS, not a part of Player, and stays when Player quits. It also mustn't
     // keep the folder that Player was started from, which can be on a drive.
     const pid_t child = SpawnedProcess::start(QStringLiteral("/usr/bin/env"), {"-u", "__CFBundleIdentifier", "-u", "XPC_SERVICE_NAME",

@@ -42,6 +42,12 @@ class MacMedia final : public DesktopMediaBackend {
         };
     }
 
+    // Where the last video stopped is only known once it has been saved, so this asks each time.
+    NSDictionary *last() const {
+        const auto video = controller.last();
+        return video.playable() ? describe(video, video.position) : nil;
+    }
+
     static NSString *helper(NSString *file) {
         return [NSBundle.mainBundle.bundlePath stringByAppendingPathComponent:
             [@"Contents/Helpers/PlayerMediaKey.app/Contents/" stringByAppendingString:file]];
@@ -53,7 +59,8 @@ public:
           link(helper(@"MacOS/PlayerMediaKey"), [NSBundle.mainBundle.bundleIdentifier ?: @"" stringByAppendingString:@".media-key"],
                {[&controller](MediaCommand action, double value) { controller.command(action, value); },
                 // The state doesn't follow normal playback, so its position can be from long ago.
-                [this] { return state.playable() ? describe(state, this->controller.position()) : nil; },
+                [this] { return state.loaded ? describe(state, this->controller.position()) : state.resumable ? last() : nil; },
+                [this] { return state.continues ? last() : nil; },
                 [this](NSDictionary *now) { own.report(now); }}) {}
 
     // Since macOS 14, an app in the background can only ask to become active, and macOS may refuse. Its
@@ -76,10 +83,7 @@ public:
     void publish(const DesktopMediaState &s, bool) override {
         preventSleep(s.inhibitSleep());
         state = s;
-        DesktopMediaState closed;
-        closed.title = s.lastVideo;
-        closed.resumable = closed.paused = closed.video = true;
-        link.publish(s.continues, s.loaded, s.lastVideo.isEmpty() ? nil : describe(closed, 0));
+        link.publish(s.continues, s.loaded);
     }
 
     ~MacMedia() override { preventSleep(false); }

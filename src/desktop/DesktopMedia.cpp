@@ -66,6 +66,22 @@ double DesktopMedia::position() const {
     return player.loaded ? player.position : 0;
 }
 
+DesktopMediaState DesktopMedia::last() const {
+    DesktopMediaState state;
+    // A card knows whether its next file follows, but only while History shows.
+    state.path = player.continuation.isEmpty() ? player.history.lastVideo()["path"].toString() : player.continuation;
+    state.title = QFileInfo(state.path).completeBaseName();
+    state.resumable = !state.path.isEmpty();
+    state.paused = state.video = true;
+    const auto entry = player.history.entry(state.path);
+    PlaybackRecord record;
+    record.position = entry["position"].toDouble();
+    record.duration = entry["duration"].toDouble();
+    state.position = record.resumePosition();
+    state.duration = record.duration;
+    return state;
+}
+
 void DesktopMedia::refresh() {
     DesktopMediaState state;
     state.loaded = player.loaded;
@@ -95,9 +111,7 @@ void DesktopMedia::refresh() {
         state.paused = state.video = true;
     }
     state.continues = player.keyContinues;
-    // A card knows whether its next file follows, but only while History shows.
-    if (state.continues)
-        state.lastVideo = QFileInfo(player.continuation.isEmpty() ? player.history.lastVideo()["path"].toString() : player.continuation).completeBaseName();
+    if (state.continues) state.lastVideo = last().title;
     const bool seeked = clock.isValid() && state.loaded && published.jumped(state.position, clock.elapsed() / 1000.);
     if (clock.isValid() && state.sameMetadata(published) && !seeked) return;
     published = state;

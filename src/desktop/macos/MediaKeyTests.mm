@@ -12,6 +12,7 @@
 #include <time.h>
 #include <unistd.h>
 #include <utility>
+#import <AppKit/AppKit.h>
 #define CHECK(test) do { if (!(test)) { qCritical() << __LINE__ << #test; dump(); return 1; } } while (false)
 
 // Player and its helper run as processes of their own, like the real ones. This program is both of them, and
@@ -74,11 +75,12 @@ int runHelper(const char *program) {
 
 int runPlayer(const char *program, NSString *setting) {
     static MediaKeyLink *link;
-    static NSDictionary *now = nil;
+    static NSDictionary *now = nil, *later = nil;
     static NSString *told = @"nothing";
     link = new MediaKeyLink(@(program), name, {
         [](MediaCommand action, double value) { note(@"player", [NSString stringWithFormat:@"key %d %.1f", int(action), value]); },
         [] { return now; },
+        [] { return later; },
         [](NSDictionary *state) {
             NSString *next = text(state);
             if (![next isEqual:told]) note(@"own", next);
@@ -90,22 +92,23 @@ int runPlayer(const char *program, NSString *setting) {
     static MediaKeyPort orders([name stringByAppendingString:@".orders"], ^(MediaKeyPort::Message message, NSDictionary *content) {
         if (message == MediaKeyPort::State) {
             now = content[@"now"];
+            later = content[@"later"];
             // Normal playback moves on without anybody hearing of it.
             const int number = [content[@"number"] intValue];
-            if (number) link->publish(true, number == 1, content[@"later"]);
+            if (number) link->publish(true, number == 1);
             else note(@"player", @"plays on");
         } else if (message == MediaKeyPort::End) {
-            link->publish(false, false, nil);
+            link->publish(false, false);
         } else if (message == MediaKeyPort::Leaving) {
             // Player needs a moment to quit.
             delete link;
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{ exit(0); });
         }
     });
-    link->publish(![setting isEqual:@"off"], false, nil);
+    link->publish(![setting isEqual:@"off"], false);
     // The helper is only starting here.
-    if ([setting hasPrefix:@"on, off"]) link->publish(false, false, nil);
-    if ([setting isEqual:@"on, off, on"]) link->publish(true, false, nil);
+    if ([setting hasPrefix:@"on, off"]) link->publish(false, false);
+    if ([setting isEqual:@"on, off, on"]) link->publish(true, false);
     note(@"player", @"started");
     CFRunLoopRun();
     return 0;
@@ -145,7 +148,7 @@ bool playsThroughHelper() {
     });
 }
 bool playsOn(int position) {
-    order(MediaKeyPort::State, @{@"number": @0, @"now": video(false, position)});
+    order(MediaKeyPort::State, @{@"number": @0, @"now": video(false, position), @"later": video(true, position)});
     return last(@"player", @"plays on");
 }
 void press(MediaCommand action = MediaCommand::Toggle, double value = 0) {
@@ -167,15 +170,21 @@ uint64_t memory(pid_t process) {
 
 // Another program with the helper's name, or one that hangs or comes from another version, can say anything.
 void sendNonsense(NSString *port) {
-    NSMutableDictionary *unnamed = [video(false) mutableCopy], *numbered = [video(false) mutableCopy], *undecided = [video(false) mutableCopy];
+    NSMutableDictionary *unnamed = [video(false) mutableCopy], *numbered = [video(false) mutableCopy], *undecided = [video(false) mutableCopy],
+        *half = [video(false) mutableCopy], *yes = [video(false) mutableCopy];
     [unnamed removeObjectForKey:@"title"];
     numbered[@"title"] = @5;
     undecided[@"paused"] = @"no";
-    for (id state in @[@"Episode", @[], @{}, unnamed, numbered, undecided]) {
+    half[@"paused"] = @.5;
+    yes[@"duration"] = @YES;
+    for (id state in @[@"Episode", @[], @{}, unnamed, numbered, undecided, half, yes]) {
         MediaKeyPort::send(port, MediaKeyPort::State, @{@"number": @1, @"now": state});
         MediaKeyPort::send(port, MediaKeyPort::State, @{@"number": @1, @"later": state});
     }
-    for (id number in @[@"1", @-1, @1.5, @(NAN), @[]]) {
+    // A closed Player doesn't play.
+    MediaKeyPort::send(port, MediaKeyPort::State, @{@"number": @1, @"later": video(false)});
+    MediaKeyPort::send(port, MediaKeyPort::Leaving, @{@"later": video(false)});
+    for (id number in @[@"1", @-1, @1.5, @(NAN), @[], @NO, @YES]) {
         MediaKeyPort::send(port, MediaKeyPort::State, @{@"number": number, @"now": video(true)});
         MediaKeyPort::send(port, MediaKeyPort::Reported, @{@"number": number});
         MediaKeyPort::send(port, MediaKeyPort::Hello, @{@"process": number});
@@ -233,6 +242,10 @@ int test() {
     sendNonsense(name);
     press(MediaCommand::Pause);
     CHECK(last(@"player", @"key 1 0.0") && lines(@"helper").count == said);
+    // A Hello that doesn't come from a helper doesn't end the one that runs.
+    MediaKeyPort::send([name stringByAppendingString:@".player"], MediaKeyPort::Hello, @{@"process": @(getpid())});
+    pass(.3);
+    CHECK(running(original) && lines(@"helper").count == said);
     order(MediaKeyPort::State, @{@"number": @1, @"later": video(true)});
     CHECK(last(@"helper", @"nothing"));
     CHECK(playsThroughHelper());
@@ -243,12 +256,13 @@ int test() {
     CHECK(waitpid(second, &status, 0) == second && WIFEXITED(status) && !WEXITSTATUS(status) && running(original));
     note(@"helpers", @(original).stringValue);
 
-    // Player quits. The key opens it again, but not before it's gone.
+    // Player quits. macOS hears where the video stopped. The key opens Player again, but not before it's gone.
+    CHECK(playsOn(300));
     order(MediaKeyPort::Leaving);
-    CHECK(last(@"helper", @"Episode paused 0"));
+    CHECK(last(@"helper", @"Episode paused 300"));
     press();
     pass(.3);
-    CHECK(running(player) && last(@"helper", @"Episode paused 0"));
+    CHECK(running(player) && last(@"helper", @"Episode paused 300"));
     CHECK(last(@"helper", @"opens Player") && running(original));
     CHECK(closed());
 
@@ -266,6 +280,9 @@ int test() {
     crashPlayer();
     CHECK(last(@"helper", @"Episode paused 0"));
     forget();
+    // What Player sent last can still arrive now, and changes nothing.
+    MediaKeyPort::send(name, MediaKeyPort::State, @{@"number": @1, @"now": video(false), @"later": video(true)});
+    MediaKeyPort::send(name, MediaKeyPort::Leaving, @{@"later": video(true)});
     for (auto action : {MediaCommand::Pause, MediaCommand::Previous, MediaCommand::Next, MediaCommand::Seek}) press(action);
     pass(.3);
     CHECK(!lines(@"helper").count);
@@ -304,6 +321,16 @@ int test() {
     kill(helped, SIGSTOP);
     order(MediaKeyPort::End);
     CHECK(gone(helped) && last(@"own", @"Episode playing 40"));
+    crashPlayer();
+    // One that has hung since an earlier Player never says which process it is.
+    CHECK(launch(program) && playsThroughHelper());
+    helped = helper();
+    crashPlayer();
+    CHECK(last(@"helper", @"Episode paused 0"));
+    kill(helped, SIGSTOP);
+    CHECK(launch(program) && gone(helped) && playsThroughHelper() && helper() != helped);
+    order(MediaKeyPort::End);
+    CHECK(gone(helper()));
     crashPlayer();
 
     // This program is the helper for once, and doesn't say that it has told macOS.
@@ -417,6 +444,47 @@ int test() {
     CHECK(gone(helped) && last(@"helper", @"ends"));
     return 0;
 }
+
+// macOS has to know the app that the helper is in, or Control Center shows a blank icon and a click opens
+// nothing. It doesn't look at apps in temporary folders, so this one is next to the test.
+int testRegistration(NSString *parent) {
+    NSFileManager *files = NSFileManager.defaultManager;
+    const auto known = [] { return [NSWorkspace.sharedWorkspace URLForApplicationWithBundleIdentifier:name].path; };
+    CHECK([files createDirectoryAtPath:place(@"Player.app") withIntermediateDirectories:NO attributes:nil error:nil]);
+    NSString *before = [parent stringByAppendingPathComponent:@"Before/Helper.app"], *after = [parent stringByAppendingPathComponent:@"After/Helper.app"];
+    NSString *program = @"Contents/MacOS/Helper";
+    CHECK([files createDirectoryAtPath:[before stringByAppendingPathComponent:@"Contents/MacOS"] withIntermediateDirectories:YES attributes:nil error:nil]);
+    CHECK([files copyItemAtPath:self() toPath:[before stringByAppendingPathComponent:program] error:nil]);
+    NSDictionary *info = @{@"CFBundleIdentifier": name, @"CFBundleExecutable": @"Helper", @"CFBundlePackageType": @"APPL", @"LSUIElement": @YES};
+    CHECK([info writeToURL:[NSURL fileURLWithPath:[before stringByAppendingPathComponent:@"Contents/Info.plist"]] error:nil]);
+    CHECK(!known());
+    CHECK(launch([before stringByAppendingPathComponent:program]) && playsThroughHelper());
+    CHECK([known() isEqual:before]);
+    order(MediaKeyPort::End);
+    CHECK(gone(helper()));
+    crashPlayer();
+    // Player was moved.
+    CHECK([files createDirectoryAtPath:after.stringByDeletingLastPathComponent withIntermediateDirectories:NO attributes:nil error:nil]);
+    CHECK([files moveItemAtPath:before toPath:after error:nil]);
+    CHECK(launch([after stringByAppendingPathComponent:program]) && playsThroughHelper());
+    CHECK([known() isEqual:after]);
+    order(MediaKeyPort::End);
+    CHECK(gone(helper()));
+    crashPlayer();
+    return 0;
+}
+
+// Takes the app above off macOS's list again. Deleting it alone would leave it there for a while.
+int removeRegistration(NSString *parent) {
+    for (NSString *app in @[@"Before/Helper.app", @"After/Helper.app"]) {
+        const pid_t tool = SpawnedProcess::start(QStringLiteral("/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"),
+            {"-u", QString::fromNSString([parent stringByAppendingPathComponent:app])}, -1, -1);
+        if (tool > 0) waitpid(tool, nullptr, 0);
+    }
+    [NSFileManager.defaultManager removeItemAtPath:parent error:nil];
+    CHECK(![NSWorkspace.sharedWorkspace URLForApplicationWithBundleIdentifier:name]);
+    return 0;
+}
 }
 
 int main(int argc, char **argv) {
@@ -431,13 +499,17 @@ int main(int argc, char **argv) {
         name = [@"com.406labs.player.media-key-test." stringByAppendingString:folder.lastPathComponent];
         [NSFileManager.defaultManager createDirectoryAtPath:folder withIntermediateDirectories:NO attributes:nil error:nil];
         setenv("MEDIA_KEY_TEST", folder.fileSystemRepresentation, 1);
-        const int result = test();
+        NSString *parent = [NSBundle.mainBundle.executablePath.stringByResolvingSymlinksInPath.stringByDeletingLastPathComponent
+            stringByAppendingPathComponent:[@"media-key-" stringByAppendingString:folder.lastPathComponent]];
+        int result = test();
+        if (!result) result = testRegistration(parent);
         // A failed check can leave them running.
         if (result && player > 0) crashPlayer();
         for (NSString *process in lines(@"helpers")) {
             char path[4096] = "";
             if (proc_pidpath(process.intValue, path, sizeof path) > 0 && [@(path) containsString:folder.lastPathComponent]) kill(process.intValue, SIGKILL);
         }
+        if (removeRegistration(parent)) result = 1;
         [NSFileManager.defaultManager removeItemAtPath:folder error:nil];
         return result;
     }

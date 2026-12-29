@@ -4,9 +4,13 @@
 #include <climits>
 #include <sys/stat.h>
 
+// Foundation has a class for both, so false would also be the number 0.
+static bool flag(id value) {
+    return value && CFGetTypeID((__bridge CFTypeRef)value) == CFBooleanGetTypeID();
+}
 // Both also turn down infinity and NaN.
 static bool number(id value, double least = -DBL_MAX, double most = DBL_MAX) {
-    return [value isKindOfClass:NSNumber.class] && [value doubleValue] >= least && [value doubleValue] <= most;
+    return [value isKindOfClass:NSNumber.class] && !flag(value) && [value doubleValue] >= least && [value doubleValue] <= most;
 }
 static bool whole(id value, int least, int most) {
     return number(value, least, most) && [value doubleValue] == [value intValue];
@@ -16,11 +20,16 @@ static bool whole(id value, int least, int most) {
 static bool state(id value) {
     if (!value) return true;
     if (![value isKindOfClass:NSDictionary.class] || ![value[@"title"] isKindOfClass:NSString.class]) return false;
-    for (NSString *flag in @[@"video", @"paused", @"previous", @"next", @"seek"])
-        if (!number(value[flag], 0, 1)) return false;
+    for (NSString *name in @[@"video", @"paused", @"previous", @"next", @"seek"])
+        if (!flag(value[name])) return false;
     for (NSString *amount in @[@"duration", @"position", @"rate"])
         if (!number(value[amount])) return false;
     return true;
+}
+
+// What the key continues, or nothing. A closed Player doesn't play.
+static bool later(id value) {
+    return state(value) && (!value || ([value[@"video"] boolValue] && [value[@"paused"] boolValue]));
 }
 
 static bool valid(SInt32 message, id content) {
@@ -28,9 +37,9 @@ static bool valid(SInt32 message, id content) {
     switch (message) {
     case MediaKeyPort::Hello:
         return whole(content[@"process"], 2, INT_MAX) && (!content[@"file"] || [content[@"file"] isKindOfClass:NSString.class]);
-    case MediaKeyPort::End:
-    case MediaKeyPort::Leaving: return true;
-    case MediaKeyPort::State: return whole(content[@"number"], 0, INT_MAX) && state(content[@"now"]) && state(content[@"later"]);
+    case MediaKeyPort::End: return true;
+    case MediaKeyPort::State: return whole(content[@"number"], 0, INT_MAX) && state(content[@"now"]) && later(content[@"later"]);
+    case MediaKeyPort::Leaving: return later(content[@"later"]);
     // Those that NowPlaying takes from macOS, which are the first ones.
     case MediaKeyPort::Command: return whole(content[@"action"], int(MediaCommand::Play), int(MediaCommand::Seek)) && number(content[@"value"]);
     case MediaKeyPort::Reported: return whole(content[@"number"], 0, INT_MAX);

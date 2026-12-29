@@ -50,13 +50,18 @@ void MediaKeyHolder::received(MediaKeyPort::Message message, NSDictionary *conte
         system.report(nil);
         system.end();
         break;
+    // Player's last messages can arrive after it has ended. They'd say that it still plays, or let the key wait
+    // for an end that has already been.
     case MediaKeyPort::State:
+        if (!process) break;
         later = content[@"later"];
         if (!leaving) system.report(content[@"now"]);
         MediaKeyPort::send(player, MediaKeyPort::Reported, @{@"number": content[@"number"]});
         break;
     case MediaKeyPort::Leaving:
+        if (!process) break;
         leaving = true;
+        later = content[@"later"];
         system.report(later);
         break;
     case MediaKeyPort::Command:

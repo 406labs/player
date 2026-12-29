@@ -15,16 +15,19 @@ public:
         std::function<void(MediaCommand, double)> command;
         // What Player plays at this moment as a NowPlaying state, or nil.
         std::function<NSDictionary *()> now;
+        // What the key continues once Player is closed, or nil.
+        std::function<NSDictionary *()> later;
         // Tells macOS by itself. Nil when the helper does, or when nothing plays.
         std::function<void(NSDictionary *)> report;
     };
-    // The helper's program, which doesn't exist in every build, and the name it listens under.
+    // The helper's program, which doesn't exist in every build, and the name it listens under. That's also the
+    // identifier of the app it's in.
     MediaKeyLink(NSString *program, NSString *name, Events events);
     ~MediaKeyLink();
-    // What plays has changed, or the setting, or what the key continues once Player is closed, which can be nil.
-    // A file is open while it plays or is paused, but not in History. With the setting off, this also ends a
-    // helper that was left over.
-    void publish(bool on, bool open, NSDictionary *later);
+    // What plays has changed, or the setting, or what the key continues once Player is closed. A file is open
+    // while it plays or is paused, but not in History. With the setting off, this also ends a helper that was
+    // left over.
+    void publish(bool on, bool open);
 
 private:
     void received(MediaKeyPort::Message message, NSDictionary *content);
@@ -41,9 +44,8 @@ private:
     NSString *name, *program, *file;
     Events events;
     std::unique_ptr<MediaKeyPort> port;
-    NSDictionary *later = nil;
     std::optional<bool> enabled;
-    // The helper that was started or has answered, or 0.
+    // The helper that runs, or 0.
     pid_t process = 0;
     dispatch_source_t ended = nil, timer = nil;
     int starts = 0, unanswered = 0;

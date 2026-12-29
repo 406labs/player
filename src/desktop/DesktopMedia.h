@@ -84,6 +84,8 @@ public:
     // The key has opened Player, so the last video continues as soon as History can tell whether it's there.
     void continueLast();
     double position() const;
+    // The last video, paused where it continues, or a state that isn't playable without one.
+    DesktopMediaState last() const;
 
 private:
     void refresh();
