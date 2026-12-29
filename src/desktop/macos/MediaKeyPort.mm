@@ -45,8 +45,11 @@ static CFDataRef received(CFMessagePortRef, SInt32 message, CFDataRef data, void
 }
 
 MediaKeyPort::MediaKeyPort(NSString *name, Handler handler) {
-    CFMessagePortContext context{0, (__bridge void *)[handler copy], CFRetain, CFRelease, nullptr};
+    // The port keeps the copy as well, but only from the next call on.
+    const auto kept = CFBridgingRetain([handler copy]);
+    CFMessagePortContext context{0, const_cast<void *>(kept), CFRetain, CFRelease, nullptr};
     port = CFMessagePortCreateLocal(nullptr, (__bridge CFStringRef)name, received, &context, nullptr);
+    CFRelease(kept);
     if (!port) return;
     auto source = CFMessagePortCreateRunLoopSource(nullptr, port, 0);
     CFRunLoopAddSource(CFRunLoopGetMain(), source, kCFRunLoopCommonModes);
