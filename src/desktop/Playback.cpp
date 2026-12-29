@@ -99,9 +99,10 @@ Playback::Deck *Playback::addDeck() {
             {"config", "no"}, {"audio-display", "no"}, {"input-default-bindings", "no"},
             {"sub-auto", "fuzzy"}, {"video-timing-offset", "0"},
             // After a track change mpv reads the file again, up to where it was. For a local file, a seek during that
-            // drops the picture's next keyframe, so playback goes on at a later one, or at the end. With its seekable
-            // cache every seek starts afresh. As before, nothing already played is kept.
-            {"demuxer-seekable-cache", "yes"}, {"demuxer-max-back-bytes", "0"},
+            // drops the picture's next keyframe, so playback goes on at a later one, or at the end. With the seekable
+            // cache, which mpv already uses on network drives, a seek within what it has read reuses that and any other
+            // starts afresh. mpv then also keeps what was played: 50 MB, or up to 200 MB without the second option.
+            {"demuxer-seekable-cache", "yes"}, {"demuxer-donate-buffer", "no"},
             // Without this mpv drops the audio track when no sound output opens.
             {"audio-fallback-to-null", "yes"},
             {"screenshot-format", "png"}, {"screenshot-template", "%F - %wH-%wM-%wS.%wT - %n"}})
