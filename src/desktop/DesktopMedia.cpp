@@ -3,6 +3,7 @@
 #include "Playback.h"
 #include <QFileInfo>
 #include <QWindow>
+#include <utility>
 
 void bringForward(QWindow &window) {
     if (!window.isVisible()) return;
@@ -30,6 +31,12 @@ DesktopMedia::DesktopMedia(Playback &player, QWindow &window, const Backend &cre
     // that follows covers them, so the system never hears that there's nothing to play.
     for (auto signal : {&Playback::tracksChanged, &Playback::folderChanged})
         connect(&player, signal, this, [this] { if (this->player.loaded) refresh(); });
+    // The window comes to the front once the file has loaded and has a picture. A file that fails to load,
+    // or that another one replaces, no longer counts.
+    connect(&player, &Playback::mediaChanging, this, [this] { showWhenLoaded = false; });
+    connect(&player, &Playback::mediaReady, this, [this] {
+        if (this->player.loaded && std::exchange(showWhenLoaded, false) && this->player.hasVideo) backend->bringForward(this->window);
+    }, Qt::QueuedConnection);
     refresh();
 }
 
@@ -99,16 +106,16 @@ void DesktopMedia::resume() {
     // It may have gone since History last looked. Its card then says so, without an error.
     if (!file.isFile()) return player.history.recheck(file.absolutePath());
     player.open(file.filePath());
-    backend->bringForward(window);
+    showWhenLoaded = !player.path().isEmpty();
 }
 
 // With the setting on, a paused video that the key starts is shown too. Pausing one, or playing music, isn't
-// a reason to leave another app. The mini player is always in front already.
+// a reason to leave another app. Picture in picture is always in front already, unless it's minimized.
 void DesktopMedia::toggle() {
     const bool paused = player.paused;
     player.togglePause();
-    if (paused && !player.paused && player.hasVideo && player.keyContinues && !window.flags().testFlag(Qt::WindowStaysOnTopHint))
-        backend->bringForward(window);
+    const bool inFront = window.flags().testFlag(Qt::WindowStaysOnTopHint) && !window.windowStates().testFlag(Qt::WindowMinimized);
+    if (paused && !player.paused && player.hasVideo && player.keyContinues && !inFront) backend->bringForward(window);
 }
 
 void DesktopMedia::command(MediaCommand action, double value) {

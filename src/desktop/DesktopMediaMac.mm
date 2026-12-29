@@ -58,6 +58,8 @@ public:
         [((__bridge NSView *)reinterpret_cast<void *>(window.winId())).window orderFrontRegardless];
         auto options = [NSWorkspaceOpenConfiguration configuration];
         options.addsToRecentItems = NO;
+        // Another copy of Player may run from elsewhere.
+        options.allowsRunningApplicationSubstitution = NO;
         [NSWorkspace.sharedWorkspace openApplicationAtURL:NSBundle.mainBundle.bundleURL configuration:options
             completionHandler:^(NSRunningApplication *, NSError *error) {
                 if (error) qWarning("Could not bring Player to the front: %s", error.localizedDescription.UTF8String);

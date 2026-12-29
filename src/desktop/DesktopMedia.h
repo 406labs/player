@@ -59,7 +59,7 @@ struct DesktopMediaState {
 struct DesktopMediaBackend {
     virtual ~DesktopMediaBackend() = default;
     virtual void publish(const DesktopMediaState &state, bool seeked) = 0;
-    // Shows the window once the key has started a video.
+    // Shows the window when the key starts a video.
     virtual void bringForward(QWindow &window);
     // Backends that show artwork get a still of each file once it is ready.
     virtual bool showsArtwork() const { return false; }
@@ -90,5 +90,7 @@ private:
     QImage artwork;
     DesktopMediaState published;
     QElapsedTimer clock;
+    // The key has opened a video that hasn't loaded yet.
+    bool showWhenLoaded = false;
     std::unique_ptr<DesktopMediaBackend> backend;
 };

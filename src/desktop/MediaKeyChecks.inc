@@ -54,7 +54,7 @@
                 return player.loaded && !player.paused && player.path() == first && player.position >= 5
                     && player.episodes.size() == 2 && player.episode == 0 && state.loaded && !state.resumable;
             })) return false;
-            if (shown != 1) { qCritical("FAIL the video that the key continues comes to the front"); return false; }
+            if (!until("the video that the key continues comes to the front", [&] { return shown == 1; })) return false;
             press();
             if (!until("with a video open, the key still pauses it", [&] { return player.paused && state.paused; })) return false;
             if (shown != 1) { qCritical("FAIL a video that the key pauses stays where it is"); return false; }
@@ -65,8 +65,16 @@
             window.setFlag(Qt::WindowStaysOnTopHint);
             press();
             window.setFlag(Qt::WindowStaysOnTopHint, false);
-            if (!until("the key pauses and plays in the mini player", [&] { return !player.paused && !state.paused; })) return false;
-            if (shown != 2) { qCritical("FAIL the mini player doesn't take the keyboard"); return false; }
+            if (!until("the key pauses and plays in picture in picture", [&] { return !player.paused && !state.paused; })) return false;
+            if (shown != 2) { qCritical("FAIL picture in picture doesn't take the keyboard"); return false; }
+            press();
+            window.setFlag(Qt::WindowStaysOnTopHint);
+            window.setWindowStates(Qt::WindowMinimized);
+            press();
+            window.setWindowStates(Qt::WindowNoState);
+            window.setFlag(Qt::WindowStaysOnTopHint, false);
+            if (!until("the key pauses and plays in minimized picture in picture", [&] { return !player.paused && !state.paused; })) return false;
+            if (shown != 3) { qCritical("FAIL minimized picture in picture comes back when the key plays the video"); return false; }
             const int offered = withdrawn;
             player.showHistory();
             if (!until("back in History, the key has the same video again", [&] {
@@ -182,6 +190,48 @@
             mounted(true);
             if (!until("the key works again once the drive is back", [&] { return state.resumable && lastVideo().endsWith(".mkv"); }))
                 return false;
+
+            // The window waits for the video that the key asked for, so another one doesn't bring it forward.
+            if (!scansDone("History has read the drive again")) return false;
+            shown = 0;
+            press();
+            const bool asked = !player.path().isEmpty() && !player.loaded;
+            player.open(twin);
+            if (!until("another video opens before the one that the key asked for has loaded", [&] {
+                return asked && player.loaded && !player.paused && player.path() == twin;
+            }) || !scansDone("the other video keeps playing")) return false;
+            if (shown) { qCritical("FAIL a video that the key didn't ask for stays in the background"); return false; }
+            player.showHistory();
+            const auto offer = [&](const char *name, const QString &path) {
+                history.opened(path, 12, 0, {}, false, {}, {});
+                history.refresh();
+                return until(name, [&] { return state.resumable && state.path == path; }) && scansDone("History has read its folder");
+            };
+            const auto sound = drive + "/Sound/Sound.mkv", broken = drive + "/Broken/Broken.mkv";
+            if (!QDir().mkpath(drive + "/Sound") || !QFile::copy(song, sound) || !QDir().mkpath(drive + "/Broken")) return false;
+            if (QFile file(broken); !file.open(QIODevice::WriteOnly) || file.write("x") != 1) return false;
+            if (!offer("the last video has lost its picture", sound)) return false;
+            press();
+            if (!until("the key plays its sound", [&] { return player.loaded && !player.paused && player.path() == sound; }) ||
+                !scansDone("the sound keeps playing")) return false;
+            if (shown) { qCritical("FAIL a file without a picture stays in the background"); return false; }
+            player.showHistory();
+            if (!offer("the last video is damaged", broken)) return false;
+            press();
+            QElapsedTimer opening;
+            opening.start();
+            while (player.error.isEmpty() && opening.elapsed() < 12000) {
+                processSmokeEvents();
+                QThread::msleep(5);
+            }
+            if (player.error.isEmpty() || player.loaded || shown) {
+                qCritical("FAIL a video that can't be played stays in the background");
+                return false;
+            }
+            player.dismissError();
+            for (const auto &path : {twin, sound, broken})
+                for (bool audio : {false, true}) history.removeFolder(QFileInfo(path).absolutePath(), audio);
+            if (!until("the key has the first video again", [&] { return state.resumable && state.path == first; })) return false;
 
             qualityPrefs->setProperty("keyContinues", false);
             if (!until("turning the setting off gives the key back", idle)) return false;
