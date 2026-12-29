@@ -270,6 +270,10 @@ ffmpeg -nostdin -loglevel error -i "$tmp/Loudness/Episode 1.mkv" -i "$tmp/Loudne
   -map 0:v -map 0:a -map 1:a -metadata:s:a:0 title=Quiet -metadata:s:a:1 title=Loud -c copy "$tmp/Loudness/Episode 3.mkv"
 loud 0 'Episode 4.mkv'
 ffmpeg -nostdin -loglevel error -f lavfi -i 'aevalsrc=0.5*sin(2*PI*440*t):s=48000:d=12' -c:a aac "$tmp/Loudness/Theme.m4a"
+# No sound, a picture every 0.5 s up to 20 s and every 8 s after that. The last one, at 56 s, stays for 4 s.
+mkdir "$tmp/Sparse"
+ffmpeg -nostdin -loglevel error -f lavfi -i 'testsrc2=size=320x180:rate=2:duration=60' -vf "select='lt(t,20)+not(mod(n,16))'" -fps_mode vfr \
+  -c:v libx264 -preset ultrafast -pix_fmt yuv420p -bsf:v "setts=duration='if(gte(PTS*TB,55.9),4/TB,DURATION)'" "$tmp/Sparse/Pictures.mp4"
 # Two subtitle tracks with a line each second.
 mkdir "$tmp/Tracks"
 for track in A B; do
