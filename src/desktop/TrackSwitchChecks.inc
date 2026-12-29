@@ -1,0 +1,99 @@
+        {
+            // After a track change mpv reads the file again, up to where it was. A seek that arrives meanwhile must still
+            // land where it was sent, with its picture. This video has no sound and a single keyframe, so without that
+            // keyframe it runs to its end. What mpv has read before comes slowly here, as from a busy drive, so that a
+            // seek sent right after a track change arrives in time on any computer.
+            struct SlowAgain {
+                QFile file;
+                qint64 furthest = 0;
+            };
+            const auto path = QFileInfo(QFileInfo(originalFile).dir().filePath("Tracks/One keyframe.mkv")).canonicalFilePath();
+            mpv_stream_cb_add_ro(player.handle(), "slow", nullptr, [](void *, char *address, mpv_stream_cb_info *info) -> int {
+                auto reads = std::make_unique<SlowAgain>();
+                reads->file.setFileName(QString::fromUtf8(address + qstrlen("slow://")));
+                if (!reads->file.open(QIODevice::ReadOnly)) return MPV_ERROR_LOADING_FAILED;
+                info->cookie = reads.release();
+                info->read_fn = [](void *cookie, char *data, uint64_t size) -> int64_t {
+                    auto &[file, furthest] = *static_cast<SlowAgain *>(cookie);
+                    const qint64 start = file.pos();
+                    if (start < furthest) QThread::msleep(20);
+                    const qint64 count = file.read(data, qint64(size));
+                    // A look at the index, at the end of the file, doesn't count.
+                    if (start <= furthest) furthest = qMax(furthest, start + count);
+                    return count;
+                };
+                info->seek_fn = [](void *cookie, int64_t offset) -> int64_t {
+                    return static_cast<SlowAgain *>(cookie)->file.seek(offset) ? offset : int64_t(MPV_ERROR_GENERIC);
+                };
+                info->size_fn = [](void *cookie) -> int64_t { return static_cast<SlowAgain *>(cookie)->file.size(); };
+                info->close_fn = [](void *cookie) { delete static_cast<SlowAgain *>(cookie); };
+                return 0;
+            });
+            // mpv asks here before it opens a file, so Player itself opens this one as it opens any other.
+            const std::unique_ptr<mpv_handle, void (*)(mpv_handle *)> opening(mpv_create_weak_client(player.handle(), "slow"), mpv_destroy);
+            mpv_hook_add(opening.get(), 0, "on_load", 0);
+            const auto readSlowly = [&] {
+                for (;;) {
+                    const auto *event = mpv_wait_event(opening.get(), 0);
+                    if (event->event_id == MPV_EVENT_NONE || event->event_id == MPV_EVENT_SHUTDOWN) return;
+                    if (event->event_id != MPV_EVENT_HOOK) continue;
+                    mpv_set_property_string(opening.get(), "stream-open-filename", ("slow://" + path.toUtf8()).constData());
+                    mpv_hook_continue(opening.get(), static_cast<mpv_event_hook *>(event->data)->id);
+                }
+            };
+            const auto track = [&](int index) { return player.subtitleTracks.at(index).toMap(); };
+            const auto choose = [&](int index) { player.chooseTrack(false, track(index)["trackId"].toInt()); };
+            // Player shows the place it asked for until the seek lands, so ask mpv, which does the same while it seeks.
+            // The picture is blue for the first 30 seconds, then red, and green from 48 seconds on.
+            const auto shows = [&](double from, double to) {
+                readSlowly();
+                double time = -1;
+                int seeking = 1, ended = 1;
+                if (!player.loaded || player.mediaPath() != path || player.subtitleTracks.size() != 2 ||
+                    mpv_get_property(player.handle(), "seeking", MPV_FORMAT_FLAG, &seeking) < 0 || seeking ||
+                    mpv_get_property(player.handle(), "eof-reached", MPV_FORMAT_FLAG, &ended) < 0 || ended ||
+                    mpv_get_property(player.handle(), "time-pos", MPV_FORMAT_DOUBLE, &time) < 0 ||
+                    time < from - .01 || time > to) return false;
+                const auto *video = item("video");
+                const auto color = capture().pixelColor(int(video->width() / 2), int(video->height() / 4));
+                return from < 48 ? color.red() > 200 && color.green() < 60 : color.green() > 200 && color.red() < 60;
+            };
+            player.setVideoPolicy("never");
+            player.openAt(path, 50);
+            if (!until("a video with one keyframe opens where it was asked to", [&] { return shows(50, 53); })) return false;
+            for (int i = 0; i < 4; ++i) {
+                const double place = i % 2 ? 50 : 41;
+                choose(track(1)["selected"].toBool() ? 0 : 1);
+                player.seek(place);
+                if (!until("a skip right after a track change lands where it was sent", [&] { return shows(place, place + 3); })) return false;
+            }
+            player.togglePause();
+            player.seek(45);
+            if (!until("the video is paused before a step back", [&] { return player.paused && shows(45, 45.1); })) return false;
+            choose(track(1)["selected"].toBool() ? 0 : 1);
+            player.findChild<Navigation *>()->frame(-1);
+            if (!until("a step back right after a track change shows the picture before", [&] { return shows(44.4, 44.6); })) return false;
+            // mpv takes the first track by itself. Player has to select the second one again each time the video opens,
+            // just before it continues at the saved place.
+            choose(1);
+            player.togglePause();
+            player.seek(40);
+            if (!until("the video is left at its saved place", [&] { return !player.paused && shows(40, 43); })) return false;
+            for (int i = 0; i < 5; ++i) {
+                player.showHistory();
+                // An opening that ran to the end would have saved the end, so the video would count as watched and start over.
+                const auto saved = PlaybackStore().load(path);
+                const double place = saved.resumePosition();
+                if (saved.watched() || place < 40 || place > 47) {
+                    qCritical("FAIL the saved place is kept, now %f and %d%% watched", saved.position, saved.percent());
+                    return false;
+                }
+                if (i == 4) break;
+                player.open(path);
+                if (!until("a video with another subtitle track continues at its saved place", [&] {
+                        return shows(place, place + 3) && track(1)["selected"].toBool();
+                    })) return false;
+            }
+            qInfo("PASS the saved place is kept");
+            player.setVideoPolicy("ask");
+        }

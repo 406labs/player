@@ -73,6 +73,7 @@
 #include <condition_variable>
 #include <cstdlib>
 #include <cstring>
+#include <mpv/stream_cb.h>
 #include <mutex>
 #include <thread>
 #include "PlaybackSoak.h"
@@ -2849,6 +2850,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
 #include "OutputChecks.inc"
 #include "UndecodableChecks.inc"
 #include "LoudnessChecks.inc"
+#include "TrackSwitchChecks.inc"
         return true;
     };
     VideoSurface::Counters counters;

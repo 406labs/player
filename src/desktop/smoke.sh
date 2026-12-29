@@ -270,6 +270,13 @@ ffmpeg -nostdin -loglevel error -i "$tmp/Loudness/Episode 1.mkv" -i "$tmp/Loudne
   -map 0:v -map 0:a -map 1:a -metadata:s:a:0 title=Quiet -metadata:s:a:1 title=Loud -c copy "$tmp/Loudness/Episode 3.mkv"
 loud 0 'Episode 4.mkv'
 ffmpeg -nostdin -loglevel error -f lavfi -i 'aevalsrc=0.5*sin(2*PI*440*t):s=48000:d=12' -c:a aac "$tmp/Loudness/Theme.m4a"
+# No sound and one keyframe, the first picture. Its noise makes it large, so mpv has something to read again after a track change.
+mkdir "$tmp/Tracks"
+box='drawbox=x=320:y=0:w=640:h=480:t=fill:color'
+printf '1\n00:00:00,000 --> 00:01:00,000\nSubtitle\n' | ffmpeg -loglevel error -f srt -i - \
+  -f lavfi -i "color=gray:size=1280x720:rate=2:duration=60,noise=alls=90,$box=blue,$box=red:enable='gte(t,29.9)',$box=lime:enable='gte(t,47.9)'" \
+  -map 1:v -map 0:s -map 0:s -metadata:s:s:0 language=eng -metadata:s:s:1 language=spa -c:v libx264 -preset ultrafast -qp 12 \
+  -g 9999 -keyint_min 9999 -sc_threshold 0 -pix_fmt yuv420p -c:s srt "$tmp/Tracks/One keyframe.mkv"
 # A video followed by a song in one folder.
 mkdir "$tmp/Loudness/Mixed"
 ffmpeg -nostdin -loglevel error -i "$tmp/Loudness/Episode 1.mkv" -c:v copy -c:a aac "$tmp/Loudness/Mixed/01.mp4"
