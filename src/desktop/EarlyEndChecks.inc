@@ -10,11 +10,12 @@
                 });
             };
             // Stopped in this part of the file, saved there, and still open once every folder scan has finished.
+            // mpv can report the end while the last sound is still on its way out. The shown time then goes on a little.
             const auto keeps = [&](const char *name, const QString &file, double from, double to) {
                 const auto kept = [&] {
                     const auto record = saved(file);
                     return player.loaded && player.title == QFileInfo(file).fileName() && player.paused &&
-                        player.position > from && player.position < to && std::abs(record.position - player.position) < .01 &&
+                        player.position > from && player.position < to && record.position > from && std::abs(record.position - player.position) < 1 &&
                         !record.watched() && record.resumePosition() == record.position && player.nextFile.isEmpty() &&
                         !prompt->property("visible").toBool();
                 };
@@ -124,6 +125,13 @@
             if (player.audibleHandles().size() != 1) { qCritical("FAIL no other track is heard after an early end"); return false; }
             player.seek(13);
             if (!keeps("a jump past the data of a song doesn't finish it", "Songs/2 Cut.flac", 6, 13.1)) return false;
+            if (!play("Songs/2 Cut.flac", 5) || !keeps("a song ends early once more", "Songs/2 Cut.flac", 6, 9)) return false;
+            const double place = player.position;
+            player.showHistory();
+            if (const auto record = saved("Songs/2 Cut.flac"); std::abs(record.position - place) > .01 || record.watched()) {
+                qCritical() << "FAIL leaving a song that ended early saves the place it shows" << place << record.position << record.percent();
+                return false;
+            }
             prefs->setProperty("crossfade", 0);
             player.setVideoPolicy("ask");
             player.setAudioPolicy("ask");
