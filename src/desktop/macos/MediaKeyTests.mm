@@ -203,6 +203,11 @@ int test() {
     CHECK([files createDirectoryAtPath:app withIntermediateDirectories:NO attributes:nil error:nil]);
     CHECK([files copyItemAtPath:self() toPath:program error:nil] && [files copyItemAtPath:self() toPath:update error:nil]);
 
+    // Player ends a process that hangs only if it runs the helper's file. Two missing files aren't the same one.
+    CHECK(MediaKeyPort::sameFile(program, program) && !MediaKeyPort::sameFile(program, update));
+    CHECK(!MediaKeyPort::sameFile(place(@"missing"), program) && !MediaKeyPort::sameFile(program, place(@"missing")));
+    CHECK(!MediaKeyPort::sameFile(place(@"missing"), place(@"missing too")) && !MediaKeyPort::sameFile(place(@"missing"), place(@"missing")));
+
     // Without a helper in the app, Player tells macOS by itself. With the setting off, none starts.
     CHECK(launch(place(@"missing")));
     order(MediaKeyPort::State, @{@"number": @1, @"now": video(false), @"later": video(true)});

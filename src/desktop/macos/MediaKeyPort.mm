@@ -73,6 +73,8 @@ MediaKeyPort::~MediaKeyPort() {
 
 bool MediaKeyPort::send(NSString *name, Message message, NSDictionary *content) {
     auto remote = CFMessagePortCreateRemote(nullptr, (__bridge CFStringRef)name);
+    // When another process has taken over the name since the last message, the first try can still fail.
+    if (!remote) remote = CFMessagePortCreateRemote(nullptr, (__bridge CFStringRef)name);
     if (!remote) return false;
     NSData *data = [NSPropertyListSerialization dataWithPropertyList:content format:NSPropertyListBinaryFormat_v1_0 options:0 error:nil];
     const auto result = CFMessagePortSendRequest(remote, message, (__bridge CFDataRef)data, .05, 0, nullptr, nullptr);
@@ -84,4 +86,9 @@ NSString *MediaKeyPort::fileIdentity(NSString *path) {
     struct stat file;
     if (stat(path.fileSystemRepresentation, &file)) return @"";
     return [NSString stringWithFormat:@"%d.%llu.%ld.%ld", file.st_dev, file.st_ino, file.st_mtimespec.tv_sec, file.st_mtimespec.tv_nsec];
+}
+
+bool MediaKeyPort::sameFile(NSString *path, NSString *other) {
+    NSString *identity = fileIdentity(path);
+    return identity.length && [identity isEqual:fileIdentity(other)];
 }

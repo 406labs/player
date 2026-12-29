@@ -40,6 +40,8 @@ public:
     static bool send(NSString *name, Message message, NSDictionary *content = @{});
     // Tells whether two paths, or one path at two times, are the same file. Empty when there's none.
     static NSString *fileIdentity(NSString *path);
+    // False when one of them is missing, or both.
+    static bool sameFile(NSString *path, NSString *other);
 
 private:
     CFMessagePortRef port = nullptr;

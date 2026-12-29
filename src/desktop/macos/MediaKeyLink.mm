@@ -11,7 +11,7 @@
 
 static bool runs(pid_t process, NSString *program) {
     char path[PROC_PIDPATHINFO_MAXSIZE];
-    return process > 0 && proc_pidpath(process, path, sizeof path) > 0 && [MediaKeyPort::fileIdentity(@(path)) isEqual:MediaKeyPort::fileIdentity(program)];
+    return process > 0 && proc_pidpath(process, path, sizeof path) > 0 && MediaKeyPort::sameFile(@(path), program);
 }
 
 // The process that runs a program, or 0.
