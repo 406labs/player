@@ -1,10 +1,16 @@
 #include "MediaKeyHolder.h"
 #import <ApplicationServices/ApplicationServices.h>
 #include <fcntl.h>
+#include <libproc.h>
 #include <time.h>
 #include <unistd.h>
 
 static double uptime() { return clock_gettime_nsec_np(CLOCK_UPTIME_RAW) / 1e9; }
+
+static bool runs(pid_t process) {
+    char path[PROC_PIDPATHINFO_MAXSIZE];
+    return proc_pidpath(process, path, sizeof path) > 0;
+}
 
 // An update can put another program at the same path while this one runs, so it looks at its own right away.
 MediaKeyHolder::MediaKeyHolder(NSString *name, NSString *program, NSString *app, System system)
@@ -44,14 +50,19 @@ void MediaKeyHolder::takeEvents() {
         static_cast<MediaKeyHolder *>(holder)->received(MediaKeyPort::End, nil);
         return noErr;
     });
-    AEInstallEventHandler(kCoreEventClass, kAEReopenApplication, reopen, this, false);
-    AEInstallEventHandler(kCoreEventClass, kAEQuitApplication, quit, this, false);
+    OSStatus failed = AEInstallEventHandler(kCoreEventClass, kAEReopenApplication, reopen, this, false);
+    if (!failed) failed = AEInstallEventHandler(kCoreEventClass, kAEQuitApplication, quit, this, false);
     CFMachPortRef events = CFMachPortCreateWithPort(nullptr, AEGetRegisteredMachPort(), [](CFMachPortRef, void *message, CFIndex, void *) {
         AEProcessMessage(static_cast<mach_msg_header_t *>(message));
     }, nullptr, nullptr);
-    CFRunLoopSourceRef source = CFMachPortCreateRunLoopSource(nullptr, events, 0);
-    CFRunLoopAddSource(CFRunLoopGetMain(), source, kCFRunLoopCommonModes);
-    CFRelease(source);
+    if (CFRunLoopSourceRef source = events ? CFMachPortCreateRunLoopSource(nullptr, events, 0) : nullptr) {
+        CFRunLoopAddSource(CFRunLoopGetMain(), source, kCFRunLoopCommonModes);
+        CFRelease(source);
+    } else {
+        failed = procNotFound;
+    }
+    // The keys work without them.
+    if (failed) NSLog(@"The media key helper gets no events from macOS: %d", int(failed));
     // To macOS, the helper is only starting until it says which kind of app it is.
     ProcessSerialNumber own{0, kCurrentProcess};
     TransformProcessType(&own, kProcessTransformToUIElementApplication);
@@ -79,7 +90,11 @@ void MediaKeyHolder::received(MediaKeyPort::Message message, NSDictionary *conte
     // Player's last messages can arrive after it has ended. They'd say that it still plays, or let the key wait
     // for an end that has already been.
     case MediaKeyPort::State:
-        if (!process) break;
+        // A helper that takes long to start can get its first answer from another Player than the one that opened it.
+        if (const pid_t sender = [content[@"process"] intValue]; sender != process) {
+            if (!runs(sender)) break;
+            adopt(sender);
+        }
         later = content[@"later"];
         if (!leaving) system.report(content[@"now"]);
         MediaKeyPort::send(player, MediaKeyPort::Reported, @{@"number": content[@"number"]});

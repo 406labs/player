@@ -60,7 +60,7 @@ void MediaKeyLink::report() {
     offered = answers && enabled == true && (playing || !played);
     if (!offered) held = false;
     if (answers) {
-        NSMutableDictionary *content = [NSMutableDictionary dictionaryWithObject:@(++number) forKey:@"number"];
+        NSMutableDictionary *content = [@{@"process": @(getpid()), @"number": @(++number)} mutableCopy];
         if (offered) content[@"now"] = now;
         content[@"later"] = events.later();
         // One after the other without an answer doesn't put off the check.
@@ -105,6 +105,9 @@ void MediaKeyLink::received(MediaKeyPort::Message message, NSDictionary *content
 }
 
 void MediaKeyLink::connect() {
+    // The setting can be on again before disconnect() has looked for a helper that hangs. look() finds that one too.
+    if (timer) dispatch_source_cancel(timer);
+    timer = nil;
     port = std::make_unique<MediaKeyPort>([name stringByAppendingString:@".player"],
         ^(MediaKeyPort::Message message, NSDictionary *content) { received(message, content); });
     // Another Player has the helper.
@@ -129,21 +132,21 @@ void MediaKeyLink::disconnect() {
     // that has found it already listens.
     port.reset();
     MediaKeyPort::send(name, MediaKeyPort::End);
-    if (timer) dispatch_source_cancel(timer);
-    timer = nil;
-    if (const pid_t last = process) {
-        NSString *helper = program;
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ end(last, helper); });
-    }
     unwatch();
     answers = waiting = false;
     starts = 0;
+    // One that hangs does neither, and may not even have said yet which process it is.
+    checkIn(2);
 }
 
 // Tells a helper that hangs from one that has nothing to say. macOS would still give it the keys. A single
 // answer can be missing when Player itself was held up, so it takes two.
 void MediaKeyLink::check() {
-    if (process && ++unanswered > 2) {
+    if (!port) {
+        dispatch_source_cancel(timer);
+        timer = nil;
+        if (const pid_t left = find(program)) end(left, program);
+    } else if (process && ++unanswered > 2) {
         checkIn(60);
         lost();
         end(process, program);

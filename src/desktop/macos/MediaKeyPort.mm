@@ -38,7 +38,8 @@ static bool valid(SInt32 message, id content) {
     case MediaKeyPort::Hello:
         return whole(content[@"process"], 2, INT_MAX) && (!content[@"file"] || [content[@"file"] isKindOfClass:NSString.class]);
     case MediaKeyPort::End: return true;
-    case MediaKeyPort::State: return whole(content[@"number"], 0, INT_MAX) && state(content[@"now"]) && later(content[@"later"]);
+    case MediaKeyPort::State:
+        return whole(content[@"process"], 2, INT_MAX) && whole(content[@"number"], 0, INT_MAX) && state(content[@"now"]) && later(content[@"later"]);
     case MediaKeyPort::Leaving: return later(content[@"later"]);
     // Those that NowPlaying takes from macOS, which are the first ones.
     case MediaKeyPort::Command: return whole(content[@"action"], int(MediaCommand::Play), int(MediaCommand::Seek)) && number(content[@"value"]);

@@ -62,6 +62,8 @@ NSDictionary *video(bool paused, int position = 0, NSString *title = @"Episode")
 int runHelper(const char *program, pid_t player) {
     note(@"helpers", @(getpid()).stringValue);
     if ([NSBundle.mainBundle.infoDictionary[@"Refused"] boolValue]) return 1;
+    // The test can hold it up before it opens its port.
+    while (!access(place(@"stall").fileSystemRepresentation, F_OK)) usleep(10000);
     static MediaKeyHolder holder(name, @(program), place(@"Player.app"), {
         [](NSDictionary *state) { note(@"helper", text(state)); },
         [](bool continues) { note(@"helper", continues ? @"opens Player" : @"shows Player"); },
@@ -96,7 +98,8 @@ int runPlayer(const char *program, NSString *setting) {
     });
     // The test tells it what to do with the messages that Player would send itself. A state with number 1 is
     // an open file, and one with number 2 is History.
-    static MediaKeyPort orders([name stringByAppendingString:@".orders"], ^(MediaKeyPort::Message message, NSDictionary *content) {
+    static std::unique_ptr<MediaKeyPort> orders;
+    orders = std::make_unique<MediaKeyPort>([name stringByAppendingString:@".orders"], ^(MediaKeyPort::Message message, NSDictionary *content) {
         if (message == MediaKeyPort::State) {
             now = content[@"now"];
             later = content[@"later"];
@@ -107,8 +110,9 @@ int runPlayer(const char *program, NSString *setting) {
         } else if (message == MediaKeyPort::End) {
             link->publish(false, false);
         } else if (message == MediaKeyPort::Leaving) {
-            // Player needs a moment to quit.
+            // Player needs a moment to quit. Another one can already start in that time.
             delete link;
+            dispatch_async(dispatch_get_main_queue(), ^{ orders.reset(); });
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{ exit(0); });
         }
     });
@@ -187,7 +191,13 @@ bool launch(NSString *program, NSString *setting = @"on") {
     player = SpawnedProcess::start(QString::fromNSString(self()), {"--player", QString::fromNSString(program), QString::fromNSString(setting)}, -1, STDERR_FILENO);
     return wrote(@"player", @"started");
 }
-void order(MediaKeyPort::Message message, NSDictionary *content = @{}) { MediaKeyPort::send([name stringByAppendingString:@".orders"], message, content); }
+// Messages have to say which Player they come from.
+NSDictionary *from(pid_t process, NSDictionary *content) {
+    NSMutableDictionary *all = [content mutableCopy];
+    all[@"process"] = @(process);
+    return all;
+}
+void order(MediaKeyPort::Message message, NSDictionary *content = @{}) { MediaKeyPort::send([name stringByAppendingString:@".orders"], message, from(player, content)); }
 // The helper has it, and Player doesn't tell macOS anything by itself any more.
 bool playsThroughHelper() {
     order(MediaKeyPort::State, @{@"number": @1, @"now": video(false), @"later": video(true)});
@@ -227,14 +237,15 @@ void sendNonsense(NSString *port) {
     half[@"paused"] = @.5;
     yes[@"duration"] = @YES;
     for (id state in @[@"Episode", @[], @{}, unnamed, numbered, undecided, half, yes]) {
-        MediaKeyPort::send(port, MediaKeyPort::State, @{@"number": @1, @"now": state});
-        MediaKeyPort::send(port, MediaKeyPort::State, @{@"number": @1, @"later": state});
+        MediaKeyPort::send(port, MediaKeyPort::State, from(player, @{@"number": @1, @"now": state}));
+        MediaKeyPort::send(port, MediaKeyPort::State, from(player, @{@"number": @1, @"later": state}));
     }
     // A closed Player doesn't play.
-    MediaKeyPort::send(port, MediaKeyPort::State, @{@"number": @1, @"later": video(false)});
+    MediaKeyPort::send(port, MediaKeyPort::State, from(player, @{@"number": @1, @"later": video(false)}));
     MediaKeyPort::send(port, MediaKeyPort::Leaving, @{@"later": video(false)});
     for (id number in @[@"1", @-1, @1.5, @(NAN), @[], @NO, @YES]) {
-        MediaKeyPort::send(port, MediaKeyPort::State, @{@"number": number, @"now": video(true)});
+        MediaKeyPort::send(port, MediaKeyPort::State, from(player, @{@"number": number, @"now": video(true)}));
+        MediaKeyPort::send(port, MediaKeyPort::State, @{@"process": number, @"number": @1, @"now": video(true)});
         MediaKeyPort::send(port, MediaKeyPort::Reported, @{@"number": number});
         MediaKeyPort::send(port, MediaKeyPort::Hello, @{@"process": number});
         MediaKeyPort::send(port, MediaKeyPort::Command, @{@"action": number, @"value": @0});
@@ -298,6 +309,39 @@ int test() {
     CHECK(last(@"own", @"Episode playing 0"));
     crashPlayer();
 
+    // Turning the setting off also ends one that hangs before it has said which process it is, but not when the
+    // setting is on again by then.
+    const auto stall = [](bool on) { return on ? (note(@"stall", @""), true) : !unlink(place(@"stall").fileSystemRepresentation); };
+    const NSUInteger soFar = lines(@"helpers").count;
+    CHECK(stall(true) && launch(program) && until(^BOOL { return lines(@"helpers").count == soFar + 1; }));
+    order(MediaKeyPort::End);
+    CHECK(gone(helper()));
+    order(MediaKeyPort::State, @{@"number": @2});
+    CHECK(until(^BOOL { return lines(@"helpers").count == soFar + 2; }));
+    order(MediaKeyPort::End);
+    order(MediaKeyPort::State, @{@"number": @2});
+    pass(3);
+    CHECK(running(helper()) && stall(false) && playsThroughHelper() && lines(@"helpers").count == soFar + 2);
+    order(MediaKeyPort::End);
+    CHECK(gone(helper()));
+    crashPlayer();
+
+    // Player quits while its helper starts, and is opened again right away. The helper belongs to the new one.
+    CHECK(stall(true) && launch(program) && until(^BOOL { return lines(@"helpers").count == soFar + 3; }));
+    order(MediaKeyPort::Leaving);
+    const pid_t quitting = player;
+    CHECK(launch(program));
+    order(MediaKeyPort::State, @{@"number": @1, @"now": video(false), @"later": video(true)});
+    CHECK(last(@"own", @"Episode playing 0") && running(quitting) && stall(false) && playsThroughHelper() && running(quitting));
+    CHECK(waitpid(quitting, nullptr, 0) == quitting);
+    pass(.3);
+    press(MediaCommand::Pause);
+    CHECK(last(@"player", @"key 1 0.0") && [lines(@"helper").lastObject isEqual:@"Episode playing 0"]);
+    CHECK(lines(@"helpers").count == soFar + 3);
+    order(MediaKeyPort::End);
+    CHECK(gone(helper()));
+    crashPlayer();
+
     // It says what Player says, and passes the keys on.
     CHECK(launch(program) && playsThroughHelper());
     const pid_t original = helper();
@@ -346,11 +390,12 @@ int test() {
 
     // While Player is closed, only the keys that play open it.
     CHECK(launch(program) && playsThroughHelper());
+    const pid_t crashed = player;
     crashPlayer();
     CHECK(last(@"helper", @"Episode paused 0"));
     forget();
     // What Player sent last can still arrive now, and changes nothing.
-    MediaKeyPort::send(name, MediaKeyPort::State, @{@"number": @1, @"now": video(false), @"later": video(true)});
+    MediaKeyPort::send(name, MediaKeyPort::State, from(crashed, @{@"number": @1, @"now": video(false), @"later": video(true)}));
     MediaKeyPort::send(name, MediaKeyPort::Leaving, @{@"later": video(true)});
     for (auto action : {MediaCommand::Pause, MediaCommand::Previous, MediaCommand::Next, MediaCommand::Seek}) press(action);
     pass(.3);
@@ -450,7 +495,7 @@ int test() {
         });
         CHECK(standIn.listening() && launch(program));
         order(MediaKeyPort::State, @{@"number": @1, @"now": video(false), @"later": video(true)});
-        CHECK(until(^BOOL { return heard[@"now"] != nil; }) && last(@"own", @"Episode playing 0"));
+        CHECK(until(^BOOL { return heard[@"now"] != nil; }) && last(@"own", @"Episode playing 0") && [heard[@"process"] intValue] == player);
         // It gets the state again, in case it was lost.
         const int first = [heard[@"number"] intValue];
         CHECK(until(^BOOL { return [heard[@"number"] intValue] > first; }));
@@ -490,7 +535,7 @@ int test() {
     NSString *title = [@"" stringByPaddingToLength:1000 withString:@"Episode " startingAtIndex:0];
     const auto repeat = [&](int times) {
         for (int i = 0; i < times; ++i) @autoreleasepool {
-            MediaKeyPort::send(name, MediaKeyPort::State, @{@"number": @0, @"now": video(false, i, title), @"later": video(true)});
+            MediaKeyPort::send(name, MediaKeyPort::State, from(player, @{@"number": @0, @"now": video(false, i, title), @"later": video(true)}));
         }
         return playsThroughHelper();
     };
