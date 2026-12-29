@@ -32,6 +32,7 @@
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QProcess>
+#include <QDeadlineTimer>
 #include <QDir>
 #include <QDragEnterEvent>
 #include <QElapsedTimer>
@@ -41,6 +42,7 @@
 #include <QRegularExpression>
 #include <QIcon>
 #include <QJSValue>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QOffscreenSurface>
@@ -74,6 +76,8 @@
 #include <condition_variable>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
+#include <mpv/stream_cb.h>
 #include <mutex>
 #include <thread>
 #include "PlaybackSoak.h"
@@ -2851,6 +2855,8 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
 #include "OutputChecks.inc"
 #include "UndecodableChecks.inc"
 #include "LoudnessChecks.inc"
+#include "MediaArtworkChecks.inc"
+#include "TrackSwitchChecks.inc"
         return true;
     };
     VideoSurface::Counters counters;

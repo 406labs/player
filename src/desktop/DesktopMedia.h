@@ -1,7 +1,7 @@
 #pragma once
-#include "MediaCommand.h"
-#include "MediaProcess.h"
+#include "MediaArtwork.h"
 
+#include "MediaCommand.h"
 #include <QElapsedTimer>
 #include <QImage>
 #include <QObject>
@@ -95,9 +95,7 @@ private:
     void requestArtwork(const QString &file, double seconds);
     Playback &player;
     QWindow &window;
-    MediaProcess still;
-    QString artworkFile;
-    QImage artwork;
+    MediaArtwork artwork{[this] { refresh(); }};
     DesktopMediaState published;
     QElapsedTimer clock;
     // The key has opened a video that hasn't loaded yet.

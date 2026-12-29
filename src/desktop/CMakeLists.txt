@@ -143,6 +143,10 @@ if(BUILD_TESTING)
     add_executable(loudness-tests LoudnessTests.cpp Loudness.cpp Loudness.h)
     target_link_libraries(loudness-tests PRIVATE playback-store media-process)
     add_test(NAME loudness COMMAND loudness-tests)
+    # Includes the code it tests, to put a stand-in in place of its FFmpeg.
+    add_executable(slow-ffmpeg-tests SlowFfmpegTests.cpp)
+    target_link_libraries(slow-ffmpeg-tests PRIVATE playback-store media-process Qt6::Gui)
+    add_test(NAME slow-ffmpeg COMMAND slow-ffmpeg-tests)
     add_executable(sleep-timer-tests SleepTimerTests.cpp SleepTimer.cpp SleepTimer.h)
     target_link_libraries(sleep-timer-tests PRIVATE Qt6::Core)
     add_test(NAME sleep-timer COMMAND sleep-timer-tests)
@@ -251,7 +255,7 @@ add_executable(player-qt main.cpp AppIcon.cpp Playback.cpp Playback.h DelayedSet
     AudioWaveform.cpp AudioWaveform.h WaveformBuffer.h AudioDecoder.cpp AudioDecoder.h
     AudioEqualizer.cpp AudioEqualizer.h Crossfade.cpp Crossfade.h SleepTimer.cpp SleepTimer.h Loudness.cpp Loudness.h
     SubtitleSync.cpp SubtitleSync.h DriftDetect.cpp DriftDetect.h ClipExport.cpp ClipExport.h ClipFormat.cpp ClipFormat.h ClipWatch.cpp ClipWatch.h
-    AudioVisualizer.cpp AudioVisualizer.h AudioArtwork.cpp AudioPalette.cpp AudioPalette.h AudioSpectrum.cpp AudioSpectrum.h MediaExtraction.h
+    AudioVisualizer.cpp AudioVisualizer.h AudioArtwork.cpp AudioPalette.cpp AudioPalette.h AudioSpectrum.cpp AudioSpectrum.h MediaExtraction.h MediaArtwork.h
     Segments.cpp Segments.h
     TVmaze.cpp TVmaze.h OnlineSubtitles.cpp OnlineSubtitles.h SubtitleStore.cpp SubtitleStore.h Profile.cpp Profile.h
     SubdlClient.cpp SubdlClient.h SubdlData.cpp SubdlData.h

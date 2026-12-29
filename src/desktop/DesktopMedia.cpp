@@ -17,14 +17,6 @@ void DesktopMediaBackend::bringForward(QWindow &window) { ::bringForward(window)
 DesktopMedia::DesktopMedia(Playback &player, QWindow &window, const Backend &create) : player(player), window(window) {
     if (!create) return;
     backend = create(*this, window);
-    still.setStandardErrorFile(MediaProcess::nullDevice());
-    connect(&still, &MediaProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
-        const QImage image = status == QProcess::NormalExit && code == 0
-            ? QImage::fromData(still.readAllStandardOutput(), "JPEG") : QImage();
-        if (image.isNull()) return;
-        artwork = image;
-        refresh();
-    });
     for (auto signal : {&Playback::changed, &Playback::continuationChanged, &Playback::volumeChanged, &Playback::speedChanged})
         connect(&player, signal, this, &DesktopMedia::refresh);
     // A closing file loses its tracks and folder before History is back with the last video. The change
@@ -45,21 +37,11 @@ DesktopMedia::DesktopMedia(Playback &player, QWindow &window, const Backend &cre
     refresh();
 }
 
-DesktopMedia::~DesktopMedia() {
-    still.disconnect(this);
-    still.kill();
-    still.waitForFinished(1000);
-}
+DesktopMedia::~DesktopMedia() = default;
 
 // One still per file, from the same spot History shows for an unwatched file.
 void DesktopMedia::requestArtwork(const QString &file, double seconds) {
-    if (file == artworkFile) return;
-    // A killed extraction finishes as a crash, so its partial output is never used.
-    still.kill();
-    still.waitForFinished(1000);
-    artworkFile = file;
-    artwork = {};
-    if (!file.isEmpty()) still.start("ffmpeg", HistoryStills::arguments(file, seconds));
+    if (file != artwork.file()) artwork.request(file, HistoryStills::arguments(file, seconds));
 }
 
 double DesktopMedia::position() const {
@@ -93,7 +75,7 @@ void DesktopMedia::refresh() {
             requestArtwork(player.path(), player.hasVideo ? player.duration * .3 : 0);
     }
     if (state.loaded) {
-        state.artwork = artwork;
+        state.artwork = artwork.image();
         state.path = published.loaded ? published.path : player.path();
         state.title = published.loaded ? published.title : QFileInfo(player.title).completeBaseName();
         state.position = position();
