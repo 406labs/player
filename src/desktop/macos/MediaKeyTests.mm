@@ -155,7 +155,7 @@ bool closed() {
     const pid_t process = std::exchange(player, 0);
     return waitpid(process, nullptr, 0) == process;
 }
-void crash() {
+void crashPlayer() {
     kill(player, SIGKILL);
     closed();
 }
@@ -198,17 +198,17 @@ int test() {
     CHECK(launch(place(@"missing")));
     order(MediaKeyPort::State, @{@"number": @1, @"now": video(false), @"later": video(true)});
     CHECK(last(@"own", @"Episode playing 0"));
-    crash();
+    crashPlayer();
     CHECK(launch(program, @"off"));
     pass(.3);
     CHECK(!lines(@"helpers").count);
-    crash();
+    crashPlayer();
 
     // Turned off while the helper starts, the setting leaves none behind. Turned on again, it leaves one.
     CHECK(launch(program, @"on, off"));
     CHECK(until(^BOOL { return lines(@"helpers").count == 1; }) && gone(helper()));
     CHECK(running(player) && !lines(@"helper").count);
-    crash();
+    crashPlayer();
     CHECK(launch(program, @"on, off, on") && playsThroughHelper());
     CHECK(until(^BOOL {
         int count = 0;
@@ -221,7 +221,7 @@ int test() {
         return YES;
     }));
     CHECK(last(@"own", @"Episode playing 0"));
-    crash();
+    crashPlayer();
 
     // It says what Player says, and passes the keys on.
     CHECK(launch(program) && playsThroughHelper());
@@ -263,7 +263,7 @@ int test() {
 
     // While Player is closed, only the keys that play open it.
     CHECK(launch(program) && playsThroughHelper());
-    crash();
+    crashPlayer();
     CHECK(last(@"helper", @"Episode paused 0"));
     forget();
     for (auto action : {MediaCommand::Pause, MediaCommand::Previous, MediaCommand::Next, MediaCommand::Seek}) press(action);
@@ -290,7 +290,7 @@ int test() {
     }
     pass(.5);
     CHECK(last(@"own", @"Episode playing 103") && helper() == helped && gone(helped));
-    crash();
+    crashPlayer();
 
     // The helper hangs. Player takes over all the same, and replaces it.
     CHECK(launch(program) && playsThroughHelper());
@@ -304,7 +304,7 @@ int test() {
     kill(helped, SIGSTOP);
     order(MediaKeyPort::End);
     CHECK(gone(helped) && last(@"own", @"Episode playing 40"));
-    crash();
+    crashPlayer();
 
     // This program is the helper for once, and doesn't say that it has told macOS.
     {
@@ -347,13 +347,13 @@ int test() {
         CHECK(playsOn(70));
         answers = confirms = false;
         CHECK(last(@"own", @"Episode playing 70") && running(player));
-        crash();
+        crashPlayer();
     }
 
     // An update puts another helper at the same path, and the new Player replaces the one that runs.
     CHECK(launch(program) && playsThroughHelper());
     const pid_t outdated = helper();
-    crash();
+    crashPlayer();
     CHECK(last(@"helper", @"Episode paused 0"));
     CHECK(!rename(update.fileSystemRepresentation, program.fileSystemRepresentation));
     CHECK(launch(program) && gone(outdated) && playsThroughHelper() && helper() != outdated);
@@ -377,26 +377,26 @@ int test() {
     // Turning the setting off ends it, also one that was left over.
     order(MediaKeyPort::End);
     CHECK(gone(helped) && last(@"helper", @"ends") && last(@"own", @"Episode playing 0"));
-    crash();
+    crashPlayer();
     CHECK(launch(program) && playsThroughHelper());
-    crash();
+    crashPlayer();
     CHECK(last(@"helper", @"Episode paused 0"));
     helped = helper();
     CHECK(launch(program, @"off") && gone(helped));
-    crash();
+    crashPlayer();
 
     // Without a video to continue, it ends with Player.
     CHECK(launch(program));
     order(MediaKeyPort::State, @{@"number": @1, @"now": video(false)});
     CHECK(last(@"helper", @"Episode playing 0"));
     helped = helper();
-    crash();
+    crashPlayer();
     CHECK(gone(helped));
 
     // It stays when an update puts another Player in the same place, and ends when Player is removed.
     CHECK(launch(program) && playsThroughHelper());
     helped = helper();
-    crash();
+    crashPlayer();
     CHECK(last(@"helper", @"Episode paused 0"));
     CHECK([files moveItemAtPath:app toPath:place(@"Old.app") error:nil]);
     CHECK([files createDirectoryAtPath:app withIntermediateDirectories:NO attributes:nil error:nil]);
@@ -422,7 +422,7 @@ int main(int argc, char **argv) {
         setenv("MEDIA_KEY_TEST", folder.fileSystemRepresentation, 1);
         const int result = test();
         // A failed check can leave them running.
-        if (result && player > 0) crash();
+        if (result && player > 0) crashPlayer();
         for (NSString *process in lines(@"helpers")) {
             char path[4096] = "";
             if (proc_pidpath(process.intValue, path, sizeof path) > 0 && [@(path) containsString:folder.lastPathComponent]) kill(process.intValue, SIGKILL);
