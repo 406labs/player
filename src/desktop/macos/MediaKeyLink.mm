@@ -1,61 +1,142 @@
 #include "MediaKeyLink.h"
 #include "SpawnedProcess.h"
 #include <QDebug>
+#include <csignal>
+#include <libproc.h>
 #include <sys/wait.h>
 #include <unistd.h>
+
+// Ends a helper that hangs. Its number can belong to another program by now.
+static void end(pid_t process, NSString *program) {
+    char path[PROC_PIDPATHINFO_MAXSIZE];
+    if (proc_pidpath(process, path, sizeof path) > 0 && [MediaKeyPort::fileIdentity(@(path)) isEqual:MediaKeyPort::fileIdentity(program)])
+        kill(process, SIGKILL);
+}
 
 MediaKeyLink::MediaKeyLink(NSString *program, NSString *name, Events events)
     : name(name), program(program), file(MediaKeyPort::fileIdentity(program)), events(std::move(events)) {}
 
 MediaKeyLink::~MediaKeyLink() {
-    if (helper) MediaKeyPort::send(name, MediaKeyPort::Leaving);
+    if (answers) MediaKeyPort::send(name, MediaKeyPort::Leaving);
     unwatch();
+    if (timer) dispatch_source_cancel(timer);
 }
 
-void MediaKeyLink::enable(bool on) {
-    if (enabled == on || !file.length) return;
+void MediaKeyLink::publish(bool on, NSDictionary *next) {
+    const bool changed = enabled != on;
     enabled = on;
-    if (!on) {
-        MediaKeyPort::send(name, MediaKeyPort::End);
-        unwatch();
-        helper = 0;
-        starts = 0;
-        port.reset();
-        return;
+    later = next;
+    // Turning the setting off ends the helper, so Player reports by itself first.
+    report();
+    if (!changed || !file.length) return;
+    if (on) connect();
+    else disconnect();
+}
+
+// macOS gives the keys to the app that says it plays. Once Player has said so itself, the helper can only
+// take them over while something plays. A paused video would lose them.
+void MediaKeyLink::report() {
+    NSDictionary *now = events.now();
+    const bool playing = now && ![now[@"paused"] boolValue];
+    offered = answers && enabled == true && (playing || !played);
+    if (!offered) held = false;
+    if (answers) {
+        NSMutableDictionary *content = [NSMutableDictionary dictionaryWithObject:@(++number) forKey:@"number"];
+        if (offered) content[@"now"] = now;
+        content[@"later"] = later;
+        waiting = true;
+        MediaKeyPort::send(name, MediaKeyPort::State, content);
     }
+    if (held) return;
+    events.report(now);
+    played = played || playing;
+}
+
+void MediaKeyLink::received(MediaKeyPort::Message message, NSDictionary *content) {
+    switch (message) {
+    case MediaKeyPort::Hello:
+        if (const pid_t running = [content[@"process"] intValue]; running != process) watch(running);
+        unanswered = 0;
+        // Player was updated or built again since this helper started. Its end starts the new one.
+        if (![content[@"file"] isEqual:file]) MediaKeyPort::send(name, MediaKeyPort::End);
+        else if (!answers) {
+            answers = true;
+            report();
+        }
+        break;
+    case MediaKeyPort::Reported:
+        unanswered = 0;
+        // One for an earlier state says nothing about this one.
+        if ([content[@"number"] intValue] != number) break;
+        waiting = false;
+        if (!offered || held) break;
+        held = true;
+        played = false;
+        events.report(nil);
+        break;
+    case MediaKeyPort::Command:
+        events.command(MediaCommand([content[@"action"] intValue]), [content[@"value"] doubleValue]);
+        break;
+    case MediaKeyPort::End:
+    case MediaKeyPort::State:
+    case MediaKeyPort::Leaving: break;
+    }
+}
+
+void MediaKeyLink::connect() {
     port = std::make_unique<MediaKeyPort>([name stringByAppendingString:@".player"],
         ^(MediaKeyPort::Message message, NSDictionary *content) { received(message, content); });
     // Another Player has the helper.
     if (!port->listening()) return;
+    timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
+    dispatch_source_set_timer(timer, dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC), 2 * NSEC_PER_SEC, NSEC_PER_SEC / 4);
+    dispatch_source_set_event_handler(timer, ^{ check(); });
+    dispatch_resume(timer);
     if (!MediaKeyPort::send(name, MediaKeyPort::Hello, @{@"process": @(getpid())})) start();
 }
 
-void MediaKeyLink::report(NSDictionary *now, NSDictionary *later) {
-    NSMutableDictionary *content = [NSMutableDictionary dictionary];
-    content[@"now"] = now;
-    content[@"later"] = later;
-    MediaKeyPort::send(name, MediaKeyPort::State, content);
+void MediaKeyLink::disconnect() {
+    // The port goes first. A helper that is only starting then finds no Player and ends by itself, and one
+    // that has found it already listens.
+    port.reset();
+    MediaKeyPort::send(name, MediaKeyPort::End);
+    if (timer) dispatch_source_cancel(timer);
+    timer = nil;
+    if (const pid_t last = process) {
+        NSString *helper = program;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ end(last, helper); });
+    }
+    unwatch();
+    answers = waiting = false;
+    starts = 0;
 }
 
-void MediaKeyLink::received(MediaKeyPort::Message message, NSDictionary *content) {
-    if (message == MediaKeyPort::Command)
-        return events.command(MediaCommand([content[@"action"] intValue]), [content[@"value"] doubleValue]);
-    if (message != MediaKeyPort::Hello) return;
-    const pid_t running = [content[@"process"] intValue];
-    if (running <= 0) return;
-    watch(running);
-    // Player was updated or built again since this helper started. Its end starts the new one.
-    if (![content[@"file"] isEqual:file]) MediaKeyPort::send(name, MediaKeyPort::End);
-    else if (helper != running) {
-        helper = running;
-        events.changed();
+// Tells a helper that hangs from one that has nothing to say. macOS would still give it the keys. A single
+// answer can be missing when Player itself was held up, so it takes two.
+void MediaKeyLink::check() {
+    if (process && ++unanswered > 2) {
+        lost();
+        end(process, program);
+    } else if (waiting) {
+        report();
+    } else if (!MediaKeyPort::send(name, MediaKeyPort::Hello, @{@"process": @(getpid())}) && !process) {
+        start();
     }
-    if ([content[@"continue"] boolValue]) events.continueLast();
+}
+
+void MediaKeyLink::lost() {
+    if (!answers) return;
+    answers = waiting = false;
+    report();
 }
 
 void MediaKeyLink::start() {
     // One that keeps failing isn't worth another try.
-    if (++starts > 3) return;
+    if (++starts > 3) {
+        if (timer) dispatch_source_cancel(timer);
+        timer = nil;
+        return;
+    }
     // It's a program of its own to macOS, not a part of Player, and stays when Player quits. It also mustn't
     // keep the folder that Player was started from, which can be on a drive.
     const pid_t child = SpawnedProcess::start(QStringLiteral("/usr/bin/env"), {"-u", "__CFBundleIdentifier", "-u", "XPC_SERVICE_NAME",
@@ -70,17 +151,16 @@ void MediaKeyLink::start() {
         dispatch_source_cancel(finished);
     });
     dispatch_resume(finished);
+    watch(child);
 }
 
 void MediaKeyLink::watch(pid_t running) {
     unwatch();
+    process = running;
     ended = dispatch_source_create(DISPATCH_SOURCE_TYPE_PROC, running, DISPATCH_PROC_EXIT, dispatch_get_main_queue());
     dispatch_source_set_event_handler(ended, ^{
         unwatch();
-        if (helper) {
-            helper = 0;
-            events.changed();
-        }
+        lost();
         start();
     });
     dispatch_resume(ended);
@@ -89,4 +169,6 @@ void MediaKeyLink::watch(pid_t running) {
 void MediaKeyLink::unwatch() {
     if (ended) dispatch_source_cancel(ended);
     ended = nil;
+    process = 0;
+    unanswered = 0;
 }

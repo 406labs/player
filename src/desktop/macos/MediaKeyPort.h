@@ -9,22 +9,25 @@ public:
     // Player and the helper can come from different versions for a moment, after an update. Hello and End
     // have to keep their numbers and meaning, so that Player can replace the helper of another version.
     enum Message : SInt32 {
-        // Player: "process". The helper: "process", "file" (fileIdentity of its program) and "continue", which
-        // is true if the key opened Player.
+        // Both: "process". The helper also: "file", the fileIdentity its program had when it started. Player
+        // says it to find a helper and to see that it still answers, and the helper always answers with its own.
         Hello = 1,
         // The helper withdraws from macOS and ends.
         End = 2,
-        // Player: "now", what it plays, and "later", what the key continues once Player is closed. Either can
-        // be missing. Both are NowPlaying states.
+        // Player: "number", "now", what it plays, and "later", what the key continues once Player is closed.
+        // Either can be missing. Both are NowPlaying states.
         State = 3,
         // Player is about to end.
         Leaving = 4,
         // The helper: "action", a MediaCommand, and "value".
         Command = 5,
+        // The helper has told macOS the state with this "number".
+        Reported = 6,
     };
     using Handler = void (^)(Message message, NSDictionary *content);
 
-    // The handler runs on the main thread.
+    // The handler runs on the main thread. A message with a missing field, or one of the wrong type, never
+    // reaches it.
     MediaKeyPort(NSString *name, Handler handler);
     ~MediaKeyPort();
     MediaKeyPort(const MediaKeyPort &) = delete;

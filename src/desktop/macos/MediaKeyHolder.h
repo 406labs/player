@@ -16,30 +16,30 @@ class MediaKeyHolder {
 public:
     struct System {
         std::function<void(NSDictionary *)> report; // A NowPlaying state, or nil.
-        std::function<void()> open;                 // Opens Player, or brings it to the front.
+        std::function<void()> open;                 // Opens Player, which then continues the last video.
         std::function<void()> end;
     };
     // The helper listens under this name, and Player under the same one with ".player".
     MediaKeyHolder(NSString *name, NSString *program, NSString *app, System system);
-    // False when there's nothing to do: another helper runs, or Player has quit again.
-    bool start();
+    // Returns when there's nothing to do: another helper runs, or Player has quit or doesn't want one any more.
+    void run();
     void key(MediaCommand action, double value);
 
 private:
+    bool start();
     void received(MediaKeyPort::Message message, NSDictionary *content);
-    void hello();
+    bool hello();
     void adopt(pid_t player);
     void closed();
     void watchApp();
-    bool asked() const;
-    NSString *name, *player, *program, *app;
+    NSString *name, *player, *file, *app;
     System system;
     std::unique_ptr<MediaKeyPort> port;
-    NSDictionary *now = nil, *later = nil;
+    NSDictionary *later = nil;
     // The running Player, or 0.
     pid_t process = 0;
     bool leaving = false;
     dispatch_source_t ended = nil, moved = nil;
-    // When the key was pressed with Player closed, in seconds since the Mac started. 0 once Player knows.
+    // When the key was pressed while Player was quitting, in seconds since the Mac started, or 0.
     double pressed = 0;
 };

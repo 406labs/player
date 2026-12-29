@@ -7,12 +7,11 @@
 
 namespace {
 class MacMedia final : public DesktopMediaBackend {
+    DesktopMedia &controller;
+    DesktopMediaState state;
     // Player reports to macOS by itself, or its helper does while the key also continues the last video.
     NowPlaying own;
     MediaKeyLink link;
-    NSDictionary *now = nil, *later = nil;
-    // Whether the helper is wanted, something plays, and macOS has heard the latter from Player itself.
-    bool continues = false, playing = false, played = false;
     IOPMAssertionID assertion = kIOPMNullAssertionID;
 
     void preventSleep(bool enabled) {
@@ -29,18 +28,18 @@ class MacMedia final : public DesktopMediaBackend {
         }
     }
 
-    // macOS gives the keys to the app that says it plays. Once Player has said so itself, the helper can only
-    // take them over while something plays. A paused video would lose them.
-    void report() {
-        const bool helped = continues && link.ready(), hand = helped && (playing || !played);
-        if (helped) link.report(hand ? now : nil, later);
-        if (hand) {
-            own.report(nil);
-            played = false;
-        } else {
-            own.report(now);
-            played = played || playing;
-        }
+    static NSDictionary *describe(const DesktopMediaState &s, double position) {
+        return @{
+            @"title": s.title.toNSString(),
+            @"video": @(s.video),
+            @"paused": @(s.paused),
+            @"duration": @(s.duration),
+            @"position": @(position),
+            @"rate": @(s.rate),
+            @"previous": @(s.accepts(MediaCommand::Previous)),
+            @"next": @(s.accepts(MediaCommand::Next)),
+            @"seek": @(s.accepts(MediaCommand::Seek))
+        };
     }
 
     static NSString *helper(NSString *file) {
@@ -50,11 +49,12 @@ class MacMedia final : public DesktopMediaBackend {
 
 public:
     explicit MacMedia(DesktopMedia &controller)
-        : own([&](MediaCommand action) { return remoteCommandHandler(controller, action); }),
+        : controller(controller), own([&](MediaCommand action) { return remoteCommandHandler(controller, action); }),
           link(helper(@"MacOS/PlayerMediaKey"), [NSBundle.mainBundle.bundleIdentifier ?: @"" stringByAppendingString:@".media-key"],
                {[&controller](MediaCommand action, double value) { controller.command(action, value); },
-                [this] { report(); },
-                [&controller] { controller.continueLast(); }}) {}
+                // The state doesn't follow normal playback, so its position can be from long ago.
+                [this] { return state.playable() ? describe(state, this->controller.position()) : nil; },
+                [this](NSDictionary *now) { own.report(now); }}) {}
 
     // Since macOS 14, an app in the background can only ask to become active, and macOS may refuse. Its
     // window can still go in front of the others. Opening an app that already runs has the system bring it
@@ -75,23 +75,11 @@ public:
 
     void publish(const DesktopMediaState &s, bool) override {
         preventSleep(s.inhibitSleep());
-        playing = s.loaded && !s.paused;
-        now = !s.playable() ? nil : @{
-            @"title": s.title.toNSString(),
-            @"video": @(s.video),
-            @"paused": @(s.paused),
-            @"duration": @(s.duration),
-            @"position": @(s.position),
-            @"rate": @(s.rate),
-            @"previous": @(s.accepts(MediaCommand::Previous)),
-            @"next": @(s.accepts(MediaCommand::Next)),
-            @"seek": @(s.accepts(MediaCommand::Seek))
-        };
-        later = s.lastVideo.isEmpty() ? nil : @{@"title": s.lastVideo.toNSString(), @"video": @YES, @"paused": @YES};
-        // Turning the setting off ends the helper, so Player reports by itself first.
-        continues = s.continues;
-        report();
-        link.enable(continues);
+        state = s;
+        DesktopMediaState closed;
+        closed.title = s.lastVideo;
+        closed.resumable = closed.paused = closed.video = true;
+        link.publish(s.continues, s.lastVideo.isEmpty() ? nil : describe(closed, 0));
     }
 
     ~MacMedia() override { preventSleep(false); }

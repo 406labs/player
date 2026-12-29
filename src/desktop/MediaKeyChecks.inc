@@ -44,8 +44,10 @@
             if (!scansDone("the Play/Pause key opens nothing in History by default") || !until("the system isn't offered the key", idle))
                 return false;
 
-            qualityPrefs->setProperty("keyContinues", true);
             if (state.continues || !state.lastVideo.isEmpty()) { qCritical("FAIL with the setting off, the key doesn't open Player"); return false; }
+            media.continueLast();
+            if (!scansDone("with the setting off, a Player that the key opened shows History") || !player.path().isEmpty()) return false;
+            qualityPrefs->setProperty("keyContinues", true);
             if (!until("with the setting on, the system is offered the last video, paused", [&] {
                 return state.resumable && state.title == "Show S01E01" && state.paused && state.video && !state.inhibitSleep()
                     && state.continues && state.lastVideo == "Show S01E01";
@@ -59,6 +61,8 @@
             if (!until("the video that the key continues comes to the front", [&] { return shown == 1; })) return false;
             press();
             if (!until("with a video open, the key still pauses it", [&] { return player.paused && state.paused; })) return false;
+            media.command(MediaCommand::Pause);
+            if (!player.paused || !state.paused) { qCritical("FAIL a Pause key never plays a paused video"); return false; }
             if (shown != 1) { qCritical("FAIL a video that the key pauses stays where it is"); return false; }
             press();
             if (!until("the key plays it again", [&] { return !player.paused && !state.paused; })) return false;
@@ -82,6 +86,8 @@
             if (!until("back in History, the key has the same video again", [&] {
                 return state.resumable && state.title == "Show S01E01" && !player.loaded;
             }) || !scansDone("History has read its folders again")) return false;
+            media.command(MediaCommand::Pause);
+            if (!player.path().isEmpty()) { qCritical("FAIL a Pause key opens nothing in History"); return false; }
             if (withdrawn != offered || !state.resumable) {
                 qCritical("FAIL Player stays the app that played last while a video closes");
                 return false;
@@ -208,6 +214,27 @@
                 return player.loaded && !player.paused && player.path() == first && shown == 1;
             })) return false;
             player.showHistory();
+            // The key was for one entry. Without it, the video before it isn't what was asked for.
+            history.opened(twin, 12, 0, {}, false, {}, {});
+            history.refresh();
+            media.continueLast();
+            history.removeFolder(drive + "/Twin", false);
+            if (!until("a key that opened Player is forgotten once its video is removed from History", [&] {
+                return state.resumable && state.path == first;
+            }) || !scansDone("History has read the folder of the video before it") || !player.path().isEmpty()) return false;
+            // A drive that comes back at another mount point has the same entries under new paths.
+            const auto moved = drive + "/Moved/Show S01E02.mkv";
+            if (!QDir().mkpath(drive + "/Moved") || !QFile::copy(originalFile, moved)) return false;
+            history.opened(twin, 12, 0, {}, false, {}, {});
+            history.refresh();
+            media.continueLast();
+            if (!history.relocate(drive + "/Twin", drive + "/Moved")) return false;
+            if (!until("a key that opened Player continues a video that has moved with its folder", [&] {
+                return player.loaded && !player.paused && player.path() == moved;
+            })) return false;
+            player.showHistory();
+            history.removeFolder(drive + "/Moved", false);
+            if (!until("the first video is the last one again", [&] { return state.resumable && state.path == first; })) return false;
             history.refresh();
             media.continueLast();
             player.open(song);

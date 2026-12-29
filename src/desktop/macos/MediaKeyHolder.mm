@@ -5,28 +5,39 @@
 
 static double uptime() { return clock_gettime_nsec_np(CLOCK_UPTIME_RAW) / 1e9; }
 
+// An update can put another program at the same path while this one runs, so it looks at its own right away.
 MediaKeyHolder::MediaKeyHolder(NSString *name, NSString *program, NSString *app, System system)
-    : name(name), player([name stringByAppendingString:@".player"]), program(program), app(app), system(std::move(system)) {}
+    : name(name), player([name stringByAppendingString:@".player"]), file(MediaKeyPort::fileIdentity(program)), app(app), system(std::move(system)) {}
+
+void MediaKeyHolder::run() {
+    @autoreleasepool {
+        if (!start()) return;
+    }
+    // Without AppKit, nothing else frees what a message or a key leaves behind.
+    for (;;) @autoreleasepool {
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 1e10, true);
+    }
+}
 
 bool MediaKeyHolder::start() {
-    // Player starts the helper. Without Player and a video to continue, there's nothing to hold.
-    if (getppid() == 1) return false;
+    const pid_t parent = getppid();
+    if (parent == 1) return false;
     port = std::make_unique<MediaKeyPort>(name, ^(MediaKeyPort::Message message, NSDictionary *content) { received(message, content); });
-    if (!port->listening()) return false;
-    adopt(getppid());
+    // Player closes its port before it says that the helper should end. So either there's no answer here, or
+    // the port above is open in time to hear it.
+    if (!port->listening() || !hello()) return false;
+    adopt(parent);
     watchApp();
-    hello();
     return true;
 }
 
-// Player has a minute to open and ask. After that, it's not what the press was for.
-bool MediaKeyHolder::asked() const { return pressed > 0 && uptime() - pressed < 60; }
-
 void MediaKeyHolder::key(MediaCommand action, double value) {
     if (process && !leaving && MediaKeyPort::send(player, MediaKeyPort::Command, @{@"action": @(int(action)), @"value": @(value)})) return;
-    pressed = uptime();
+    // No other key starts a video.
+    if (action != MediaCommand::Play && action != MediaCommand::Toggle) return;
     // A Player that is still quitting would only come to the front. closed() opens it again.
-    if (!leaving) system.open();
+    if (leaving) pressed = uptime();
+    else system.open();
 }
 
 void MediaKeyHolder::received(MediaKeyPort::Message message, NSDictionary *content) {
@@ -40,22 +51,21 @@ void MediaKeyHolder::received(MediaKeyPort::Message message, NSDictionary *conte
         system.end();
         break;
     case MediaKeyPort::State:
-        now = content[@"now"];
         later = content[@"later"];
-        if (!leaving) system.report(now);
+        if (!leaving) system.report(content[@"now"]);
+        MediaKeyPort::send(player, MediaKeyPort::Reported, @{@"number": content[@"number"]});
         break;
     case MediaKeyPort::Leaving:
         leaving = true;
         system.report(later);
         break;
-    case MediaKeyPort::Command: break;
+    case MediaKeyPort::Command:
+    case MediaKeyPort::Reported: break;
     }
 }
 
-void MediaKeyHolder::hello() {
-    const bool heard = MediaKeyPort::send(player, MediaKeyPort::Hello, @{@"process": @(getpid()),
-        @"file": MediaKeyPort::fileIdentity(program), @"continue": @(asked())});
-    if (heard) pressed = 0;
+bool MediaKeyHolder::hello() {
+    return MediaKeyPort::send(player, MediaKeyPort::Hello, @{@"process": @(getpid()), @"file": file});
 }
 
 void MediaKeyHolder::adopt(pid_t running) {
@@ -74,10 +84,12 @@ void MediaKeyHolder::closed() {
     ended = nil;
     process = 0;
     leaving = false;
-    now = nil;
+    // When quitting takes longer, nobody expects Player to come back any more.
+    const bool again = pressed > 0 && uptime() - pressed < 10;
+    pressed = 0;
     system.report(later);
-    if (asked()) system.open();
-    else if (!later) system.end();
+    if (!later) system.end();
+    else if (again) system.open();
 }
 
 // Ends when Player is deleted or moved, such as to the Trash. An update puts another Player at the same

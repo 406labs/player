@@ -52,8 +52,8 @@ public:
                         const QString &chapter = {});
     QVariantList groups() const;
     bool empty() const { return entries.isEmpty(); }
-    // The video that was open last, or empty. It can be gone by now.
-    QString lastVideo() const;
+    // The entry of the video that was open last, or empty. Its file can be gone by now.
+    QVariantMap lastVideo() const;
     QString removedName() const { return removalName; }
     QString folderName() const { return activeFolder.isEmpty() ? QString() : QDir(activeFolder).dirName(); }
     QVariantMap records() const { return episodeRecords; }

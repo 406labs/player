@@ -1,10 +1,46 @@
 #include "MediaKeyPort.h"
+#include "../MediaCommand.h"
+#include <cfloat>
+#include <climits>
 #include <sys/stat.h>
+
+// Both also turn down infinity and NaN.
+static bool number(id value, double least = -DBL_MAX, double most = DBL_MAX) {
+    return [value isKindOfClass:NSNumber.class] && [value doubleValue] >= least && [value doubleValue] <= most;
+}
+static bool whole(id value, int least, int most) {
+    return number(value, least, most) && [value doubleValue] == [value intValue];
+}
+
+// A NowPlaying state, or none.
+static bool state(id value) {
+    if (!value) return true;
+    if (![value isKindOfClass:NSDictionary.class] || ![value[@"title"] isKindOfClass:NSString.class]) return false;
+    for (NSString *flag in @[@"video", @"paused", @"previous", @"next", @"seek"])
+        if (!number(value[flag], 0, 1)) return false;
+    for (NSString *amount in @[@"duration", @"position", @"rate"])
+        if (!number(value[amount])) return false;
+    return true;
+}
+
+static bool valid(SInt32 message, id content) {
+    if (![content isKindOfClass:NSDictionary.class]) return false;
+    switch (message) {
+    case MediaKeyPort::Hello:
+        return whole(content[@"process"], 2, INT_MAX) && (!content[@"file"] || [content[@"file"] isKindOfClass:NSString.class]);
+    case MediaKeyPort::End:
+    case MediaKeyPort::Leaving: return true;
+    case MediaKeyPort::State: return whole(content[@"number"], 0, INT_MAX) && state(content[@"now"]) && state(content[@"later"]);
+    // Those that NowPlaying takes from macOS, which are the first ones.
+    case MediaKeyPort::Command: return whole(content[@"action"], int(MediaCommand::Play), int(MediaCommand::Seek)) && number(content[@"value"]);
+    case MediaKeyPort::Reported: return whole(content[@"number"], 0, INT_MAX);
+    }
+    return false;
+}
 
 static CFDataRef received(CFMessagePortRef, SInt32 message, CFDataRef data, void *info) {
     id content = data ? [NSPropertyListSerialization propertyListWithData:(__bridge NSData *)data options:0 format:nil error:nil] : nil;
-    if ([content isKindOfClass:NSDictionary.class])
-        ((__bridge MediaKeyPort::Handler)info)(MediaKeyPort::Message(message), content);
+    if (valid(message, content)) ((__bridge MediaKeyPort::Handler)info)(MediaKeyPort::Message(message), content);
     return nullptr;
 }
 

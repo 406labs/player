@@ -6,36 +6,49 @@
 #include <memory>
 #include <optional>
 
-// Player's side of its media key helper (MediaKeyHolder.h). It starts the helper, finds one that still runs,
-// and replaces one from another version. Until the helper answers, and whenever it's gone, Player reports to
-// macOS by itself.
+// Player's side of its media key helper (MediaKeyHolder.h), which decides who tells macOS what plays. It
+// starts the helper, finds one that still runs, and replaces one from another version. Until the helper has
+// told macOS, and whenever it's gone or doesn't answer, Player does that by itself.
 class MediaKeyLink {
 public:
     struct Events {
         std::function<void(MediaCommand, double)> command;
-        std::function<void()> changed;  // ready() has changed.
-        std::function<void()> continueLast; // The key has opened Player.
+        // What Player plays at this moment as a NowPlaying state, or nil.
+        std::function<NSDictionary *()> now;
+        // Tells macOS by itself. Nil when the helper does, or when nothing plays.
+        std::function<void(NSDictionary *)> report;
     };
     // The helper's program, which doesn't exist in every build, and the name it listens under.
     MediaKeyLink(NSString *program, NSString *name, Events events);
     ~MediaKeyLink();
-    // Also ends a helper that was left over from when the setting was on.
-    void enable(bool on);
-    bool ready() const { return helper; }
-    // What Player plays, and what the key continues once Player is closed. Either can be nil.
-    void report(NSDictionary *now, NSDictionary *later);
+    // What plays has changed, or the setting, or what the key continues once Player is closed, which can be nil.
+    // With the setting off, this also ends a helper that was left over.
+    void publish(bool on, NSDictionary *later);
 
 private:
     void received(MediaKeyPort::Message message, NSDictionary *content);
+    void report();
+    void connect();
+    void disconnect();
     void start();
     void watch(pid_t running);
     void unwatch();
+    void check();
+    void lost();
     NSString *name, *program, *file;
     Events events;
     std::unique_ptr<MediaKeyPort> port;
-    // The helper that has answered, or 0.
-    pid_t helper = 0;
-    dispatch_source_t ended = nil;
+    NSDictionary *later = nil;
     std::optional<bool> enabled;
-    int starts = 0;
+    // The helper that was started or has answered, or 0.
+    pid_t process = 0;
+    dispatch_source_t ended = nil, timer = nil;
+    int starts = 0, unanswered = 0;
+    // The last state the helper got, and whether macOS doesn't have it yet.
+    int number = 0;
+    bool waiting = false;
+    // The helper answers. It's told what plays, so that it can take over. It has done so.
+    bool answers = false, offered = false, held = false;
+    // macOS has heard from Player itself that something plays.
+    bool played = false;
 };

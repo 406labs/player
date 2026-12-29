@@ -33,7 +33,10 @@ DesktopMedia::DesktopMedia(Playback &player, QWindow &window, const Backend &cre
         connect(&player, signal, this, [this] { if (this->player.loaded) refresh(); });
     // The window comes to the front once the file has loaded and has a picture. A file that fails to load,
     // or that another one replaces, no longer counts.
-    connect(&player, &Playback::mediaChanging, this, [this] { showWhenLoaded = continueWhenRead = false; });
+    connect(&player, &Playback::mediaChanging, this, [this] {
+        showWhenLoaded = false;
+        awaited.clear();
+    });
     connect(&player, &Playback::mediaReady, this, [this] {
         if (this->player.loaded && std::exchange(showWhenLoaded, false) && this->player.hasVideo) backend->bringForward(this->window);
     }, Qt::QueuedConnection);
@@ -94,7 +97,7 @@ void DesktopMedia::refresh() {
     state.continues = player.keyContinues;
     // A card knows whether its next file follows, but only while History shows.
     if (state.continues)
-        state.lastVideo = QFileInfo(player.continuation.isEmpty() ? player.history.lastVideo() : player.continuation).completeBaseName();
+        state.lastVideo = QFileInfo(player.continuation.isEmpty() ? player.history.lastVideo()["path"].toString() : player.continuation).completeBaseName();
     const bool seeked = clock.isValid() && state.loaded && published.jumped(state.position, clock.elapsed() / 1000.);
     if (clock.isValid() && state.sameMetadata(published) && !seeked) return;
     published = state;
@@ -117,16 +120,22 @@ void DesktopMedia::resume() {
 
 void DesktopMedia::continueLast() {
     if (!player.path().isEmpty()) return;
-    continueWhenRead = true;
+    awaited = player.history.lastVideo();
     historyChanged();
 }
 
 void DesktopMedia::historyChanged() {
     if (player.keyContinues) refresh();
-    if (!continueWhenRead || player.history.loading(QFileInfo(player.history.lastVideo()).absolutePath())) return;
-    continueWhenRead = false;
+    if (awaited.isEmpty()) return;
+    // The key was for this entry. Without it, another video would be the last one. A drive that comes back
+    // at another mount point changes the entry's path, but not its name and date.
+    const auto last = player.history.lastVideo();
+    const QFileInfo file(last["path"].toString());
+    const bool same = last["date"] == awaited["date"] && file.fileName() == QFileInfo(awaited["path"].toString()).fileName();
+    if (same && player.history.loading(file.absolutePath())) return;
+    awaited.clear();
     // Its file or drive can be gone. Player then stays on History, where the card says so.
-    if (!player.continuation.isEmpty()) resume();
+    if (same && !player.continuation.isEmpty()) resume();
 }
 
 // With the setting on, a paused video that the key starts is shown too. Pausing one, or playing music, isn't

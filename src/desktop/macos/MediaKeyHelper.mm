@@ -8,17 +8,18 @@
 #include <spawn.h>
 
 // macOS opens an app, or brings it to the front, without asking this process for anything else. That program
-// ends right away, so what it needs doesn't stay in memory.
-static void openPlayer(NSString *app) {
+// ends right away, so what it needs doesn't stay in memory. The video continues only in the Player that this
+// opens, so nothing is left of the key if that fails.
+static void openPlayer(NSString *app, bool continues) {
     posix_spawnattr_t options;
     posix_spawnattr_init(&options);
     sigset_t defaults;
     sigfillset(&defaults);
     posix_spawnattr_setsigdefault(&options, &defaults);
     posix_spawnattr_setflags(&options, POSIX_SPAWN_SETSIGDEF);
-    char *const arguments[] = {const_cast<char *>("open"), const_cast<char *>("-a"), const_cast<char *>(app.fileSystemRepresentation), nullptr};
+    const char *arguments[] = {"open", "-a", app.fileSystemRepresentation, continues ? "--args" : nullptr, "--continue-last", nullptr};
     pid_t child;
-    if (const int error = posix_spawn(&child, "/usr/bin/open", nullptr, &options, arguments, *_NSGetEnviron()))
+    if (const int error = posix_spawn(&child, "/usr/bin/open", nullptr, &options, const_cast<char **>(arguments), *_NSGetEnviron()))
         NSLog(@"Could not open Player: %s", strerror(error));
     posix_spawnattr_destroy(&options);
 }
@@ -31,7 +32,7 @@ int main(int argc, char **argv) {
         for (int i = 0; i < 3; ++i) app = app.stringByDeletingLastPathComponent;
         // macOS can open the helper by itself, such as from what's playing in Control Center. That means Player.
         if (argc < 2 || std::strcmp(argv[1], "--hold")) {
-            openPlayer(app);
+            openPlayer(app, false);
             return 0;
         }
         // Nobody asks how "open" ended.
@@ -44,11 +45,10 @@ int main(int argc, char **argv) {
         });
         holder = new MediaKeyHolder(bundle.bundleIdentifier, bundle.executablePath, app, {
             [](NSDictionary *state) { playing.report(state); },
-            [app] { openPlayer(app); },
+            [app] { openPlayer(app, true); },
             [] { exit(0); },
         });
-        if (!holder->start()) return 0;
+        holder->run();
     }
-    CFRunLoopRun();
     return 0;
 }

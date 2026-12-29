@@ -411,9 +411,9 @@ bool History::revealFile(const QString &path) {
 #endif
 }
 
-QString History::lastVideo() const {
+QVariantMap History::lastVideo() const {
     for (const auto &entry : entries)
-        if (const auto row = entry.toMap(); !isAudio(row)) return row["path"].toString();
+        if (const auto row = entry.toMap(); !isAudio(row)) return row;
     return {};
 }
 

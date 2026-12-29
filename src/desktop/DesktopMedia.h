@@ -6,6 +6,7 @@
 #include <QImage>
 #include <QObject>
 #include <QString>
+#include <QVariantMap>
 #include <cmath>
 #include <functional>
 #include <memory>
@@ -99,7 +100,7 @@ private:
     QElapsedTimer clock;
     // The key has opened a video that hasn't loaded yet.
     bool showWhenLoaded = false;
-    // The key has opened Player, and History is still reading the last video's folder.
-    bool continueWhenRead = false;
+    // The last video in History when the key opened Player, while its folder is still being read.
+    QVariantMap awaited;
     std::unique_ptr<DesktopMediaBackend> backend;
 };
