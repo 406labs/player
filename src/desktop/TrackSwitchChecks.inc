@@ -1,4 +1,47 @@
         {
+            // On a network drive mpv keeps what it has read, and a seek can return to it. What it read before a track
+            // change lacks the new track's lines.
+            const auto path = QFileInfo(QFileInfo(originalFile).dir().filePath("Tracks/Lines.mkv")).canonicalFilePath();
+            const auto number = [&](const char *name) {
+                double value = -1;
+                mpv_get_property(player.handle(), name, MPV_FORMAT_DOUBLE, &value);
+                return value;
+            };
+            const auto shows = [&](double time, const char *line) {
+                char *text = mpv_get_property_string(player.handle(), "sub-text");
+                const bool right = qstrcmp(text, line) == 0;
+                mpv_free(text);
+                int seeking = 1;
+                return right && mpv_get_property(player.handle(), "seeking", MPV_FORMAT_FLAG, &seeking) >= 0 && !seeking &&
+                    std::abs(number("time-pos") - time) < .3;
+            };
+            const auto choose = [&](int index) { player.chooseTrack(false, player.subtitleTracks.at(index).toMap()["trackId"].toInt()); };
+            mpv_set_property_string(player.handle(), "demuxer-seekable-cache", "yes");
+            mpv_set_property_string(player.handle(), "demuxer-readahead-secs", "5");
+            player.setVideoPolicy("never");
+            player.openAt(path, 10);
+            if (!until("a video with a line each second opens", [&] { return player.loaded && player.subtitleTracks.size() == 2; })) return false;
+            player.togglePause();
+            const std::pair<const char *, std::function<void()>> ways[] = {
+                {"chosen in the menu", [&] { choose(1); }},
+                {"chosen with the key", [&] { player.cycleTrack(false); }},
+                {"chosen after turning subtitles off", [&] { player.chooseTrack(false, 0); choose(1); }},
+            };
+            for (const auto &[way, change] : ways) {
+                choose(0);
+                player.seek(10.5);
+                if (!until("mpv has read a part of the video", [&] { return player.paused && shows(10.5, "A10") && number("demuxer-cache-time") > 14; })) return false;
+                player.seek(40.5);
+                if (!until("the video shows another part", [&] { return shows(40.5, "A40"); })) return false;
+                change();
+                player.seek(10.5);
+                const auto name = QString("subtitles %1 also show where mpv has read before").arg(way);
+                if (!until(qPrintable(name), [&] { return shows(10.5, "B10"); })) return false;
+            }
+            mpv_set_property_string(player.handle(), "demuxer-readahead-secs", "1");
+            mpv_set_property_string(player.handle(), "demuxer-seekable-cache", "auto");
+        }
+        {
             // After a track change mpv reads the file again, up to where it was. A seek that arrives meanwhile must still
             // land where it was sent, with its picture. This video has no sound and a single keyframe, so without that
             // keyframe it runs to its end. mpv gets nothing it has read before until a seek has begun, so the seek always
@@ -7,7 +50,7 @@
                 QFile file;
                 qint64 furthest = 0;
             };
-            static std::atomic<bool> seekBegan, readWaited;
+            static std::atomic<bool> seekBegan, readWaits, readWaited;
             seekBegan = true;
             const auto path = QFileInfo(QFileInfo(originalFile).dir().filePath("Tracks/One keyframe.mkv")).canonicalFilePath();
             mpv_stream_cb_add_ro(player.handle(), "waiting", nullptr, [](void *, char *address, mpv_stream_cb_info *info) -> int {
@@ -19,7 +62,9 @@
                     auto &[file, furthest] = *static_cast<Reads *>(cookie);
                     const qint64 start = file.pos();
                     if (start < furthest && !seekBegan) {
-                        for (int ms = 0; ms < 5000 && !seekBegan; ++ms) QThread::msleep(1);
+                        readWaits = true;
+                        for (const QDeadlineTimer limit(5000); !seekBegan && !limit.hasExpired();) QThread::msleep(1);
+                        readWaits = false;
                         if (seekBegan) readWaited = true;
                     }
                     const qint64 count = file.read(data, qint64(size));
@@ -80,6 +125,7 @@
                 const double place = i % 2 ? 50 : 41;
                 beforeTrackChange();
                 choose(track(1)["selected"].toBool() ? 0 : 1);
+                if (!until("mpv reads the file again after a track change", [&] { return readWaits.load(); })) return false;
                 player.seek(place);
                 if (!until("a skip right after a track change lands where it was sent", [&] { return shows(place, place + 3); }) || !arrivedInTime()) return false;
             }
@@ -88,6 +134,7 @@
             if (!until("the video is paused before a step back", [&] { return player.paused && shows(45, 45.1); })) return false;
             beforeTrackChange();
             choose(track(1)["selected"].toBool() ? 0 : 1);
+            if (!until("mpv reads the file again after a track change", [&] { return readWaits.load(); })) return false;
             player.findChild<Navigation *>()->frame(-1);
             if (!until("a step back right after a track change shows the picture before", [&] { return shows(44.4, 44.6); }) || !arrivedInTime()) return false;
             // mpv takes the first track by itself. Player has to select the second one again each time the video opens,
