@@ -7,36 +7,69 @@
                 mpv_get_property(player.handle(), name, MPV_FORMAT_DOUBLE, &value);
                 return value;
             };
-            const auto shows = [&](double time, const char *line) {
+            // What a wait still lacks, so that a failure explains itself.
+            QString missing;
+            const auto wait = [&](const QString &name, auto passed) {
+                if (until(qPrintable(name), passed)) return true;
+                qCritical().noquote() << "FAIL" << name << "because" << missing;
+                return false;
+            };
+            const auto selected = [&](int index) {
+                missing = QString("Player doesn't show subtitle track %1 as selected").arg(index + 1);
+                return player.subtitleTracks.at(index).toMap()["selected"].toBool();
+            };
+            const auto shows = [&](double time, const QString &track) {
                 char *text = mpv_get_property_string(player.handle(), "sub-text");
-                const bool right = qstrcmp(text, line) == 0;
+                const QString line(text), expected = track + QString::number(int(time));
                 mpv_free(text);
                 int seeking = 1;
-                return right && mpv_get_property(player.handle(), "seeking", MPV_FORMAT_FLAG, &seeking) >= 0 && !seeking &&
-                    std::abs(number("time-pos") - time) < .3;
+                mpv_get_property(player.handle(), "seeking", MPV_FORMAT_FLAG, &seeking);
+                const double place = number("time-pos");
+                missing = QString("mpv shows \"%1\" at %2%3, not \"%4\" at %5").arg(line).arg(place).arg(seeking ? ", still seeking" : "", expected).arg(time);
+                return line == expected && !seeking && std::abs(place - time) < .3;
+            };
+            const auto readUpTo = [&](double time) {
+                missing = QString("mpv has read up to %1, not %2").arg(number("demuxer-cache-time")).arg(time);
+                return number("demuxer-cache-time") > time;
+            };
+            // Whether mpv can return to this place without reading the file again.
+            const auto keeps = [&](double time) {
+                char *state = mpv_get_property_string(player.handle(), "demuxer-cache-state");
+                const auto ranges = QJsonDocument::fromJson(state).object()["seekable-ranges"].toArray();
+                mpv_free(state);
+                missing = "it kept " + QJsonDocument(ranges).toJson(QJsonDocument::Compact);
+                return std::any_of(ranges.begin(), ranges.end(), [&](const auto &range) {
+                    return range.toObject()["start"].toDouble() <= time && range.toObject()["end"].toDouble() > time;
+                });
             };
             const auto choose = [&](int index) { player.chooseTrack(false, player.subtitleTracks.at(index).toMap()["trackId"].toInt()); };
             mpv_set_property_string(player.handle(), "demuxer-seekable-cache", "yes");
             mpv_set_property_string(player.handle(), "demuxer-readahead-secs", "5");
             player.setVideoPolicy("never");
-            player.openAt(path, 10);
+            player.openAt(path, 5);
             if (!until("a video with a line each second opens", [&] { return player.loaded && player.subtitleTracks.size() == 2; })) return false;
             player.togglePause();
+            if (!stopped("the video stops before its subtitles change")) return false;
             const std::pair<const char *, std::function<void()>> ways[] = {
                 {"chosen in the menu", [&] { choose(1); }},
                 {"chosen with the key", [&] { player.cycleTrack(false); }},
                 {"chosen after turning subtitles off", [&] { player.chooseTrack(false, 0); choose(1); }},
             };
+            // Each way has its own place, so none of its jumps repeats an earlier one.
+            double place = 10.5;
             for (const auto &[way, change] : ways) {
+                // Player has to know the first track before the jump. Otherwise the jump away also starts afresh, and mpv
+                // keeps nothing to return to.
                 choose(0);
-                player.seek(10.5);
-                if (!until("mpv has read a part of the video", [&] { return player.paused && shows(10.5, "A10") && number("demuxer-cache-time") > 14; })) return false;
+                if (!wait("the first subtitles are selected", [&] { return selected(0); })) return false;
+                player.seek(place);
+                if (!wait("mpv has read a part of the video", [&] { return shows(place, "A") && readUpTo(place + 3); })) return false;
                 player.seek(40.5);
-                if (!until("the video shows another part", [&] { return shows(40.5, "A40"); })) return false;
+                if (!wait("the video shows another part and mpv keeps the first one", [&] { return shows(40.5, "A") && keeps(place); })) return false;
                 change();
-                player.seek(10.5);
-                const auto name = QString("subtitles %1 also show where mpv has read before").arg(way);
-                if (!until(qPrintable(name), [&] { return shows(10.5, "B10"); })) return false;
+                player.seek(place);
+                if (!wait(QString("subtitles %1 also show where mpv has read before").arg(way), [&] { return shows(place, "B") && selected(1); })) return false;
+                place += 4;
             }
             mpv_set_property_string(player.handle(), "demuxer-readahead-secs", "1");
             mpv_set_property_string(player.handle(), "demuxer-seekable-cache", "auto");

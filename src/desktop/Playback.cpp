@@ -1087,7 +1087,8 @@ void Playback::seekTo(double seconds, bool forward, bool feedback) {
     const double target = qBound(0., seconds, duration);
     // A scrub is judged once, where it is released.
     if (!scrubbing) abLoop.judge(target);
-    if (!seekTimeout.isActive() || seekTarget != target) {
+    // A jump to where the last one is still going adds nothing, unless the tracks have changed since.
+    if (!seekTimeout.isActive() || seekTarget != target || active->tracksSwitched) {
         endBlend();
         uncueNext();
         noBlend = false;

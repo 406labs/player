@@ -41,6 +41,7 @@
 #include <QRegularExpression>
 #include <QIcon>
 #include <QJSValue>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QOffscreenSurface>
