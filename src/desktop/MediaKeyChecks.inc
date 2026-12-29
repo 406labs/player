@@ -45,8 +45,10 @@
                 return false;
 
             qualityPrefs->setProperty("keyContinues", true);
+            if (state.continues || !state.lastVideo.isEmpty()) { qCritical("FAIL with the setting off, the key doesn't open Player"); return false; }
             if (!until("with the setting on, the system is offered the last video, paused", [&] {
-                return state.resumable && state.title == "Show S01E01" && state.paused && state.video && !state.inhibitSleep();
+                return state.resumable && state.title == "Show S01E01" && state.paused && state.video && !state.inhibitSleep()
+                    && state.continues && state.lastVideo == "Show S01E01";
             })) return false;
             press();
             press(); // Still opening, so there's nothing to pause yet.
@@ -92,6 +94,7 @@
             press();
             if (!until("the key pauses and plays a song", [&] { return !player.paused && !state.paused; })) return false;
             if (shown) { qCritical("FAIL a song that the key plays stays in the background"); return false; }
+            if (state.lastVideo != "Show S01E01") { qCritical("FAIL closing Player during a song leaves the last video to the key"); return false; }
             player.showHistory();
             if (!until("after a song, the key still has the last video", [&] { return state.resumable && state.path == first; })) return false;
 
@@ -186,6 +189,7 @@
                 !until("the unplugged video stays in History without an error", [&] {
                     return idle() && player.error.isEmpty() && saved() == before;
                 })) return false;
+            media.continueLast();
             if (!until("the drive returns", [&] { return QDir().rename(base + "/unplugged", drive); })) return false;
             mounted(true);
             if (!until("the key works again once the drive is back", [&] { return state.resumable && lastVideo().endsWith(".mkv"); }))
@@ -193,6 +197,25 @@
 
             // The window waits for the video that the key asked for, so another one doesn't bring it forward.
             if (!scansDone("History has read the drive again")) return false;
+            if (!player.path().isEmpty()) { qCritical("FAIL a key that opened Player without the drive has no effect later"); return false; }
+
+            // The key opens Player, which can't tell yet whether the last video is there.
+            shown = 0;
+            history.refresh();
+            media.continueLast();
+            if (!player.path().isEmpty()) { qCritical("FAIL a key that opened Player waits for the last video's folder"); return false; }
+            if (!until("a key that opened Player continues the last video", [&] {
+                return player.loaded && !player.paused && player.path() == first && shown == 1;
+            })) return false;
+            player.showHistory();
+            history.refresh();
+            media.continueLast();
+            player.open(song);
+            if (!until("a file that opens first stays open", [&] { return player.loaded && player.path() == song; }) ||
+                !scansDone("History has read the folders behind it") || player.path() != song) return false;
+            player.showHistory();
+            if (!until("the last video is back after it", [&] { return state.resumable && state.path == first; }) ||
+                !scansDone("History has read its folders once more")) return false;
             shown = 0;
             press();
             const bool asked = !player.path().isEmpty() && !player.loaded;

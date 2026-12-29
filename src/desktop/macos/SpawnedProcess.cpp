@@ -12,7 +12,7 @@
 #include <vector>
 
 pid_t SpawnedProcess::start(const QString &program, const QStringList &arguments, int output, int errors, int input,
-                            const QString &folder) {
+                            const QString &folder, bool ownSession) {
     // The same encoding QProcess uses for a path and its arguments.
     std::vector<QByteArray> encoded{QFile::encodeName(program)};
     for (const auto &argument : arguments) encoded.push_back(QFile::encodeName(argument));
@@ -40,7 +40,8 @@ pid_t SpawnedProcess::start(const QString &program, const QStringList &arguments
     posix_spawnattr_setsigdefault(&options, &defaults);
     posix_spawnattr_setsigmask(&options, &blocked);
     // Only the three files above reach the program.
-    posix_spawnattr_setflags(&options, POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_CLOEXEC_DEFAULT);
+    posix_spawnattr_setflags(&options, short(POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_CLOEXEC_DEFAULT |
+                                             (ownSession ? POSIX_SPAWN_SETSID : 0)));
     pid_t pid = -1;
     const int failure = posix_spawn(&pid, argv[0], &files, &options, argv.data(), *_NSGetEnviron());
     posix_spawnattr_destroy(&options);

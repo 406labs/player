@@ -33,10 +33,12 @@ DesktopMedia::DesktopMedia(Playback &player, QWindow &window, const Backend &cre
         connect(&player, signal, this, [this] { if (this->player.loaded) refresh(); });
     // The window comes to the front once the file has loaded and has a picture. A file that fails to load,
     // or that another one replaces, no longer counts.
-    connect(&player, &Playback::mediaChanging, this, [this] { showWhenLoaded = false; });
+    connect(&player, &Playback::mediaChanging, this, [this] { showWhenLoaded = continueWhenRead = false; });
     connect(&player, &Playback::mediaReady, this, [this] {
         if (this->player.loaded && std::exchange(showWhenLoaded, false) && this->player.hasVideo) backend->bringForward(this->window);
     }, Qt::QueuedConnection);
+    // The cards hear of a change first.
+    connect(&player.history, &History::changed, this, &DesktopMedia::historyChanged, Qt::QueuedConnection);
     refresh();
 }
 
@@ -89,6 +91,10 @@ void DesktopMedia::refresh() {
         state.title = QFileInfo(state.path).completeBaseName();
         state.paused = state.video = true;
     }
+    state.continues = player.keyContinues;
+    // A card knows whether its next file follows, but only while History shows.
+    if (state.continues)
+        state.lastVideo = QFileInfo(player.continuation.isEmpty() ? player.history.lastVideo() : player.continuation).completeBaseName();
     const bool seeked = clock.isValid() && state.loaded && published.jumped(state.position, clock.elapsed() / 1000.);
     if (clock.isValid() && state.sameMetadata(published) && !seeked) return;
     published = state;
@@ -107,6 +113,20 @@ void DesktopMedia::resume() {
     if (!file.isFile()) return player.history.recheck(file.absolutePath());
     player.open(file.filePath());
     showWhenLoaded = !player.path().isEmpty();
+}
+
+void DesktopMedia::continueLast() {
+    if (!player.path().isEmpty()) return;
+    continueWhenRead = true;
+    historyChanged();
+}
+
+void DesktopMedia::historyChanged() {
+    if (player.keyContinues) refresh();
+    if (!continueWhenRead || player.history.loading(QFileInfo(player.history.lastVideo()).absolutePath())) return;
+    continueWhenRead = false;
+    // Its file or drive can be gone. Player then stays on History, where the card says so.
+    if (!player.continuation.isEmpty()) resume();
 }
 
 // With the setting on, a paused video that the key starts is shown too. Pausing one, or playing music, isn't

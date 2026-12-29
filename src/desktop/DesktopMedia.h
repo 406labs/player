@@ -1,4 +1,5 @@
 #pragma once
+#include "MediaCommand.h"
 #include "MediaProcess.h"
 
 #include <QElapsedTimer>
@@ -13,8 +14,6 @@ class Playback;
 class QWindow;
 class DesktopMedia;
 
-enum class MediaCommand { Play, Pause, Toggle, Previous, Next, Seek, Skip, Volume, Rate };
-
 struct DesktopMediaState {
     QString path;
     QString title;
@@ -24,6 +23,10 @@ struct DesktopMediaState {
     bool loaded = false, paused = false, video = false, previous = false, next = false;
     // Nothing is open, and Play continues the last video from History.
     bool resumable = false;
+    // The Play/Pause key continues the last video, which has this title. Where the system allows it, that
+    // also works while Player is closed.
+    bool continues = false;
+    QString lastVideo;
 
     // Whether Play/Pause does something, so the system may send the key here.
     bool playable() const { return loaded || resumable; }
@@ -47,7 +50,8 @@ struct DesktopMediaState {
     bool sameMetadata(const DesktopMediaState &other) const {
         return sameTrack(other) && resumable == other.resumable && title == other.title && video == other.video &&
             duration == other.duration && rate == other.rate && paused == other.paused && previous == other.previous &&
-            next == other.next && volume == other.volume && artwork.cacheKey() == other.artwork.cacheKey();
+            next == other.next && volume == other.volume && artwork.cacheKey() == other.artwork.cacheKey() &&
+            continues == other.continues && lastVideo == other.lastVideo;
     }
     // The system extrapolates from the last published timestamp during playback.
     bool jumped(double currentPosition, double elapsed) const {
@@ -76,12 +80,15 @@ public:
     DesktopMedia(Playback &player, QWindow &window, const Backend &create);
     ~DesktopMedia() override;
     void command(MediaCommand action, double value = 0);
+    // The key has opened Player, so the last video continues as soon as History can tell whether it's there.
+    void continueLast();
     double position() const;
 
 private:
     void refresh();
     void resume();
     void toggle();
+    void historyChanged();
     void requestArtwork(const QString &file, double seconds);
     Playback &player;
     QWindow &window;
@@ -92,5 +99,7 @@ private:
     QElapsedTimer clock;
     // The key has opened a video that hasn't loaded yet.
     bool showWhenLoaded = false;
+    // The key has opened Player, and History is still reading the last video's folder.
+    bool continueWhenRead = false;
     std::unique_ptr<DesktopMediaBackend> backend;
 };

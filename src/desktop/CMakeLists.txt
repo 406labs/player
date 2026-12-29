@@ -440,11 +440,12 @@ endif()
 if(APPLE)
     target_link_libraries(player-qt PRIVATE "-framework Security" "-framework IOKit" "-framework CoreFoundation")
     set_target_properties(player-qt PROPERTIES OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
-    set_source_files_properties(DesktopMediaMac.mm DefaultPlayerMac.mm macos/AppNap.mm macos/Dock.mm macos/FinderIcon.mm macos/MenuKeys.mm macos/MenuChecks.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+    set(now_playing macos/NowPlaying.mm macos/MediaKeyPort.mm)
+    set_source_files_properties(DesktopMediaMac.mm ${now_playing} macos/MediaKeyLink.mm macos/MediaKeyHolder.mm macos/MediaKeyHelper.mm DefaultPlayerMac.mm macos/AppNap.mm macos/Dock.mm macos/FinderIcon.mm macos/MenuKeys.mm macos/MenuChecks.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
     target_sources(player-qt PRIVATE DefaultPlayerMac.mm)
     target_link_libraries(player-qt PRIVATE "-framework UniformTypeIdentifiers")
     target_link_libraries(player-qt PRIVATE "-framework MediaPlayer" "-framework Foundation" "-framework AppKit")
-    target_sources(player-qt PRIVATE DesktopMediaMac.mm macos/AppNap.mm macos/Dock.mm macos/FinderIcon.mm macos/MenuKeys.mm macos/MenuChecks.mm FinderTags.cpp)
+    target_sources(player-qt PRIVATE DesktopMediaMac.mm ${now_playing} macos/MediaKeyLink.mm macos/AppNap.mm macos/Dock.mm macos/FinderIcon.mm macos/MenuKeys.mm macos/MenuChecks.mm FinderTags.cpp)
     set(finder_scripts "${CMAKE_CURRENT_SOURCE_DIR}/macos")
     qt_add_resources(player-qt finder PREFIX "/" BASE "${finder_scripts}" FILES "${finder_scripts}/FinderProgress.applescript")
     if(BUILD_TESTING)
@@ -464,6 +465,12 @@ if(APPLE)
         set_source_files_properties(macos/RemoteCommandsTests.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
         target_link_libraries(remote-commands-tests PRIVATE Qt6::Gui "-framework Foundation")
         add_test(NAME remote-commands COMMAND remote-commands-tests)
+        # Runs the helper's part without MediaPlayer, so nothing reaches macOS and no key arrives.
+        add_executable(media-key-tests macos/MediaKeyTests.mm macos/MediaKeyLink.mm macos/MediaKeyHolder.mm macos/MediaKeyPort.mm)
+        set_target_properties(media-key-tests PROPERTIES OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
+        set_source_files_properties(macos/MediaKeyTests.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+        target_link_libraries(media-key-tests PRIVATE media-process "-framework Foundation")
+        add_test(NAME media-key COMMAND media-key-tests)
         add_executable(dock-tests macos/DockTests.mm macos/Dock.mm)
         set_target_properties(dock-tests PROPERTIES OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
         set_source_files_properties(macos/DockTests.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
@@ -496,6 +503,12 @@ if(APPLE)
             add_test(NAME thumbnails COMMAND thumbnail-tests)
         endif()
         add_dependencies(player-qt PlayerThumbnails)
+        # Keeps Player's place for the Play/Pause key while Player is closed. It's an app of its own to macOS.
+        add_executable(PlayerMediaKey MACOSX_BUNDLE macos/MediaKeyHelper.mm macos/MediaKeyHolder.mm ${now_playing})
+        set_target_properties(PlayerMediaKey PROPERTIES AUTOMOC OFF OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON
+            MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/macos/MediaKey.plist.in")
+        target_link_libraries(PlayerMediaKey PRIVATE "-framework Foundation" "-framework MediaPlayer")
+        add_dependencies(player-qt PlayerMediaKey)
         set(PLAYER_QT_MAC_LIBRARIES "/Applications/Player.app" CACHE PATH
             "Release of Player whose libraries the bundle uses when Homebrew's need a newer macOS than Player does")
         # macos/DeploymentTarget.cmake names one for every build directory, old or new, so only
@@ -511,13 +524,16 @@ if(APPLE)
             MACOSX_BUNDLE_BUNDLE_VERSION "1" MACOSX_BUNDLE_SHORT_VERSION_STRING "${PLAYER_QT_VERSION}")
         # Keep the helper in the build-tree app too. Relink when it changes
         # so incremental development builds never retain an older executable.
-        set_property(TARGET player-qt APPEND PROPERTY LINK_DEPENDS "$<TARGET_FILE:player-whisper>" "${translation_helper}" "$<TARGET_FILE:PlayerThumbnails>")
+        set_property(TARGET player-qt APPEND PROPERTY LINK_DEPENDS "$<TARGET_FILE:player-whisper>" "${translation_helper}" "$<TARGET_FILE:PlayerThumbnails>" "$<TARGET_FILE:PlayerMediaKey>")
         add_custom_command(TARGET player-qt POST_BUILD
             COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_BUNDLE_DIR:player-qt>/Contents/Helpers"
             COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:player-whisper>"
                     "$<TARGET_BUNDLE_DIR:player-qt>/Contents/Helpers/player-whisper"
             COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${translation_helper}"
-                    "$<TARGET_BUNDLE_DIR:player-qt>/Contents/Helpers/player-translate" VERBATIM)
+                    "$<TARGET_BUNDLE_DIR:player-qt>/Contents/Helpers/player-translate"
+            COMMAND "${CMAKE_COMMAND}" -E rm -rf "$<TARGET_BUNDLE_DIR:player-qt>/Contents/Helpers/PlayerMediaKey.app"
+            COMMAND "${CMAKE_COMMAND}" -E copy_directory "$<TARGET_BUNDLE_DIR:PlayerMediaKey>"
+                    "$<TARGET_BUNDLE_DIR:player-qt>/Contents/Helpers/PlayerMediaKey.app" VERBATIM)
         # The linker leaves a bundle that loads Homebrew's libraries, so it would only open on
         # this Mac. Every build finishes it, and fails unless it opens on Player's minimum macOS.
         find_program(PLAYER_PYTHON NAMES python3 REQUIRED)
@@ -551,6 +567,11 @@ if(APPLE)
         get_filename_component(icon_name "${PLAYER_QT_ICON}" NAME)
         get_filename_component(dev_icon_name "${dev_icon}" NAME)
         set_target_properties(player-qt PROPERTIES MACOSX_BUNDLE_ICON_FILE "${dev_icon_name}")
+        # Control Center shows the helper's name and icon beside what's playing, so they're Player's.
+        add_custom_command(TARGET player-qt POST_BUILD
+            COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_BUNDLE_DIR:player-qt>/Contents/Helpers/PlayerMediaKey.app/Contents/Resources"
+            COMMAND "${CMAKE_COMMAND}" -E copy "${dev_icon}"
+                    "$<TARGET_BUNDLE_DIR:player-qt>/Contents/Helpers/PlayerMediaKey.app/Contents/Resources/Icon.icns" VERBATIM)
         if(BUILD_TESTING AND TARGET player-icon)
             add_executable(finder-icon-tests MACOSX_BUNDLE macos/FinderIconTests.mm macos/FinderIcon.mm AppIcon.cpp)
             set_target_properties(finder-icon-tests PROPERTIES OBJCXX_STANDARD 17

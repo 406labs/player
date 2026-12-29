@@ -411,6 +411,12 @@ bool History::revealFile(const QString &path) {
 #endif
 }
 
+QString History::lastVideo() const {
+    for (const auto &entry : entries)
+        if (const auto row = entry.toMap(); !isAudio(row)) return row["path"].toString();
+    return {};
+}
+
 bool History::matches(const QString &text, const QString &query) const {
     const auto words = normalize(query).split(' ', Qt::SkipEmptyParts);
     if (words.isEmpty()) return true;

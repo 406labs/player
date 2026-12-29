@@ -1,18 +1,19 @@
 #include "DesktopMedia.h"
+#include "macos/MediaKeyLink.h"
 #include "macos/RemoteCommands.h"
 #include <QWindow>
-#include <vector>
 #import <AppKit/AppKit.h>
-#import <Foundation/Foundation.h>
 #import <IOKit/pwr_mgt/IOPMLib.h>
-#import <MediaPlayer/MediaPlayer.h>
 
 namespace {
 class MacMedia final : public DesktopMediaBackend {
-    struct Target { MPRemoteCommand *command; id token; };
-    std::vector<Target> targets;
+    // Player reports to macOS by itself, or its helper does while the key also continues the last video.
+    NowPlaying own;
+    MediaKeyLink link;
+    NSDictionary *now = nil, *later = nil;
+    // Whether the helper is wanted, something plays, and macOS has heard the latter from Player itself.
+    bool continues = false, playing = false, played = false;
     IOPMAssertionID assertion = kIOPMNullAssertionID;
-    bool active = false;
 
     void preventSleep(bool enabled) {
         if (enabled == (assertion != kIOPMNullAssertionID)) return;
@@ -28,26 +29,32 @@ class MacMedia final : public DesktopMediaBackend {
         }
     }
 
-public:
-    explicit MacMedia(DesktopMedia &controller) {
-        auto center = MPRemoteCommandCenter.sharedCommandCenter;
-        auto bind = [&](MPRemoteCommand *command, MediaCommand action) {
-            command.enabled = NO;
-            const RemoteCommandHandler handler = remoteCommandHandler(controller, action);
-            id token = [command addTargetWithHandler:^MPRemoteCommandHandlerStatus(MPRemoteCommandEvent *event) {
-                handler(action == MediaCommand::Seek
-                    ? ((MPChangePlaybackPositionCommandEvent *)event).positionTime : 0.);
-                return MPRemoteCommandHandlerStatusSuccess;
-            }];
-            targets.push_back({command, token});
-        };
-        bind(center.playCommand, MediaCommand::Play);
-        bind(center.pauseCommand, MediaCommand::Pause);
-        bind(center.togglePlayPauseCommand, MediaCommand::Toggle);
-        bind(center.previousTrackCommand, MediaCommand::Previous);
-        bind(center.nextTrackCommand, MediaCommand::Next);
-        bind(center.changePlaybackPositionCommand, MediaCommand::Seek);
+    // macOS gives the keys to the app that says it plays. Once Player has said so itself, the helper can only
+    // take them over while something plays. A paused video would lose them.
+    void report() {
+        const bool helped = continues && link.ready(), hand = helped && (playing || !played);
+        if (helped) link.report(hand ? now : nil, later);
+        if (hand) {
+            own.report(nil);
+            played = false;
+        } else {
+            own.report(now);
+            played = played || playing;
+        }
     }
+
+    static NSString *helper(NSString *file) {
+        return [NSBundle.mainBundle.bundlePath stringByAppendingPathComponent:
+            [@"Contents/Helpers/PlayerMediaKey.app/Contents/" stringByAppendingString:file]];
+    }
+
+public:
+    explicit MacMedia(DesktopMedia &controller)
+        : own([&](MediaCommand action) { return remoteCommandHandler(controller, action); }),
+          link(helper(@"MacOS/PlayerMediaKey"), [NSBundle.mainBundle.bundleIdentifier ?: @"" stringByAppendingString:@".media-key"],
+               {[&controller](MediaCommand action, double value) { controller.command(action, value); },
+                [this] { report(); },
+                [&controller] { controller.continueLast(); }}) {}
 
     // Since macOS 14, an app in the background can only ask to become active, and macOS may refuse. Its
     // window can still go in front of the others. Opening an app that already runs has the system bring it
@@ -68,34 +75,26 @@ public:
 
     void publish(const DesktopMediaState &s, bool) override {
         preventSleep(s.inhibitSleep());
-        if (!s.playable() && !active) return;
-        active = s.playable();
-        auto center = MPRemoteCommandCenter.sharedCommandCenter;
-        center.playCommand.enabled = center.pauseCommand.enabled = center.togglePlayPauseCommand.enabled = active;
-        center.previousTrackCommand.enabled = s.accepts(MediaCommand::Previous);
-        center.nextTrackCommand.enabled = s.accepts(MediaCommand::Next);
-        center.changePlaybackPositionCommand.enabled = s.accepts(MediaCommand::Seek);
-        auto info = MPNowPlayingInfoCenter.defaultCenter;
-        if (!active) {
-            info.nowPlayingInfo = nil;
-            info.playbackState = MPNowPlayingPlaybackStateStopped;
-            return;
-        }
-        info.nowPlayingInfo = @{
-            MPMediaItemPropertyTitle: s.title.toNSString(),
-            MPMediaItemPropertyPlaybackDuration: @(s.duration),
-            MPNowPlayingInfoPropertyElapsedPlaybackTime: @(s.position),
-            MPNowPlayingInfoPropertyPlaybackRate: @(s.paused ? 0. : s.rate),
-            MPNowPlayingInfoPropertyDefaultPlaybackRate: @1.,
-            MPNowPlayingInfoPropertyMediaType: @(s.video ? MPNowPlayingInfoMediaTypeVideo : MPNowPlayingInfoMediaTypeAudio)
+        playing = s.loaded && !s.paused;
+        now = !s.playable() ? nil : @{
+            @"title": s.title.toNSString(),
+            @"video": @(s.video),
+            @"paused": @(s.paused),
+            @"duration": @(s.duration),
+            @"position": @(s.position),
+            @"rate": @(s.rate),
+            @"previous": @(s.accepts(MediaCommand::Previous)),
+            @"next": @(s.accepts(MediaCommand::Next)),
+            @"seek": @(s.accepts(MediaCommand::Seek))
         };
-        info.playbackState = s.paused ? MPNowPlayingPlaybackStatePaused : MPNowPlayingPlaybackStatePlaying;
+        later = s.lastVideo.isEmpty() ? nil : @{@"title": s.lastVideo.toNSString(), @"video": @YES, @"paused": @YES};
+        // Turning the setting off ends the helper, so Player reports by itself first.
+        continues = s.continues;
+        report();
+        link.enable(continues);
     }
 
-    ~MacMedia() override {
-        publish({}, false);
-        for (auto &target : targets) [target.command removeTarget:target.token];
-    }
+    ~MacMedia() override { preventSleep(false); }
 };
 }
 
