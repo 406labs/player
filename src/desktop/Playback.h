@@ -241,8 +241,10 @@ private:
         bool ended = false;
         // Since when mpv's time stands still, and how much of the file played like that before its end. A picture that
         // stays on screen, as at the end of a screen recording or a slide show, has a single time.
+        // mpv sets how long it stays when it appears, so a later change of speed makes no difference.
         QElapsedTimer still;
-        double stood = 0;
+        double stillSpeed = 1, stood = 0;
+        void showed(double speed) { still.start(); stillSpeed = speed; }
         // No sound output opened, so mpv plays into its null output.
         bool outputLost = false;
         bool wantsNull = false;

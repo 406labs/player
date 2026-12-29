@@ -1891,7 +1891,7 @@ void Playback::drain() {
             devicesSettling.start();
             continue;
         }
-        if (event->event_id == MPV_EVENT_PLAYBACK_RESTART) deck.still.start();
+        if (event->event_id == MPV_EVENT_PLAYBACK_RESTART) deck.showed(speed());
         if (event->event_id == MPV_EVENT_SEEK) {
             // mpv only reports a change, so an end that a seek reaches again could go unnoticed.
             deck.ended = false;
@@ -1906,11 +1906,11 @@ void Playback::drain() {
                 deck.ended = false;
                 // A report can be out of date, as when another file has loaded since. Ask before acting on it.
                 if (known && *static_cast<int *>(p->data)) {
-                    deck.stood = deck.still.isValid() ? deck.still.elapsed() / 1000. * speed() : 0;
+                    deck.stood = deck.still.isValid() ? deck.still.elapsed() / 1000. * deck.stillSpeed : 0;
                     askIfEnded(deck);
                 }
             }
-            if (qstrcmp(p->name, "time-pos") == 0) deck.still.start();
+            if (qstrcmp(p->name, "time-pos") == 0) deck.showed(speed());
             // Until mpv has answered every request, it can still report what it did before them.
             if (qstrcmp(p->name, "pause") == 0 && known && !deck.pauses) deck.paused = *static_cast<int *>(p->data);
         }

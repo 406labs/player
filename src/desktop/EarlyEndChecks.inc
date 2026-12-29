@@ -94,8 +94,17 @@
 
             // The last picture of this one stays for 20 s, so mpv's time stops 20 s before the end. At 4x that takes 5 s.
             for (const double from : {3., 10.}) {
-                if (!play("6 Still.mp4", from)) return false;
                 player.setSpeed(4);
+                if (!play("6 Still.mp4", from)) return false;
+                // It stays as long as the speed said when it appeared, whatever the speed is later.
+                if (from == 3) {
+                    QElapsedTimer standing;
+                    if (!until("the last picture stays on screen", [&] {
+                        if (player.position > 3.95 && !standing.isValid()) standing.start();
+                        return standing.isValid() && standing.elapsed() > 500 && !player.paused;
+                    })) return false;
+                    player.setSpeed(1);
+                }
                 if (!until("a silent video that ends on a still picture finishes", [&] {
                     return player.paused && player.position == player.duration && player.duration > 23 && saved("6 Still.mp4").watched();
                 })) return false;
