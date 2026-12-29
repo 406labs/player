@@ -1,6 +1,8 @@
 #include "DesktopMedia.h"
 #include "macos/RemoteCommands.h"
+#include <QWindow>
 #include <vector>
+#import <AppKit/AppKit.h>
 #import <Foundation/Foundation.h>
 #import <IOKit/pwr_mgt/IOPMLib.h>
 #import <MediaPlayer/MediaPlayer.h>
@@ -47,12 +49,29 @@ public:
         bind(center.changePlaybackPositionCommand, MediaCommand::Seek);
     }
 
+    // Since macOS 14, an app in the background can only ask to become active, and macOS may refuse. Its
+    // window can still go in front of the others. Opening an app that already runs has the system bring it
+    // to the foreground, with the Space its window is in.
+    void bringForward(QWindow &window) override {
+        DesktopMediaBackend::bringForward(window);
+        if (NSApp.active || !window.isVisible()) return;
+        [((__bridge NSView *)reinterpret_cast<void *>(window.winId())).window orderFrontRegardless];
+        auto options = [NSWorkspaceOpenConfiguration configuration];
+        options.addsToRecentItems = NO;
+        // Another copy of Player may run from elsewhere.
+        options.allowsRunningApplicationSubstitution = NO;
+        [NSWorkspace.sharedWorkspace openApplicationAtURL:NSBundle.mainBundle.bundleURL configuration:options
+            completionHandler:^(NSRunningApplication *, NSError *error) {
+                if (error) qWarning("Could not bring Player to the front: %s", error.localizedDescription.UTF8String);
+            }];
+    }
+
     void publish(const DesktopMediaState &s, bool) override {
         preventSleep(s.inhibitSleep());
-        if (!s.loaded && !active) return;
-        active = s.loaded;
+        if (!s.playable() && !active) return;
+        active = s.playable();
         auto center = MPRemoteCommandCenter.sharedCommandCenter;
-        center.playCommand.enabled = center.pauseCommand.enabled = center.togglePlayPauseCommand.enabled = s.loaded;
+        center.playCommand.enabled = center.pauseCommand.enabled = center.togglePlayPauseCommand.enabled = active;
         center.previousTrackCommand.enabled = s.accepts(MediaCommand::Previous);
         center.nextTrackCommand.enabled = s.accepts(MediaCommand::Next);
         center.changePlaybackPositionCommand.enabled = s.accepts(MediaCommand::Seek);

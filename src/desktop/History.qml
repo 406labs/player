@@ -43,6 +43,18 @@ Rectangle {
         options.open()
         bookmarks.positionViewAtBeginning()
     }
+    function nextFile(group) {
+        const rev = tvmaze.revision
+        if (group.audio || !tvmaze.options.order || !group.watched || !group.available) return group.next
+        const index = tvmaze.adjacent(group.path, group.filenames, 1)
+        return index >= 0 ? group.folder + "/" + group.filenames[index] : ""
+    }
+    // What a card continues with: its file, or the next one once that is finished.
+    function continuation(group) { return group.watched && nextFile(group) || group.path }
+    readonly property var lastGroup: groups.find(group => !group.audio) ?? null
+    // The last video, or empty when its card can't continue. It stays while its folder is read, which
+    // also happens whenever a video closes. Player would lose its place as the app that played last.
+    readonly property string lastVideo: lastGroup && (lastGroup.loading || lastGroup.available && !lastGroup.place) ? continuation(lastGroup) : ""
     function reveal(folder) {
         if (!historyModel.reveal(folder)) unavailable.open()
     }
@@ -569,13 +581,7 @@ Rectangle {
             readonly property var group: slot.group
             readonly property bool multipleTracks: group.audio && group.history.length > 1
             readonly property var tv: slot.tv
-            readonly property string nextFile: {
-                const rev = tvmaze.revision
-                if (group.audio || !tvmaze.options.order || !group.watched || !group.available) return group.next
-                const index = tvmaze.adjacent(group.path, group.filenames, 1)
-                return index >= 0 ? group.folder + "/" + group.filenames[index] : ""
-            }
-            readonly property bool hasNext: group.watched && !!nextFile
+            readonly property bool hasNext: group.watched && !!home.nextFile(group)
             readonly property int paddingX: home.narrow ? 13 : 22
             readonly property int paddingY: home.narrow ? 12 : 17
             readonly property int summaryHeight: Math.max(body.implicitHeight, group.audio ? art.width : 0) + 2 * paddingY
@@ -815,7 +821,7 @@ Rectangle {
                             : !card.group.watched ? (body.width < 290 ? qsTr("Continue") : qsTr("Continue Watching"))
                             : !card.hasNext ? qsTr("Play Again") : card.group.audio ? qsTr("Play Next Track") : qsTr("Play Next File")
                         enabled: !card.group.loading && card.group.available
-                        onClicked: home.playFile(card.hasNext ? card.nextFile : card.group.path)
+                        onClicked: home.playFile(home.continuation(card.group))
                     }
                     Action {
                         id: seeFiles

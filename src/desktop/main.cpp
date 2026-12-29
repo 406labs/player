@@ -830,7 +830,7 @@ int main(int argc, char **argv) {
     auto *ui = qobject_cast<QQuickItem *>(object.get());
     if (!ui) { qCritical().noquote() << component.errorString(); return 2; }
     ui->setParentItem(window->contentItem());
-    DesktopMedia desktopMedia(player, *window, !smoke);
+    DesktopMedia desktopMedia(player, *window, smoke ? nullptr : &DesktopMediaBackend::create);
     std::unique_ptr<DesktopMenus> menus;
     if (!smoke) {
         menus = std::make_unique<DesktopMenus>(*window, *ui, player);
