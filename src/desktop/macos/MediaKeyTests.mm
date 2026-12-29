@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <fcntl.h>
 #include <libproc.h>
+#include <stdio.h>
 #include <sys/resource.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -17,7 +18,7 @@
 
 // Player and its helper run as processes of their own, like the real ones. This program is both of them, and
 // they write down what they would tell macOS instead of telling it. So the test plays nothing, gets no media
-// keys, and opens no app.
+// keys, and opens no app but its own helper, which nobody sees.
 namespace {
 NSString *folder, *name;
 
@@ -58,22 +59,28 @@ NSDictionary *video(bool paused, int position = 0, NSString *title = @"Episode")
              @"previous": @NO, @"next": @YES, @"seek": @YES};
 }
 
-int runHelper(const char *program) {
+int runHelper(const char *program, pid_t player) {
     note(@"helpers", @(getpid()).stringValue);
+    if ([NSBundle.mainBundle.infoDictionary[@"Refused"] boolValue]) return 1;
     static MediaKeyHolder holder(name, @(program), place(@"Player.app"), {
         [](NSDictionary *state) { note(@"helper", text(state)); },
-        [] { note(@"helper", @"opens Player"); },
+        [](bool continues) { note(@"helper", continues ? @"opens Player" : @"shows Player"); },
         [] { note(@"helper", @"ends"); exit(0); },
     });
     // The keys come from the test.
     static MediaKeyPort keys([name stringByAppendingString:@".keys"], ^(MediaKeyPort::Message, NSDictionary *key) {
         holder.key(MediaCommand([key[@"action"] intValue]), [key[@"value"] doubleValue]);
     });
-    holder.run();
+    holder.run(player);
     return 0;
 }
 
 int runPlayer(const char *program, NSString *setting) {
+    // As an app, it's one without a Dock icon, and macOS knows which apps it opens.
+    if (NSBundle.mainBundle.bundleIdentifier) {
+        [NSApplication sharedApplication].activationPolicy = NSApplicationActivationPolicyAccessory;
+        [NSApp finishLaunching];
+    }
     static MediaKeyLink *link;
     static NSDictionary *now = nil, *later = nil;
     static NSString *told = @"nothing";
@@ -132,6 +139,48 @@ bool running(pid_t process) { return kill(process, 0) == 0; }
 bool gone(pid_t process) { return until(^BOOL { return !running(process); }); }
 
 NSString *self() { return NSProcessInfo.processInfo.arguments.firstObject; }
+// Puts this program into an app, as Player and its helper are ones, and returns the program in there. macOS starts
+// it without the test's environment, so the app itself says where it writes to.
+NSString *makeApp(NSString *app, NSString *identifier = name, bool refused = false) {
+    NSString *contents = [app stringByAppendingPathComponent:@"Contents"], *program = [contents stringByAppendingPathComponent:@"MacOS/Helper"];
+    NSDictionary *info = @{@"CFBundleIdentifier": identifier, @"CFBundleExecutable": @"Helper", @"CFBundlePackageType": @"APPL", @"LSUIElement": @YES,
+                           @"Folder": folder, @"Refused": @(refused)};
+    NSFileManager *files = NSFileManager.defaultManager;
+    return [files createDirectoryAtPath:program.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:nil] &&
+        [files copyItemAtPath:self() toPath:program error:nil] &&
+        [info writeToURL:[NSURL fileURLWithPath:[contents stringByAppendingPathComponent:@"Info.plist"]] error:nil] ? program : nil;
+}
+// Opens an app and returns its process, once macOS says that it runs. Without arguments, it's what Control Center
+// does for a click on what's playing.
+pid_t openApp(NSString *app, NSArray *arguments = nil) {
+    __block pid_t opened = 0;
+    auto options = [NSWorkspaceOpenConfiguration configuration];
+    options.activates = options.addsToRecentItems = options.promptsUserIfNeeded = NO;
+    if (arguments) options.arguments = arguments;
+    [NSWorkspace.sharedWorkspace openApplicationAtURL:[NSURL fileURLWithPath:app] configuration:options completionHandler:^(NSRunningApplication *running, NSError *) {
+        const pid_t process = running.processIdentifier;
+        dispatch_async(dispatch_get_main_queue(), ^{ opened = process; });
+    }];
+    until(^BOOL { return opened != 0; });
+    return opened;
+}
+// macOS counts all programs of an app as one coalition, and the app as open until the last of them has ended.
+// Only its private headers have this.
+uint64_t coalition(pid_t process) {
+    constexpr int flavor = 20; // PROC_PIDCOALITIONINFO
+    uint64_t ids[5] = {};
+    return proc_pidinfo(process, flavor, 0, ids, sizeof ids) > 0 ? ids[0] : 0;
+}
+// What macOS knows about an app that runs.
+NSString *information(pid_t process) {
+    NSPipe *output = [NSPipe pipe];
+    NSTask *tool = [NSTask new];
+    tool.executableURL = [NSURL fileURLWithPath:@"/usr/bin/lsappinfo"];
+    tool.arguments = @[@"info", @(process).stringValue];
+    tool.standardOutput = output;
+    if (![tool launchAndReturnError:nil]) return nil;
+    return [[NSString alloc] initWithData:[output.fileHandleForReading readDataToEndOfFile] encoding:NSUTF8StringEncoding];
+}
 pid_t player = 0;
 bool launch(NSString *program, NSString *setting = @"on") {
     forget();
@@ -199,9 +248,10 @@ void sendNonsense(NSString *port) {
 
 int test() {
     NSFileManager *files = NSFileManager.defaultManager;
-    NSString *program = place(@"program"), *update = place(@"update"), *app = place(@"Player.app");
+    NSString *app = place(@"Player.app"), *helperApp = place(@"Helper.app"), *newApp = place(@"New.app");
     CHECK([files createDirectoryAtPath:app withIntermediateDirectories:NO attributes:nil error:nil]);
-    CHECK([files copyItemAtPath:self() toPath:program error:nil] && [files copyItemAtPath:self() toPath:update error:nil]);
+    NSString *program = makeApp(helperApp), *update = makeApp(newApp);
+    CHECK(program && update);
 
     // Player ends a process that hangs only if it runs the helper's file. Two missing files aren't the same one.
     CHECK(MediaKeyPort::sameFile(program, program) && !MediaKeyPort::sameFile(program, update));
@@ -217,6 +267,17 @@ int test() {
     pass(.3);
     CHECK(!lines(@"helpers").count);
     crashPlayer();
+
+    // A helper that macOS doesn't let run is opened once, and Player tells macOS by itself.
+    NSString *refused = makeApp(place(@"Refused.app"), [name stringByAppendingString:@".refused"], true);
+    CHECK(refused && launch(refused));
+    order(MediaKeyPort::State, @{@"number": @1, @"now": video(false), @"later": video(true)});
+    CHECK(last(@"own", @"Episode playing 0") && until(^BOOL { return lines(@"helpers").count == 1; }));
+    pass(12);
+    order(MediaKeyPort::State, @{@"number": @1, @"now": video(true, 20), @"later": video(true, 20)});
+    CHECK(last(@"own", @"Episode paused 20") && lines(@"helpers").count == 1);
+    crashPlayer();
+    unlink(place(@"helpers").fileSystemRepresentation);
 
     // Turned off while the helper starts, the setting leaves none behind. Turned on again, it leaves one.
     CHECK(launch(program, @"on, off"));
@@ -240,7 +301,10 @@ int test() {
     // It says what Player says, and passes the keys on.
     CHECK(launch(program) && playsThroughHelper());
     const pid_t original = helper();
-    CHECK(getsid(original) == original);
+    // It's no part of Player to macOS, which would show Player as open in the Dock until the helper ends too.
+    CHECK(coalition(original) && coalition(player) == coalition(getpid()) && coalition(original) != coalition(player));
+    // It has no Dock icon of its own either.
+    CHECK([NSRunningApplication runningApplicationWithProcessIdentifier:original].activationPolicy == NSApplicationActivationPolicyAccessory);
     press(MediaCommand::Seek, 12.5);
     CHECK(last(@"player", @"key 5 12.5"));
     const NSUInteger said = lines(@"helper").count;
@@ -256,7 +320,7 @@ int test() {
     CHECK(playsThroughHelper());
 
     // Only one runs, also when it's started twice.
-    const pid_t second = SpawnedProcess::start(QString::fromNSString(program), {"--hold"}, -1, STDERR_FILENO);
+    const pid_t second = SpawnedProcess::start(QString::fromNSString(program), {"--hold", QString::number(player)}, -1, STDERR_FILENO);
     int status = -1;
     CHECK(waitpid(second, &status, 0) == second && WIFEXITED(status) && !WEXITSTATUS(status) && running(original));
     note(@"helpers", @(original).stringValue);
@@ -295,6 +359,10 @@ int test() {
     CHECK(until(^BOOL { return lines(@"helper").count == 1; }) && last(@"helper", @"opens Player"));
     press();
     CHECK(until(^BOOL { return lines(@"helper").count == 2; }) && last(@"helper", @"opens Player"));
+    // A click in Control Center shows Player, and doesn't play anything. macOS asks the helper that runs.
+    CHECK(openApp(helperApp) == original && last(@"helper", @"shows Player") && lines(@"helper").count == 3);
+    CHECK(openApp(helperApp) == original && until(^BOOL { return lines(@"helper").count == 4; }) && last(@"helper", @"shows Player"));
+    CHECK(helper() == original && running(original));
 
     // The helper crashes. Player tells macOS at once where the video is by now, and starts another helper a
     // few times.
@@ -336,6 +404,33 @@ int test() {
     CHECK(launch(program) && gone(helped) && playsThroughHelper() && helper() != helped);
     order(MediaKeyPort::End);
     CHECK(gone(helper()));
+    crashPlayer();
+
+    // This program is Player for once. To macOS, the helper is done starting while it runs, not only when it ends.
+    {
+        MediaKeyPort standIn([name stringByAppendingString:@".player"], ^(MediaKeyPort::Message, NSDictionary *) {});
+        helped = openApp(helperApp, @[@"--hold", @(getpid()).stringValue]);
+        CHECK(helped > 0 && running(helped) && helper() == helped);
+        MediaKeyPort::send(name, MediaKeyPort::End);
+        CHECK(gone(helped));
+    }
+
+    // An app that opens the helper isn't its parent to macOS. That app would also stay in the Dock.
+    NSString *opener = place(@"Opener.app");
+    CHECK(makeApp(opener, [name stringByAppendingString:@".opener"]));
+    forget();
+    player = openApp(opener, @[@"--player", program, @"on"]);
+    CHECK(player > 0 && wrote(@"player", @"started") && playsThroughHelper());
+    NSString *itself = information(player), *opened = information(helper());
+    CHECK([itself containsString:@"pid ="] && [opened containsString:@"pid ="] && ![opened containsString:@"parentASN"]);
+    CHECK(coalition(helper()) != coalition(player));
+    // Neither a force quit of that app nor its end reaches the helper.
+    helped = helper();
+    kill(std::exchange(player, 0), SIGKILL);
+    CHECK(last(@"helper", @"Episode paused 0") && running(helped));
+    CHECK(launch(program) && playsThroughHelper() && helper() == helped);
+    order(MediaKeyPort::End);
+    CHECK(gone(helped));
     crashPlayer();
 
     // This program is the helper for once, and doesn't say that it has told macOS.
@@ -387,7 +482,7 @@ int test() {
     const pid_t outdated = helper();
     crashPlayer();
     CHECK(last(@"helper", @"Episode paused 0"));
-    CHECK(!rename(update.fileSystemRepresentation, program.fileSystemRepresentation));
+    CHECK(!renamex_np(newApp.fileSystemRepresentation, helperApp.fileSystemRepresentation, RENAME_SWAP));
     CHECK(launch(program) && gone(outdated) && playsThroughHelper() && helper() != outdated);
 
     // What it does for a long time doesn't add up in its memory.
@@ -436,6 +531,14 @@ int test() {
     crashPlayer();
     CHECK(gone(helped));
 
+    // Logging out ends it like any other app.
+    CHECK(launch(program) && playsThroughHelper());
+    helped = helper();
+    crashPlayer();
+    CHECK(last(@"helper", @"Episode paused 0"));
+    CHECK([[NSRunningApplication runningApplicationWithProcessIdentifier:helped] terminate]);
+    CHECK(gone(helped) && last(@"helper", @"ends"));
+
     // It stays when an update puts another Player in the same place, and ends when Player is removed.
     CHECK(launch(program) && playsThroughHelper());
     helped = helper();
@@ -457,13 +560,9 @@ int testRegistration(NSString *parent) {
     const auto known = [] { return [NSWorkspace.sharedWorkspace URLForApplicationWithBundleIdentifier:name].path; };
     CHECK([files createDirectoryAtPath:place(@"Player.app") withIntermediateDirectories:NO attributes:nil error:nil]);
     NSString *before = [parent stringByAppendingPathComponent:@"Before/Helper.app"], *after = [parent stringByAppendingPathComponent:@"After/Helper.app"];
-    NSString *program = @"Contents/MacOS/Helper";
-    CHECK([files createDirectoryAtPath:[before stringByAppendingPathComponent:@"Contents/MacOS"] withIntermediateDirectories:YES attributes:nil error:nil]);
-    CHECK([files copyItemAtPath:self() toPath:[before stringByAppendingPathComponent:program] error:nil]);
-    NSDictionary *info = @{@"CFBundleIdentifier": name, @"CFBundleExecutable": @"Helper", @"CFBundlePackageType": @"APPL", @"LSUIElement": @YES};
-    CHECK([info writeToURL:[NSURL fileURLWithPath:[before stringByAppendingPathComponent:@"Contents/Info.plist"]] error:nil]);
-    CHECK(!known());
-    CHECK(launch([before stringByAppendingPathComponent:program]) && playsThroughHelper());
+    NSString *program = makeApp(before);
+    CHECK(program && !known());
+    CHECK(launch(program) && playsThroughHelper());
     CHECK([known() isEqual:before]);
     order(MediaKeyPort::End);
     CHECK(gone(helper()));
@@ -471,7 +570,7 @@ int testRegistration(NSString *parent) {
     // Player was moved.
     CHECK([files createDirectoryAtPath:after.stringByDeletingLastPathComponent withIntermediateDirectories:NO attributes:nil error:nil]);
     CHECK([files moveItemAtPath:before toPath:after error:nil]);
-    CHECK(launch([after stringByAppendingPathComponent:program]) && playsThroughHelper());
+    CHECK(launch([after stringByAppendingPathComponent:@"Contents/MacOS/Helper"]) && playsThroughHelper());
     CHECK([known() isEqual:after]);
     order(MediaKeyPort::End);
     CHECK(gone(helper()));
@@ -479,11 +578,12 @@ int testRegistration(NSString *parent) {
     return 0;
 }
 
-// Takes the app above off macOS's list again. Deleting it alone would leave it there for a while.
+// Takes the apps above off macOS's list again. Deleting them alone would leave them there for a while.
 int removeRegistration(NSString *parent) {
-    for (NSString *app in @[@"Before/Helper.app", @"After/Helper.app"]) {
+    for (NSString *app in @[place(@"Helper.app"), place(@"New.app"), place(@"Opener.app"), place(@"Refused.app"), [parent stringByAppendingPathComponent:@"Before/Helper.app"],
+                            [parent stringByAppendingPathComponent:@"After/Helper.app"]]) {
         const pid_t tool = SpawnedProcess::start(QStringLiteral("/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"),
-            {"-u", QString::fromNSString([parent stringByAppendingPathComponent:app])}, -1, -1);
+            {"-u", QString::fromNSString(app)}, -1, -1);
         if (tool > 0) waitpid(tool, nullptr, 0);
     }
     [NSFileManager.defaultManager removeItemAtPath:parent error:nil];
@@ -495,9 +595,10 @@ int removeRegistration(NSString *parent) {
 int main(int argc, char **argv) {
     @autoreleasepool {
         if (argc > 1) {
-            folder = @(getenv("MEDIA_KEY_TEST"));
+            const bool holds = !strcmp(argv[1], "--hold");
+            folder = NSBundle.mainBundle.infoDictionary[@"Folder"] ?: @(getenv("MEDIA_KEY_TEST"));
             name = [@"com.406labs.player.media-key-test." stringByAppendingString:folder.lastPathComponent];
-            if (!strcmp(argv[1], "--hold")) return runHelper(argv[0]);
+            if (holds) return runHelper(argv[0], atoi(argv[2]));
             return runPlayer(argv[2], @(argv[3]));
         }
         folder = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];

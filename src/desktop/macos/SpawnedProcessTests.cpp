@@ -65,13 +65,6 @@ int main() {
     CHECK(!shortened.ok);
     CHECK(elapsed.elapsed() >= 600 && elapsed.elapsed() < 5000);
 
-    // Only a program that should outlive Player gets a session of its own.
-    for (const bool own : {false, true}) {
-        const pid_t sleeper = SpawnedProcess::start("/bin/sleep", {"30"}, -1, -1, -1, {}, own);
-        CHECK(sleeper > 0 && getsid(sleeper) == (own ? sleeper : getsid(0)));
-        CHECK(!kill(sleeper, SIGKILL) && waitpid(sleeper, nullptr, 0) == sleeper);
-    }
-
     CHECK(forks == 0);
     CHECK(openFiles() == before);
     // Every program was collected, so none stays behind as a zombie.

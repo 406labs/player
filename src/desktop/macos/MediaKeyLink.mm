@@ -1,11 +1,9 @@
 #include "MediaKeyLink.h"
-#include "SpawnedProcess.h"
 #include <QDebug>
-#import <CoreServices/CoreServices.h>
+#import <Foundation/Foundation.h>
 #include <csignal>
 #include <libproc.h>
 #include <vector>
-#include <sys/wait.h>
 #include <unistd.h>
 #include <utility>
 
@@ -113,11 +111,17 @@ void MediaKeyLink::connect() {
     if (!port->listening()) return;
     timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
     dispatch_source_set_event_handler(timer, ^{ check(); });
-    checkIn(2);
     dispatch_resume(timer);
+    look();
+}
+
+// Finds the helper, or opens it. If it doesn't come then, macOS may not allow it, and another try could bring up
+// the same message again. Player carries on without it.
+void MediaKeyLink::look() {
     // One that hangs since an earlier Player never answers, so its process has to be known without that.
-    if (const pid_t running = find(program)) watch(running);
-    if (!MediaKeyPort::send(name, MediaKeyPort::Hello, @{@"process": @(getpid())}) && !process) start();
+    if (const pid_t running = process ? process : find(program); running != process) watch(running);
+    if (MediaKeyPort::send(name, MediaKeyPort::Hello, @{@"process": @(getpid())}) || process) checkIn(2);
+    else if (!starts) start();
 }
 
 void MediaKeyLink::disconnect() {
@@ -139,15 +143,15 @@ void MediaKeyLink::disconnect() {
 // Tells a helper that hangs from one that has nothing to say. macOS would still give it the keys. A single
 // answer can be missing when Player itself was held up, so it takes two.
 void MediaKeyLink::check() {
-    checkIn(2);
     if (process && ++unanswered > 2) {
         checkIn(60);
         lost();
         end(process, program);
     } else if (waiting) {
+        checkIn(2);
         report();
-    } else if (!MediaKeyPort::send(name, MediaKeyPort::Hello, @{@"process": @(getpid())}) && !process) {
-        start();
+    } else {
+        look();
     }
 }
 
@@ -169,33 +173,21 @@ void MediaKeyLink::lost() {
 }
 
 void MediaKeyLink::start() {
-    // One that keeps failing isn't worth another try.
-    if (++starts > 3) {
-        if (timer) dispatch_source_cancel(timer);
-        timer = nil;
-        return;
-    }
-    checkIn(2);
-    // Control Center gets the helper's identifier. It finds the icon with it, and the app to open for a click.
-    // macOS doesn't look for apps inside another one, so it has to hear of this one, also after an update or a move.
-    NSURL *app = [NSURL fileURLWithPath:program].URLByDeletingLastPathComponent.URLByDeletingLastPathComponent.URLByDeletingLastPathComponent;
-    if ([app.pathExtension isEqual:@"app"])
-        if (const OSStatus error = LSRegisterURL((__bridge CFURLRef)app, true)) qWarning("Could not register the media key helper: %d", int(error));
-    // It's a program of its own to macOS, not a part of Player, and stays when Player quits. It also mustn't
-    // keep the folder that Player was started from, which can be on a drive.
-    const pid_t child = SpawnedProcess::start(QStringLiteral("/usr/bin/env"), {"-u", "__CFBundleIdentifier", "-u", "XPC_SERVICE_NAME",
-        "-u", "XPC_FLAGS", QString::fromNSString(program), "--hold"}, -1, -1, -1, QStringLiteral("/"), true);
-    if (child < 0) {
-        qWarning("Could not start the media key helper");
-        return;
-    }
-    auto finished = dispatch_source_create(DISPATCH_SOURCE_TYPE_PROC, child, DISPATCH_PROC_EXIT, dispatch_get_main_queue());
-    dispatch_source_set_event_handler(finished, ^{
-        waitpid(child, nullptr, 0);
-        dispatch_source_cancel(finished);
-    });
-    dispatch_resume(finished);
-    watch(child);
+    // One that keeps ending isn't worth another try.
+    if (++starts > 3) return;
+    // It says Hello once it runs. Right after an update, macOS can check it for a while before that.
+    checkIn(10);
+    // It has to be an app of its own to macOS. Player would otherwise stay in the Dock after quitting, as running in
+    // the background, for as long as the helper runs. That goes for a program that Player starts by itself, and
+    // also for an app that it opens with NSWorkspace, which counts as Player's child. "open" leaves no such trace.
+    // A new one, because one that has just ended can still count as running, and not in front.
+    NSString *app = program.stringByDeletingLastPathComponent.stringByDeletingLastPathComponent.stringByDeletingLastPathComponent;
+    NSArray *arguments = @[@"-n", @"-g", app, @"--args", @"--hold", @(getpid()).stringValue];
+    NSError *error = nil;
+    [NSTask launchedTaskWithExecutableURL:[NSURL fileURLWithPath:@"/usr/bin/open"] arguments:arguments error:&error terminationHandler:^(NSTask *task) {
+        if (task.terminationStatus) qWarning("Could not open the media key helper: %d", task.terminationStatus);
+    }];
+    if (error) qWarning("Could not start the media key helper: %s", error.localizedDescription.UTF8String);
 }
 
 void MediaKeyLink::watch(pid_t running) {

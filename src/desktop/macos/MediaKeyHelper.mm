@@ -4,6 +4,7 @@
 #include "NowPlaying.h"
 #include <crt_externs.h>
 #include <csignal>
+#include <cstdlib>
 #include <cstring>
 #include <spawn.h>
 
@@ -30,8 +31,8 @@ int main(int argc, char **argv) {
         // Player.app/Contents/Helpers/PlayerMediaKey.app
         NSString *app = bundle.bundlePath;
         for (int i = 0; i < 3; ++i) app = app.stringByDeletingLastPathComponent;
-        // macOS can open the helper by itself, such as from what's playing in Control Center. That means Player.
-        if (argc < 2 || std::strcmp(argv[1], "--hold")) {
+        // Anything else that opens the helper, such as Finder, means Player.
+        if (argc < 3 || std::strcmp(argv[1], "--hold")) {
             openPlayer(app, false);
             return 0;
         }
@@ -45,10 +46,10 @@ int main(int argc, char **argv) {
         });
         holder = new MediaKeyHolder(bundle.bundleIdentifier, bundle.executablePath, app, {
             [](NSDictionary *state) { playing.report(state); },
-            [app] { openPlayer(app, true); },
+            [app](bool continues) { openPlayer(app, continues); },
             [] { exit(0); },
         });
-        holder->run();
+        holder->run(std::atoi(argv[2]));
     }
     return 0;
 }

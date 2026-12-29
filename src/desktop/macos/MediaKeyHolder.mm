@@ -1,4 +1,5 @@
 #include "MediaKeyHolder.h"
+#import <ApplicationServices/ApplicationServices.h>
 #include <fcntl.h>
 #include <time.h>
 #include <unistd.h>
@@ -9,9 +10,10 @@ static double uptime() { return clock_gettime_nsec_np(CLOCK_UPTIME_RAW) / 1e9; }
 MediaKeyHolder::MediaKeyHolder(NSString *name, NSString *program, NSString *app, System system)
     : name(name), player([name stringByAppendingString:@".player"]), file(MediaKeyPort::fileIdentity(program)), app(app), system(std::move(system)) {}
 
-void MediaKeyHolder::run() {
+void MediaKeyHolder::run(pid_t running) {
     @autoreleasepool {
-        if (!start()) return;
+        if (!start(running)) return;
+        takeEvents();
     }
     // Without AppKit, nothing else frees what a message or a key leaves behind.
     for (;;) @autoreleasepool {
@@ -19,16 +21,40 @@ void MediaKeyHolder::run() {
     }
 }
 
-bool MediaKeyHolder::start() {
-    const pid_t parent = getppid();
-    if (parent == 1) return false;
+bool MediaKeyHolder::start(pid_t running) {
     port = std::make_unique<MediaKeyPort>(name, ^(MediaKeyPort::Message message, NSDictionary *content) { received(message, content); });
     // Player closes its port before it says that the helper should end. So either there's no answer here, or
     // the port above is open in time to hear it.
     if (!port->listening() || !hello()) return false;
-    adopt(parent);
+    adopt(running);
     watchApp();
     return true;
+}
+
+// The helper is an app of its own that runs, so macOS doesn't start another one for a click on what's playing
+// in Control Center. It asks this one to open again, and that means Player. AppKit would take care of these
+// events, but it needs much more memory.
+void MediaKeyHolder::takeEvents() {
+    const auto reopen = NewAEEventHandlerUPP([](const AppleEvent *, AppleEvent *, SRefCon holder) -> OSErr {
+        static_cast<MediaKeyHolder *>(holder)->system.open(false);
+        return noErr;
+    });
+    // Such as when logging out.
+    const auto quit = NewAEEventHandlerUPP([](const AppleEvent *, AppleEvent *, SRefCon holder) -> OSErr {
+        static_cast<MediaKeyHolder *>(holder)->received(MediaKeyPort::End, nil);
+        return noErr;
+    });
+    AEInstallEventHandler(kCoreEventClass, kAEReopenApplication, reopen, this, false);
+    AEInstallEventHandler(kCoreEventClass, kAEQuitApplication, quit, this, false);
+    CFMachPortRef events = CFMachPortCreateWithPort(nullptr, AEGetRegisteredMachPort(), [](CFMachPortRef, void *message, CFIndex, void *) {
+        AEProcessMessage(static_cast<mach_msg_header_t *>(message));
+    }, nullptr, nullptr);
+    CFRunLoopSourceRef source = CFMachPortCreateRunLoopSource(nullptr, events, 0);
+    CFRunLoopAddSource(CFRunLoopGetMain(), source, kCFRunLoopCommonModes);
+    CFRelease(source);
+    // To macOS, the helper is only starting until it says which kind of app it is.
+    ProcessSerialNumber own{0, kCurrentProcess};
+    TransformProcessType(&own, kProcessTransformToUIElementApplication);
 }
 
 void MediaKeyHolder::key(MediaCommand action, double value) {
@@ -37,7 +63,7 @@ void MediaKeyHolder::key(MediaCommand action, double value) {
     if (action != MediaCommand::Play && action != MediaCommand::Toggle) return;
     // A Player that is still quitting would only come to the front. closed() opens it again.
     if (leaving) pressed = uptime();
-    else system.open();
+    else system.open(true);
 }
 
 void MediaKeyHolder::received(MediaKeyPort::Message message, NSDictionary *content) {
@@ -94,7 +120,7 @@ void MediaKeyHolder::closed() {
     pressed = 0;
     system.report(later);
     if (!later) system.end();
-    else if (again) system.open();
+    else if (again) system.open(true);
 }
 
 // Ends when Player is deleted or moved, such as to the Trash. An update puts another Player at the same
