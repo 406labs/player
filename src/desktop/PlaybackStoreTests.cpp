@@ -89,6 +89,18 @@ int main(int argc, char **argv) {
     record.updateProgress(95, 100);
     CHECK(record.watched() && record.resumePosition() == 0);
 
+    // Whole files: the time a song's last sound leaves mpv at 4x, a picture that stops 11 s before the stated length
+    // of an episode, and lengths that are unknown or too short.
+    CHECK(!endedEarly(28.8, 30) && !endedEarly(1391, 1402) && !endedEarly(12, 0) && !endedEarly(31, 30));
+    CHECK(!endedEarly(std::numeric_limits<double>::quiet_NaN(), 100) && !endedEarly(12, std::numeric_limits<double>::quiet_NaN()));
+    // At least 5 seconds and 2% are missing. What ends early never counts as watched, and continues where it ended.
+    CHECK(!endedEarly(29, 34) && endedEarly(28.9, 34) && !endedEarly(7056, 7200) && endedEarly(7055, 7200) && endedEarly(13.5, 34));
+    for (const double length : {6., 34., 1402., 7200.}) {
+        const double furthest = length - std::max(5., length * .02) - .01;
+        record.updateProgress(furthest, length);
+        CHECK(endedEarly(furthest, length) && !record.watched() && (furthest < 1 || record.resumePosition() == furthest));
+    }
+
     const auto media = dir.filePath("Episode.mkv");
     const auto other = dir.filePath("Other.mkv");
     CHECK(write(media, "fixture") && write(other, "fixture"));

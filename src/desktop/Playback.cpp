@@ -192,6 +192,13 @@ Playback::Playback(PreviewImages *provider, History &recent, bool headless) : hi
     seekTimeout.setSingleShot(true);
     seekTimeout.setInterval(3000);
     connect(&seekTimeout, &QTimer::timeout, this, [this] {
+        // The file ended without getting to the target, as after a jump past the data of a download that stopped.
+        // mpv can then give the file's length as its time, so the target is the furthest that counts.
+        if (atEnd()) {
+            finishPlayback(seekTarget);
+            emit changed();
+            return;
+        }
         // A paused decoder may never send another time-pos after an imprecise seek.
         // A seek mpv never started, as in a stream that can't seek, has nothing left to wait for.
         if (seekState != SeekState::Started) seekState = SeekState::Landed;
@@ -1024,6 +1031,8 @@ int Playback::sendPaused(bool value) {
         result = qMin(result, sent);
         if (sent < 0) continue;
         deck->paused = value;
+        // The pause itself isn't played. mpv doesn't report that it goes on if the file ends at once.
+        if (!value) deck->still.start();
         if (deck == active) pausing = value;
         if (mpv_get_property_async(mpv, pauseReply, "pause", MPV_FORMAT_FLAG) >= 0) ++deck->pauses;
     }
@@ -1479,7 +1488,7 @@ bool Playback::startOverShortened() {
     emit changed();
     return true;
 }
-void Playback::finishPlayback() {
+void Playback::finishPlayback(double furthest) {
     if (!loaded || completed || scrubbing || startOverShortened()) return;
     updateEstimate();
     if (seekInProgress() && position < duration - .05) return;
@@ -1505,13 +1514,24 @@ void Playback::finishPlayback() {
         emit changed();
         return;
     }
-    completed = paused = true;
-    position = duration;
+    // mpv reports the same end when the rest of the file is missing. Then the place stays, and nothing follows.
+    // An estimated length can be far too long, so it says nothing about that.
+    bool early = !estimatedLength && endedEarly(position + active->stood, duration);
+    if (early) {
+        // The time Player has can be behind.
+        position = qMin(exactPosition(), furthest);
+        early = endedEarly(position + active->stood, duration);
+    }
+    completed = !early;
+    paused = true;
+    if (completed) position = duration;
     setPaused(true);
-    // Returning to History saves the completed file without starting another scan.
-    if (!clipEditing && (sleepFade || sleep.finishFile())) return stopForSleep();
+    // It stopped by itself, at this place.
+    if (early) pausing = false;
+    // Returning to History saves the file without starting another scan.
+    if (!clipEditing && (sleepFade || (early ? sleep.stopsAfterThisFile() : sleep.finishFile()))) return stopForSleep();
     save();
-    if (clipEditing) return;
+    if (early || clipEditing) return;
     if (completionPolicy() == "history") showHistory();
     else if (completionPolicy() != "never") {
         advanceAfterScan = true;
@@ -1854,6 +1874,7 @@ void Playback::drain() {
         if (event->event_id == MPV_EVENT_START_FILE) {
             deck.started = static_cast<mpv_event_start_file *>(event->data)->playlist_entry_id;
             deck.ended = false;
+            deck.stood = 0;
         }
         if (event->event_id == MPV_EVENT_GET_PROPERTY_REPLY && event->reply_userdata == editReply) --deck.edits;
         if (event->event_id == MPV_EVENT_AUDIO_RECONFIG && !deck.edits) deck.equalizer->outputChanged();
@@ -1870,6 +1891,7 @@ void Playback::drain() {
             devicesSettling.start();
             continue;
         }
+        if (event->event_id == MPV_EVENT_PLAYBACK_RESTART) deck.still.start();
         if (event->event_id == MPV_EVENT_SEEK) {
             // mpv only reports a change, so an end that a seek reaches again could go unnoticed.
             deck.ended = false;
@@ -1883,8 +1905,12 @@ void Playback::drain() {
             if (qstrcmp(p->name, "eof-reached") == 0) {
                 deck.ended = false;
                 // A report can be out of date, as when another file has loaded since. Ask before acting on it.
-                if (known && *static_cast<int *>(p->data)) askIfEnded(deck);
+                if (known && *static_cast<int *>(p->data)) {
+                    deck.stood = deck.still.isValid() ? deck.still.elapsed() / 1000. * speed() : 0;
+                    askIfEnded(deck);
+                }
             }
+            if (qstrcmp(p->name, "time-pos") == 0) deck.still.start();
             // Until mpv has answered every request, it can still report what it did before them.
             if (qstrcmp(p->name, "pause") == 0 && known && !deck.pauses) deck.paused = *static_cast<int *>(p->data);
         }

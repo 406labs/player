@@ -19,6 +19,7 @@
 #include <QUrl>
 #include <mpv/client.h>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -238,6 +239,10 @@ private:
         bool paused = true;
         int pauses = 0;
         bool ended = false;
+        // Since when mpv's time stands still, and how much of the file played like that before its end. A picture that
+        // stays on screen, as at the end of a screen recording or a slide show, has a single time.
+        QElapsedTimer still;
+        double stood = 0;
         // No sound output opened, so mpv plays into its null output.
         bool outputLost = false;
         bool wantsNull = false;
@@ -311,7 +316,8 @@ private:
     void fileLoaded(std::optional<double> blendStart = {});
     QString audioTitle, audioArtist, audioCover;
     void clearCompletion();
-    void finishPlayback();
+    // Nothing past the furthest time counts as played.
+    void finishPlayback(double furthest = std::numeric_limits<double>::infinity());
     void applyTiming(bool audio, const QString &key);
     void restoreTracks();
     int externalTrack(const QString &path) const;

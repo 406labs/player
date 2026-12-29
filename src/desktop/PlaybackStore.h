@@ -41,6 +41,10 @@ struct GeneratedSubtitle {
     QString writeCopy(const QString &folder, const QString &media, const QByteArray &srt) const;
 };
 
+// Whether a file that ended here is missing its rest, as when a download stopped or a drive was unplugged. A whole file
+// can also end a little before its stated length, and further when a subtitle line runs past the picture and the sound.
+bool endedEarly(double seconds, double length);
+
 struct PlaybackRecord {
     double position = 0;
     double duration = 0;

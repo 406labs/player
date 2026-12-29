@@ -2856,6 +2856,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
 #include "UndecodableChecks.inc"
 #include "LoudnessChecks.inc"
 #include "TrackSwitchChecks.inc"
+#include "EarlyEndChecks.inc"
         return true;
     };
     VideoSurface::Counters counters;
