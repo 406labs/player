@@ -80,6 +80,7 @@ signals:
 private:
     void refresh();
     void launch(const QString &path);
+    void run(const QString &program, const QStringList &arguments);
     void finished();
     void fail();
     void cancel();
@@ -87,7 +88,7 @@ private:
     void rampTo(double value);
     void step();
     Apply apply;
-    MediaProcess process;
+    MediaProcess *process = nullptr;
     QTimer settle, ramp, deadline;
     QString current, next, running;
     QList<int> streams;

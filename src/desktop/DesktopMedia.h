@@ -1,5 +1,5 @@
 #pragma once
-#include "MediaProcess.h"
+#include "MediaArtwork.h"
 
 #include <QElapsedTimer>
 #include <QImage>
@@ -66,9 +66,7 @@ private:
     void refresh();
     void requestArtwork(const QString &file, double seconds);
     Playback &player;
-    MediaProcess still;
-    QString artworkFile;
-    QImage artwork;
+    MediaArtwork artwork{[this] { refresh(); }};
     DesktopMediaState published;
     QElapsedTimer clock;
     std::unique_ptr<DesktopMediaBackend> backend;

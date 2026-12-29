@@ -93,6 +93,39 @@ bool showsNext(bool ends) {
     return waitUntil([&] { return shown > 0; }, {&artwork}) && shown == 1 && isRed(artwork.image());
 }
 
+// Opens many files on a drive that no longer answers, then one that can be read.
+int manyFiles() {
+    const auto allEnded = [] { return MediaExtraction::ending.isEmpty() && !SlowProcess::stuck(); };
+    SlowProcess::letKilledEnd();
+    CHECK(waitUntil(allEnded, {}));
+    int shown = 0;
+    MediaArtwork artwork([&] { ++shown; });
+    for (int i = 0; i < 30; ++i) {
+        artwork.request(QString("Stuck %1.mkv").arg(i), {"Stuck.mkv"});
+        QCoreApplication::processEvents();
+    }
+    CHECK(SlowProcess::stuck() == MediaExtraction::mostEnding);
+    // It waits until an old one has ended, and isn't lost.
+    artwork.request("Next.mkv", red);
+    CHECK(artwork.image().isNull());
+    SlowProcess::letKilledEnd();
+    CHECK(waitUntil([&] { return shown > 0; }, {&artwork}) && shown == 1 && isRed(artwork.image()));
+    CHECK(waitUntil(allEnded, {}));
+    return 0;
+}
+
+// A program that is over its time limit is given up, whether it ends or not.
+bool givesUp() {
+    QObject owner;
+    SlowProcess *slot = nullptr;
+    int reports = 0;
+    bool empty = false;
+    MediaExtraction::run(&owner, slot, "ffmpeg", {"Stuck.mkv"}, [&](const QByteArray &data) { ++reports; empty = data.isEmpty(); }, 100);
+    const bool reported = waitUntil([&] { return reports > 0; }, {});
+    SlowProcess::letKilledEnd();
+    return reported && waitUntil([] { return !SlowProcess::stuck(); }, {}) && reports == 1 && empty && !slot;
+}
+
 int run() {
     QTemporaryDir directory;
     CHECK(directory.isValid());
@@ -106,10 +139,21 @@ int run() {
 
     CHECK(measuresNext(first, next, "ffprobe", false));
     CHECK(measuresNext(first, next, "ffprobe", true));
-    CHECK(measuresNext(first, next, "ffmpeg", false));
     CHECK(measuresNext(first, next, "ffmpeg", true));
-    CHECK(showsNext(false));
     CHECK(showsNext(true));
+    if (manyFiles()) return 1;
+    CHECK(givesUp());
+
+    // Player quits while both are stuck, on this file and on the one before the last.
+    CHECK(measuresNext(first, next, "ffmpeg", false) && showsNext(false));
+    Loudness loudness([](double, bool) { return true; });
+    MediaArtwork artwork([] {});
+    const auto before = SlowProcess::stuck();
+    loudness.setEnabled(true);
+    loudness.opened(first, true, 1);
+    loudness.started();
+    artwork.request("Stuck.mkv", {"Stuck.mkv"});
+    CHECK(before == 2 && waitUntil([&] { return SlowProcess::stuck() == before + 2; }, {&loudness, &artwork}));
     return 0;
 }
 }
@@ -124,6 +168,11 @@ int main(int argc, char **argv) {
     {
         QCoreApplication app(argc, argv);
         result = run();
+    }
+    // Quitting must not wait for a program that may never end.
+    if (SlowProcess::awaited) {
+        qCritical("Quitting waited for %d programs", SlowProcess::awaited);
+        result = 1;
     }
     SlowProcess::letKilledEnd();
     return result;
