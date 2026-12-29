@@ -1,5 +1,5 @@
-#include "FingerprintLibrary.h"
 #include "MediaProcess.h"
+#include "SegmentSearch.h"
 #include <QCoreApplication>
 #include <QDataStream>
 #include <QDir>
@@ -98,6 +98,23 @@ static int recordings() {
     Words notes;
     for (int i=0; i<260; ++i) notes << song[i/3];
     CHECK(same(notes,false,notes));
+    // Without a number, a file is the same episode as its other tracks and its copies, also from another encoder. With one,
+    // it's the same as its dubs too.
+    const auto print=[](const QString &path, const Words &words) {
+        Print print{{},{{words,0,true}},true,{}};
+        print.source.path=path;
+        print.source.episode=episodeOf(path,{});
+        print.source.hash=soundOf(print.parts);
+        return print;
+    };
+    const auto words=file(song).words, others=file(song).words;
+    auto encoded=words;
+    for (auto &word : encoded) word ^= 1u<<random.bounded(32);
+    const auto film=print("/films/One.mkv",words);
+    CHECK(sameEpisode(film,print("/films/Copy.mkv",words)) && sameEpisode(film,print("/films/Copy.mkv",encoded)));
+    CHECK(sameEpisode(film,print("/films/One.mkv",others)) && !sameEpisode(film,print("/films/Two.mkv",others)));
+    const auto first=print("/shows/Show S01E01.mkv",words);
+    CHECK(sameEpisode(first,print("/shows/Show S01E01 - dub.mkv",others)) && !sameEpisode(first,print("/shows/Show S01E02.mkv",others)));
     return 0;
 }
 
@@ -231,10 +248,10 @@ static int pictures() {
     const auto near=[](std::optional<double> a, double b) { return a && qAbs(*a-b)<1e-6; };
     // A song from 40 to 70 seconds, with a cut inside it, and in another episode 5 seconds later.
     const QList<Shot> one{{0,1},{38.8,2},{40,3},{41.2,4},{68.7,5},{70,6},{71,7}}, two{{0,11},{43.4,12},{45,3},{46.2,4},{73.7,5},{75,16},{77,17}};
-    const auto exact=[&](const QList<Shot> &a, const QList<QList<Shot>> &others, double edge, bool start, double later=5) {
+    const auto exact=[&](const QList<Shot> &a, const QList<QList<Shot>> &others, double edge, bool start, double later=5, double saved=viewed) {
         const auto mine=film(a,edge);
         QList<Reference> references;
-        for (const auto &b : others) if (const auto r=linedUp(mine,film(b,edge+later).brief(),edge,start,later)) references << *r;
+        for (const auto &b : others) if (const auto r=linedUp(mine,film(b,edge+later,saved).brief(),edge,start,later)) references << *r;
         if (references.size()!=others.size()) qInfo() << others.size()-references.size() << "of" << others.size() << "didn't line up";
         return exactEdge(mine,edge,start,references);
     };
@@ -311,6 +328,57 @@ static int pictures() {
         }
     }
     CHECK(viewOf({0,8},{},{}).times.isEmpty() && !exactEdge({},40,true,{}));
+
+    // The sound finds the song up to 6 seconds late, or loses it as early. The picture is the same as in two other episodes
+    // all that time, and it moves, so it's followed to the song's edge.
+    constexpr double moves=10;
+    const QList<Shot> song{{0,1},{40,3,moves},{60,4,moves},{75,5}}, again{{0,11},{46,3,moves},{66,4,moves},{81,15}},
+        third{{0,21},{46,3,moves},{66,4,moves},{81,25}};
+    for (double off : {4.,5.,6.})
+        CHECK(near(exact(song,{again,third},40+off,true,6),40) && near(exact(song,{again,third},75-off,false,6),75));
+    // Further away, there isn't enough of the picture to tell, in this episode or in what is saved of the other ones.
+    for (double off : {7.,9.}) CHECK(!exact(song,{again,third},40+off,true,6,12) && !exact(song,{again,third},75-off,false,6,12));
+    CHECK(!exact(song,{again,third},45.5,true,6,6) && near(exact(song,{again,third},45.5,true,6,7.1),40));
+    // One other episode isn't enough, because it can replay the same scene.
+    CHECK(!exact(song,{again},45,true,6) && !exact(song,{again},70,false,6));
+    // Another picture on the way there means that the song doesn't go on, also when only one episode shows it, and when
+    // what is saved of that one ends before the cut.
+    const QList<Shot> other{{0,11},{46,3,moves},{48,13,moves},{49,3,moves},{66,4,moves}};
+    CHECK(!exact(song,{other,other},46,true,6) && !exact(song,{again,third,other},46,true,6));
+    const QList<Shot> scene{{0,1},{40,3,moves},{65,4,moves},{71,5}}, replay{{0,11},{46,3,moves},{71,4,moves},{77,15}},
+        ends{{0,21},{46,3,moves},{71,26,moves},{79,27}}, ends2{{0,31},{46,3,moves},{71,36,moves},{79,37}};
+    for (double saved : {6.,7.49,8.}) CHECK(near(exact(scene,{replay,ends,ends2},65,false,6,saved),65));
+    // Near the sound's edge, there is a cut with another picture right before it. The sound shows that the song already
+    // plays there, so it's followed from the sound's edge.
+    const QList<Shot> gap{{0,1},{40,3,moves},{45,6,moves},{46,4,moves},{75,5}}, hole{{0,11},{46,3,moves},{51,16,moves},{52,4,moves},{81,15}},
+        hole2{{0,21},{46,3,moves},{51,26,moves},{52,4,moves},{81,25}};
+    CHECK(near(exact(gap,{hole,hole2},45,true,6),40));
+    // It never grows into the segment next to it. Then the best cut near the sound's edge stays.
+    const auto beside=[&](Span room) {
+        const auto mine=film(gap,45);
+        QList<Reference> references;
+        for (const auto &b : {hole,hole2}) if (const auto r=linedUp(mine,film(b,51).brief(),45,true,6)) references << *r;
+        return exactEdge(mine,45,true,references,room);
+    };
+    CHECK(near(beside({39.9,1e9}),40) && near(beside({40.1,1e9}),46) && near(beside({-1e9,39}),46));
+    // A still picture proves nothing, such as a card that has another text in each episode. The song starts after it.
+    const QList<Shot> still{{0,1},{36,2},{40,3,moves}}, title{{0,11},{42,2},{46,3,moves}}, title2{{0,21},{42,2},{46,3,moves}};
+    for (double sound : {40.3,41.,42.}) CHECK(!exact(still,{title,title2},sound,true,6));
+    CHECK(!exact({{0,3,moves},{60,2},{65,1}},{{{0,3,moves},{66,2},{71,11}},{{0,3,moves},{66,2},{71,21}}},60,false,6));
+    // Not even when it's there for a second only, at any time. The cut after it is no movement.
+    for (int time=20; time<30; ++time)
+        for (double sound : {5.,5.4,6.}) {
+            const auto card=[&](int look, double later) { return QList<Shot>{{0,look},{time+later,2},{time+later+1,3,moves}}; };
+            CHECK(!exact(card(1,0),{card(11,6),card(21,6)},time+sound,true,6));
+        }
+    // Movement after that second doesn't count for it.
+    const auto starting=[&](int look, double later) { return QList<Shot>{{0,look},{40+later,2},{41+later,2,moves}}; };
+    CHECK(!exact(starting(1,0),{starting(11,6),starting(21,6)},46,true,6));
+    // Neither is a cut between two still pictures.
+    const auto stills=[&](int look, double later) {
+        return QList<Shot>{{0,look},{40+later,3,moves},{42.4+later,2},{43.4+later,6},{44.4+later,3,moves}};
+    };
+    CHECK(!exact(stills(1,0),{stills(11,6),stills(21,6)},46,true,6));
     return 0;
 }
 
@@ -666,6 +734,62 @@ int main(int argc,char **argv) {
         for (const auto &file : QDir(soundCache).entryList({"*.views"})) CHECK(QFile::remove(QDir(soundCache).filePath(file)));
         CHECK(cut(play(3,three+QStringList{name(3)},soundCache),3) && !views(soundCache));
         CHECK(!trim(cardCache,0) && !views(cardCache));
+    }
+    // Here the picture already starts 5 seconds before the sound that all five have in common. So does the segment.
+    {
+        const auto common=music(30,778), previous=music(14,779);
+        const auto begins=[](int i) { return 188+i*13; };
+        const auto sound=dir.filePath("ahead.wav");
+        QStringList all;
+        for (int i=0; i<5; ++i) {
+            auto bytes=music(seconds,200+i);
+            bytes.replace((begins(i)+5)*22050,common.size(),common);
+            // In the first and the last two, another segment still plays there.
+            if (i!=1 && i!=2) bytes.replace((begins(i)-12)*22050,previous.size(),previous);
+            CHECK(write(sound,bytes));
+            const auto during=[](double from, double to) { return QString(":enable=gte(t\\,%1)*lt(t\\,%2)").arg(from-.02).arg(to-.02); };
+            const char *scenes[]{"x=0:y=0:w=64:h=32","x=0:y=32:w=64:h=32","x=16:y=0:w=32:h=64","x=0:y=16:w=64:h=32","x=0:y=0:w=32:h=64"};
+            const auto scene=QString("drawbox=%1:color=white:t=fill").arg(scenes[i]);
+            // A wide stripe that moves to the left.
+            const auto moving=QString("geq=lum=255*lt(mod(X+(T-%1)*40\\,64)\\,24):cb=128:cr=128").arg(begins(i));
+            const QStringList filters{scene+during(150,begins(i)),moving+during(begins(i),begins(i)+35),scene+during(begins(i)+35,300)};
+            all << QString("Ahead S01E0%1.mkv").arg(i+1);
+            CHECK(execute("ffmpeg",{"-nostdin","-loglevel","error","-f","lavfi","-i","color=black:s=64x64:r=25:d="+QString::number(seconds),
+                "-i",sound,"-vf",filters.join(','),"-map","0:v","-map","1:a","-c:v","mpeg2video","-c:a","pcm_s16le",dir.filePath(all.last())})==0);
+        }
+        const auto starts=[&](const QStringList &files, const QString &cache, int segments, bool ahead, const QString &folder={}) {
+            bool early=false, end=true;
+            const auto found=analyze(dir.filePath(folder+files[0]),{1,0,1,""},seconds,files,dir.filePath(cache),generation,1,0,[&](const QList<Segment> &now, bool) {
+                if (now.size()!=segments) return;
+                early |= now.last().span.first<begins(0)+4;
+                end &= now.last().endCut;
+            });
+            for (const auto &s : found) qInfo() << "Ahead" << s.span << s.startCut << s.endCut << "from" << begins(0);
+            if (found.size()!=segments || qAbs(found.last().span.second-begins(0)-35)>.001) return false;
+            const auto &last=found.last();
+            // With another segment before it, no update has the earlier start, and all have the end that was already sure.
+            return ahead ? last.startCut && qAbs(last.span.first-begins(0))<.001 : last.span.first>begins(0)+4 && !early && (segments==1 || end);
+        };
+        // A dub of the second one is no other episode, and the third one has no picture here.
+        const QString dub="Ahead S01E02 - dub.mkv", heard="Ahead S01E03.wav";
+        CHECK(QFile::copy(dir.filePath(all[1]),dir.filePath(dub)));
+        CHECK(execute("ffmpeg",{"-nostdin","-loglevel","error","-i",dir.filePath(all[2]),"-vn","-c:a","copy",dir.filePath(heard)})==0);
+        CHECK(starts({all[0],all[1],dub,heard},"ahead-dub-cache",1,false));
+        // Nor is a copy of a file without a number, also from another encoder.
+        CHECK(QDir(dir.path()).mkdir("ahead"));
+        const QStringList films{"One.mkv","Two.mkv","Copy.mkv","Encoded.mkv","Three.wav"};
+        for (int i : {0,1,2,4}) CHECK(QFile::copy(dir.filePath(i==4 ? heard : all[qMin(i,1)]),dir.filePath("ahead/"+films[i])));
+        CHECK(execute("ffmpeg",{"-nostdin","-loglevel","error","-i",dir.filePath(all[1]),"-c:v","copy","-c:a","mp2","-ar","22050",dir.filePath("ahead/"+films[3])})==0);
+        CHECK(starts(films,"ahead-films-cache",1,false,"ahead/"));
+        CHECK(starts(all.mid(0,3),"ahead-cache",1,true));
+        // The last two show that another segment plays there. It isn't lost, and the start goes back.
+        CHECK(starts(all,"ahead-cache",2,false));
+        // It isn't saved any longer either.
+        const auto own=Recording::fromFile(dir.filePath(all[0]),{1,0,1,""},seconds);
+        const auto saved=Library(dir.filePath("ahead-cache"),episodeOf(own.path,{}));
+        CHECK(saved.themes.size()==2);
+        for (const auto &theme : saved.themes)
+            for (const auto &place : theme.member(own)->places) CHECK(!place.exact.second || qAbs(place.exact.first-begins(0))>4);
     }
     // One channel is the inverse of the other, which mono silences. Its fingerprint still matches
     // the theme that the other episodes taught.

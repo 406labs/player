@@ -123,6 +123,10 @@ static int edges() {
     for (const bool start : {false,true})
         CHECK((apart(at(first,false,true),at(second,start,true)) == QList<Segment>{at(first,false,true),{{110,117},Kind::Break,true,true}}));
     CHECK((apart(first,{{110,117},Kind::Break}) == QList<Segment>{first,{{110,117},Kind::Break}}));
+    // Each one has the room up to its neighbors, even when their sound overlaps.
+    const QList<Span> three{{40.05,64.94},{62.46,72.74},{100,130}};
+    CHECK(roomFor(three,0).second == 62.46 && roomFor(three,0).first < 0 && (roomFor(three,1) == Span{64.94,100}));
+    CHECK(roomFor(three,2).first == 72.74 && roomFor(three,2).second > hour && roomFor(QList<Span>{{5,20}},0).second > hour);
     return 0;
 }
 
