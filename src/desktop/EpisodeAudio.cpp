@@ -181,27 +181,26 @@ public:
         const auto &source = subject.source;
         const auto &place = found.theme->member(source)->places[found.place];
         // The other episodes with this segment.
-        struct Other { Recording recording; double later; };
+        struct Other { const Print *print; double later; };
         QList<Other> others;
         for (const auto &member : found.theme->members) {
-            if (member.source.sound() == source.sound() || (source.episode.known() && member.source.episode == source.episode)) continue;
             const auto print = std::find_if(library.prints.cbegin(),library.prints.cend(),[&](const Print &p) { return p.source.sameFile(member.source); });
-            if (print == library.prints.cend()) continue;
+            if (print == library.prints.cend() || sameEpisode(*print,subject)) continue;
             for (const auto &p : member.places) {
                 if (qAbs(p.span.first/member.source.duration-found.span.first/source.duration) > samePlace) continue;
                 std::optional<double> later;
                 for (const auto &a : subject.parts)
                     for (const auto &b : print->parts) if (!later) later = laterBy(a,b,found.span,p.span.first-found.span.first);
-                if (later) others.append({print->source,*later});
+                if (later) others.append({&*print,*later});
             }
         }
         std::stable_sort(others.begin(),others.end(),[&](const Other &a, const Other &b) {
-            return distance(a.recording.episode,source.episode) < distance(b.recording.episode,source.episode);
+            return distance(a.print->source.episode,source.episode) < distance(b.print->source.episode,source.episode);
         });
         const auto saved = [&](const Other &other, double edge, bool start) -> std::optional<View> {
             const auto wanted = needed(edge+other.later,start);
-            for (const auto &view : library.views(other.recording))
-                if (view.span.first <= qMax(0.,wanted.first) && view.span.second >= qMin(other.recording.duration,wanted.second)) return view;
+            for (const auto &view : library.views(other.print->source))
+                if (view.span.first <= qMax(0.,wanted.first) && view.span.second >= qMin(other.print->source.duration,wanted.second)) return view;
             return std::nullopt;
         };
         // Only a neighbor that is there, never a path that is only in the saved data.
@@ -214,8 +213,8 @@ public:
         Exact result{found.span,true};
         // Nothing more to learn than the last time.
         if (place.exact.second && std::none_of(others.cbegin(),others.cend(),[&](const Other &other) {
-            return readable(other.recording) || ((fileEdge(found.span.first,source.duration) || saved(other,found.span.first,true)) &&
-                                                 (fileEdge(found.span.second,source.duration) || saved(other,found.span.second,false)));
+            return readable(other.print->source) || ((fileEdge(found.span.first,source.duration) || saved(other,found.span.first,true)) &&
+                                                       (fileEdge(found.span.second,source.duration) || saved(other,found.span.second,false)));
         })) return std::nullopt;
         for (const bool start : {true,false}) {
             auto &edge = start ? result.span.first : result.span.second;
@@ -224,19 +223,18 @@ public:
             if (!mine) return std::nullopt;
             library.save(source,mine->brief());
             QList<Reference> references;
-            QList<Episode> compared;
+            QList<const Print *> compared;
             constexpr int enough = 3;
             int read = 0;
             bool any = false;
             for (const auto &other : std::as_const(others)) {
                 if (references.size() == enough || stopped()) break;
                 // Another copy of the same episode, such as a dub, shows nothing new.
-                const auto &episode = other.recording.episode;
-                if (episode.known() && compared.contains(episode)) continue;
+                if (std::any_of(compared.cbegin(),compared.cend(),[&](const Print *p) { return sameEpisode(*p,*other.print); })) continue;
                 auto view = saved(other,edge,start);
-                if (!view && read < enough && readable(other.recording)) {
+                if (!view && read < enough && readable(other.print->source)) {
                     ++read;
-                    auto recording = other.recording;
+                    auto recording = other.print->source;
                     recording.start = startOf(recording.path);
                     if (const auto whole = look(recording,edge+other.later)) {
                         view = whole->brief();
@@ -247,7 +245,7 @@ public:
                 any = true;
                 if (auto reference = linedUp(*mine,*view,edge,start,other.later)) {
                     references.append(*reference);
-                    compared.append(episode);
+                    compared.append(other.print);
                 }
             }
             result.compared &= any;
@@ -264,10 +262,27 @@ private:
     QDeadlineTimer deadline{300000};
 };
 
+// What the segments next to one leave it. They come in order.
+static Span roomFor(const QList<Search::Found> &segments, int which) {
+    QList<Span> spans;
+    for (const auto &found : segments) spans.append(found.span);
+    return roomFor(spans,which);
+}
+// Where a segment starts and ends by its picture. Another segment can be found later where this one had grown to. Then that
+// edge is the one by the sound again.
+static Span fitted(Span exact, Span sound, Span room) {
+    if (!exact.second) return exact;
+    if (exact.first < qMin(room.first,sound.first-early)) exact.first = sound.first;
+    if (exact.second > qMax(room.second,sound.second+late)) exact.second = sound.second;
+    return exact;
+}
+
 static QList<Segment> describe(const Search &search, const Recording &source) {
     QList<Segment> segments;
-    for (const auto &found : search.segments(true)) {
-        const auto &exact = found.theme->member(source)->places[found.place].exact;
+    const auto all = search.segments(true);
+    for (int i = 0; i < all.size(); ++i) {
+        const auto &found = all[i];
+        const auto exact = fitted(found.theme->member(source)->places[found.place].exact,found.span,roomFor(all,i));
         // The edges of the file are known without the picture, so an intro at its start is exact at once.
         const auto start = fileEdge(found.span.first,source.duration), end = fileEdge(found.span.second,source.duration);
         const auto span = exact.second ? exact : Span{start.value_or(found.span.first),end.value_or(found.span.second)};
@@ -381,17 +396,13 @@ QList<Segment> analyze(const QString &path, Track track, double duration, const 
 
     // The picture is compared once. Without the other episodes, that waits until they are there.
     const auto segments = search.segments(true);
-    QList<Span> spans;
-    for (const auto &found : segments) spans.append(found.span);
     for (int i = 0; i < segments.size(); ++i) {
         const auto &found = segments[i];
         auto &place = found.theme->members[found.theme->member(source)-found.theme->members.constData()].places[found.place];
         if (stopped()) break;
-        const auto room = roomFor(spans,i);
-        // Another segment was found since then, where this one had grown to.
-        if (place.exact.second && (place.exact.first < qMin(room.first,found.span.first-early) ||
-                                   place.exact.second > qMax(room.second,found.span.second+late))) {
-            place.exact = {};
+        const auto room = roomFor(segments,i);
+        if (const auto exact = fitted(place.exact,found.span,room); exact != place.exact) {
+            place.exact = exact;
             place.compared = false;
         }
         if (place.compared) continue;

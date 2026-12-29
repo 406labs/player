@@ -1,5 +1,5 @@
-#include "FingerprintLibrary.h"
 #include "MediaProcess.h"
+#include "SegmentSearch.h"
 #include <QCoreApplication>
 #include <QDataStream>
 #include <QDir>
@@ -98,6 +98,23 @@ static int recordings() {
     Words notes;
     for (int i=0; i<260; ++i) notes << song[i/3];
     CHECK(same(notes,false,notes));
+    // Without a number, a file is the same episode as its other tracks and its copies, also from another encoder. With one,
+    // it's the same as its dubs too.
+    const auto print=[](const QString &path, const Words &words) {
+        Print print{{},{{words,0,true}},true,{}};
+        print.source.path=path;
+        print.source.episode=episodeOf(path,{});
+        print.source.hash=soundOf(print.parts);
+        return print;
+    };
+    const auto words=file(song).words, others=file(song).words;
+    auto encoded=words;
+    for (auto &word : encoded) word ^= 1u<<random.bounded(32);
+    const auto film=print("/films/One.mkv",words);
+    CHECK(sameEpisode(film,print("/films/Copy.mkv",words)) && sameEpisode(film,print("/films/Copy.mkv",encoded)));
+    CHECK(sameEpisode(film,print("/films/One.mkv",others)) && !sameEpisode(film,print("/films/Two.mkv",others)));
+    const auto first=print("/shows/Show S01E01.mkv",words);
+    CHECK(sameEpisode(first,print("/shows/Show S01E01 - dub.mkv",others)) && !sameEpisode(first,print("/shows/Show S01E02.mkv",others)));
     return 0;
 }
 
@@ -720,7 +737,7 @@ int main(int argc,char **argv) {
     }
     // Here the picture already starts 5 seconds before the sound that all five have in common. So does the segment.
     {
-        const auto common=music(15,778), previous=music(14,779);
+        const auto common=music(30,778), previous=music(14,779);
         const auto begins=[](int i) { return 188+i*13; };
         const auto sound=dir.filePath("ahead.wav");
         QStringList all;
@@ -735,26 +752,44 @@ int main(int argc,char **argv) {
             const auto scene=QString("drawbox=%1:color=white:t=fill").arg(scenes[i]);
             // A wide stripe that moves to the left.
             const auto moving=QString("geq=lum=255*lt(mod(X+(T-%1)*40\\,64)\\,24):cb=128:cr=128").arg(begins(i));
-            const QStringList filters{scene+during(150,begins(i)),moving+during(begins(i),begins(i)+20),scene+during(begins(i)+20,280)};
+            const QStringList filters{scene+during(150,begins(i)),moving+during(begins(i),begins(i)+35),scene+during(begins(i)+35,300)};
             all << QString("Ahead S01E0%1.mkv").arg(i+1);
             CHECK(execute("ffmpeg",{"-nostdin","-loglevel","error","-f","lavfi","-i","color=black:s=64x64:r=25:d="+QString::number(seconds),
                 "-i",sound,"-vf",filters.join(','),"-map","0:v","-map","1:a","-c:v","mpeg2video","-c:a","pcm_s16le",dir.filePath(all.last())})==0);
         }
-        const auto starts=[&](const QStringList &files, const QString &cache, int segments, bool ahead) {
-            const auto found=analyze(dir.filePath(all[0]),{1,0,1,""},seconds,files,dir.filePath(cache),generation,1);
+        const auto starts=[&](const QStringList &files, const QString &cache, int segments, bool ahead, const QString &folder={}) {
+            bool early=false, end=true;
+            const auto found=analyze(dir.filePath(folder+files[0]),{1,0,1,""},seconds,files,dir.filePath(cache),generation,1,0,[&](const QList<Segment> &now, bool) {
+                if (now.size()!=segments) return;
+                early |= now.last().span.first<begins(0)+4;
+                end &= now.last().endCut;
+            });
             for (const auto &s : found) qInfo() << "Ahead" << s.span << s.startCut << s.endCut << "from" << begins(0);
-            if (found.size()!=segments || qAbs(found.last().span.second-begins(0)-20)>.001) return false;
+            if (found.size()!=segments || qAbs(found.last().span.second-begins(0)-35)>.001) return false;
             const auto &last=found.last();
-            return ahead ? last.startCut && qAbs(last.span.first-begins(0))<.001 : last.span.first>begins(0)+4;
+            // With another segment before it, no update has the earlier start, and all have the end that was already sure.
+            return ahead ? last.startCut && qAbs(last.span.first-begins(0))<.001 : last.span.first>begins(0)+4 && !early && (segments==1 || end);
         };
         // A dub of the second one is no other episode, and the third one has no picture here.
         const QString dub="Ahead S01E02 - dub.mkv", heard="Ahead S01E03.wav";
         CHECK(QFile::copy(dir.filePath(all[1]),dir.filePath(dub)));
         CHECK(execute("ffmpeg",{"-nostdin","-loglevel","error","-i",dir.filePath(all[2]),"-vn","-c:a","copy",dir.filePath(heard)})==0);
         CHECK(starts({all[0],all[1],dub,heard},"ahead-dub-cache",1,false));
+        // Nor is a copy of a file without a number, also from another encoder.
+        CHECK(QDir(dir.path()).mkdir("ahead"));
+        const QStringList films{"One.mkv","Two.mkv","Copy.mkv","Encoded.mkv","Three.wav"};
+        for (int i : {0,1,2,4}) CHECK(QFile::copy(dir.filePath(i==4 ? heard : all[qMin(i,1)]),dir.filePath("ahead/"+films[i])));
+        CHECK(execute("ffmpeg",{"-nostdin","-loglevel","error","-i",dir.filePath(all[1]),"-c:v","copy","-c:a","mp2","-ar","22050",dir.filePath("ahead/"+films[3])})==0);
+        CHECK(starts(films,"ahead-films-cache",1,false,"ahead/"));
         CHECK(starts(all.mid(0,3),"ahead-cache",1,true));
         // The last two show that another segment plays there. It isn't lost, and the start goes back.
         CHECK(starts(all,"ahead-cache",2,false));
+        // It isn't saved any longer either.
+        const auto own=Recording::fromFile(dir.filePath(all[0]),{1,0,1,""},seconds);
+        const auto saved=Library(dir.filePath("ahead-cache"),episodeOf(own.path,{}));
+        CHECK(saved.themes.size()==2);
+        for (const auto &theme : saved.themes)
+            for (const auto &place : theme.member(own)->places) CHECK(!place.exact.second || qAbs(place.exact.first-begins(0))>4);
     }
     // One channel is the inverse of the other, which mono silences. Its fingerprint still matches
     // the theme that the other episodes taught.

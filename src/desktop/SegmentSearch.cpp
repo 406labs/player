@@ -18,6 +18,10 @@ static bool sameSound(const Print &a, const Print &b) {
             return qAbs(x.offset-y.offset) < 30 && sameRecording(x.words,y.words);
         }));
 }
+bool sameEpisode(const Print &a, const Print &b) {
+    const auto &x = a.source, &y = b.source;
+    return x.path == y.path || (x.episode.known() && x.episode == y.episode) || sameSound(a,b);
+}
 
 // Where a theme is in a recording. Nothing at all when the fingerprints don't cover the place where it would be.
 static std::optional<QList<Place>> locate(const Theme &theme, const Print &print, bool sure) {
