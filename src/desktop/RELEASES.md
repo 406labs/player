@@ -4,6 +4,18 @@ Player shows these notes in **Settings → Updates → What’s New** and **Help
 
 Give each version a `## X.Y.Z (YYYY-MM-DD)` heading, newest first, with the planned release date. Inside it, write a short single-level `-` list with the biggest changes first. Start each item with a bold name of a few words, then say in a sentence or two what people notice. Keep steps they must take, such as a new key or a moved profile. End with how many other fixes there are, if any, and a **See every change** link that compares the two tags. The app shows bold, code, links, paragraphs and `###` headings. Leave downloads and install steps to the GitHub release. Player also reads that page to preview an available update, skipping sections whose heading starts with Install, Upgrading or Download.
 
+## 1.13.0 (2026-12-29)
+
+- **Play/Pause key.** Continue your last video with the Play/Pause key while Player shows History. On a Mac, the key also works after you quit Player. Turn it on in **Settings → Video → Continue the last video with the Play/Pause key**.
+- **Saved places.** Videos no longer open paused at their end instead of where you stopped.
+- **Unfinished downloads.** A file that ends too early keeps your place. It no longer counts as watched or starts the next episode.
+- **Earlier Skip Intro.** The button no longer appears up to half a minute late when an opening varies between episodes.
+- **More exact outros.** Skip buttons follow the picture further where the sound alone misses the edge.
+- **Clicks on the timeline.** The time no longer stands still for three seconds in videos with very few pictures per second.
+- **Slow drives.** A file that takes long to read no longer keeps the next one from getting its even loudness or its picture in the media controls.
+
+**Plus 3 other fixes.** [See every change](https://github.com/406labs/player/compare/v1.12.0...v1.13.0)
+
 ## 1.12.0 (2026-12-28)
 
 - **Skip every segment.** Player now also finds the short breaks some shows have in the middle, and episodes with several intros or outros. Each one has its own mark on the timeline and its own button. Choose what Player skips on its own in **Settings → Video → Skippable segments**.
