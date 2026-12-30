@@ -437,6 +437,10 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
                        item("menuVisualSync")->isVisible();
             });
         };
+        if (qEnvironmentVariableIsSet("PLAYER_QT_QUIT_TEST")) {
+#include "QuittingChecks.inc"
+            return true;
+        }
         if (qEnvironmentVariableIsSet("PLAYER_QT_TRANSLATION_TEST")) {
 #include "TranslationChecks.inc"
             return true;

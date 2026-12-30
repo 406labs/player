@@ -342,6 +342,23 @@ if [ -z "${PLAYER_QT_SOAK_SECONDS:-}" ]; then
     kind=ui
     if [ -x "$(dirname "$binary")/local-translation-tests" ]; then kind=fixture; fi
     PLAYER_QT_TRANSLATION_TEST="$kind" "$binary" --headless "$tmp/Episode 2.mkv"
+    # Quits while a drive doesn't answer, once with mpv waiting for it and once with History.
+    for waiting in video history; do
+        mkdir "$tmp/Quit $waiting"
+        folder=$(native "$tmp/Quit $waiting")
+        TMPDIR=$folder TMP=$folder TEMP=$folder SystemTemp=$folder PLAYER_QT_QUIT_TEST=$waiting \
+            "$binary" --headless "$tmp/Episode 2.mkv" &
+        quitting=$!
+        seconds=0
+        while kill -0 "$quitting" 2>/dev/null && [ "$seconds" -lt 90 ]; do sleep 1; seconds=$((seconds + 1)); done
+        if kill -9 "$quitting" 2>/dev/null; then echo "FAIL Player waited for a silent drive when it quit ($waiting)" >&2; exit 1; fi
+        wait "$quitting"
+    done
+    # Player had no time to delete the settings of this run. They're complete, and so is History.
+    for saved in '^[0-9a-f]*=.*position[^0-9]*7[^0-9]' '^recent=.*position[^0-9]*7[^0-9]' '^volume=37' '^saveBesideMedia=true'; do
+        if ! grep -rq "$saved" "$tmp/Quit video"; then echo "FAIL Player quit without saving $saved" >&2; exit 1; fi
+    done
+    echo "PASS Player quits while a drive doesn't answer, with everything saved"
 fi
 if [ -n "${PLAYER_QT_SOAK_SECONDS:-}" ]; then
     "$binary" --headless --soak "$PLAYER_QT_SOAK_SECONDS" "$tmp/Episode 2.mkv"

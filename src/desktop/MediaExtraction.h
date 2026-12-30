@@ -207,6 +207,8 @@ inline QString source(const QStringList &arguments) {
 template<typename Launch>
 void whenRoom(MediaProcess *process, const QString &source, Launch launch) {
     process->setProperty(sourceProperty, source);
+    // Its owner stops it too, but a drive that doesn't answer can keep Player from getting that far.
+    QObject::connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit, process, [process] { process->kill(); });
     if (hasRoom(source)) {
         launch();
         return;

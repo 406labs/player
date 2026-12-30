@@ -1,7 +1,6 @@
 #pragma once
 #include <QByteArray>
 #include <QStringList>
-#include <functional>
 #include <sys/types.h>
 
 // QProcess forks Player. That holds up every thread that allocates memory until the fork is done,
@@ -21,8 +20,7 @@ struct Result {
     // What it wrote to standard error, also when it failed or was stopped.
     QByteArray error;
 };
-// Blocks, so call it from a worker thread. The time limit is asked for again while the program
-// runs and may shrink. A program that outlasts it is killed. It gets no input, and its standard
-// output is dropped.
-Result run(const QString &program, const QStringList &arguments, const std::function<qint64()> &limitMs);
+// Blocks, so call it from a worker thread. A program that outlasts the time limit is killed. It gets
+// no input, and its standard output is dropped.
+Result run(const QString &program, const QStringList &arguments, qint64 limitMs);
 }
