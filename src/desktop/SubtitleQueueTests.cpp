@@ -450,6 +450,23 @@ int main(int argc, char **argv) {
         CHECK(!batch.available() && !batch.reading() && !batch.count());
     }
 
+    // A video that was played after its record was loaded keeps its place when new subtitles are saved with it.
+    {
+        CHECK(forget(japanese));
+        const PlaybackStore store;
+        const auto loaded = store.load(japanese);
+        auto played = loaded;
+        played.updateProgress(1.5, 10);
+        GeneratedSubtitle track;
+        track.id = "anew";
+        track.source = "video";
+        track.language = "es";
+        track.path = track.cache = dir.filePath("anew.srt");
+        track.sha = QByteArray(32, 'x');
+        CHECK(store.save(japanese, played) && SubtitleQueue::store(japanese, track, loaded));
+        CHECK(store.load(japanese).resumePosition() == 1.5 && store.load(japanese).generatedSubtitles().contains("anew"));
+    }
+
     // Results that can't be saved with their video aren't reported as ready.
     CHECK(forget(japanese));
     SubtitleQueue refusing(speech, translators, turn, {[](const auto &...) { return false; }, {}, helper, helper,

@@ -301,9 +301,12 @@ void SubtitleQueue::show() {
     creation.setMedia(file, tracks.hasVideo, tracks.audio, tracks.subtitles);
 }
 
-bool SubtitleQueue::store(const QString &video, const GeneratedSubtitle &track, PlaybackRecord saved) {
-    saved.rememberGenerated(track);
-    return PlaybackStore().save(video, saved);
+bool SubtitleQueue::store(const QString &video, const GeneratedSubtitle &track, const PlaybackRecord &saved) {
+    // The video can have been played since its record was loaded.
+    const PlaybackStore playback;
+    auto record = playback.latest(saved);
+    record.rememberGenerated(track);
+    return playback.save(video, record);
 }
 
 void SubtitleQueue::attach(const GeneratedSubtitle &track, const GeneratedSubtitle::Attached &done) {

@@ -50,7 +50,7 @@ public:
     // Sets the job up for the video it shows.
     static Plan plan(SubtitleCreation &creation, const LocalTranscription &transcription, const Choice &choice);
     // Saves a result with its video. Saved is the record of the video, for one that isn't open.
-    using Keep = std::function<bool(const QString &video, const GeneratedSubtitle &, PlaybackRecord saved)>;
+    using Keep = std::function<bool(const QString &video, const GeneratedSubtitle &, const PlaybackRecord &saved)>;
     // The free bytes in a folder, or -1.
     using Space = std::function<qint64(const QString &folder)>;
     struct Setup {
@@ -78,7 +78,7 @@ public:
     // Puts a copy of the new subtitles next to each video.
     Q_INVOKABLE void saveBeside();
     // Saves a result with a video that isn't open.
-    static bool store(const QString &video, const GeneratedSubtitle &track, PlaybackRecord saved);
+    static bool store(const QString &video, const GeneratedSubtitle &track, const PlaybackRecord &saved);
 
     const QList<Item> &items() const { return videos; }
     QVariantList rows() const;

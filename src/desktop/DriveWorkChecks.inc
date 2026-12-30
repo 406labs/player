@@ -196,9 +196,27 @@
             player.showHistory();
             int found = 0;
             const auto moved = drive + "/Moved/Show S01E03.mkv";
+            // The moved copy is played just after the drive has said that it has no place yet. That one counts.
+            static std::atomic_bool played;
+            played = false;
+            history.setVolumes([moved] {
+                if (played.exchange(false)) {
+                    PlaybackStore store;
+                    auto record = store.load(moved);
+                    record.position = 8;
+                    record.duration = 12;
+                    store.save(moved, record);
+                }
+                return mountedVolumes();
+            });
+            const auto volumes = qScopeGuard([&] { history.setVolumes(); });
             if (!starts("locating a folder", [&] { history.relocate(drive, drive + "/Moved", [&](bool there) { found = there ? 1 : -1; }); }) ||
                 found || !history.entry(moved).isEmpty()) return false;
+            played = true;
             silent = false;
             if (!until("History follows a folder once its drive answers", [&] { return found == 1 && !history.entry(moved).isEmpty() && !history.entry(episode(1)).isEmpty(); }) ||
                 !history.entry(episode(3)).isEmpty()) return false;
+            double place = 0;
+            std::thread([&] { place = PlaybackStore().load(moved).position; }).join();
+            if (played || place != 8) { qCritical() << "FAIL a file played while its folder was located keeps its place" << played << place; return false; }
             DriveQuestion::asking = {};

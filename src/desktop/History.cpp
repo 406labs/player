@@ -744,7 +744,8 @@ void History::move(const QString &from, const QString &to, const QVariantMap &vo
         entry = row;
         // A copy on another drive has no record of its own. Resume where History left off.
         const double position = row["position"].toDouble(), duration = row["duration"].toDouble();
-        auto record = records[file.fileName()];
+        // It can have been played since the drive was asked.
+        auto record = PlaybackStore().latest(records[file.fileName()]);
         if (duration <= 0 || record.hasSavedData()) continue;
         record.position = position;
         record.duration = duration;
