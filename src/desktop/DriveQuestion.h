@@ -25,7 +25,18 @@ public:
     DriveQuestion(const DriveQuestion &) = delete;
     DriveQuestion &operator=(const DriveQuestion &) = delete;
 
-    // Work runs in another thread, so it may only use what it has a copy of. Done gets its result in this thread.
+    // Whether someone still waits for the answer, for work that does more than look.
+    class Wanted {
+    public:
+        explicit operator bool() const { return !token.expired(); }
+    private:
+        friend class DriveQuestion;
+        explicit Wanted(std::weak_ptr<char> token) : token(std::move(token)) {}
+        std::weak_ptr<char> token;
+    };
+
+    // Work runs in another thread, so it may only use what it has a copy of, and can take a Wanted. Done gets its
+    // result in this thread.
     template<typename Work, typename Done>
     void ask(Work work, Done done) { start(std::move(work), std::move(done), true); }
     // For more than a quick look, such as reading a folder. The answer always arrives through the event loop.
@@ -37,8 +48,13 @@ public:
 private:
     template<typename Work, typename Done>
     void start(Work work, Done done, bool wait) {
+        // Works for both kinds of work.
+        auto run = [work = std::move(work)]([[maybe_unused]] const Wanted &wanted) mutable {
+            if constexpr (std::is_invocable_v<Work &, const Wanted &>) return work(wanted);
+            else return work();
+        };
         struct Reply {
-            std::optional<std::invoke_result_t<Work>> answer;
+            std::optional<std::invoke_result_t<decltype(run) &, const Wanted &>> answer;
             QSemaphore ready;
             // Only for the window's thread: whether it stopped waiting, and whether it took the answer.
             bool late = false, taken = false;
@@ -52,9 +68,9 @@ private:
             current.reset();
             done(std::move(*reply->answer));
         };
-        threads().start([reply, work = std::move(work), deliver, app = QCoreApplication::instance()]() mutable {
+        threads().start([reply, run = std::move(run), deliver, wanted = Wanted(current), app = QCoreApplication::instance()]() mutable {
             if (asking) asking();
-            reply->answer.emplace(work());
+            reply->answer.emplace(run(wanted));
             reply->ready.release();
             QMetaObject::invokeMethod(app, std::move(deliver), Qt::QueuedConnection);
         });

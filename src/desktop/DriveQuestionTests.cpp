@@ -90,11 +90,15 @@ int main(int argc, char **argv) {
         }
         DriveQuestion healthy;
         bool answered = false;
-        healthy.ask([] { return true; }, [&](bool) { answered = true; });
+        healthy.ask([](const DriveQuestion::Wanted &wanted) { return bool(wanted); }, [&](bool wanted) { answered = wanted; });
         CHECK(!answered && waitUntil([&] { return answered; }, {}));
+        // Work that does more than look can tell that nobody waits for it any more.
+        std::atomic_bool left = false;
+        stuck.front()->ask([&](const DriveQuestion::Wanted &wanted) { waitForDrive(); left = !wanted; return 0; }, [](int) { qFatal("Its owner is gone"); });
         // The owners go before the drive answers.
         stuck.clear();
         silent = false;
+        CHECK(waitUntil([&] { return bool(left); }, {}));
     }
     return 0;
 }

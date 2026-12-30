@@ -620,7 +620,7 @@ void Playback::restoreTracks() {
     };
     // mpv reads a subtitle file before it answers, so it's asked by the thread that waits for the drive.
     std::shared_ptr<mpv_handle> client(mpv_create_client(handle(), nullptr), mpv_destroy);
-    restoring.ask([file = file, record = record, heard, known, client = std::move(client)]() mutable {
+    restoring.ask([file = file, record = record, heard, known, client = std::move(client)](const DriveQuestion::Wanted &wanted) mutable {
         Found found;
         for (const auto &path : std::as_const(heard))
             if (!found.streams.contains(path)) found.streams.insert(path, audioStreams(path));
@@ -645,7 +645,8 @@ void Playback::restoreTracks() {
                 std::any_of(known.cbegin(), known.cend(), [&](const QString &path) { return QFileInfo(path) == info; })) continue;
             const auto path = external.toUtf8();
             const char *args[] = {"sub-add", path.constData(), "auto", nullptr};
-            if (client) mpv_command(client.get(), args);
+            // By now, mpv can have another file open.
+            if (client && wanted) mpv_command(client.get(), args);
         }
         return found;
     }, [this](const Found &found) {

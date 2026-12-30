@@ -87,10 +87,15 @@
                 return false;
 
             // Every question waits from here on while the drive is silent.
-            static std::atomic_bool silent = false;
-            DriveQuestion::asking = [] { while (silent) QThread::msleep(2); };
+            // Stuck ones go on waiting when the drive answers again.
+            static std::atomic_bool silent = false, stuck = false;
+            DriveQuestion::asking = [] {
+                if (!silent) return;
+                const bool waits = stuck;
+                while (waits ? stuck : silent) QThread::msleep(2);
+            };
             DriveQuestion::patience = 100;
-            const auto answers = qScopeGuard([] { silent = false; });
+            const auto answers = qScopeGuard([] { silent = stuck = false; });
             player.setVideoPolicy("history");
             player.open(episode(1));
             if (!until("a video plays before its drive stops answering", [&] { return playing(episode(1)) && chosen() == extra; })) return false;
@@ -170,6 +175,18 @@
             if (!until("subtitles that come late don't undo what was chosen", [&] {
                 return subtitleNames().size() == 3 && chosen().isEmpty();
             })) return false;
+            // They come too late for the file that's open by then.
+            stuck = true;
+            openAndStop();
+            if (!until("a video plays while its subtitles are stuck", [&] { return playing(episode(1)) && subtitleNames().size() == 1; })) return false;
+            silent = false;
+            player.open(episode(3));
+            if (!until("another video opens meanwhile", [&] { return playing(episode(3)); })) return false;
+            const auto own = subtitleNames();
+            stuck = false;
+            clock.start();
+            while (clock.elapsed() < 500) processSmokeEvents(), QThread::msleep(5);
+            if (subtitleNames() != own) { qCritical() << "FAIL subtitles that come late end up in another video" << subtitleNames(); return false; }
             // The drawer stays open for the episode chosen there, and closes for any other.
             root.setProperty("showEpisodes", true);
             const auto row = [&](int index) {
