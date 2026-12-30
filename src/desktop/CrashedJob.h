@@ -5,6 +5,9 @@
 #include <QDir>
 #include <QProcess>
 #include <cstdlib>
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#endif
 
 namespace {
 // Whether this is the copy that crashes. Call it before the job starts.
@@ -16,6 +19,11 @@ bool willCrash() {
 // Ends the program once its job has a folder, without any cleaning up. False if it never gets one.
 bool crashDuringJob() {
     if (!waitUntil([] { return !QDir(JobFolder::notes).isEmpty(); }, {})) return false;
+#ifdef Q_OS_WIN
+    // _Exit stops the other threads here, but then still lets each library clean up. That never ends
+    // if a stopped thread had a lock the clean-up needs, such as one that was starting a download.
+    TerminateProcess(GetCurrentProcess(), 0);
+#endif
     std::_Exit(0);
 }
 
@@ -33,7 +41,12 @@ bool removedAfterCrash(const QString &scratch, const QString &name) {
     copy.setProcessEnvironment(environment);
     copy.setProcessChannelMode(QProcess::ForwardedChannels);
     copy.start(QCoreApplication::applicationFilePath(), QCoreApplication::arguments().mid(1));
-    if (!copy.waitForFinished(patience * 1000) || copy.exitStatus() != QProcess::NormalExit || copy.exitCode()) return false;
+    if (!copy.waitForFinished(patience * 1000)) {
+        qCritical() << "The copy hasn't ended:" << copy.errorString();
+        for (const auto &line : whereStuck(copy.processId())) qCritical().noquote() << "  " << line;
+        return false;
+    }
+    if (copy.exitStatus() != QProcess::NormalExit || copy.exitCode()) return false;
     const auto left = QDir(notes).entryList(QDir::Files);
     QFile note(notes + "/" + left.value(0));
     if (left.size() != 1 || !note.open(QFile::ReadOnly)) return false;
