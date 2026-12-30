@@ -1439,7 +1439,7 @@ static bool estimatesLength(mpv_handle *mpv) {
 }
 void Playback::fileLoaded(std::optional<double> blendStart) {
     char *path = mpv_get_property_string(handle(), "path");
-    const bool current = path && !file.isEmpty() && QString::fromUtf8(path) == file;
+    const bool current = path && !file.isEmpty() && samePath(QString::fromUtf8(path), file);
     mpv_free(path);
     if (!current || loaded) return;
     loaded = true;

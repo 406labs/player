@@ -3,9 +3,11 @@
             const QString drive = qEnvironmentVariable("PLAYER_QT_DRIVE_TEST");
             const auto episode = [&](int number) { return QString("%1/Show S01E0%2.mkv").arg(drive).arg(number); };
             const auto playing = [&](const QString &path) { return player.loaded && !player.paused && player.path() == path && player.position > 0; };
+            // mpv writes them with backslashes on Windows.
+            const auto fileOf = [](const QVariant &track) { return QDir::fromNativeSeparators(track.toMap()["external"].toString()); };
             const auto subtitleNames = [&] {
                 QStringList names;
-                for (const auto &track : player.subtitleTracks) names << track.toMap()["external"].toString().section('/', -1);
+                for (const auto &track : player.subtitleTracks) names << fileOf(track).section('/', -1);
                 return names;
             };
             QStringList opened;
@@ -35,7 +37,7 @@
             }
             const auto chosen = [&] {
                 for (const auto &track : player.subtitleTracks)
-                    if (track.toMap()["selected"].toBool()) return track.toMap()["external"].toString();
+                    if (track.toMap()["selected"].toBool()) return fileOf(track);
                 return QString();
             };
             player.open(episode(1));
