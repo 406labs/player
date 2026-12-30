@@ -23,7 +23,7 @@ static int openFiles() {
 }
 
 static SpawnedProcess::Result shell(const QString &script, const QStringList &arguments = {}, qint64 limitMs = 20000) {
-    return SpawnedProcess::run("/bin/sh", QStringList{"-c", script, "sh"} + arguments, [limitMs] { return limitMs; });
+    return SpawnedProcess::run("/bin/sh", QStringList{"-c", script, "sh"} + arguments, limitMs);
 }
 
 int main() {
@@ -42,7 +42,7 @@ int main() {
     CHECK(!failed.ok && failed.error.contains("-1743"));
     const auto crashed = shell("kill -SEGV $$");
     CHECK(!crashed.ok && crashed.error.isEmpty());
-    CHECK(!SpawnedProcess::run("/nonexistent/program", {}, [] { return 20000; }).ok);
+    CHECK(!SpawnedProcess::run("/nonexistent/program", {}, 20000).ok);
 
     // More than a pipe holds, and a program that closes its standard error long before it ends.
     const auto verbose = shell("i=0; while [ $i -lt 3000 ]; do echo 0123456789012345678901234567890123456789 >&2; i=$((i+1)); done");
@@ -59,11 +59,6 @@ int main() {
     const auto stuck = shell("trap '' TERM; echo waiting >&2; exec sleep 30", {}, 400);
     CHECK(!stuck.ok && stuck.error == "waiting\n");
     CHECK(elapsed.elapsed() >= 400 && elapsed.elapsed() < 5000);
-    // Quitting shortens the limit while the program runs.
-    elapsed.start();
-    const auto shortened = SpawnedProcess::run("/bin/sleep", {"30"}, [&] { return elapsed.elapsed() < 500 ? 90000 : 600; });
-    CHECK(!shortened.ok);
-    CHECK(elapsed.elapsed() >= 600 && elapsed.elapsed() < 5000);
 
     CHECK(forks == 0);
     CHECK(openFiles() == before);

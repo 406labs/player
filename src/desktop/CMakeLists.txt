@@ -159,6 +159,9 @@ if(BUILD_TESTING)
     add_executable(sleep-timer-tests SleepTimerTests.cpp SleepTimer.cpp SleepTimer.h)
     target_link_libraries(sleep-timer-tests PRIVATE Qt6::Core)
     add_test(NAME sleep-timer COMMAND sleep-timer-tests)
+    add_executable(quitting-tests QuittingTests.cpp Quitting.h)
+    target_link_libraries(quitting-tests PRIVATE media-process)
+    add_test(NAME quitting COMMAND quitting-tests)
     add_executable(single-instance-tests SingleInstanceTests.cpp SingleInstance.cpp SingleInstance.h)
     target_link_libraries(single-instance-tests PRIVATE Qt6::Network)
     add_test(NAME single-instance COMMAND single-instance-tests)
@@ -259,7 +262,7 @@ if(BUILD_TESTING)
     set_tests_properties(menu-bar PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()
 add_executable(player-qt main.cpp AppIcon.cpp Playback.cpp Playback.h DelayedSettings.h PlaybackErrors.cpp PlaybackErrors.h History.cpp History.h Navigation.cpp Navigation.h ABLoop.cpp ABLoop.h
-    DesktopMedia.cpp DesktopMedia.h DesktopMenus.cpp DesktopMenus.h MenuBarStrip.cpp MenuBarStrip.h EditCommands.cpp EditCommands.h SingleInstance.cpp SingleInstance.h
+    DesktopMedia.cpp DesktopMedia.h DesktopMenus.cpp DesktopMenus.h MenuBarStrip.cpp MenuBarStrip.h EditCommands.cpp EditCommands.h SingleInstance.cpp SingleInstance.h Quitting.h
     WindowPlacement.cpp WindowPlacement.h
     AudioWaveform.cpp AudioWaveform.h WaveformBuffer.h AudioDecoder.cpp AudioDecoder.h
     AudioEqualizer.cpp AudioEqualizer.h Crossfade.cpp Crossfade.h SleepTimer.cpp SleepTimer.h Loudness.cpp Loudness.h

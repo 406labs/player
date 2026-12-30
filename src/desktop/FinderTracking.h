@@ -38,7 +38,6 @@ private:
     int color = 4;
     QString warning, tagWarning, commentWarning;
     std::atomic_uint tagGeneration{0}, commentGeneration{0};
-    std::atomic_bool quitting{false};
     std::shared_ptr<PendingComment> pending;
     // Accessed only on the serial metadata queue.
     unsigned lastGeneration = 0;

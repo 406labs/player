@@ -1,13 +1,10 @@
 #pragma once
 // Lets a test run itself again as a Player that crashes during a job, and then clean up as the next start does.
 #include "JobFolder.h"
+#include "Quitting.h"
 #include "TestWait.h"
 #include <QDir>
 #include <QProcess>
-#include <cstdlib>
-#ifdef Q_OS_WIN
-#include <qt_windows.h>
-#endif
 
 namespace {
 // Whether this is the copy that crashes. Call it before the job starts.
@@ -19,12 +16,7 @@ bool willCrash() {
 // Ends the program once its job has a folder, without any cleaning up. False if it never gets one.
 bool crashDuringJob() {
     if (!waitUntil([] { return !QDir(JobFolder::notes).isEmpty(); }, {})) return false;
-#ifdef Q_OS_WIN
-    // _Exit stops the other threads here, but then still lets each library clean up. That never ends
-    // if a stopped thread had a lock the clean-up needs, such as one that was starting a download.
-    TerminateProcess(GetCurrentProcess(), 0);
-#endif
-    std::_Exit(0);
+    Quitting::end(0);
 }
 
 // Whether the copy's folder stayed on disk and the next start removes it. Scratch is an empty folder for its files.

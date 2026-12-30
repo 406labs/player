@@ -89,7 +89,6 @@ FinderTracking::FinderTracking(Playback &player, bool headless) : player(player)
 }
 
 FinderTracking::~FinderTracking() {
-    quitting = true;
     queue.waitForDone();
 }
 
@@ -153,11 +152,10 @@ void FinderTracking::progress(const QString &path, int percent) {
 #elif defined(Q_OS_MACOS)
         QFile script(":/FinderProgress.applescript");
         SpawnedProcess::Result written;
-        // Finder can take most of a minute to answer on a busy Mac. Don't hold up quitting for that long.
+        // Finder can take most of a minute to answer on a busy Mac. A script that Player quits on goes on without it.
         if (script.open(QFile::ReadOnly))
             written = SpawnedProcess::run("/usr/bin/osascript",
-                                          {"-e", QString::fromUtf8(script.readAll()), path, QString::number(percent) + "%"},
-                                          [this] { return quitting ? 8000 : 90000; });
+                                          {"-e", QString::fromUtf8(script.readAll()), path, QString::number(percent) + "%"}, 90000);
         const bool ok = written.ok, blocked = written.error.contains("-1743");
         if (blocked) denied = true;
 #else

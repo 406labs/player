@@ -48,8 +48,7 @@ pid_t SpawnedProcess::start(const QString &program, const QStringList &arguments
     return failure ? -1 : pid;
 }
 
-SpawnedProcess::Result SpawnedProcess::run(const QString &program, const QStringList &arguments,
-                                           const std::function<qint64()> &limitMs) {
+SpawnedProcess::Result SpawnedProcess::run(const QString &program, const QStringList &arguments, qint64 limitMs) {
     Result result;
     int errors[2];
     if (pipe(errors)) return result;
@@ -79,7 +78,7 @@ SpawnedProcess::Result SpawnedProcess::run(const QString &program, const QString
             result.ok = reaped == pid && !sinceKill.isValid() && WIFEXITED(status) && WEXITSTATUS(status) == 0;
             break;
         }
-        if (!sinceKill.isValid() && elapsed.elapsed() >= limitMs()) {
+        if (!sinceKill.isValid() && elapsed.elapsed() >= limitMs) {
             kill(pid, SIGKILL);
             sinceKill.start();
         }

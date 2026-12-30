@@ -1,5 +1,6 @@
 #include "AppIcon.h"
 #include "Profile.h"
+#include "Quitting.h"
 #include "Playback.h"
 #include "AudioVisualizer.h"
 #include "DesktopMedia.h"
@@ -866,14 +867,20 @@ int main(int argc, char **argv) {
     JobFolder::notes = qEnvironmentVariable("PLAYER_QT_JOB_NOTES", smoke ? settings.filePath("jobs") : Profile::jobNotes());
     // Nothing waits for this, not even quitting, because a drive may take long to answer.
     std::thread(JobFolder::removeAbandoned).detach();
-    if (offscreen) return runSmoke(context, surface, *control, *window, *ui, player, args.value("capture"), soakSeconds, benchmark);
     QObject::connect(&app, &QCoreApplication::aboutToQuit, &player, [&player] {
         player.settledPosition();
         player.save();
     });
+    // Everything is saved by now. The next Player may start at once, even while this one is still cleaning up.
+    const auto quit = [&instance](int code) {
+        instance.reset();
+        Quitting::limit(code);
+        return code;
+    };
+    if (offscreen) return quit(runSmoke(context, surface, *control, *window, *ui, player, args.value("capture"), soakSeconds, benchmark));
     shell.showWindow();
     if (args.isSet("settings")) QMetaObject::invokeMethod(ui, "openSettings");
-    if (presentationTest) return runPresentationSmoke(*window, *ui, player);
-    return app.exec();
+    if (presentationTest) return quit(runPresentationSmoke(*window, *ui, player));
+    return quit(app.exec());
 }
 #include "main.moc"
