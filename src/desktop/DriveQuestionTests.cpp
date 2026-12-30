@@ -100,5 +100,15 @@ int main(int argc, char **argv) {
         silent = false;
         CHECK(waitUntil([&] { return bool(left); }, {}));
     }
+    {
+        // The same file, written differently.
+        CHECK(samePath("/Films/One.mkv", "/Films/Old/../One.mkv") && samePath("/Films/Caf\u00e9.mkv", "/Films/Cafe\u0301.mkv"));
+        CHECK(!samePath("/Films/One.mkv", "/Films/Two.mkv") && !samePath("/Films/One.mkv", {}));
+#ifdef Q_OS_WIN
+        CHECK(samePath("C:\\Films\\One.mkv", "c:/films/one.mkv"));
+#else
+        CHECK(!samePath("/Films/One.mkv", "/films/one.mkv"));
+#endif
+    }
     return 0;
 }

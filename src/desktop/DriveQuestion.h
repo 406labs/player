@@ -2,6 +2,7 @@
 // The window's thread never asks a drive about a media file itself, since one that doesn't answer would freeze the
 // window. It asks here instead, and goes on without the answer when that takes too long.
 #include <QCoreApplication>
+#include <QDir>
 #include <QElapsedTimer>
 #include <QSemaphore>
 #include <QThreadPool>
@@ -107,3 +108,16 @@ private:
     static inline int unanswered = 0;
     std::shared_ptr<char> current;
 };
+
+// Whether two names mean the same file. Goes by the names alone, so it doesn't ask the drive.
+inline bool samePath(const QString &a, const QString &b) {
+    // mpv, Qt and people can write the same name differently.
+    const auto plain = [](const QString &path) {
+        return QDir::cleanPath(QDir::fromNativeSeparators(path)).normalized(QString::NormalizationForm_C);
+    };
+#ifdef Q_OS_WIN
+    return plain(a).compare(plain(b), Qt::CaseInsensitive) == 0;
+#else
+    return plain(a) == plain(b);
+#endif
+}

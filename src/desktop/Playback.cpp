@@ -538,18 +538,6 @@ bool Playback::decoderStarts(int id) const {
     }
     return true;
 }
-// Goes by the names, so it doesn't ask the drive.
-static bool samePath(const QString &a, const QString &b) {
-    // mpv and Qt can write the same name differently.
-    const auto plain = [](const QString &path) {
-        return QDir::cleanPath(QDir::fromNativeSeparators(path)).normalized(QString::NormalizationForm_C);
-    };
-#ifdef Q_OS_WIN
-    return plain(a).compare(plain(b), Qt::CaseInsensitive) == 0;
-#else
-    return plain(a) == plain(b);
-#endif
-}
 int Playback::externalTrack(const QString &path) const {
     if (path.isEmpty()) return -1;
     for (const auto &entry : subtitleTracks) {
