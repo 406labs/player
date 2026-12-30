@@ -12,7 +12,7 @@
 #include <QStandardPaths>
 #include <QCryptographicHash>
 #include <QFile>
-#include <QElapsedTimer>
+#include <QDeadlineTimer>
 #include <QFutureWatcher>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -21,9 +21,10 @@
 #include <QSet>
 #include <QCoreApplication>
 #include <QUrl>
-#include <QtConcurrentRun>
 #include <QScopeGuard>
+#include <QtConcurrentRun>
 #include <algorithm>
+#include <optional>
 #ifdef Q_OS_LINUX
 #include <QDBusConnection>
 #include <QDBusMessage>
@@ -45,10 +46,10 @@ std::atomic_uint stillGeneration{0};
 
 class StillResponse final : public QQuickImageResponse {
 public:
+    explicit StillResponse(const std::atomic_bool &closing) : closing(closing) {}
     QQuickTextureFactory *textureFactory() const override {
         return QQuickTextureFactory::textureFactoryForImage(frame);
     }
-    explicit StillResponse(const std::atomic_bool &closing) : closing(closing) {}
     void cancel() override { left = true; }
     void extract(QString id, QCache<QString, QImage> &frames, QCache<QString, bool> &failures) {
         // Transparent placeholder for missing or undecodable media.
