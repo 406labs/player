@@ -167,8 +167,8 @@ static Clear clearAt(double time, const View &mine, bool start, const QList<Refe
 
 // Whether the picture moves. A still one proves nothing: the card with an episode's title is the same in all of them but
 // for its text.
+constexpr double moving = 5;
 static bool moves(const View &mine, Span during) {
-    constexpr double moving = 5;
     for (int a = frameAt(mine.times,during.first); a < mine.times.size(); ++a) {
         const int b = frameAt(mine.times,mine.times[a]+.2);
         if (b >= mine.times.size() || mine.times[b] >= during.second-.001) break;
@@ -181,8 +181,29 @@ static bool moves(const View &mine, Span during) {
     return false;
 }
 
+// A dark picture proves nothing either. Black frames are the same in all episodes, and scenes can start in the dark.
+static bool dark(const View &mine, int frame) {
+    static const QByteArray black(View::size,0);
+    return difference(mine.frames.constData()+qsizetype(frame)*View::size,black.constData(),View::size) <= same;
+}
+
+// Whether the file of another episode is over at a cut. It can also stop a little before it, on a picture that stays the
+// same until then.
+static bool overAt(double cut, const View &mine, const Reference &other) {
+    constexpr double close = .5;
+    const double end = other.duration-other.later, apart = qAbs(end-cut);
+    if (apart > close || std::any_of(mine.cuts.cbegin(),mine.cuts.cend(),[&](const View::Cut &c) { return qAbs(c.time-end) < apart; })) return false;
+    const auto before = [&](double time) { return qMax(0,frameAt(mine.times,time-.001)-1); };
+    const int last = before(cut), then = before(qMin(cut,end));
+    return !dark(mine,last) &&
+           difference(mine.frames.constData()+qsizetype(last)*View::size,mine.frames.constData()+qsizetype(then)*View::size,View::size) < moving;
+}
+
 // The sound can also miss an edge by far. Then it's the cut further out up to which the segment goes on: its picture moves
 // in every second, and it's the same in at least two other episodes. One alone can be a replay of the same scene.
+// The sound also fades out early on a still card. What comes after it can't be compared when the other files are over by
+// then, but two files that end right at the cut show that the segment does too. A file can also stop too early, such as an
+// unfinished download, so no episode may go on with the same picture after the cut.
 static std::optional<double> furtherEdge(const View &mine, double edge, bool start, const QList<Reference> &others, Span room) {
     // Whether there is enough of the picture on the outside of a cut.
     const auto reaches = [&](Span span, double cut) { return start ? span.first <= qMax(0.,cut-beside) : span.second >= cut+beside; };
@@ -198,9 +219,9 @@ static std::optional<double> furtherEdge(const View &mine, double edge, bool sta
         for (int i = 0; i < seconds; ++i)
             parts.append(start ? Span{stretch.first+i,i+1 == seconds ? stretch.second : stretch.first+i+1}
                                : Span{i+1 == seconds ? stretch.first : stretch.second-i-1,stretch.second-i});
-        if (!std::all_of(parts.cbegin(),parts.cend(),[&](Span part) { return moves(mine,part); })) continue;
         QList<Reference> agreeing;
-        bool another = false;
+        int over = 0;
+        bool another = false, longer = false;
         for (const auto &other : others) {
             int alike = 0;
             for (const auto &part : std::as_const(parts))
@@ -208,10 +229,16 @@ static std::optional<double> furtherEdge(const View &mine, double edge, bool sta
                     if (*apart <= same) ++alike;
                     else another = true;
                 }
-            if (alike == seconds && reaches(other.view.span,cut.time+other.later)) agreeing.append(other);
+            if (alike < seconds) continue;
+            if (reaches(other.view.span,cut.time+other.later)) agreeing.append(other);
+            over += overAt(cut.time,mine,other);
+            const auto after = difference(mine,other.view,other.later,{cut.time+.05,cut.time+beside});
+            longer |= after && *after <= same && !dark(mine,frameAt(mine.times,cut.time-.001));
         }
         // An episode with another picture counts even when it doesn't reach the cut.
-        if (!another && agreeing.size() >= 2 && clearAt(cut.time,mine,start,agreeing).cut >= clearEnough) found = cut.time;
+        if (another) continue;
+        if ((over >= 2 && !longer) || (agreeing.size() >= 2 && clearAt(cut.time,mine,start,agreeing).cut >= clearEnough &&
+                                       std::all_of(parts.cbegin(),parts.cend(),[&](Span part) { return moves(mine,part); }))) found = cut.time;
     }
     return found;
 }

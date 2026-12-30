@@ -24,8 +24,8 @@ View viewOf(Span span, const QList<double> &times, const QByteArray &frames);
 constexpr double viewed = 8;
 inline Span needed(double edge, bool start) { return start ? Span{edge-5,edge+6} : Span{edge-6,edge+4}; }
 
-// The same edge in another episode, which has everything this many seconds later.
-struct Reference { View view; double later = 0; };
+// The same edge in another episode, which has everything this many seconds later. Its file is duration long.
+struct Reference { View view; double later = 0, duration = 1e9; };
 // Lines up the pictures inside the segment. Nothing when they aren't the same.
 std::optional<Reference> linedUp(const View &mine, View other, double edge, bool start, double later);
 // The cuts from this much before to this much after the sound's edge are possible. Further out, more has to fit.

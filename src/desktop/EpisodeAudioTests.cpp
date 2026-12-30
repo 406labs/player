@@ -222,10 +222,9 @@ static int matching() {
     return 0;
 }
 
-// A video of 100 seconds with 25 frames a second. Each shot is a pattern of its own, from its time on.
+// A video with 25 frames a second, of 100 seconds or as long as it says. Each shot is a pattern of its own, from its time on.
 struct Shot { double time; int look; double motion = 0; };
-static View film(const QList<Shot> &shots, double around, double wide=viewed) {
-    constexpr double whole=100;
+static View film(const QList<Shot> &shots, double around, double wide=viewed, double whole=100) {
     constexpr int size=View::size*viewScale*viewScale;
     const Span span{qMax(0.,around-wide),qMin(whole,around+wide)};
     QList<double> times;
@@ -379,6 +378,50 @@ static int pictures() {
         return QList<Shot>{{0,look},{40+later,3,moves},{42.4+later,2},{43.4+later,6},{44.4+later,3,moves}};
     };
     CHECK(!exact(stills(1,0),{stills(11,6),stills(21,6)},46,true,6));
+
+    // The credits end on a still card, 5 seconds earlier than in the other episodes, and then a scene starts. The files of
+    // the others are over by then.
+    struct Other { QList<Shot> shots; double picture=100, more=0; }; // Its file goes on for a little more than its picture.
+    const auto ending=[](const QList<Shot> &a, const QList<Other> &others, double edge, Span room={-1e9,1e9}) {
+        const auto mine=film(a,edge);
+        QList<Reference> references;
+        for (const auto &b : others)
+            if (auto r=linedUp(mine,film(b.shots,edge+5,viewed,b.picture).brief(),edge,false,5)) {
+                r->duration=b.picture+b.more;
+                references << *r;
+            }
+        if (references.size()!=others.size()) qInfo() << others.size()-references.size() << "of" << others.size() << "didn't line up";
+        return exactEdge(mine,edge,false,references,room);
+    };
+    const QList<Shot> last{{0,1},{60,3},{66,4},{75,0},{77,5}}, over{{0,11},{65,3},{71,4}}, over2{{0,21},{65,3},{71,4}};
+    for (double off : {.5,1.9,4.,6.}) CHECK(near(ending(last,{{over,80},{over2,80}},75-off),75));
+    // A file can be a little longer than its picture, or stop a little sooner.
+    for (double more : {.1,.4}) CHECK(near(ending(last,{{over,80,more},{over2,80}},73),75));
+    CHECK(near(ending(last,{{over,79.6},{over2,80}},73),75));
+    CHECK(!ending(last,{{over,80,.6},{over2,80}},73) && !ending(last,{{over,79.4},{over2,80}},73));
+    // Without its last seconds of picture, a file shows nothing, such as an unfinished download that is as long as it will be.
+    CHECK(!ending(last,{{over,78,2},{over2,80}},71) && near(ending(last,{{over,80},{over2,80}},71),75));
+    // One file isn't enough, also when another episode goes on in black. That one doesn't speak against two files, though.
+    const QList<Shot> on{{0,31},{65,3},{71,4},{80,0},{82,35}};
+    CHECK(!ending(last,{{over,80}},73) && !ending(last,{{over,80},{on}},73) && near(ending(last,{{over,80},{over2,80},{on}},73),75));
+    // Files that stop too early, such as unfinished downloads, don't agree on a cut. Here each one stops at another one.
+    const QList<Shot> cards{{0,1},{60,3},{66,4},{73,6},{75,0},{77,5}}, more{{0,11},{65,3},{71,4},{78,6}};
+    CHECK(!ending(cards,{{over,78},{more,80}},71) && near(ending(cards,{{more,80},{more,80}},71),75));
+    // If they do, an episode that goes on with the same picture shows that the credits aren't over.
+    const QList<Shot> goes{{0,31},{65,3},{71,4},{78,6},{88,37}};
+    CHECK(near(ending(cards,{{over,78},{over2,78}},71),73) && !ending(cards,{{over,78},{over2,78},{goes}},71));
+    // So does another picture in the last second of the card.
+    CHECK(!ending(last,{{over,80},{over2,80},{{{0,31},{65,3},{71,4},{79,36}}}},72) && near(ending(last,{{over,80},{over2,80}},72),75));
+    // Of two cuts, it's the one next to the end of the files, not one in the scene after it.
+    CHECK(near(ending({{0,1},{60,3},{66,4},{74.6,6},{75,5}},{{over,79.65},{over2,79.65}},73),74.6));
+    // When the files stop before the cut, the picture has to stay the same until then.
+    const auto rolling=[](int look, double later) { return QList<Shot>{{0,look},{60+later,3},{66+later,4,moves},{75+later,0}}; };
+    CHECK(!ending(rolling(1,0),{{rolling(11,5),79.6},{rolling(21,5),79.6}},73) && near(ending(last,{{over,79.6},{over2,79.6}},73),75));
+    // After black, the cut can be in the next scene.
+    const QList<Shot> faded{{0,1},{60,3},{66,4},{73,0},{75,5}}, black{{0,11},{65,3},{71,4},{78,0}};
+    CHECK(!ending(faded,{{black,80},{black,80}},72.5));
+    // It never grows into the segment next to it.
+    CHECK(!ending(last,{{over,80},{over2,80}},73,{-1e9,74.9}) && near(ending(last,{{over,80},{over2,80}},73,{-1e9,75.1}),75));
     return 0;
 }
 
@@ -826,6 +869,58 @@ int main(int argc,char **argv) {
         CHECK(saved.themes.size()==2);
         for (const auto &theme : saved.themes)
             for (const auto &place : theme.member(own)->places) CHECK(!place.exact.second || qAbs(place.exact.first-begins(0))>4);
+    }
+    // The sound of an ending fades out on a still card. The first episode goes on with a scene after it, and the files of the
+    // others are over then.
+    {
+        const auto credits=music(32,780)+QByteArray(3*22050,0);
+        constexpr int whole=400;
+        const auto begins=[](int i) { return i ? 315+5*i : 310; };
+        const auto length=[&](int i) { return i ? begins(i)+35 : whole; };
+        const auto sound=dir.filePath("still.wav");
+        QStringList all;
+        for (int i=0; i<3; ++i) {
+            auto bytes=music(length(i),300+i);
+            bytes.replace(begins(i)*22050,credits.size(),credits);
+            CHECK(write(sound,bytes));
+            const auto during=[](double from, double to) { return QString(":enable=gte(t\\,%1)*lt(t\\,%2)").arg(from-.02).arg(to-.02); };
+            const char *scenes[]{"x=0:y=0:w=64:h=32","x=0:y=32:w=64:h=32","x=16:y=0:w=32:h=64"};
+            const auto box=[](const char *area) { return QString("drawbox=%1:color=white:t=fill").arg(area); };
+            all << QString("Still S01E0%1.mkv").arg(i+1);
+            const QStringList filters{box(scenes[i])+during(150,begins(i)),box("x=0:y=16:w=64:h=32")+during(begins(i),begins(i)+15),
+                box("x=0:y=0:w=32:h=64")+during(begins(i)+15,begins(i)+35),box(scenes[i])+during(begins(i)+37,whole+1)};
+            CHECK(execute("ffmpeg",{"-nostdin","-loglevel","error","-f","lavfi","-i","color=black:s=64x64:r=25:d="+QString::number(length(i)),
+                "-i",sound,"-vf",filters.join(','),"-map","0:v","-map","1:a","-c:v","mpeg2video","-c:a","pcm_s16le",dir.filePath(all.last())})==0);
+        }
+        const auto stops=[&](const QStringList &files, const QString &cache, bool atCut, const QString &folder={}) {
+            const auto found=analyze(dir.filePath(folder+files[0]),{1,0,1,""},whole,files,dir.filePath(cache),generation,1);
+            for (const auto &s : found) qInfo() << "Still" << s.span << s.startCut << s.endCut << "until" << begins(0)+35;
+            if (found.size()!=1 || found[0].kind!=Kind::Outro) return false;
+            const double end=found[0].span.second;
+            return atCut ? found[0].endCut && qAbs(end-begins(0)-35)<.001 : !found[0].endCut && end>begins(0)+30 && end<begins(0)+34.8;
+        };
+        CHECK(stops(all,"still-cache",true));
+        // The second one with a dub, and only the sound of the third one: that's the picture of one other episode.
+        const QString dub="Still S01E02 - dub.mkv", heard="Still S01E03.wav";
+        CHECK(QFile::copy(dir.filePath(all[1]),dir.filePath(dub)));
+        CHECK(execute("ffmpeg",{"-nostdin","-loglevel","error","-i",dir.filePath(all[2]),"-vn","-c:a","copy",dir.filePath(heard)})==0);
+        CHECK(stops({all[0],all[1],dub,heard},"still-dub-cache",false));
+        // Copies of a file without a number are one episode too, also from another encoder.
+        CHECK(QDir(dir.path()).mkdir("still"));
+        const QStringList films{"One.mkv","Two.mkv","Copy.mkv","Encoded.mkv","Three.wav"};
+        for (int i : {0,1,2,4}) CHECK(QFile::copy(dir.filePath(i==4 ? heard : all[qMin(i,1)]),dir.filePath("still/"+films[i])));
+        CHECK(execute("ffmpeg",{"-nostdin","-loglevel","error","-i",dir.filePath(all[1]),"-c:v","copy","-c:a","mp2","-ar","22050",dir.filePath("still/"+films[3])})==0);
+        CHECK(stops(films,"still-films-cache",false,"still/"));
+        // The third one stops in the middle of the card, because it's damaged or still being downloaded. What there is of it
+        // says how long it is, or how long it should be.
+        CHECK(QDir(dir.path()).mkdir("early") && QDir(dir.path()).mkdir("part"));
+        for (const auto &folder : {QString("early/"),QString("part/")})
+            for (int i : {0,1}) CHECK(QFile::copy(dir.filePath(all[i]),dir.filePath(folder+all[i])));
+        CHECK(execute("ffmpeg",{"-nostdin","-loglevel","error","-i",dir.filePath(all[2]),"-t",QString::number(length(2)-4),"-c","copy",dir.filePath("early/"+all[2])})==0);
+        CHECK(stops(all,"still-early-cache",false,"early/"));
+        QFile part(dir.filePath("part/"+all[2]));
+        CHECK(QFile::copy(dir.filePath(all[2]),part.fileName()) && part.resize(part.size()*98/100));
+        CHECK(stops(all,"still-part-cache",false,"part/"));
     }
     // Three episodes match each other only 10 seconds after an opening starts, and two more have that start. The picture
     // still gives both edges. The fingerprints are made up, and there are other cuts next to those of the opening.
