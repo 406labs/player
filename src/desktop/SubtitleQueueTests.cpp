@@ -4,6 +4,7 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QProcess>
+#include <QScopeGuard>
 #include <QSettings>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -154,6 +155,15 @@ int main(int argc, char **argv) {
         titles.sort();
         return titles;
     };
+    // A failed check alone doesn't tell what went wrong with a video.
+    bool passed = false;
+    const auto report = qScopeGuard([&] {
+        if (passed) return;
+        for (const auto &row : queue.rows()) {
+            const auto video = row.toMap();
+            qCritical().noquote() << "  " << video["name"].toString() << video["state"].toString() << video["note"].toString() << saved(video["file"].toString());
+        }
+    });
     const auto leftovers = [] { return QDir(QDir::tempPath()).entryList(QDir::AllEntries | QDir::NoDotAndDotDot); };
     const auto forget = [&](const QString &video) { return PlaybackStore().save(video, {}); };
     SubtitleQueue::Choice choice;
@@ -448,5 +458,6 @@ int main(int argc, char **argv) {
     refusing.add({japanese}, choice);
     CHECK(until([&] { return !refusing.active(); }) && refusing.items().first().state == State::Failed && saved(japanese).isEmpty());
     CHECK(until([&] { return leftovers().isEmpty(); }));
+    passed = true;
     return 0;
 }
