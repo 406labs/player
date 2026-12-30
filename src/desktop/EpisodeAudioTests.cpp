@@ -1,6 +1,7 @@
 #include "MediaProcess.h"
 #include "SegmentSearch.h"
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QDataStream>
 #include <QDir>
 #include <QFile>
@@ -8,6 +9,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRandomGenerator>
+#include <QRegularExpression>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -1123,6 +1125,179 @@ int main(int argc,char **argv) {
         for (const auto &s : found) qInfo() << "Cuts" << s.span << s.startCut << s.endCut << "from" << begins(3);
         CHECK(found.size()==1 && found[0].startCut && found[0].endCut);
         CHECK(qAbs(found[0].span.first-begins(3))<.001 && qAbs(found[0].span.second-begins(3)-72.4)<.001);
+    }
+    // Saved by 1.13.0, with edges that the picture hadn't decided. They still have the time from the sound, and get one more
+    // look with the rules of today.
+    {
+        const auto name=[](int i) { return QString("Again S01E0%1.mkv").arg(i); };
+        const auto begins=[](int i) { return 50.+2*i; };
+        auto folder=dir.filePath("again-cache");
+        Words opening;
+        for (int i=0; i<578; ++i) opening << random.generate();
+        QStringList all;
+        QHash<int,Words> sounds;
+        // The picture of the last one goes on after the opening, so it can't show where that ends. All share another one from
+        // 165 to 190 seconds.
+        for (int i : {1,2,3,4,9}) {
+            const char *scenes[]{"x=0:y=0:w=64:h=32","x=0:y=32:w=64:h=32","x=16:y=0:w=32:h=64","x=0:y=16:w=64:h=32","x=16:y=16:w=32:h=32"};
+            const auto box=[](double from, double to, const char *area) {
+                return QString("drawbox=%1:color=white:t=fill:enable=gte(t\\,%2)*lt(t\\,%3)").arg(area).arg(from-.02).arg(to-.02);
+            };
+            const double from=begins(i), to=i==9 ? 165 : from+72.4;
+            all << name(i);
+            CHECK(execute("ffmpeg",{"-nostdin","-loglevel","error","-f","lavfi","-i","color=black:s=64x64:r=25:d=200","-vf",
+                QStringList{box(0,from,scenes[i%5]),box(from,to,"x=0:y=0:w=32:h=64"),box(to,165,scenes[(i+1)%5]),
+                            box(165,190,"x=32:y=0:w=32:h=64"),box(190,200,scenes[(i+2)%5])}.join(','),
+                "-c:v","mpeg2video",dir.filePath(name(i))})==0);
+            Words words;
+            for (int j=0; j<1600; ++j) words << random.generate();
+            const int at=qRound((from+.3-midpoint)/step);
+            for (int j=0; j<578; ++j) words[at+j]=opening[j];
+            CHECK(!keep(folder,name(i),words,200).isEmpty());
+            sounds[i]=words;
+        }
+        QList<QList<Segment>> reports;
+        std::function<void()> meanwhile;
+        const auto play=[&](int i=3) {
+            reports.clear();
+            return analyze(dir.filePath(name(i)),{1,0,1,""},200,all,folder,generation,1,0,[&](const QList<Segment> &found, bool settled) {
+                reports << found;
+                if (settled && meanwhile) meanwhile();
+            });
+        };
+        // What is saved about the opening of an episode, after a change.
+        const auto saved=[&](const std::function<void(Place &)> &change={}, int i=3) {
+            const auto own=Recording::fromFile(dir.filePath(name(i)),{1,0,1,""},200);
+            Library library(folder,episodeOf(own.path,{}));
+            Place place;
+            for (auto &theme : library.themes)
+                for (auto &member : theme.members) if (member.source.sameFile(own)) {
+                    if (change) { change(member.places.first()); library.save(theme); }
+                    place=member.places.first();
+                }
+            return place;
+        };
+        // 1.13.0 didn't save any rules.
+        const auto older=[&](bool start, bool end, int i=3) {
+            saved([&](Place &p) { if (start) p.exact.first=p.span.first; if (end) p.exact.second=p.span.second; },i);
+            for (const auto &item : QDir(folder).entryInfoList({"*.theme"})) {
+                QFile file(item.filePath());
+                if (!file.open(QIODevice::ReadOnly)) return false;
+                auto text=QString::fromUtf8(file.readAll());
+                file.close();
+                static const QRegularExpression rules("\"rules\":\\d+,");
+                if (!text.contains(rules) || !file.open(QIODevice::WriteOnly|QIODevice::Truncate) || file.write(text.remove(rules).toUtf8())<0) return false;
+            }
+            return !saved({},i).rules;
+        };
+        const Span cuts{begins(3),begins(3)+72.4};
+        const auto near=[](Span a, Span b) { return qAbs(a.first-b.first)<.001 && qAbs(a.second-b.second)<.001; };
+        const auto is=[&](const QList<Segment> &found, Span span, bool start=true, bool end=true) {
+            const bool ok=found.size()==1 && near(found[0].span,span) && found[0].startCut==start && found[0].endCut==end;
+            if (!ok) for (const auto &s : found) qCritical() << "Again" << s.span << s.startCut << s.endCut << "instead of" << span;
+            return ok;
+        };
+        CHECK(is(play(),cuts) && saved().rules==edgeRules);
+        const auto sound=saved().span;
+        CHECK(!near(sound,cuts) && qAbs(sound.first-cuts.first)<1 && qAbs(sound.second-cuts.second)<1);
+        const auto view=[&](int i) {
+            const auto path=QDir(folder).canonicalPath();
+            return QDir(path).filePath(QCryptographicHash::hash(QFileInfo(dir.path()).canonicalFilePath().toUtf8()+'/'+name(i).toUtf8(),QCryptographicHash::Sha256).toHex().left(24)+".views");
+        };
+        // The picture doesn't show where this one ends.
+        const auto unclear=[&] { return play(9).size()==1 && reports.last()[0].startCut && !reports.last()[0].endCut; };
+        CHECK(unclear());
+        for (int i : {1,2,3,4,9}) CHECK(QFile::exists(view(i)));
+        // Both edges, and the files of the others are gone. Until it's done, the saved times count.
+        for (int i : {1,2,4,9}) CHECK(QFile::rename(dir.filePath(name(i)),dir.filePath("away "+name(i))));
+        CHECK(older(true,true) && is(play(),cuts) && is(reports.first(),sound,false,false) && saved().rules==edgeRules);
+        // An edge that the picture had decided stays, whatever it would be today.
+        const Span decided{cuts.first+.1,cuts.second};
+        saved([&](Place &p) { p.exact.first=decided.first; });
+        CHECK(older(false,true) && is(play(),decided) && near(saved().exact,decided));
+        saved([&](Place &p) { p.exact=cuts; });
+        CHECK(older(false,false) && is(play(),cuts) && !saved().rules);
+        // It happens once for each version of the rules. A later version of Player has checked more.
+        for (int rules : {edgeRules,edgeRules+1}) {
+            saved([&](Place &p) { p.exact=sound; p.rules=rules; });
+            CHECK(is(play(),sound,false,false) && saved().rules==rules);
+        }
+        // With the pictures of fewer episodes, it waits. That reads no video, neither its own nor one that is there again.
+        for (int i : {1,2,4,9}) CHECK(QFile::rename(dir.filePath("away "+name(i)),dir.filePath(name(i))));
+        const auto gone=[&](const QString &file) { return QFile::rename(file,file+".gone"); };
+        const auto back=[&](const QString &file) { return (!QFile::exists(file) || QFile::remove(file)) && QFile::rename(file+".gone",file); };
+        CHECK(gone(view(1)) && gone(view(3)) && gone(view(9)) && older(true,true));
+        CHECK(is(play(),sound,false,false) && !saved().rules && !QFile::exists(view(1)) && !QFile::exists(view(3)));
+        // It doesn't count as less to compare only because their fingerprints are gone too.
+        const auto prints=QDir(folder).entryList({"*.1-*.print","*.9-*.print"});
+        CHECK(prints.size()==2);
+        for (const auto &print : prints) CHECK(gone(QDir(folder).filePath(print)));
+        CHECK(is(play(),sound,false,false) && !saved().rules && !QFile::exists(view(3)));
+        for (const auto &print : prints) CHECK(back(QDir(folder).filePath(print)));
+        CHECK(back(view(1)) && back(view(9)) && is(play(),cuts) && QFile::exists(view(3)) && back(view(3)));
+        // With enough pictures for the check, it doesn't read that of a nearer episode either.
+        CHECK(gone(view(1)) && older(true,true) && is(play(),cuts) && !QFile::exists(view(1)) && back(view(1)));
+        // The file goes away, or another one is opened, before it's done. Nothing is saved, and the next time counts.
+        CHECK(older(true,true));
+        meanwhile=[&] { QFile::rename(dir.filePath(name(3)),dir.filePath("away "+name(3))); };
+        CHECK(is(play(),sound,false,false));
+        CHECK(QFile::rename(dir.filePath("away "+name(3)),dir.filePath(name(3))) && !saved().rules && near(saved().exact,sound));
+        meanwhile=[&] { generation=2; };
+        CHECK(play().isEmpty() && !saved().rules && near(saved().exact,sound));
+        meanwhile={};
+        generation=1;
+        CHECK(is(play(),cuts) && saved().rules==edgeRules);
+        // A second Player that runs at the same time still has the old data and saves that. Then it gets another look.
+        CHECK(older(true,true));
+        Library second(folder,episodeOf(dir.filePath(name(3)),{}));
+        CHECK(is(play(),cuts) && second.themes.size()==1);
+        second.save(second.themes.first());
+        CHECK(near(saved().exact,sound) && !saved().rules && is(play(),cuts) && saved().rules==edgeRules);
+        // The picture doesn't show it today either. That was the one more look.
+        CHECK(older(false,false,9) && unclear() && saved({},9).rules==edgeRules);
+        // A new segment is compared first, although it comes later in the episode.
+        CHECK(older(true,true));
+        const auto before=sounds;
+        const auto themes=QDir(folder).entryList({"*.theme"});
+        Words closing;
+        for (int j=0; j<198; ++j) closing << random.generate();
+        for (int i : {1,2,3,4,9}) {
+            for (int j=0; j<198; ++j) sounds[i][qRound((165.3-midpoint)/step)+j]=closing[j];
+            CHECK(!keep(folder,name(i),sounds[i],200).isEmpty());
+        }
+        const auto both=play();
+        CHECK(both.size()==2 && near(both[0].span,cuts) && near(both[1].span,{165,190}));
+        const auto first=std::find_if(reports.cbegin(),reports.cend(),[](const QList<Segment> &found) { return found.size()==2 && found[1].endCut; });
+        CHECK(first!=reports.cend() && near(first->first().span,sound));
+        for (int i : {1,2,3,4,9}) CHECK(!keep(folder,name(i),before[i],200).isEmpty());
+        for (const auto &file : QDir(folder).entryList({"*.theme"})) if (!themes.contains(file)) CHECK(QFile::remove(QDir(folder).filePath(file)));
+        // The others have another picture here now. Then its own cut alone doesn't move it.
+        CHECK(older(true,true));
+        for (int i : {1,2,4,9}) {
+            QFile file(view(i));
+            CHECK(file.open(QIODevice::ReadWrite));
+            auto object=QJsonDocument::fromJson(file.readAll()).object();
+            QJsonArray turned;
+            for (const auto &item : object["views"].toArray()) {
+                auto one=item.toObject();
+                auto frames=QByteArray::fromBase64(one["frames"].toString().toLatin1());
+                for (char &c : frames) c=char(255-uchar(c));
+                one["frames"]=QString::fromLatin1(frames.toBase64());
+                turned.append(one);
+            }
+            object["views"]=turned;
+            CHECK(file.resize(0) && file.seek(0) && file.write(QJsonDocument(object).toJson(QJsonDocument::Compact))>0);
+        }
+        CHECK(is(play(),sound,false,false) && saved().rules==edgeRules);
+        // Only two others, and a copy of one of them under another number. The copy was never compared, so nothing is missing.
+        folder=dir.filePath("again-copies");
+        all={name(1),name(2),name(3),name(8)};
+        CHECK(QFile::copy(dir.filePath(name(2)),dir.filePath(name(8))));
+        sounds[8]=sounds[2]=before[2];
+        sounds[8][0]^=1;
+        for (int i : {1,2,3,8}) CHECK(!keep(folder,name(i),i==8 ? sounds[8] : before[i],200).isEmpty());
+        CHECK(is(play(),cuts) && !QFile::exists(view(8)));
+        CHECK(older(true,true) && is(play(),cuts) && saved().rules==edgeRules);
     }
     // One channel is the inverse of the other, which mono silences. Its fingerprint still matches
     // the theme that the other episodes taught.

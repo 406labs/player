@@ -134,8 +134,12 @@ void Segments::assume(const QString &path, const QList<Segment> &known) {
 void Segments::receive(const QList<Segment> &segments, bool settled) {
     latest = segments;
     if (settled && found != segments) {
-        for (const auto &segment : segments) if (!found.contains(segment)) correct(segment);
-        found = segments;
+        auto now = segments;
+        for (auto &segment : now) {
+            if (waits(segment)) segment = playing;
+            else if (!found.contains(segment)) correct(segment);
+        }
+        found = now;
         emit rangesChanged();
     }
     update();
@@ -251,6 +255,11 @@ bool Segments::correct(const Segment &segment) {
     return true;
 }
 
+// Better times never take away a button that shows. They wait until they have it too, or until playback has left the old ones.
+bool Segments::waits(const Segment &segment) const {
+    return current && same(playing, segment) && plays(playing, false) && !plays(segment, false);
+}
+
 void Segments::update() {
     if (delay != player.audioDelay) {
         delay = player.audioDelay;
@@ -264,7 +273,7 @@ void Segments::update() {
     }
     // Only a new mark waits for the others. One that plays doesn't, and neither do better times for one that is there.
     for (const auto &segment : std::as_const(latest)) {
-        if (found.contains(segment)) continue;
+        if (found.contains(segment) || waits(segment)) continue;
         if (!correct(segment)) {
             if (!plays(segment, true)) continue;
             found << segment;
