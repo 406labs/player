@@ -1,0 +1,93 @@
+#pragma once
+// The window's thread never asks a drive about a media file itself, since one that doesn't answer would freeze the
+// window. It asks here instead, and goes on without the answer when that takes too long.
+#include <QCoreApplication>
+#include <QElapsedTimer>
+#include <QSemaphore>
+#include <QThreadPool>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <type_traits>
+#include <utility>
+
+// One thing to find out about files, for one owner. Asking again drops the question before, so a late answer
+// about an old file never arrives. Only the window's thread asks.
+class DriveQuestion {
+public:
+    // How long the window waits for answers, in milliseconds. A healthy drive needs far less, so what follows an answer
+    // happens at once and in order. A later one arrives through the event loop. Tests set 0, which never waits.
+    static inline int patience = 100;
+    // Runs in the thread that is about to ask. Tests hold it up there, as a silent drive would.
+    static inline std::function<void()> asking;
+
+    DriveQuestion() = default;
+    DriveQuestion(const DriveQuestion &) = delete;
+    DriveQuestion &operator=(const DriveQuestion &) = delete;
+
+    // Work runs in another thread, so it may only use what it has a copy of. Done gets its result in this thread.
+    template<typename Work, typename Done>
+    void ask(Work work, Done done) { start(std::move(work), std::move(done), true); }
+    // For more than a quick look, such as reading a folder. The answer always arrives through the event loop.
+    template<typename Work, typename Done>
+    void askLater(Work work, Done done) { start(std::move(work), std::move(done), false); }
+    void drop() { current.reset(); }
+    bool waiting() const { return bool(current); }
+
+private:
+    template<typename Work, typename Done>
+    void start(Work work, Done done, bool wait) {
+        struct Reply {
+            std::optional<std::invoke_result_t<Work>> answer;
+            QSemaphore ready;
+            // Only for the window's thread: whether it stopped waiting, and whether it took the answer.
+            bool late = false, taken = false;
+        };
+        const auto reply = std::make_shared<Reply>();
+        const auto deliver = [this, reply, done = std::move(done), token = std::weak_ptr<char>(current = std::make_shared<char>())] {
+            if (std::exchange(reply->taken, true)) return;
+            if (reply->late) --unanswered;
+            // Nobody waits for it any more, and then this question may be gone too.
+            if (token.expired()) return;
+            current.reset();
+            done(std::move(*reply->answer));
+        };
+        threads().start([reply, work = std::move(work), deliver, app = QCoreApplication::instance()]() mutable {
+            if (asking) asking();
+            reply->answer.emplace(work());
+            reply->ready.release();
+            QMetaObject::invokeMethod(app, std::move(deliver), Qt::QueuedConnection);
+        });
+        if (!wait) return;
+        if (answered(reply->ready)) { deliver(); return; }
+        reply->late = true;
+        ++unanswered;
+    }
+    // One action waits that long in all, however many questions it asks. And while a drive still owes an answer,
+    // nobody waits for the next one.
+    static bool answered(QSemaphore &ready) {
+        const qint64 left = patience - waited / 1000000;
+        if (unanswered || left <= 0) return false;
+        if (!waited) QMetaObject::invokeMethod(QCoreApplication::instance(), [] { waited = 0; }, Qt::QueuedConnection);
+        QElapsedTimer clock;
+        clock.start();
+        const bool done = ready.tryAcquire(1, int(left));
+        waited += qMax<qint64>(1, clock.nsecsElapsed());
+        return done;
+    }
+    // Drives that don't answer keep these threads, and never one that something else needs.
+    static QThreadPool &threads() {
+        if (!pool) {
+            pool = new QThreadPool;
+            pool->setMaxThreadCount(64);
+            // They answer through the app, so it waits for them, as it does for its own threads.
+            qAddPostRoutine([] { delete std::exchange(pool, nullptr); });
+        }
+        return *pool;
+    }
+    static inline QThreadPool *pool = nullptr;
+    // In nanoseconds, since the event loop last had a turn.
+    static inline qint64 waited = 0;
+    static inline int unanswered = 0;
+    std::shared_ptr<char> current;
+};

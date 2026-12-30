@@ -47,7 +47,9 @@ public:
     static QStringList folderFiles(const QDir &directory);
     QStringList playbackFiles(const QFileInfo &current, QStringList files, bool audio) const;
     void opened(const QString &path, double duration, int bookmarkCount, const QString &chapter,
-                bool audio, const QString &trackTitle, const QString &artist);
+                bool audio, const QString &trackTitle, const QString &artist, const Volume &volume);
+    // Finds the drive of a folder. That waits for the drive, so it's for another thread.
+    std::function<Volume(const QString &)> volumeFinder() const { return volumeAt; }
     void updateProgress(const QString &path, double position, double duration, int bookmarkCount = 0,
                         const QString &chapter = {});
     QVariantList groups() const;

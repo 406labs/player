@@ -109,11 +109,9 @@ void LocalTranscription::setSource(const QString &video, bool hasVideo, double d
 }
 
 QString LocalTranscription::unavailable() const {
-    if (!QFileInfo(media).isFile()) return tr("Open a local video to generate subtitles.");
+    if (media.isEmpty()) return tr("Open a local video to generate subtitles.");
     if (audio.isEmpty()) return tr("Select an audio track with speech first.");
     if (audio.value("stream", -1).toInt() < 0) return tr("Can’t identify this audio stream. Select another track.");
-    const auto external = audio.value("external").toString();
-    if (!external.isEmpty() && !QFileInfo(external).isFile()) return tr("The selected audio file isn’t available.");
     return {};
 }
 

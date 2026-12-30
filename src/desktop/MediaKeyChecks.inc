@@ -24,9 +24,10 @@
             if (!QDir().mkpath(season) || !QFile::copy(originalFile, first) || !QFile::copy(originalFile, second) ||
                 !QDir().mkpath(base + "/Music") || !QFile::copy(QFileInfo(originalFile).dir().filePath("Season 2/Audio only.m4a"), song))
                 return false;
+            const Volume disk{drive, "Series", "smoke:keys"};
             const auto mounted = [&](bool connected) {
-                history.setVolumes([drive, connected] {
-                    return connected ? QList<Volume>{{drive, "Series", "smoke:keys"}} : QList<Volume>{};
+                history.setVolumes([disk, connected] {
+                    return connected ? QList<Volume>{disk} : QList<Volume>{};
                 });
             };
             mounted(true);
@@ -34,9 +35,9 @@
             record.position = 5;
             record.duration = 12;
             if (!PlaybackStore().save(first, record)) return false;
-            history.opened(first, 12, 0, {}, false, {}, {});
+            history.opened(first, 12, 0, {}, false, {}, {}, disk);
             history.updateProgress(first, 5, 12);
-            history.opened(song, 12, 0, {}, true, {}, {});
+            history.opened(song, 12, 0, {}, true, {}, {}, {});
             history.refresh();
             const auto lastVideo = [&] { return item("historyHome")->property("lastVideo").toString(); };
             if (!until("History knows the last video, also after audio", [&] { return lastVideo() == first; })) return false;
@@ -166,7 +167,7 @@
             // Another folder's video with the same title, removed and brought back.
             const auto twin = drive + "/Twin/Show S01E02.mkv";
             if (!QDir().mkpath(drive + "/Twin") || !QFile::copy(originalFile, twin)) return false;
-            history.opened(twin, 12, 0, {}, false, {}, {});
+            history.opened(twin, 12, 0, {}, false, {}, {}, disk);
             history.refresh();
             if (!until("a video with the same title in another folder is a different track", [&] {
                 return state.path == twin && state.title == "Show S01E02";
@@ -220,7 +221,7 @@
             })) return false;
             player.showHistory();
             // The key was for one entry. Without it, the video before it isn't what was asked for.
-            history.opened(twin, 12, 0, {}, false, {}, {});
+            history.opened(twin, 12, 0, {}, false, {}, {}, disk);
             history.refresh();
             media.continueLast();
             history.removeFolder(drive + "/Twin", false);
@@ -230,7 +231,7 @@
             // A drive that comes back at another mount point has the same entries under new paths.
             const auto moved = drive + "/Moved/Show S01E02.mkv";
             if (!QDir().mkpath(drive + "/Moved") || !QFile::copy(originalFile, moved)) return false;
-            history.opened(twin, 12, 0, {}, false, {}, {});
+            history.opened(twin, 12, 0, {}, false, {}, {}, disk);
             history.refresh();
             media.continueLast();
             if (!history.relocate(drive + "/Twin", drive + "/Moved")) return false;
@@ -258,7 +259,7 @@
             if (shown) { qCritical("FAIL a video that the key didn't ask for stays in the background"); return false; }
             player.showHistory();
             const auto offer = [&](const char *name, const QString &path) {
-                history.opened(path, 12, 0, {}, false, {}, {});
+                history.opened(path, 12, 0, {}, false, {}, {}, disk);
                 history.refresh();
                 return until(name, [&] { return state.resumable && state.path == path; }) && scansDone("History has read its folder");
             };

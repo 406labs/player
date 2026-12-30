@@ -1,7 +1,10 @@
 #pragma once
+#include "AudioDecoder.h"
 #include "AudioEqualizer.h"
 #include "DelayedSettings.h"
+#include "DriveQuestion.h"
 #include "Loudness.h"
+#include "MediaFile.h"
 #include "PlaybackStore.h"
 #include "Navigation.h"
 #include "SleepTimer.h"
@@ -11,6 +14,7 @@
 #include <QQuickImageProvider>
 #include <QMutex>
 #include <QCache>
+#include <QHash>
 #include <QSet>
 #include <QElapsedTimer>
 #include <QTemporaryDir>
@@ -126,6 +130,11 @@ public:
     void fail(QString message);
     Q_INVOKABLE void open(const QString &path);
     Q_INVOKABLE void openAt(const QString &path, double seconds);
+    // The file that's open, or History, stays until the drive has answered. Then opened runs, unless the file can't be
+    // opened or another one was chosen meanwhile.
+    void openAt(const QString &path, double seconds, const std::function<void()> &opened);
+    // Whether a file was chosen whose drive hasn't answered yet.
+    bool opening() const { return choosing.waiting(); }
     Q_INVOKABLE void showHistory();
     Q_INVOKABLE void reveal();
     // The time to mark or save. Right after a pause, position is still the last time mpv showed.
@@ -256,7 +265,7 @@ private:
     // The next track, loaded and paused in a silent player.
     struct Next {
         Deck *deck;
-        QString path;
+        MediaFile file;
         double start = 0, duration = 0, length = 0;
         // What the fades were made for.
         double ending = 0;
@@ -266,8 +275,8 @@ private:
         double margin = .6;
         // A cue is ready once the seek it sent has begun and playback restarted after it.
         bool loaded = false, cueing = false, sought = false, cued = false;
-        // Whether the current track has its fade out.
-        bool fading = false;
+        // Whether the current track has its fade out, and whether the file was still there after that.
+        bool fading = false, ready = false;
     };
     struct Tracks {
         QByteArray selection;
@@ -280,8 +289,11 @@ private:
     // mpv's result: negative when the file can't be loaded.
     int loadInto(Deck &deck, const QString &path, const QByteArray &options, const QByteArray &audio = "auto");
     // Before 0.42, mpv closes a file without a picture when it can't decode the first audio
-    // track. This opens it again with one it can, and returns false when there is none.
-    bool openAnotherTrack();
+    // track. This opens it again with one it can, and gives up when there is none.
+    void openAnotherTrack(int error);
+    // Back to History, because of mpv's error.
+    void giveUp(int error);
+    void closeFile();
     void silence(Deck &deck);
     void handleOther(Deck &deck, const mpv_event &event);
     // A read that waits for mpv can block the window for hundreds of milliseconds while a file opens.
@@ -311,7 +323,7 @@ private:
     void endBlend();
     void protectBlend(bool reorder);
     void useFirstDeck();
-    void beginFile(const QString &path);
+    void beginFile(const MediaFile &found);
     // The file about to open, if any. A measurement of any other file stops.
     void resetMedia(const QString &opening = {});
     bool rememberAspect = false;
@@ -323,6 +335,7 @@ private:
     void finishPlayback(double furthest = std::numeric_limits<double>::infinity());
     void applyTiming(bool audio, const QString &key);
     void restoreTracks();
+    void chooseTracks();
     int externalTrack(const QString &path) const;
     void stepFrame(bool back);
     // mpv seeks to the current frame when the decoder changes back. Its restart counts once mpv has
@@ -350,6 +363,8 @@ private:
     // Whether mpv has a video track or cover selected, which keeps a file open without sound.
     bool showsPicture() const;
     bool decoderStarts(int id) const;
+    // What FFmpeg found in the files with sound, while mpv could close this one for want of a decoder.
+    QHash<QString, QList<AudioStream>> streams;
     // Selects, remembers and announces the viewer's choice.
     bool pickTrack(bool audio, int id);
     void announceUndecodable(const QVariantMap &track);
@@ -370,7 +385,6 @@ private:
     int renderedSubtitleId = -1;
     bool clipEditing = false;
     bool completed = false;
-    unsigned scanId = 0;
     void seekTo(double seconds, bool forward, bool feedback = true);
     // How far mpv is with the latest seek. Each one has a number, so an answer to an earlier one is ignored.
     // While a seek is underway, a call that waits for mpv can hold up this thread until mpv gives up on
@@ -438,6 +452,7 @@ private:
     void placeSleepFade();
     void removeSleepFade();
     void openAdjacent(int direction);
+    void openEpisode(int index, const std::function<void()> &opened);
     Tracks listTracks(const mpv_node &tracks) const;
     void readTracks(const mpv_node &tracks);
     int level = 80, unmuted = 80;
@@ -479,6 +494,10 @@ private:
     double silentFrom = 0;
     PreviewImages *images;
     QString file;
+    // What its drive said about it when it opened. The record is only current until then.
+    MediaFile media;
+    // The file to open, the one to blend into, this file's tracks, and its folder.
+    DriveQuestion choosing, following, restoring, scanning;
     bool ready = false;
     QCache<qint64, QImage> thumbnails{48};
     QTimer refine;

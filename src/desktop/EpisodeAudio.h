@@ -22,7 +22,7 @@ struct Track {
     int stream = -1, ordinal = 0, count = 1;
     QString language;
 };
-QString dismissalKey(const QString &path);
+QString dismissalKey(const QString &path, qint64 size, qint64 modified);
 // Finds everything the episode shares with others, in order.
 // start is the timestamp playback counts this file from, as mpv reports it. progress gets what is known
 // so far. A short segment is only in it once no episode that is still to be read could speak against it.

@@ -21,9 +21,8 @@ static QString digest(const QByteArray &data) {
 static QString identityKey(const QString &path, qint64 size, qint64 modified) {
     return digest(path.toUtf8() + ":" + QByteArray::number(size) + ":" + QByteArray::number(modified));
 }
-QString dismissalKey(const QString &path) {
-    const QFileInfo info(path);
-    return "segments/dismissed/" + identityKey(path, info.size(), info.lastModified().toMSecsSinceEpoch());
+QString dismissalKey(const QString &path, qint64 size, qint64 modified) {
+    return "segments/dismissed/" + identityKey(path, size, modified);
 }
 
 QString normalized(QString tag) {

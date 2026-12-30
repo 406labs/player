@@ -159,6 +159,15 @@ if(BUILD_TESTING)
     add_executable(sleep-timer-tests SleepTimerTests.cpp SleepTimer.cpp SleepTimer.h)
     target_link_libraries(sleep-timer-tests PRIVATE Qt6::Core)
     add_test(NAME sleep-timer COMMAND sleep-timer-tests)
+    add_executable(drive-question-tests DriveQuestionTests.cpp DriveQuestion.h)
+    target_link_libraries(drive-question-tests PRIVATE Qt6::Core media-process)
+    add_test(NAME drive-question COMMAND drive-question-tests)
+    if(NOT WIN32)
+        # smoke.sh loads it into Player.
+        add_library(drive-watch SHARED DriveWatch.c)
+        set_target_properties(drive-watch PROPERTIES PREFIX "")
+        target_link_libraries(drive-watch PRIVATE ${CMAKE_DL_LIBS})
+    endif()
     add_executable(quitting-tests QuittingTests.cpp Quitting.h)
     target_link_libraries(quitting-tests PRIVATE Qt6::Core media-process)
     add_test(NAME quitting COMMAND quitting-tests)
@@ -264,7 +273,7 @@ if(BUILD_TESTING)
     add_test(NAME menu-bar COMMAND menu-bar-tests)
     set_tests_properties(menu-bar PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()
-add_executable(player-qt main.cpp AppIcon.cpp Playback.cpp Playback.h DelayedSettings.h PlaybackErrors.cpp PlaybackErrors.h History.cpp History.h Navigation.cpp Navigation.h ABLoop.cpp ABLoop.h
+add_executable(player-qt main.cpp AppIcon.cpp Playback.cpp Playback.h MediaFile.cpp MediaFile.h DriveQuestion.h DelayedSettings.h PlaybackErrors.cpp PlaybackErrors.h History.cpp History.h Navigation.cpp Navigation.h ABLoop.cpp ABLoop.h
     DesktopMedia.cpp DesktopMedia.h DesktopMenus.cpp DesktopMenus.h MenuBarStrip.cpp MenuBarStrip.h EditCommands.cpp EditCommands.h SingleInstance.cpp SingleInstance.h Quitting.h
     WindowPlacement.cpp WindowPlacement.h
     AudioWaveform.cpp AudioWaveform.h WaveformBuffer.h AudioDecoder.cpp AudioDecoder.h

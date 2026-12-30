@@ -63,6 +63,7 @@
 #include <QQuickRenderTarget>
 #include <QQuickWindow>
 #include <QQuickItem>
+#include <QScopeGuard>
 #include <QScreen>
 #include <QSemaphore>
 #include <QStyleHints>
@@ -200,6 +201,8 @@ struct SmokeUpdater final : QQmlPropertyMap {
 int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl &control,
              QQuickWindow &window, QQuickItem &root, Playback &player, const QString &output, int soakSeconds, int benchmark) {
     if (!control.initialize()) { qCritical("Cannot initialize the Qt Quick renderer"); return 2; }
+    // A busy computer can take longer than people should wait, and most checks expect a file to open at once.
+    DriveQuestion::patience = 10000;
     // An unmapped window gets no native resize event. Give Qt's popup overlay
     // the same bounds as the rendered scene so it can place and flip menus.
     auto *content = window.contentItem();
@@ -439,6 +442,10 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         };
         if (qEnvironmentVariableIsSet("PLAYER_QT_QUIT_TEST")) {
 #include "QuittingChecks.inc"
+            return true;
+        }
+        if (qEnvironmentVariableIsSet("PLAYER_QT_DRIVE_TEST")) {
+#include "DriveChecks.inc"
             return true;
         }
         if (qEnvironmentVariableIsSet("PLAYER_QT_TRANSLATION_TEST")) {

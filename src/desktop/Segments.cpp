@@ -150,7 +150,7 @@ void Segments::detect() {
     key = next;
     stream = audio.stream;
     const unsigned request = restart();
-    dismissalKey = EpisodeAudio::dismissalKey(path);
+    dismissalKey = EpisodeAudio::dismissalKey(path, player.media.size, player.media.modified);
     const QSettings settings;
     hidden = settings.value(dismissalKey, 0).toInt();
     breaks = settings.value(dismissalKey + "-breaks").toList();

@@ -128,17 +128,16 @@ void Loudness::setEnabled(bool value) {
 }
 
 double Loudness::storedGain() const {
-    if (stream < 0) return 0;
-    const auto levels = LoudnessScan::stored(current);
-    return levels && levels->contains(stream) ? LoudnessScan::gain(levels->value(stream)) : 0;
+    return stream >= 0 && levels.contains(stream) ? LoudnessScan::gain(levels.value(stream)) : 0;
 }
 
-double Loudness::opened(const QString &path, bool isVideo, int selected) {
+double Loudness::opened(const QString &path, bool isVideo, int selected, const QMap<int, double> &stored) {
     ramp.stop();
     settle.stop();
     current = path;
     video = isVideo;
     stream = selected;
+    levels = stored;
     playing = false;
     next.clear();
     done.clear();
@@ -172,9 +171,11 @@ void Loudness::setNext(const QString &path) {
 
 void Loudness::leaving(const QString &opening) {
     if (running != opening) cancel();
+    if (running.isEmpty()) looking.drop();
     ramp.stop();
     settle.stop();
     current.clear();
+    levels.clear();
     video = playing = false;
     stream = -1;
     target = applied = 0;
@@ -188,26 +189,36 @@ void Loudness::closed() {
 }
 
 void Loudness::refresh() {
-    if (!on) { cancel(); return; }
+    if (!on) {
+        looking.drop();
+        cancel();
+        return;
+    }
     // A file that is no longer current or next isn't worth reading to the end.
     if (!running.isEmpty()) {
         if (running != current && running != next) cancel();
         else return;
     }
+    looking.drop();
     if (!playing || settle.isActive()) return;
-    for (const auto &path : {video ? current : QString(), next}) {
-        if (path.isEmpty() || done.contains(path) || LoudnessScan::stored(path)) continue;
-        launch(path);
-        return;
-    }
+    QStringList wanted;
+    for (const auto &path : {video ? current : QString(), next})
+        if (!path.isEmpty() && !done.contains(path)) wanted << path;
+    if (wanted.isEmpty()) return;
+    struct Found { QString path; std::optional<LoudnessScan::Snapshot> file; };
+    looking.ask([wanted]() -> Found {
+        // The file as it is before FFmpeg reads it, so a replacement can't take its levels.
+        for (const auto &path : wanted)
+            if (!LoudnessScan::stored(path)) return {path, LoudnessScan::snapshot(path)};
+        return {};
+    }, [this](const Found &found) { if (!found.path.isEmpty()) launch(found.path, found.file); });
 }
 
-void Loudness::launch(const QString &path) {
+void Loudness::launch(const QString &path, const std::optional<LoudnessScan::Snapshot> &file) {
     running = path;
     probing = true;
     ++runs;
-    // The file as it was before FFmpeg read it, so a replacement can't take its levels.
-    scanned = LoudnessScan::snapshot(path);
+    scanned = file;
     deadline.start();
     run("ffprobe", LoudnessScan::probeArguments(path));
     emit changed();
@@ -234,16 +245,20 @@ void Loudness::finished() {
         run("ffmpeg", LoudnessScan::measureArguments(running, streams));
         return;
     }
-    const auto levels = ok ? LoudnessScan::parseLevels(process->readAllStandardError(), streams) : QMap<int, double>{};
+    const auto measured = ok ? LoudnessScan::parseLevels(process->readAllStandardError(), streams) : QMap<int, double>{};
+    if (measured.isEmpty() || !scanned) return fail();
     // A file renamed, replaced or rewritten during the run keeps no level.
-    if (levels.isEmpty() || !scanned || LoudnessScan::snapshot(running) != scanned) return fail();
-    const auto path = std::exchange(running, QString());
-    deadline.stop();
-    done.insert(path);
-    LoudnessScan::store(*scanned, levels);
-    if (path == current && on && video) rampTo(storedGain());
-    emit changed();
-    refresh();
+    looking.ask([path = running, file = *scanned] { return LoudnessScan::snapshot(path) == file; }, [this, measured](bool same) {
+        if (!same) return fail();
+        const auto path = std::exchange(running, QString());
+        deadline.stop();
+        done.insert(path);
+        LoudnessScan::store(*scanned, measured);
+        if (path == current) levels = measured;
+        if (path == current && on && video) rampTo(storedGain());
+        emit changed();
+        refresh();
+    });
 }
 
 void Loudness::fail() {
@@ -255,6 +270,7 @@ void Loudness::fail() {
 
 void Loudness::cancel() {
     if (running.isEmpty()) return;
+    looking.drop();
     running.clear();
     deadline.stop();
     MediaExtraction::stop(process);

@@ -35,7 +35,7 @@
                 return screen() && showing("emptyHistoryOpen") && item("emptyHistoryOpen")->hasActiveFocus()
                     && !showing("historyOpen") && !showing("historyList") && !showing("historySearch");
             })) return false;
-            history.opened(originalFile, 12, 0, {}, false, {}, {});
+            history.opened(originalFile, 12, 0, {}, false, {}, {}, {});
             if (!until("the first entry replaces the empty screen and returns the keys to search", [&] {
                 return !screen() && showing("historyList") && showing("historyOpen") && item("historySearch")->hasActiveFocus();
             })) return false;

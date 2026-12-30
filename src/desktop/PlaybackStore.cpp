@@ -630,6 +630,16 @@ PlaybackRecord PlaybackStore::load(const QString &file) const {
     return record;
 }
 
+PlaybackRecord PlaybackStore::latest(const PlaybackRecord &record) const {
+    const auto data = decode(QSettings().value(record.storageKey).toByteArray());
+    if (data.isEmpty()) return record;
+    PlaybackRecord saved;
+    saved.loadedPath = record.loadedPath;
+    saved.storageKey = record.storageKey;
+    populate(saved, data);
+    return saved;
+}
+
 void PlaybackStore::populate(PlaybackRecord &record, const QJsonObject &data) {
     record.data = data;
     record.legacyResume = data.value("legacyResume").toDouble();
