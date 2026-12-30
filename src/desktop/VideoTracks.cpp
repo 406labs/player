@@ -148,6 +148,10 @@ void VideoTracks::add(const QString &subtitle, const QString &video, const Playb
     subtitles.append(fields);
 }
 
+bool VideoTracks::has(const QString &subtitle) const {
+    return std::any_of(subtitles.cbegin(), subtitles.cend(), [&](const QVariant &entry) { return samePath(entry.toMap()["external"].toString(), subtitle); });
+}
+
 void VideoTracks::read(QObject *owner, MediaProcess *&slot, DriveQuestion &asking, const QString &video, const PlaybackRecord &record, Done done) {
     MediaExtraction::run(owner, slot, "ffprobe", probeArguments(video), [&asking, video, record, done](const QByteArray &probe) {
         asking.ask([probe, video, record] { return parse(probe, video, record); }, done);

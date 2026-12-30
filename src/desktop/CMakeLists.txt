@@ -73,7 +73,7 @@ add_library(transcription-models STATIC TranscriptionModels.cpp ModelCatalog.cpp
 target_link_libraries(transcription-models PUBLIC Qt6::Network media-process job-folder)
 set_source_files_properties(ModelCatalog.cpp PROPERTIES COMPILE_DEFINITIONS "PLAYER_QT_VERSION=\"${PLAYER_QT_VERSION}\"")
 add_library(local-transcription STATIC LocalTranscription.cpp LocalTranslation.cpp TranslationCues.cpp SubtitleCreation.cpp SubtitleQueue.cpp SubtitleBatch.cpp
-    SubtitleTurn.h VideoTracks.cpp SystemMemory.cpp)
+    SubtitleTurn.h SubtitleWork.h VideoTracks.cpp SystemMemory.cpp)
 target_link_libraries(local-transcription PUBLIC transcription-models transcription-cues media-process language-detector)
 add_library(language-detector STATIC LanguageDetector.cpp LanguageModel.cpp LanguageDownload.cpp)
 target_link_libraries(language-detector PUBLIC transcription-models PRIVATE cld2)

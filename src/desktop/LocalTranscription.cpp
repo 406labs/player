@@ -45,6 +45,8 @@ QString helperFailure(const QString &code, const QString &likely) {
 struct LocalTranscription::Job {
     QString source, language, modelId;
     GeneratedSubtitle result;
+    // On its way to the owner.
+    std::optional<GeneratedSubtitle> ready;
     QJsonObject tuning;
     TranscriptionModels::File model, detector;
     int stream = -1;
@@ -59,13 +61,20 @@ struct LocalTranscription::Job {
 
 LocalTranscription::LocalTranscription(TranscriptionModels &catalog, const PlaybackRecord &record, Attach attach,
                                        QString helper, QString cache)
-    : models(catalog), record(record), attach(std::move(attach)),
+    : models(catalog), record(&record), attach(std::move(attach)),
       helper(helper.isEmpty() ? WhisperProtocol::executable() : helper),
       cache(cache.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + "/Transcriptions" : cache) {
     connect(qApp, &QCoreApplication::aboutToQuit, this, &LocalTranscription::clear);
 }
 
 LocalTranscription::~LocalTranscription() { stop(); }
+
+void LocalTranscription::serve(const PlaybackRecord &owned, Attach load) {
+    record = &owned;
+    attach = std::move(load);
+    // The owner before may never say whether it could load them.
+    if (job && job->ready) hand();
+}
 
 QString LocalTranscription::languageIssue(const QString &model, const QString &language) const {
     const auto *entry = models.find(model);
@@ -96,7 +105,7 @@ void LocalTranscription::setSource(const QString &video, bool hasVideo, double d
     }
     const auto path = hasVideo ? video : QString();
     if (media == path && audio == selected && duration == seconds && start == origin) return;
-    if (media != path || audio.value("trackId") != selected.value("trackId") ||
+    if (!samePath(media, path) || audio.value("trackId") != selected.value("trackId") ||
         audio.value("stream") != selected.value("stream") || audio.value("external") != selected.value("external")) {
         last = {};
         stop();
@@ -312,7 +321,7 @@ void LocalTranscription::decode() {
 }
 
 void LocalTranscription::reuse() {
-    const auto entries = record.generatedSubtitles();
+    const auto entries = record->generatedSubtitles();
     if (job->language == "auto") {
         job->result.detection = checksum({"samples-1", job->result.source, job->stream, QString::fromLatin1(job->model.sha)});
         for (const auto &entry : entries) {
@@ -366,17 +375,23 @@ void LocalTranscription::finish(const QString &language) {
 
 void LocalTranscription::publish(const GeneratedSubtitle &result) {
     check([this, result] {
-        attach(result, job->select, asking.expect([this, result](bool attached) {
-            if (!attached) { stop(tr("Couldn’t load the generated subtitles. Try again.")); return; }
-            last = result;
-            stop();
-            if (last.warning) {
-                message = tr("Some repeated lines couldn’t be checked and were kept.");
-                emit changed();
-            }
-            emit generated();
-        }));
+        job->ready = result;
+        hand();
     });
+}
+
+void LocalTranscription::hand() {
+    const auto result = *job->ready;
+    attach(result, job->select, asking.expect([this, result](bool attached) {
+        if (!attached) { stop(tr("Couldn’t load the generated subtitles. Try again.")); return; }
+        last = result;
+        stop();
+        if (last.warning) {
+            message = tr("Some repeated lines couldn’t be checked and were kept.");
+            emit changed();
+        }
+        emit generated();
+    }));
 }
 
 void LocalTranscription::show() {

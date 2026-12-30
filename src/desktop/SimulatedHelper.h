@@ -62,11 +62,16 @@ int simulate() {
         std::printf("{\"event\":\"done\",\"digest\":\"%s\"}\n", digest.constData());
         return 0;
     }
+    // Says that a job started, for tests that count them.
+    if (const auto log = qEnvironmentVariable("PLAYER_TEST_LOG"); !log.isEmpty()) {
+        QFile file(log);
+        CHECK(file.open(QFile::Append) && file.write(translate ? "t" : "w") == 1);
+    }
     std::puts(R"({"event":"progress","pass":1,"percent":20})");
     std::fflush(stdout);
     if (mode == (translate ? "wait-translate" : "wait")) QThread::sleep(beyondPatience);
     // Holds the job until the test says so.
-    if (const auto gate = qEnvironmentVariable("PLAYER_TEST_GATE"); !translate && !gate.isEmpty())
+    if (const auto gate = qEnvironmentVariable(translate ? "PLAYER_TEST_TRANSLATE_GATE" : "PLAYER_TEST_GATE"); !gate.isEmpty())
         for (int i = 0; i < patience * 100 && !QFile::exists(gate); ++i) QThread::msleep(10);
     if (translate) {
         if (mode == "fail-translate") {
