@@ -24,7 +24,7 @@ def check(root, name, *, library="15.0", player="15.0", install="@loader_path/..
     build(answer, library, "-dynamiclib", f"-Wl,-install_name,{install}", "-Wl,-headerpad_max_install_names")
     paths = [f"-Wl,-rpath,{rpath}"] if rpath else []
     build(contents / "MacOS/Player Dev", player, answer, "-Wl,-headerpad_max_install_names", *paths)
-    for helper in ("player-whisper", "player-translate"):
+    for helper in ("player-whisper", "player-translate", "PlayerMediaKey.app/Contents/MacOS/PlayerMediaKey"):
         build(contents / "Helpers" / helper, "15.0")
     if extension:
         build(contents / "PlugIns/PlayerThumbnails.appex/Contents/MacOS/PlayerThumbnails", "15.0")

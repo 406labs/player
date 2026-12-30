@@ -1,10 +1,12 @@
 #pragma once
 #include "MediaArtwork.h"
 
+#include "MediaCommand.h"
 #include <QElapsedTimer>
 #include <QImage>
 #include <QObject>
 #include <QString>
+#include <QVariantMap>
 #include <cmath>
 #include <functional>
 #include <memory>
@@ -12,8 +14,6 @@
 class Playback;
 class QWindow;
 class DesktopMedia;
-
-enum class MediaCommand { Play, Pause, Toggle, Previous, Next, Seek, Skip, Volume, Rate };
 
 struct DesktopMediaState {
     QString path;
@@ -24,6 +24,10 @@ struct DesktopMediaState {
     bool loaded = false, paused = false, video = false, previous = false, next = false;
     // Nothing is open, and Play continues the last video from History.
     bool resumable = false;
+    // The Play/Pause key continues the last video, which has this title. Where the system allows it, that
+    // also works while Player is closed.
+    bool continues = false;
+    QString lastVideo;
 
     // Whether Play/Pause does something, so the system may send the key here.
     bool playable() const { return loaded || resumable; }
@@ -47,7 +51,8 @@ struct DesktopMediaState {
     bool sameMetadata(const DesktopMediaState &other) const {
         return sameTrack(other) && resumable == other.resumable && title == other.title && video == other.video &&
             duration == other.duration && rate == other.rate && paused == other.paused && previous == other.previous &&
-            next == other.next && volume == other.volume && artwork.cacheKey() == other.artwork.cacheKey();
+            next == other.next && volume == other.volume && artwork.cacheKey() == other.artwork.cacheKey() &&
+            continues == other.continues && lastVideo == other.lastVideo;
     }
     // The system extrapolates from the last published timestamp during playback.
     bool jumped(double currentPosition, double elapsed) const {
@@ -76,12 +81,17 @@ public:
     DesktopMedia(Playback &player, QWindow &window, const Backend &create);
     ~DesktopMedia() override;
     void command(MediaCommand action, double value = 0);
+    // The key has opened Player, so the last video continues as soon as History can tell whether it's there.
+    void continueLast();
     double position() const;
+    // The last video, paused where it continues, or a state that isn't playable without one.
+    DesktopMediaState last() const;
 
 private:
     void refresh();
     void resume();
     void toggle();
+    void historyChanged();
     void requestArtwork(const QString &file, double seconds);
     Playback &player;
     QWindow &window;
@@ -90,5 +100,7 @@ private:
     QElapsedTimer clock;
     // The key has opened a video that hasn't loaded yet.
     bool showWhenLoaded = false;
+    // The last video in History when the key opened Player, while its folder is still being read.
+    QVariantMap awaited;
     std::unique_ptr<DesktopMediaBackend> backend;
 };

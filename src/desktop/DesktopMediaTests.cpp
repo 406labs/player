@@ -55,4 +55,11 @@ int main() {
     opened.loaded = true;
     opened.resumable = false;
     CHECK(!opened.sameTrack(waiting));
+    // What the key does once Player is closed is part of it too.
+    other = opened;
+    other.continues = true;
+    CHECK(other.sameTrack(opened) && !other.sameMetadata(opened));
+    opened = other;
+    other.lastVideo = "Episode 1";
+    CHECK(other.sameTrack(opened) && !other.sameMetadata(opened));
 }

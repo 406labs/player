@@ -1,18 +1,18 @@
 #include "DesktopMedia.h"
+#include "macos/MediaKeyLink.h"
 #include "macos/RemoteCommands.h"
 #include <QWindow>
-#include <vector>
 #import <AppKit/AppKit.h>
-#import <Foundation/Foundation.h>
 #import <IOKit/pwr_mgt/IOPMLib.h>
-#import <MediaPlayer/MediaPlayer.h>
 
 namespace {
 class MacMedia final : public DesktopMediaBackend {
-    struct Target { MPRemoteCommand *command; id token; };
-    std::vector<Target> targets;
+    DesktopMedia &controller;
+    DesktopMediaState state;
+    // Player reports to macOS by itself, or its helper does while the key also continues the last video.
+    NowPlaying own;
+    MediaKeyLink link;
     IOPMAssertionID assertion = kIOPMNullAssertionID;
-    bool active = false;
 
     void preventSleep(bool enabled) {
         if (enabled == (assertion != kIOPMNullAssertionID)) return;
@@ -28,26 +28,40 @@ class MacMedia final : public DesktopMediaBackend {
         }
     }
 
-public:
-    explicit MacMedia(DesktopMedia &controller) {
-        auto center = MPRemoteCommandCenter.sharedCommandCenter;
-        auto bind = [&](MPRemoteCommand *command, MediaCommand action) {
-            command.enabled = NO;
-            const RemoteCommandHandler handler = remoteCommandHandler(controller, action);
-            id token = [command addTargetWithHandler:^MPRemoteCommandHandlerStatus(MPRemoteCommandEvent *event) {
-                handler(action == MediaCommand::Seek
-                    ? ((MPChangePlaybackPositionCommandEvent *)event).positionTime : 0.);
-                return MPRemoteCommandHandlerStatusSuccess;
-            }];
-            targets.push_back({command, token});
+    static NSDictionary *describe(const DesktopMediaState &s, double position) {
+        return @{
+            @"title": s.title.toNSString(),
+            @"video": @(s.video),
+            @"paused": @(s.paused),
+            @"duration": @(s.duration),
+            @"position": @(position),
+            @"rate": @(s.rate),
+            @"previous": @(s.accepts(MediaCommand::Previous)),
+            @"next": @(s.accepts(MediaCommand::Next)),
+            @"seek": @(s.accepts(MediaCommand::Seek))
         };
-        bind(center.playCommand, MediaCommand::Play);
-        bind(center.pauseCommand, MediaCommand::Pause);
-        bind(center.togglePlayPauseCommand, MediaCommand::Toggle);
-        bind(center.previousTrackCommand, MediaCommand::Previous);
-        bind(center.nextTrackCommand, MediaCommand::Next);
-        bind(center.changePlaybackPositionCommand, MediaCommand::Seek);
     }
+
+    // Where the last video stopped is only known once it has been saved, so this asks each time.
+    NSDictionary *last() const {
+        const auto video = controller.last();
+        return video.playable() ? describe(video, video.position) : nil;
+    }
+
+    static NSString *helper(NSString *file) {
+        return [NSBundle.mainBundle.bundlePath stringByAppendingPathComponent:
+            [@"Contents/Helpers/PlayerMediaKey.app/Contents/" stringByAppendingString:file]];
+    }
+
+public:
+    explicit MacMedia(DesktopMedia &controller)
+        : controller(controller), own([&](MediaCommand action) { return remoteCommandHandler(controller, action); }),
+          link(helper(@"MacOS/PlayerMediaKey"), [NSBundle.mainBundle.bundleIdentifier ?: @"" stringByAppendingString:@".media-key"],
+               {[&controller](MediaCommand action, double value) { controller.command(action, value); },
+                // The state doesn't follow normal playback, so its position can be from long ago.
+                [this] { return state.loaded ? describe(state, this->controller.position()) : state.resumable ? last() : nil; },
+                [this] { return state.continues ? last() : nil; },
+                [this](NSDictionary *now) { own.report(now); }}) {}
 
     // Since macOS 14, an app in the background can only ask to become active, and macOS may refuse. Its
     // window can still go in front of the others. Opening an app that already runs has the system bring it
@@ -68,34 +82,11 @@ public:
 
     void publish(const DesktopMediaState &s, bool) override {
         preventSleep(s.inhibitSleep());
-        if (!s.playable() && !active) return;
-        active = s.playable();
-        auto center = MPRemoteCommandCenter.sharedCommandCenter;
-        center.playCommand.enabled = center.pauseCommand.enabled = center.togglePlayPauseCommand.enabled = active;
-        center.previousTrackCommand.enabled = s.accepts(MediaCommand::Previous);
-        center.nextTrackCommand.enabled = s.accepts(MediaCommand::Next);
-        center.changePlaybackPositionCommand.enabled = s.accepts(MediaCommand::Seek);
-        auto info = MPNowPlayingInfoCenter.defaultCenter;
-        if (!active) {
-            info.nowPlayingInfo = nil;
-            info.playbackState = MPNowPlayingPlaybackStateStopped;
-            return;
-        }
-        info.nowPlayingInfo = @{
-            MPMediaItemPropertyTitle: s.title.toNSString(),
-            MPMediaItemPropertyPlaybackDuration: @(s.duration),
-            MPNowPlayingInfoPropertyElapsedPlaybackTime: @(s.position),
-            MPNowPlayingInfoPropertyPlaybackRate: @(s.paused ? 0. : s.rate),
-            MPNowPlayingInfoPropertyDefaultPlaybackRate: @1.,
-            MPNowPlayingInfoPropertyMediaType: @(s.video ? MPNowPlayingInfoMediaTypeVideo : MPNowPlayingInfoMediaTypeAudio)
-        };
-        info.playbackState = s.paused ? MPNowPlayingPlaybackStatePaused : MPNowPlayingPlaybackStatePlaying;
+        state = s;
+        link.publish(s.continues, s.loaded);
     }
 
-    ~MacMedia() override {
-        publish({}, false);
-        for (auto &target : targets) [target.command removeTarget:target.token];
-    }
+    ~MacMedia() override { preventSleep(false); }
 };
 }
 

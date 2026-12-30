@@ -518,6 +518,9 @@ int main(int argc, char **argv) {
     args.addOption({"soak", "Repeat the headless playback stress test for at least this many seconds.", "seconds"});
     args.addOption({"benchmark", "Measure event-driven headless playback after a four-second warmup.", "seconds"});
     args.addOption({"settings", "Open Settings at launch."});
+#ifdef Q_OS_MACOS
+    args.addOption({"continue-last", "Continue the last video, like the Play/Pause key when it opens Player."});
+#endif
     if (dev) args.addOption({"copy-release-profile", "Replace Player Dev's settings and history with a copy of Player's."});
     args.addOption({"capture", "Save a smoke-test frame to this path.", "png"});
     args.addPositionalArgument("media", "Local media file.", "[media]");
@@ -849,6 +852,9 @@ int main(int argc, char **argv) {
     QObject::connect(window.get(), &QWindow::heightChanged, ui, fit);
     if (menuBar) QObject::connect(menuBar.get(), &QQuickItem::heightChanged, ui, fit);
     if (!media.isEmpty()) player.open(media);
+#ifdef Q_OS_MACOS
+    if (args.isSet("continue-last")) desktopMedia.continueLast();
+#endif
     std::unique_ptr<UiWatchdog> watchdog;
     const auto stallLog = qEnvironmentVariable("PLAYER_QT_STALL_LOG");
     if (!stallLog.isEmpty())

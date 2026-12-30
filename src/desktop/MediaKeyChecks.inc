@@ -44,10 +44,19 @@
             if (!scansDone("the Play/Pause key opens nothing in History by default") || !until("the system isn't offered the key", idle))
                 return false;
 
+            if (state.continues || !state.lastVideo.isEmpty()) { qCritical("FAIL with the setting off, the key doesn't open Player"); return false; }
+            media.continueLast();
+            if (!scansDone("with the setting off, a Player that the key opened shows History") || !player.path().isEmpty()) return false;
             qualityPrefs->setProperty("keyContinues", true);
             if (!until("with the setting on, the system is offered the last video, paused", [&] {
-                return state.resumable && state.title == "Show S01E01" && state.paused && state.video && !state.inhibitSleep();
+                return state.resumable && state.title == "Show S01E01" && state.paused && state.video && !state.inhibitSleep()
+                    && state.continues && state.lastVideo == "Show S01E01";
             })) return false;
+            const auto stopped = [&](const QString &path, double position) {
+                const auto last = media.last();
+                return last.resumable && last.paused && last.video && last.path == path && qAbs(last.position - position) < .01 && qAbs(last.duration - 12) < .5;
+            };
+            if (!stopped(first, 5)) { qCritical("FAIL the system can show where the last video stopped"); return false; }
             press();
             press(); // Still opening, so there's nothing to pause yet.
             if (!until("the key continues the last video where it stopped, with its folder's files", [&] {
@@ -57,6 +66,8 @@
             if (!until("the video that the key continues comes to the front", [&] { return shown == 1; })) return false;
             press();
             if (!until("with a video open, the key still pauses it", [&] { return player.paused && state.paused; })) return false;
+            media.command(MediaCommand::Pause);
+            if (!player.paused || !state.paused) { qCritical("FAIL a Pause key never plays a paused video"); return false; }
             if (shown != 1) { qCritical("FAIL a video that the key pauses stays where it is"); return false; }
             press();
             if (!until("the key plays it again", [&] { return !player.paused && !state.paused; })) return false;
@@ -80,6 +91,8 @@
             if (!until("back in History, the key has the same video again", [&] {
                 return state.resumable && state.title == "Show S01E01" && !player.loaded;
             }) || !scansDone("History has read its folders again")) return false;
+            media.command(MediaCommand::Pause);
+            if (!player.path().isEmpty()) { qCritical("FAIL a Pause key opens nothing in History"); return false; }
             if (withdrawn != offered || !state.resumable) {
                 qCritical("FAIL Player stays the app that played last while a video closes");
                 return false;
@@ -92,12 +105,13 @@
             press();
             if (!until("the key pauses and plays a song", [&] { return !player.paused && !state.paused; })) return false;
             if (shown) { qCritical("FAIL a song that the key plays stays in the background"); return false; }
+            if (state.lastVideo != "Show S01E01") { qCritical("FAIL closing Player during a song leaves the last video to the key"); return false; }
             player.showHistory();
             if (!until("after a song, the key still has the last video", [&] { return state.resumable && state.path == first; })) return false;
 
             history.updateProgress(first, 12, 12);
             if (!until("after a finished video, the key has the next one, like its card", [&] {
-                return state.resumable && state.title == "Show S01E02";
+                return state.resumable && state.title == "Show S01E02" && media.last().path == second && media.last().position == 0;
             })) return false;
             press();
             if (!until("the key plays the next video", [&] {
@@ -186,6 +200,7 @@
                 !until("the unplugged video stays in History without an error", [&] {
                     return idle() && player.error.isEmpty() && saved() == before;
                 })) return false;
+            media.continueLast();
             if (!until("the drive returns", [&] { return QDir().rename(base + "/unplugged", drive); })) return false;
             mounted(true);
             if (!until("the key works again once the drive is back", [&] { return state.resumable && lastVideo().endsWith(".mkv"); }))
@@ -193,6 +208,46 @@
 
             // The window waits for the video that the key asked for, so another one doesn't bring it forward.
             if (!scansDone("History has read the drive again")) return false;
+            if (!player.path().isEmpty()) { qCritical("FAIL a key that opened Player without the drive has no effect later"); return false; }
+
+            // The key opens Player, which can't tell yet whether the last video is there.
+            shown = 0;
+            history.refresh();
+            media.continueLast();
+            if (!player.path().isEmpty()) { qCritical("FAIL a key that opened Player waits for the last video's folder"); return false; }
+            if (!until("a key that opened Player continues the last video", [&] {
+                return player.loaded && !player.paused && player.path() == first && shown == 1;
+            })) return false;
+            player.showHistory();
+            // The key was for one entry. Without it, the video before it isn't what was asked for.
+            history.opened(twin, 12, 0, {}, false, {}, {});
+            history.refresh();
+            media.continueLast();
+            history.removeFolder(drive + "/Twin", false);
+            if (!until("a key that opened Player is forgotten once its video is removed from History", [&] {
+                return state.resumable && state.path == first;
+            }) || !scansDone("History has read the folder of the video before it") || !player.path().isEmpty()) return false;
+            // A drive that comes back at another mount point has the same entries under new paths.
+            const auto moved = drive + "/Moved/Show S01E02.mkv";
+            if (!QDir().mkpath(drive + "/Moved") || !QFile::copy(originalFile, moved)) return false;
+            history.opened(twin, 12, 0, {}, false, {}, {});
+            history.refresh();
+            media.continueLast();
+            if (!history.relocate(drive + "/Twin", drive + "/Moved")) return false;
+            if (!until("a key that opened Player continues a video that has moved with its folder", [&] {
+                return player.loaded && !player.paused && player.path() == moved;
+            })) return false;
+            player.showHistory();
+            history.removeFolder(drive + "/Moved", false);
+            if (!until("the first video is the last one again", [&] { return state.resumable && state.path == first; })) return false;
+            history.refresh();
+            media.continueLast();
+            player.open(song);
+            if (!until("a file that opens first stays open", [&] { return player.loaded && player.path() == song; }) ||
+                !scansDone("History has read the folders behind it") || player.path() != song) return false;
+            player.showHistory();
+            if (!until("the last video is back after it", [&] { return state.resumable && state.path == first; }) ||
+                !scansDone("History has read its folders once more")) return false;
             shown = 0;
             press();
             const bool asked = !player.path().isEmpty() && !player.loaded;
@@ -234,7 +289,8 @@
             if (!until("the key has the first video again", [&] { return state.resumable && state.path == first; })) return false;
 
             qualityPrefs->setProperty("keyContinues", false);
-            if (!until("turning the setting off gives the key back", idle)) return false;
+            if (!until("turning the setting off gives the key back", [&] { return idle() && !state.continues && state.lastVideo.isEmpty(); }))
+                return false;
             player.open(first);
             if (!until("a video is open with the setting off", [&] { return player.loaded && player.path() == first && state.loaded; })) return false;
             shown = 0;
