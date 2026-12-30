@@ -245,6 +245,7 @@ public:
                 if (!view) continue;
                 any = true;
                 if (auto reference = linedUp(*mine,*view,edge,start,other.later)) {
+                    reference->duration = other.print->source.duration;
                     references.append(*reference);
                     compared.append(other.print);
                 }
