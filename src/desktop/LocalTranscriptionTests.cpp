@@ -211,7 +211,9 @@ int main(int argc, char **argv) {
         if (i == 0) task.cancel();
         if (i == 1) task.setSource(video, true, 2, {english});
         if (i == 2) task.clear();
-        CHECK(idle() && !QFileInfo::exists(staged) && successes == 0);
+        CHECK(idle() && successes == 0);
+        // The files go once the helper has ended.
+        CHECK(until([&] { return !QFileInfo::exists(staged); }));
     }
     qunsetenv("PLAYER_TEST_WAIT");
     qputenv("PLAYER_TEST_EXIT", "1");

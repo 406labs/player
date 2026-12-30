@@ -277,7 +277,7 @@ void TranscriptionModels::stop(const QString &reason, const QString &elsewhere) 
         reply->deleteLater();
         reply = nullptr;
     }
-    WhisperProtocol::reap(std::exchange(probe, nullptr), this);
+    MediaExtraction::stop(probe);
     part.reset();
     staging.reset();
     failed = reason.isEmpty() ? QString() : replacing.isEmpty() ? active : replacing;

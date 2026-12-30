@@ -55,8 +55,10 @@ int simulate() {
         CHECK(writeFile(report, lowPriority() ? "low" : "normal"));
     const auto digest = QCryptographicHash::hash(readFile(job["model"].toString()), QCryptographicHash::Sha256).toHex();
     const bool translate = job["action"] == "translate";
-    std::printf("{\"event\":\"ready\",\"backend\":\"cpu\",\"family\":\"%s\"}\n", translate ? "index" : "turbo");
+    std::printf("{\"event\":\"ready\",\"backend\":\"cpu\",\"family\":\"%s\"}\n",
+                qPrintable(translate ? QStringLiteral("index") : job["family"].toString("turbo")));
     if (job["action"] == "probe") {
+        if (mode == "wait-probe") QThread::sleep(beyondPatience);
         std::printf("{\"event\":\"done\",\"digest\":\"%s\"}\n", digest.constData());
         return 0;
     }

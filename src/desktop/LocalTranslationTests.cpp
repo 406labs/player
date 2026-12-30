@@ -156,7 +156,8 @@ int main(int argc, char **argv) {
     models.remove("index");
     CHECK(models.resolve("index").path == modelFile);
     task.cancel();
-    CHECK(idle() && !QFileInfo::exists(jobFolder) && !count && readFile(file) == text);
+    CHECK(idle() && !count && readFile(file) == text);
+    CHECK(until([&] { return !QFileInfo::exists(jobFolder); }));
     qputenv("PLAYER_TEST_TRANSLATE", "malformed");
     task.start(external, "en", "es");
     CHECK(until(idle) && !task.error().isEmpty() && !count && !QFileInfo::exists(cache));
