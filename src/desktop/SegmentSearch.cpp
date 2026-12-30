@@ -270,6 +270,28 @@ QList<Search::Found> Search::segments(bool brief) const {
         }
         kept.append(best);
     }
+    // The longest find can miss the start of the segment, such as the logos of an opening, because only a few episodes
+    // have all the rest of it in the same way. Another find has that part then: it overlaps the longest one and starts
+    // before it. It counts when at least as many episodes share it, and most of those that have any of this. A scene
+    // before a segment isn't in that many, but two episodes can always share one. What starts in another segment is no
+    // part of this one. The end stays, as no segment in 18 shows needed the same there.
+    const auto alone = kept;
+    for (auto &k : kept) {
+        const auto own = k.span;
+        QList<const Found *> earlier;
+        int most = 0;
+        for (const auto &f : std::as_const(found)) {
+            if (overlap(f.span,own) <= edge) continue;
+            most = qMax(most,episodes(*f.theme));
+            if (f.span.first < own.first-edge) earlier.append(&f);
+        }
+        for (const auto *f : std::as_const(earlier)) {
+            const int with = episodes(*f->theme);
+            if (with >= qMax(3,episodes(*k.theme)) && 2*with > most && std::none_of(alone.cbegin(),alone.cend(),[&](const Found &other) {
+                return other.span != own && overlap(other.span,f->span) > edge;
+            })) k.span.first = qMin(k.span.first,f->span.first);
+        }
+    }
     std::sort(kept.begin(),kept.end(),[](const Found &a, const Found &b) { return a.span.first < b.span.first; });
     return kept;
 }
@@ -293,7 +315,8 @@ bool Search::undecided() const {
         if (const auto *member = subjectIn(theme))
             for (const auto &p : member->places)
                 if (length(theme.interval) >= longEnough && kindOf(p.span,subject.source.duration) != Kind::Break && !accepted(theme,*member,p) &&
-                    std::none_of(known.cbegin(),known.cend(),[&](const Found &f) { return inside(p.span,f.span); })) return true;
+                    // What other finds add to a segment doesn't settle the rest of it.
+                    std::none_of(known.cbegin(),known.cend(),[&](const Found &f) { return inside(p.span,subjectIn(*f.theme)->places[f.place].span); })) return true;
     return false;
 }
 }

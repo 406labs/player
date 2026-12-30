@@ -395,8 +395,9 @@ int main(int argc,char **argv) {
     // Saves the fingerprint of an episode that isn't there to be read.
     const auto keep=[&](const QString &folder, const QString &name, const Words &words, double duration) {
         const auto path=dir.filePath(name);
+        // A video that is there already stays, for its picture.
         QFile file(path);
-        if (!file.open(QIODevice::WriteOnly) || file.write("test")!=4) return QString();
+        if (!file.exists() && (!file.open(QIODevice::WriteOnly) || file.write("test")!=4)) return QString();
         file.close();
         Print print{Recording::fromFile(path,{1,0,1,""},duration),{{words,0,true}},true,{}};
         print.source.episode=episodeOf(path,{});
@@ -436,6 +437,41 @@ int main(int argc,char **argv) {
         const auto result = analyze(dir.filePath("Start S01E01.mp4"),{1,0,1,""},300,{},folder,generation,1);
         CHECK(result.size()==1 && result[0].kind==Kind::Intro);
         CHECK(late==40 ? qAbs(result[0].span.first-(late*step+midpoint))<.2 : result[0].span.first==0);
+    }
+
+    // Three episodes know an opening without its first 5 seconds, and its picture was compared there. Then two more show
+    // that this part belongs to it. The saved start is too late now, and the saved end stays.
+    for (int late : {0, 400}) {
+        const auto folder = dir.filePath("logos" + QString::number(late));
+        Words opening;
+        for (int i=0; i<578; ++i) opening << random.generate();
+        const auto name=[](int i) { return QString("Logos S01E0%1.mp4").arg(i); };
+        const auto put=[&](int i, int size, quint32 change) {
+            Words words;
+            for (int j=0; j<2400; ++j) words << random.generate();
+            for (int j=0; j<size; ++j) words[late+j] = opening[j] ^ (j<40 ? change : 0);
+            return !keep(folder,name(i),words,300).isEmpty();
+        };
+        const auto found=[&] { return analyze(dir.filePath(name(3)),{1,0,1,""},300,{},folder,generation,1); };
+        const auto near=[&](double time, int word) { return qAbs(time-(late+word)*step-midpoint)<1; };
+        CHECK(put(3,578,0x1f) && put(4,578,0x3e0) && put(5,578,0x7c00));
+        const auto part=found();
+        CHECK(part.size()==1 && near(part[0].span.first,40) && near(part[0].span.second,578));
+        const Span exact{part[0].span.first+.4,part[0].span.second-.4};
+        const auto own=Recording::fromFile(dir.filePath(name(3)),{1,0,1,""},300);
+        Library library(folder,episodeOf(own.path,{}));
+        for (auto &theme : library.themes)
+            for (auto &member : theme.members) if (member.source.sameFile(own)) {
+                member.places.first().exact=exact;
+                member.places.first().compared=true;
+                library.save(theme);
+            }
+        const auto compared=found();
+        CHECK(compared.size()==1 && compared[0].span==exact && compared[0].startCut && compared[0].endCut);
+        CHECK(put(1,268,0) && put(2,268,0));
+        const auto whole=found();
+        CHECK(whole.size()==1 && whole[0].span.second==exact.second && whole[0].endCut);
+        CHECK(late ? near(whole[0].span.first,0) && !whole[0].startCut : whole[0].span.first==0 && whole[0].startCut);
     }
 
     // Endings of 700 words in files of ten minutes. from and to say which of the words around the ending a file has.
@@ -790,6 +826,41 @@ int main(int argc,char **argv) {
         CHECK(saved.themes.size()==2);
         for (const auto &theme : saved.themes)
             for (const auto &place : theme.member(own)->places) CHECK(!place.exact.second || qAbs(place.exact.first-begins(0))>4);
+    }
+    // Three episodes match each other only 10 seconds after an opening starts, and two more have that start. The picture
+    // still gives both edges. The fingerprints are made up, and there are other cuts next to those of the opening.
+    {
+        const auto name=[](int i) { return QString("Cuts S01E0%1.mkv").arg(i); };
+        const auto begins=[](int i) { return 50.+2*i; };
+        const auto folder=dir.filePath("cuts-cache");
+        Words opening;
+        for (int i=0; i<578; ++i) opening << random.generate();
+        QStringList all;
+        for (int i=1; i<=5; ++i) {
+            QStringList boxes;
+            const auto box=[&](double from, double to, const char *area) {
+                boxes << QString("drawbox=%1:color=white:t=fill:enable=gte(t\\,%2)*lt(t\\,%3)").arg(area).arg(from-.02).arg(to-.02);
+            };
+            const char *scenes[]{"x=0:y=0:w=64:h=32","x=0:y=32:w=64:h=32","x=16:y=0:w=32:h=64","x=0:y=16:w=64:h=32","x=16:y=16:w=32:h=32"};
+            const double from=begins(i), to=from+(i<3 ? 33.6 : 72.4);
+            box(20,from-.6,scenes[i-1]);
+            box(from-.6,from,scenes[i%5]);
+            box(from,to,"x=0:y=0:w=32:h=64");
+            box(to,to+.6,scenes[(i+1)%5]);
+            box(to+.6,200,scenes[i-1]);
+            all << name(i);
+            CHECK(execute("ffmpeg",{"-nostdin","-loglevel","error","-f","lavfi","-i","color=black:s=64x64:r=25:d=300",
+                "-vf",boxes.join(','),"-c:v","mpeg2video",dir.filePath(name(i))})==0);
+            Words words;
+            for (int j=0; j<2400; ++j) words << random.generate();
+            const int place=qRound((from+.3-midpoint)/step);
+            for (int j=0; j<(i<3 ? 268 : 578); ++j) words[place+j] = opening[j] ^ (i<3 || j>=80 ? 0u : 0x1fu << 5*(i-3));
+            CHECK(!keep(folder,name(i),words,300).isEmpty());
+        }
+        const auto found=analyze(dir.filePath(name(3)),{1,0,1,""},300,all,folder,generation,1);
+        for (const auto &s : found) qInfo() << "Cuts" << s.span << s.startCut << s.endCut << "from" << begins(3);
+        CHECK(found.size()==1 && found[0].startCut && found[0].endCut);
+        CHECK(qAbs(found[0].span.first-begins(3))<.001 && qAbs(found[0].span.second-begins(3)-72.4)<.001);
     }
     // One channel is the inverse of the other, which mono silences. Its fingerprint still matches
     // the theme that the other episodes taught.
