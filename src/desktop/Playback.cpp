@@ -1117,10 +1117,15 @@ void Playback::seekTo(double seconds, bool forward, bool feedback) {
     emit changed();
     if (feedback) emit seekRequested(target, forward);
 }
-void Playback::observePosition(double seconds) {
+void Playback::observePosition(double seconds, bool answer) {
     if (scrubbing) return;
     if (seekTimeout.isActive()) {
-        if (seekState != SeekState::Landed || std::abs(seconds - seekTarget) > .5) return;
+        // A seek lands on the first picture from its target on, which can be far after it. What mpv reports by itself
+        // can be from before the seek, so only its answer to Player counts there. Without a picture after the target,
+        // mpv is at the last one before it, and the end of the file decides.
+        // Without any picture from the target on, mpv can also go to the file's length by itself, and gives that as its time.
+        const bool noPicture = std::abs(seconds - duration) < .001;
+        if (seekState != SeekState::Landed || seconds < seekTarget - .5 || (seconds > seekTarget + .5 && (!answer || noPicture))) return;
         seekTimeout.stop();
         updateEstimate();
     }
@@ -1132,9 +1137,9 @@ void Playback::askForPosition() {
 void Playback::askIfEnded(Deck &deck) {
     mpv_get_property_async(deck.client.get(), endedReply | uint64_t(seekNumber) << seekShift, "eof-reached", MPV_FORMAT_FLAG);
 }
-void Playback::positionChanged(double seconds) {
+void Playback::positionChanged(double seconds, bool answer) {
     const bool settling = seekInProgress();
-    observePosition(seconds);
+    observePosition(seconds, answer);
     if (settling && !seekInProgress() && paused) save();
 }
 double Playback::exactPosition() {
@@ -1174,7 +1179,7 @@ void Playback::seekAnswered(const mpv_event &event) {
         // An answer from before the pause isn't where it stopped.
         if (!active->pauses) pausing = false;
         // Without a time, as when the file has just ended, Player's own is saved.
-        if (event.error >= 0) positionChanged(*static_cast<double *>(static_cast<mpv_event_property *>(event.data)->data));
+        if (event.error >= 0) positionChanged(*static_cast<double *>(static_cast<mpv_event_property *>(event.data)->data), true);
         if (settled && paused) save();
         emit changed();
         return;
@@ -1241,6 +1246,8 @@ void Playback::endScrub() {
     const int result = setPaused(hold);
     if (result < 0) { fail(mpv_error_string(result)); return; }
     paused = hold;
+    // Where the seek landed didn't count during the drag.
+    if (seekState == SeekState::Landed) askForPosition();
     save();
     emit changed();
 }

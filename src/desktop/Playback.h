@@ -381,12 +381,13 @@ private:
     void seekAnswered(const mpv_event &event);
     void askForPosition();
     void askIfEnded(Deck &deck);
-    void positionChanged(double seconds);
+    // An answer is to askForPosition(), and to the latest seek. Anything else is a report mpv sent by itself.
+    void positionChanged(double seconds, bool answer = false);
     // The time playback has reached, or the last one known during a seek.
     double exactPosition();
     // Set from a pause until position has the time mpv stopped at.
     bool pausing = false;
-    void observePosition(double seconds);
+    void observePosition(double seconds, bool answer);
     bool seekInProgress() const { return scrubbing || seekTimeout.isActive(); }
     void cancelScrubAndSeek();
     void previewScrub();

@@ -2852,6 +2852,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
 #include "AudioSyncChecks.inc"
 #include "CrossfadeChecks.inc"
 #include "SleepTimerChecks.inc"
+#include "SparsePictureChecks.inc"
 #include "OutputChecks.inc"
 #include "UndecodableChecks.inc"
 #include "LoudnessChecks.inc"
