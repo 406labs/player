@@ -141,7 +141,9 @@ int runPresentationSmoke(QQuickWindow &window, QQuickItem &root, Playback &playe
     step.start(50);
     const int result = loop.exec();
     qInfo() << "Windows Settings" << clicks << "switches," << reopens << "reopens, max gap (ms)" << worst << player.error;
-    if (result) qCritical("FAIL Windows Settings switching during playback");
+    if (result) qCritical() << "FAIL Windows Settings switching during playback, exposed" << window.isExposed() << "opening" << player.opening()
+                            << "file" << !player.path().isEmpty() << "loaded" << player.loaded << "paused" << player.paused
+                            << "position" << player.position << "swaps" << swaps;
     else qInfo("PASS Windows Settings switching during playback");
     return result;
 }
