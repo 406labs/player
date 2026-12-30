@@ -64,7 +64,9 @@ QStringList whereStuck([[maybe_unused]] qint64 program) {
             symbol->MaxNameLen = 255;
             DWORD64 offset = 0;
             const bool named = symbolAt(process, frame.AddrPC.Offset, &offset, symbol);
-            calls << QString("%1!%2+0x%3").arg(module.ModuleName, named ? symbol->Name : "", QString::number(named ? offset : frame.AddrPC.Offset - module.BaseOfImage, 16));
+            // The name goes on after the end of its field, which is declared with only one character.
+            const auto name = named ? QString::fromLatin1(static_cast<const char *>(symbol->Name)) : QString();
+            calls << QString("%1!%2+0x%3").arg(module.ModuleName, name, QString::number(named ? offset : frame.AddrPC.Offset - module.BaseOfImage, 16));
         }
         ResumeThread(thread);
         CloseHandle(thread);
