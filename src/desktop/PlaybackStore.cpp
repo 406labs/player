@@ -595,6 +595,13 @@ void PlaybackRecord::rememberGenerated(const GeneratedSubtitle &track) {
     data.insert("generatedSubtitles", entries);
 }
 
+void PlaybackRecord::useCache(const GeneratedSubtitle &track) {
+    auto now = generatedSubtitles().value(track.id);
+    if (now.path != track.path || now.sha != track.sha) return;
+    now.path = now.cache;
+    rememberGenerated(now);
+}
+
 QString PlaybackStore::trackKey(bool audio, int id, int ffIndex, const QString &codec,
                                 const QString &title, const QString &language, const QString &externalFile) {
     if (!externalFile.isEmpty()) return "external:" + QFileInfo(externalFile).absoluteFilePath();

@@ -289,6 +289,28 @@
                 !until("opening the file being measured keeps the measurement and ramps to its level", [&] {
                     return player.title == "Episode 2.mkv" && stored("Episode 2.mkv") && target() < -10 && same(applied(), target());
                 })) return false;
+            // The measurement can also end while mpv still opens the file, which then starts at its level.
+            {
+                std::unique_ptr<mpv_handle, decltype(&mpv_destroy)> holder(nullptr, mpv_destroy);
+                std::uint64_t held = 0;
+                QSettings().remove("loudness");
+                whenMeasuring(path("Episode 2.mkv"), [&] {
+                    holder.reset(mpv_create_client(player.handle(), "loudness"));
+                    if (holder && mpv_hook_add(holder.get(), 1, "on_load", 0) >= 0) player.openAt(path("Episode 2.mkv"), 0);
+                });
+                if (!play(path("Episode 1.mkv"), "a video plays before its next one is measured once more") ||
+                    !until("a measurement ends while its file opens", [&] {
+                        if (!holder) return false;
+                        for (const auto *event = mpv_wait_event(holder.get(), 0); event->event_id != MPV_EVENT_NONE; event = mpv_wait_event(holder.get(), 0))
+                            if (event->event_id == MPV_EVENT_HOOK) held = static_cast<mpv_event_hook *>(event->data)->id;
+                        return held && !player.loaded && stored("Episode 2.mkv") && measuring().isEmpty();
+                    })) return false;
+                mpv_hook_continue(holder.get(), held);
+                holder.reset();
+                if (!until("a file whose measurement ended meanwhile starts at its level", [&] {
+                    return player.loaded && player.title == "Episode 2.mkv" && target() < -10 && same(applied(), target());
+                })) return false;
+            }
 
             // Opening a file elsewhere stops measuring the next one here.
             QSettings().remove("loudness");

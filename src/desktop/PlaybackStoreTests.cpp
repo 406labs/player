@@ -71,6 +71,16 @@ int main(int argc, char **argv) {
         track.path = srt;
         playing.rememberGenerated(track);
         CHECK(playing.subtitleKey == "off");
+        // A track whose copy is gone uses the cache, unless another copy was saved while the drive was asked about it.
+        track.path = copy;
+        playing.rememberGenerated(track);
+        const auto asked = track;
+        track.path = dir.filePath("anew.srt");
+        playing.rememberGenerated(track);
+        playing.useCache(asked);
+        CHECK(playing.generatedSubtitles().value(track.id).path == track.path && playing.externalSubtitles == QStringList{track.path});
+        playing.useCache(track);
+        CHECK(playing.generatedSubtitles().value(track.id).path == srt && playing.externalSubtitles == QStringList{srt});
         QSettings().clear();
     }
     CHECK(!PlaybackStore::canRoundTrip("{"));

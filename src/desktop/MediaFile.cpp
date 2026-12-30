@@ -1,6 +1,5 @@
 #include "MediaFile.h"
 #include "History.h"
-#include "Loudness.h"
 #include <QDateTime>
 #include <QFileInfo>
 
@@ -13,6 +12,6 @@ MediaFile MediaFile::read(const QString &path, const std::function<Volume(const 
     file.modified = info.lastModified().toMSecsSinceEpoch();
     file.volume = volumeAt(QFileInfo(file.path).absolutePath());
     file.record = PlaybackStore().load(file.path);
-    file.levels = LoudnessScan::stored(file.path).value_or(QMap<int, double>{});
+    file.snapshot = LoudnessScan::snapshot(file.path);
     return file;
 }

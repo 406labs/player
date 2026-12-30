@@ -1,4 +1,5 @@
 #include "Loudness.h"
+#include "TestWait.h"
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QEventLoop>
@@ -122,7 +123,7 @@ int main(int argc, char **argv) {
                       "-c:v", "mpeg4", "-c:a", "flac", file("Swap.mkv")}));
         Loudness controller([](double, bool) { return true; });
         controller.setEnabled(true);
-        controller.opened(file("Swap.mkv"), true, 1);
+        controller.opened(file("Swap.mkv"), true, 1, {});
         controller.started();
         bool swapped = false;
         QEventLoop loop;
@@ -148,6 +149,22 @@ int main(int argc, char **argv) {
         loop.exec();
         CHECK(swapped && controller.measuring().isEmpty(), << swapped << clock.elapsed());
         CHECK(!LoudnessScan::stored(file("Swap.mkv")), << "the replacement got the original's level" << LoudnessScan::stored(file("Swap.mkv"))->value(1));
+    }
+    {
+        // The next file's measurement ends while that file is still opening, after Player has asked its drive about it.
+        LoudnessScan::store(*LoudnessScan::snapshot(file("Silence.mkv")), silent);
+        const auto next = file("Renamed.mkv");
+        Loudness controller([](double, bool) { return true; });
+        controller.setEnabled(true);
+        controller.opened(file("Silence.mkv"), true, 1, {});
+        controller.started();
+        controller.setNext(next);
+        CHECK(waitUntil([&] { return controller.measuring() == next; }, {&controller}));
+        const auto asked = LoudnessScan::snapshot(next);
+        controller.leaving(next);
+        CHECK(waitUntil([&] { return controller.measuring().isEmpty(); }, {&controller}) && LoudnessScan::stored(next));
+        const double gain = controller.opened(next, true, 2, asked);
+        CHECK(gain != 0 && gain == LoudnessScan::gain(LoudnessScan::stored(next)->value(2)), << "a level measured while the file opened is lost" << gain);
     }
     qInfo("Loudness checks passed");
     return 0;

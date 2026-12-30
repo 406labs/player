@@ -1,7 +1,7 @@
 #pragma once
+#include "Loudness.h"
 #include "PlaybackStore.h"
 #include "Volumes.h"
-#include <QMap>
 #include <functional>
 
 // Everything Player asks a drive about a media file before it opens it. What follows uses these answers,
@@ -12,8 +12,8 @@ struct MediaFile {
     qint64 size = 0, modified = 0;
     Volume volume;
     PlaybackRecord record;
-    // How loud its audio streams are, if that has been measured.
-    QMap<int, double> levels;
+    // What its loudness is stored under.
+    std::optional<LoudnessScan::Snapshot> snapshot;
 
     // Waits for the drive, so it's for another thread.
     static MediaFile read(const QString &path, const std::function<Volume(const QString &folder)> &volumeAt);

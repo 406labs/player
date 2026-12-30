@@ -25,7 +25,7 @@ bool measuresNext(const QString &first, const QString &next, const QString &prog
     SlowProcess::stuckProgram = program;
     Loudness loudness([](double, bool) { return true; });
     loudness.setEnabled(true);
-    loudness.opened(first, true, 1);
+    loudness.opened(first, true, 1, {});
     loudness.started();
     const auto before = SlowProcess::stuck();
     if (!waitUntil([&] { return SlowProcess::stuck() > before; }, {&loudness})) return false;
@@ -33,7 +33,7 @@ bool measuresNext(const QString &first, const QString &next, const QString &prog
         if (ends && loudness.measuring() == next) SlowProcess::letKilledEnd();
     });
     loudness.leaving(next);
-    loudness.opened(next, true, 1);
+    loudness.opened(next, true, 1, {});
     loudness.started();
     // Player gives a file up once it's no longer measured and has no level.
     bool tried = false;
@@ -189,7 +189,7 @@ int run() {
     ClipRun clip([](const QString &, std::unique_ptr<JobFolder>) {});
     const auto before = SlowProcess::stuck();
     loudness.setEnabled(true);
-    loudness.opened(first, true, 1);
+    loudness.opened(first, true, 1, {});
     loudness.started();
     artwork.request("Stuck.mkv", {"Stuck.mkv"});
     CHECK(clip.start(clipOf(third), directory.path()).isEmpty());

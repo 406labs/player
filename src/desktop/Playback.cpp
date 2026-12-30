@@ -613,7 +613,7 @@ void Playback::restoreTracks() {
         for (const auto &path : std::as_const(heard))
             if (!found.streams.contains(path)) found.streams.insert(path, audioStreams(path));
         QSet<QString> skip;
-        for (auto track : record.generatedSubtitles()) {
+        for (const auto &track : record.generatedSubtitles()) {
             if (!track.current(file)) {
                 skip.insert(track.path);
                 continue;
@@ -623,9 +623,8 @@ void Playback::restoreTracks() {
                 skip.insert(track.path);
                 continue;
             }
-            track.path = track.cache;
-            record.rememberGenerated(track);
             found.moved << track;
+            record.useCache(track);
         }
         for (const auto &external : std::as_const(record.externalSubtitles)) {
             const QFileInfo info(external);
@@ -639,7 +638,7 @@ void Playback::restoreTracks() {
         return found;
     }, [this](const Found &found) {
         streams = found.streams;
-        for (const auto &track : found.moved) record.rememberGenerated(track);
+        for (const auto &track : found.moved) record.useCache(track);
         refreshTracks();
         chooseTracks();
     });
@@ -1450,7 +1449,7 @@ void Playback::fileLoaded(std::optional<double> blendStart) {
         emit outputNoticeChanged();
     }
     // A measured video starts at its level, since the seek below replaces the sound buffered without it.
-    const double gain = loudness.opened(file, hasVideo, loudnessStream(selected), media.levels);
+    const double gain = loudness.opened(file, hasVideo, loudnessStream(selected), media.snapshot);
     if (!blendStart) active->equalizer->setGain(gain);
     const bool equalized = !blendStart && active->equalizer->begin(!audioTracks.isEmpty());
     if (!hasVideo) {

@@ -72,10 +72,13 @@ std::optional<Snapshot> snapshot(const QString &path) {
 
 std::optional<QMap<int, double>> stored(const QString &path) {
     const auto file = snapshot(path);
-    if (!file) return {};
-    const auto entry = QJsonDocument::fromJson(QSettings().value("loudness/" + file->identity).toByteArray()).object();
-    if (entry["method"].toInt() != method || entry["size"].toInteger(-1) != file->size ||
-        entry["modified"].toInteger(-1) != file->modified) return {};
+    return file ? stored(*file) : std::nullopt;
+}
+
+std::optional<QMap<int, double>> stored(const Snapshot &file) {
+    const auto entry = QJsonDocument::fromJson(QSettings().value("loudness/" + file.identity).toByteArray()).object();
+    if (entry["method"].toInt() != method || entry["size"].toInteger(-1) != file.size ||
+        entry["modified"].toInteger(-1) != file.modified) return {};
     QMap<int, double> levels;
     const auto saved = entry["levels"].toObject();
     for (auto it = saved.begin(); it != saved.end(); ++it) {
@@ -128,16 +131,19 @@ void Loudness::setEnabled(bool value) {
 }
 
 double Loudness::storedGain() const {
-    return stream >= 0 && levels.contains(stream) ? LoudnessScan::gain(levels.value(stream)) : 0;
+    if (stream < 0 || !playingFile) return 0;
+    // Looked up each time, because a measurement can end at any moment, even while the file opens.
+    const auto levels = LoudnessScan::stored(*playingFile);
+    return levels && levels->contains(stream) ? LoudnessScan::gain(levels->value(stream)) : 0;
 }
 
-double Loudness::opened(const QString &path, bool isVideo, int selected, const QMap<int, double> &stored) {
+double Loudness::opened(const QString &path, bool isVideo, int selected, const std::optional<LoudnessScan::Snapshot> &file) {
     ramp.stop();
     settle.stop();
     current = path;
     video = isVideo;
     stream = selected;
-    levels = stored;
+    playingFile = file;
     playing = false;
     next.clear();
     done.clear();
@@ -175,7 +181,7 @@ void Loudness::leaving(const QString &opening) {
     ramp.stop();
     settle.stop();
     current.clear();
-    levels.clear();
+    playingFile.reset();
     video = playing = false;
     stream = -1;
     target = applied = 0;
@@ -254,7 +260,7 @@ void Loudness::finished() {
         deadline.stop();
         done.insert(path);
         LoudnessScan::store(*scanned, measured);
-        if (path == current) levels = measured;
+        if (path == current) playingFile = scanned;
         if (path == current && on && video) rampTo(storedGain());
         emit changed();
         refresh();
