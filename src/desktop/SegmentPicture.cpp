@@ -1,4 +1,5 @@
 #include "SegmentPicture.h"
+#include "SegmentRules.h"
 #include <cmath>
 #include <set>
 
@@ -313,7 +314,46 @@ static std::optional<double> furtherEdge(const View &mine, double edge, bool sta
     return found;
 }
 
-std::optional<double> exactEdge(const View &mine, double edge, bool start, const QList<Reference> &others, Span room) {
+// Whether a later frame still shows the same picture, or a darker one while it fades out. Real fades stay below 1.5. The scenes
+// in the dark don't, although they are close to black.
+static bool fades(const View &mine, int from, int to) {
+    const auto pixel = [&](int frame, int i) { return double(uchar(mine.frames[qsizetype(frame)*View::size+i])); };
+    double both = 0, first = 0, apart = 0;
+    for (int i = 0; i < View::size; ++i) {
+        both += pixel(from,i)*pixel(to,i);
+        first += pixel(from,i)*pixel(from,i);
+    }
+    const double light = first > 0 ? qMin(1.,both/first) : 0;
+    for (int i = 0; i < View::size; ++i) apart += qAbs(pixel(to,i)-light*pixel(from,i));
+    return apart/View::size < 2;
+}
+
+// The credits can go on without music, such as on the logos of the studios. There is no cut at the end of a file, so they
+// go on until then when another episode clearly shows the same picture, and no other one shows something else.
+static bool untilFileEnd(const View &mine, double edge, const QList<Reference> &others, double duration) {
+    if (mine.span.second < duration-.05) return false;
+    double reached = edge, compared = edge, differs = duration;
+    for (const auto &other : others) {
+        const double over = qMin(duration,other.duration-other.later);
+        const auto between = betweenCuts(mine,other,{edge,over});
+        for (double from = edge, next; from < over; from = next) {
+            next = qMin(from+1,over);
+            const auto shown = shownIn({from,next},mine,other,between);
+            if (shown.frames && !shown.same) differs = qMin(differs,from);
+            if (!shown.same) break;
+            reached = qMax(reached,next);
+            compared = qMax(compared,shown.last);
+        }
+    }
+    reached = qMin(reached,differs);
+    if (reached <= edge || fileEdge(reached,duration) != duration) return false;
+    // The other files can be over a little sooner. Then the rest is the same picture or black, and no scene after the credits.
+    const int last = frameAt(mine.times,qMin(compared,differs)+rounding)-1;
+    for (int i = last+1; i < mine.times.size(); ++i) if (!fades(mine,last,i)) return false;
+    return last >= 0;
+}
+
+std::optional<double> exactEdge(const View &mine, double edge, bool start, const QList<Reference> &others, Span room, double duration) {
     // Of the cuts near the edge, the one with the same picture on its inside and another one on its outside.
     std::optional<double> found;
     QList<double> possible;
@@ -347,6 +387,7 @@ std::optional<double> exactEdge(const View &mine, double edge, bool start, const
         // What the sound has confirmed needs no proof from the picture.
         const double confirmed = start ? qMin(edge,found.value_or(edge)) : qMax(edge,found.value_or(edge));
         const auto further = furtherEdge(mine,confirmed,start,others,room);
+        if (!start && duration <= room.second && untilFileEnd(mine,further.value_or(confirmed),others,duration)) return duration;
         return further ? further : found;
     }
     // Without them, it's the only big cut near the edge. The sound is late more often than early.

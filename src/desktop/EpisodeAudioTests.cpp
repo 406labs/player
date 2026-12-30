@@ -507,6 +507,45 @@ static int pictures() {
     const auto logos=[](int look, double later, double off) { return QList<Shot>{{0,look},{60+later,3},{70+later,-60},{71+later-off,-230}}; };
     CHECK(!exact(logos(1,0,0),{logos(11,5,.08),logos(21,5,.08),logos(31,5,.08)},70.5,false));
     CHECK(near(exact({{0,1},{60,3},{70,-60},{71,-230}},{{{0,11},{65,3},{75,-60},{75.5,-230}}},70.5,false),70));
+
+    // The credits go on without music until the end of the file, which is no cut. One other episode shows that.
+    const auto closing=[](const QList<Shot> &a, double end, const QList<Other> &others, double edge, Span room={-1e9,1e9}) {
+        const auto mine=film(a,edge,viewed,end);
+        QList<Reference> references;
+        for (const auto &b : others)
+            if (auto r=linedUp(mine,film(b.shots,edge+5,viewed,b.picture).brief(),edge,false,5)) {
+                r->duration=b.picture+b.more;
+                references << *r;
+            }
+        if (references.size()!=others.size()) qInfo() << others.size()-references.size() << "of" << others.size() << "didn't line up";
+        return exactEdge(mine,edge,false,references,room,end);
+    };
+    const auto logo=[](int look, double later, int then=6, double at=90) { return QList<Shot>{{0,look},{60+later,3},{66+later,4},{76+later,5},{at+later,then}}; };
+    CHECK(near(closing(logo(1,0),80,{{logo(11,5),85}},75),80) && near(closing(logo(1,0),80,{{logo(11,5)}},75),80));
+    CHECK(near(closing(logo(1,0),80,{{logo(11,5),85},{logo(21,5),85},{logo(31,5),79.5}},75),80));
+    CHECK(!near(closing(logo(1,0),80,{},75),80) && !closing(logo(1,0),84,{{logo(11,5),89}},75));
+    // The other file can be over a little sooner, or show something else by then. What is left has to be the same picture or
+    // get black. A short scene after the credits is neither, also when it's dark.
+    CHECK(near(closing(logo(1,0),80,{{logo(11,5),82.7}},75),80) && !closing(logo(1,0),80,{{logo(11,5),82.3}},75));
+    CHECK(near(closing(logo(1,0),80,{{logo(11,5,16,78)}},75),80) && !near(closing(logo(1,0),80,{{logo(11,5,16,77)}},75),80));
+    CHECK(near(closing(logo(1,0,0,79),80,{{logo(11,5),83.5}},75),80) && near(closing(logo(1,0,0,79),80,{{logo(11,5),85}},75),80));
+    for (int scene : {6,-120,-15}) for (double at : {78.,78.6,79.4})
+        for (double end : {83.,84.,85.}) CHECK(!near(closing(logo(1,0,scene,at),80,{{logo(11,5),end}},75),80));
+    for (int scene : {6,-120,-15}) CHECK(!near(closing(logo(1,0,scene,78),80,{{logo(11,5,0,78),85}},75),80));
+    // A logo fades out, and the other file is over before that.
+    QList<Shot> fading=logo(1,0,-200,77);
+    for (int i=0; i<10; ++i) fading << Shot{79+i*.04,-180+20*i};
+    CHECK(near(closing(fading,80,{{logo(11,5,-200,77),83.6}},75),80));
+    // Before that, no other episode may show something else, also when that starts right away.
+    for (double at : {75.,76.,77.}) CHECK(!near(closing(logo(1,0),80,{{logo(11,5),85},{logo(21,5,26,at)}},75),80));
+    // A file that goes on after its picture is over shows nothing there.
+    CHECK(!near(closing({{0,1},{60,3},{66,4}},80,{{{{0,11},{65,3},{71,4}},81,4}},75),80));
+    // It never grows into the segment next to it.
+    CHECK(!closing(logo(1,0),80,{{logo(11,5),85}},75,{-1e9,79.9}) && near(closing(logo(1,0),80,{{logo(11,5),85}},75,{-1e9,80}),80));
+    // Two files that are over at a cut still show that the credits end there.
+    CHECK(near(closing({{0,1},{60,3},{66,4},{75,0}},77,{{over,80},{over2,80}},73),75));
+    // The cuts to the logos are two frames apart, so it looks like an end in each of the others.
+    CHECK(near(closing(logos(1,0,0),76,{{logos(11,5,.08),81},{logos(21,5,.08),81},{logos(31,5,.08),81}},70.5),76));
     return 0;
 }
 
