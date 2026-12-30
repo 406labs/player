@@ -449,6 +449,7 @@ private:
     void drain();
     void load();
     void startPreview(bool draft);
+    void decoded(const QByteArray &data);
     void showPreview(qint64 usec, const QImage &image, bool draft = false);
     void command(const QStringList &arguments);
     const bool headless;
@@ -481,7 +482,7 @@ private:
     bool ready = false;
     QCache<qint64, QImage> thumbnails{48};
     QTimer refine;
-    MediaProcess decoder;
+    MediaProcess *decoder = nullptr;
     bool decodingDraft = false;
     double demuxerStart = 0, framesPerSecond = 0;
     qint64 desiredUsec = -1, decodingUsec = -1;

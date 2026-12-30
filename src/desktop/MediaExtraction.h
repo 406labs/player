@@ -3,6 +3,8 @@
 #include <QCoreApplication>
 #include <QDeadlineTimer>
 #include <QFileInfo>
+#include <QMutex>
+#include <QThread>
 #include <QTimer>
 #include <QVariant>
 #include <QtEndian>
@@ -120,15 +122,23 @@ inline bool cancelled(QIODevice &mono, QIODevice &difference) {
 // Programs that stop() has killed and that haven't ended yet. A drive that no longer answers can keep one for as
 // long as it likes, so nothing waits for them. They have no parent, because quitting would wait for it to be deleted.
 struct Ending {
-    MediaProcess *process;
+    MediaProcess *process = nullptr;
+    // The file it reads.
+    QString source;
     // What the program may still use, such as its temporary folder. It goes once the program has ended. If Player
     // quits first, the next start removes a JobFolder.
     std::shared_ptr<void> files;
 };
 // Never destroyed, because that would delete the files while their program still runs.
 inline auto &ending = *new QList<Ending>;
-constexpr int mostEnding = 8;
+// Threads that wait for their own programs use the list too.
+inline auto &endingLock = *new QMutex;
+// Opening one file after another would otherwise leave ever more programs behind, and so would looking at pictures of
+// one. The limit for each file is low, so that one that can't be read doesn't hold up the others.
+constexpr int mostEnding = 16, mostEndingPerFile = 2;
+constexpr auto sourceProperty = "source";
 
+// Works in every thread. Outside the interface thread, call it only when no signal of the process is being handled.
 template<typename Process>
 void stop(Process *&slot, std::shared_ptr<void> files = {}) {
     MediaProcess *process = std::exchange(slot, nullptr);
@@ -141,50 +151,90 @@ void stop(Process *&slot, std::shared_ptr<void> files = {}) {
         timer->stop();
         timer->disconnect();
     }
+    // The interface thread sees to the rest, as the current one may end before the program.
+    auto *main = QCoreApplication::instance()->thread();
     if (process->state() == QProcess::NotRunning) {
+        if (process->thread() != main) process->moveToThread(main);
         process->deleteLater();
         return;
     }
     process->setParent(nullptr);
-    ending.append({process, std::move(files)});
     const auto ended = [process] {
-        ending.removeIf([process](const Ending &old) { return old.process == process; });
+        // Its files are deleted after the lock is released, because that can take long.
+        Ending old;
+        const QMutexLocker lock(&endingLock);
+        const auto at = std::find_if(ending.cbegin(), ending.cend(), [process](const Ending &one) { return one.process == process; });
+        if (at != ending.cend()) old = ending.takeAt(at - ending.cbegin());
         process->deleteLater();
     };
     QObject::connect(process, &MediaProcess::finished, process, ended);
     QObject::connect(process, &MediaProcess::errorOccurred, process, [ended](QProcess::ProcessError error) {
         if (error == QProcess::FailedToStart) ended();
     });
+    {
+        const QMutexLocker lock(&endingLock);
+        ending.append({process, process->property(sourceProperty).toString(), std::move(files)});
+    }
     process->kill();
+    if (process->thread() != main) process->moveToThread(main);
 }
 
 // For quitting. Most programs end within moments of being killed, and their files can still go then.
 inline void removeFiles(int msecs) {
     const QDeadlineTimer limit(msecs);
-    const auto programs = ending;
-    for (const auto &old : programs)
-        if (old.files) old.process->waitForFinished(int(limit.remainingTime()));
+    QList<MediaProcess *> programs;
+    {
+        const QMutexLocker lock(&endingLock);
+        for (const auto &old : std::as_const(ending))
+            if (old.files) programs.append(old.process);
+    }
+    for (auto *process : programs) process->waitForFinished(int(limit.remainingTime()));
 }
 
-// Launches a program at once, or when too many old ones are still ending, as soon as there's room. Opening one file
-// after another would otherwise leave ever more of them behind.
+inline bool hasRoom(const QString &source) {
+    const QMutexLocker lock(&endingLock);
+    return ending.size() < mostEnding &&
+        std::count_if(ending.cbegin(), ending.cend(), [&](const Ending &old) { return old.source == source; }) < mostEndingPerFile;
+}
+
+// The file that FFmpeg or ffprobe reads with these arguments.
+inline QString source(const QStringList &arguments) {
+    const auto input = arguments.indexOf("-i");
+    return input < 0 ? arguments.value(arguments.size() - 1) : arguments.value(input + 1);
+}
+
+// Launches a program that reads the source, at once or as soon as there's room.
 template<typename Launch>
-void whenRoom(MediaProcess *process, Launch launch) {
-    if (ending.size() < mostEnding) {
+void whenRoom(MediaProcess *process, const QString &source, Launch launch) {
+    process->setProperty(sourceProperty, source);
+    if (hasRoom(source)) {
         launch();
         return;
     }
     auto *room = new QTimer(process);
-    QObject::connect(room, &QTimer::timeout, process, [room, launch] {
-        if (ending.size() >= mostEnding) return;
+    QObject::connect(room, &QTimer::timeout, process, [room, source, launch] {
+        if (!hasRoom(source)) return;
         room->stop();
         launch();
     });
-    room->start(250);
+    room->start(100);
 }
 
 inline void start(MediaProcess *process, const QString &program, const QStringList &arguments) {
-    whenRoom(process, [process, program, arguments] { process->start(program, arguments); });
+    whenRoom(process, source(arguments), [process, program, arguments] { process->start(program, arguments); });
+}
+
+// The same for a thread that waits for its program. Returns whether it started one before it had to stop.
+template<typename Stopped>
+bool startAndBlock(MediaProcess *process, const QString &program, const QStringList &arguments, Stopped stopped) {
+    const auto file = source(arguments);
+    process->setProperty(sourceProperty, file);
+    while (!hasRoom(file)) {
+        if (stopped()) return false;
+        QThread::msleep(50);
+    }
+    process->start(program, arguments);
+    return true;
 }
 
 // One bounded, cancellable child for each source. Disconnected completions cannot

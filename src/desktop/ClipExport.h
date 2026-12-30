@@ -1,13 +1,10 @@
 #pragma once
 
 #include "ClipFormat.h"
-#include "ClipWatch.h"
-#include "JobFolder.h"
-#include "MediaProcess.h"
+#include "ClipRun.h"
 #include "PlaybackStore.h"
 #include <QElapsedTimer>
 #include <QTimer>
-#include <memory>
 
 class Playback;
 
@@ -35,8 +32,7 @@ class ClipExport final : public QObject {
     Q_PROPERTY(double progress MEMBER progress NOTIFY progressChanged)
 public:
     explicit ClipExport(Playback &player);
-    ~ClipExport() override;
-    bool running() const { return bool(staging); }
+    bool running() const { return run.running(); }
     bool isEditing() const { return editing; }
     bool previewing() const { return previewTimer.isActive(); }
     bool canExport() const;
@@ -82,22 +78,11 @@ private:
     int selectedSubtitle = 0;
     QString audioTitle, error, output;
     double markedStart = -1, markedEnd = -1, step = 1./30., progress = 0;
-    bool editing = false, armed = false, cancelling = false, quick = false, stuck = false;
-    // Two short checks can come before the export itself.
-    enum { CheckEncoder, CheckKeyframe, Export } phase = Export;
-    // The runs after the current one. Sound takes about a tenth of the time when a picture follows.
-    QList<QStringList> runs;
-    static constexpr double soundShare = .1;
-    double finished = 0;
+    bool editing = false, armed = false, quick = false;
     QTimer previewTimer;
     QElapsedTimer elapsed;
     SubtitleTiming timing;
-    std::unique_ptr<JobFolder> staging;
-    MediaProcess process;
-    ClipWatch watch{process};
-    // The encoder check only prints text. FFmpeg may have hung there once, and the export can do without it.
-    QTimer checkLimit;
-    QByteArray log;
+    ClipRun run;
     bool editable() const;
     ClipRange surrounding() const;
     QVariantList formats() const;
@@ -118,7 +103,6 @@ private:
     bool configure(QString name, int mode, int subtitle);
     bool apply(QString name, int mode, int subtitle);
     void launch(const QString &directory);
-    // Goes on to the next step, with what the last one printed.
-    void next(bool success);
-    void finish(bool success);
+    // Saves what FFmpeg made in the folder, unless something went wrong.
+    void finish(const QString &problem, std::unique_ptr<JobFolder> folder);
 };

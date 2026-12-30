@@ -39,7 +39,7 @@ int main(int argc, char **argv) {
     for (const QString mode : {"read", "encode", "wait", "spin"}) {
         MediaProcess process;
         // A second without a change, against a child that does something every 50 ms.
-        ClipWatch watch(process, 100, 10);
+        ClipWatch watch(100, 10);
         bool stuck = false;
         QEventLoop loop;
         QObject::connect(&process, &MediaProcess::readyReadStandardOutput, &loop, [&] {
@@ -51,7 +51,7 @@ int main(int argc, char **argv) {
             process.kill();
         });
         process.start(app.applicationFilePath(), {mode, file.fileName()});
-        watch.start();
+        watch.start(process);
         loop.exec();
         watch.stop();
         const bool expected = mode == "wait" || mode == "spin";

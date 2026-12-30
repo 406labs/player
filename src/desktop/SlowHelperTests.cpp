@@ -103,7 +103,7 @@ int run(const QString &folder, const QString &quit) {
     // Checking a model needs no files.
     const auto other = folder + "/other.bin";
     CHECK(writeFile(other, "test"));
-    const Job check{"wait-probe", [&] { speech.link("turbo", QUrl::fromLocalFile(other)); }, [&] { return speech.busy(); }, [&] { return speech.findChild<WhisperProcess *>()->state() == QProcess::Running; }};
+    const Job check{"wait-probe", [&] { speech.link("turbo", QUrl::fromLocalFile(other)); }, [&] { return speech.busy(); }, [&] { return speech.findChildren<WhisperProcess *>().last()->state() == QProcess::Running; }};
     CHECK(!leave(check, [&] { speech.cancel(); }, nothing, false) && speech.resolve("turbo").path == other);
 
     // FFmpeg, while it prepares the sound of a file.
@@ -111,16 +111,21 @@ int run(const QString &folder, const QString &quit) {
     open(stuck);
     CHECK(!leave(prepare, [&] { transcription.cancel(); }, reopen, true));
 
-    // Many stuck programs. The next one waits for room and isn't lost, and one that still waits can be cancelled.
+    // Two programs are stuck on each model. The next one for a model waits for room and isn't lost, and one that still
+    // waits can be cancelled.
     qputenv("PLAYER_TEST_CREATE", "wait-probe");
-    while (MediaExtraction::ending.size() < MediaExtraction::mostEnding) {
-        check.start();
-        CHECK(waitUntil(check.working, {}));
+    for (const auto &model : {other, weights}) {
+        const auto choose = [&] { speech.link("turbo", QUrl::fromLocalFile(model)); };
+        for (int i = 0; i < MediaExtraction::mostEndingPerFile; ++i) {
+            choose();
+            CHECK(waitUntil(check.working, {}));
+            speech.cancel();
+        }
+        choose();
+        CHECK(!check.working());
         speech.cancel();
     }
-    check.start();
-    speech.cancel();
-    CHECK(MediaExtraction::ending.size() == MediaExtraction::mostEnding);
+    CHECK(MediaExtraction::ending.size() == 2 * MediaExtraction::mostEndingPerFile);
     qputenv("PLAYER_TEST_CREATE", "work");
     speech.link("turbo", QUrl::fromLocalFile(weights));
     CHECK(speech.busy() && !check.working());
@@ -179,7 +184,7 @@ int main(int argc, char **argv) {
     }
     // Quitting must not wait for a program that may never end.
     if (SlowProcess::awaited) {
-        qCritical("Player waited for %d programs", SlowProcess::awaited);
+        qCritical("Player waited for %d programs", SlowProcess::awaited.load());
         result = 1;
     }
     return result;

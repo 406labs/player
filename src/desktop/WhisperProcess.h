@@ -22,7 +22,7 @@ public:
         });
     }
     void run(const QString &path, const QJsonObject &request) {
-        MediaExtraction::whenRoom(this, [this, path, request] {
+        MediaExtraction::whenRoom(this, request["model"].toString(), [this, path, request] {
             start(path, QStringList{}, QIODevice::ReadWrite);
             if (state() == QProcess::NotRunning) return;
             // It starts working once it has read what to do. A video may be playing meanwhile.

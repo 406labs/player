@@ -40,12 +40,13 @@ quint64 readPosition(qint64 pid) {
 }
 }
 
-ClipWatch::ClipWatch(const MediaProcess &process, int interval, int limit) : process(process), limit(limit) {
+ClipWatch::ClipWatch(int interval, int limit) : limit(limit) {
     timer.setInterval(interval);
     connect(&timer, &QTimer::timeout, this, &ClipWatch::check);
 }
 
-void ClipWatch::start() {
+void ClipWatch::start(const MediaProcess &watched) {
+    process = &watched;
     idle = 0;
     moved = false;
     position = 0;
@@ -64,7 +65,7 @@ void ClipWatch::progress(const QByteArray &line) {
 }
 
 void ClipWatch::check() {
-    const auto now = readPosition(process.processId());
+    const auto now = readPosition(process->processId());
     idle = moved || now != position ? 0 : idle + 1;
     moved = false;
     position = now;

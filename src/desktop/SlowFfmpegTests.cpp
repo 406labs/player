@@ -10,6 +10,8 @@
 #define MediaProcess SlowProcess
 #include "MediaArtwork.h"
 #include "Loudness.cpp"
+#include "ClipWatch.cpp"
+#include "ClipRun.cpp"
 
 namespace {
 bool ffmpeg(const QStringList &arguments) {
@@ -67,7 +69,8 @@ int manyFiles() {
     int shown = 0;
     MediaArtwork artwork([&] { ++shown; });
     for (int i = 0; i < 30; ++i) {
-        artwork.request(QString("Stuck %1.mkv").arg(i), {"Stuck.mkv"});
+        const auto file = QString("Stuck %1.mkv").arg(i);
+        artwork.request(file, {file});
         QCoreApplication::processEvents();
     }
     CHECK(SlowProcess::stuck() == MediaExtraction::mostEnding);
@@ -77,6 +80,73 @@ int manyFiles() {
     SlowProcess::letKilledEnd();
     CHECK(waitUntil([&] { return shown > 0; }, {&artwork}) && shown == 1 && isRed(artwork.image()));
     CHECK(waitUntil(allEnded, {}));
+    return 0;
+}
+
+// Many programs for one file that can't be read. They mustn't use up the room of the others.
+int oneFile() {
+    int shown = 0;
+    MediaArtwork stuck([] {}), artwork([&] { ++shown; });
+    for (int i = 0; i < 10; ++i) {
+        stuck.request(QString::number(i), {"Stuck.mkv"});
+        QCoreApplication::processEvents();
+    }
+    CHECK(SlowProcess::stuck() == MediaExtraction::mostEndingPerFile);
+    artwork.request("Next.mkv", red);
+    CHECK(waitUntil([&] { return shown > 0; }, {&artwork}) && isRed(artwork.image()));
+    CHECK(SlowProcess::stuck() == MediaExtraction::mostEndingPerFile);
+    // The last one still starts once there is room.
+    SlowProcess::letKilledEnd();
+    CHECK(waitUntil([] { return MediaExtraction::ending.isEmpty() && SlowProcess::stuck() == 1; }, {}));
+    return 0;
+}
+
+ClipFormat clipOf(const QString &file) {
+    ClipFormat clip;
+    clip.source = file;
+    clip.name = "Clip";
+    clip.range = {2, 0, 1};
+    clip.videoStream = 0;
+    clip.audioStream = 1;
+    clip.audioCodec = "flac";
+    return clip;
+}
+QStringList clipFolders(const QString &directory) { return QDir(directory).entryList({".player-clip-*"}, QDir::Dirs | QDir::Hidden); }
+
+// Exports a clip again after cancelling one whose FFmpeg takes its time to end.
+int exports(const QString &directory, const QString &stuck, const QString &next) {
+    int reports = 0;
+    QString error;
+    std::unique_ptr<JobFolder> made;
+    ClipRun run([&](const QString &problem, std::unique_ptr<JobFolder> folder) {
+        ++reports;
+        error = problem;
+        made = std::move(folder);
+    });
+    const auto before = SlowProcess::stuck();
+    CHECK(run.start(clipOf(stuck), directory).isEmpty() && waitUntil([&] { return SlowProcess::stuck() > before; }, {&run}));
+    const auto old = clipFolders(directory);
+    CHECK(run.running() && !reports && old.size() == 1);
+    run.cancel();
+    CHECK(!run.running() && reports == 1 && !error.isEmpty() && !made && clipFolders(directory) == old);
+
+    const auto clip = clipOf(next);
+    CHECK(run.start(clip, directory).isEmpty() && waitUntil([&] { return !run.running(); }, {&run}));
+    CHECK(reports == 2 && error.isEmpty() && made && !old.contains(QFileInfo(made->path()).fileName()));
+    for (const auto &file : clip.outputs()) CHECK(QFileInfo(made->filePath(file)).size() > 0);
+    // The first FFmpeg can still write into its folder.
+    made.reset();
+    CHECK(clipFolders(directory) == old && SlowProcess::stuck() == before + 1);
+    SlowProcess::letKilledEnd();
+    CHECK(waitUntil([&] { return clipFolders(directory).isEmpty(); }, {}) && SlowProcess::stuck() == 0);
+
+    // An encoder check that never ends. The export goes on without it.
+    SlowProcess::stuckFile = "encoder=";
+    CHECK(run.start(clip, directory).isEmpty() && waitUntil([&] { return !run.running(); }, {&run}));
+    SlowProcess::stuckFile = "Stuck";
+    CHECK(reports == 3 && error.isEmpty() && made && SlowProcess::stuck() == 1);
+    SlowProcess::letKilledEnd();
+    CHECK(waitUntil([] { return !SlowProcess::stuck(); }, {}));
     return 0;
 }
 
@@ -107,19 +177,23 @@ int run() {
     CHECK(measuresNext(first, next, "ffprobe", true));
     CHECK(measuresNext(first, next, "ffmpeg", true));
     CHECK(showsNext(true));
-    if (manyFiles()) return 1;
+    if (manyFiles() || oneFile()) return 1;
     CHECK(givesUp());
+    if (exports(directory.path(), first, next)) return 1;
 
-    // Player quits while both are stuck, on this file and on the one before the last.
-    CHECK(measuresNext(first, next, "ffmpeg", false) && showsNext(false));
+    // Player quits while all are stuck, on this file and on the one before the last.
+    const auto third = directory.filePath("Stuck clip.mkv");
+    CHECK(QFile::copy(next, third) && measuresNext(first, next, "ffmpeg", false) && showsNext(false));
     Loudness loudness([](double, bool) { return true; });
     MediaArtwork artwork([] {});
+    ClipRun clip([](const QString &, std::unique_ptr<JobFolder>) {});
     const auto before = SlowProcess::stuck();
     loudness.setEnabled(true);
     loudness.opened(first, true, 1);
     loudness.started();
     artwork.request("Stuck.mkv", {"Stuck.mkv"});
-    CHECK(before == 2 && waitUntil([&] { return SlowProcess::stuck() == before + 2; }, {&loudness, &artwork}));
+    CHECK(clip.start(clipOf(third), directory.path()).isEmpty());
+    CHECK(before == 2 && waitUntil([&] { return SlowProcess::stuck() == before + 3; }, {&loudness, &artwork, &clip}));
     return 0;
 }
 }
@@ -133,10 +207,12 @@ int main(int argc, char **argv) {
     }
     // Quitting must not wait for a program that may never end.
     if (SlowProcess::awaited) {
-        qCritical("Quitting waited for %d programs", SlowProcess::awaited);
+        qCritical("Player waited for %d programs", SlowProcess::awaited.load());
         result = 1;
     }
     SlowProcess::letKilledEnd();
     return result;
 }
 #include "moc_Loudness.cpp"
+#include "moc_ClipWatch.cpp"
+#include "moc_ClipRun.cpp"
