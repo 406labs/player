@@ -12,6 +12,12 @@ static double overlap(Span a, Span b) { return qMin(a.second,b.second)-qMax(a.fi
 static bool inside(Span part, Span whole) {
     return part.first >= whole.first-edge && part.second <= whole.second+edge;
 }
+// A stretch of a recording with some sound around it.
+static Part cutOut(const Part &part, Span span) {
+    const int first = qMax(0,int(std::floor((span.first-part.offset-midpoint-around)/step)));
+    const int last = qMin<int>(int(part.words.size()),int(std::ceil((span.second-part.offset-midpoint+around)/step)));
+    return {part.words.mid(first,qMax(0,last-first)),part.offset+first*step,part.last && last == part.words.size()};
+}
 static bool sameSound(const Print &a, const Print &b) {
     return a.source.sound() == b.source.sound() || (a.parts.size() == b.parts.size() &&
         std::equal(a.parts.cbegin(),a.parts.cend(),b.parts.cbegin(),[](const Part &x, const Part &y) {
@@ -75,7 +81,7 @@ Search::Search(Library &library, Print &subject, std::function<bool()> stopped)
             }
 }
 
-bool Search::accepted(const Theme &theme, const Member &member, const Place &place) const {
+bool Search::accepted(const Theme &theme, const Member &member, const Place &place, const Print *alike) const {
     QList<Vote> votes;
     QSet<QString> heard{member.source.sound()};
     const double at = place.span.first/member.source.duration;
@@ -88,6 +94,7 @@ bool Search::accepted(const Theme &theme, const Member &member, const Place &pla
                 votes.append({other.source.path,other.source.episode,true,place.strong && p.strong,
                               qMax(place.bits,p.bits),qAbs(p.span.first/other.source.duration-at)});
     }
+    if (alike) votes.append({alike->source.path,alike->source.episode,true,false,place.bits,0});
     for (const auto &w : theme.without) votes.append({{},w.episode});
     for (const auto &episode : expected) votes.append({{},episode});
     if (!recognized)
@@ -193,11 +200,9 @@ void Search::compare(const Print &other) {
             return false;
         });
         if (known) continue;
-        const int first = qMax(0,int(std::floor((s.a.first-part->offset-midpoint-around)/step)));
-        const int last = qMin<int>(int(part->words.size()),int(std::ceil((s.a.second-part->offset-midpoint+around)/step)));
-        if (last-first <= 180) continue;
-        Theme theme{{},{part->words.mid(first,last-first),part->offset+first*step,part->last && last == part->words.size()},
-                    s.a,{{a,{{s.a,0,true,{}}}},{b,{{s.b,s.bits,s.strong,{}}}}},{}};
+        const auto words = cutOut(*part,s.a);
+        if (words.words.size() <= 180) continue;
+        Theme theme{{},words,s.a,{{a,{{s.a,0,true,{}}}},{b,{{s.b,s.bits,s.strong,{}}}}},{}};
         // Either may contain it more than once.
         const Print *both[]{&subject,&other};
         for (int i : {0,1})
@@ -235,6 +240,40 @@ static int episodes(const Theme &theme) {
     return int(all.size());
 }
 
+// Another episode with this piece of the subject, and with a segment around it that starts and ends where whole does,
+// whatever it sounds like. One more episode has to share that one.
+const Print *Search::alike(Span whole, const Found &piece) const {
+    struct Other { const Print *print; Span span; };
+    QList<Other> others;
+    for (const auto &print : std::as_const(library.prints)) {
+        if (others.size() == nearest) break;
+        const auto &source = print.source;
+        const auto *member = piece.theme->member(source);
+        if (!member || sameEpisode(print,subject) ||
+            std::any_of(others.cbegin(),others.cend(),[&](const Other &o) { return sameEpisode(*o.print,print); })) continue;
+        const auto place = std::find_if(member->places.cbegin(),member->places.cend(),[&](const Place &p) {
+            return qAbs(p.span.first/source.duration-piece.span.first/subject.source.duration) <= samePlace && library.usable(source,p.span.first);
+        });
+        if (place != member->places.cend()) others.append({&print,shifted(whole,place->span.first-piece.span.first)});
+    }
+    const auto shares = [&](const Other &a, const Other &b) {
+        const auto key = QString("%1 %2 %3 %4").arg(a.print->source.sound(),b.print->source.sound()).arg(a.span.first).arg(a.span.second);
+        auto it = inCommon.constFind(key);
+        if (it == inCommon.cend()) {
+            QList<Shared> all;
+            for (const auto &x : a.print->parts)
+                for (const auto &y : b.print->parts)
+                    all += shared(y,b.print->source.duration,cutOut(x,a.span),a.print->source.duration,length(whole)-2*edge,true);
+            it = inCommon.insert(key,all);
+        }
+        return std::any_of(it->cbegin(),it->cend(),[&](const Shared &s) { return agrees(s.a,b.span) && agrees(s.b,a.span); });
+    };
+    for (int i = 0; i < others.size(); ++i)
+        for (int k = i+1; k < others.size(); ++k)
+            if (shares(others[i],others[k])) return others[i].print;
+    return nullptr;
+}
+
 QList<Search::Found> Search::segments(bool brief) const {
     QList<Found> found;
     for (auto &theme : library.themes) {
@@ -250,7 +289,31 @@ QList<Search::Found> Search::segments(bool brief) const {
             found.append({&theme,i,p.span,exact});
         }
     }
-    std::stable_sort(found.begin(),found.end(),[](const Found &a, const Found &b) { return length(a.span) > length(b.span); });
+    const auto longestFirst = [](const Found &a, const Found &b) { return length(a.span) > length(b.span); };
+    std::stable_sort(found.begin(),found.end(),longestFirst);
+    // Two episodes can have other sound than the rest in a part of the opening, such as after the logos. The others then
+    // show only a piece of what the two share. One other episode is no proof of the rest, as two can also share a scene
+    // after the opening. But there the others stop at its end. So the rest counts when they go on for just as long as the
+    // two, whatever they sound like.
+    QList<Found> longer;
+    for (auto &theme : library.themes) {
+        const auto *member = subjectIn(theme);
+        if (!member) continue;
+        for (int i = 0; i < member->places.size(); ++i) {
+            const auto &p = member->places[i];
+            const Found *piece = nullptr;
+            bool much = true;
+            for (const auto &f : std::as_const(found)) {
+                if (overlap(f.span,p.span) <= edge) continue;
+                if (!piece) piece = &f;
+                much &= inside(f.span,p.span) && length(f.span) < length(p.span)-around;
+            }
+            if (!piece || !much) continue;
+            if (const auto *other = alike(p.span,*piece); other && accepted(theme,*member,p,other)) longer.append({&theme,i,p.span,false});
+        }
+    }
+    found.append(longer);
+    std::stable_sort(found.begin(),found.end(),longestFirst);
     // Two finds of one segment can differ by a few seconds. The longer one can have some of the scene next to it,
     // with music that a few episodes share there, so a shorter one that more episodes share wins. One episode more
     // is enough only for a near-perfect match over a weaker one. Otherwise an episode that cuts its ending short

@@ -275,6 +275,90 @@ static int pieces(const QDir &dir) {
     return 0;
 }
 
+static int otherSound(const QDir &dir) {
+    // An opening of 71 seconds that starts with 33 seconds of logos. After those, the first two episodes have other sound
+    // than the rest, and match each other closely, but not near-perfectly.
+    const auto logos = noise(268), rest = noise(310), other = noise(310);
+    constexpr quint32 close = 7;
+    const auto whole = [&](int number, const Words &after) {
+        return numbered(number,{{logos,20,number == 2 ? close : 0},{after,20+268*step,number == 2 ? close : 0}});
+    };
+    const QList<QPair<double,double>> all{{20,20+578*step}}, start{{20,20+268*step}};
+    const auto cache = dir.filePath("sound");
+    for (int i = 1; i <= 3; ++i) open(cache,whole(i,i <= 2 ? other : rest));
+    // One more episode doesn't show how long the opening is. Two that share the rest of it do.
+    CHECK(shows(open(cache,whole(1,other)),start));
+    CHECK(shows(open(cache,whole(4,rest)),{{20,20+578*step}}));
+    bool more = false;
+    CHECK(shows(open(cache,whole(1,other),&more),all) && more);
+    CHECK(shows(open(cache,whole(2,other)),all));
+    // Not when somebody dismissed it in the only other episode with that sound, or in one of those two.
+    for (const int number : {2,3}) {
+        const auto key = "segments/dismissed/"+QCryptographicHash::hash(QString("/shows/Show S01E0%1.mkv:1:1").arg(number).toUtf8(),QCryptographicHash::Sha256).toHex();
+        QSettings().setValue(QString(key),1);
+        CHECK(shows(open(cache,whole(1,other)),start));
+        QSettings().remove(QString(key));
+    }
+    CHECK(shows(open(cache,whole(1,other)),all));
+    // Nor when the others have it in quite another place.
+    const auto away = dir.filePath("sound-away");
+    const auto moved = [&](int number) { return numbered(number,{{logos,700},{rest,700+268*step}}); };
+    for (const auto &print : {whole(1,other),whole(2,other),moved(3),moved(4),whole(5,{})}) open(away,print);
+    CHECK(shows(open(away,whole(1,other)),start));
+    // An ending works the same way.
+    const auto ending = dir.filePath("sound-ending");
+    const auto finish = [&](int number) {
+        return numbered(number,{{number <= 2 ? other : rest,1000,number == 2 ? close : 0},{logos,1000+310*step,number == 2 ? close : 0}});
+    };
+    for (int i = 1; i <= 4; ++i) open(ending,finish(i));
+    CHECK(shows(open(ending,finish(1)),{{1000,1000+578*step}}));
+
+    // Two episodes that share a scene after an opening look the same. The others stop where the opening does.
+    const auto scene = noise(420);
+    const auto recap = dir.filePath("sound-recap");
+    const auto told = [&](int number) {
+        const quint32 change = number == 2 ? close : 0;
+        auto pieces = QList<Piece>{{logos,20,change},{rest,20+268*step,change}};
+        if (number <= 2) pieces.append({scene,20+578*step,change});
+        return numbered(number,pieces);
+    };
+    for (int i = 1; i <= 4; ++i) open(recap,told(i));
+    CHECK(shows(open(recap,told(1)),all) && shows(open(recap,told(2)),all));
+    // Nor is a scene right after the logos a part of them, where the others have their opening: it ends later or earlier.
+    // The same goes for one right before the end of an ending.
+    const auto last = [&](int number, const Words &before) {
+        const quint32 change = number == 2 ? close : 0;
+        return numbered(number,{{before,1000-before.size()*step,change},{logos,1000,change}});
+    };
+    for (const int words : {420,200}) {
+        const auto part = scene.mid(0,words);
+        const auto after = dir.filePath(QString("sound-after%1").arg(words)), before = dir.filePath(QString("sound-before%1").arg(words));
+        for (int i = 1; i <= 4; ++i) open(after,whole(i,i <= 2 ? part : rest)), open(before,last(i,i <= 2 ? part : rest));
+        CHECK(shows(open(after,whole(1,part)),start));
+        CHECK(shows(open(before,last(1,part)),{{1000,1000+268*step}}));
+    }
+    // A dub isn't another episode. It shares all of its sound with the original.
+    const auto dubbed = dir.filePath("sound-dub");
+    auto dub = whole(3,rest);
+    dub.source.path = "/shows/Show S01E03 dub.mkv";
+    dub.parts.first().words.last() ^= 1;
+    dub.source.hash = soundOf(dub.parts);
+    for (const auto &print : {whole(1,other),whole(2,other),whole(3,rest),dub,whole(4,{})}) open(dubbed,print);
+    CHECK(shows(open(dubbed,whole(1,other)),start));
+
+    // Only what goes on for much longer needs this. Three episodes have an opening, and two of them end it with a card of
+    // 10 seconds. The first has another card, which only the second shares, and that one's opening is too different.
+    const auto cards = dir.filePath("sound-cards");
+    const auto card = noise(81), another = noise(81);
+    const auto closing = [&](int number) {
+        const quint32 changes[]{0,0x1f,0x3e0,0x3e0};
+        return numbered(number,{{logos,20,changes[number-1]},{number <= 2 ? card : another,20+268*step,number == 2 ? close : 0}});
+    };
+    for (int i = 1; i <= 4; ++i) open(cards,closing(i));
+    CHECK(shows(open(cards,closing(1)),start));
+    return 0;
+}
+
 static int reach(const QDir &dir) {
     // The only other episode with this ending is 12 numbers away, and ten others are nearer.
     const auto credits = noise(727);
@@ -502,5 +586,5 @@ int main(int argc, char **argv) {
     QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,temporary.path());
     app.setOrganizationName("SegmentTest");
     const QDir dir(temporary.path());
-    return breaks(dir) || waiting(dir) || replays(dir) || edges(dir) || pieces(dir) || reach(dir) || undecided(dir) || shortened(dir) || removal(dir) || longFiles(dir) || older(dir);
+    return breaks(dir) || waiting(dir) || replays(dir) || edges(dir) || pieces(dir) || otherSound(dir) || reach(dir) || undecided(dir) || shortened(dir) || removal(dir) || longFiles(dir) || older(dir);
 }
