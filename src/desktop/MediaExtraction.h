@@ -1,12 +1,14 @@
 #pragma once
 #include "MediaProcess.h"
 #include <QCoreApplication>
+#include <QDeadlineTimer>
 #include <QFileInfo>
 #include <QTimer>
 #include <QVariant>
 #include <QtEndian>
 #include <algorithm>
 #include <cmath>
+#include <memory>
 #include <optional>
 
 namespace MediaExtraction {
@@ -117,10 +119,19 @@ inline bool cancelled(QIODevice &mono, QIODevice &difference) {
 
 // Programs that stop() has killed and that haven't ended yet. A drive that no longer answers can keep one for as
 // long as it likes, so nothing waits for them. They have no parent, because quitting would wait for it to be deleted.
-inline QList<MediaProcess *> ending;
+struct Ending {
+    MediaProcess *process;
+    // What the program may still use, such as its temporary folder. It goes once the program has ended. If Player
+    // quits first, the next start removes a JobFolder.
+    std::shared_ptr<void> files;
+};
+// Never destroyed, because that would delete the files while their program still runs.
+inline auto &ending = *new QList<Ending>;
 constexpr int mostEnding = 8;
 
-inline void stop(MediaProcess *&process) {
+template<typename Process>
+void stop(Process *&slot, std::shared_ptr<void> files = {}) {
+    MediaProcess *process = std::exchange(slot, nullptr);
     if (!process) return;
     process->disconnect();
     // Timers that watch the process, such as stream()'s idle limit, could otherwise still
@@ -130,36 +141,50 @@ inline void stop(MediaProcess *&process) {
         timer->stop();
         timer->disconnect();
     }
-    if (process->state() != QProcess::NotRunning) {
-        process->setParent(nullptr);
-        ending.append(process);
-        const auto ended = [process] {
-            ending.removeOne(process);
-            process->deleteLater();
-        };
-        QObject::connect(process, &MediaProcess::finished, process, ended);
-        QObject::connect(process, &MediaProcess::errorOccurred, process, [ended](QProcess::ProcessError error) {
-            if (error == QProcess::FailedToStart) ended();
-        });
-        process->kill();
-    } else process->deleteLater();
-    process = nullptr;
+    if (process->state() == QProcess::NotRunning) {
+        process->deleteLater();
+        return;
+    }
+    process->setParent(nullptr);
+    ending.append({process, std::move(files)});
+    const auto ended = [process] {
+        ending.removeIf([process](const Ending &old) { return old.process == process; });
+        process->deleteLater();
+    };
+    QObject::connect(process, &MediaProcess::finished, process, ended);
+    QObject::connect(process, &MediaProcess::errorOccurred, process, [ended](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart) ended();
+    });
+    process->kill();
 }
 
-// Starts a program at once, or when too many old ones are still ending, as soon as there's room. Opening one file
+// For quitting. Most programs end within moments of being killed, and their files can still go then.
+inline void removeFiles(int msecs) {
+    const QDeadlineTimer limit(msecs);
+    const auto programs = ending;
+    for (const auto &old : programs)
+        if (old.files) old.process->waitForFinished(int(limit.remainingTime()));
+}
+
+// Launches a program at once, or when too many old ones are still ending, as soon as there's room. Opening one file
 // after another would otherwise leave ever more of them behind.
-inline void start(MediaProcess *process, const QString &program, const QStringList &arguments) {
+template<typename Launch>
+void whenRoom(MediaProcess *process, Launch launch) {
     if (ending.size() < mostEnding) {
-        process->start(program, arguments);
+        launch();
         return;
     }
     auto *room = new QTimer(process);
-    QObject::connect(room, &QTimer::timeout, process, [process, room, program, arguments] {
+    QObject::connect(room, &QTimer::timeout, process, [room, launch] {
         if (ending.size() >= mostEnding) return;
         room->stop();
-        process->start(program, arguments);
+        launch();
     });
     room->start(250);
+}
+
+inline void start(MediaProcess *process, const QString &program, const QStringList &arguments) {
+    whenRoom(process, [process, program, arguments] { process->start(program, arguments); });
 }
 
 // One bounded, cancellable child for each source. Disconnected completions cannot

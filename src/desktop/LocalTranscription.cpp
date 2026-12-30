@@ -144,7 +144,7 @@ void LocalTranscription::subtitleChosen() {
 
 void LocalTranscription::stop(const QString &reason) {
     auto retired = std::move(job);
-    WhisperProtocol::reap(std::exchange(child, nullptr), this);
+    MediaExtraction::stop(child, retired ? std::move(retired->stage) : nullptr);
     if (retired) models.setInUse({}, false);
     message.clear();
     failure = reason;
@@ -255,7 +255,7 @@ void LocalTranscription::extract(bool difference) {
     // FFmpeg skips a damaged packet, as playback does, and the filter fills its place.
     // It exits normally when the source can't be read to the end too, and only its log
     // tells that apart from a track that ends early.
-    ffmpeg->start("ffmpeg", QStringList{"-nostdin", "-v", "error", "-threads", "2", "-protocol_whitelist", "file"} +
+    MediaExtraction::start(ffmpeg, "ffmpeg", QStringList{"-nostdin", "-v", "error", "-threads", "2", "-protocol_whitelist", "file"} +
         MediaExtraction::timedAudio({"-i", job->source, "-map", QString("0:%1").arg(job->stream)},
                                     MediaExtraction::origin(audio, origin), samplesPerSecond, 0, seconds,
                                     difference ? MediaExtraction::difference(samplesPerSecond) : QString()) + QStringList{output});

@@ -112,7 +112,7 @@ void LocalTranslation::cancel() { stop(); }
 void LocalTranslation::stop(const QString &reason) {
     auto retired = std::move(job);
     MediaExtraction::stop(extractor);
-    WhisperProtocol::reap(std::exchange(process, nullptr), this);
+    MediaExtraction::stop(process, retired ? std::move(retired->stage) : nullptr);
     if (retired) models.setInUse({}, false);
     message.clear();
     failure = reason;

@@ -14,6 +14,7 @@
 #include "OnlineSubtitles.h"
 #include "LanguageDownload.h"
 #include "LocalTranscription.h"
+#include "MediaExtraction.h"
 #include "MediaTypes.h"
 #include "SubtitleBatch.h"
 #include "WhisperProtocol.h"
@@ -681,6 +682,8 @@ int main(int argc, char **argv) {
 #ifdef Q_OS_LINUX
     LinuxAppearance linuxAppearance;
 #endif
+    // Runs after everything below has stopped its programs.
+    const auto removeFiles = qScopeGuard([] { MediaExtraction::removeFiles(500); });
     // Destroy mpv after the Quick window and before releasing the GL context.
     auto *images = new PreviewImages;
     TVmaze tvmaze;

@@ -1,45 +1,11 @@
 // What happens to the next file when FFmpeg takes its time to end, as on a drive that no longer answers.
-#include "MediaProcess.h"
+#include "SlowProcess.h"
 #include "TestWait.h"
 #include <QImage>
 #include <QTemporaryDir>
 #include <cstring>
 
 #define CHECK(test) do { if (!(test)) { qCritical("Failure at %d: %s", __LINE__, #test); return 1; } } while (false)
-
-namespace {
-// Takes MediaProcess's place in the code below. A program that Player kills doesn't end until the test lets it.
-// No real program can do that on every system, so this holds back the kill.
-class SlowProcess : public MediaProcess {
-public:
-    using MediaProcess::MediaProcess;
-    ~SlowProcess() override {
-        // MediaProcess would now wait up to 30 seconds for it.
-        if (state() != QProcess::NotRunning) ++awaited;
-        started.removeOne(this);
-        killed.removeOne(this);
-    }
-    void start(const QString &program, const QStringList &arguments) {
-        // One that reads a stuck file never ends by itself.
-        const bool stuck = program == stuckProgram && arguments.join(' ').contains("Stuck");
-        if (stuck && state() == QProcess::NotRunning) started.append(this);
-        MediaProcess::start(stuck ? QCoreApplication::applicationFilePath() : program, stuck ? QStringList{"stuck"} : arguments);
-    }
-    void kill() {
-        if (state() != QProcess::NotRunning && !killed.contains(this)) killed.append(this);
-    }
-    static void letKilledEnd() {
-        for (auto *process : std::exchange(killed, {})) process->MediaProcess::kill();
-    }
-    // Stuck programs that still run.
-    static qsizetype stuck() {
-        return std::count_if(started.cbegin(), started.cend(), [](const auto *process) { return process->state() == QProcess::Running; });
-    }
-    static inline QString stuckProgram = "ffmpeg";
-    static inline QList<SlowProcess *> started, killed;
-    static inline int awaited = 0;
-};
-}
 
 #define MediaProcess SlowProcess
 #include "MediaArtwork.h"
@@ -159,11 +125,7 @@ int run() {
 }
 
 int main(int argc, char **argv) {
-    // The stuck program. Longer than the whole test, which ends it.
-    if (argc > 1 && !std::strcmp(argv[1], "stuck")) {
-        QThread::sleep(1800);
-        return 0;
-    }
+    if (argc > 1 && !std::strcmp(argv[1], "stuck")) return beStuck();
     int result = 0;
     {
         QCoreApplication app(argc, argv);
