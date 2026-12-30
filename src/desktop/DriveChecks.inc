@@ -170,4 +170,20 @@
             if (!until("subtitles that come late don't undo what was chosen", [&] {
                 return subtitleNames().size() == 3 && chosen().isEmpty();
             })) return false;
+            // The drawer stays open for the episode chosen there, and closes for any other.
+            root.setProperty("showEpisodes", true);
+            const auto row = [&](int index) {
+                QQuickItem *found = nullptr;
+                if (auto *list = item("episodeList")) QMetaObject::invokeMethod(list, "itemAtIndex", Q_RETURN_ARG(QQuickItem *, found), index);
+                return found;
+            };
+            if (!until("the drawer lists the episodes on the drive", [&] { return row(1) && item("leftPanel")->opacity() == 1; })) return false;
+            silent = true;
+            click(row(1), .5);
+            if (!player.opening()) { qCritical("FAIL an episode chosen in the drawer waits for the drive"); return false; }
+            silent = false;
+            if (!until("the drawer stays open for the episode chosen there", [&] { return playing(episode(2)) && root.property("showEpisodes").toBool(); }))
+                return false;
+            player.open(episode(3));
+            if (!until("the drawer closes for another file", [&] { return playing(episode(3)) && !root.property("showEpisodes").toBool(); })) return false;
             DriveQuestion::asking = {};

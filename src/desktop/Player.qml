@@ -823,10 +823,12 @@ FocusScope {
         accent: root.accent
         Connections {
             target: playback
-            function onMediaChanging() {
+            function onMediaChanging(next) {
                 feedback.dismiss()
                 toolPopup.close()
-                if (!episodes.item?.openingEpisode) root.showEpisodes = false
+                // The drawer stays for the file chosen there.
+                if (!next || episodes.item?.chosen !== next) root.showEpisodes = false
+                if (episodes.item) episodes.item.chosen = ""
                 navigation.close()
                 downloads.close()
                 whatsNew.close()

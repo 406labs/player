@@ -1291,7 +1291,7 @@ void Playback::resetMedia(const QString &opening) {
     resumeAfterSeek = false;
     resumeTimeout.stop();
     holding = false;
-    emit mediaChanging();
+    emit mediaChanging(opening);
     loudness.leaving(opening);
     findingNext = noBlend = stepping = advanceAfterScan = false;
     // The next file loads without the fade. A minute timer stopping this file has nothing left to stop.
