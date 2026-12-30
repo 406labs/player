@@ -1,5 +1,5 @@
 #include "History.h"
-#include "MediaProcess.h"
+#include "MediaExtraction.h"
 #include "AudioThumbnail.h"
 #include "MediaTypes.h"
 #include "SwiftHistory.h"
@@ -22,6 +22,7 @@
 #include <QCoreApplication>
 #include <QUrl>
 #include <QtConcurrentRun>
+#include <QScopeGuard>
 #include <algorithm>
 #ifdef Q_OS_LINUX
 #include <QDBusConnection>
@@ -47,12 +48,13 @@ public:
     QQuickTextureFactory *textureFactory() const override {
         return QQuickTextureFactory::textureFactoryForImage(frame);
     }
-    void cancel() override { cancelled = true; }
+    explicit StillResponse(const std::atomic_bool &closing) : closing(closing) {}
+    void cancel() override { left = true; }
     void extract(QString id, QCache<QString, QImage> &frames, QCache<QString, bool> &failures) {
         // Transparent placeholder for missing or undecodable media.
         frame = QImage(1, 1, QImage::Format_RGBA8888);
         frame.fill(Qt::transparent);
-        if (cancelled) return;
+        if (cancelled()) return;
         const auto generation = stillGeneration.load();
         // Card stills outlast their files, so cards for unplugged drives keep their pictures.
         const bool keep = id.startsWith("keep/");
@@ -63,7 +65,7 @@ public:
         const bool audio = id.startsWith("audio/");
         const auto kept = keep ? keptStill(path, audio) : QString();
         if (!info.isFile() || !info.isReadable()) {
-            if (!kept.isEmpty() && !cancelled) {
+            if (!kept.isEmpty() && !cancelled()) {
                 const QImage image(kept);
                 if (!image.isNull()) frame = image;
             }
@@ -74,15 +76,17 @@ public:
             frame = *hit;
             return;
         }
-        if (cancelled || failures.contains(cacheKey)) return;
+        if (cancelled() || failures.contains(cacheKey)) return;
         QImage image;
         if (id.startsWith("audio/")) {
             QFile source(path);
             if (source.open(QIODevice::ReadOnly)) image = audioThumbnail(source, 360);
         } else {
-            image = videoFrame(path, id.section('/', 0, 0).toDouble());
+            const auto made = videoFrame(path, id.section('/', 0, 0).toDouble());
+            if (!made) return;
+            image = *made;
         }
-        if (cancelled) return;
+        if (cancelled()) return;
         if (image.isNull()) {
             failures.insert(cacheKey, new bool(true));
             return;
@@ -92,21 +96,20 @@ public:
         if (!kept.isEmpty() && generation == stillGeneration.load()) keepStill(kept, image, audio);
     }
 private:
-    QImage videoFrame(const QString &path, double seconds) {
-        MediaProcess decoder;
-        decoder.setStandardErrorFile(MediaProcess::nullDevice());
-        QElapsedTimer elapsed;
-        elapsed.start();
-        decoder.start("ffmpeg", HistoryStills::arguments(path, seconds));
-        while (decoder.state() != QProcess::NotRunning && !decoder.waitForFinished(60)) {
-            if (cancelled || elapsed.elapsed() >= 4000) {
-                decoder.kill();
-                decoder.waitForFinished();
-                break;
-            }
-        }
-        if (cancelled || decoder.exitStatus() != QProcess::NormalExit || decoder.exitCode()) return {};
-        return QImage::fromData(decoder.readAllStandardOutput(), "JPEG");
+    bool cancelled() const { return left || closing; }
+    // Nothing when FFmpeg never got to look at the file, so that it can be tried again.
+    std::optional<QImage> videoFrame(const QString &path, double seconds) {
+        auto *decoder = new MediaProcess;
+        // An FFmpeg that takes its time to end holds up neither the next picture nor quitting.
+        const auto leave = qScopeGuard([&decoder] { MediaExtraction::stop(decoder); });
+        decoder->setStandardErrorFile(MediaProcess::nullDevice());
+        const QDeadlineTimer limit(4000);
+        const auto stopped = [&] { return cancelled() || limit.hasExpired(); };
+        if (!MediaExtraction::startAndBlock(decoder, "ffmpeg", HistoryStills::arguments(path, seconds), stopped)) return {};
+        while (decoder->state() != QProcess::NotRunning && !decoder->waitForFinished(60))
+            if (stopped()) return QImage();
+        if (decoder->exitStatus() != QProcess::NormalExit || decoder->exitCode()) return QImage();
+        return QImage::fromData(decoder->readAllStandardOutput(), "JPEG");
     }
     static QString keptStill(const QString &path, bool audio) {
         const auto folder = HistoryStills::folder();
@@ -122,7 +125,8 @@ private:
         auto kept = QDir(QFileInfo(file).path()).entryInfoList(QDir::Files, QDir::Time);
         while (kept.size() > 64) QFile::remove(kept.takeLast().filePath());
     }
-    std::atomic_bool cancelled{false};
+    const std::atomic_bool &closing;
+    std::atomic_bool left{false};
     QImage frame;
 };
 
@@ -219,7 +223,7 @@ QStringList HistoryStills::arguments(const QString &path, double seconds) {
 }
 
 QQuickImageResponse *HistoryStills::requestImageResponse(const QString &id, const QSize &) {
-    auto *response = new StillResponse;
+    auto *response = new StillResponse(closing);
     pool.start([this, id, response] {
         if (!closing) response->extract(id, frames, failures);
         // Qt deletes the response as soon as it handles this signal. Emitting it here would leave this

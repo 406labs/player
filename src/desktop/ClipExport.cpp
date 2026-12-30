@@ -13,7 +13,8 @@ QVariantMap selectedAudio(const Playback &player) {
 }
 }
 
-ClipExport::ClipExport(Playback &player) : player(player) {
+ClipExport::ClipExport(Playback &player)
+    : player(player), run([this](const QString &problem, std::unique_ptr<JobFolder> folder) { finish(problem, std::move(folder)); }) {
     connect(&player, &Playback::changed, this, &ClipExport::availabilityChanged);
     connect(&player, &Playback::tracksChanged, this, &ClipExport::availabilityChanged);
     connect(&player.navigation, &Navigation::bookmarksChanged, this, &ClipExport::availabilityChanged);
@@ -25,52 +26,10 @@ ClipExport::ClipExport(Playback &player) : player(player) {
     });
     previewTimer.setInterval(30);
     connect(&previewTimer, &QTimer::timeout, this, &ClipExport::updatePreview);
-    connect(&process, &MediaProcess::readyReadStandardOutput, this, [this] {
-        if (phase != Export) return;
-        while (process.canReadLine()) {
-            const auto line = process.readLine();
-            watch.progress(line);
-            if (!line.startsWith("out_time_us=")) continue;
-            const bool last = runs.isEmpty();
-            const double span = last ? qMax(end() - start(), job.scanEnd) : end() - start();
-            const double part = qBound(0., line.mid(12).toDouble() / 1000000 / span, 1.);
-            const double next = finished + ((last ? .99 : soundShare) - finished) * part;
-            if (next <= progress) continue;
-            progress = next;
-            emit progressChanged();
-        }
+    connect(&run, &ClipRun::progressed, this, [this](double now) {
+        progress = now;
+        emit progressChanged();
     });
-    connect(&process, &MediaProcess::readyReadStandardError, this, [this] {
-        log = (log + process.readAllStandardError()).right(2000);
-    });
-    connect(&process, &MediaProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
-        if (error != QProcess::FailedToStart) return;
-#ifdef Q_OS_LINUX
-        log = tr("FFmpeg could not start. Install FFmpeg with your package manager and try again.").toUtf8();
-#else
-        log = tr("FFmpeg could not start. Check that it is installed.").toUtf8();
-#endif
-        finish(false);
-    });
-    connect(&process, &MediaProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
-        const bool success = code == 0 && status == QProcess::NormalExit;
-        if (!cancelling && !stuck && (phase != Export || (success && !runs.isEmpty()))) return next(success);
-        finish(success);
-    });
-    checkLimit.setSingleShot(true);
-    checkLimit.setInterval(5000);
-    connect(&checkLimit, &QTimer::timeout, &process, &MediaProcess::kill);
-    connect(&watch, &ClipWatch::stuck, this, [this] {
-        stuck = true;
-        process.kill();
-    });
-}
-
-ClipExport::~ClipExport() {
-    if (running()) {
-        cancel();
-        process.waitForFinished();
-    }
 }
 
 bool ClipExport::canExport() const {
@@ -452,54 +411,19 @@ void ClipExport::exportTo(const QString &directory, QString name, int mode, int 
 }
 
 void ClipExport::launch(const QString &directory) {
-    staging = std::make_unique<JobFolder>(QDir(directory).filePath(".player-clip-XXXXXX"));
-    if (!staging->isValid()) {
-        error = tr("Could not create a folder for this clip. %1").arg(staging->errorString());
-        staging.reset();
-        emit changed();
-        return;
-    }
-    cancelling = false;
-    log.clear();
     progress = 0;
+    // An FFmpeg that can't start may have reported that by the time this returns.
+    if (const auto problem = run.start(job, directory); !problem.isEmpty()) error = problem;
     emit progressChanged();
     emit changed();
     emit availabilityChanged();
-    job.lead = 0;
-    job.steadyQuality = stuck = false;
-    phase = CheckEncoder;
-    process.start("ffmpeg", ClipFormat::encoderCheck());
-    watch.start();
-    checkLimit.start();
 }
 
-void ClipExport::next(bool success) {
-    checkLimit.stop();
-    const auto printed = process.readAllStandardOutput();
-    if (phase == CheckEncoder)
-        job.steadyQuality = success || ClipFormat::answeredEncoderCheck(printed) ? ClipFormat::needsSteadyQuality(printed)
-                                                                                 : ClipFormat::steadyByDefault;
-    if (phase != Export) {
-        const bool found = phase == CheckKeyframe && ClipFormat::foundKeyframe(printed);
-        phase = !found && job.extendLead() ? CheckKeyframe : Export;
-        if (phase == Export) runs = job.exports(QDir(staging->path()));
-        finished = 0;
-    } else finished = soundShare;
-    log.clear();
-    process.start("ffmpeg", phase == CheckKeyframe ? job.keyframeCheck() : runs.takeFirst());
-    watch.start();
-}
-
-void ClipExport::finish(bool success) {
-    if (!running()) return;
-    watch.stop();
-    checkLimit.stop();
-    if (cancelling) error = tr("Export cancelled.");
-    else if (stuck) error = tr("Could not export the clip. FFmpeg stopped responding. Try a slightly different start or end.");
-    else if (!success) error = tr("Could not export the clip. %1").arg(QString::fromUtf8(log).trimmed());
-    else if (!job.subtitle.isEmpty()) {
+void ClipExport::finish(const QString &problem, std::unique_ptr<JobFolder> folder) {
+    error = problem;
+    if (error.isEmpty() && !job.subtitle.isEmpty()) {
         const QString kind = job.styled ? ".ass" : ".srt";
-        QFile input(staging->filePath(".subtitle-source" + kind)), text(staging->filePath(job.name + kind));
+        QFile input(folder->filePath(".subtitle-source" + kind)), text(folder->filePath(job.name + kind));
         if (!input.open(QFile::ReadOnly)) error = input.errorString();
         else {
             const auto source = input.readAll();
@@ -516,11 +440,11 @@ void ClipExport::finish(bool success) {
         }
     }
     if (error.isEmpty()) {
-        output = job.publish(*staging);
+        output = job.publish(*folder);
         if (output.isEmpty()) error = tr("Could not save all exported files. Check the folder and available disk space.");
         else progress = 1;
     }
-    staging.reset();
+    folder.reset();
     quick = false;
     if (job.source != player.mediaPath() && editing) toggle();
     emit progressChanged();
@@ -528,11 +452,7 @@ void ClipExport::finish(bool success) {
     emit availabilityChanged();
 }
 
-void ClipExport::cancel() {
-    if (!running()) return;
-    cancelling = true;
-    process.kill();
-}
+void ClipExport::cancel() { run.cancel(); }
 
 void ClipExport::reveal() const {
     if (!output.isEmpty()) QDesktopServices::openUrl(QUrl::fromLocalFile(output));

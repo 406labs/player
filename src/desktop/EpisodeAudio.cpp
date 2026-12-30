@@ -1,12 +1,12 @@
 #include "SegmentSearch.h"
 #include "MediaExtraction.h"
-#include "MediaProcess.h"
 #include <QBuffer>
 #include <QDeadlineTimer>
 #include <QDir>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QScopeGuard>
 #include <algorithm>
 #include <cmath>
 #ifdef Q_OS_WIN
@@ -30,29 +30,30 @@ public:
     bool run(const QString &program, const QStringList &args, const std::function<void(const QByteArray &)> &data, QByteArray *errors = nullptr) const {
         constexpr qint64 idle = 60000;
         if (stopped()) return false;
-        MediaProcess process;
-        if (!errors) process.setStandardErrorFile(MediaProcess::nullDevice());
+        auto *process = new MediaProcess;
+        // One that takes its time to end holds up neither the next file nor quitting.
+        const auto leave = qScopeGuard([&process] { MediaExtraction::stop(process); });
+        if (!errors) process->setStandardErrorFile(MediaProcess::nullDevice());
         // The picture and sound of what is playing come first.
 #ifdef Q_OS_WIN
-        process.setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments *a) { a->flags |= BELOW_NORMAL_PRIORITY_CLASS; });
-#endif
-        process.start(program,args);
-        if (!process.waitForStarted(3000)) return false;
-#ifndef Q_OS_WIN
-        setpriority(PRIO_PROCESS,id_t(process.processId()),10);
+        process->setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments *a) { a->flags |= BELOW_NORMAL_PRIORITY_CLASS; });
 #endif
         QDeadlineTimer limit(idle);
+        if (!MediaExtraction::startAndBlock(process,program,args,[&] { return stopped() || limit.hasExpired(); }) ||
+            !process->waitForStarted(3000)) return false;
+#ifndef Q_OS_WIN
+        setpriority(PRIO_PROCESS,id_t(process->processId()),10);
+#endif
+        limit.setRemainingTime(idle);
         while (!stopped() && !limit.hasExpired()) {
-            const bool ended = process.waitForFinished(100) || process.state()==QProcess::NotRunning;
-            if (const auto output = process.readAllStandardOutput(); !output.isEmpty()) {
+            const bool ended = process->waitForFinished(100) || process->state()==QProcess::NotRunning;
+            if (const auto output = process->readAllStandardOutput(); !output.isEmpty()) {
                 data(output);
                 limit.setRemainingTime(idle);
             }
-            if (errors) *errors += process.readAllStandardError();
-            if (ended) return !stopped() && process.exitCode()==0 && process.exitStatus()==QProcess::NormalExit;
+            if (errors) *errors += process->readAllStandardError();
+            if (ended) return !stopped() && process->exitCode()==0 && process->exitStatus()==QProcess::NormalExit;
         }
-        process.kill();
-        process.waitForFinished();
         return false;
     }
     QByteArray output(const QString &program, const QStringList &args) const {

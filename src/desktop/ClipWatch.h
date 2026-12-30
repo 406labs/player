@@ -11,8 +11,9 @@ class ClipWatch final : public QObject {
     Q_OBJECT
 public:
     // Counts checks instead of time, so a computer that slept doesn't end an export.
-    explicit ClipWatch(const MediaProcess &process, int interval = 5000, int limit = 60);
-    void start();
+    explicit ClipWatch(int interval = 5000, int limit = 60);
+    // The process has to stay until stop().
+    void start(const MediaProcess &process);
     void stop() { timer.stop(); }
     // FFmpeg repeats its progress even when nothing changes.
     void progress(const QByteArray &line);
@@ -20,7 +21,7 @@ signals:
     void stuck();
 private:
     void check();
-    const MediaProcess &process;
+    const MediaProcess *process = nullptr;
     const int limit;
     int idle = 0;
     bool moved = false;

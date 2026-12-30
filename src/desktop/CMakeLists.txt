@@ -144,12 +144,18 @@ if(BUILD_TESTING)
     target_link_libraries(loudness-tests PRIVATE playback-store media-process)
     add_test(NAME loudness COMMAND loudness-tests)
     # These include the code they test, to put a stand-in in place of its programs.
-    add_executable(slow-ffmpeg-tests SlowFfmpegTests.cpp)
-    target_link_libraries(slow-ffmpeg-tests PRIVATE playback-store media-process Qt6::Gui)
+    add_executable(slow-ffmpeg-tests SlowFfmpegTests.cpp ClipFormat.cpp)
+    target_link_libraries(slow-ffmpeg-tests PRIVATE playback-store media-process job-folder Qt6::Gui)
     add_test(NAME slow-ffmpeg COMMAND slow-ffmpeg-tests)
     add_executable(slow-helper-tests SlowHelperTests.cpp TranslationCues.cpp)
     target_link_libraries(slow-helper-tests PRIVATE transcription-models transcription-cues language-detector)
     add_test(NAME slow-helper COMMAND slow-helper-tests)
+    add_executable(slow-thread-tests SlowThreadTests.cpp TVmaze.cpp TVmaze.h)
+    target_link_libraries(slow-thread-tests PRIVATE episode-audio playback-store media-process audio-thumbnail Qt6::Quick Qt6::Widgets Qt6::Concurrent Qt6::Network)
+    if(UNIX AND NOT APPLE)
+        target_link_libraries(slow-thread-tests PRIVATE Qt6::DBus)
+    endif()
+    add_test(NAME slow-thread COMMAND slow-thread-tests)
     add_executable(sleep-timer-tests SleepTimerTests.cpp SleepTimer.cpp SleepTimer.h)
     target_link_libraries(sleep-timer-tests PRIVATE Qt6::Core)
     add_test(NAME sleep-timer COMMAND sleep-timer-tests)
@@ -257,7 +263,7 @@ add_executable(player-qt main.cpp AppIcon.cpp Playback.cpp Playback.h DelayedSet
     WindowPlacement.cpp WindowPlacement.h
     AudioWaveform.cpp AudioWaveform.h WaveformBuffer.h AudioDecoder.cpp AudioDecoder.h
     AudioEqualizer.cpp AudioEqualizer.h Crossfade.cpp Crossfade.h SleepTimer.cpp SleepTimer.h Loudness.cpp Loudness.h
-    SubtitleSync.cpp SubtitleSync.h DriftDetect.cpp DriftDetect.h ClipExport.cpp ClipExport.h ClipFormat.cpp ClipFormat.h ClipWatch.cpp ClipWatch.h
+    SubtitleSync.cpp SubtitleSync.h DriftDetect.cpp DriftDetect.h ClipExport.cpp ClipExport.h ClipRun.cpp ClipRun.h ClipFormat.cpp ClipFormat.h ClipWatch.cpp ClipWatch.h
     AudioVisualizer.cpp AudioVisualizer.h AudioArtwork.cpp AudioPalette.cpp AudioPalette.h AudioSpectrum.cpp AudioSpectrum.h MediaExtraction.h MediaArtwork.h
     Segments.cpp Segments.h
     TVmaze.cpp TVmaze.h OnlineSubtitles.cpp OnlineSubtitles.h SubtitleStore.cpp SubtitleStore.h Profile.cpp Profile.h

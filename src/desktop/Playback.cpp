@@ -3,6 +3,7 @@
 #include "AudioDecoder.h"
 #include "Crossfade.h"
 #include "History.h"
+#include "MediaExtraction.h"
 #include "MediaTypes.h"
 #include "TVmaze.h"
 #include "Navigation.h"
@@ -251,31 +252,10 @@ Playback::Playback(PreviewImages *provider, History &recent, bool headless) : hi
     connect(&refine, &QTimer::timeout, this, [this] {
         if (previewApproximate || previewUsec != desiredUsec) startPreview(false);
     });
-    connect(&decoder, &MediaProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
-        const auto data = decoder.readAllStandardOutput();
-        if (desiredUsec < 0) return;
-        if (decodingFile == file && status == QProcess::NormalExit && code == 0) {
-            const QImage image = QImage::fromData(data);
-            if (!image.isNull()) {
-                if (!decodingDraft) thumbnails.insert(decodingUsec, new QImage(image));
-                // Show intermediate frames during continuous motion. Never replace a cache hit
-                // at the pointer with an older in-flight result.
-                if (previewUsec != desiredUsec || previewApproximate)
-                    showPreview(decodingUsec, image, decodingDraft);
-            }
-        }
-        if (previewUsec == desiredUsec && !previewApproximate) return;
-        if (decodingFile != file || decodingUsec != desiredUsec) startPreview(refine.isActive());
-        else if (decodingDraft && !refine.isActive()) startPreview(false);
-    });
 }
 Playback::~Playback() {
     for (auto *mpv : handles()) mpv_set_wakeup_callback(mpv, nullptr, nullptr);
-    decoder.disconnect(this);
-    if (decoder.state() != QProcess::NotRunning) {
-        decoder.kill();
-        decoder.waitForFinished();
-    }
+    MediaExtraction::stop(decoder);
 }
 void Playback::command(const QStringList &arguments) {
     QList<QByteArray> bytes;
@@ -2072,7 +2052,7 @@ void Playback::stopForSleep() {
 void Playback::requestPreview(double seconds) {
     if (!loaded || !hasVideo || duration <= 0 || !std::isfinite(seconds)) return;
     const qint64 next = qRound64(qBound(0., seconds, duration) * 1000000.);
-    if (next == desiredUsec && (next == previewUsec || decoder.state() != QProcess::NotRunning)) return;
+    if (next == desiredUsec && (next == previewUsec || decoder)) return;
     desiredUsec = next;
     if (const auto *hit = thumbnails.object(next)) {
         refine.stop();
@@ -2095,13 +2075,13 @@ void Playback::clearPreview() {
     previewApproximate = false;
     desiredUsec = -1;
     decodingFile.clear();
-    if (decoder.state() != QProcess::NotRunning) decoder.kill();
+    MediaExtraction::stop(decoder);
     previewUsec = -1;
     preview.clear();
     emit previewChanged();
 }
 void Playback::startPreview(bool draft) {
-    if (desiredUsec < 0 || decoder.state() != QProcess::NotRunning) return;
+    if (desiredUsec < 0 || decoder) return;
     decodingUsec = desiredUsec;
     decodingFile = file;
     decodingDraft = draft;
@@ -2119,5 +2099,16 @@ void Playback::startPreview(bool draft) {
                    : "tpad=stop_mode=clone:stop=1,trim=start=0,scale=384:216:force_original_aspect_ratio=decrease")
          << "-fps_mode" << "passthrough"
          << "-f" << "image2pipe" << "-c:v" << "mjpeg" << "-threads" << "1" << "pipe:1";
-    decoder.start("ffmpeg", args);
+    MediaExtraction::run(this, decoder, "ffmpeg", args, [this](const QByteArray &data) { decoded(data); });
+}
+void Playback::decoded(const QByteArray &data) {
+    if (const auto image = QImage::fromData(data); decodingFile == file && !image.isNull()) {
+        if (!decodingDraft) thumbnails.insert(decodingUsec, new QImage(image));
+        // Show intermediate frames during continuous motion. Never replace a cache hit
+        // at the pointer with an older in-flight result.
+        if (previewUsec != desiredUsec || previewApproximate) showPreview(decodingUsec, image, decodingDraft);
+    }
+    if (previewUsec == desiredUsec && !previewApproximate) return;
+    if (decodingFile != file || decodingUsec != desiredUsec) startPreview(refine.isActive());
+    else if (decodingDraft && !refine.isActive()) startPreview(false);
 }

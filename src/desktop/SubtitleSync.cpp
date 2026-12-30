@@ -321,6 +321,7 @@ bool SubtitleSync::listen() {
     const auto args = input(player.mediaPath(), track, true);
     if (args.isEmpty()) return false;
     const unsigned request = ++detection;
+    stop(listener);
     listening = true;
     // Stream the track through a speech band filter and keep one power value per
     // 25 ms, so that a feature-length film never sits in memory as samples.
@@ -328,11 +329,9 @@ bool SubtitleSync::listen() {
     auto *process = listener = new MediaProcess(this);
     process->setStandardErrorFile(MediaProcess::nullDevice());
     auto finish = [this, process, energy, request](bool ok) {
-        if (listener == process) listener = nullptr;
-        process->disconnect();
-        process->deleteLater();
-        if (request != detection) return;
         energy->feed(process->readAllStandardOutput());
+        stop(listener);
+        if (request != detection) return;
         const auto decibels = energy->decibels();
         if (!ok || decibels.size() < int(120 / DriftDetect::frameSeconds)) {
             listening = false;
@@ -354,8 +353,11 @@ bool SubtitleSync::listen() {
     connect(process, &MediaProcess::finished, this, [finish](int code, QProcess::ExitStatus status) {
         finish(code == 0 && status == QProcess::NormalExit);
     });
-    QTimer::singleShot(300000, process, [process] { if (process->state() != QProcess::NotRunning) process->kill(); });
-    process->start("ffmpeg", QStringList{"-nostdin", "-v", "error", "-threads", "1", "-protocol_whitelist", "file,pipe"} +
+    auto *limit = new QTimer(process);
+    limit->setSingleShot(true);
+    connect(limit, &QTimer::timeout, this, [finish] { finish(false); });
+    limit->start(300000);
+    start(process, "ffmpeg", QStringList{"-nostdin", "-v", "error", "-threads", "1", "-protocol_whitelist", "file,pipe"} +
         timedAudio(args, origin(track, player.startTime()), DriftDetect::sampleRate, 0, 0,
                    "highpass=f=300,lowpass=f=3400," + sumAndDifference(DriftDetect::sampleRate), 2) +
         QStringList{"pipe:1"});
