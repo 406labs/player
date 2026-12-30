@@ -18,15 +18,17 @@ static Part cutOut(const Part &part, Span span) {
     const int last = qMin<int>(int(part.words.size()),int(std::ceil((span.second-part.offset-midpoint+around)/step)));
     return {part.words.mid(first,qMax(0,last-first)),part.offset+first*step,part.last && last == part.words.size()};
 }
-static bool sameSound(const Print &a, const Print &b) {
+static bool sameSound(const Print &a, const Print &b, bool (*same)(const Words &, const Words &)) {
     return a.source.sound() == b.source.sound() || (a.parts.size() == b.parts.size() &&
-        std::equal(a.parts.cbegin(),a.parts.cend(),b.parts.cbegin(),[](const Part &x, const Part &y) {
-            return qAbs(x.offset-y.offset) < 30 && sameRecording(x.words,y.words);
+        std::equal(a.parts.cbegin(),a.parts.cend(),b.parts.cbegin(),[&](const Part &x, const Part &y) {
+            return qAbs(x.offset-y.offset) < 30 && same(x.words,y.words);
         }));
 }
 bool sameEpisode(const Print &a, const Print &b) {
+    // The same number is enough, also when the sound differs. It can be a copy that was cut or sped up, and one that counts
+    // twice can make a wrong break. Two seasons whose names don't tell them apart only lose a piece of evidence.
     const auto &x = a.source, &y = b.source;
-    return x.path == y.path || (x.episode.known() && x.episode == y.episode) || sameSound(a,b);
+    return x.path == y.path || (x.episode.known() && x.episode == y.episode) || sameSound(a,b,sameThroughout);
 }
 
 // Where a theme is in a recording. Nothing at all when the fingerprints don't cover the place where it would be.
@@ -75,31 +77,53 @@ Search::Search(Library &library, Print &subject, std::function<bool()> stopped)
     // The same recording under another name is no second episode.
     if (subject.source.original.isEmpty())
         for (const auto &p : std::as_const(library.prints))
-            if (!p.source.sameFile(subject.source) && sameSound(p,subject)) {
+            if (!p.source.sameFile(subject.source) && sameSound(p,subject,sameRecording)) {
                 if (p.source.sound() != subject.source.sound()) subject.source.original = p.source.sound();
                 break;
             }
 }
 
+Recording Search::counted(const Recording &recording) const {
+    if (distinct.isEmpty()) distinct.append(subject);
+    auto it = which.constFind(recording.sound());
+    if (it == which.cend()) {
+        // A file can be saved in a theme before it's known to be a copy.
+        const auto print = std::find_if(library.prints.cbegin(),library.prints.cend(),[&](const Print &p) {
+            return p.source.hash == recording.sound() || p.source.sound() == recording.sound();
+        });
+        if (print == library.prints.cend()) return recording;
+        const auto same = std::find_if(distinct.cbegin(),distinct.cend(),[&](const Print &p) { return sameEpisode(p,*print); });
+        it = which.insert(recording.sound(),int(same-distinct.cbegin()));
+        if (same == distinct.cend()) distinct.append(*print);
+    }
+    return distinct[*it].source;
+}
+
 bool Search::accepted(const Theme &theme, const Member &member, const Place &place, const Print *alike) const {
+    // Copies and dubs of an episode vote as that one, so it counts once.
     QList<Vote> votes;
+    const auto own = counted(member.source);
     QSet<QString> heard{member.source.sound()};
     const double at = place.span.first/member.source.duration;
     for (const auto &other : theme.members) {
         if (heard.contains(other.source.sound())) continue;
         heard.insert(other.source.sound());
+        const auto source = counted(other.source);
         for (const auto &p : other.places)
             // Both were compared with the theme, not with each other, so the worse of the two counts.
             if (library.usable(other.source,p.span.first))
-                votes.append({other.source.path,other.source.episode,true,place.strong && p.strong,
+                votes.append({source.path,source.episode,true,place.strong && p.strong,
                               qMax(place.bits,p.bits),qAbs(p.span.first/other.source.duration-at)});
     }
-    if (alike) votes.append({alike->source.path,alike->source.episode,true,false,place.bits,0});
-    for (const auto &w : theme.without) votes.append({{},w.episode});
+    if (alike) {
+        const auto source = counted(alike->source);
+        votes.append({source.path,source.episode,true,false,place.bits,0});
+    }
+    for (const auto &w : theme.without) votes.append({{},counted({{},0,0,{},0,w.episode,w.sound}).episode});
     for (const auto &episode : expected) votes.append({{},episode});
     if (!recognized)
-        for (const auto &p : std::as_const(library.prints)) if (!theme.checked(p.source)) votes.append({{},p.source.episode});
-    return EpisodeAudio::accepted(member.source.path,member.source.episode,kindOf(place.span,member.source.duration),length(theme.interval),votes);
+        for (const auto &p : std::as_const(library.prints)) if (!theme.checked(p.source)) votes.append({{},counted(p.source).episode});
+    return EpisodeAudio::accepted(own.path,own.episode,kindOf(place.span,member.source.duration),length(theme.interval),votes);
 }
 
 bool Search::established(const Theme &theme) const {
@@ -174,7 +198,7 @@ void Search::compare(const Print &other) {
     const auto &a = subject.source, &b = other.source;
     if (a.sameFile(b) || subject.compared.contains(b.sound()) || other.compared.contains(a.sound())) return;
     // Another copy or dub of an episode shares its scenes, not just its themes.
-    if (a.sound() == b.sound() || (a.episode.known() && a.episode == b.episode)) return;
+    if (sameEpisode(subject,other)) return;
     struct Pair { Shared shared; const Part *part; };
     QList<Pair> pairs;
     for (const auto &x : std::as_const(subject.parts))
@@ -217,44 +241,55 @@ void Search::compare(const Print &other) {
 }
 
 void Search::compareSaved() {
-    QList<Episode> compared;
+    QSet<QString> compared;
+    bool enough = false;
     // Comparing doesn't change the list, only the themes.
     for (auto &print : library.prints) {
         if (stopped()) return;
         if (print.source.sameFile(subject.source)) continue;
-        // The only other episode with the same ending can be farther away. The list has the nearest ones first.
-        if (compared.size() >= nearest && (distance(print.source.episode,subject.source.episode) > farthest || complete())) return;
+        // An episode counts once, even with several tracks, copies or dubs. Those are all compared, as each can be the only
+        // one that has the same sound as this one.
+        const auto episode = counted(print.source).path;
+        if (!compared.contains(episode)) {
+            // The only other episode with the same ending can be farther away. The list has the nearest ones first.
+            enough = enough || (compared.size() >= nearest && (distance(print.source.episode,subject.source.episode) > farthest || complete()));
+            if (enough) continue;
+            compared.insert(episode);
+        }
         compare(print);
-        // An episode counts once, even with several tracks.
-        if (!print.source.episode.known() || !compared.contains(print.source.episode)) compared.append(print.source.episode);
     }
 }
 
-// A file can count once for each of its audio tracks, and an episode for each of its copies.
-static int episodes(const Theme &theme) {
+// A file can be a member once for each of its audio tracks, and an episode for each of its copies.
+int Search::episodes(const Theme &theme) const {
     QSet<QString> all;
     for (const auto &m : theme.members) {
-        const auto &e = m.source.episode;
-        all.insert(e.known() ? QString("%1.%2").arg(e.season).arg(e.number) : m.source.path);
+        const auto source = counted(m.source);
+        const auto &e = source.episode;
+        all.insert(e.known() ? QString("%1.%2").arg(e.season).arg(e.number) : source.path);
     }
     return int(all.size());
 }
 
 // Another episode with this piece of the subject, and with a segment around it that starts and ends where whole does,
-// whatever it sounds like. One more episode has to share that one.
-const Print *Search::alike(Span whole, const Found &piece) const {
-    struct Other { const Print *print; Span span; };
+// whatever it sounds like. One more episode has to share that one. It can be in any of an episode's files, and one of the
+// two can be an episode that the theme has already.
+const Print *Search::alike(Span whole, const Theme &theme, const Found &piece) const {
+    struct Other { const Print *print; Span span; QString episode; };
     QList<Other> others;
+    QSet<QString> known, near;
+    for (const auto &m : theme.members) known.insert(counted(m.source).path);
     for (const auto &print : std::as_const(library.prints)) {
-        if (others.size() == nearest) break;
         const auto &source = print.source;
         const auto *member = piece.theme->member(source);
-        if (!member || sameEpisode(print,subject) ||
-            std::any_of(others.cbegin(),others.cend(),[&](const Other &o) { return sameEpisode(*o.print,print); })) continue;
+        const auto episode = counted(source).path;
+        if (!member || same(source,subject.source) || (near.size() == nearest && !near.contains(episode))) continue;
         const auto place = std::find_if(member->places.cbegin(),member->places.cend(),[&](const Place &p) {
             return qAbs(p.span.first/source.duration-piece.span.first/subject.source.duration) <= samePlace && library.usable(source,p.span.first);
         });
-        if (place != member->places.cend()) others.append({&print,shifted(whole,place->span.first-piece.span.first)});
+        if (place == member->places.cend()) continue;
+        others.append({&print,shifted(whole,place->span.first-piece.span.first),episode});
+        near.insert(episode);
     }
     const auto shares = [&](const Other &a, const Other &b) {
         const auto key = QString("%1 %2 %3 %4").arg(a.print->source.sound(),b.print->source.sound()).arg(a.span.first).arg(a.span.second);
@@ -269,8 +304,11 @@ const Print *Search::alike(Span whole, const Found &piece) const {
         return std::any_of(it->cbegin(),it->cend(),[&](const Shared &s) { return agrees(s.a,b.span) && agrees(s.b,a.span); });
     };
     for (int i = 0; i < others.size(); ++i)
-        for (int k = i+1; k < others.size(); ++k)
-            if (shares(others[i],others[k])) return others[i].print;
+        for (int k = i+1; k < others.size(); ++k) {
+            const auto &a = others[i], &b = others[k];
+            if (a.episode == b.episode || (known.contains(a.episode) && known.contains(b.episode)) || !shares(a,b)) continue;
+            return known.contains(a.episode) ? b.print : a.print;
+        }
     return nullptr;
 }
 
@@ -309,7 +347,7 @@ QList<Search::Found> Search::segments(bool brief) const {
                 much &= inside(f.span,p.span) && length(f.span) < length(p.span)-around;
             }
             if (!piece || !much) continue;
-            if (const auto *other = alike(p.span,*piece); other && accepted(theme,*member,p,other)) longer.append({&theme,i,p.span,false});
+            if (const auto *other = alike(p.span,theme,*piece); other && accepted(theme,*member,p,other)) longer.append({&theme,i,p.span,false});
         }
     }
     found.append(longer);

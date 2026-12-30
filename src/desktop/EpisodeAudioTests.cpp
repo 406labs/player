@@ -653,6 +653,35 @@ int main(int argc,char **argv) {
     const QStringList films{"One.wav","Two.wav","Three.wav"};
     for (int i=0; i<films.size(); ++i) CHECK(QFile::copy(dir.filePath(names[i]),dir.filePath("films/"+films[i])));
     CHECK(check(analyze(dir.filePath("films/../films/One.wav"),{0,0,1,""},seconds,films,{},generation,1),0));
+    // Two of them share one scene in the middle, as when one replays it. That takes a third episode to be a break. The second
+    // one from another encoder isn't one, and neither is its dub, which has the same music in some places.
+    CHECK(QDir(dir.path()).mkdir("replay"));
+    const auto replay=[&](const QString &name) { return dir.filePath("replay/"+name); };
+    const auto scene=music(30,778);
+    QList<QByteArray> told;
+    for (int i=0; i<4; ++i) {
+        told << music(seconds,300+i);
+        if (i!=2) told[i].replace((190+i*7)*22050,scene.size(),scene);
+        CHECK(write(replay(films.value(i,"Four.wav")),told[i]));
+    }
+    auto dub=told[1];
+    const auto voices=music(seconds,310);
+    for (int i=0; i<seconds; ++i) if (i%10>=5 && (i<195 || i>=229)) dub.replace(i*22050,22050,voices.mid(i*22050,22050));
+    CHECK(write(replay("Dub.wav"),dub));
+    QStringList copies{"Dub.wav"};
+    for (const char *codec : {"libmp3lame","aac","mp2","libopus"}) {
+        copies << QString(codec)+".mka";
+        CHECK(execute("ffmpeg",{"-nostdin","-loglevel","error","-i",replay("Two.wav"),"-c:a",codec,"-ar",
+            codec==QString("libopus") ? "48000" : "22050","-b:a","96k",replay(copies.last())})==0);
+    }
+    const auto replayed=[&](const QStringList &files) { return analyze(replay("One.wav"),{0,0,1,""},seconds,files,{},generation,1); };
+    for (const auto &copy : std::as_const(copies)) {
+        const auto found=replayed(films+QStringList{copy});
+        for (const auto &s : found) qCritical() << copy << "made" << s.span;
+        CHECK(found.isEmpty());
+    }
+    const auto third=replayed({"One.wav","Two.wav","Four.wav"});
+    CHECK(third.size()==1 && third[0].kind==Kind::Break && qAbs(third[0].span.first-190)<2 && qAbs(third[0].span.second-220)<2);
     // A silent English track must never inherit the Japanese opening,
     // even after the other track has populated the cache.
     const QStringList dual{"Dub S01E01.mkv","Dub S01E02.mkv","Dub S01E03.mkv"};

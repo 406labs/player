@@ -101,6 +101,130 @@ static int breaks(const QDir &dir) {
     return 0;
 }
 
+// The same episode from another encoder. A dub keeps only what is in music, and a tenth of the rest.
+static Print again(const Print &original, const QString &path, Span music = {0,duration}) {
+    auto print = original;
+    auto &words = print.parts.first().words;
+    for (int i = 0; i < words.size(); ++i) {
+        const double time = print.parts.first().time(i);
+        if ((time >= music.first && time <= music.second) || i%60 < 6) words[i] ^= 1u<<rng.bounded(32);
+        else words[i] = rng.generate();
+    }
+    print.source.path = path;
+    print.source.episode = episodeOf(path,{});
+    print.source.hash = soundOf(print.parts);
+    return print;
+}
+
+static int copies(const QDir &dir) {
+    // Only what is next to an episode was read before it. Then each one is opened.
+    int folder = 0;
+    QString cache;
+    const auto opened = [&](const QList<Print> &prints) {
+        cache = dir.filePath(QString("copies%1").arg(++folder));
+        for (const auto &print : prints) Library(cache,print.source.episode).save(print);
+        QList<QList<Segment>> found;
+        for (int i = 0; i < 2*prints.size(); ++i) found.append(open(cache,prints[i%prints.size()]));
+        return found;
+    };
+    const auto none = [](const QList<QList<Segment>> &all) { return std::all_of(all.cbegin(),all.cend(),[](const auto &found) { return found.isEmpty(); }); };
+    const auto scene = noise(350), card = noise(97), credits = noise(727);
+    const Span whole{0,duration};
+    // Two episodes share a scene in the middle. A copy or a dub of one of them isn't a third one, without numbers or
+    // under another number. A real third one is, next to those too.
+    for (const auto &names : {QStringList{"/films/One.mkv","/films/Two.mkv","/films/Copy.mkv","/films/Three.mkv"},
+                              QStringList{"/shows/Show S01E01.mkv","/shows/Show S01E02.mkv","/shows/Show S01E09.mkv","/shows/Show S01E03.mkv"}}) {
+        const auto one = episode(names[0],{{scene,600}}), two = episode(names[1],{{scene,620}}), three = episode(names[3],{{scene,610}});
+        for (const auto &music : {whole,Span{615,670}}) {
+            const auto copy = again(two,names[2],music);
+            CHECK(sameEpisode(two,copy) && sameEpisode(copy,two) && !sameEpisode(one,two) && !sameEpisode(one,copy));
+            CHECK(none(opened({one,two,copy})) && none(opened({copy,two,one})));
+            // The three don't make it known well enough to find it in worse sound either.
+            const auto rough = episode(names[3],{{scene,610,0x3f}});
+            CHECK(open(cache,rough).isEmpty());
+            const auto all = opened({one,copy,two,three});
+            for (int i = 0; i < 4; ++i) {
+                const double at = QList<double>{600,620,620,610}[i];
+                CHECK(shows(all[4+i],{{at,at+scene.size()*step}}));
+            }
+            CHECK(open(cache,rough).size() == 1);
+            // At the start, one other episode is enough, but not a copy of the same one.
+            const auto start = episode(names[0],{{scene,60}});
+            CHECK(none(opened({start,again(start,names[2],music.first ? Span{55,110} : whole)})) && QDir(cache).entryList({"*.theme"}).isEmpty());
+            // Nor does a copy settle where an ending starts.
+            const auto end = episode(names[1],{{scene,1000}});
+            opened({episode(names[0],{{scene,1010}}),end,again(end,names[2],music.first ? Span{995,1050} : whole)});
+            bool more = false;
+            CHECK(open(cache,end,&more).size() == 1 && more);
+        }
+    }
+    // Nor does a copy under another number count twice for a card or against it.
+    const auto first = numbered(1,{{card,500}}), second = numbered(2,{{card,560}}), third = numbered(3,{{card,620}}), fourth = numbered(4,{}), fifth = numbered(5,{});
+    CHECK(none(opened({first,second,again(second,"/shows/Show S01E09.mkv")})));
+    const auto half = opened({first,second,third,fourth,fifth,again(fourth,"/shows/Show S01E09.mkv")});
+    CHECK(shows(half[2],{{620,632}}) && shows(half[8],{{620,632}}));
+    // Not before it's looked for in there either.
+    opened({first,second,third});
+    Library library(cache,third.source.episode);
+    for (const auto &print : {fourth,fifth,again(fourth,"/shows/Show S01E09.mkv")}) library.add(print);
+    auto subject = third;
+    CHECK(Search(library,subject,[] { return false; }).segments(true).size() == 1);
+
+    // The only other film with this ending is the last one of the folder. The copies and dubs before it are four films, not
+    // twelve, so they don't use up the ten that are compared. Another ending is only in a film whose dub is compared first.
+    const auto alone = episode("/films/One.mkv",{{credits,1000}});
+    const auto ending = noise(727);
+    cache = dir.filePath("copies-many");
+    const Library many(cache,alone.source.episode);
+    many.save(episode("/films/Two.mkv",{{credits,1010}}));
+    for (const auto &file : QDir(cache).entryInfoList({"*.print"},QDir::Files)) {
+        QFile old(file.filePath());
+        CHECK(old.open(QIODevice::ReadWrite) && old.setFileTime(QDateTime::currentDateTimeUtc().addSecs(-100),QFileDevice::FileModificationTime));
+    }
+    for (int i = 0; i < 4; ++i) {
+        const auto film = episode(QString("/films/Film %1.mkv").arg(QChar('A'+i)),{{i ? noise(727) : ending,1010}});
+        many.save(film);
+        many.save(again(film,film.source.path+" copy.mkv"));
+        many.save(again(film,film.source.path+" dub.mkv",{0,0}));
+    }
+    CHECK(shows(open(cache,alone),{{1000,1000+727*step}}));
+    CHECK(shows(open(cache,episode("/films/Three.mkv",{{ending,1000}})),{{1000,1000+727*step}}));
+
+    // A copy can start a few seconds later.
+    auto later = again(second,"/films/Later.mkv");
+    later.parts.first().words = noise(40)+later.parts.first().words;
+    later.source.hash = soundOf(later.parts);
+    CHECK(sameEpisode(second,later) && sameEpisode(later,second));
+
+    // Two episodes that share an opening, a long recap and an ending are still two, and so are two with a lot of silence
+    // at the same times, two short ones, and two with nothing in common.
+    const auto song = noise(727), recap = noise(1600);
+    const auto much = [&](const QString &path) { return episode(path,{{song,20},{recap,120},{credits,1100}}); };
+    CHECK(!sameEpisode(much("/films/One.mkv"),much("/films/Two.mkv")));
+    const Words silence(700,627964279);
+    const auto quiet = [&](const QString &path) {
+        QList<Piece> pieces;
+        for (int i = 0; i < 12; ++i) pieces.append({silence,5.+100*i});
+        return episode(path,pieces);
+    };
+    CHECK(!sameEpisode(quiet("/films/One.mkv"),quiet("/films/Two.mkv")));
+    for (const double seconds : {100.,150.,300.})
+        for (int i = 0; i < 50; ++i) CHECK(!sameEpisode(episode("/films/One.mkv",{},seconds),episode("/films/Two.mkv",{},seconds)));
+    // A number says enough for a copy whose sound no longer lines up, because a part of it was cut out.
+    const auto cut = [&](const QString &path) {
+        auto print = again(second,path);
+        print.parts.first().words.remove(5000,161);
+        print.source.duration -= 161*step;
+        print.source.hash = soundOf(print.parts);
+        return print;
+    };
+    CHECK(sameEpisode(second,cut("/shows/Show S01E02 dub.mkv")) && !sameEpisode(second,cut("/shows/Show S01E09.mkv")));
+    // The same number in another season, a special or another show is another episode.
+    for (const auto &other : {"Show S02E01","Show S2 - 01","Show 2 - 01","Show S00E01","Show OVA - 01","Other S01E01"})
+        CHECK(!sameEpisode(first,episode(QString("/shows/%1.mkv").arg(other),{})));
+    return 0;
+}
+
 // A short segment shows while other episodes are still being read, once they can't take it away again.
 static int waiting(const QDir &dir) {
     const auto cache = dir.filePath("waiting");
@@ -345,6 +469,23 @@ static int otherSound(const QDir &dir) {
     dub.source.hash = soundOf(dub.parts);
     for (const auto &print : {whole(1,other),whole(2,other),whole(3,rest),dub,whole(4,{})}) open(dubbed,print);
     CHECK(shows(open(dubbed,whole(1,other)),start));
+    // The two that share the rest can each be one of an episode's files, and one of them can be a dub of the second
+    // episode. It doesn't matter which file was read first.
+    const auto file = [&](int number, const QString &name, const Words &after) {
+        auto print = whole(number,after);
+        print.source.path = QString("/shows/Show S01E0%1 %2.mkv").arg(number).arg(name);
+        return print;
+    };
+    int folder = 0;
+    for (const auto &files : {QList<Print>{file(3,"one",{}),file(3,"two",rest),file(4,"one",{}),file(4,"two",rest)},
+                              QList<Print>{file(2,"two",rest),file(3,"two",rest)}})
+        for (const bool backwards : {false,true}) {
+            const auto cache = dir.filePath(QString("sound-files%1").arg(++folder));
+            auto order = files+QList<Print>{whole(1,other),whole(2,other)};
+            if (backwards) std::reverse(order.begin(),order.end());
+            for (const auto &print : std::as_const(order)) open(cache,print);
+            CHECK(shows(open(cache,whole(1,other)),all));
+        }
 
     // Only what goes on for much longer needs this. Three episodes have an opening, and two of them end it with a card of
     // 10 seconds. The first has another card, which only the second shares, and that one's opening is too different.
@@ -586,5 +727,5 @@ int main(int argc, char **argv) {
     QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,temporary.path());
     app.setOrganizationName("SegmentTest");
     const QDir dir(temporary.path());
-    return breaks(dir) || waiting(dir) || replays(dir) || edges(dir) || pieces(dir) || otherSound(dir) || reach(dir) || undecided(dir) || shortened(dir) || removal(dir) || longFiles(dir) || older(dir);
+    return breaks(dir) || copies(dir) || waiting(dir) || replays(dir) || edges(dir) || pieces(dir) || otherSound(dir) || reach(dir) || undecided(dir) || shortened(dir) || removal(dir) || longFiles(dir) || older(dir);
 }
