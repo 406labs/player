@@ -186,4 +186,10 @@
                 return false;
             player.open(episode(3));
             if (!until("the drawer closes for another file", [&] { return playing(episode(3)) && !root.property("showEpisodes").toBool(); })) return false;
+            // What is dragged over the window only counts as playable once its drive says so.
+            silent = true;
+            player.lookAtDragged({QUrl::fromLocalFile(episode(1))});
+            if (player.draggedOpens) { qCritical("FAIL a file on a silent drive promises to play"); return false; }
+            silent = false;
+            if (!until("a dragged file counts as playable once its drive answers", [&] { return player.draggedOpens; })) return false;
             DriveQuestion::asking = {};

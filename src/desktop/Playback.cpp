@@ -289,9 +289,15 @@ void Playback::chooseSubtitles() {
     const QString path = QFileDialog::getOpenFileName(nullptr, tr("Open subtitles"), {}, tr("Subtitles (*.srt *.ass *.ssa *.vtt *.sub)"));
     if (!path.isEmpty()) addSubtitles(path);
 }
-bool Playback::canOpen(const QList<QUrl> &urls) const {
-    // Going by the name is enough while the file is still being dragged.
-    return urls.size() == 1 && urls.first().isLocalFile() && History::supportsMedia(QFileInfo(urls.first().toLocalFile()));
+void Playback::lookAtDragged(const QList<QUrl> &urls) {
+    const auto answer = [this](bool opens) {
+        if (std::exchange(draggedOpens, opens) != opens) emit draggedOpensChanged();
+    };
+    dragging.drop();
+    answer(false);
+    if (urls.size() != 1 || !urls.first().isLocalFile()) return;
+    const QFileInfo info(urls.first().toLocalFile());
+    if (History::supportsMedia(info)) dragging.ask([info] { return info.isFile() && info.isReadable(); }, answer);
 }
 void Playback::openDroppedFile(const QUrl &url) {
     if (!url.isLocalFile()) return;

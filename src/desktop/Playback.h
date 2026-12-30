@@ -67,6 +67,7 @@ class Playback : public QObject {
     Q_PROPERTY(QString audioPolicy READ audioPolicy WRITE setAudioPolicy NOTIFY policyChanged)
     Q_PROPERTY(QString error MEMBER error NOTIFY changed)
     Q_PROPERTY(QString outputNotice READ outputNotice NOTIFY outputNoticeChanged)
+    Q_PROPERTY(bool draggedOpens MEMBER draggedOpens NOTIFY draggedOpensChanged)
     Q_PROPERTY(double position MEMBER position NOTIFY changed)
     Q_PROPERTY(double duration MEMBER duration NOTIFY changed)
     Q_PROPERTY(bool paused MEMBER paused NOTIFY changed)
@@ -151,8 +152,9 @@ public:
     Q_INVOKABLE void chooseFile();
     // The smoke test answers for the system's file dialog.
     std::function<QString()> mediaChooser;
-    // Whether dropping these opens media: one file, of a kind Player knows.
-    Q_INVOKABLE bool canOpen(const QList<QUrl> &urls) const;
+    // Finds out whether dropping these opens media: one file that can be read, of a kind Player knows.
+    Q_INVOKABLE void lookAtDragged(const QList<QUrl> &urls);
+    bool draggedOpens = false;
     Q_INVOKABLE void openDroppedFile(const QUrl &url);
     Q_INVOKABLE void openEpisode(int index);
     Q_INVOKABLE void stepEpisode(int direction);
@@ -216,6 +218,7 @@ signals:
     void subtitleLineChanged();
     void audioDelayEdited(double previous);
     void changed();
+    void draggedOpensChanged();
     void previewChanged();
     void frameRequested();
     void folderChanged();
@@ -498,7 +501,7 @@ private:
     // What its drive said about it when it opened. The record is only current until then.
     MediaFile media;
     // The file to open, the one to blend into, this file's tracks, and its folder.
-    DriveQuestion choosing, following, restoring, scanning;
+    DriveQuestion choosing, dragging, following, restoring, scanning;
     bool ready = false;
     QCache<qint64, QImage> thumbnails{48};
     QTimer refine;

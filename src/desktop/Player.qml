@@ -149,8 +149,8 @@ FocusScope {
     DropArea {
         id: dropTarget
         anchors.fill: parent
-        property bool playable: false
-        onEntered: drag => playable = drag.hasUrls && playback.canOpen(drag.urls)
+        readonly property bool playable: containsDrag && playback.draggedOpens
+        onEntered: drag => playback.lookAtDragged(drag.hasUrls ? drag.urls : [])
         onDropped: drop => {
             if (drop.hasUrls && drop.urls.length === 1)
                 playback.openDroppedFile(drop.urls[0])
@@ -323,7 +323,7 @@ FocusScope {
         enabled: visible
         canAnnounce: root.Window.active && !root.keysBlocked && !playback.error.length
         accent: root.accent
-        dragging: dropTarget.containsDrag && dropTarget.playable
+        dragging: dropTarget.playable
         onPlayFile: path => playback.open(path)
         onSettingsRequested: settings.open()
         onUpdatesRequested: root.openAbout()
