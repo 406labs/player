@@ -208,7 +208,10 @@ Playback::Playback(PreviewImages *provider, History &recent, bool headless) : hi
         }
         // A paused decoder may never send another time-pos after an imprecise seek.
         // A seek mpv never started, as in a stream that can't seek, has nothing left to wait for.
-        if (seekState != SeekState::Started) seekState = SeekState::Landed;
+        if (seekState != SeekState::Started) {
+            seekState = SeekState::Landed;
+            openingLanded();
+        }
         if (!scrubbing) updateEstimate();
         askForPosition();
         askIfEnded(*active);
@@ -1129,7 +1132,11 @@ int Playback::sendSeek(double target) {
     // mpv can wait for this thread to draw a picture before it answers, so don't wait for mpv.
     // It takes these requests in order, but a call that waits goes ahead of them.
     if (std::exchange(active->tracksSwitched, false)) mpv_command_async(handle(), 0, drop);
-    const int result = mpv_command_async(handle(), seekReply | uint64_t(++seekNumber) << seekShift, args);
+    const auto reply = seekReply | uint64_t(++seekNumber) << seekShift;
+    // On its way to the start it was given, mpv holds a seek back until it has shown a picture, for up to 0.3 s. After
+    // dropped buffers, that picture can be from anywhere. It never waits when its time is set.
+    const int result = active->startGiven ? mpv_set_property_async(handle(), reply, "time-pos", MPV_FORMAT_DOUBLE, &target)
+                                          : mpv_command_async(handle(), reply, args);
     if (result < 0) return result;
     seekState = SeekState::Sent;
     seekTarget = target;
@@ -1235,6 +1242,7 @@ void Playback::seekAnswered(const mpv_event &event) {
         return;
     }
     seekState = SeekState::Landed;
+    openingLanded();
     seekTimeout.stop();
     resumeIfWaiting();
     updateEstimate();
@@ -1343,7 +1351,7 @@ void Playback::resetMedia(const QString &opening) {
     restoring.drop();
     adding.drop();
     capturing.drop();
-    loaded = hasVideo = paused = false;
+    loaded = hasVideo = paused = pictureHidden = false;
     videoAspect = 0;
     aspectIndex = 0;
     subtitles = true;
@@ -1428,6 +1436,12 @@ void Playback::finishOpening() {
     openingDelay.stop();
     setOpeningName({});
 }
+void Playback::openingLanded() {
+    active->startGiven = false;
+    if (std::exchange(pictureHidden, false)) emit frameRequested();
+    // Until now there was nothing to see.
+    finishOpening();
+}
 void Playback::setOpeningName(const QString &name) {
     if (openingName == name) return;
     openingName = name;
@@ -1444,7 +1458,7 @@ void Playback::beginFile(const MediaFile &found) {
     emit changed();
 }
 void Playback::load() {
-    if (const int result = loadInto(*active, file, {}); result < 0) {
+    if (const int result = loadInto(*active, file, {}, openingPlace()); result < 0) {
         finishOpening();
         fail(mpv_error_string(result));
     }
@@ -1458,7 +1472,7 @@ void Playback::openAnotherTrack(int error) {
             if (!stream.starts) undecodable.insert(id);
             else if (!playable) playable = id;
         }
-        if (!playable || undecodable.isEmpty() || loadInto(*active, file, {}, QByteArray::number(playable)) < 0) giveUp(error);
+        if (!playable || undecodable.isEmpty() || loadInto(*active, file, {}, openingPlace(), QByteArray::number(playable)) < 0) giveUp(error);
     });
 }
 void Playback::giveUp(int error) {
@@ -1466,14 +1480,17 @@ void Playback::giveUp(int error) {
     closeFile();
     fail(playbackFailure(error, name));
 }
-int Playback::loadInto(Deck &deck, const QString &path, const QByteArray &options, const QByteArray &audio) {
+int Playback::loadInto(Deck &deck, const QString &path, const QByteArray &options, double start, const QByteArray &audio) {
     // mpv can keep an output from file to file, the null one included.
     reopenOutput(deck);
     deck.selection.clear();
     deck.tracksSwitched = false;
-    // Hold the new file until its selected tracks, timing and start time are restored.
+    deck.startGiven = start > 0;
+    // Hold the new file until its selected tracks and timing are restored. Without the start, mpv would show the
+    // file's first picture before it hears where to go.
     const auto name = path.toUtf8();
-    const auto settings = "pause=yes,aid=" + audio + ",sid=auto,sub-visibility=yes,audio-delay=0,sub-delay=0,sub-speed=1,af=" + options;
+    const auto settings = "pause=yes,aid=" + audio + ",sid=auto,sub-visibility=yes,audio-delay=0,sub-delay=0,sub-speed=1," +
+        (deck.startGiven ? "start=" + QByteArray::number(start, 'f', 6) + ',' : QByteArray()) + "af=" + options;
     const char *args[] = {"loadfile", name.constData(), "replace", "-1", settings.constData(), nullptr};
     mpv_node reply{};
     const int result = mpv_command_ret(deck.client.get(), args, &reply);
@@ -1497,7 +1514,6 @@ void Playback::fileLoaded(std::optional<double> blendStart) {
     mpv_free(path);
     if (!current || loaded) return;
     loaded = true;
-    finishOpening();
     endFound = estimatedLength = false;
     mpv_get_property(handle(), "duration", MPV_FORMAT_DOUBLE, &duration);
     mpv_get_property(handle(), "video-out-params/aspect", MPV_FORMAT_DOUBLE, &videoAspect);
@@ -1546,8 +1562,12 @@ void Playback::fileLoaded(std::optional<double> blendStart) {
     if (blendStart) startedAt = position = *blendStart;
     else if (requestedStart >= 0) seekTo(startedAt = requestedStart, false, false);
     else if (start > 0 && duration - start > 5) seekTo(startedAt = start, false, false);
-    // Replace the audio mpv buffered before the equalizer was added.
-    else if (equalized) seekTo(0, false, false);
+    else {
+        // The place mpv was given is no longer in the file.
+        pictureHidden = active->startGiven;
+        // Replace the audio mpv buffered before the equalizer was added.
+        if (equalized || pictureHidden) seekTo(0, false, false);
+    }
     emit mediaReady();
     loudness.started();
     updateUpcoming();
@@ -2052,6 +2072,7 @@ void Playback::drain() {
             askForPosition();
             emit subtitleLineChanged();
         }
+        if (event->event_id == MPV_EVENT_PLAYBACK_RESTART && loaded && seekState == SeekState::Landed) openingLanded();
         // A seek Player didn't send rebuilds the filters as they were last written. When another seek
         // is on its way, its own restart follows.
         if (event->event_id == MPV_EVENT_PLAYBACK_RESTART && seekState == SeekState::Landed) deck.equalizer->rebuilt();

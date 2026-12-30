@@ -139,6 +139,8 @@ public:
     // Whether a file was chosen whose drive hasn't answered yet.
     bool opening() const { return choosing.waiting(); }
     QString openingName;
+    // The file is shorter than its saved place, so mpv's first picture comes from its end and not from where it opens.
+    bool pictureHidden = false;
     Q_INVOKABLE void showHistory();
     Q_INVOKABLE void reveal();
     // The time to mark or save. Right after a pause, position is still the last time mpv showed.
@@ -271,6 +273,8 @@ private:
         // The tracks this player had selected last, and whether they have changed since its latest seek.
         QByteArray selection;
         bool tracksSwitched = false;
+        // mpv got the place to start from with the file, and hasn't settled there yet.
+        bool startGiven = false;
     };
     // The next track, loaded and paused in a silent player.
     struct Next {
@@ -297,7 +301,10 @@ private:
     // Null when mpv can't start another player.
     Deck *addDeck();
     // mpv's result: negative when the file can't be loaded.
-    int loadInto(Deck &deck, const QString &path, const QByteArray &options, const QByteArray &audio = "auto");
+    int loadInto(Deck &deck, const QString &path, const QByteArray &options, double start = 0, const QByteArray &audio = "auto");
+    // The place someone asked for, or else the saved one. 0 is the beginning.
+    double openingPlace() const { return requestedStart >= 0 ? requestedStart : record.resumePosition(); }
+    void openingLanded();
     // Before 0.42, mpv closes a file without a picture when it can't decode the first audio
     // track. This opens it again with one it can, and gives up when there is none.
     void openAnotherTrack(int error);

@@ -397,6 +397,33 @@ if [ -z "${PLAYER_QT_SOAK_SECONDS:-}" ]; then
         if ! grep -rq "$saved" "$tmp/Quit video"; then echo "FAIL Player quit without saving $saved" >&2; exit 1; fi
     done
     echo "PASS Player quits while a drive doesn't answer, with everything saved"
+    # Opens videos at their saved place and looks at every picture. Each one has its number in 11 blocks, and the
+    # episode in two more. The last video has a single keyframe, so a jump takes longer there.
+    mkdir -p "$tmp/First picture/Show"
+    for second in $(seq 0 59); do
+        printf '%d\n00:00:%02d,000 --> 00:00:%02d,900\nLine %d\n\n' $((second + 1)) "$second" "$second" "$second"
+    done > "$tmp/First picture/Lines.srt"
+    for number in 1 2 3; do
+        filter='drawbox=x=0:y=180:w=640:h=180:color=blue:t=fill'
+        for bit in 0 1 2 3 4 5 6 7 8 9 10; do
+            filter="$filter,drawbox=x=$((40 + 40 * bit)):y=200:w=40:h=40:color=lime:t=fill:enable='bitand(n,$((1 << bit)))'"
+        done
+        for bit in 0 1; do
+            if [ $(((number >> bit) & 1)) = 1 ]; then filter="$filter,drawbox=x=$((480 + 40 * bit)):y=200:w=40:h=40:color=lime:t=fill"; fi
+        done
+        if [ $number = 3 ]; then keyframes=9999; else keyframes=48; fi
+        ffmpeg -nostdin -loglevel error -f lavfi -i 'color=red:size=640x360:rate=24:duration=60' -f lavfi -i 'sine=frequency=440:duration=60' \
+            -i "$tmp/First picture/Lines.srt" -map 0:v -map 1:a -map 1:a -map 2:s -map 2:s -metadata:s:a:0 language=eng -metadata:s:a:1 language=spa \
+            -metadata:s:s:0 language=eng -metadata:s:s:1 language=spa -vf "$filter" -c:v libx264 -preset ultrafast -g $keyframes -keyint_min $keyframes \
+            -sc_threshold 0 -pix_fmt yuv420p -c:a aac -ac 2 -c:s srt "$tmp/First picture/Show/Show S01E0$number.mkv"
+    done
+    # One whose download stopped, and a video and a song whose sound changes sides after 30 s.
+    mkdir "$tmp/First picture/Cut" "$tmp/First picture/Sound"
+    stop "$tmp/First picture/Show/Show S01E01.mkv" > "$tmp/First picture/Cut/Show S01E01.mkv"
+    ffmpeg -nostdin -loglevel error -i "$tmp/First picture/Show/Show S01E01.mkv" -f lavfi \
+        -i "aevalsrc='0.4*sin(2*PI*440*t)*lt(t,30)|0.4*sin(2*PI*440*t)*between(t,30,31)':s=48000:d=60" \
+        -map 0:v -map 1:a -c:v copy -c:a flac "$tmp/First picture/Sound/Video.mkv" -map 1:a "$tmp/First picture/Sound/Song.flac"
+    PLAYER_QT_FIRST_PICTURE_TEST=$(native "$tmp/First picture/Show") "$binary" --headless "$tmp/Episode 2.mkv"
 fi
 if [ -n "${PLAYER_QT_SOAK_SECONDS:-}" ]; then
     "$binary" --headless --soak "$PLAYER_QT_SOAK_SECONDS" "$tmp/Episode 2.mkv"
