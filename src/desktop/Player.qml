@@ -324,6 +324,7 @@ FocusScope {
         canAnnounce: root.Window.active && !root.keysBlocked && !playback.error.length
         accent: root.accent
         dragging: dropTarget.playable
+        opening: openingCard.message
         onPlayFile: path => playback.open(path)
         onSettingsRequested: settings.open()
         onUpdatesRequested: root.openAbout()
@@ -844,6 +845,19 @@ FocusScope {
                               target / playback.duration, nav.chapterTitle(target))
             }
         }
+    }
+    // Says which file is opening while its drive takes its time. It leaves the place to any other notice.
+    FeedbackCard {
+        id: openingCard
+        objectName: "openingCard"
+        leftInset: root.episodesEdge
+        compact: root.compact
+        accent: root.accent
+        symbol: "playCircle"
+        message: playback.openingName ? qsTr("Opening %1…").arg(playback.openingName) : ""
+        shown: playback.openingName.length > 0 && !feedback.shown && !home.visible && !root.miniPlayer
+        // Older versions of Qt can't announce it.
+        onMessageChanged: if (openingCard.message && Accessible.announce) Accessible.announce(openingCard.message)
     }
     Binding {
         target: prefs; property: "floatingControls"

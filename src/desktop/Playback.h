@@ -68,6 +68,8 @@ class Playback : public QObject {
     Q_PROPERTY(QString error MEMBER error NOTIFY changed)
     Q_PROPERTY(QString outputNotice READ outputNotice NOTIFY outputNoticeChanged)
     Q_PROPERTY(bool draggedOpens MEMBER draggedOpens NOTIFY draggedOpensChanged)
+    // The file being opened, once that has taken a second. A drive that answers is faster.
+    Q_PROPERTY(QString openingName MEMBER openingName NOTIFY openingNameChanged)
     Q_PROPERTY(double position MEMBER position NOTIFY changed)
     Q_PROPERTY(double duration MEMBER duration NOTIFY changed)
     Q_PROPERTY(bool paused MEMBER paused NOTIFY changed)
@@ -136,6 +138,7 @@ public:
     void openAt(const QString &path, double seconds, const std::function<void()> &opened);
     // Whether a file was chosen whose drive hasn't answered yet.
     bool opening() const { return choosing.waiting(); }
+    QString openingName;
     Q_INVOKABLE void showHistory();
     Q_INVOKABLE void reveal();
     // The time to mark or save. Right after a pause, position is still the last time mpv showed.
@@ -221,6 +224,7 @@ signals:
     void audioDelayEdited(double previous);
     void changed();
     void draggedOpensChanged();
+    void openingNameChanged();
     void previewChanged();
     void frameRequested();
     void folderChanged();
@@ -412,6 +416,13 @@ private:
     bool seekInProgress() const { return scrubbing || seekTimeout.isActive(); }
     void cancelScrubAndSeek();
     void previewScrub();
+    // What openingName waits for.
+    QString awaited;
+    int awaitedParts = 0;
+    QTimer openingDelay;
+    void awaitOpening(const QString &path);
+    void finishOpening();
+    void setOpeningName(const QString &name);
     QTimer seekTimeout, scrubTimer;
     QTimer texturesTimeout;
     double interpolationThreshold = .01;

@@ -189,6 +189,13 @@ Playback::Playback(PreviewImages *provider, History &recent, bool headless) : hi
     volumeRise.setSingleShot(true);
     volumeRise.setTimerType(Qt::PreciseTimer);
     connect(&volumeRise, &QTimer::timeout, this, &Playback::raiseVolume);
+    // Counted in parts, so a busy window doesn't take itself for a slow drive.
+    openingDelay.setInterval(250);
+    connect(&openingDelay, &QTimer::timeout, this, [this] {
+        if (++awaitedParts < 4) return;
+        openingDelay.stop();
+        setOpeningName(QFileInfo(awaited).fileName());
+    });
     seekTimeout.setSingleShot(true);
     seekTimeout.setInterval(3000);
     connect(&seekTimeout, &QTimer::timeout, this, [this] {
@@ -1372,6 +1379,7 @@ void Playback::showHistory() {
     closeFile();
 }
 void Playback::closeFile() {
+    finishOpening();
     sleep.clear();
     resetMedia();
     loudness.closed();
@@ -1385,9 +1393,11 @@ void Playback::closeFile() {
 void Playback::open(const QString &path) { openAt(path, -1); }
 void Playback::openAt(const QString &path, double seconds) { openAt(path, seconds, {}); }
 void Playback::openAt(const QString &path, double seconds, const std::function<void()> &opened) {
+    awaitOpening(path);
     choosing.ask([path, volumeAt = history.volumeFinder()] { return MediaFile::read(path, volumeAt); },
                  [=](const MediaFile &found) {
         if (found.path.isEmpty()) {
+            finishOpening();
             fail(tr("Cannot open %1").arg(path));
             // Its drive may have been unplugged since History last looked.
             history.recheck(QFileInfo(path).absolutePath());
@@ -1403,6 +1413,26 @@ void Playback::openAt(const QString &path, double seconds, const std::function<v
         if (opened) opened();
     });
 }
+void Playback::awaitOpening(const QString &path) {
+    // Choosing it again doesn't start over.
+    if (path == awaited) return;
+    awaited = path;
+    awaitedParts = 0;
+    openingDelay.start();
+    setOpeningName({});
+}
+void Playback::finishOpening() {
+    // A file can open or close while another one waits for its drive.
+    if (opening()) return;
+    awaited.clear();
+    openingDelay.stop();
+    setOpeningName({});
+}
+void Playback::setOpeningName(const QString &name) {
+    if (openingName == name) return;
+    openingName = name;
+    emit openingNameChanged();
+}
 void Playback::beginFile(const MediaFile &found) {
     texturesTimeout.stop();
     media = found;
@@ -1414,7 +1444,10 @@ void Playback::beginFile(const MediaFile &found) {
     emit changed();
 }
 void Playback::load() {
-    if (const int result = loadInto(*active, file, {}); result < 0) fail(mpv_error_string(result));
+    if (const int result = loadInto(*active, file, {}); result < 0) {
+        finishOpening();
+        fail(mpv_error_string(result));
+    }
 }
 void Playback::openAnotherTrack(int error) {
     if (loaded || !undecodable.isEmpty()) return giveUp(error);
@@ -1464,6 +1497,7 @@ void Playback::fileLoaded(std::optional<double> blendStart) {
     mpv_free(path);
     if (!current || loaded) return;
     loaded = true;
+    finishOpening();
     endFound = estimatedLength = false;
     mpv_get_property(handle(), "duration", MPV_FORMAT_DOUBLE, &duration);
     mpv_get_property(handle(), "video-out-params/aspect", MPV_FORMAT_DOUBLE, &videoAspect);
