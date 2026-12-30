@@ -100,18 +100,22 @@ View View::joined(const View &other) const {
     return view;
 }
 
-// How different the pictures of two episodes are, on average, during a stretch of the first one.
-static std::optional<double> difference(const View &mine, const View &other, double later, Span stretch) {
+// A frame is compared with the one that is shown at most this much later.
+constexpr double rounding = .021;
+// How different the pictures of two episodes are, on average, during a stretch of the first one. Nothing when most of its
+// frames are left out.
+static std::optional<double> difference(const View &mine, const View &other, double later, Span stretch, const QList<Span> &without = {}) {
     double sum = 0;
-    int count = 0;
+    int count = 0, left = 0;
     for (int i = frameAt(other.times,stretch.first+later); i < other.times.size() && other.times[i] <= stretch.second+later; ++i) {
         const double time = other.times[i]-later;
-        const int shown = frameAt(mine.times,time+.021)-1;
+        const int shown = frameAt(mine.times,time+rounding)-1;
         if (shown < 0 || time-mine.times[shown] > .2) continue;
+        if (std::any_of(without.cbegin(),without.cend(),[&](Span s) { return time >= s.first && time < s.second; })) { ++left; continue; }
         sum += difference(other.frames.constData()+qsizetype(i)*View::size,mine.frames.constData()+qsizetype(shown)*View::size,View::size);
         ++count;
     }
-    return count ? std::optional(sum/count) : std::nullopt;
+    return count > left ? std::optional(sum/count) : std::nullopt;
 }
 
 std::optional<Reference> linedUp(const View &mine, View other, double edge, bool start, double later) {
@@ -137,6 +141,36 @@ std::optional<Reference> linedUp(const View &mine, View other, double edge, bool
     return Reference{std::move(other),found};
 }
 
+// The same cut can be a frame or two earlier or later in another episode, such as after a card that stays longer. In
+// between, one of them shows what comes before the cut and the other one what comes after it. So few frames are saved that
+// a single one like that makes the same picture look different. This is where that is, for the cuts of a stretch.
+static QList<Span> betweenCuts(const View &mine, const Reference &other, Span stretch) {
+    // Two frames at 24 a second, and the pictures are lined up in steps of .02.
+    constexpr double close = .12;
+    const auto nearest = [](const QList<View::Cut> &cuts, double time) {
+        return std::min_element(cuts.cbegin(),cuts.cend(),[&](const View::Cut &a, const View::Cut &b) { return qAbs(a.time-time) < qAbs(b.time-time); });
+    };
+    // With another picture on both sides, it's another cut.
+    const auto sameCut = [&](double here, double there) {
+        const int a = frameAt(mine.times,here-.001), b = frameAt(other.view.times,there-.001);
+        const auto alike = [&](int i, int k) {
+            return i >= 0 && k >= 0 && i < mine.times.size() && k < other.view.times.size() &&
+                   difference(mine.frames.constData()+qsizetype(i)*View::size,other.view.frames.constData()+qsizetype(k)*View::size,View::size) <= same;
+        };
+        return alike(a-1,b-1) || alike(a,b);
+    };
+    QList<Span> spans;
+    for (const auto &cut : mine.cuts) {
+        if (cut.time < stretch.first-.001 || cut.time > stretch.second+.001) continue;
+        const auto found = nearest(other.view.cuts,cut.time+other.later);
+        // In a fast scene, the next cut can be as close.
+        if (found == other.view.cuts.cend() || nearest(mine.cuts,found->time-other.later)->time != cut.time) continue;
+        const double there = found->time-other.later;
+        if (qAbs(there-cut.time) <= close && sameCut(cut.time,found->time)) spans.append({qMin(there,cut.time-rounding),qMax(there,cut.time-.01)});
+    }
+    return spans;
+}
+
 // This much of the picture on each side of a cut shows whether a segment starts or ends there.
 constexpr double beside = 1.5;
 
@@ -148,10 +182,10 @@ static Clear clearAt(double time, const View &mine, bool start, const QList<Refe
     Clear clear;
     int count = 0;
     for (const auto &other : others) {
-        const auto before = difference(mine,other.view,other.later,{time-beside,time-.01});
-        const auto after = difference(mine,other.view,other.later,{time-.01,time+beside});
-        const auto inside = start ? after : before;
-        const auto outside = start ? before : after;
+        const Span before{time-beside,time-.01}, after{time-.01,time+beside};
+        // Other cuts on the inside do count when they are elsewhere. That tells the right cut from the ones next to it.
+        const auto inside = difference(mine,other.view,other.later,start ? after : before,betweenCuts(mine,other,{time,time}));
+        const auto outside = difference(mine,other.view,other.later,start ? before : after);
         if (!inside || !outside) continue;
         ++count;
         if (*outside < same || *outside < 2**inside) continue;
@@ -223,9 +257,10 @@ static std::optional<double> furtherEdge(const View &mine, double edge, bool sta
         int over = 0;
         bool another = false, longer = false;
         for (const auto &other : others) {
+            const auto between = betweenCuts(mine,other,{qMin(edge,cut.time),qMax(edge,cut.time)});
             int alike = 0;
             for (const auto &part : std::as_const(parts))
-                if (const auto apart = difference(mine,other.view,other.later,part)) {
+                if (const auto apart = difference(mine,other.view,other.later,part,between)) {
                     if (*apart <= same) ++alike;
                     else another = true;
                 }
@@ -262,8 +297,9 @@ std::optional<double> exactEdge(const View &mine, double edge, bool start, const
     for (int i = found ? int(possible.indexOf(*found))+outwards : -1; i >= 0 && i < possible.size(); i += outwards) {
         double sum = 0;
         int count = 0;
+        const Span stretch{qMin(*found,possible[i]),qMax(*found,possible[i])};
         for (const auto &other : others) {
-            const auto apart = difference(mine,other.view,other.later,{qMin(*found,possible[i])-.01,qMax(*found,possible[i])-.01});
+            const auto apart = difference(mine,other.view,other.later,shifted(stretch,-.01),betweenCuts(mine,other,stretch));
             if (!apart) continue;
             sum += *apart;
             ++count;
