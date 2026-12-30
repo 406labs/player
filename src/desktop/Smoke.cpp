@@ -2855,6 +2855,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
 #include "OutputChecks.inc"
 #include "UndecodableChecks.inc"
 #include "LoudnessChecks.inc"
+#include "MediaArtworkChecks.inc"
 #include "TrackSwitchChecks.inc"
         return true;
     };

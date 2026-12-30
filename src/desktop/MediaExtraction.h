@@ -115,6 +115,11 @@ inline bool cancelled(QIODevice &mono, QIODevice &difference) {
     return level(difference, enough) >= enough;
 }
 
+// Programs that stop() has killed and that haven't ended yet. A drive that no longer answers can keep one for as
+// long as it likes, so nothing waits for them. They have no parent, because quitting would wait for it to be deleted.
+inline QList<MediaProcess *> ending;
+constexpr int mostEnding = 8;
+
 inline void stop(MediaProcess *&process) {
     if (!process) return;
     process->disconnect();
@@ -126,15 +131,35 @@ inline void stop(MediaProcess *&process) {
         timer->disconnect();
     }
     if (process->state() != QProcess::NotRunning) {
-        // A Loader may destroy its item before the child reports termination.
-        process->setParent(QCoreApplication::instance());
-        QObject::connect(process, &MediaProcess::finished, process, &QObject::deleteLater);
-        QObject::connect(process, &MediaProcess::errorOccurred, process, [process](QProcess::ProcessError error) {
-            if (error == QProcess::FailedToStart) process->deleteLater();
+        process->setParent(nullptr);
+        ending.append(process);
+        const auto ended = [process] {
+            ending.removeOne(process);
+            process->deleteLater();
+        };
+        QObject::connect(process, &MediaProcess::finished, process, ended);
+        QObject::connect(process, &MediaProcess::errorOccurred, process, [ended](QProcess::ProcessError error) {
+            if (error == QProcess::FailedToStart) ended();
         });
         process->kill();
     } else process->deleteLater();
     process = nullptr;
+}
+
+// Starts a program at once, or when too many old ones are still ending, as soon as there's room. Opening one file
+// after another would otherwise leave ever more of them behind.
+inline void start(MediaProcess *process, const QString &program, const QStringList &arguments) {
+    if (ending.size() < mostEnding) {
+        process->start(program, arguments);
+        return;
+    }
+    auto *room = new QTimer(process);
+    QObject::connect(room, &QTimer::timeout, process, [process, room, program, arguments] {
+        if (ending.size() >= mostEnding) return;
+        room->stop();
+        process->start(program, arguments);
+    });
+    room->start(250);
 }
 
 // One bounded, cancellable child for each source. Disconnected completions cannot
@@ -143,11 +168,12 @@ template<typename Done>
 void run(QObject *owner, MediaProcess *&slot, const QString &program, const QStringList &args, Done done, int timeoutMs = 45000) {
     stop(slot);
     auto *task = slot = new MediaProcess(owner);
+    auto *limit = new QTimer(task);
+    limit->setSingleShot(true);
     auto finish = [task, &slot, done](bool ok) {
-        slot = nullptr;
-        task->disconnect();
-        task->deleteLater();
-        done(ok ? task->readAllStandardOutput() : QByteArray());
+        const auto output = ok ? task->readAllStandardOutput() : QByteArray();
+        stop(slot);
+        done(output);
     };
     task->setStandardErrorFile(MediaProcess::nullDevice());
     QObject::connect(task, &MediaProcess::errorOccurred, owner, [finish](QProcess::ProcessError error) {
@@ -159,8 +185,9 @@ void run(QObject *owner, MediaProcess *&slot, const QString &program, const QStr
     QObject::connect(task, &MediaProcess::readyReadStandardOutput, task, [task] {
         if (task->bytesAvailable() > 24 * 1024 * 1024) task->kill();
     });
-    QTimer::singleShot(timeoutMs, task, [task] { if (task->state() != QProcess::NotRunning) task->kill(); });
-    task->start(program, args);
+    QObject::connect(limit, &QTimer::timeout, owner, [finish] { finish(false); });
+    limit->start(timeoutMs);
+    start(task, program, args);
 }
 
 template<typename Done>
@@ -199,6 +226,6 @@ void stream(QObject *owner, MediaProcess *&slot, const QStringList &args, Data d
     });
     QObject::connect(idle, &QTimer::timeout, owner, [finish] { finish(Outcome::TimedOut); });
     idle->start(idleMs);
-    task->start("ffmpeg", QStringList{"-nostdin", "-v", "error", "-threads", "1", "-protocol_whitelist", "file,pipe"} + args);
+    start(task, "ffmpeg", QStringList{"-nostdin", "-v", "error", "-threads", "1", "-protocol_whitelist", "file,pipe"} + args);
 }
 }

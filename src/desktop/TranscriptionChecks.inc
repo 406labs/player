@@ -478,9 +478,8 @@
             // Visual sync stops its FFmpeg readers asynchronously. Let the
             // event loop handle their termination before this isolated run exits.
             if (!until("subtitle readers have stopped on return to History", [&] {
-                const auto readers = qApp->findChildren<MediaProcess *>(QString(), Qt::FindDirectChildrenOnly);
-                for (const auto *reader : readers)
-                    if (reader->state() != QProcess::NotRunning && QFileInfo(reader->program()).baseName() == "ffmpeg") return false;
+                for (const auto *reader : std::as_const(MediaExtraction::ending))
+                    if (QFileInfo(reader->program()).baseName() == "ffmpeg") return false;
                 return !player.loaded;
             })) return false;
         }

@@ -1,4 +1,5 @@
 #include "Loudness.h"
+#include "MediaExtraction.h"
 #include "PlaybackStore.h"
 #include <QFileInfo>
 #include <QJsonDocument>
@@ -114,17 +115,9 @@ Loudness::Loudness(Apply apply) : apply(std::move(apply)) {
         done.insert(path);
         refresh();
     });
-    connect(&process, &MediaProcess::finished, this, &Loudness::finished);
-    connect(&process, &MediaProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
-        if (error == QProcess::FailedToStart && !running.isEmpty()) fail();
-    });
 }
 
-Loudness::~Loudness() {
-    running.clear();
-    process.kill();
-    process.waitForFinished(1000);
-}
+Loudness::~Loudness() { MediaExtraction::stop(process); }
 
 void Loudness::setEnabled(bool value) {
     if (on == value) return;
@@ -216,22 +209,32 @@ void Loudness::launch(const QString &path) {
     // The file as it was before FFmpeg read it, so a replacement can't take its levels.
     scanned = LoudnessScan::snapshot(path);
     deadline.start();
-    process.start("ffprobe", LoudnessScan::probeArguments(path));
+    run("ffprobe", LoudnessScan::probeArguments(path));
     emit changed();
 }
 
+// Each program has its own process, so one that takes its time to end can't hold up or fail the next file.
+void Loudness::run(const QString &program, const QStringList &arguments) {
+    MediaExtraction::stop(process);
+    process = new MediaProcess(this);
+    connect(process, &MediaProcess::finished, this, &Loudness::finished);
+    connect(process, &MediaProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart) fail();
+    });
+    MediaExtraction::start(process, program, arguments);
+}
+
 void Loudness::finished() {
-    if (running.isEmpty()) return;
-    const bool ok = process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0;
+    const bool ok = process->exitStatus() == QProcess::NormalExit && process->exitCode() == 0;
     if (probing) {
-        streams = ok ? LoudnessScan::parseStreams(process.readAllStandardOutput()) : QList<int>{};
+        streams = ok ? LoudnessScan::parseStreams(process->readAllStandardOutput()) : QList<int>{};
         // A file without audio has nothing to measure.
         if (streams.isEmpty()) return fail();
         probing = false;
-        process.start("ffmpeg", LoudnessScan::measureArguments(running, streams));
+        run("ffmpeg", LoudnessScan::measureArguments(running, streams));
         return;
     }
-    const auto levels = ok ? LoudnessScan::parseLevels(process.readAllStandardError(), streams) : QMap<int, double>{};
+    const auto levels = ok ? LoudnessScan::parseLevels(process->readAllStandardError(), streams) : QMap<int, double>{};
     // A file renamed, replaced or rewritten during the run keeps no level.
     if (levels.isEmpty() || !scanned || LoudnessScan::snapshot(running) != scanned) return fail();
     const auto path = std::exchange(running, QString());
@@ -254,8 +257,7 @@ void Loudness::cancel() {
     if (running.isEmpty()) return;
     running.clear();
     deadline.stop();
-    process.kill();
-    process.waitForFinished(1000);
+    MediaExtraction::stop(process);
     emit changed();
 }
 
