@@ -606,6 +606,20 @@ int main(int argc,char **argv) {
         CHECK(late==40 ? qAbs(result[0].span.first-(late*step+midpoint))<.2 : result[0].span.first==0);
     }
 
+    // A file that was deleted, or whose drive is gone, can still be playing. What was found counts, but not for another file
+    // in its place.
+    {
+        const auto path=dir.filePath("Start S01E01.mp4"), away=dir.filePath("away.mp4");
+        for (const bool another : {false,true}) {
+            const auto found=analyze(path,{1,0,1,""},300,{},dir.filePath("start40"),generation,1,0,[&](const QList<Segment> &, bool settled) {
+                if (!settled || !QFile::rename(path,away)) return;
+                if (QFile file(path); another && file.open(QIODevice::WriteOnly)) file.write("another file");
+            });
+            CHECK(QFile::exists(path)==another && found.size()==(another ? 0 : 1));
+            CHECK((!another || QFile::remove(path)) && QFile::rename(away,path));
+        }
+    }
+
     // Three episodes know an opening without its first 5 seconds, and its picture was compared there. Then two more show
     // that this part belongs to it. The saved start is too late now, and the saved end stays.
     for (int late : {0, 400}) {

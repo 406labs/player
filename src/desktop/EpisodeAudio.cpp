@@ -418,7 +418,9 @@ QList<Segment> analyze(const QString &path, Track track, double duration, const 
     }
     // A slow drive can use up the time. What the unread episodes could still change waits for the next try.
     const auto result = describeNow(search);
-    return generation.load()==request && source.sameFile(Recording::fromFile(path,track,duration)) ? result : QList<Segment>{};
+    // Nothing of it fits another file in its place. A deleted one or one on an unplugged drive can still be playing.
+    const auto now = Recording::fromFile(path,track,duration);
+    return generation.load()==request && (now.path.isEmpty() || source.sameFile(now)) ? result : QList<Segment>{};
 }
 
 void prepare(const QString &path, Track like, const QStringList &files, const QString &cache,
