@@ -33,7 +33,9 @@ public:
     // Whether another episode could still make an opening or ending longer, or show one.
     bool undecided() const;
 private:
-    bool accepted(const Theme &theme, const Member &member, const Place &place) const;
+    // alike counts as one more episode that has it.
+    bool accepted(const Theme &theme, const Member &member, const Place &place, const Print *alike = nullptr) const;
+    const Print *alike(Span whole, const Found &piece) const;
     bool established(const Theme &theme) const;
     void check(Theme &theme, const Print &print, bool sure);
     void stretched();
@@ -43,5 +45,6 @@ private:
     std::function<bool()> stopped;
     QList<Episode> expected;
     bool recognized = false;
+    mutable QHash<QString,QList<Shared>> inCommon; // What two other episodes share around a place, for alike.
 };
 }
