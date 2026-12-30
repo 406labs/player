@@ -40,6 +40,8 @@ public:
         GeneratedSubtitle result = {};
         // Someone asked for it in the video itself, so the job goes back there when that opens again.
         bool opened = false;
+        // Whether it's switched on there.
+        bool switches = true;
         // What to create after what's being created now.
         std::optional<Choice> then = {};
     };

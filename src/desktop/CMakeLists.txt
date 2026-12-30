@@ -278,7 +278,7 @@ add_executable(player-qt main.cpp AppIcon.cpp Playback.cpp Playback.h MediaFile.
     WindowPlacement.cpp WindowPlacement.h
     AudioWaveform.cpp AudioWaveform.h WaveformBuffer.h AudioDecoder.cpp AudioDecoder.h
     AudioEqualizer.cpp AudioEqualizer.h Crossfade.cpp Crossfade.h SleepTimer.cpp SleepTimer.h Loudness.cpp Loudness.h
-    SubtitleSync.cpp SubtitleSync.h DriftDetect.cpp DriftDetect.h ClipExport.cpp ClipExport.h ClipRun.cpp ClipRun.h ClipFormat.cpp ClipFormat.h ClipWatch.cpp ClipWatch.h
+    OpenSubtitles.cpp OpenSubtitles.h SubtitleSync.cpp SubtitleSync.h DriftDetect.cpp DriftDetect.h ClipExport.cpp ClipExport.h ClipRun.cpp ClipRun.h ClipFormat.cpp ClipFormat.h ClipWatch.cpp ClipWatch.h
     AudioVisualizer.cpp AudioVisualizer.h AudioArtwork.cpp AudioPalette.cpp AudioPalette.h AudioSpectrum.cpp AudioSpectrum.h MediaExtraction.h MediaArtwork.h
     Segments.cpp Segments.h
     TVmaze.cpp TVmaze.h OnlineSubtitles.cpp OnlineSubtitles.h SubtitleStore.cpp SubtitleStore.h Profile.cpp Profile.h
@@ -297,7 +297,7 @@ qt_add_resources(player-qt ui PREFIX "/" FILES Player.qml AudioPresentation.qml 
     InterfaceStyle.qml ControllerRail.qml AppearancePage.qml ControllerPage.qml
     VideoPage.qml AudioPage.qml EqualizerPresets.qml EqualizerBands.qml EqualizerDialog.qml DefaultPlayerCard.qml CompletionChoice.qml TrackChoice.qml RestoreDefaults.qml
     SubtitlesPage.qml FinderPage.qml TVmazePage.qml OnlineSubtitlesPage.qml OnlineSubtitlesPanel.qml NoticeCard.qml
-    CreateSubtitles.qml SubtitleJobs.qml BatchVideos.qml PanelScroll.qml SubtitleResult.qml OfflineModels.qml ModelStorage.qml TranscriptionProgress.qml
+    CreateSubtitles.qml LeaveQuestion.qml SubtitleJobs.qml BatchVideos.qml PanelScroll.qml SubtitleResult.qml OfflineModels.qml ModelStorage.qml TranscriptionProgress.qml
     HistoryGlyph.qml EmptyHistory.qml HistoryDetails.qml HistoryFiles.qml HistoryUpdate.qml SettingsCard.qml SettingsText.qml SettingsButton.qml
     SettingsCheck.qml SettingsChoice.qml SettingsSegments.qml SettingsSlider.qml SettingsField.qml)
 target_include_directories(player-qt PRIVATE "${MPV_INCLUDE_DIR}" "${AVFORMAT_INCLUDE_DIR}")

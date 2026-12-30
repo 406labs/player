@@ -696,6 +696,7 @@ void Playback::chooseTracks() {
     // Not every mpv moves on by itself when it can't decode its first choice.
     for (const auto &track : decodable(audioTracks))
         if (selectedTrack(audioTracks) < 0) selectTrack(true, track.toMap()["trackId"].toInt());
+    emit tracksRestored();
 }
 void Playback::applyTiming(bool audio, const QString &key) {
     double &delay = audio ? audioDelay : subtitleDelay;
@@ -871,7 +872,7 @@ void Playback::scanFolder(int direction) {
             return;
         }
         if (!completed) prepareNext(path);
-        else if (completionPolicy() == "always") open(path);
+        else if (completionPolicy() == "always") find(path, [this](const MediaFile &found) { openFound(found, -1, {}); });
         else if (completionPolicy() == "ask") {
             nextFile = QFileInfo(path).fileName();
             emit completionChanged();
@@ -1376,7 +1377,12 @@ void Playback::reveal() {
 }
 void Playback::showHistory() {
     choosing.drop();
-    closeFile();
+    leave({}, [this] { closeFile(); });
+}
+void Playback::leave(const QString &next, const std::function<void()> &go) {
+    if (file.isEmpty() || samePath(file, next) || !askToLeave || !askToLeave(go)) return go();
+    // Nothing is opening until there's an answer.
+    finishOpening();
 }
 void Playback::closeFile() {
     finishOpening();
@@ -1393,25 +1399,34 @@ void Playback::closeFile() {
 void Playback::open(const QString &path) { openAt(path, -1); }
 void Playback::openAt(const QString &path, double seconds) { openAt(path, seconds, {}); }
 void Playback::openAt(const QString &path, double seconds, const std::function<void()> &opened) {
+    find(path, [=](const MediaFile &found) {
+        leave(found.path, [=] {
+            awaitOpening(path);
+            openFound(found, seconds, opened);
+        });
+    });
+}
+void Playback::find(const QString &path, const std::function<void(const MediaFile &)> &found) {
     awaitOpening(path);
     choosing.ask([path, volumeAt = history.volumeFinder()] { return MediaFile::read(path, volumeAt); },
-                 [=](const MediaFile &found) {
-        if (found.path.isEmpty()) {
+                 [=](const MediaFile &media) {
+        if (media.path.isEmpty()) {
             finishOpening();
             fail(tr("Cannot open %1").arg(path));
             // Its drive may have been unplugged since History last looked.
             history.recheck(QFileInfo(path).absolutePath());
-            return;
-        }
-        resetMedia(found.path);
-        useFirstDeck();
-        requestedStart = std::isfinite(seconds) ? seconds : -1;
-        beginFile(found);
-        // A sleep deadline can return to History during beginFile's change notification.
-        if (file.isEmpty()) return;
-        if (ready) load();
-        if (opened) opened();
+        } else found(media);
     });
+}
+void Playback::openFound(const MediaFile &found, double seconds, const std::function<void()> &opened) {
+    resetMedia(found.path);
+    useFirstDeck();
+    requestedStart = std::isfinite(seconds) ? seconds : -1;
+    beginFile(found);
+    // A sleep deadline can return to History during beginFile's change notification.
+    if (file.isEmpty()) return;
+    if (ready) load();
+    if (opened) opened();
 }
 void Playback::awaitOpening(const QString &path) {
     // Choosing it again doesn't start over.
@@ -1636,7 +1651,7 @@ void Playback::finishPlayback(double furthest) {
     save();
     // Nothing follows while another file that was chosen is still opening.
     if (early || clipEditing || opening()) return;
-    if (completionPolicy() == "history") showHistory();
+    if (completionPolicy() == "history") closeFile();
     else if (completionPolicy() != "never") {
         advanceAfterScan = true;
         scanFolder();
@@ -2168,12 +2183,13 @@ void Playback::removeSleepFade() {
     for (const auto &[deck, value] : placed) filter(*deck, "remove", "@sleepfade", false);
 }
 void Playback::stopForSleep() {
-    // Capture the end of the fade before showHistory saves progress and stops both decks.
+    // Capture the end of the fade before closing the file saves progress and stops both decks.
     if (loaded && !paused) {
         setPaused(true);
         settledPosition();
     }
-    showHistory();
+    choosing.drop();
+    closeFile();
     emit indicatorRequested("sleep", tr("Sleep timer ended"), -1);
 }
 void Playback::requestPreview(double seconds) {

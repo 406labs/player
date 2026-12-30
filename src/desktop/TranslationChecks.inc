@@ -302,6 +302,7 @@
                 return showing() && item("translationSave")->isVisible() && !item("createForm")->isVisible();
             }) || !closeDialog()) return false;
 #include "QueueChecks.inc"
+#include "LeavingChecks.inc"
             for (const auto &entry : speech->items())
                 if (entry.toMap()["ready"].toBool()) return false;
             models->remove("index");

@@ -281,7 +281,9 @@ There are three ways to get there:
 | Text subtitles in another language | Translate them |
 | Only audio in another language | Transcribe it, then translate the result. You keep both tracks. |
 
-Click **Create** and keep watching. The progress indicator shows the current step and, once Player can tell, about how much time is left. Click it for details or **×** to cancel. If you cancel during the second step, the transcribed track stays. Changing the video, or the audio track while Player is listening to it, also stops the job.
+Click **Create** and keep watching. The progress indicator shows the current step and, once Player can tell, about how much time is left. Click it for details or **×** to cancel. If you cancel during the second step, the transcribed track stays. Changing the audio track while Player is listening to it also stops the job.
+
+If you leave the video before the subtitles are ready, Player asks whether to keep creating them. The video pauses while it asks, but the work goes on, and the question shows how far along it is. If you keep creating them, they go on in the background, like [several videos at once](#several-videos-at-once), and the progress indicator is back when you return to the video. Player keeps creating them without asking when the next episode starts by itself or a sleep timer ends playback.
 
 The new track appears in the picker with a name that says how it was made, such as **Japanese · Transcribed** or **Spanish · Translated from Japanese**. Player switches to it unless you chose another track or turned subtitles off in the meantime. Click **Subtitles ready**, or choose **Save created subtitles…** in the picker later, to save a copy with **Save beside video** or **Choose folder…**. Player never overwrites a file, and your original subtitles don’t change. You can adjust timing in visual sync and export clips with the new subtitles.
 

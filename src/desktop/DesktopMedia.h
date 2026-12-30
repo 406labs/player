@@ -82,6 +82,8 @@ public:
     DesktopMedia(Playback &player, QWindow &window, const Backend &create);
     ~DesktopMedia() override;
     void command(MediaCommand action, double value = 0);
+    // Shows the window when something in it needs an answer, as after a media key.
+    void bringForward();
     // The key has opened Player, so the last video continues as soon as History can tell whether it's there.
     void continueLast();
     double position() const;

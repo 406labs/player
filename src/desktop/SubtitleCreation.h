@@ -33,6 +33,8 @@ class SubtitleCreation final : public QObject {
     Q_PROPERTY(QVariantMap missing READ missing NOTIFY changed)
     Q_PROPERTY(QString suggestion READ suggestion NOTIFY changed)
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
+    Q_PROPERTY(double overall READ overall NOTIFY changed)
+    Q_PROPERTY(QString activity READ activity NOTIFY changed)
     Q_PROPERTY(QString stage READ stage NOTIFY changed)
     Q_PROPERTY(QString status READ status NOTIFY changed)
     Q_PROPERTY(double progress READ progress NOTIFY changed)
@@ -108,10 +110,14 @@ public:
     bool busy() const { return bool(job); }
     // The job hasn't started yet, because it's another video's turn.
     bool waiting() const { return job && job->step == Step::Wait; }
+    // Its subtitles are switched on, as nobody has chosen others since it started.
+    bool switches() const { return job && job->select; }
     // The model files that someone agreed to download for this job.
     QStringList approved() const { return job ? job->approved : QStringList(); }
     // "Step 1 of 2", when there are two.
     QString stage() const;
+    // What it's doing, such as "Transcribing…", and the same after the stage.
+    QString activity() const;
     QString status() const;
     double progress() const;
     // The same over both steps, when there can be two. Negative during a download.

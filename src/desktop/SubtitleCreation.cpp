@@ -655,14 +655,17 @@ double SubtitleCreation::overall() const {
     return job->step == Step::Translate ? .5 + std::max(0., done) / 2 : done / 2;
 }
 
-QString SubtitleCreation::status() const {
+QString SubtitleCreation::activity() const {
     if (!job) return {};
     if (job->step == Step::Wait) return tr("Waiting for another video’s subtitles…");
     if (job->step == Step::Download) return speech.busy() ? speech.status() : translators.busy() ? translators.status() : tr("Preparing…");
-    auto text = job->step == Step::Transcribe ? transcription.status() : translation.status();
-    if (text.isEmpty()) text = tr("Preparing…");
+    const auto text = job->step == Step::Transcribe ? transcription.status() : translation.status();
+    return text.isEmpty() ? tr("Preparing…") : text;
+}
+
+QString SubtitleCreation::status() const {
     const auto part = stage();
-    return part.isEmpty() ? text : part + QStringLiteral(" · ") + text;
+    return part.isEmpty() ? activity() : part + QStringLiteral(" · ") + activity();
 }
 
 QString SubtitleCreation::stage() const {

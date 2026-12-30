@@ -117,6 +117,10 @@ void DesktopMedia::resume() {
     });
 }
 
+void DesktopMedia::bringForward() {
+    if (backend && !window.isActive()) backend->bringForward(window);
+}
+
 void DesktopMedia::continueLast() {
     if (!player.path().isEmpty()) return;
     awaited = player.history.lastVideo();

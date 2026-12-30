@@ -176,7 +176,7 @@ void SubtitleQueue::add(const QStringList &files, const Choice &choice, const QS
 void SubtitleQueue::takeOver(std::unique_ptr<SubtitleWork> &open, const QString &video, const VideoTracks &found) {
     auto &job = open->creation;
     if (!job.busy()) return;
-    const Item item{video, {job.target(), job.source(), job.chosenLanguage(), job.model()}, State::Waiting, {}, false, {}, true};
+    const Item item{video, {job.target(), job.source(), job.chosenLanguage(), job.model()}, State::Waiting, {}, false, {}, true, job.switches()};
     const auto models = job.approved();
     const auto index = find(video);
     // The list is making other subtitles for it already.
@@ -199,10 +199,12 @@ void SubtitleQueue::takeOver(std::unique_ptr<SubtitleWork> &open, const QString 
     tracks = found;
     running = true;
     made = false;
-    // The open video has what's ready so far.
     videos[current].state = State::Working;
-    videos[current].result = open->transcription.result();
-    kept = videos[current].result.path;
+    // What's ready so far is with the video already.
+    if (const auto &part = open->transcription.result(); record.generatedSubtitles().contains(part.id)) {
+        videos[current].result = part;
+        kept = part.path;
+    }
     set->creation.disconnect(this);
     turn.pass(&job, this);
     SubtitleWork::trade(open, set);
@@ -217,9 +219,11 @@ void SubtitleQueue::giveBack(std::unique_ptr<SubtitleWork> &open, const QString 
         // It's about to say how it ended, or its next step needs subtitles that the player is still loading.
         const auto part = set->transcription.resultPath();
         if (!set->creation.busy() || (!part.isEmpty() && !found.has(part))) return;
+        // The video can have another audio track selected now, which would stop the job.
+        if (MediaExtraction::selectedTrack(found.audio).value("key") != MediaExtraction::selectedTrack(tracks.audio).value("key")) return;
         set->creation.disconnect(this);
-        videos.removeAt(index);
         turn.pass(this, &set->creation);
+        if (!videos.takeAt(index).switches) set->creation.subtitleChosen();
         SubtitleWork::trade(open, set);
         follow();
         open->show(video, found);
@@ -228,11 +232,11 @@ void SubtitleQueue::giveBack(std::unique_ptr<SubtitleWork> &open, const QString 
     }
     const bool started = index == current;
     if ((!started && videos[index].state != State::Waiting) || !obstacle.isEmpty() || speech.busy() || translators.busy()) return;
-    const auto choice = videos[index].choice;
+    const auto item = videos[index];
     auto &creation = open->creation;
     // The queue says what's wrong with it when it gets there.
-    if (!creation.offers(choice.source)) return;
-    if (plan(creation, open->transcription, choice).state != State::Waiting) return creation.reset();
+    if (!creation.offers(item.choice.source)) return;
+    if (plan(creation, open->transcription, item.choice).state != State::Waiting) return creation.reset();
     const auto needed = creation.missing()["ids"].toStringList();
     if (std::any_of(needed.cbegin(), needed.cend(), [this](const QString &id) { return !approved.contains(id); })) return creation.reset();
     videos.removeAt(index);
@@ -241,6 +245,7 @@ void SubtitleQueue::giveBack(std::unique_ptr<SubtitleWork> &open, const QString 
     if (started) release();
     else update();
     creation.start(needed);
+    if (!item.switches) creation.subtitleChosen();
 }
 
 void SubtitleQueue::retry(const QString &video, const QString &language) {
@@ -248,9 +253,11 @@ void SubtitleQueue::retry(const QString &video, const QString &language) {
     if (index < 0 || index == current) return;
     auto choice = videos[index].choice;
     if (!language.isEmpty()) choice.language = language;
-    const bool opened = videos[index].opened;
-    videos[index] = {videos[index].file, choice};
-    videos[index].opened = opened;
+    auto &item = videos[index];
+    const bool opened = item.opened, switches = item.switches;
+    item = {item.file, choice};
+    item.opened = opened;
+    item.switches = switches;
     resume();
 }
 
