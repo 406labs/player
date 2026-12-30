@@ -1,6 +1,6 @@
 #include "ClipExport.h"
 #include "Playback.h"
-#include <QDesktopServices>
+#include "History.h"
 #include <QFileDialog>
 #include <QRegularExpression>
 #include <cmath>
@@ -11,10 +11,11 @@ QVariantMap selectedAudio(const Playback &player) {
         if (track.toMap().value("selected").toBool()) return track.toMap();
     return {};
 }
+QString unusable() { return ClipExport::tr("Could not use the folder for clips. Choose another in Settings."); }
 }
 
 ClipExport::ClipExport(Playback &player)
-    : player(player), run([this](const QString &problem, std::unique_ptr<JobFolder> folder) { finish(problem, std::move(folder)); }) {
+    : player(player), run([this](const QString &problem, ClipFolder folder) { finish(problem, std::move(folder)); }) {
     connect(&player, &Playback::changed, this, &ClipExport::availabilityChanged);
     connect(&player, &Playback::tracksChanged, this, &ClipExport::availabilityChanged);
     connect(&player.navigation, &Navigation::bookmarksChanged, this, &ClipExport::availabilityChanged);
@@ -146,9 +147,9 @@ void ClipExport::quickExport(const QString &range, int mode, const QString &fold
     quick = true;
     const int index = int(job.modes().indexOf(ClipFormat::Mode(mode)));
     // Keep the media when the subtitle track on screen can't be saved as SRT.
-    if (index < 0 || !QDir().mkpath(folder) ||
+    if (index < 0 ||
         !(apply(job.name, index, selectedSubtitle) || (selectedSubtitle && apply(job.name, index, 0)))) {
-        if (error.isEmpty()) error = tr("Could not use the folder for clips. Choose another in Settings.");
+        if (error.isEmpty()) error = unusable();
         quick = false;
         emit changed();
         return;
@@ -412,50 +413,96 @@ void ClipExport::exportTo(const QString &directory, QString name, int mode, int 
 
 void ClipExport::launch(const QString &directory) {
     progress = 0;
-    // An FFmpeg that can't start may have reported that by the time this returns.
-    if (const auto problem = run.start(job, directory); !problem.isEmpty()) error = problem;
-    emit progressChanged();
-    emit changed();
-    emit availabilityChanged();
+    struct Ready {
+        QString error;
+        ClipFormat job;
+        ClipFolder folder;
+    };
+    asking.ask([job = job, directory, quick = quick] {
+        Ready ready{{}, job, {}};
+        if (quick && !QDir().mkpath(directory)) ready.error = unusable();
+        else {
+            // A one-click export keeps its media when the file with the subtitles is gone.
+            if (quick && !QFileInfo(job.subtitle).isFile()) {
+                ready.job.subtitle.clear();
+                ready.job.scanEnd = 0;
+            }
+            ready.error = ready.job.missing();
+        }
+        if (!ready.error.isEmpty()) return ready;
+        ready.folder.reset(new JobFolder(QDir(directory).filePath(".player-clip-XXXXXX")));
+        if (!ready.folder->isValid()) ready.error = tr("Could not create a folder for this clip. %1").arg(ready.folder->errorString());
+        return ready;
+    }, [this](Ready ready) {
+        if (!ready.error.isEmpty()) return end(ready.error);
+        job = ready.job;
+        // An FFmpeg that can't start may report that by the time this returns.
+        run.start(job, std::move(ready.folder));
+        report();
+    });
+    if (asking.waiting()) report();
 }
 
-void ClipExport::finish(const QString &problem, std::unique_ptr<JobFolder> folder) {
-    error = problem;
-    if (error.isEmpty() && !job.subtitle.isEmpty()) {
-        const QString kind = job.styled ? ".ass" : ".srt";
-        QFile input(folder->filePath(".subtitle-source" + kind)), text(folder->filePath(job.name + kind));
-        if (!input.open(QFile::ReadOnly)) error = input.errorString();
-        else {
-            const auto source = input.readAll();
-            auto srt = job.styled ? timing.retimeAss(source, start(), end()) : timing.retimeSrt(source, start(), end());
-            if (!job.copySrt && !job.styled) srt = ClipFormat::withoutFonts(srt);
-            // A one-click export keeps its media when no line falls in its range.
-            if (srt.isEmpty() && quick) {
-                if (!input.remove()) error = tr("Could not save the clip’s subtitles.");
-                job.subtitle.clear();
-            } else if (srt.isEmpty()) error = tr("No subtitles in this selection. Choose a different range or No subtitles.");
-            else if (!input.remove() || !text.open(QFile::WriteOnly | QFile::NewOnly) ||
-                     text.write(srt) != srt.size() || !text.flush())
-                error = tr("Could not save the clip’s subtitles.");
+void ClipExport::finish(const QString &problem, ClipFolder made) {
+    if (!problem.isEmpty()) return end(problem);
+    struct Saved { QString error, output; };
+    asking.ask([job = job, timing = timing, quick = quick, folder = std::shared_ptr<JobFolder>(std::move(made))]
+               (const DriveQuestion::Wanted &wanted) mutable {
+        Saved saved;
+        auto &error = saved.error;
+        if (!job.subtitle.isEmpty()) {
+            const QString kind = job.styled ? ".ass" : ".srt";
+            QFile input(folder->filePath(".subtitle-source" + kind)), text(folder->filePath(job.name + kind));
+            if (!input.open(QFile::ReadOnly)) error = input.errorString();
+            else {
+                const auto source = input.readAll();
+                auto srt = job.styled ? timing.retimeAss(source, job.range.start, job.range.end)
+                                      : timing.retimeSrt(source, job.range.start, job.range.end);
+                if (!job.copySrt && !job.styled) srt = ClipFormat::withoutFonts(srt);
+                // A one-click export keeps its media when no line falls in its range.
+                if (srt.isEmpty() && quick) {
+                    if (!input.remove()) error = tr("Could not save the clip’s subtitles.");
+                    job.subtitle.clear();
+                } else if (srt.isEmpty()) error = tr("No subtitles in this selection. Choose a different range or No subtitles.");
+                else if (!input.remove() || !text.open(QFile::WriteOnly | QFile::NewOnly) ||
+                         text.write(srt) != srt.size() || !text.flush())
+                    error = tr("Could not save the clip’s subtitles.");
+            }
         }
-    }
-    if (error.isEmpty()) {
-        output = job.publish(*folder);
-        if (output.isEmpty()) error = tr("Could not save all exported files. Check the folder and available disk space.");
-        else progress = 1;
-    }
-    folder.reset();
+        // It can have been cancelled meanwhile.
+        if (error.isEmpty() && wanted) {
+            saved.output = job.publish(*folder);
+            if (saved.output.isEmpty()) error = tr("Could not save all exported files. Check the folder and available disk space.");
+        }
+        folder.reset();
+        return saved;
+    }, [this](const Saved &saved) { end(saved.error, saved.output); });
+}
+
+void ClipExport::end(const QString &problem, const QString &saved) {
+    error = problem;
+    output = saved;
+    if (!saved.isEmpty()) progress = 1;
     quick = false;
     if (job.source != player.mediaPath() && editing) toggle();
+    report();
+}
+
+void ClipExport::report() {
     emit progressChanged();
     emit changed();
     emit availabilityChanged();
 }
 
-void ClipExport::cancel() { run.cancel(); }
+void ClipExport::cancel() {
+    run.cancel();
+    if (!asking.waiting()) return;
+    asking.drop();
+    end(tr("Export cancelled."));
+}
 
 void ClipExport::reveal() const {
-    if (!output.isEmpty()) QDesktopServices::openUrl(QUrl::fromLocalFile(output));
+    if (!output.isEmpty()) player.history.reveal(output, [] {});
 }
 
 void ClipExport::dismiss() {

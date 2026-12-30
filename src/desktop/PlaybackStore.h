@@ -4,6 +4,8 @@
 #include <QMap>
 #include <QStringList>
 #include <QVariantList>
+#include <functional>
+#include <optional>
 
 struct SubtitleCue {
     double start, end;
@@ -28,6 +30,7 @@ struct SubtitleTiming {
     static QString scaleEffects(const QString &text, double rate);
 };
 
+// All but the title and the ways to load it ask the drive.
 struct GeneratedSubtitle {
     QString id, source, externalAudio, detection, language, path, cache;
     QByteArray sha;
@@ -38,7 +41,16 @@ struct GeneratedSubtitle {
     static QString fingerprint(const QString &video, const QString &externalAudio);
     bool current(const QString &video) const;
     QByteArray read(const QString &file) const;
+    // Whether the file is there and still belongs to this video.
+    bool usable(const QString &video) const { return current(video) && !read(path).isEmpty(); }
     QString writeCopy(const QString &folder, const QString &media, const QByteArray &srt) const;
+    // A copy with the video's name in a folder. Nothing if the video or the subtitles changed, and without a path if it
+    // couldn't be saved.
+    std::optional<GeneratedSubtitle> copyTo(const QString &folder, const QString &media) const;
+
+    // Loads it into the player, and then says whether that worked.
+    using Attached = std::function<void(bool)>;
+    using Attach = std::function<void(const GeneratedSubtitle &, bool select, const Attached &)>;
 };
 
 // Whether a file that ended here is missing its rest, as when a download stopped or a drive was unplugged. A whole file

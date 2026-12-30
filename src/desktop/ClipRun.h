@@ -1,9 +1,21 @@
 #pragma once
 #include "ClipFormat.h"
 #include "ClipWatch.h"
+#include "DriveQuestion.h"
 #include "JobFolder.h"
+#include <QThread>
 #include <functional>
 #include <memory>
+
+// A clip's folder is where the clip will be, which can be a drive that stops answering, so it's deleted in another thread.
+struct RemoveClipFolder {
+    void operator()(JobFolder *folder) const {
+        const auto *app = QCoreApplication::instance();
+        if (app && QThread::currentThread() == app->thread()) DriveQuestion::hand([folder] { delete folder; });
+        else delete folder;
+    }
+};
+using ClipFolder = std::unique_ptr<JobFolder, RemoveClipFolder>;
 
 // Makes one clip with FFmpeg, in a hidden folder where the clip will be. Every clip has its own folder and every FFmpeg
 // its own process, so an old FFmpeg that takes its time to end can't hold up the next clip or write into it.
@@ -11,12 +23,11 @@ class ClipRun final : public QObject {
     Q_OBJECT
 public:
     // Gets what went wrong, or the folder with the files.
-    using Done = std::function<void(const QString &error, std::unique_ptr<JobFolder> folder)>;
+    using Done = std::function<void(const QString &error, ClipFolder folder)>;
     explicit ClipRun(Done done);
     ~ClipRun() override;
     bool running() const { return bool(folder); }
-    // Returns what went wrong, or nothing once it runs.
-    QString start(const ClipFormat &format, const QString &directory);
+    void start(const ClipFormat &format, ClipFolder where);
     // Ends at once. The folder goes when FFmpeg has ended.
     void cancel();
 signals:
@@ -24,7 +35,7 @@ signals:
 private:
     const Done done;
     ClipFormat clip;
-    std::unique_ptr<JobFolder> folder;
+    ClipFolder folder;
     MediaProcess *process = nullptr;
     ClipWatch watch;
     // The encoder check only prints text. FFmpeg may have hung there once, and the export can do without it.

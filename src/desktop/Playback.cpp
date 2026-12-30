@@ -181,6 +181,7 @@ Playback::Playback(PreviewImages *provider, History &recent, bool headless) : hi
     connect(&sleep, &SleepTimer::changed, this, [this] {
         if (sleepFade && (sleepFade->final ? !sleep.stopsAfterThisFile() : !sleep.expiring())) removeSleepFade();
     });
+    connect(this, &Playback::subtitleChosen, this, [this] { ++subtitleChoices; });
     // The folder can be read before the file says whether it has a picture.
     connect(this, &Playback::mediaReady, this, &Playback::updateFollowing);
     sleepFallback.setSingleShot(true);
@@ -266,13 +267,16 @@ void Playback::command(const QStringList &arguments) {
 }
 void Playback::saveScreenshot(const QString &folder, bool withSubtitles) {
     if (!loaded || !hasVideo) return;
-    // Let mpv capture the current frame and number repeated shots without overwriting.
-    const char *args[] = {"screenshot", withSubtitles ? "subtitles" : "video", nullptr};
-    const QFileInfo destination(folder);
-    if (!destination.isAbsolute() || !destination.isDir() || !destination.isWritable() ||
-        mpv_set_property_string(handle(), "screenshot-dir", folder.toUtf8().constData()) < 0 ||
-        mpv_command_async(handle(), screenshotReply, args) < 0)
-        fail(tr("Couldn’t save the screenshot. Check the folder in Settings → Video."));
+    capturing.ask([folder] {
+        const QFileInfo destination(folder);
+        return destination.isAbsolute() && destination.isDir() && destination.isWritable();
+    }, [=](bool usable) {
+        // Let mpv capture the current frame and number repeated shots without overwriting.
+        const char *args[] = {"screenshot", withSubtitles ? "subtitles" : "video", nullptr};
+        if (!usable || mpv_set_property_string(handle(), "screenshot-dir", folder.toUtf8().constData()) < 0 ||
+            mpv_command_async(handle(), screenshotReply, args) < 0)
+            fail(tr("Couldn’t save the screenshot. Check the folder in Settings → Video."));
+    });
 }
 void Playback::fail(QString message) { error = std::move(message); emit changed(); }
 void Playback::rendererReady(bool software) {
@@ -310,23 +314,46 @@ void Playback::openDroppedFile(const QUrl &url) {
     }
     open(path);
 }
-bool Playback::addSubtitles(const QString &path) {
-    if (!loaded) { fail(tr("Open media before adding subtitles.")); return false; }
-    const QFileInfo info(path);
-    if (!info.isFile() || !info.isReadable()) { fail(tr("Cannot read %1").arg(path)); return false; }
-    const QString canonical = info.canonicalFilePath();
-    const auto name = canonical.toUtf8();
-    const char *args[] = {"sub-add", name.constData(), "select", nullptr};
-    if (mpv_command(handle(), args) < 0) { fail(tr("Cannot load subtitles from %1").arg(path)); return false; }
-    mpv_set_property_string(handle(), "sub-visibility", "yes");
-    refreshTracks();
-    emit subtitleChosen();
-    if (!record.externalSubtitles.contains(canonical)) record.externalSubtitles.append(canonical);
-    record.subtitleKey = subtitleKey;
-    for (const auto &entry : std::as_const(subtitleTracks))
-        if (entry.toMap()["selected"].toBool()) TrackPreferences::remember(false, entry.toMap());
-    save();
-    return true;
+// mpv reads the file before it answers, so only a thread that can wait for the drive asks. By then, another file can be
+// open, and nobody wants it any more.
+static bool addTrack(const std::shared_ptr<mpv_handle> &client, const DriveQuestion::Wanted &wanted, const QString &path, const char *flags,
+                     const QString &title = {}, const QString &language = {}) {
+    QByteArrayList words{"sub-add", path.toUtf8(), flags};
+    if (!title.isEmpty()) words << title.toUtf8() << language.toUtf8();
+    std::vector<const char *> args;
+    for (const auto &word : std::as_const(words)) args.push_back(word.constData());
+    args.push_back(nullptr);
+    return client && wanted && mpv_command(client.get(), args.data()) >= 0;
+}
+std::shared_ptr<mpv_handle> Playback::newClient() const { return {mpv_create_client(handle(), nullptr), mpv_destroy}; }
+void Playback::addSubtitles(const QString &path, const std::function<void(bool)> &added) {
+    const auto refuse = [this, added](const QString &reason) {
+        fail(reason);
+        if (added) added(false);
+    };
+    if (!loaded) return refuse(tr("Open media before adding subtitles."));
+    struct Found {
+        QString path;
+        bool loaded = false;
+    };
+    adding.ask([path, client = newClient()](const DriveQuestion::Wanted &wanted) {
+        const QFileInfo info(path);
+        if (!info.isFile() || !info.isReadable()) return Found{};
+        const auto found = info.canonicalFilePath();
+        return Found{found, addTrack(client, wanted, found, "select")};
+    }, [=](const Found &found) {
+        if (found.path.isEmpty()) return refuse(tr("Cannot read %1").arg(path));
+        if (!found.loaded) return refuse(tr("Cannot load subtitles from %1").arg(path));
+        mpv_set_property_string(handle(), "sub-visibility", "yes");
+        refreshTracks();
+        emit subtitleChosen();
+        if (!record.externalSubtitles.contains(found.path)) record.externalSubtitles.append(found.path);
+        record.subtitleKey = subtitleKey;
+        for (const auto &entry : std::as_const(subtitleTracks))
+            if (entry.toMap()["selected"].toBool()) TrackPreferences::remember(false, entry.toMap());
+        save();
+        if (added) added(true);
+    });
 }
 void Playback::setVolume(int value) {
     value = qBound(0, value, 100);
@@ -548,23 +575,31 @@ int Playback::externalTrack(const QString &path) const {
     return -1;
 }
 
-bool Playback::attachGenerated(const GeneratedSubtitle &track, bool select) {
-    if (!loaded || !track.current(file) || track.read(track.path).isEmpty()) return false;
-    const auto old = record.generatedSubtitles().value(track.id);
+bool Playback::isOpen(const QString &video) const { return !file.isEmpty() && samePath(file, video); }
+
+void Playback::attachGenerated(const GeneratedSubtitle &track, bool select, const GeneratedSubtitle::Attached &done) {
+    attachGenerated(track, record.generatedSubtitles().value(track.id), select, done);
+}
+
+void Playback::attachGenerated(const GeneratedSubtitle &track, const GeneratedSubtitle &old, bool select, const GeneratedSubtitle::Attached &done) {
+    if (!loaded) return done(false);
+    const bool there = externalTrack(track.path) >= 0;
+    adding.ask([=, file = file, client = newClient()](const DriveQuestion::Wanted &wanted) {
+        return track.usable(file) && (there || addTrack(client, wanted, track.path, "auto", track.title(), track.language));
+    }, [=, choices = subtitleChoices](bool added) {
+        // What the viewer chose meanwhile counts more.
+        done(added && showGenerated(track, old, select && choices == subtitleChoices));
+    });
+}
+
+bool Playback::showGenerated(const GeneratedSubtitle &track, const GeneratedSubtitle &old, bool select) {
     const int oldId = old.path != track.path ? externalTrack(old.path) : -1;
     const bool replacing = oldId > 0 && subtitleKey == PlaybackStore::trackKey(false, 0, -1, {}, {}, {}, old.path);
     int visible = 1;
     mpv_get_property(handle(), "sub-visibility", MPV_FORMAT_FLAG, &visible);
-    int id = externalTrack(track.path);
-    if (id < 0) {
-        const auto path = track.path.toUtf8(), title = track.title().toUtf8(), language = track.language.toUtf8();
-        const char *args[] = {"sub-add", path.constData(), "auto", title.constData(), language.constData(), nullptr};
-        if (mpv_command(handle(), args) < 0) return false;
-        refreshTracks();
-        id = externalTrack(track.path);
-        if (id < 0) return false;
-    }
-    if ((select || replacing) && switchTrack("sid", id) < 0) return false;
+    refreshTracks();
+    const int id = externalTrack(track.path);
+    if (id < 0 || ((select || replacing) && switchTrack("sid", id) < 0)) return false;
     // Move the timing before refreshing the selected key. SubtitleSync can
     // immediately request a temporary rendered track for scoped shifts.
     record.rememberGenerated(track);
@@ -581,10 +616,11 @@ bool Playback::attachGenerated(const GeneratedSubtitle &track, bool select) {
 }
 
 bool Playback::keepGenerated(const GeneratedSubtitle &track) {
-    if (attachGenerated(track, false)) return true;
-    // A video that's still opening loads them with its other subtitles.
-    if (!track.current(file) || track.read(track.path).isEmpty()) return false;
+    const auto old = record.generatedSubtitles().value(track.id);
+    // They stay with the video even if it closes before mpv has read them. One that's still opening loads them with its
+    // other subtitles.
     record.rememberGenerated(track);
+    if (loaded) attachGenerated(track, old, false, [](bool) {});
     return store.save(file, record);
 }
 
@@ -607,8 +643,7 @@ void Playback::restoreTracks() {
         QHash<QString, QList<AudioStream>> streams;
     };
     // mpv reads a subtitle file before it answers, so it's asked by the thread that waits for the drive.
-    std::shared_ptr<mpv_handle> client(mpv_create_client(handle(), nullptr), mpv_destroy);
-    restoring.ask([file = file, record = record, heard, known, client = std::move(client)](const DriveQuestion::Wanted &wanted) mutable {
+    restoring.ask([file = file, record = record, heard, known, client = newClient()](const DriveQuestion::Wanted &wanted) mutable {
         Found found;
         for (const auto &path : std::as_const(heard))
             if (!found.streams.contains(path)) found.streams.insert(path, audioStreams(path));
@@ -630,10 +665,7 @@ void Playback::restoreTracks() {
             const QFileInfo info(external);
             if (skip.contains(external) || !info.isAbsolute() || !info.isFile() || !info.isReadable() ||
                 std::any_of(known.cbegin(), known.cend(), [&](const QString &path) { return QFileInfo(path) == info; })) continue;
-            const auto path = external.toUtf8();
-            const char *args[] = {"sub-add", path.constData(), "auto", nullptr};
-            // By now, mpv can have another file open.
-            if (client && wanted) mpv_command(client.get(), args);
+            addTrack(client, wanted, external, "auto");
         }
         return found;
     }, [this](const Found &found) {
@@ -1302,6 +1334,8 @@ void Playback::resetMedia(const QString &opening) {
     thumbnails.clear();
     scanning.drop();
     restoring.drop();
+    adding.drop();
+    capturing.drop();
     loaded = hasVideo = paused = false;
     videoAspect = 0;
     aspectIndex = 0;
@@ -1331,7 +1365,7 @@ void Playback::resetMedia(const QString &opening) {
     emit folderChanged();
 }
 void Playback::reveal() {
-    if (loaded && !history.reveal(QFileInfo(file).absolutePath())) fail(tr("Cannot open this folder."));
+    if (loaded) history.reveal(QFileInfo(file).absolutePath(), [this] { fail(tr("Cannot open this folder.")); });
 }
 void Playback::showHistory() {
     choosing.drop();

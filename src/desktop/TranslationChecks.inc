@@ -248,7 +248,7 @@
             })) return false;
             const auto external = temp.filePath("External.en.srt");
             if (!write(external, QByteArray(bytes).replace("Please close the door.", "Pass the salt.")) ||
-                !player.addSubtitles(external) || !start()) return false;
+                !addsSubtitles(player, external) || !start()) return false;
             player.chooseTrack(false, original);
             if (!finish() || !until("changing tracks during external translation preserves the viewer’s choice", [&] {
                 return player.subtitleTracks.size() == 4 && selected().value("trackId").toInt() == original;
@@ -266,7 +266,10 @@
             generated.source = GeneratedSubtitle::fingerprint(sample, {});
             const auto previous = QByteArray(bytes).replace("Please close the door.", "See you tomorrow.");
             generated.sha = QCryptographicHash::hash(previous, QCryptographicHash::Sha256);
-            if (!write(generated.path, previous) || !player.attachGenerated(generated, true)) return false;
+            if (!write(generated.path, previous)) return false;
+            bool attached = false;
+            player.attachGenerated(generated, true, [&attached](bool added) { attached = added; });
+            if (!attached) return false;
             if (!until("saved Whisper track ready with no speech model", [&] {
                 return selected().value("title") == "English · Transcribed" && selected().value("label") == "English · Transcribed";
             }) || !start() || !finish()) return false;

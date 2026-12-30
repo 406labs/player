@@ -141,6 +141,7 @@ void LocalTranscription::subtitleChosen() {
 }
 
 void LocalTranscription::stop(const QString &reason) {
+    asking.drop();
     auto retired = std::move(job);
     MediaExtraction::stop(child, retired ? std::move(retired->stage) : nullptr);
     if (retired) models.setInUse({}, false);
@@ -150,9 +151,13 @@ void LocalTranscription::stop(const QString &reason) {
     emit changed();
 }
 
-bool LocalTranscription::current() const {
-    return job && job->result.current(media) &&
-           job->model.current() && (!job->result.enhanced || job->detector.current());
+void LocalTranscription::check(const std::function<void()> &next) {
+    asking.ask([media = media, result = job->result, model = job->model, detector = job->detector] {
+        return result.current(media) && model.current() && (!result.enhanced || detector.current());
+    }, [this, next](bool same) {
+        if (same) next();
+        else stop(tr("The video, audio or model changed. Try again."));
+    });
 }
 
 void LocalTranscription::start(const QString &id, bool enhanced, const QString &language, bool select) {
@@ -174,26 +179,32 @@ void LocalTranscription::start(const QString &id, bool enhanced, const QString &
     auto next = std::make_unique<Job>();
     next->modelId = id;
     next->result.externalAudio = audio.value("external").toString();
-    next->result.source = GeneratedSubtitle::fingerprint(media, next->result.externalAudio);
     next->result.enhanced = enhanced;
     next->source = next->result.externalAudio.isEmpty() ? media : next->result.externalAudio;
     next->stream = audio.value("stream").toInt();
-    if (next->result.source.isEmpty()) { stop(tr("Can’t read this video or audio track.")); return; }
     next->language = language;
     next->select = select;
     last = {};
     job = std::move(next);
     failure.clear();
-    prepare();
+    message = tr("Preparing audio…");
+    asking.ask([media = media, audio = job->result.externalAudio] { return GeneratedSubtitle::fingerprint(media, audio); },
+               [this](const QString &source) {
+        if (source.isEmpty()) { stop(tr("Can’t read this video or audio track.")); return; }
+        job->result.source = source;
+        prepare();
+    });
+    if (asking.waiting()) emit changed();
 }
 
 void LocalTranscription::prepare() {
     job->model = models.resolve(job->modelId);
     job->tuning = models.find(job->modelId)->tuning;
     if (job->result.enhanced) job->detector = models.resolve(models.detector());
-    if (!current()) { stop(tr("The video, audio or model changed. Try again.")); return; }
-    models.setInUse(job->modelId, job->result.enhanced);
-    if (!reuse()) extract();
+    check([this] {
+        models.setInUse(job->modelId, job->result.enhanced);
+        reuse();
+    });
 }
 
 void LocalTranscription::extract(bool difference) {
@@ -221,33 +232,34 @@ void LocalTranscription::extract(bool difference) {
     connect(ffmpeg, &MediaProcess::finished, this, [this, ffmpeg, difference, output](int code, QProcess::ExitStatus status) {
         child = nullptr;
         ffmpeg->deleteLater();
-        if (!current()) { stop(tr("The video, audio or model changed. Try again.")); return; }
-        const auto size = QFileInfo(job->stage->filePath(output)).size();
-        QFile log(job->stage->filePath("ffmpeg.log"));
-        if (log.open(QFile::ReadOnly)) log.seek(qMax<qint64>(0, log.size() - 65536));
-        const bool unread = log.readAll().contains("Error during demuxing");
-        log.close(); // Windows can't remove the folder while it's open.
-        if (status != QProcess::NormalExit || code || unread || size < 2 || size % 2 || size > 2 * maxSamples) {
-            stop(tr("Couldn’t prepare this audio track. Check the source and available disk space."));
-            return;
-        }
-        QFile mono(job->stage->filePath("audio.pcm")), other(job->stage->filePath("difference.pcm"));
-        // Sound that is inverted in one channel is only in the difference.
-        if (!difference && mono.open(QFile::ReadOnly) && MediaExtraction::faint(mono)) {
-            mono.close();
-            extract(true);
-            return;
-        }
-        if (difference) {
-            const bool inverted = mono.open(QFile::ReadOnly) && other.open(QFile::ReadOnly) && MediaExtraction::cancelled(mono, other);
-            mono.close();
-            other.close();
-            if (inverted ? !mono.remove() || !other.rename(mono.fileName()) : !other.remove()) {
+        check([=] {
+            const auto size = QFileInfo(job->stage->filePath(output)).size();
+            QFile log(job->stage->filePath("ffmpeg.log"));
+            if (log.open(QFile::ReadOnly)) log.seek(qMax<qint64>(0, log.size() - 65536));
+            const bool unread = log.readAll().contains("Error during demuxing");
+            log.close(); // Windows can't remove the folder while it's open.
+            if (status != QProcess::NormalExit || code || unread || size < 2 || size % 2 || size > 2 * maxSamples) {
                 stop(tr("Couldn’t prepare this audio track. Check the source and available disk space."));
                 return;
             }
-        }
-        decode();
+            QFile mono(job->stage->filePath("audio.pcm")), other(job->stage->filePath("difference.pcm"));
+            // Sound that is inverted in one channel is only in the difference.
+            if (!difference && mono.open(QFile::ReadOnly) && MediaExtraction::faint(mono)) {
+                mono.close();
+                extract(true);
+                return;
+            }
+            if (difference) {
+                const bool inverted = mono.open(QFile::ReadOnly) && other.open(QFile::ReadOnly) && MediaExtraction::cancelled(mono, other);
+                mono.close();
+                other.close();
+                if (inverted ? !mono.remove() || !other.rename(mono.fileName()) : !other.remove()) {
+                    stop(tr("Couldn’t prepare this audio track. Check the source and available disk space."));
+                    return;
+                }
+            }
+            decode();
+        });
     });
     // An mpv track id is local to the track type, not an FFmpeg stream index.
     // FFmpeg skips a damaged packet, as playback does, and the filter fills its place.
@@ -279,18 +291,19 @@ void LocalTranscription::decode() {
     connect(process, &WhisperProcess::complete, this, [this, process](const QString &error) {
         child = nullptr;
         process->deleteLater();
-        const auto &result = process->events;
+        const auto result = process->events;
         const auto issue = error == "unsupported-language" ? languageIssue(job->modelId, result.language) : QString();
         undecided = error == "language";
         if (!error.isEmpty()) { stop(issue.isEmpty() ? helperFailure(error, result.language) : issue); return; }
-        if (!current()) { stop(tr("The video, audio or model changed. Try again.")); return; }
-        if (result.family != models.find(job->modelId)->family || !TranscriptionLanguage::codes().contains(result.language) ||
-            (job->language != "auto" && job->language != result.language)) {
-            stop(tr("The transcription result didn’t match the request. Try again."));
-            return;
-        }
-        job->result.warning = result.warning;
-        finish(result.language);
+        check([this, result] {
+            if (result.family != models.find(job->modelId)->family || !TranscriptionLanguage::codes().contains(result.language) ||
+                (job->language != "auto" && job->language != result.language)) {
+                stop(tr("The transcription result didn’t match the request. Try again."));
+                return;
+            }
+            job->result.warning = result.warning;
+            finish(result.language);
+        });
     });
     process->run(helper, {{"action", "transcribe"}, {"model", job->model.path},
         {"digest", QString::fromLatin1(job->model.sha)}, {"language", job->language}, {"enhanced", job->result.enhanced},
@@ -298,7 +311,7 @@ void LocalTranscription::decode() {
     emit changed();
 }
 
-bool LocalTranscription::reuse() {
+void LocalTranscription::reuse() {
     const auto entries = record.generatedSubtitles();
     if (job->language == "auto") {
         job->result.detection = checksum({"samples-1", job->result.source, job->stream, QString::fromLatin1(job->model.sha)});
@@ -308,19 +321,23 @@ bool LocalTranscription::reuse() {
                 break;
             }
         }
-        if (job->language == "auto") return false;
     }
-    auto entry = entries.value(job->recipe(job->language));
-    if (entry.language != job->language || !entry.current(media)) return false;
-    auto bytes = entry.read(entry.path);
-    if (bytes.isEmpty() && entry.path != entry.cache) {
-        entry.path = entry.cache;
-        bytes = entry.read(entry.path);
-    }
-    if (!TranscriptionCues::valid(bytes, qRound(seconds * 1000))) return false;
-    if (!job->result.detection.isEmpty()) entry.detection = job->result.detection;
-    publish(entry);
-    return true;
+    const auto known = job->language == "auto" ? GeneratedSubtitle() : entries.value(job->recipe(job->language));
+    if (known.language != job->language) return extract();
+    asking.ask([known, media = media, length = qRound(seconds * 1000)] {
+        auto entry = known;
+        if (!entry.current(media)) return GeneratedSubtitle();
+        auto bytes = entry.read(entry.path);
+        if (bytes.isEmpty() && entry.path != entry.cache) {
+            entry.path = entry.cache;
+            bytes = entry.read(entry.path);
+        }
+        return TranscriptionCues::valid(bytes, length) ? entry : GeneratedSubtitle();
+    }, [this](GeneratedSubtitle entry) {
+        if (entry.id.isEmpty()) return extract();
+        if (!job->result.detection.isEmpty()) entry.detection = job->result.detection;
+        publish(entry);
+    });
 }
 
 void LocalTranscription::finish(const QString &language) {
@@ -339,7 +356,7 @@ void LocalTranscription::finish(const QString &language) {
     const auto path = QDir(cache).filePath(result.id + ".srt");
     QSaveFile output(path);
     if (QFileInfo(path).isSymLink() || !QDir().mkpath(cache) || !output.open(QFile::WriteOnly) ||
-        output.write(bytes) != bytes.size() || !current() || !output.commit()) {
+        output.write(bytes) != bytes.size() || !output.commit()) {
         stop(tr("Couldn’t cache subtitles. Check the disk and source, then try again."));
         return;
     }
@@ -347,20 +364,23 @@ void LocalTranscription::finish(const QString &language) {
     publish(result);
 }
 
-void LocalTranscription::publish(GeneratedSubtitle result) {
-    if (!current()) { stop(tr("The video, audio or model changed. Try again.")); return; }
-    if (!attach(result, job->select)) { stop(tr("Couldn’t load the generated subtitles. Try again.")); return; }
-    last = std::move(result);
-    stop();
-    if (last.warning) {
-        message = tr("Some repeated lines couldn’t be checked and were kept.");
-        emit changed();
-    }
-    emit generated();
+void LocalTranscription::publish(const GeneratedSubtitle &result) {
+    check([this, result] {
+        attach(result, job->select, asking.expect([this, result](bool attached) {
+            if (!attached) { stop(tr("Couldn’t load the generated subtitles. Try again.")); return; }
+            last = result;
+            stop();
+            if (last.warning) {
+                message = tr("Some repeated lines couldn’t be checked and were kept.");
+                emit changed();
+            }
+            emit generated();
+        }));
+    });
 }
 
 void LocalTranscription::show() {
-    if (!last.path.isEmpty()) attach(last, true);
+    if (!last.path.isEmpty()) attach(last, true, [](bool) {});
 }
 
 void LocalTranscription::saveBeside() {
@@ -368,20 +388,18 @@ void LocalTranscription::saveBeside() {
 }
 
 void LocalTranscription::saveTo(const QUrl &folder) {
-    if (busy() || last.path.isEmpty() || saved()) return;
-    const auto bytes = last.read(last.cache);
-    if (!last.current(media) || bytes.isEmpty()) {
-        failure = tr("The source or subtitles changed. Generate subtitles again.");
-    } else {
-        auto copy = last;
-        copy.path = folder.isLocalFile() ? last.writeCopy(folder.toLocalFile(), media, bytes) : QString();
-        if (copy.path.isEmpty()) failure = tr("Couldn’t save a copy. Choose a writable folder and retry.");
-        else if (!copy.current(media) || !attach(copy, false))
-            failure = tr("The copy was saved, but Player couldn’t switch to it. The cached track is still available.");
-        else {
-            last = std::move(copy);
-            failure.clear();
-        }
-    }
-    emit changed();
+    if (busy() || asking.waiting() || last.path.isEmpty() || saved()) return;
+    asking.ask([track = last, media = media, folder = folder.toLocalFile()] { return track.copyTo(folder, media); },
+               [this](const std::optional<GeneratedSubtitle> &copy) {
+        if (!copy) failure = tr("The source or subtitles changed. Generate subtitles again.");
+        else if (copy->path.isEmpty()) failure = tr("Couldn’t save a copy. Choose a writable folder and retry.");
+        else return attach(*copy, false, asking.expect([this, copy](bool attached) {
+            if (attached) {
+                last = *copy;
+                failure.clear();
+            } else failure = tr("The copy was saved, but Player couldn’t switch to it. The cached track is still available.");
+            emit changed();
+        }));
+        emit changed();
+    });
 }

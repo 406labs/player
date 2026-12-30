@@ -16,8 +16,8 @@ SubtitleQueue::SubtitleQueue(TranscriptionModels &speech, TranscriptionModels &t
     : speech(speech), translators(translators), turn(turn),
       setup{choices.keep ? choices.keep : Keep(store), choices.space ? choices.space : Space(freeSpace), choices.whisper,
             choices.translator, choices.transcriptions, choices.translations, choices.detector},
-      transcription(speech, record, [this](const GeneratedSubtitle &track, bool) { return attach(track); }, setup.whisper, setup.transcriptions),
-      translation(translators, record, [this](const GeneratedSubtitle &track, bool) { return attach(track); }, setup.translator, setup.translations, setup.detector),
+      transcription(speech, record, [this](const GeneratedSubtitle &track, bool, const auto &done) { attach(track, done); }, setup.whisper, setup.transcriptions),
+      translation(translators, record, [this](const GeneratedSubtitle &track, bool, const auto &done) { attach(track, done); }, setup.translator, setup.translations, setup.detector),
       creation(transcription, translation, speech, translators) {
     connect(&creation, &SubtitleCreation::created, this, [this] { made = true; });
     connect(&creation, &SubtitleCreation::identified, this, [this] { if (current >= 0 && !running) decide(); });
@@ -40,8 +40,8 @@ SubtitleQueue::~SubtitleQueue() {
 }
 
 qsizetype SubtitleQueue::find(const QString &video) const {
-    const QFileInfo wanted(video);
-    for (qsizetype i = 0; i < videos.size(); ++i) if (QFileInfo(videos[i].file) == wanted) return i;
+    const auto wanted = QFileInfo(video).absoluteFilePath();
+    for (qsizetype i = 0; i < videos.size(); ++i) if (samePath(videos[i].file, wanted)) return i;
     return -1;
 }
 
@@ -134,20 +134,32 @@ void SubtitleQueue::clear() {
 }
 
 void SubtitleQueue::saveBeside() {
-    for (auto &item : videos) {
+    if (copying.waiting()) return;
+    for (const auto &item : std::as_const(videos)) {
         if (item.state != State::Ready || item.result.path != item.result.cache) continue;
-        auto copy = item.result;
-        const auto bytes = copy.read(copy.cache);
-        copy.path = bytes.isEmpty() || !copy.current(item.file) ? QString()
-                                                                : copy.writeCopy(QFileInfo(item.file).absolutePath(), item.file, bytes);
-        if (copy.path.isEmpty()) item.note = tr("Couldn’t save a copy beside this video.");
-        else if (!setup.keep(item.file, copy)) item.note = tr("The copy was saved, but Player couldn’t switch to it.");
-        else {
-            item.note.clear();
-            item.result = copy;
-        }
+        struct Copy {
+            std::optional<GeneratedSubtitle> track;
+            // Player opens it by its canonical path.
+            QString file;
+            PlaybackRecord saved;
+        };
+        copying.ask([file = item.file, track = item.result] {
+            const auto path = QFileInfo(file).canonicalFilePath();
+            return Copy{track.copyTo(QFileInfo(file).absolutePath(), file), path, PlaybackStore().load(path)};
+        }, [this, file = item.file, id = item.result.id](const Copy &copy) {
+            const auto index = find(file);
+            // It can have been made anew meanwhile.
+            if (index < 0 || videos[index].result.id != id) return;
+            auto &item = videos[index];
+            if (!copy.track || copy.track->path.isEmpty()) item.note = tr("Couldn’t save a copy beside this video.");
+            else if (!setup.keep(copy.file, *copy.track, copy.saved)) item.note = tr("The copy was saved, but Player couldn’t switch to it.");
+            else {
+                item.note.clear();
+                item.result = *copy.track;
+            }
+            update();
+        });
     }
-    update();
 }
 
 void SubtitleQueue::add(const QStringList &files, const Choice &choice, const QStringList &models) {
@@ -201,14 +213,17 @@ void SubtitleQueue::next() {
     if (waiting == videos.cend() || !turn.take(this)) return;
     current = waiting - videos.cbegin();
     videos[current].state = State::Working;
-    const auto file = videos[current].file;
-    if (!QFileInfo(file).isFile()) {
-        finish(State::Failed, tr("Can’t find this video. Connect its drive, or check whether it was moved."));
-        return;
-    }
-    record = PlaybackStore().load(file);
     update();
-    VideoTracks::read(this, probe, file, record, [this](const VideoTracks &found) { begin(found); });
+    const auto file = videos[current].file;
+    asking.ask([file] { return QFileInfo(file).isFile() ? std::optional(PlaybackStore().load(file)) : std::nullopt; },
+               [this, file](const std::optional<PlaybackRecord> &saved) {
+        if (!saved) {
+            finish(State::Failed, tr("Can’t find this video. Connect its drive, or check whether it was moved."));
+            return;
+        }
+        record = *saved;
+        VideoTracks::read(this, probe, asking, file, record, [this](const VideoTracks &found) { begin(found); });
+    });
 }
 
 void SubtitleQueue::begin(const VideoTracks &found) {
@@ -286,25 +301,36 @@ void SubtitleQueue::show() {
     creation.setMedia(file, tracks.hasVideo, tracks.audio, tracks.subtitles);
 }
 
-bool SubtitleQueue::store(const QString &video, const GeneratedSubtitle &track) {
-    const PlaybackStore playback;
-    auto record = playback.load(video);
-    record.rememberGenerated(track);
-    return playback.save(video, record);
+bool SubtitleQueue::store(const QString &video, const GeneratedSubtitle &track, PlaybackRecord saved) {
+    saved.rememberGenerated(track);
+    return PlaybackStore().save(video, saved);
 }
 
-bool SubtitleQueue::attach(const GeneratedSubtitle &track) {
-    if (current < 0) return false;
+void SubtitleQueue::attach(const GeneratedSubtitle &track, const GeneratedSubtitle::Attached &done) {
+    if (current < 0) return done(false);
     // A finished job can send its subtitles again to switch them on. The queue only saves them.
-    if (track.path == kept) return true;
-    const auto &file = videos[current].file;
-    if (!track.current(file) || track.read(track.path).isEmpty() || !setup.keep(file, track)) return false;
-    kept = track.path;
-    videos[current].result = track;
-    record.rememberGenerated(track);
-    tracks.add(track.path, file, record);
-    show();
-    return true;
+    if (track.path == kept) return done(true);
+    struct Found {
+        // Player opens it by its canonical path.
+        QString file;
+        PlaybackRecord saved, record;
+        VideoTracks tracks;
+    };
+    asking.ask([track, file = videos[current].file, record = record, tracks = tracks]() mutable {
+        if (!track.usable(file)) return Found{};
+        record.rememberGenerated(track);
+        tracks.add(track.path, file, record);
+        const auto path = QFileInfo(file).canonicalFilePath();
+        return Found{path, PlaybackStore().load(path), record, tracks};
+    }, [this, track, done](const Found &found) {
+        if (found.file.isEmpty() || !setup.keep(found.file, track, found.saved)) return done(false);
+        kept = track.path;
+        videos[current].result = track;
+        record = found.record;
+        tracks = found.tracks;
+        show();
+        done(true);
+    });
 }
 
 void SubtitleQueue::settle() {
@@ -353,6 +379,7 @@ void SubtitleQueue::release() {
     clock.invalidate();
     current = -1;
     MediaExtraction::stop(probe);
+    asking.drop();
     // This also stops a job that hasn't finished.
     creation.setMedia({}, false, {}, {});
     transcription.clear();

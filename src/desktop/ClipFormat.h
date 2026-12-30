@@ -45,6 +45,8 @@ struct ClipFormat {
     static QByteArray withoutFonts(const QByteArray &srt);
     QList<Mode> modes() const;
     QString validate() const;
+    // The same for its files, which waits for their drive.
+    QString missing() const;
     QStringList outputs() const;
     // Moves lead further back. Returns whether FFmpeg has to check that a keyframe follows it.
     bool extendLead();

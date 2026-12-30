@@ -685,25 +685,29 @@ bool SubtitleSync::render(const SubtitleTiming &value) {
 
 void SubtitleSync::exportFile(bool preserveStyle) {
     if (cues.isEmpty() || (preserveStyle && !styled())) return;
-    const auto originalKey = key;
-    const auto media = QFileInfo(player.mediaPath());
-    const auto ext = preserveStyle ? ".synced.ass" : ".synced.srt";
-    const auto path = QFileDialog::getSaveFileName(nullptr, tr("Export synced subtitles"), media.dir().filePath(media.completeBaseName() + ext));
-    if (path.isEmpty() || key != originalKey || QFileInfo(player.mediaPath()) != media) return;
-    message = exportTo(path, preserveStyle && !path.endsWith(".srt", Qt::CaseInsensitive))
-        ? tr("Saved %1").arg(QFileInfo(path).fileName()) : tr("Could not save subtitles.");
-    emit rowsChanged();
+    const auto originalKey = key, media = player.mediaPath();
+    const auto name = QFileInfo(media).completeBaseName() + (preserveStyle ? ".synced.ass" : ".synced.srt");
+    const QDir start(DriveQuestion::startFolder(QFileInfo(media).path()));
+    const auto path = QFileDialog::getSaveFileName(nullptr, tr("Export synced subtitles"), start.filePath(name));
+    if (path.isEmpty() || key != originalKey || player.mediaPath() != media) return;
+    exportTo(path, preserveStyle && !path.endsWith(".srt", Qt::CaseInsensitive), [this, path, media, originalKey](bool saved) {
+        // Another track can be open by then.
+        if (key != originalKey || player.mediaPath() != media) return;
+        message = saved ? tr("Saved %1").arg(QFileInfo(path).fileName()) : tr("Could not save subtitles.");
+        emit rowsChanged();
+    });
 }
 
-bool SubtitleSync::exportTo(const QString &path, bool preserveStyle) const {
-    if (cues.isEmpty() || (preserveStyle && !styled()) || QFileInfo(path) == QFileInfo(player.mediaPath())) return false;
-    for (const auto &track : player.subtitleTracks) {
-        const auto original = track.toMap().value("external").toString();
-        if (!original.isEmpty() && QFileInfo(original) == QFileInfo(path)) return false;
-    }
-    const auto data = contents(timing, preserveStyle);
-    QSaveFile out(path);
-    return !data.isEmpty() && out.open(QIODevice::WriteOnly) && out.write(data) == data.size() && out.commit();
+void SubtitleSync::exportTo(const QString &path, bool preserveStyle, const std::function<void(bool)> &done) {
+    if (cues.isEmpty() || (preserveStyle && !styled())) return done(false);
+    QStringList originals{player.mediaPath()};
+    for (const auto &track : player.subtitleTracks)
+        if (const auto file = track.toMap().value("external").toString(); !file.isEmpty()) originals << file;
+    exporting.ask([path, originals, data = contents(timing, preserveStyle)] {
+        for (const auto &original : originals) if (QFileInfo(original) == QFileInfo(path)) return false;
+        QSaveFile out(path);
+        return !data.isEmpty() && out.open(QIODevice::WriteOnly) && out.write(data) == data.size() && out.commit();
+    }, done);
 }
 
 QVariantList SubtitleSync::range(double start, double span) const {

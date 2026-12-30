@@ -342,26 +342,41 @@ if [ -z "${PLAYER_QT_SOAK_SECONDS:-}" ]; then
     kind=ui
     if [ -x "$(dirname "$binary")/local-translation-tests" ]; then kind=fixture; fi
     PLAYER_QT_TRANSLATION_TEST="$kind" "$binary" --headless "$tmp/Episode 2.mkv"
-    # Plays from a drive, and notes what the window's thread asks it. Then the drive stops answering for a while.
-    drive="$tmp/Watched drive"
-    mkdir -p "$drive/Songs"
-    for number in 1 2 3; do cp "$tmp/Episode 2.mkv" "$drive/Show S01E0$number.mkv"; done
-    for name in "Show S01E01" Extra Kept; do cp "$tmp/Episode 2.srt" "$drive/$name.srt"; done
-    cp "$tmp/Blend/Short/1.flac" "$tmp/Blend/Short/2.flac" "$drive/Songs/"
-    cp -R "$tmp/Blend/Languages" "$drive/"
+    # Plays from a drive and then works with its files, and notes what the window's thread asks it. The drive stops
+    # answering now and then. An installed package has no stand-ins to make subtitles with.
     watch=$(ls "$(dirname "$binary")"/drive-watch.* 2>/dev/null || true)
-    # macOS drops these for the system's own programs, so set them only for Player.
-    PLAYER_WATCHED_FOLDER="/Watched drive/" PLAYER_WATCH_NOTES="$tmp/watch.txt" LD_PRELOAD="$watch" DYLD_INSERT_LIBRARIES="$watch" \
-        PLAYER_QT_DRIVE_TEST="$(native "$(cd "$drive" && pwd -P)")" "$binary" --headless "$tmp/Episode 2.mkv"
-    if [ -n "$watch" ]; then
+    for part in opening work; do
+        drive="$tmp/Drive for $part/Watched drive"
+        mkdir -p "$drive/Songs"
+        for number in 1 2 3; do cp "$tmp/Episode 2.mkv" "$drive/Show S01E0$number.mkv"; done
+        for name in "Show S01E01" Extra Kept; do cp "$tmp/Episode 2.srt" "$drive/$name.srt"; done
+        cp "$tmp/Blend/Short/1.flac" "$tmp/Blend/Short/2.flac" "$drive/Songs/"
+        cp -R "$tmp/Blend/Languages" "$drive/"
+        if [ $part = opening ]; then
+            PLAYER_QT_DRIVE_TEST="$(native "$(cd "$drive" && pwd -P)")"
+            export PLAYER_QT_DRIVE_TEST
+        else
+            unset PLAYER_QT_DRIVE_TEST
+            [ -x "$(dirname "$binary")/local-transcription-tests" ] && [ -x "$(dirname "$binary")/local-translation-tests" ] || continue
+            mkdir "$drive/Shots" "$drive/Moved"
+            cp "$tmp/Episode 2.mkv" "$drive/Moved/Show S01E03.mkv"
+            PLAYER_QT_DRIVE_WORK_TEST="$(native "$(cd "$drive" && pwd -P)")"
+            export PLAYER_QT_DRIVE_WORK_TEST PLAYER_QT_TRANSCRIPTION_TEST=fixture PLAYER_QT_TRANSLATION_TEST=fixture
+        fi
+        rm -f "$tmp/watch.txt"
+        # macOS drops these for the system's own programs, so set them only for Player.
+        PLAYER_WATCHED_FOLDER="/Watched drive/" PLAYER_WATCH_NOTES="$tmp/watch.txt" LD_PRELOAD="$watch" DYLD_INSERT_LIBRARIES="$watch" \
+            "$binary" --headless "$tmp/Episode 2.mkv"
+        [ -n "$watch" ] || continue
         if [ "$(head -1 "$tmp/watch.txt")" != watching ]; then echo "FAIL nothing watched the window's thread" >&2; exit 1; fi
         if [ "$(wc -l < "$tmp/watch.txt")" -gt 1 ]; then
             echo "FAIL the window's thread asked a drive about a file:" >&2
             head -60 "$tmp/watch.txt" >&2
             exit 1
         fi
-        echo "PASS the window's thread never asks a drive about a file"
-    fi
+        echo "PASS the window's thread never asks a drive about a file ($part)"
+    done
+    unset PLAYER_QT_DRIVE_WORK_TEST PLAYER_QT_TRANSCRIPTION_TEST PLAYER_QT_TRANSLATION_TEST
     # Quits while a drive doesn't answer, once with mpv waiting for it and once with History.
     for waiting in video history; do
         mkdir "$tmp/Quit $waiting"

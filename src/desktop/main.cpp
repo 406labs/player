@@ -707,7 +707,7 @@ int main(int argc, char **argv) {
     if (smoke && qEnvironmentVariable("PLAYER_QT_TRANSCRIPTION_TEST") == "fixture")
         testHelper = app.applicationDirPath() + "/local-transcription-tests";
     TranscriptionModels transcriptionModels(modelNetwork, smoke ? settings.filePath("models") : Profile::models(), testHelper);
-    const auto attach = [&](const GeneratedSubtitle &track, bool select) { return player.attachGenerated(track, select); };
+    const auto attach = [&](const GeneratedSubtitle &track, bool select, const auto &done) { player.attachGenerated(track, select, done); };
     LocalTranscription transcription(transcriptionModels, player.playbackRecord(), attach,
         testHelper, smoke ? settings.filePath("transcriptions") : QString());
     auto translator = WhisperProtocol::executable("player-translate");
@@ -728,8 +728,8 @@ int main(int argc, char **argv) {
     SubtitleTurn turn;
     SubtitleCreation creation(transcription, translation, transcriptionModels, translationModels, {}, &turn);
     // The open video's record is in use, so its new subtitles go through the player.
-    const auto keep = [&](const QString &video, const GeneratedSubtitle &track) {
-        return player.isOpen(video) ? player.keepGenerated(track) : SubtitleQueue::store(video, track);
+    const auto keep = [&](const QString &video, const GeneratedSubtitle &track, const PlaybackRecord &saved) {
+        return player.isOpen(video) ? player.keepGenerated(track) : SubtitleQueue::store(video, track, saved);
     };
     const auto detector = [&] { return languageDetector.detector(); };
     SubtitleQueue subtitleQueue(transcriptionModels, translationModels, turn, {keep, {}, testHelper, translator,

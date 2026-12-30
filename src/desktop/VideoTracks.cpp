@@ -148,7 +148,8 @@ void VideoTracks::add(const QString &subtitle, const QString &video, const Playb
     subtitles.append(fields);
 }
 
-void VideoTracks::read(QObject *owner, MediaProcess *&slot, const QString &video, const PlaybackRecord &record, Done done) {
-    MediaExtraction::run(owner, slot, "ffprobe", probeArguments(video),
-                         [video, record, done](const QByteArray &probe) { done(parse(probe, video, record)); });
+void VideoTracks::read(QObject *owner, MediaProcess *&slot, DriveQuestion &asking, const QString &video, const PlaybackRecord &record, Done done) {
+    MediaExtraction::run(owner, slot, "ffprobe", probeArguments(video), [&asking, video, record, done](const QByteArray &probe) {
+        asking.ask([probe, video, record] { return parse(probe, video, record); }, done);
+    });
 }

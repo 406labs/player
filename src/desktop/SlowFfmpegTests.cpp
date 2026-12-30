@@ -113,36 +113,41 @@ ClipFormat clipOf(const QString &file) {
 }
 QStringList clipFolders(const QString &directory) { return QDir(directory).entryList({".player-clip-*"}, QDir::Dirs | QDir::Hidden); }
 
+ClipFolder clipFolder(const QString &directory) { return ClipFolder(new JobFolder(QDir(directory).filePath(".player-clip-XXXXXX"))); }
+
 // Exports a clip again after cancelling one whose FFmpeg takes its time to end.
 int exports(const QString &directory, const QString &stuck, const QString &next) {
     int reports = 0;
     QString error;
-    std::unique_ptr<JobFolder> made;
-    ClipRun run([&](const QString &problem, std::unique_ptr<JobFolder> folder) {
+    ClipFolder made;
+    ClipRun run([&](const QString &problem, ClipFolder folder) {
         ++reports;
         error = problem;
         made = std::move(folder);
     });
     const auto before = SlowProcess::stuck();
-    CHECK(run.start(clipOf(stuck), directory).isEmpty() && waitUntil([&] { return SlowProcess::stuck() > before; }, {&run}));
+    run.start(clipOf(stuck), clipFolder(directory));
+    CHECK(waitUntil([&] { return SlowProcess::stuck() > before; }, {&run}));
     const auto old = clipFolders(directory);
     CHECK(run.running() && !reports && old.size() == 1);
     run.cancel();
     CHECK(!run.running() && reports == 1 && !error.isEmpty() && !made && clipFolders(directory) == old);
 
     const auto clip = clipOf(next);
-    CHECK(run.start(clip, directory).isEmpty() && waitUntil([&] { return !run.running(); }, {&run}));
+    run.start(clip, clipFolder(directory));
+    CHECK(waitUntil([&] { return !run.running(); }, {&run}));
     CHECK(reports == 2 && error.isEmpty() && made && !old.contains(QFileInfo(made->path()).fileName()));
     for (const auto &file : clip.outputs()) CHECK(QFileInfo(made->filePath(file)).size() > 0);
     // The first FFmpeg can still write into its folder.
     made.reset();
-    CHECK(clipFolders(directory) == old && SlowProcess::stuck() == before + 1);
+    CHECK(waitUntil([&] { return clipFolders(directory) == old; }, {}) && SlowProcess::stuck() == before + 1);
     SlowProcess::letKilledEnd();
     CHECK(waitUntil([&] { return clipFolders(directory).isEmpty(); }, {}) && SlowProcess::stuck() == 0);
 
     // An encoder check that never ends. The export goes on without it.
     SlowProcess::stuckFile = "encoder=";
-    CHECK(run.start(clip, directory).isEmpty() && waitUntil([&] { return !run.running(); }, {&run}));
+    run.start(clip, clipFolder(directory));
+    CHECK(waitUntil([&] { return !run.running(); }, {&run}));
     SlowProcess::stuckFile = "Stuck";
     CHECK(reports == 3 && error.isEmpty() && made && SlowProcess::stuck() == 1);
     SlowProcess::letKilledEnd();
@@ -186,13 +191,13 @@ int run() {
     CHECK(QFile::copy(next, third) && measuresNext(first, next, "ffmpeg", false) && showsNext(false));
     Loudness loudness([](double, bool) { return true; });
     MediaArtwork artwork([] {});
-    ClipRun clip([](const QString &, std::unique_ptr<JobFolder>) {});
+    ClipRun clip([](const QString &, ClipFolder) {});
     const auto before = SlowProcess::stuck();
     loudness.setEnabled(true);
     loudness.opened(first, true, 1, {});
     loudness.started();
     artwork.request("Stuck.mkv", {"Stuck.mkv"});
-    CHECK(clip.start(clipOf(third), directory.path()).isEmpty());
+    clip.start(clipOf(third), clipFolder(directory.path()));
     CHECK(before == 2 && waitUntil([&] { return SlowProcess::stuck() == before + 3; }, {&loudness, &artwork, &clip}));
     return 0;
 }

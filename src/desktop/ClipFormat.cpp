@@ -51,12 +51,7 @@ QList<ClipFormat::Mode> ClipFormat::modes() const {
 QString ClipFormat::validate() const {
     if (!range.valid()) return "Choose an end after the start and within this file.";
     if (!modes().contains(mode)) return "The selected tracks are unavailable.";
-    const auto local = [](const QString &path) {
-        return QFileInfo(path).isAbsolute() && QFileInfo(path).isFile();
-    };
-    if (!local(source) || (mode != Video && !externalAudio.isEmpty() && !local(externalAudio)))
-        return "Choose a local source file.";
-    if (!subtitle.isEmpty() && (!local(subtitle) || !std::isfinite(scanEnd) || scanEnd <= 0))
+    if (!subtitle.isEmpty() && (!std::isfinite(scanEnd) || scanEnd <= 0))
         return "Choose a local text subtitle track with valid timing.";
     // Restrict names to ones that can also be opened on Windows.
     static const QRegularExpression invalid(R"([\\/:*?"<>|\x00-\x1f\x7f])");
@@ -65,6 +60,16 @@ QString ClipFormat::validate() const {
     if (name.isEmpty() || name != name.trimmed() || name.startsWith('.') || name.endsWith('.') ||
         name.toUtf8().size() > 180 || name.contains(invalid) || name.contains(reserved))
         return "Enter a shorter, valid clip name without slashes, reserved characters or a leading dot.";
+    return {};
+}
+
+QString ClipFormat::missing() const {
+    const auto local = [](const QString &path) {
+        return QFileInfo(path).isAbsolute() && QFileInfo(path).isFile();
+    };
+    if (!local(source) || (mode != Video && !externalAudio.isEmpty() && !local(externalAudio)))
+        return "Choose a local source file.";
+    if (!subtitle.isEmpty() && !local(subtitle)) return "Choose a local text subtitle track with valid timing.";
     return {};
 }
 

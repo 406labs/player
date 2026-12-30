@@ -521,6 +521,14 @@ QString GeneratedSubtitle::writeCopy(const QString &folder, const QString &media
     return {};
 }
 
+std::optional<GeneratedSubtitle> GeneratedSubtitle::copyTo(const QString &folder, const QString &media) const {
+    const auto bytes = read(cache);
+    if (bytes.isEmpty() || !current(media)) return {};
+    auto copy = *this;
+    copy.path = folder.isEmpty() ? QString() : writeCopy(folder, media, bytes);
+    return copy;
+}
+
 QString GeneratedSubtitle::title() const {
     using TranscriptionLanguage::name;
     const auto tr = [](const char *text) { return QCoreApplication::translate("GeneratedSubtitle", text); };

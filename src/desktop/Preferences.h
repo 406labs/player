@@ -5,6 +5,7 @@
 #include <QVariantMap>
 #include "AudioEqualizer.h"
 #include "DelayedSettings.h"
+#include "DriveQuestion.h"
 
 class Playback;
 
@@ -55,7 +56,7 @@ public:
     Q_INVOKABLE void restoreAudio();
     Q_INVOKABLE void restoreSubtitles();
     Q_INVOKABLE void chooseScreenshotFolder();
-    QString screenshotFolder() const;
+    QString screenshotFolder();
     bool customScreenshotFolder() const { return !screenshotOverride.isEmpty(); }
     void setScreenshotFolder(const QString &folder);
     Q_INVOKABLE void chooseClipFolder();
@@ -96,6 +97,9 @@ private:
     Playback &player;
     DelayedSettings settings;
     QString screenshotOverride, clipOverride;
+    // Where screenshots go unless a folder is chosen, as far as Player knows.
+    QString usualScreenshots = QDir::toNativeSeparators(QDir::homePath());
+    DriveQuestion looking;
     bool rememberVolume, previews, rememberAudioChoice, rememberSubtitleChoice, rememberAspect, keyContinues;
     bool evenLoudness = false;
     QString audioView, audioColors, audioIntensity;

@@ -71,6 +71,8 @@ int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
     if (qEnvironmentVariableIsSet("PLAYER_TEST_TRANSLATE") || qEnvironmentVariable("PLAYER_QT_TRANSLATION_TEST") == "fixture")
         return simulate();
+    // Answers come at once here. DriveChecks.inc has the late ones.
+    DriveQuestion::patience = 10000;
     QTemporaryDir temp;
     CHECK(temp.isValid());
     QSettings::setDefaultFormat(QSettings::IniFormat);
@@ -110,12 +112,12 @@ int main(int argc, char **argv) {
     GeneratedSubtitle attached;
     bool selected = false;
     int count = 0;
-    const auto attach = [&](const GeneratedSubtitle &track, bool select) {
+    const auto attach = [&](const GeneratedSubtitle &track, bool select, const auto &done) {
         attached = track;
         selected = select;
         ++count;
         record.rememberGenerated(track);
-        return true;
+        done(true);
     };
     const auto cache = temp.filePath("cache");
     LocalTranslation task(models, record, attach, helper, cache);
