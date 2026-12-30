@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ProgressComments.h"
 #include <QObject>
 #include <QThreadPool>
 #include <QTimer>
@@ -26,24 +27,13 @@ signals:
     void warningChanged();
 private:
     void mark();
-    void progress(const QString &path, int percent);
     void report(bool tagError, QString message, bool overlay = true);
-    struct PendingComment {
-        QString path;
-        std::atomic_int percent{0};
-        std::atomic_bool queued{false};
-    };
     Playback &player;
     bool tags = false, comments = false, supported = false;
     int color = 4;
     QString warning, tagWarning, commentWarning;
-    std::atomic_uint tagGeneration{0}, commentGeneration{0};
-    std::shared_ptr<PendingComment> pending;
-    // Accessed only on the serial metadata queue.
-    unsigned lastGeneration = 0;
-    bool denied = false;
-    QString lastPath;
-    int lastPercent = -1;
+    std::atomic_uint tagGeneration{0};
+    std::unique_ptr<ProgressComments> progress;
     // Refreshes Dolphin's last-seen view after a tag moves (Linux only).
     QTimer refresh;
     int refreshes = 0;

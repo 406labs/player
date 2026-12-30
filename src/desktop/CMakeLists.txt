@@ -162,6 +162,9 @@ if(BUILD_TESTING)
     add_executable(quitting-tests QuittingTests.cpp Quitting.h)
     target_link_libraries(quitting-tests PRIVATE media-process)
     add_test(NAME quitting COMMAND quitting-tests)
+    add_executable(progress-comments-tests ProgressCommentsTests.cpp ProgressComments.cpp ProgressComments.h)
+    target_link_libraries(progress-comments-tests PRIVATE media-process)
+    add_test(NAME progress-comments COMMAND progress-comments-tests)
     add_executable(single-instance-tests SingleInstanceTests.cpp SingleInstance.cpp SingleInstance.h)
     target_link_libraries(single-instance-tests PRIVATE Qt6::Network)
     add_test(NAME single-instance COMMAND single-instance-tests)
@@ -271,7 +274,7 @@ add_executable(player-qt main.cpp AppIcon.cpp Playback.cpp Playback.h DelayedSet
     Segments.cpp Segments.h
     TVmaze.cpp TVmaze.h OnlineSubtitles.cpp OnlineSubtitles.h SubtitleStore.cpp SubtitleStore.h Profile.cpp Profile.h
     SubdlClient.cpp SubdlClient.h SubdlData.cpp SubdlData.h
-    FinderTracking.cpp FinderTracking.h Preferences.cpp Preferences.h VideoSurface.cpp VideoSurface.h Smoke.cpp Smoke.h
+    FinderTracking.cpp FinderTracking.h ProgressComments.cpp ProgressComments.h Preferences.cpp Preferences.h VideoSurface.cpp VideoSurface.h Smoke.cpp Smoke.h
     MediaTypes.h WindowsIntegration.cpp WindowsIntegration.h DefaultPlayer.cpp DefaultPlayer.h LinuxIntegration.cpp LinuxIntegration.h)
 target_link_libraries(player-qt PRIVATE player-updates local-transcription)
 add_dependencies(player-qt player-whisper translation-runtime)

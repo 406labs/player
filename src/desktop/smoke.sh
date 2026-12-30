@@ -354,9 +354,11 @@ if [ -z "${PLAYER_QT_SOAK_SECONDS:-}" ]; then
         if kill -9 "$quitting" 2>/dev/null; then echo "FAIL Player waited for a silent drive when it quit ($waiting)" >&2; exit 1; fi
         wait "$quitting"
     done
-    # Player had no time to delete the settings of this run.
-    if ! grep -rq 'position[^0-9]*7[^0-9]' "$tmp/Quit video"; then echo "FAIL Player quit without saving the place" >&2; exit 1; fi
-    echo "PASS Player quits while a drive doesn't answer, and keeps the place"
+    # Player had no time to delete the settings of this run. They're complete, and so is History.
+    for saved in '^[0-9a-f]*=.*position[^0-9]*7[^0-9]' '^recent=.*position[^0-9]*7[^0-9]' '^volume=37' '^saveBesideMedia=true'; do
+        if ! grep -rq "$saved" "$tmp/Quit video"; then echo "FAIL Player quit without saving $saved" >&2; exit 1; fi
+    done
+    echo "PASS Player quits while a drive doesn't answer, with everything saved"
 fi
 if [ -n "${PLAYER_QT_SOAK_SECONDS:-}" ]; then
     "$binary" --headless --soak "$PLAYER_QT_SOAK_SECONDS" "$tmp/Episode 2.mkv"

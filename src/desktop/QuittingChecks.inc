@@ -30,5 +30,19 @@
                 history.setWatching(true);
             }
             if (!until("the drive is asked", [] { return asked.load(); })) return false;
-            QTimer::singleShot(0, qApp, &QCoreApplication::quit);
+            // Even what changes at the last moment is on disk before Player cleans up, as that can end at any time.
+            QTimer::singleShot(0, qApp, [&] {
+                player.setVolume(37);
+                qmlContext(&root)->contextProperty("onlineSubs").value<QObject *>()->setProperty("saveBesideMedia", true);
+                QCoreApplication::quit();
+            });
             QCoreApplication::exec();
+            // A new QSettings would save what still waits, so read the file itself.
+            QFile saved(QSettings().fileName());
+            const auto contents = saved.open(QIODevice::ReadOnly) ? saved.readAll() : QByteArray();
+            // The place is in the video's own record and in History.
+            if (!contents.contains("volume=37") || !contents.contains("saveBesideMedia=true") || contents.count("position\\\":7") != 2) {
+                qCritical("FAIL everything is saved before Player cleans up");
+                return false;
+            }
+            qInfo("PASS everything is saved before Player cleans up");

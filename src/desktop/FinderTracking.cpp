@@ -46,6 +46,21 @@ static void refreshTagView() {
 #endif
 }
 
+static ProgressComments::Result writeComment(const QString &path, int percent) {
+#ifdef Q_OS_LINUX
+    return {FinderTags::comment(path, percent)};
+#elif defined(Q_OS_MACOS)
+    QFile script(":/FinderProgress.applescript");
+    if (!script.open(QFile::ReadOnly)) return {};
+    // Finder can take most of a minute to answer on a busy Mac.
+    const auto written = SpawnedProcess::run("/usr/bin/osascript",
+        {"-e", QString::fromUtf8(script.readAll()), path, QString::number(percent) + "%"}, 90000);
+    return {written.ok, written.error.contains("-1743")};
+#else
+    return {};
+#endif
+}
+
 FinderTracking::FinderTracking(Playback &player, bool headless) : player(player) {
     supported = !headless && offered();
     if (!supported) return;
@@ -78,14 +93,21 @@ FinderTracking::FinderTracking(Playback &player, bool headless) : player(player)
         mark();
     });
     connect(this, &FinderTracking::commentsChanged, this, [this] {
-        ++commentGeneration;
-        pending.reset();
         QSettings().setValue("finder/comments", comments);
+        progress->setEnabled(comments);
         report(false, {});
         if (comments && this->player.loaded) this->player.save();
     });
+    progress = std::make_unique<ProgressComments>(writeComment, comments);
+    connect(progress.get(), &ProgressComments::written, this, [this](ProgressComments::Result result) {
+        // Only a missing permission needs the viewer. Other failures retry at
+        // the next checkpoint, so they stay in Settings instead of over the video.
+        report(false, result.ok ? QString() : result.denied ? tr("Allow Player to control Finder in Automation settings.")
+                                                 : finder ? tr("Could not save the Finder comment. Playback progress is saved locally.")
+                                                          : tr("Could not save the file comment. Playback progress is saved locally."), result.denied);
+    });
     connect(&player, &Playback::mediaReady, this, &FinderTracking::mark);
-    connect(&player, &Playback::progressSaved, this, &FinderTracking::progress);
+    connect(&player, &Playback::progressSaved, progress.get(), &ProgressComments::add);
 }
 
 FinderTracking::~FinderTracking() {
@@ -125,50 +147,4 @@ void FinderTracking::mark() {
         });
     });
 #endif
-}
-
-void FinderTracking::progress(const QString &path, int percent) {
-    if (!comments || percent < 1) return;
-    if (!pending || pending->path != path) {
-        pending = std::make_shared<PendingComment>();
-        pending->path = path;
-    }
-    pending->percent = percent;
-    // A waiting write picks up the newest percentage, so a slow Finder can't build a backlog.
-    if (pending->queued.exchange(true)) return;
-    const auto generation = commentGeneration.load();
-    queue.start([this, path, generation, comment = pending] {
-        comment->queued = false;
-        const int percent = comment->percent;
-        if (commentGeneration != generation) return;
-        if (lastGeneration != generation) {
-            lastGeneration = generation;
-            denied = false;
-            lastPath.clear();
-        }
-        if (denied || (lastPath == path && lastPercent == percent)) return;
-#ifdef Q_OS_LINUX
-        const bool ok = FinderTags::comment(path, percent), blocked = false;
-#elif defined(Q_OS_MACOS)
-        QFile script(":/FinderProgress.applescript");
-        SpawnedProcess::Result written;
-        // Finder can take most of a minute to answer on a busy Mac. A script that Player quits on goes on without it.
-        if (script.open(QFile::ReadOnly))
-            written = SpawnedProcess::run("/usr/bin/osascript",
-                                          {"-e", QString::fromUtf8(script.readAll()), path, QString::number(percent) + "%"}, 90000);
-        const bool ok = written.ok, blocked = written.error.contains("-1743");
-        if (blocked) denied = true;
-#else
-        const bool ok = false, blocked = false;
-#endif
-        if (ok) { lastPath = path; lastPercent = percent; }
-        QMetaObject::invokeMethod(this, [this, generation, ok, blocked] {
-            if (commentGeneration != generation) return;
-            // Only a missing permission needs the viewer. Other failures retry at
-            // the next checkpoint, so they stay in Settings instead of over the video.
-            report(false, ok ? QString() : blocked ? tr("Allow Player to control Finder in Automation settings.")
-                                                    : finder ? tr("Could not save the Finder comment. Playback progress is saved locally.")
-                                                             : tr("Could not save the file comment. Playback progress is saved locally."), blocked);
-        });
-    });
 }
