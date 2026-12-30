@@ -286,6 +286,26 @@ printf '1\n00:00:00,000 --> 00:01:00,000\nSubtitle\n' | ffmpeg -loglevel error -
   -f lavfi -i "color=gray:size=1280x720:rate=2:duration=60,noise=alls=90,$box=blue,$box=red:enable='gte(t,29.9)',$box=lime:enable='gte(t,47.9)'" \
   -map 1:v -map 0:s -map 0:s -metadata:s:s:0 language=eng -metadata:s:s:1 language=spa -c:v libx264 -preset ultrafast -qp 12 \
   -g 9999 -keyint_min 9999 -sc_threshold 0 -pix_fmt yuv420p -c:s srt "$tmp/Tracks/One keyframe.mkv"
+# Files that end earlier than they say: downloads that stopped, and one with only zeros after that. The first video and
+# the first song are whole, though a subtitle line lasts 3 s longer, and a quiet start makes the song's estimate too long.
+mkdir -p "$tmp/Early/Songs"
+stop() { head -c $(($(wc -c < "$1") * 2 / 5)) "$1"; }
+ffmpeg -nostdin -loglevel error -f lavfi -i 'testsrc2=size=320x180:rate=24:duration=34' -c:v libx264 -preset ultrafast -crf 12 -g 12 \
+  -pix_fmt yuv420p "$tmp/Early/5 Whole.mkv"
+ffmpeg -nostdin -loglevel error -i "$tmp/Early/5 Whole.mkv" -c copy -movflags +faststart "$tmp/whole.mp4"
+stop "$tmp/Early/5 Whole.mkv" > "$tmp/Early/2 Cut.mkv"
+stop "$tmp/whole.mp4" > "$tmp/Early/3 Cut.mp4"
+rm "$tmp/whole.mp4"
+# A silent recording whose last picture stays for 20 s.
+ffmpeg -nostdin -loglevel error -f lavfi -i 'testsrc2=size=320x180:rate=24:duration=4' -c:v libx264 -preset ultrafast -pix_fmt yuv420p \
+  -bsf:v "setts=duration='if(gte(PTS*TB,3.95),20/TB,DURATION)'" "$tmp/Early/6 Still.mp4"
+{ cat "$tmp/Early/2 Cut.mkv"; head -c "$(wc -c < "$tmp/Early/2 Cut.mkv")" /dev/zero; } > "$tmp/Early/4 Zeros.mkv"
+printf '1\n00:00:10,000 --> 00:00:15,000\nLonger than the video\n' | ffmpeg -loglevel error -i "$tmp/Episode 2.mkv" -f srt -i - \
+  -map 0:v -map 0:a:0 -map 1:s -c copy "$tmp/Early/1 Subtitle.mkv"
+ffmpeg -nostdin -loglevel error -f lavfi -i 'sine=f=300:d=3,volume=0.05' -f lavfi -i 'anoisesrc=d=9:a=0.5' \
+  -filter_complex '[0][1]concat=n=2:v=0:a=1' -ac 2 -c:a libmp3lame -q:a 2 -write_xing 0 "$tmp/Early/Songs/1 Estimate.mp3"
+tone 400 20 "$tmp/Early/Songs/3 Whole.flac"
+stop "$tmp/Early/Songs/3 Whole.flac" > "$tmp/Early/Songs/2 Cut.flac"
 # A video followed by a song in one folder.
 mkdir "$tmp/Loudness/Mixed"
 ffmpeg -nostdin -loglevel error -i "$tmp/Loudness/Episode 1.mkv" -c:v copy -c:a aac "$tmp/Loudness/Mixed/01.mp4"
