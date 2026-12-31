@@ -283,6 +283,35 @@ int main(int argc, char **argv) {
     // Without the detector, the label decides.
     installed = false;
     CHECK(run(japanese, "eng", "en") == "English 8" && run(spanish, {}, "auto") == " 8" && knowing.detected().isEmpty());
+    // Player knows who speaks what in its own transcripts. Eight lines, the last four of them a second later.
+    const auto spoken = [&](const QString &language, const QList<GeneratedSubtitle::Part> &parts, const QStringList &lines) {
+        const auto path = temp.filePath(QString("Spoken %1.srt").arg(++made));
+        if (!writeFile(path, testSubtitles(lines))) return QByteArray("no file");
+        GeneratedSubtitle own;
+        own.id = path;
+        own.path = own.cache = path;
+        own.language = language;
+        own.parts = parts;
+        own.sha = QCryptographicHash::hash(readFile(path), QCryptographicHash::Sha256);
+        record.rememberGenerated(own);
+        QFile::remove(asked);
+        QVariantMap track{{"selected", true}, {"codec", "subrip"}, {"key", path}, {"external", path}, {"lang", language}, {"generated", true}};
+        if (!parts.isEmpty()) track["mixed"] = true;
+        knowing.setSource(video, {track});
+        knowing.start(track, language, "es", true, true);
+        if (!until([&] { return !knowing.busy(); })) return QByteArray("no end");
+        return readFile(asked);
+    };
+    // Only the English scene is left to do. It begins in the pause before its first line.
+    const QStringList scenes = QStringList(5, "es") + QStringList(5, "en");
+    CHECK(spoken("es", {{950, 2000, "en"}}, scenes) == "English 5" && attached.title() == "Spanish · Translated from English");
+    CHECK(attached.read(attached.path).contains("\nes 5 and") && attached.read(attached.path).contains("\nES en 6 and"));
+    CHECK(spoken("en", {{0, 1000, "es"}}, scenes) == "English 5");
+    CHECK(spoken("en", {{0, 1000, "ja"}}, scenes) == " 10" && attached.title() == "Spanish · Translated from English and Japanese");
+    CHECK(record.generatedSubtitles().value(attached.id).title() == attached.title());
+    // Not a single line is there.
+    CHECK(spoken("es", {{950, 1050, "en"}}, scenes).isEmpty() && knowing.error().contains("already in Spanish"));
+    CHECK(spoken("es", {}, scenes).isEmpty() && !knowing.error().isEmpty());
     models.remove("index");
     CHECK(models.resolve("index").path.isEmpty() && readFile(modelFile) == "fixture");
     return 0;

@@ -136,6 +136,7 @@ void VideoTracks::add(const QString &subtitle, const QString &video, const Playb
         if (QFileInfo(made.path) != QFileInfo(subtitle)) continue;
         fields = {{"title", made.title()}, {"lang", made.language}, {"generated", true}};
         if (!made.translatedFrom.isEmpty()) fields["translationId"] = made.id;
+        if (!made.parts.isEmpty()) fields["mixed"] = true;
         break;
     }
     const auto title = fields["title"].toString();

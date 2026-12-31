@@ -266,6 +266,16 @@
                 const auto previous = player.position;
                 return until("video keeps playing without transcription", [&] { return player.position > previous; });
             }
+            const auto byTitle = [&](const QString &name) {
+                for (const auto &entry : std::as_const(player.subtitleTracks))
+                    if (entry.toMap()["title"] == name) return entry.toMap();
+                return QVariantMap{};
+            };
+            const auto selected = [&](const QString &name) { return byTitle(name)["selected"].toBool(); };
+            if (kind == "several") {
+#include "SeveralLanguagesChecks.inc"
+                return true;
+            }
             if (kind != "fixture" && kind != "real") return true;
             const bool fixture = kind == "fixture";
             // Actual CPU inference can take longer than the clip in a VM.
@@ -339,12 +349,6 @@
             if (!output.isEmpty()) capture().save(output + ".models-details.png");
             QMetaObject::invokeMethod(settings, "close");
             if (!until("Settings closes again", [&] { return !settings->isVisible(); })) return false;
-            const auto byTitle = [&](const QString &name) {
-                for (const auto &entry : std::as_const(player.subtitleTracks))
-                    if (entry.toMap()["title"] == name) return entry.toMap();
-                return QVariantMap{};
-            };
-            const auto selected = [&](const QString &name) { return byTitle(name)["selected"].toBool(); };
             if (fixture) {
                 // Keep this helper alive until Cancel, even on slow software renderers.
                 qputenv("PLAYER_TEST_WAIT", temp.filePath("running").toUtf8());
@@ -474,6 +478,9 @@
                 clips->toggle();
             }
             sync->setActive(false);
+            if (fixture) {
+#include "SeveralLanguagesChecks.inc"
+            }
             player.showHistory();
             // Visual sync stops its FFmpeg readers asynchronously. Let the
             // event loop handle their termination before this isolated run exits.

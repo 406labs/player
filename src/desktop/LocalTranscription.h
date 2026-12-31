@@ -16,6 +16,8 @@ class LocalTranscription final : public QObject {
     Q_PROPERTY(QString resultPath READ resultPath NOTIFY changed)
     Q_PROPERTY(bool saved READ saved NOTIFY changed)
     Q_PROPERTY(QString resultTitle READ resultTitle NOTIFY changed)
+    Q_PROPERTY(QString resultLanguage READ resultLanguage NOTIFY changed)
+    Q_PROPERTY(bool resultMixed READ resultMixed NOTIFY changed)
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(QString status READ status NOTIFY changed)
     Q_PROPERTY(QString error READ error NOTIFY changed)
@@ -41,8 +43,12 @@ public:
     QString status() const;
     QString error() const { return failure; }
     double progress() const;
-    // The models have to be on disk already. "auto" listens to find the language.
-    void start(const QString &model, bool enhanced, const QString &language, bool select = true);
+    // The parts in other languages come after everything else was heard once, which is this far.
+    static constexpr double onceHeard = .8;
+    bool hearsOthers() const { return others; }
+    // The models have to be on disk already. "auto" listens to find the language. Someone who is certain
+    // of the language gets it for the whole video. Otherwise other languages in it are found too.
+    void start(const QString &model, bool enhanced, const QString &language, bool select = true, bool certain = true);
     Q_INVOKABLE void cancel();
     void subtitleChosen();
     QString resultPath() const { return last.path; }
@@ -52,6 +58,8 @@ public:
     bool saved() const { return !last.path.isEmpty() && last.path != last.cache; }
     QString resultTitle() const { return last.path.isEmpty() ? QString() : last.title(); }
     QString resultLanguage() const { return last.language; }
+    // Some parts are in another language.
+    bool resultMixed() const { return !last.parts.isEmpty(); }
     // Switches to the last result.
     void show();
     // The last job failed because it couldn't tell which language it heard.
@@ -71,7 +79,7 @@ private:
     QString media, message, failure;
     QVariantMap audio;
     double seconds = 0, origin = 0, fraction = -1;
-    bool undecided = false;
+    bool undecided = false, others = false;
     std::unique_ptr<Job> job;
     MediaProcess *child = nullptr;
     // About the video, and about loading or copying what was made for it.
@@ -83,7 +91,7 @@ private:
     // Mono, or only what mono leaves out.
     void extract(bool difference = false);
     void decode();
-    void finish(const QString &language);
+    void finish(const QString &language, const QStringList &others);
     void reuse();
     void publish(const GeneratedSubtitle &result);
     void hand();

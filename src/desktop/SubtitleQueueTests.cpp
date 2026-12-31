@@ -557,6 +557,47 @@ int main(int argc, char **argv) {
             CHECK(loaded == (translates ? QStringList{both[0]} : QStringList{}) && wait([&] { return leftovers().isEmpty(); }));
         }
 
+        // People speak Spanish in it too, and the job is at those parts when someone leaves. What the question says about it
+        // never goes back, neither there nor in the queue, whether everything is translated then or only those parts.
+        for (const bool rest : {false, true}) for (const bool returns : {false, true}) {
+            CHECK(reset());
+            list.clear();
+            loaded.clear();
+            qputenv("PLAYER_TEST_CREATE", "mixed");
+            enter(japanese);
+            if (rest) mine->creation.setTarget("ja");
+            mine->creation.setSource("audio");
+            double furthest = -1;
+            bool back = false;
+            QStringList steps;
+            const auto follow = [&](const SubtitleCreation &creation) {
+                if (!creation.busy()) return;
+                if (steps.isEmpty() || steps.last() != creation.activity()) steps << creation.activity();
+                back |= creation.overall() < furthest;
+                furthest = creation.overall();
+            };
+            QObject watcher;
+            QObject::connect(&mine->creation, &SubtitleCreation::changed, &watcher, [&, creation = &mine->creation] { follow(*creation); });
+            QObject::connect(&list.work(), &SubtitleCreation::changed, &watcher, [&, creation = &list.work()] { follow(*creation); });
+            mine->creation.start();
+            CHECK(wait([&] { return mine->creation.activity() == "Transcribing the Spanish parts…"; }));
+            const auto progress = mine->creation.overall();
+            CHECK(qAbs(progress - (rest ? .83 : .43)) < .001 && mine->creation.timeLeft().isEmpty());
+            CHECK(leave() == 0 && order() == "1 working" && list.progress() == progress && list.work().activity() == steps.last());
+            if (returns) {
+                enter(japanese);
+                CHECK(mine->creation.busy() && mine->creation.overall() == progress && !list.active());
+            }
+            CHECK(writeFile(listening, "go") && writeFile(translating, "go") && wait(idle));
+            CHECK(!back && furthest > (rest ? .9 : .5) && steps.contains("Separating speakers…") && steps.last().startsWith("Translating"));
+            CHECK(readFile(log) == "wt" && (returns ? list.items().isEmpty() : order() == "1 ready"));
+            // An open video saves what it has when it closes.
+            CHECK(!returns || leave() == 0);
+            CHECK(saved(japanese) == QStringList({"Japanese and Spanish · Transcribed",
+                                                  rest ? "Japanese · Translated from Spanish" : "Spanish · Translated from Japanese"}));
+        }
+        qputenv("PLAYER_TEST_CREATE", "normal");
+
         // Someone comes back before it's done. The video has its job again, and switches to the subtitles as it always does.
         for (const auto &stage : {"transcribe", "translate", "between"}) {
             CHECK(reset());
@@ -679,10 +720,11 @@ int main(int argc, char **argv) {
             answer.release();
             CHECK(wait([&] { return questions == 3; }) && order() == "1 working" && saved(japanese).isEmpty());
             enter(japanese);
-            CHECK(loaded == QStringList{both[0] + " on"} && list.items().isEmpty());
+            CHECK(loaded == QStringList{both[0]} && list.items().isEmpty());
             answer.release(10);
             CHECK(wait(idle) && wait([&, turns = 0]() mutable { return ++turns > 20; }) && saved(japanese).isEmpty());
-            CHECK(mine->creation.error().isEmpty() && mine->transcription.resultTitle() == both[0]);
+            // They're switched on once it's clear that no translation follows.
+            CHECK(mine->creation.error().isEmpty() && mine->transcription.resultTitle() == both[0] && loaded.last() == both[0] + " on");
             DriveQuestion::asking = {};
             DriveQuestion::patience = 10000;
         }

@@ -543,12 +543,50 @@ std::optional<GeneratedSubtitle> GeneratedSubtitle::copyTo(const QString &folder
     return copy;
 }
 
+QStringList GeneratedSubtitle::languages() const {
+    QStringList result;
+    for (const auto &part : parts) if (!result.contains(part.language)) result << part.language;
+    result.sort();
+    return QStringList{language} + result;
+}
+
+QString GeneratedSubtitle::languageAt(int start, int end) const {
+    QMap<QString, int> spoken{{language, end - start}};
+    for (const auto &part : parts) {
+        const int shared = std::max(0, std::min(end, part.end) - std::max(start, part.start));
+        spoken[part.language] += shared;
+        spoken[language] -= shared;
+    }
+    auto most = spoken.constFind(language);
+    for (auto it = spoken.constBegin(); it != spoken.constEnd(); ++it) if (it.value() > most.value()) most = it;
+    return most.key();
+}
+
+QJsonArray GeneratedSubtitle::pack(const QList<Part> &parts) {
+    QJsonArray result;
+    for (const auto &part : parts) result.append(QJsonArray{part.start, part.end, part.language});
+    return result;
+}
+
+QList<GeneratedSubtitle::Part> GeneratedSubtitle::unpack(const QJsonArray &parts) {
+    QList<Part> result;
+    for (const auto &entry : parts) {
+        const auto fields = entry.toArray();
+        const Part part{fields.at(0).toInt(-1), fields.at(1).toInt(), fields.at(2).toString()};
+        if (part.start >= 0 && part.end > part.start && TranscriptionLanguage::codes().contains(part.language)) result << part;
+    }
+    return result;
+}
+
 QString GeneratedSubtitle::title() const {
     using TranscriptionLanguage::name;
     const auto tr = [](const char *text) { return QCoreApplication::translate("GeneratedSubtitle", text); };
     if (translatedFrom == "auto") return tr("%1 · Translated").arg(name(language));
-    if (!translatedFrom.isEmpty()) return tr("%1 · Translated from %2").arg(name(language), name(translatedFrom));
-    return (enhanced ? tr("%1 · Transcribed with extra pass") : tr("%1 · Transcribed")).arg(name(language));
+    auto spoken = name(translatedFrom.isEmpty() ? language : translatedFrom);
+    for (int i = 0; i < others.size(); ++i)
+        spoken = (i + 1 == others.size() ? tr("%1 and %2") : tr("%1, %2")).arg(spoken, name(others[i]));
+    if (!translatedFrom.isEmpty()) return tr("%1 · Translated from %2").arg(name(language), spoken);
+    return (enhanced ? tr("%1 · Transcribed with extra pass") : tr("%1 · Transcribed")).arg(spoken);
 }
 
 QString GeneratedSubtitle::fingerprint(const QString &video, const QString &externalAudio) {
@@ -584,6 +622,8 @@ QMap<QString, GeneratedSubtitle> PlaybackRecord::generatedSubtitles() const {
         entry.externalAudio = fields.value("audio").toString();
         entry.detection = fields.value("detection").toString();
         entry.language = fields.value("language").toString();
+        entry.others = fields.value("others").toVariant().toStringList();
+        entry.parts = GeneratedSubtitle::unpack(fields.value("parts").toArray());
         entry.translatedFrom = fields.value("translatedFrom").toString();
         entry.path = fields.value("path").toString();
         entry.cache = fields.value("cache").toString();
@@ -613,7 +653,9 @@ void PlaybackRecord::rememberGenerated(const GeneratedSubtitle &track) {
     entries.insert(track.id, QJsonObject{{"path", track.path}, {"cache", track.cache},
         {"sha", QString::fromLatin1(track.sha.toHex())}, {"source", track.source}, {"audio", track.externalAudio},
         {"translatedFrom", track.translatedFrom}, {"detection", track.detection},
-        {"language", track.language}, {"enhanced", track.enhanced}, {"warning", track.warning}});
+        {"language", track.language}, {"others", QJsonArray::fromStringList(track.others)},
+        {"parts", GeneratedSubtitle::pack(track.parts)},
+        {"enhanced", track.enhanced}, {"warning", track.warning}});
     data.insert("generatedSubtitles", entries);
 }
 

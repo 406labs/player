@@ -123,10 +123,15 @@ int main(int argc, char **argv) {
     CHECK(reader.feed("{\"event\":\"progress\",\"pass\":2,\"percent\":0}\n") && reader.progress(true) == .5);
     CHECK(reader.feed("{\"event\":\"progress\",\"pass\":2,\"percent\":100}\n") && reader.progress(true) == 1);
     CHECK(reader.speakers < 0 && reader.feed("{\"event\":\"speakers\",\"percent\":40}\n") && reader.speakers == 40);
-    CHECK(reader.feed("{\"event\":\"done\",\"language\":\"ja\"}\r\n") && reader.finished() && reader.language == "ja");
+    CHECK(reader.checking < 0 && reader.feed("{\"event\":\"checking\",\"percent\":7}\n") && reader.checking == 7);
+    CHECK(reader.parts < 0 && reader.feed("{\"event\":\"part\",\"language\":\"es\",\"percent\":30}\n") && reader.parts == 30 && reader.part == "es");
+    CHECK(reader.feed("{\"event\":\"done\",\"language\":\"ja\",\"others\":[\"es\"]}\r\n") && reader.finished() && reader.language == "ja");
+    CHECK(reader.others == QStringList{"es"});
     CHECK(!reader.feed("{\"event\":\"done\"}\n"));
     for (const QByteArray &line : QList<QByteArray>{"[1]\n", "oops\n", "{\"event\":\"unknown\"}\n",
             "{\"event\":\"progress\",\"pass\":1,\"percent\":101}\n",
+            "{\"event\":\"checking\",\"percent\":10}\n", "{\"event\":\"part\",\"language\":\"es\",\"percent\":10}\n",
+            "{\"event\":\"progress\",\"pass\":1,\"percent\":1}\n{\"event\":\"part\",\"percent\":10}\n",
             "{\"event\":\"speakers\",\"percent\":10}\n", QByteArray(20000, 'x')}) {
         WhisperProtocol::Reader invalid;
         CHECK(!invalid.feed(line));

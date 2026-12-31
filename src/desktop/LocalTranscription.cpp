@@ -9,6 +9,7 @@
 #include <QFileInfo>
 #include <QStandardPaths>
 #include <QStorageInfo>
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <utility>
@@ -50,11 +51,11 @@ struct LocalTranscription::Job {
     QJsonObject tuning;
     TranscriptionModels::File model, detector;
     int stream = -1;
-    bool select = true;
+    bool select = true, several = false;
     std::unique_ptr<JobFolder> stage;
 
-    QString recipe(const QString &resolved) const {
-        return checksum({"whisper.cpp-1.9.6", "beam-dtw-layout-3", result.source, stream, resolved,
+    QString recipe(const QStringList &languages) const {
+        return checksum({"whisper.cpp-1.9.6", "beam-dtw-layout-3", result.source, stream, languages.join('+'),
                          QString::fromLatin1(model.sha), result.enhanced, QString::fromLatin1(detector.sha), tuning});
     }
 };
@@ -88,7 +89,7 @@ QVariantList LocalTranscription::languages() const {
     std::sort(codes.begin(), codes.end(), [](const auto &a, const auto &b) {
         return TranscriptionLanguage::name(a) < TranscriptionLanguage::name(b);
     });
-    QVariantList result{QVariantMap{{"name", tr("Auto")}, {"code", "auto"}}};
+    QVariantList result{QVariantMap{{"name", tr("Auto · Multi-language")}, {"code", "auto"}}};
     for (const auto &code : codes)
         result.append(QVariantMap{{"name", TranscriptionLanguage::name(code)}, {"code", code}});
     return result;
@@ -157,6 +158,7 @@ void LocalTranscription::stop(const QString &reason) {
     message.clear();
     failure = reason;
     fraction = -1;
+    others = false;
     emit changed();
 }
 
@@ -169,7 +171,7 @@ void LocalTranscription::check(const std::function<void()> &next) {
     });
 }
 
-void LocalTranscription::start(const QString &id, bool enhanced, const QString &language, bool select) {
+void LocalTranscription::start(const QString &id, bool enhanced, const QString &language, bool select, bool certain) {
     if (busy()) return;
     undecided = false;
     if (!available()) { stop(unavailable()); return; }
@@ -193,6 +195,7 @@ void LocalTranscription::start(const QString &id, bool enhanced, const QString &
     next->stream = audio.value("stream").toInt();
     next->language = language;
     next->select = select;
+    next->several = !certain || language == "auto";
     last = {};
     job = std::move(next);
     failure.clear();
@@ -289,11 +292,18 @@ void LocalTranscription::decode() {
     connect(process, &WhisperProcess::updated, this, [this, process] {
         const auto &event = process->events;
         if (event.pass) {
-            // Separating speakers takes the last quarter of the bar.
+            // Separating speakers takes the last quarter of the bar. Other languages leave it less.
             const bool speakers = event.speakers >= 0;
+            const double left = event.parts >= 0 ? .05 : event.checking >= 0 ? .2 : .25;
             message = speakers ? tr("Separating speakers…") :
+                event.parts >= 0 ? tr("Transcribing the %1 parts…").arg(TranscriptionLanguage::name(event.part)) :
+                event.checking >= 0 ? tr("Checking the languages…") :
                 job->result.enhanced ? tr("Transcribing · Pass %1 of 2").arg(event.pass) : tr("Transcribing…");
-            fraction = speakers ? .75 + event.speakers / 400.0 : .75 * event.progress(job->result.enhanced);
+            others = event.parts >= 0;
+            // Speakers are separated once more if the parts in other languages didn't work out.
+            fraction = std::max(fraction, speakers ? 1 - left + left * event.speakers / 100 :
+                others ? onceHeard + .15 * event.parts / 100 :
+                event.checking >= 0 ? .75 + .05 * event.checking / 100 : .75 * event.progress(job->result.enhanced));
         } else if (job->language == "auto") message = tr("Identifying the spoken language…");
         emit changed();
     });
@@ -306,33 +316,35 @@ void LocalTranscription::decode() {
         if (!error.isEmpty()) { stop(issue.isEmpty() ? helperFailure(error, result.language) : issue); return; }
         check([this, result] {
             if (result.family != models.find(job->modelId)->family || !TranscriptionLanguage::codes().contains(result.language) ||
-                (job->language != "auto" && job->language != result.language)) {
+                (!job->several && result.language != job->language)) {
                 stop(tr("The transcription result didn’t match the request. Try again."));
                 return;
             }
             job->result.warning = result.warning;
-            finish(result.language);
+            finish(result.language, result.others);
         });
     });
     process->run(helper, {{"action", "transcribe"}, {"model", job->model.path},
-        {"digest", QString::fromLatin1(job->model.sha)}, {"language", job->language}, {"enhanced", job->result.enhanced},
+        {"digest", QString::fromLatin1(job->model.sha)}, {"language", job->language}, {"several", job->several}, {"enhanced", job->result.enhanced},
         {"tuning", job->tuning}, {"detector", job->detector.path}, {"detectorDigest", QString::fromLatin1(job->detector.sha)}});
     emit changed();
 }
 
 void LocalTranscription::reuse() {
     const auto entries = record->generatedSubtitles();
-    if (job->language == "auto") {
-        job->result.detection = checksum({"samples-1", job->result.source, job->stream, QString::fromLatin1(job->model.sha)});
-        for (const auto &entry : entries) {
-            if (entry.detection == job->result.detection && TranscriptionLanguage::codes().contains(entry.language)) {
-                job->language = entry.language;
-                break;
-            }
-        }
+    QStringList languages{job->language};
+    if (job->several) {
+        // Results without this are from before Player looked for other languages, or someone chose the language.
+        job->result.detection = checksum({"parts-1", job->result.source, job->stream, QString::fromLatin1(job->model.sha)});
+        const auto heard = std::find_if(entries.begin(), entries.end(), [this](const GeneratedSubtitle &entry) {
+            return entry.detection == job->result.detection && TranscriptionLanguage::codes().contains(entry.language);
+        });
+        if (heard == entries.end()) return extract();
+        languages = heard->languages();
+        job->language = heard->language;
     }
-    const auto known = job->language == "auto" ? GeneratedSubtitle() : entries.value(job->recipe(job->language));
-    if (known.language != job->language) return extract();
+    const auto known = entries.value(job->recipe(languages));
+    if (known.languages() != languages) return extract();
     asking.ask([known, media = media, length = qRound(seconds * 1000)] {
         auto entry = known;
         if (!entry.current(media)) return GeneratedSubtitle();
@@ -349,7 +361,7 @@ void LocalTranscription::reuse() {
     });
 }
 
-void LocalTranscription::finish(const QString &language) {
+void LocalTranscription::finish(const QString &language, const QStringList &others) {
     QFile file(job->stage->filePath("result.srt"));
     if (!file.open(QFile::ReadOnly)) { stop(helperFailure("invalid", {})); return; }
     const auto bytes = file.read(TranscriptionCues::maxBytes + 1);
@@ -359,8 +371,12 @@ void LocalTranscription::finish(const QString &language) {
         return;
     }
     auto result = job->result;
-    result.id = job->recipe(language);
     result.language = language;
+    if (QFile parts(job->stage->filePath("languages.json")); job->several && parts.open(QFile::ReadOnly))
+        result.parts = GeneratedSubtitle::unpack(QJsonDocument::fromJson(parts.readAll()).array());
+    // Only name what's really in there.
+    for (const auto &other : others) if (result.languages().mid(1).contains(other)) result.others << other;
+    result.id = job->recipe(result.languages());
     result.sha = QCryptographicHash::hash(bytes, QCryptographicHash::Sha256);
     const auto path = QDir(cache).filePath(result.id + ".srt");
     QSaveFile output(path);

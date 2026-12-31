@@ -175,15 +175,19 @@ PanelPopup {
                                 id: spoken
                                 objectName: "createLanguage"
                                 readonly property string picked: creation.chosenLanguage && !panel.form.transcribes ? panel.nameOf(creation.chosenLanguage) : ""
+                                // One language for the whole video, or "auto" to find them all.
+                                readonly property string heard: panel.batch ? panel.form.language : creation.chosenLanguage || "auto"
                                 label: panel.form.transcribes ? qsTr("Spoken language") : qsTr("Written in")
-                                description: panel.form.transcribes ? qsTr("The language people speak in the video.")
+                                description: panel.form.transcribes ? heard !== "auto" ? qsTr("Player writes everything in %1.").arg(panel.nameOf(heard))
+                                        : !panel.batch && creation.labeledLanguage ? qsTr("The sound is labeled %1. Player also finds other languages.").arg(panel.nameOf(creation.labeledLanguage))
+                                        : qsTr("Player finds out which languages people speak.")
                                     : panel.asks ? qsTr("Choose the language of those subtitles.") : qsTr("The language of those subtitles.")
                                 stacked: panel.narrow; labelWidth: target.labelWidth; height: inputTop + 28
                                 model: (panel.form.transcribes ? [] : [qsTr("Auto")]).concat(panel.languages.map(item => item.name))
                                 // For subtitles, only what someone chose is a choice. The rest is what Player found.
-                                currentIndex: panel.form.transcribes ? panel.languages.findIndex(item => item.code === panel.form.language)
+                                currentIndex: panel.form.transcribes ? panel.languages.findIndex(item => item.code === heard)
                                     : panel.languages.findIndex(item => item.code === creation.chosenLanguage) + 1
-                                displayText: panel.form.transcribes ? panel.nameOf(panel.form.language)
+                                displayText: panel.form.transcribes ? panel.nameOf(heard)
                                     : picked || (creation.detecting ? qsTr("Auto · finding out…") : panel.asks ? qsTr("Auto · not sure")
                                         : creation.detectedLanguage ? qsTr("Auto · %1 detected").arg(panel.nameOf(creation.detectedLanguage)) : qsTr("Auto"))
                                 onChosen: index => {
@@ -358,6 +362,17 @@ PanelPopup {
                 SubtitleResult {
                     service: transcription; saveName: "transcriptionSave"
                     visible: panel.resultOnly && !!transcription.resultPath
+                }
+                SettingsCard {
+                    objectName: "createRest"
+                    visible: panel.resultOnly && transcription.resultMixed && !subtitleTranslation.resultPath
+                    spacing: 8
+                    SettingsText { text: qsTr("Some parts aren’t in %1. Player can translate them.").arg(panel.nameOf(transcription.resultLanguage)) }
+                    SettingsButton {
+                        objectName: "createRestTranslate"
+                        height: 26; text: qsTr("Translate the rest…")
+                        onClicked: { panel.showResult = false; creation.translateRest() }
+                    }
                 }
                 SettingsButton {
                     objectName: "createAnother"

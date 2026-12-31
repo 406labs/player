@@ -7,10 +7,12 @@
 #include "WhisperProcess.h"
 #include <QStandardPaths>
 #include <QUuid>
+#include <algorithm>
 #include <utility>
 
 namespace {
 using SubtitleLanguage::translationCodes;
+using TranscriptionLanguage::name;
 
 QString helperError(const QString &reason) {
     if (reason == "missing")
@@ -27,6 +29,8 @@ QString helperError(const QString &reason) {
 struct LocalTranslation::Job {
     QVariantMap track;
     QString fingerprint, from, to, modelId;
+    // The other languages it's translated from, the most lines first.
+    QStringList others;
     TranscriptionModels::File model;
     bool select = true, certain = false;
     TranslationCues cues;
@@ -134,7 +138,8 @@ void LocalTranslation::start(const QVariantMap &track, const QString &from, cons
     written.clear();
     ask = false;
     if (const auto reason = issue(media, track); !reason.isEmpty()) { stop(reason); return; }
-    if (!translationCodes().contains(to) || (from != "auto" && !translationCodes().contains(from)) || from == to) {
+    if (!translationCodes().contains(to) || (from != "auto" && !translationCodes().contains(from)) ||
+        (from == to && !track.contains("mixed"))) {
         stop(tr("Choose a different target language."));
         return;
     }
@@ -172,11 +177,31 @@ void LocalTranslation::prepare() {
 }
 
 bool LocalTranslation::identify() {
+    // Player wrote down who speaks what when it transcribed several languages.
+    for (const auto &made : record->generatedSubtitles()) {
+        if (made.parts.isEmpty() || QFileInfo(made.path) != QFileInfo(job->track.value("external").toString())) continue;
+        QList<bool> kept;
+        QMap<QString, int> lines;
+        for (const auto &cue : job->cues.times()) {
+            const auto language = made.languageAt(qRound(cue.start * 1000), qRound(cue.end * 1000));
+            kept << (language == job->to);
+            if (!kept.last()) ++lines[language];
+        }
+        if (lines.isEmpty()) { stop(tr("These subtitles are already in %1.").arg(name(job->to))); return false; }
+        job->cues.keep(kept);
+        auto sources = made.languages();
+        sources.removeIf([&](const QString &code) { return !lines.contains(code); });
+        std::stable_sort(sources.begin(), sources.end(), [&](const auto &a, const auto &b) { return lines[a] > lines[b]; });
+        job->from = sources.takeFirst();
+        // A language in only a few lines isn't worth a mention, as in the name of a transcript.
+        sources.removeIf([&](const QString &code) { return lines[code] * 20 < kept.count(false); });
+        job->others = sources;
+        return true;
+    }
     const auto *detector = this->detector();
     if (!detector) return true;
     const auto lines = job->cues.lines();
     if (!job->certain) {
-        using TranscriptionLanguage::name;
         written = detector->detect(lines);
         const auto label = TranscriptionLanguage::tag(job->track.value("lang").toString());
         if (label.isEmpty() ? written.isEmpty() : !written.isEmpty() && written != label && detector->languages().contains(label)) {
@@ -226,7 +251,8 @@ void LocalTranslation::translate(const QByteArray &source) {
         else if (process->events.family != family || process->events.digest != job->model.sha) stop(helperError("changed"));
         else finish();
     });
-    const auto from = job->from == "auto" ? QString() : TranscriptionLanguage::name(job->from);
+    // With several languages, or one it isn't made for, the model has to see for itself.
+    const auto from = translationCodes().contains(job->from) && job->others.isEmpty() ? name(job->from) : QString();
     process->run(helper, {{"action", "translate"}, {"model", job->model.path}, {"family", model.family},
                           {"digest", QString::fromLatin1(job->model.sha)}, {"bytes", model.bytes},
                           {"tuning", model.tuning}, {"from", from},
@@ -259,6 +285,7 @@ void LocalTranslation::publish(const QString &source) {
     result.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
     result.source = source;
     result.translatedFrom = job->from;
+    result.others = job->others;
     result.language = job->to;
     result.warning = process->events.warning;
     result.sha = QCryptographicHash::hash(bytes, QCryptographicHash::Sha256);

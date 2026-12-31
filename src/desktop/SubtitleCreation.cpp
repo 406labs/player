@@ -264,7 +264,7 @@ bool SubtitleCreation::useful(const QVariantMap &track) const {
     // Subtitles already in the chosen language have nothing to translate,
     // and a translation is better made from what it was translated from.
     return LocalTranslation::issue(media, track).isEmpty() &&
-        (track.value("key") == from || (knownLanguage(track) != to && !track.contains("translationId")));
+        (track.value("key") == from || ((knownLanguage(track) != to || track.contains("mixed")) && !track.contains("translationId")));
 }
 
 QVariantList SubtitleCreation::refused() const {
@@ -285,7 +285,8 @@ QVariantMap SubtitleCreation::existing() const {
     QVariantMap best;
     for (const auto &entry : subtitles) {
         const auto fields = entry.toMap();
-        if (knownLanguage(fields) != to || partial(fields)) continue;
+        // Its other languages are still to be translated.
+        if (knownLanguage(fields) != to || partial(fields) || fields.value("key") == from) continue;
         if (best.isEmpty() || fields.value("selected").toBool()) best = fields;
     }
     if (best.isEmpty()) return {};
@@ -348,10 +349,12 @@ bool SubtitleCreation::asksLanguage() const {
 
 QString SubtitleCreation::language() const {
     if (!spoken.isEmpty()) return spoken;
-    const auto code = languageOf(transcribes() ? audio : track(from));
     if (!transcribes() && track(from).contains("disputed")) return QStringLiteral("auto");
+    const auto code = transcribes() ? written.value(audio.value("key").toString(), languageOf(audio)) : languageOf(track(from));
     return code.isEmpty() || (!transcribes() && !SubtitleLanguage::translationCodes().contains(code)) ? QStringLiteral("auto") : code;
 }
+
+QString SubtitleCreation::labeledLanguage() const { return transcribes() ? languageOf(audio) : QString(); }
 
 QString SubtitleCreation::detectedLanguage() const {
     return transcribes() || track(from).contains("disputed") ? QString() : written.value(from);
@@ -366,10 +369,10 @@ bool SubtitleCreation::unsure() const {
 }
 
 void SubtitleCreation::setLanguage(const QString &code) {
-    // Choosing what the label says already settles it too.
-    if (job || code == spoken || (code == "auto" && language() == "auto")) return;
-    // For subtitles, that's the language Player found. For audio, it's to listen, whatever the label says.
-    spoken = code == "auto" && !transcribes() ? QString() : code;
+    // Auto starts with what the label says. Choosing that settles it: the whole track is in this language.
+    const auto next = code == "auto" ? QString() : code;
+    if (job || next == spoken) return;
+    spoken = next;
     keepTarget();
     failure.clear();
     askLanguage = false;
@@ -389,16 +392,25 @@ void SubtitleCreation::chooseModel(const QString &id) {
 
 bool SubtitleCreation::translates() const { return !transcribes() || language() != to; }
 
+bool SubtitleCreation::translatesRest() const {
+    return SubtitleLanguage::translationCodes().contains(to) &&
+        translators.missing(translators.preferred(), false).value("ids").toStringList().isEmpty();
+}
+
 QString SubtitleCreation::plan() const {
     if (from.isEmpty()) return {};
     const auto code = language();
     if (!transcribes() && reader && code == "auto") return tr("Player is finding out which language these subtitles are in.");
+    if (!transcribes() && code == to) return tr("Player will translate the parts that aren’t in %1.").arg(name(to));
     if (!transcribes())
         return code == "auto" ? tr("Player will translate these subtitles into %1.").arg(name(to))
                               : tr("Player will translate the %1 subtitles into %2.").arg(name(code), name(to));
     if (code == "auto")
         return tr("Player will transcribe the dialogue, then translate it if it isn’t in %1.").arg(name(to));
-    if (code == to) return tr("Player will transcribe the %1 dialogue.").arg(name(code));
+    if (code == to && !spoken.isEmpty()) return tr("Player will transcribe the %1 dialogue.").arg(name(code));
+    if (code == to)
+        return (translatesRest() ? tr("Player will transcribe the dialogue, then translate the parts that aren’t in %1.")
+                                 : tr("Player will transcribe the dialogue. Parts that aren’t in %1 stay in their language.")).arg(name(to));
     return tr("Player will transcribe the %1 dialogue, then translate it into %2. You’ll get both.").arg(name(code), name(to));
 }
 
@@ -430,7 +442,7 @@ QString SubtitleCreation::issue() const {
     if (job) return {};
     if (from.isEmpty()) return transcription.unavailable();
     const auto code = language();
-    if (!transcribes() && code == to) return tr("These subtitles are already in %1.").arg(name(to));
+    if (!transcribes() && code == to && !track(from).contains("mixed")) return tr("These subtitles are already in %1.").arg(name(to));
     if (transcribes()) {
         const auto wrong = transcription.languageIssue(model(), code);
         if (!wrong.isEmpty()) return wrong;
@@ -498,7 +510,7 @@ void SubtitleCreation::start(const QStringList &approved) {
     job = std::make_unique<Job>();
     job->source = from;
     job->from = language();
-    job->certain = !spoken.isEmpty() && spoken != "auto";
+    job->certain = !spoken.isEmpty();
     // The model gets no name for a language it isn't made for.
     if (!transcribes() && !SubtitleLanguage::translationCodes().contains(job->from)) job->from = QStringLiteral("auto");
     job->to = to;
@@ -540,6 +552,8 @@ void SubtitleCreation::check() {
         if (!ran.isValid() && overall() >= 0) ran.start();
         // A job reports its result while it's still winding down.
         if (!std::exchange(queued, true)) QMetaObject::invokeMethod(this, [this] { queued = false; advance(); }, Qt::QueuedConnection);
+        // Until then its progress is that of a job that hasn't started.
+        if ((job->step == Step::Transcribe && !transcription.busy()) || (job->step == Step::Translate && !translation.busy())) return;
     }
     emit changed();
 }
@@ -580,7 +594,11 @@ void SubtitleCreation::advance() {
             return;
         }
         const auto heard = transcription.resultLanguage();
-        if (heard == job->to) {
+        // The label can be wrong. A second try then knows what it needs.
+        if (!job->certain) written.insert(audio.value("key").toString(), heard);
+        // Scenes in other languages are translated too, if that needs no download. Otherwise the result offers it.
+        const bool rest = heard == job->to && transcription.resultMixed() && translatesRest();
+        if (heard == job->to && !rest) {
             if (job->select) transcription.show();
             translation.forget();
             stop();
@@ -601,6 +619,7 @@ void SubtitleCreation::advance() {
         const bool kept = !done && !reason.isEmpty() && listens;
         if (!translation.detected().isEmpty()) learn(job->source, translation.detected());
         askLanguage = translation.needsLanguage();
+        if (kept && job->select && transcription.resultLanguage() == job->to) transcription.show();
         stop(kept ? tr("%1 The %2 subtitles were kept.").arg(reason, name(transcription.resultLanguage())) : reason);
         if (!done) return;
         if (!listens) transcription.forget();
@@ -610,12 +629,25 @@ void SubtitleCreation::advance() {
 
 void SubtitleCreation::transcribe() {
     begin(Step::Transcribe);
-    transcription.start(job->model, job->enhanced, job->from, job->select && job->from == job->to);
+    // Without a language chosen by hand, a translation can follow and is what appears then.
+    transcription.start(job->model, job->enhanced, job->from, job->select && job->certain && job->from == job->to, job->certain);
 }
 
 void SubtitleCreation::translate(const QVariantMap &track, const QString &language) {
     begin(Step::Translate);
     translation.start(track, language, job->to, job->select, job->certain);
+}
+
+void SubtitleCreation::translateRest() {
+    for (const auto &entry : std::as_const(subtitles)) {
+        const auto fields = entry.toMap();
+        if (job || QFileInfo(fields.value("external").toString()) != QFileInfo(transcription.resultPath())) continue;
+        const auto key = fields.value("key").toString();
+        reset();
+        setTarget(languageOf(fields));
+        setSource(key);
+        return;
+    }
 }
 
 void SubtitleCreation::cancel() {
@@ -647,12 +679,20 @@ double SubtitleCreation::progress() const {
     return job->step == Step::Transcribe ? transcription.progress() : translation.progress();
 }
 
+bool SubtitleCreation::translatesOthers() const {
+    return job->step == Step::Transcribe && job->from == job->to && transcription.hearsOthers() && translatesRest();
+}
+
 double SubtitleCreation::overall() const {
     if (!job || job->step == Step::Wait || job->step == Step::Download) return -1;
     const auto done = progress();
+    if (job->source != audioSource) return done;
+    if (job->step == Step::Translate) return job->from == job->to ? .9 + std::max(0., done) / 10 : .5 + std::max(0., done) / 2;
     // Until Player has heard the language, there may be a second step.
-    if (job->source != audioSource || job->from == job->to) return done;
-    return job->step == Step::Translate ? .5 + std::max(0., done) / 2 : done / 2;
+    if (job->from != job->to) return done / 2;
+    // Translating only the parts in other languages takes little, and is known when Player gets to them.
+    constexpr auto once = LocalTranscription::onceHeard;
+    return translatesOthers() ? once + (done - once) / 2 : done;
 }
 
 QString SubtitleCreation::activity() const {
@@ -687,6 +727,6 @@ QString SubtitleCreation::timeLeft() const {
     // Early figures jump around too much to show.
     if (!job || since < 0 || clock.elapsed() < 5000 || done - since < .03) return {};
     const auto left = timeText(clock.elapsed() / 1000. * (1 - done) / (done - since));
-    if (job->step != Step::Transcribe || job->from == job->to || job->from == "auto") return left;
+    if (job->step != Step::Transcribe || (job->from == job->to && !translatesOthers()) || job->from == "auto") return left;
     return tr("%1 in this step").arg(left);
 }
