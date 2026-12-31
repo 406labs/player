@@ -365,7 +365,7 @@ If a job is too slow or runs out of memory, close other apps. To transcribe, you
 
 ### Timing, clips and episode skipping
 
-Press **Ctrl+S** (Command+S on macOS) to open or close the sync timeline below the video. The **Audio Sync** and **Visual Subtitle Sync** menu commands open the same panel with the corresponding track selected. Right-click the video and choose **Subtitles → Subtitle and audio sync…** to open it with subtitles selected. Click either offset to switch tracks without moving the picture or losing your zoom and scroll position.
+Press **Ctrl+S** (Command+S on macOS) to open or close the sync timeline below the video. The **Audio Sync** and **Visual Subtitle Sync** menu commands open the same panel with the corresponding track selected. Right-click the video and choose **Subtitles → Subtitle and audio sync…** to open it with subtitles selected. Click either offset to switch tracks without moving the picture or losing your zoom and scroll position. While this or any other panel is open, text subtitles shrink only as much as the picture does.
 
 - **Audio** — Pause on a moment you can hear, such as a door closing. Drag the sound in the waveform to the playhead. Playback pauses during the drag. Clicking the waveform seeks. On a slow drive or network, the waveform fills in as Player reads the file. Each file and audio track keeps its own offset. Audio Sync works without subtitles and requires a video.
 - **Subtitles** — Drag a block to shift the subtitle track. Hold Ctrl as you start dragging to shift that line and all later lines. You can still adjust subtitles on a silent video. Picture-based subtitles have no editable blocks.

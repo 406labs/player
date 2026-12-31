@@ -22,6 +22,7 @@ public:
     void synchronize(QQuickFramebufferObject *item) override {
         surface = static_cast<VideoSurface *>(item);
         hidden = player->pictureHidden;
+        held = player->pictureHeld;
         if (hasMedia == surface->hasMedia()) return;
         hasMedia = !hasMedia;
         if (!hasMedia) pixels = {};
@@ -30,6 +31,7 @@ public:
     QOpenGLFramebufferObject *createFramebufferObject(const QSize &size) override {
         // Qt always wants a framebuffer, and mpv needs somewhere to draw to keep its player moving.
         surface->framebuffer = hasMedia ? size : QSize(1, 1);
+        drawn = false;
         return new QOpenGLFramebufferObject(surface->framebuffer);
     }
     void render() override {
@@ -39,6 +41,16 @@ public:
         std::unique_lock<std::mutex> alone;
         if (taker) alone = taker->drawing();
         if (context) mpv_render_context_update(context);
+        if (context && held && drawn) {
+            // mpv still waits for its frames to be taken.
+            int skip = 1, block = 0;
+            mpv_render_param params[] = {{MPV_RENDER_PARAM_SKIP_RENDERING, &skip},
+                {MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME, &block}, {MPV_RENDER_PARAM_INVALID, nullptr}};
+            mpv_render_context_render(context, params);
+            QQuickOpenGLUtils::resetOpenGLState();
+            return;
+        }
+        drawn = true;
         const bool took = taker && taker->took();
         if (context && counters) {
             // Match the Swift MPVBridge definition of a new frame.
@@ -144,7 +156,9 @@ private:
     Playback *player;
     VideoSurface *surface = nullptr;
     VideoSurface::Counters *counters;
-    bool hasMedia = false, hidden = false;
+    bool hasMedia = false, hidden = false, held = false;
+    // Whether this framebuffer has a picture yet.
+    bool drawn = false;
     mpv_render_context *context = nullptr;
     // Only when mpv draws in software. With the graphics card, only the thread that draws may take a picture.
     std::unique_ptr<PictureTaker> taker;
