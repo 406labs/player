@@ -202,6 +202,12 @@ if(BUILD_TESTING)
     target_include_directories(held-requests-tests PRIVATE "${MPV_INCLUDE_DIR}")
     target_link_libraries(held-requests-tests PRIVATE Qt6::Core media-process "${MPV_LIBRARY}")
     add_test(NAME held-requests COMMAND held-requests-tests)
+    add_executable(picture-taker-tests PictureTakerTests.cpp PictureTaker.h)
+    target_include_directories(picture-taker-tests PRIVATE "${MPV_INCLUDE_DIR}")
+    target_link_libraries(picture-taker-tests PRIVATE Qt6::Core "${MPV_LIBRARY}")
+    add_test(NAME picture-taker COMMAND picture-taker-tests)
+    # A thread that never ends would hold it up.
+    set_tests_properties(picture-taker PROPERTIES TIMEOUT 120)
     add_executable(quitting-tests QuittingTests.cpp Quitting.h)
     target_link_libraries(quitting-tests PRIVATE Qt6::Core media-process)
     add_test(NAME quitting COMMAND quitting-tests)
@@ -325,7 +331,7 @@ if(BUILD_TESTING)
     add_test(NAME quit-key COMMAND quit-key-tests)
     set_tests_properties(quit-key PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()
-add_executable(player-qt main.cpp AppIcon.cpp Playback.cpp Playback.h MediaFile.cpp MediaFile.h DriveQuestion.h DriveStream.cpp DriveStream.h HeldRequests.h DelayedSettings.h PlaybackErrors.cpp PlaybackErrors.h History.cpp History.h Navigation.cpp Navigation.h ABLoop.cpp ABLoop.h
+add_executable(player-qt main.cpp AppIcon.cpp Playback.cpp Playback.h PictureTaker.h MediaFile.cpp MediaFile.h DriveQuestion.h DriveStream.cpp DriveStream.h HeldRequests.h DelayedSettings.h PlaybackErrors.cpp PlaybackErrors.h History.cpp History.h Navigation.cpp Navigation.h ABLoop.cpp ABLoop.h
     DesktopMedia.cpp DesktopMedia.h DesktopMenus.cpp DesktopMenus.h MenuBarStrip.cpp MenuBarStrip.h EditCommands.cpp EditCommands.h SingleInstance.cpp SingleInstance.h Quitting.h QuitKey.h
     WindowPlacement.cpp WindowPlacement.h
     AudioWaveform.cpp AudioWaveform.h WaveformBuffer.h AudioDecoder.cpp AudioDecoder.h
