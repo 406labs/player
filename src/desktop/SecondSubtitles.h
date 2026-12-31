@@ -68,9 +68,10 @@ private:
     void advance();
     void collect();
     bool showing(const QString &copy) const;
-    void select(int id);
+    // Whether mpv took the request. It answers only those.
+    bool select(int id);
     void hideUndoLater();
-    void async(const QList<QByteArray> &arguments);
+    bool async(const QList<QByteArray> &arguments);
 
     Playback &player;
     SubtitleSync &sync;

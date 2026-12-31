@@ -27,6 +27,7 @@ SecondSubtitles::SecondSubtitles(Playback &player, SubtitleSync &sync) : player(
     applyTimeout.setInterval(8000);
     connect(&applyTimeout, &QTimer::timeout, this, [this] { cancelJob(true); });
     connect(&player, &Playback::mediaChanging, this, &SecondSubtitles::clear);
+    connect(&player, &Playback::mediaChanging, &SpeechEnergy::shared(), &SpeechEnergy::forget);
     connect(&player, &Playback::mediaReady, this, &SecondSubtitles::refresh);
     connect(&player, &Playback::tracksChanged, this, &SecondSubtitles::refresh);
     connect(&player, &Playback::changed, this, [this] {
@@ -35,6 +36,13 @@ SecondSubtitles::SecondSubtitles(Playback &player, SubtitleSync &sync) : player(
         if ((!audio.isEmpty() && audio != now) || (job && !job->audio.isEmpty() && job->audio != now)) refresh();
     });
     connect(&player, &Playback::subtitleSpeedChanged, this, &SecondSubtitles::speedChanged);
+    // What the viewer turns off or replaces is forgotten at once. Waiting for mpv's answers to earlier requests would
+    // keep the old track, which a change of speed would then bring back.
+    connect(&player, &Playback::secondChosen, this, [this] {
+        if (key == this->player.secondSubtitleKey) return;
+        clear();
+        refresh();
+    });
     connect(&sync, &SubtitleSync::optionsChanged, this, [this] {
         if (this->sync.suggestsFixes()) return suggest();
         if (listening) cancelDetection();
@@ -57,11 +65,11 @@ QString SecondSubtitles::audioIdentity() const {
     return player.audioKey + '\n' + QString::number(player.audioDelay, 'f', 3);
 }
 
-void SecondSubtitles::async(const QList<QByteArray> &arguments) {
+bool SecondSubtitles::async(const QList<QByteArray> &arguments) {
     std::vector<const char *> args;
     for (const auto &argument : arguments) args.push_back(argument.constData());
     args.push_back(nullptr);
-    mpv_command_async(player.handle(), player.secondRequest(), args.data());
+    return player.sendSecond([&](uint64_t reply) { return mpv_command_async(player.handle(), reply, args.data()); });
 }
 
 void SecondSubtitles::clear() {
@@ -277,10 +285,12 @@ void SecondSubtitles::save(const SubtitleTiming &value) {
     player.save();
 }
 
-void SecondSubtitles::select(int id) {
+bool SecondSubtitles::select(int id) {
     const auto value = QByteArray::number(id);
     const char *data = value.constData();
-    mpv_set_property_async(player.handle(), player.secondRequest(), "secondary-sid", MPV_FORMAT_STRING, &data);
+    return player.sendSecond([&](uint64_t reply) {
+        return mpv_set_property_async(player.handle(), reply, "secondary-sid", MPV_FORMAT_STRING, &data);
+    });
 }
 
 bool SecondSubtitles::showing(const QString &copy) const {
@@ -305,7 +315,7 @@ void SecondSubtitles::advance() {
     if (job && job->stage == Job::Adding) {
         if (const int id = player.secondCopies.value(job->copy, -1); id > 0) {
             job->stage = Job::Selecting;
-            select(id);
+            if (!select(id)) cancelJob(true);
         }
     }
     if (job && job->stage == Job::Selecting && showing(job->copy)) {
@@ -343,8 +353,7 @@ void SecondSubtitles::start(const SubtitleTiming &value, Applied done, const QSt
         // Asked for even when the list says it shows, as that list may predate a request still on its way. The job
         // ends once a list read after mpv's answer shows it.
         job->stage = Job::Selecting;
-        if (originalId > 0) select(originalId);
-        else cancelJob(true);
+        if (originalId <= 0 || !select(originalId)) cancelJob(true);
         return;
     }
     if (source.isEmpty() || !directory.isValid()) return cancelJob(true);
@@ -369,10 +378,14 @@ void SecondSubtitles::start(const SubtitleTiming &value, Applied done, const QSt
             QFile::remove(name);
             return cancelJob(true);
         }
+        // A request mpv refuses at once gets no answer, so the job ends here.
+        if (!async({"sub-add", name.toUtf8(), "auto"})) {
+            QFile::remove(name);
+            return cancelJob(true);
+        }
         job->copy = name;
         job->stage = Job::Adding;
         player.secondCopies.insert(name, -1);
-        async({"sub-add", name.toUtf8(), "auto"});
     });
     watcher->setFuture(QtConcurrent::run([source = source, ass = ass, played, styled, name] {
         const auto data = styled ? SubtitleTiming::styledSource(ass, &played) : played.retimeSrt(source, 0, 360000000);

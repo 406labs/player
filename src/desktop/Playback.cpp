@@ -41,6 +41,8 @@ static constexpr uint64_t endReply = 9;
 static constexpr uint64_t cacheReply = 15;
 static constexpr uint64_t texturesReply = 13;
 static constexpr uint64_t pauseChangedReply = 14;
+// Playback.h has 16 and 17. The number of the read follows in the higher bits.
+static constexpr uint64_t trackListReply = 18;
 // The number of the seek follows in the higher bits.
 static constexpr uint64_t seekReply = 10, positionReply = 11, endedReply = 12;
 // The equalizer's own requests have 13.
@@ -558,6 +560,7 @@ bool Playback::setSecondTrack(int id) {
     const auto value = id ? QByteArray::number(id) : QByteArray("no");
     if (mpv_set_property_string(handle(), "secondary-sid", value.constData()) < 0) return false;
     refreshTracks();
+    emit secondChosen();
     return true;
 }
 void Playback::chooseSecondTrack(int id) {
@@ -771,8 +774,15 @@ void Playback::applyTiming(bool audio, const QString &key) {
     }
     emit changed();
 }
+void Playback::requestTracks() {
+    // Without room for the request, mpv is asked and waited for.
+    if (mpv_get_property_async(handle(), trackListReply | ++trackReads << seekShift, "track-list", MPV_FORMAT_NODE) < 0)
+        refreshTracks();
+}
 void Playback::refreshTracks() {
-    // A queued notification may describe a previous selection. Read the current list.
+    // A queued notification may describe a previous selection. Read the current list. An answer still on its way
+    // to an earlier request is older than this.
+    ++trackReads;
     mpv_node tracks{};
     if (mpv_get_property(handle(), "track-list", MPV_FORMAT_NODE, &tracks) < 0) return;
     readTracks(tracks);
@@ -1542,6 +1552,7 @@ void Playback::resetMedia(const QString &opening) {
     // Answers still on their way are for the closed file.
     secondRequests = 0;
     ++secondFile;
+    ++trackReads;
     subtitleSpeed = 1;
     audioTracks.clear();
     subtitleTracks.clear();
@@ -2330,7 +2341,13 @@ void Playback::drain() {
             (event->reply_userdata & ((1 << seekShift) - 1)) == secondReply) {
             // A list read after every answer has every change in it. Answers for a closed file count for nothing.
             if (event->reply_userdata >> seekShift == secondFile && secondRequests > 0 && --secondRequests == 0 && loaded)
-                refreshTracks();
+                requestTracks();
+            continue;
+        }
+        if (event->event_id == MPV_EVENT_GET_PROPERTY_REPLY && (event->reply_userdata & ((1 << seekShift) - 1)) == trackListReply) {
+            const auto *list = static_cast<mpv_event_property *>(event->data);
+            if (event->reply_userdata >> seekShift == trackReads && loaded && event->error >= 0 && list->format == MPV_FORMAT_NODE)
+                readTracks(*static_cast<mpv_node *>(list->data));
             continue;
         }
         if (event->event_id == MPV_EVENT_SET_PROPERTY_REPLY && event->reply_userdata == texturesReply) {
