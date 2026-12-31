@@ -189,6 +189,8 @@ private:
     bool useful(const QVariantMap &track) const;
     // Whether scenes in other languages can be translated too, without a download.
     bool translatesRest() const;
+    // Whether the running job has got to such scenes and translates them afterwards.
+    bool translatesOthers() const;
     QString suggestedSource() const;
     QString suggestedTarget() const;
     // Another source or spoken language can leave the target impossible.

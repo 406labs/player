@@ -51,6 +51,17 @@
             frame();
             if (!output.isEmpty()) capture().save(output + ".several-step.png");
             if (qEnvironmentVariableIsSet("PLAYER_TEST_QUIT")) return true;
+            auto *question = root.findChild<QObject *>("leaveQuestion");
+            const auto asked = [&] { return question && question->property("opened").toBool(); };
+            player.showHistory();
+            if (!until("the question when leaving says that it's at those parts", [&] {
+                const auto line = question->property("line").toString();
+                return asked() && question->property("done").toDouble() >= .8 && (line == "Transcribing the Spanish parts…" || line.endsWith("left"));
+            })) return false;
+            if (!output.isEmpty()) capture().save(output + ".several-leave.png");
+            keyPress(Qt::Key_Escape);
+            if (!until("and staying goes on with them", [&] { return !question->property("visible").toBool() && player.loaded && creation->busy(); }))
+                return false;
             QMetaObject::invokeMethod(item("generationDismiss"), "clicked");
             if (!until("cancelling there leaves nothing half finished", [&] {
                 return !creation->busy() && !task->busy() && player.subtitleTracks.isEmpty() && task->resultPath().isEmpty() && kept() == before;
@@ -130,4 +141,44 @@
                     }
             }
             if (!closeDialog()) return false;
+
+            // Someone leaves another video at the same step, and the job does the rest without it. Leaving puts another set of jobs here.
+            auto *queue = qobject_cast<SubtitleQueue *>(context->contextProperty("subtitleQueue").value<QObject *>());
+            const auto another = folder.filePath("Interview.mkv"), marker = folder.filePath("going on");
+            if (!queue || !QFile::copy(video, another)) return false;
+            player.open(another);
+            if (!until("another video opens without subtitles", [&] {
+                return player.loaded && player.mediaPath() == QFileInfo(another).canonicalFilePath() && player.subtitleTracks.isEmpty() && creation->available();
+            })) return false;
+            if (!real) qputenv("PLAYER_TEST_WAIT", marker.toUtf8());
+            double furthest = -1;
+            bool back = false;
+            QObject watcher;
+            for (const SubtitleCreation *work : std::initializer_list<const SubtitleCreation *>{creation, &queue->work()})
+                QObject::connect(work, &SubtitleCreation::changed, &watcher, [&, work] {
+                    if (!work->busy()) return;
+                    back |= work->overall() < furthest;
+                    furthest = work->overall();
+                });
+            if (!start() || !until("it gets to the Spanish parts too", [&] {
+                return creation->activity() == "Transcribing the Spanish parts…" && (real || QFileInfo(marker).size() > 0);
+            }, nullptr, limit)) { qCritical() << creation->error() << creation->activity(); return false; }
+            player.open(video);
+            if (!until("another video asks first", asked)) return false;
+            keyPress(Qt::Key_Return);
+            if (!until("the job goes on in the background", [&] {
+                return player.mediaPath() == QFileInfo(video).canonicalFilePath() && !question->property("visible").toBool() && queue->active();
+            })) return false;
+            if (!real && !QFile::remove(marker)) return false;
+            qunsetenv("PLAYER_TEST_WAIT");
+            if (!until("it finishes every step there, and the percentage never goes back", [&] {
+                return !queue->active() && queue->outcome() == "1 video now has English subtitles." && !back && furthest >= .8;
+            }, nullptr, limit)) { qCritical() << queue->outcome() << queue->rows() << back << furthest; return false; }
+            queue->clear();
+            player.open(another);
+            if (!until("the video has them when it opens again", [&] {
+                return player.loaded && player.mediaPath() == QFileInfo(another).canonicalFilePath() && !byTitle(name).isEmpty() &&
+                       player.subtitleTracks.size() == (real ? 2 : 1);
+            })) { qCritical() << player.subtitleTracks; return false; }
+            if (!player.paused) player.togglePause();
 }

@@ -9,6 +9,7 @@
 #include <QFileInfo>
 #include <QStandardPaths>
 #include <QStorageInfo>
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <utility>
@@ -157,6 +158,7 @@ void LocalTranscription::stop(const QString &reason) {
     message.clear();
     failure = reason;
     fraction = -1;
+    others = false;
     emit changed();
 }
 
@@ -297,9 +299,11 @@ void LocalTranscription::decode() {
                 event.parts >= 0 ? tr("Transcribing the %1 parts…").arg(TranscriptionLanguage::name(event.part)) :
                 event.checking >= 0 ? tr("Checking the languages…") :
                 job->result.enhanced ? tr("Transcribing · Pass %1 of 2").arg(event.pass) : tr("Transcribing…");
-            fraction = speakers ? 1 - left + left * event.speakers / 100 :
-                event.parts >= 0 ? .8 + .15 * event.parts / 100 :
-                event.checking >= 0 ? .75 + .05 * event.checking / 100 : .75 * event.progress(job->result.enhanced);
+            others = event.parts >= 0;
+            // Speakers are separated once more if the parts in other languages didn't work out.
+            fraction = std::max(fraction, speakers ? 1 - left + left * event.speakers / 100 :
+                others ? onceHeard + .15 * event.parts / 100 :
+                event.checking >= 0 ? .75 + .05 * event.checking / 100 : .75 * event.progress(job->result.enhanced));
         } else if (job->language == "auto") message = tr("Identifying the spoken language…");
         emit changed();
     });

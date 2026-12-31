@@ -178,7 +178,7 @@ void LocalTranslation::prepare() {
 
 bool LocalTranslation::identify() {
     // Player wrote down who speaks what when it transcribed several languages.
-    for (const auto &made : record.generatedSubtitles()) {
+    for (const auto &made : record->generatedSubtitles()) {
         if (made.parts.isEmpty() || QFileInfo(made.path) != QFileInfo(job->track.value("external").toString())) continue;
         QList<bool> kept;
         QMap<QString, int> lines;

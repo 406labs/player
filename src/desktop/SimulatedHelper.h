@@ -68,6 +68,9 @@ int simulate() {
         CHECK(file.open(QFile::Append) && file.write(translate ? "t" : "w") == 1);
     }
     std::puts(R"({"event":"progress","pass":1,"percent":20})");
+    // The second line is in Spanish.
+    const bool others = !translate && mode.startsWith("mixed") && job["several"].toBool();
+    if (others) std::puts("{\"event\":\"checking\",\"percent\":50}\n{\"event\":\"part\",\"language\":\"es\",\"percent\":40}");
     std::fflush(stdout);
     if (translate ? mode.endsWith("wait-translate") : mode == "wait") QThread::sleep(beyondPatience);
     // Holds the job until the test says so.
@@ -93,8 +96,13 @@ int simulate() {
         std::puts(R"({"event":"error","reason":"language","likely":"ja"})");
         return 1;
     }
-    if (mode.startsWith("mixed") && job["several"].toBool()) {
-        // The second line is in Spanish.
+    if (others) {
+        // Each step comes on its own, and the last one twice, as when the parts didn't work out.
+        for (const char *step : {R"("part","language":"es","percent":90)", R"("speakers","percent":80)", R"("speakers","percent":10)"}) {
+            std::printf("{\"event\":%s}\n", step);
+            std::fflush(stdout);
+            QThread::msleep(50);
+        }
         CHECK(writeFile("result.srt", "1\n00:00:00,500 --> 00:00:01,000\nTest.\n\n2\n00:00:01,200 --> 00:00:01,700\nPrueba.\n\n"));
         CHECK(writeFile("languages.json", R"([[1100,1800,"es"]])"));
         std::printf("{\"event\":\"done\",\"language\":\"%s\",\"others\":[\"es\"]}\n", qPrintable(job["language"].toString()));

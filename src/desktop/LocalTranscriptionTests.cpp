@@ -21,13 +21,14 @@
 namespace {
 const QByteArray digest(64, 'b');
 
+// Works until a test takes the marker away, or cancels.
 int waitForCancellation() {
     QFile marker(qEnvironmentVariable("PLAYER_TEST_WAIT"));
     CHECK(marker.open(QFile::WriteOnly));
     marker.write(QDir::currentPath().toUtf8());
     marker.close();
-    QThread::sleep(beyondPatience); // Fail if the parent never cancels the helper.
-    return 1;
+    for (int i = 0; i < beyondPatience * 100 && marker.exists(); ++i) QThread::msleep(10);
+    return marker.exists(); // Fail if the parent never cancels the helper.
 }
 
 // Writes one line per sound, so that a test can check when each one was heard.
@@ -71,7 +72,7 @@ int simulateHelper() {
         const bool several = request["several"].toBool();
         if (several) std::printf("{\"event\":\"part\",\"language\":\"es\",\"percent\":40}\n");
         std::fflush(stdout);
-        if (qEnvironmentVariableIsSet("PLAYER_TEST_WAIT")) return waitForCancellation();
+        if (qEnvironmentVariableIsSet("PLAYER_TEST_WAIT") && waitForCancellation()) return 1;
         if (request["enhanced"].toBool())
             std::printf("{\"event\":\"progress\",\"pass\":2,\"percent\":100}\n");
         QFile result("result.srt");

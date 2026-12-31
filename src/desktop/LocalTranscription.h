@@ -43,6 +43,9 @@ public:
     QString status() const;
     QString error() const { return failure; }
     double progress() const;
+    // The parts in other languages come after everything else was heard once, which is this far.
+    static constexpr double onceHeard = .8;
+    bool hearsOthers() const { return others; }
     // The models have to be on disk already. "auto" listens to find the language. Someone who is certain
     // of the language gets it for the whole video. Otherwise other languages in it are found too.
     void start(const QString &model, bool enhanced, const QString &language, bool select = true, bool certain = true);
@@ -76,7 +79,7 @@ private:
     QString media, message, failure;
     QVariantMap audio;
     double seconds = 0, origin = 0, fraction = -1;
-    bool undecided = false;
+    bool undecided = false, others = false;
     std::unique_ptr<Job> job;
     MediaProcess *child = nullptr;
     // About the video, and about loading or copying what was made for it.

@@ -552,6 +552,8 @@ void SubtitleCreation::check() {
         if (!ran.isValid() && overall() >= 0) ran.start();
         // A job reports its result while it's still winding down.
         if (!std::exchange(queued, true)) QMetaObject::invokeMethod(this, [this] { queued = false; advance(); }, Qt::QueuedConnection);
+        // Until then its progress is that of a job that hasn't started.
+        if ((job->step == Step::Transcribe && !transcription.busy()) || (job->step == Step::Translate && !translation.busy())) return;
     }
     emit changed();
 }
@@ -677,12 +679,20 @@ double SubtitleCreation::progress() const {
     return job->step == Step::Transcribe ? transcription.progress() : translation.progress();
 }
 
+bool SubtitleCreation::translatesOthers() const {
+    return job->step == Step::Transcribe && job->from == job->to && transcription.hearsOthers() && translatesRest();
+}
+
 double SubtitleCreation::overall() const {
     if (!job || job->step == Step::Wait || job->step == Step::Download) return -1;
     const auto done = progress();
+    if (job->source != audioSource) return done;
+    if (job->step == Step::Translate) return job->from == job->to ? .9 + std::max(0., done) / 10 : .5 + std::max(0., done) / 2;
     // Until Player has heard the language, there may be a second step.
-    if (job->source != audioSource || job->from == job->to) return done;
-    return job->step == Step::Translate ? .5 + std::max(0., done) / 2 : done / 2;
+    if (job->from != job->to) return done / 2;
+    // Translating only the parts in other languages takes little, and is known when Player gets to them.
+    constexpr auto once = LocalTranscription::onceHeard;
+    return translatesOthers() ? once + (done - once) / 2 : done;
 }
 
 QString SubtitleCreation::activity() const {
@@ -717,6 +727,6 @@ QString SubtitleCreation::timeLeft() const {
     // Early figures jump around too much to show.
     if (!job || since < 0 || clock.elapsed() < 5000 || done - since < .03) return {};
     const auto left = timeText(clock.elapsed() / 1000. * (1 - done) / (done - since));
-    if (job->step != Step::Transcribe || job->from == job->to || job->from == "auto") return left;
+    if (job->step != Step::Transcribe || (job->from == job->to && !translatesOthers()) || job->from == "auto") return left;
     return tr("%1 in this step").arg(left);
 }
