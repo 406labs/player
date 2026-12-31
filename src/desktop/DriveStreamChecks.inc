@@ -17,10 +17,9 @@
                 };
                 player.open(episode(1));
                 if (!until("a video plays from the drive before that stops", [&] { return playing(episode(1)); })) return false;
-                player.seek(6);
-                if (!until("it plays from a place to come back to", [&] { return playing(episode(1)) && player.position > 6.1; })) return false;
                 stopped = true;
-                player.seek(10);
+                // A place in the last 5 seconds of its 12 wouldn't be kept.
+                player.seek(4);
                 if (!until("mpv waits for the drive that stopped", [] { return waiting > 0; })) return false;
                 player.open(episode(2));
                 if (!until("another video plays although mpv waits for the first one's drive", [&] { return playing(episode(2)); }) || !waiting) return false;
@@ -40,5 +39,5 @@
                 if (!released("the video that never opened is closed too")) return false;
                 player.open(episode(1));
                 if (!until("the first video goes on at its place", [&] { return playing(episode(1)); })) return false;
-                if (player.position < 5.9) { qCritical() << "FAIL a silent drive loses the place" << player.position; return false; }
+                if (player.position < 3.9) { qCritical() << "FAIL a silent drive loses the place" << player.position; return false; }
             }

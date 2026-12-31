@@ -115,8 +115,8 @@ private:
 QStringList describe(const Mpv &mpv, const QString &path) {
     QStringList all{"opens: " + mpv.opens(path)};
     const auto add = [&](const std::initializer_list<const char *> &names) {
-        // mpv calls the files that a list or an edit list names what it got the list as. Player doesn't open what a list names.
-        for (const char *name : names) all += name + QString(": ") + mpv.get(name).remove("drive://");
+        // mpv names what a list or an edit list contains after the address it got for that. Player doesn't open what a list contains.
+        for (const char *name : names) all += name + QString(": ") + mpv.get(name).remove("drive://").replace("\\\\", "/").replace('\\', '/');
     };
     add({"path", "filename", "media-title", "file-size", "file-format", "duration", "track-list", "chapter-list", "metadata", "demuxer-start-time",
          "container-fps", "seekable", "partially-seekable", "current-tracks/video/ff-index", "audio-params/channels", "cache"});
