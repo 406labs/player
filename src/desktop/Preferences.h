@@ -47,9 +47,6 @@ class Preferences final : public QObject {
     Q_PROPERTY(bool supportsBackground MEMBER supportsBackground CONSTANT)
     Q_PROPERTY(bool floatingControls MEMBER floatingControls NOTIFY floatingControlsChanged)
     Q_PROPERTY(double clearance MEMBER clearance NOTIFY clearanceChanged)
-    // The width of the view over its height. With bars above and below the picture, the second subtitle keeps its gap
-    // from the top of the view, as the main line does from its bottom.
-    Q_PROPERTY(double viewAspect MEMBER viewAspect NOTIFY clearanceChanged)
     // The band at the top that overlays such as notices take while the controls show, in percent of the height. The
     // second subtitle stays below it.
 public:
@@ -115,7 +112,7 @@ private:
     double subtitleSize, subtitleOutline, subtitleBackground, subtitlePosition;
     bool overrideASS, supportsBackground;
     bool floatingControls = false;
-    double clearance = 0, viewAspect = 16. / 9;
+    double clearance = 0;
     double appliedPosition = -1, appliedTopPosition = 0;
     QByteArray appliedASSMode;
 };

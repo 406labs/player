@@ -219,6 +219,11 @@ printf '1\n00:00:00,000 --> 00:00:05,000\nWait for me.\n\n2\n00:00:05,000 --> 00
 ffmpeg -nostdin -loglevel error -i "$tmp/Episode 2.mkv" -i "$tmp/Dual/english.srt" -i "$tmp/Dual/wrap.srt" \
   -map 0:v -map 0:a:0 -map 1:s -map 2:s -metadata:s:s:0 language=eng -metadata:s:s:1 language=spa -disposition:s:0 default \
   -c:v copy -c:a copy -c:s srt "$tmp/Dual/Wrap/Wait.mkv"
+# A wide film, 2.39:1, whose bars are taller than the gap above the top line.
+mkdir -p "$tmp/Dual/Wide"
+ffmpeg -nostdin -loglevel error -f lavfi -i 'color=red:size=764x320:rate=24:duration=12' -i "$tmp/Dual/english.srt" -i "$tmp/Dual/spanish2.srt" \
+  -map 0:v -map 1:s -map 2:s -metadata:s:s:0 language=eng -metadata:s:s:1 language=spa -disposition:s:0 default \
+  -c:v libx264 -preset ultrafast -pix_fmt yuv420p -c:s srt "$tmp/Dual/Wide/Film.mkv"
 rm "$tmp/Dual/english.srt" "$tmp/Dual/spanish1.srt" "$tmp/Dual/spanish2.srt" "$tmp/Dual/wrap.srt"
 awk -v main="$tmp/Dual/main.srt" -v late="$tmp/Dual/Late/Show.es.srt" -v expr="$tmp/dual-expr.txt" 'function stamp(s) {
     return sprintf("%02d:%02d:%02d,%03d", int(s / 3600), int(s / 60) % 60, int(s) % 60, int((s - int(s)) * 1000))

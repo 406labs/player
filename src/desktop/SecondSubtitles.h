@@ -30,18 +30,6 @@ public:
     Q_INVOKABLE void applyFix();
     Q_INVOKABLE void undoFix();
     Q_INVOKABLE void dismissFix();
-    // How the copies look and where their first row goes. mpv anchors them by their top edge, so no row count is needed.
-    struct Look {
-        QString font;
-        double size = 55, outline = 2, background = 0;
-        // From the top, in 720ths of the height, like the font size.
-        double margin = 34;
-        bool operator==(const Look &other) const {
-            return font == other.font && size == other.size && outline == other.outline && background == other.background
-                && margin == other.margin;
-        }
-    };
-    void setLook(const Look &value);
 signals:
     void fixChanged();
 private:
@@ -58,9 +46,9 @@ private:
     QString audioIdentity() const;
     QVariantMap track() const;
     void save(const SubtitleTiming &value);
-    // Every text track plays from a copy, which places itself by its top edge and makes up for the main track's speed.
+    // Every text track plays from a copy, which places its first row by the top edge and makes up for the main track's speed.
     bool needsCopy() const { return !cues.isEmpty(); }
-    // Puts the timing on its way, or the current one, on screen again, for a new speed or look.
+    // Puts the timing on its way, or the current one, on screen again, for a new speed.
     void restart();
     // Puts a timing on screen: a copy written off the window's thread, added and selected with requests that
     // don't wait for mpv, or the track itself. `done` learns whether mpv shows it.
@@ -98,9 +86,6 @@ private:
     std::optional<Job> job;
     unsigned generation = 0;
     QTimer applyTimeout;
-    Look look;
-    // Settings change in bursts, such as while the picture in picture window is resized.
-    QTimer lookSettling;
     int originalId = -1;
     SubtitleTiming current;
     std::optional<SubtitleTiming> suggested, before;

@@ -162,6 +162,23 @@
                 const double top = (firstRow() - area.top()) / area.height(), bottom = (area.bottom() - 1 - lastRow()) / area.height();
                 return firstRow() >= 0 && lastRow() >= 0 && top > .03 && top < .09 && std::abs(top - bottom) < .025;
             };
+            // How tall the top line's first row is, so a change of size is seen on screen, not just in the settings.
+            const auto topHeight = [&] {
+                const auto im = capture();
+                const auto area = video->mapRectToScene(video->boundingRect());
+                const int top = int(firstRow());
+                if (top < 0) return 0;
+                int y = top;
+                for (; y < int(area.top() + area.height() / 2); ++y) {
+                    int white = 0;
+                    for (int x = int(area.left()); x < int(area.right()); x += 2) {
+                        const auto pixel = im.pixelColor(x, y);
+                        if (pixel.red() > 220 && pixel.green() > 220 && pixel.blue() > 220) ++white;
+                    }
+                    if (white < 3) break;
+                }
+                return y - top;
+            };
             const auto gaps = [&] {
                 const auto area = video->mapRectToScene(video->boundingRect());
                 return QString("first row %1, last row %2, view %3 to %4").arg(firstRow()).arg(lastRow()).arg(area.top()).arg(area.bottom());
@@ -188,6 +205,46 @@
                 qCritical() << gaps() << mpvTrack("secondary-sid") << video->width() << video->height();
                 return false;
             }
+            {
+                // The top line's box takes the viewer's background opacity, as the main line's does. Across the first row,
+                // between its outermost letters, the red picture shows through a faint box and hardly through a dark one.
+                const auto boxRed = [&] {
+                    const auto im = capture();
+                    const auto area = video->mapRectToScene(video->boundingRect());
+                    const int top = int(firstRow()), rows = topHeight();
+                    int left = int(area.right()), right = int(area.left());
+                    for (int y = top; y < top + rows; ++y)
+                        for (int x = int(area.left()); x < int(area.right()); ++x) {
+                            const auto pixel = im.pixelColor(x, y);
+                            if (pixel.red() > 220 && pixel.green() > 220 && pixel.blue() > 220) { left = qMin(left, x); right = qMax(right, x); }
+                        }
+                    // The share of the pixels that aren't letters where the picture's red shows clearly.
+                    int red = 0, count = 0;
+                    for (int y = top; y < top + rows; ++y)
+                        for (int x = left; x <= right; ++x) {
+                            const auto pixel = im.pixelColor(x, y);
+                            if (pixel.green() > 150) continue;
+                            ++count;
+                            if (pixel.red() > 150) ++red;
+                        }
+                    return count ? double(red) / count : -1.;
+                };
+                const double background = qualityPrefs->property("subtitleBackground").toDouble();
+                qualityPrefs->setProperty("subtitleBackground", .1);
+                double faint = -1;
+                if (!until("a faint background lets the picture show behind the top line", [&] { faint = boxRed(); return faint > .4; })) {
+                    qCritical() << "Share of red behind the top line" << faint;
+                    return false;
+                }
+                qualityPrefs->setProperty("subtitleBackground", .9);
+                double dark = -1;
+                if (!until("a dark background hides the picture behind the top line", [&] { dark = boxRed(); return dark >= 0 && dark < .05; })) {
+                    qCritical() << "Share of red behind the top line" << dark << "after" << faint;
+                    return false;
+                }
+                if (!output.isEmpty()) capture().save(output + ".top-background.png");
+                qualityPrefs->setProperty("subtitleBackground", background);
+            }
             QMetaObject::invokeMethod(&root, "toggleCompact");
             if (!until("in picture in picture the controls hide", [&] { return root.property("compact").toBool(); })) return false;
             showControls(false);
@@ -199,12 +256,11 @@
             if (!output.isEmpty()) capture().save(output + ".two-subtitles-pip.png");
             // The largest text, still with two rows.
             const double size = qualityPrefs->property("subtitleSize").toDouble();
+            const int smaller = topHeight();
             qualityPrefs->setProperty("subtitleSize", 80);
-            {
-                // The copy for the new size comes a moment later.
-                QElapsedTimer since;
-                since.start();
-                if (!until("the copy for the larger text is written", [&] { return since.elapsed() > 1500; })) return false;
+            if (!until("the top line grows with the subtitle size", [&] { return smaller > 0 && topHeight() > smaller * 1.6; })) {
+                qCritical() << "Row height" << topHeight() << "after" << smaller;
+                return false;
             }
             if (!until("large text keeps the same gap from both edges in picture in picture", balanced)) {
                 qCritical() << gaps() << mpvTrack("secondary-sid") << video->width() << video->height();
@@ -296,16 +352,23 @@
                 if (!player.paused) player.togglePause();
                 player.chooseTrack(false, trackId("eng"));
                 player.chooseSecondTrack(trackId("spa"));
+                player.seek(2);
+                int smaller = 0;
+                // From its copy, which places the first row, rather than from the track as it is.
+                if (!until("the short cue shows from its copy at the usual size", [&] {
+                    smaller = topHeight();
+                    return mpvTrack("secondary-sub-text") == "Wait for me." && smaller > 0 && mpvTrack("secondary-sid") != "no"
+                        && mpvTrack("secondary-sid").toInt() != trackId("spa");
+                })) return false;
                 qualityPrefs->setProperty("subtitleSize", 80);
                 window.resize(1280, 720 + int(rail->height()));
-                {
-                    // The copy for the new size and view comes a moment later.
-                    QElapsedTimer since;
-                    since.start();
-                    if (!until("the copy for size 80 in 1280×720 is written", [&] { return since.elapsed() > 1500; })) return false;
+                if (!until("the short cue grows to size 80 in a 1280×720 picture", [&] {
+                    return std::abs(video->width() - 1280) < 1 && std::abs(video->height() - 720) < 1 && topHeight() > smaller * 1.6;
+                })) {
+                    qCritical() << "Row height" << topHeight() << "after" << smaller << video->width() << video->height();
+                    return false;
                 }
                 double first = -1;
-                player.seek(2);
                 if (!until("the short cue shows at size 80 in a 1280×720 picture", [&] {
                     first = firstRow();
                     return std::abs(video->width() - 1280) < 1 && std::abs(video->height() - 720) < 1 && player.secondSubtitleId() == trackId("spa")
@@ -325,6 +388,29 @@
                 if (!output.isEmpty()) capture().save(output + ".wrap-long.png");
                 qualityPrefs->setProperty("subtitleSize", size);
                 window.resize(normal);
+                player.chooseSecondTrack(0);
+            }
+            {
+                // A wide film has bars above and below the picture taller than the gap. The top line still keeps its gap
+                // from the top of the view, inside the bar, as the main line does from the bottom.
+                const auto wide = dual.filePath("Wide/Film.mkv");
+                player.open(wide);
+                if (!until("the wide film opens", [&] {
+                    return player.loaded && player.mediaPath() == wide && trackId("spa") > 0 && player.position > .2;
+                })) return false;
+                if (!player.paused) player.togglePause();
+                player.chooseTrack(false, trackId("eng"));
+                player.chooseSecondTrack(trackId("spa"));
+                if (!until("in a wide film the top line keeps its gap from the top of the view, in the bar", [&] {
+                    const auto area = video->mapRectToScene(video->boundingRect());
+                    const double bar = (area.height() - area.width() / 2.39) / 2;
+                    return player.secondSubtitleId() == trackId("spa") && mpvTrack("secondary-sid") != "no"
+                        && mpvTrack("secondary-sid").toInt() != trackId("spa") && bar > 40 && balanced() && firstRow() - area.top() < bar;
+                })) {
+                    qCritical() << gaps();
+                    return false;
+                }
+                if (!output.isEmpty()) capture().save(output + ".wide-film.png");
                 player.chooseSecondTrack(0);
             }
 

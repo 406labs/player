@@ -8,7 +8,6 @@
 #include <QDir>
 #include <QFile>
 #include <QFutureWatcher>
-#include <QRegularExpression>
 #include <QSaveFile>
 #include <QSettings>
 #include <QTimer>
@@ -22,42 +21,14 @@ bool identity(const SubtitleTiming &timing) {
     return timing.offset == 0 && timing.rate == 1 && timing.shifts.isEmpty();
 }
 
-QString stamp(double seconds) {
-    const auto centis = qMax<qint64>(0, qRound64(seconds * 100));
-    return QString("%1:%2:%3.%4").arg(centis / 360000).arg(centis / 6000 % 60, 2, 10, QChar('0'))
-        .arg(centis / 100 % 60, 2, 10, QChar('0')).arg(centis % 100, 2, 10, QChar('0'));
-}
-
-// The lines as an ASS script whose style is aligned to the top, so libass places the first row by the margin whatever
-// the number of rows. mpv 0.41 and 0.42 move no top-aligned line with secondary-sub-pos, and align every subtitle with
-// sub-align-y, so the top line places itself. The script counts 720 rows like mpv's own sizes, and as many columns as the
-// picture's shape needs for square glyphs. Markup goes, as mpv strips it from the second subtitle too.
-QByteArray topScript(const QList<SubtitleCue> &cues, const SubtitleTiming &timing, const SecondSubtitles::Look &look,
-                     double aspect) {
-    static const QRegularExpression markup(R"(<[^>]*>|\{[^}]*\})");
-    const int width = qRound(720 * (aspect > 0 && std::isfinite(aspect) ? qBound(.2, aspect, 10.) : 16. / 9));
-    const int alpha = qBound(0, qRound(255 * (1 - look.background)), 255);
-    const auto font = look.font.trimmed().isEmpty() ? QStringLiteral("sans-serif") : look.font.trimmed();
-    QString script = QString("[Script Info]\nScriptType: v4.00+\nPlayResX: %1\nPlayResY: 720\nScaledBorderAndShadow: yes\n"
-                             "WrapStyle: 0\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, "
-                             "OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, "
-                             "BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
-                             "Style: Top,%2,%3,&H00FFFFFF,&H00FFFFFF,&H00000000,%4,0,0,0,0,100,100,0,0,%5,%6,0,8,19,19,%7,1\n\n"
-                             "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n")
-        .arg(width).arg(QString(font).replace(',', ' ')).arg(look.size)
-        .arg("&H" + QString::number(alpha, 16).rightJustified(2, '0').toUpper() + "000000")
-        .arg(look.background > 0 ? 3 : 1).arg(look.outline).arg(qRound(look.margin));
-    int lines = 0;
-    for (const auto &cue : cues) {
-        const double from = qMax(0., timing.videoTime(cue.start, cue.start)), to = timing.videoTime(cue.end, cue.start);
-        if (!(to > from)) continue;
-        auto text = QString(cue.text).remove(markup).trimmed();
-        text.replace("\r", "").replace('\n', "\\N");
-        if (text.isEmpty()) continue;
-        script += QString("Dialogue: 0,%1,%2,Top,,0,0,0,,%3\n").arg(stamp(from), stamp(to), text);
-        ++lines;
-    }
-    return lines ? script.toUtf8() : QByteArray{};
+// The lines as subtitles whose every line starts with {\an8}. mpv shows them in its own subtitle style, the main
+// line's, with the margin it keeps below the main line kept above them instead, measured on the whole view as for the
+// main line, so the first row stays put whatever the number of rows. mpv 0.41 and 0.42 have no option to anchor the
+// second subtitle by its top edge: secondary-sub-pos never moves a top-aligned line, and sub-align-y moves the main line
+// too. The tag takes effect because secondary-sub-ass-override is "no" while a copy shows.
+QByteArray topCopy(QList<SubtitleCue> cues, const SubtitleTiming &timing) {
+    for (auto &cue : cues) cue.text.prepend(QStringLiteral("{\\an8}"));
+    return timing.renderSrt(cues, 0, 360000000);
 }
 }
 
@@ -75,9 +46,6 @@ SecondSubtitles::SecondSubtitles(Playback &player, SubtitleSync &sync) : player(
         if ((!audio.isEmpty() && audio != now) || (job && !job->audio.isEmpty() && job->audio != now)) refresh();
     });
     connect(&player, &Playback::subtitleSpeedChanged, this, &SecondSubtitles::restart);
-    lookSettling.setSingleShot(true);
-    lookSettling.setInterval(250);
-    connect(&lookSettling, &QTimer::timeout, this, &SecondSubtitles::restart);
     // What the viewer turns off or replaces is forgotten at once. Waiting for mpv's answers to earlier requests would
     // keep the old track, which a change of speed would then bring back.
     connect(&player, &Playback::secondChosen, this, [this] {
@@ -147,11 +115,6 @@ void SecondSubtitles::restart() {
     else if (!requested) decode();
 }
 
-void SecondSubtitles::setLook(const Look &value) {
-    if (look == value) return;
-    look = value;
-    lookSettling.start();
-}
 
 void SecondSubtitles::refresh() {
     if (!player.loaded) return;
@@ -421,7 +384,7 @@ void SecondSubtitles::start(const SubtitleTiming &value, Applied done, const QSt
         for (auto &shift : played.shifts) shift /= speed;
     }
     // Playback finds the copy in mpv's list by this clean form of its path.
-    const auto name = QDir::cleanPath(directory.filePath(QUuid::createUuid().toString(QUuid::Id128) + ".ass"));
+    const auto name = QDir::cleanPath(directory.filePath(QUuid::createUuid().toString(QUuid::Id128) + ".srt"));
     auto *watcher = new QFutureWatcher<bool>(this);
     connect(watcher, &QFutureWatcher<bool>::finished, this, [this, watcher, token, name] {
         watcher->deleteLater();
@@ -442,8 +405,8 @@ void SecondSubtitles::start(const SubtitleTiming &value, Applied done, const QSt
         job->stage = Job::Adding;
         player.secondCopies.insert(name, -1);
     });
-    watcher->setFuture(QtConcurrent::run([cues = cues, played, style = look, aspect = player.videoAspect, name] {
-        const auto data = topScript(cues, played, style, aspect);
+    watcher->setFuture(QtConcurrent::run([cues = cues, played, name] {
+        const auto data = topCopy(cues, played);
         // Close the file handle before mpv reopens it, including on Windows.
         QSaveFile file(name);
         return !data.isEmpty() && file.open(QIODevice::WriteOnly) && file.write(data) == data.size() && file.commit();

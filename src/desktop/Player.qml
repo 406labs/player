@@ -947,10 +947,6 @@ FocusScope {
         value: root.loaded && rail.floating
     }
     Binding {
-        target: prefs; property: "viewAspect"
-        value: viewport.height > 0 ? viewport.width / viewport.height : 16 / 9
-    }
-    Binding {
         target: prefs; property: "clearance"
         // As a drawer docks, the viewport itself takes over the rail's space.
         value: rail.floating && root.loaded && root.height > 0

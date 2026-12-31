@@ -707,25 +707,6 @@ int main(int argc, char **argv) {
     AudioWaveform audioWave(player);
     SubtitleSync subtitleSync(player, audioWave);
     SecondSubtitles secondSubtitles(player, subtitleSync);
-    // The second subtitle's copies take the subtitle style, and keep above their first row the gap mpv leaves below the
-    // main line, whatever their rows and whether or not the controls show. That gap counts in 720ths of the view, but
-    // the copies are drawn on the picture, so bars above the picture take their share, and a bar taller than the gap
-    // leaves the first row at its edge.
-    int64_t gap = 34;
-    mpv_get_property(player.videoHandle(), "sub-margin-y", MPV_FORMAT_INT64, &gap);
-    const auto lookForSecond = [&, gap] {
-        const double view = preferences.property("viewAspect").toDouble(), picture = player.property("videoAspect").toDouble();
-        // The share of the view's height the picture takes. Sizes count in it too, so the text matches the main line.
-        const double shown = view > 0 && picture > 0 && view < picture ? view / picture : 1;
-        const double margin = qMax(0., (gap / 720. - (1 - shown) / 2) / shown * 720);
-        secondSubtitles.setLook({preferences.property("subtitleFont").toString(), preferences.property("subtitleSize").toDouble() / shown,
-                                 preferences.property("subtitleOutline").toDouble() / shown,
-                                 preferences.property("subtitleBackground").toDouble(), margin});
-    };
-    QObject::connect(&preferences, &Preferences::styleChanged, &secondSubtitles, lookForSecond);
-    QObject::connect(&preferences, &Preferences::clearanceChanged, &secondSubtitles, lookForSecond);
-    QObject::connect(&player, &Playback::videoAspectChanged, &secondSubtitles, lookForSecond);
-    lookForSecond();
     ClipExport exporter(player);
     QNetworkAccessManager updateNetwork;
     Updates updater(updateNetwork, smoke);

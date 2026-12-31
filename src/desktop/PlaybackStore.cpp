@@ -352,8 +352,22 @@ QByteArray SubtitleTiming::styledSource(const QByteArray &ass, const SubtitleTim
         const auto start = seconds(fields[1]), end = seconds(fields[2]);
         if (start < 0 || end <= start) continue;
         if (!timing) {
-            auto text = fields.mid(9).join(',').replace("\\N", "\n").replace("\\n", "\n").replace("\\h", " ");
-            text.remove(QRegularExpression(R"(\{[^}]*\})"));
+            // A drawing runs from a \p1 or higher to \p0 or the end of the line. Its commands aren't words, so they go with
+            // the tags, and dialogue after it stays.
+            const auto dialogue = fields.mid(9).join(',');
+            static const QRegularExpression block(R"(\{[^}]*\})"), scale(R"(\\p(\d+))");
+            QString text;
+            bool drawing = false;
+            qsizetype from = 0;
+            for (auto it = block.globalMatch(dialogue); it.hasNext();) {
+                const auto tag = it.next();
+                if (!drawing) text += dialogue.mid(from, tag.capturedStart() - from);
+                for (auto p = scale.globalMatch(tag.captured()); p.hasNext();) drawing = p.next().captured(1).toInt() > 0;
+                from = tag.capturedEnd();
+            }
+            if (!drawing) text += dialogue.mid(from);
+            text.replace("\\N", "\n").replace("\\n", "\n").replace("\\h", " ");
+            if (text.trimmed().isEmpty()) continue;
             output << QString::number(++count) << fields[1] + " --> " + fields[2] << text << "";
         } else {
             const double a = qMax(0., timing->videoTime(start, start));

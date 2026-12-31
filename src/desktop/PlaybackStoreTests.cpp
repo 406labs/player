@@ -83,6 +83,16 @@ int main(int argc, char **argv) {
         CHECK(playing.generatedSubtitles().value(track.id).path == srt && playing.externalSubtitles == QStringList{srt});
         QSettings().clear();
     }
+    {
+        // Drawings in styled subtitles are shapes, not words, and dialogue after one stays.
+        const QByteArray ass = "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+            "Dialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,{\\p1}m 0 0 l 80 0 80 20 0 20{\\p0}Wait for me.\n"
+            "Dialogue: 0,0:00:03.00,0:00:04.00,Default,,0,0,0,,{\\an8\\p2}m 0 0 l 10 0 10 10\n"
+            "Dialogue: 0,0:00:05.00,0:00:06.00,Default,,0,0,0,,{\\i1}Come{\\i0} back\\Nsoon\n";
+        const auto cues = SubtitleTiming::parseSrt(SubtitleTiming::styledSource(ass, nullptr));
+        CHECK(cues.size() == 2 && cues[0].text.trimmed() == "Wait for me." && cues[0].start == 1);
+        CHECK(cues[1].text.trimmed() == "Come back\nsoon" && cues[1].start == 5);
+    }
     CHECK(!PlaybackStore::canRoundTrip("{"));
     CHECK(PlaybackStore::canRoundTrip(R"({"version":1,"position":4.1,"duration":20,"externalSubtitles":[],
         "syncByTrack":{"a":{"offset":0.3,"rate":1,"shifts":[{"start":2.5,"offset":0.2}]}},"future":{"k":1}})"));
