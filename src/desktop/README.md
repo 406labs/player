@@ -180,7 +180,7 @@ Choose a folder in **Settings → Video → Screenshots and clips**. By default,
 
 Hover over the timeline during playback or while paused. The ≈ marks an approximate keyframe or a frame from an earlier pointer position. Let the pointer settle to get a larger, accurately sought frame. Click to seek. Play, pause, volume, seeks, track and timing changes, and previous or next file actions show brief feedback at the top left. Click outside **Episodes** to dismiss it. In PiP, drag the video to move the window or drag any edge or corner to resize it. Leaving PiP restores the previous window state.
 
-Hold and drag the timeline to pause temporarily. Releasing it restores the prior playback state. A file left within five seconds of its end is marked watched and restarts at zero. Removing history keeps media and playback records.
+Hold and drag the timeline to pause temporarily. Releasing it restores the prior playback state. A file left within five seconds of its end is marked watched and restarts at zero. A jump to a part that’s missing, as when a download stopped, shows the last picture before it or returns to where you were, and never marks the file watched. Removing history keeps media and playback records.
 
 Under **Settings → Playback**, choose **Audio → When a track finishes** and **Video → When a video finishes** independently. Both start with your previous setting, or **Ask every time** for a new profile. Remembering a choice at the end of playback changes only that media type. Autoplay skips other media types and stops at the last matching file in the folder. Manual Previous and Next still navigate the whole folder.
 

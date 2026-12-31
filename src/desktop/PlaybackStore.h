@@ -56,6 +56,8 @@ struct GeneratedSubtitle {
 // Whether a file that ended here is missing its rest, as when a download stopped or a drive was unplugged. A whole file
 // can also end a little before its stated length, and further when a subtitle line runs past the picture and the sound.
 bool endedEarly(double seconds, double length);
+// The first place where an end isn't early.
+double earliestEnd(double length);
 
 struct PlaybackRecord {
     double position = 0;

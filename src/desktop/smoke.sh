@@ -294,8 +294,9 @@ printf '1\n00:00:00,000 --> 00:01:00,000\nSubtitle\n' | ffmpeg -loglevel error -
 # the first song are whole, though a subtitle line lasts 3 s longer, and a quiet start makes the song's estimate too long.
 mkdir -p "$tmp/Early/Songs"
 stop() { head -c $(($(wc -c < "$1") * 2 / 5)) "$1"; }
-ffmpeg -nostdin -loglevel error -f lavfi -i 'testsrc2=size=320x180:rate=24:duration=34' -c:v libx264 -preset ultrafast -crf 12 -g 12 \
-  -pix_fmt yuv420p "$tmp/Early/5 Whole.mkv"
+box='drawbox=x=110:y=40:w=100:h=100:t=fill:color'
+ffmpeg -nostdin -loglevel error -f lavfi -i "testsrc2=size=320x180:rate=24:duration=34,$box=red,$box=blue:enable='gte(t,12.5)'" \
+  -c:v libx264 -preset ultrafast -crf 12 -g 12 -pix_fmt yuv420p "$tmp/Early/5 Whole.mkv"
 ffmpeg -nostdin -loglevel error -i "$tmp/Early/5 Whole.mkv" -c copy -movflags +faststart "$tmp/whole.mp4"
 stop "$tmp/Early/5 Whole.mkv" > "$tmp/Early/2 Cut.mkv"
 stop "$tmp/whole.mp4" > "$tmp/Early/3 Cut.mp4"
@@ -313,6 +314,22 @@ stop "$tmp/Early/Songs/3 Whole.flac" > "$tmp/Early/Songs/2 Cut.flac"
 # Three episodes that are the same, to skip from one to the next.
 mkdir "$tmp/Outros"
 for episode in 1 2 3; do cp "$tmp/Season 2/Intro.mkv" "$tmp/Outros/$episode.mkv"; done
+# A download with its index at the start that stopped before its second chapter, and whole files to jump to the end of.
+mkdir -p "$tmp/Jumps/Whole"
+printf ';FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1\nSTART=0\nEND=20\ntitle=First\n[CHAPTER]\nTIMEBASE=1/1\nSTART=20\nEND=34\ntitle=Second\n' > "$tmp/chapters.txt"
+ffmpeg -nostdin -loglevel error -i "$tmp/Early/5 Whole.mkv" -f lavfi -i 'sine=f=440:d=34' -i "$tmp/chapters.txt" -map 0:v -map 1:a -map_chapters 2 \
+  -c:v copy -c:a aac -movflags +faststart "$tmp/Jumps/2 Whole.mp4"
+rm "$tmp/chapters.txt"
+stop "$tmp/Jumps/2 Whole.mp4" > "$tmp/Jumps/1 Cut.mp4"
+cp "$tmp/Jumps/2 Whole.mp4" "$tmp/Jumps/Whole/1 Sound.mp4"
+cp "$tmp/Early/5 Whole.mkv" "$tmp/Jumps/Whole/2 Silent.mkv"
+ffmpeg -nostdin -loglevel error -i "$tmp/Jumps/2 Whole.mp4" -t 1 -map 0:v -map 0:a -map_chapters -1 -c copy "$tmp/Jumps/Whole/3 Short.mp4"
+cp "$tmp/Early/1 Subtitle.mkv" "$tmp/Jumps/Whole/4 Longer.mkv"
+cp "$tmp/Early/Songs/3 Whole.flac" "$tmp/Jumps/Whole/6 Song.flac"
+cp "$tmp/Early/Songs/3 Whole.flac" "$tmp/Jumps/Whole/9 Last.flac"
+ffmpeg -nostdin -loglevel error -i "$tmp/Early/Songs/3 Whole.flac" -c copy "$tmp/Jumps/Whole/8 Song.mkv"
+ffmpeg -nostdin -loglevel error -i "$tmp/Early/Songs/3 Whole.flac" -c:a aac "$tmp/Jumps/Whole/7 Song.m4a"
+cp "$tmp/Jumps/2 Whole.mp4" "$tmp/Jumps/Whole/5 Last.mp4"
 # A video followed by a song in one folder.
 mkdir "$tmp/Loudness/Mixed"
 ffmpeg -nostdin -loglevel error -i "$tmp/Loudness/Episode 1.mkv" -c:v copy -c:a aac "$tmp/Loudness/Mixed/01.mp4"
