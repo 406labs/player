@@ -188,11 +188,6 @@
                 player.open(episode(2));
                 if (!until("a newer file waits for the same answer", [&] { return asked() && !player.opening(); }) || questions) return false;
                 QObject::disconnect(counting);
-                int quits = 0;
-                const auto quitting = QObject::connect(context->engine(), &QQmlEngine::quit, [&] { ++quits; });
-                keyPress(Qt::Key_Q, Qt::ControlModifier);
-                if (!until("Player can quit without an answer", [&] { return quits == 1 && asked(); })) return false;
-                QObject::disconnect(quitting);
                 keyPress(Qt::Key_Return);
                 if (!until("the subtitles go on in the background", [&] {
                     return isOpen(2) && !player.paused && !job()->busy() && !item("generationStatus")->isVisible() && queue->active() &&

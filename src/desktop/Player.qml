@@ -975,7 +975,7 @@ FocusScope {
         enabled: Qt.platform.os !== "osx" && !root.keysBlocked
         onActivated: root.Window.window.close()
     }
-    Shortcut { sequence: "Ctrl+Q"; onActivated: Qt.quit() }
+    QuitKey {}
     Shortcut { sequence: "Ctrl+E"; enabled: root.loaded && !root.compact && !root.keysBlocked && !next.visible; onActivated: root.showEpisodes = !root.showEpisodes }
     Shortcut { objectName: "togglePlayback"; sequence: "F8"; autoRepeat: false; enabled: root.canControl; onActivated: playback.togglePause() }
     Keys.onPressed: event => {

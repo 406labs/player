@@ -70,12 +70,10 @@ PanelPopup {
         Accessible.description: panel.summary
         // A modal popup takes the keys before the window's shortcuts.
         Keys.onPressed: event => {
-            const quit = event.key === Qt.Key_Q && event.modifiers === Qt.ControlModifier
-            if (!quit && event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter) return
+            if (event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter) return
             event.accepted = true
             if (event.isAutoRepeat) return
-            if (quit) Qt.quit()
-            else if (stop.activeFocus) openSubtitles.stop()
+            if (stop.activeFocus) openSubtitles.stop()
             else if (closer.activeFocus) openSubtitles.stay()
             else openSubtitles.keep()
         }
