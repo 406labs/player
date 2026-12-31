@@ -147,7 +147,8 @@
                     int white = 0;
                     for (int x = int(area.left()); x < int(area.right()); x += 2) {
                         const auto pixel = im.pixelColor(x, y);
-                        if (pixel.red() > 220 && pixel.green() > 220 && pixel.blue() > 220) ++white;
+                        // Small text in picture in picture blends into the picture at its edges.
+                        if (pixel.red() > 180 && pixel.green() > 180 && pixel.blue() > 180) ++white;
                     }
                     if (white >= 3) return double(y);
                 }
@@ -419,14 +420,17 @@
             }
             player.chooseSecondTrack(trackId("es"));
             if (!until("the sidecar is the second subtitle again, with its fix on offer", [&] {
-                return player.secondSubtitleId() == trackId("es") && second->fixStateValue() == 1 && fix->isVisible();
+                // Shown from its copy, so the fix below is the only thing that changes the track.
+                return player.secondSubtitleId() == trackId("es") && second->fixStateValue() == 1 && fix->isVisible()
+                    && mpvTrack("secondary-sid") != "no" && mpvTrack("secondary-sid").toInt() != trackId("es");
             }, nullptr, 60000)) return false;
+            const auto copyShown = mpvTrack("secondary-sid");
             click(fix, .5);
             // The copy is written and added without making the window wait for mpv, and the fix
             // is saved and announced only once mpv shows it.
             {
                 const auto saved = PlaybackStore().load(late).subtitleTiming(sidecarKey);
-                if (mpvTrack("secondary-sid") != originalSecond || second->fixStateValue() != 1 || saved.offset != 0 || saved.rate != 1) {
+                if (mpvTrack("secondary-sid") != copyShown || second->fixStateValue() != 1 || saved.offset != 0 || saved.rate != 1) {
                     qCritical("FAIL applying a fix waits for mpv to show it before saving it, not while the click is handled");
                     return false;
                 }
