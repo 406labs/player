@@ -16,6 +16,8 @@ Rectangle {
     // The model knows before the rows load, so opening a full History never flashes the empty one.
     readonly property bool empty: visible && historyModel.empty
     function takeFocus() { emptyScreen.item ? emptyScreen.item.takeFocus() : search.forceActiveFocus() }
+    // The start screen still covers everything.
+    property bool arriving: false
     signal playFile(string path)
     signal settingsRequested()
     signal updatesRequested()
@@ -221,7 +223,7 @@ Rectangle {
         width: home.width; barHeight: bar.height; compact: home.compact
         // Reuse the heading's space so the search field and files don't jump.
         height: !visible ? 0 : pinnedTitle.visible ? page.headerPadding + titleRow.implicitHeight + heading.spacing : implicitHeight
-        canAnnounce: home.canAnnounce
+        canAnnounce: home.canAnnounce && !home.arriving
         onReview: home.updatesRequested()
     }
     Item {
@@ -439,7 +441,9 @@ Rectangle {
                                 onClicked: { search.clear(); search.forceActiveFocus() }
                             }
                             cursorDelegate: Rectangle { width: 2; color: home.accent; visible: search.activeFocus && search.cursorVisible }
-                            Keys.onEscapePressed: { clear(); focus = false }
+                            Keys.onEscapePressed: { clear(); focus = home.arriving }
+                            // What someone types blindly is for here. Nothing opens or moves on before they see it.
+                            Keys.onPressed: event => event.accepted = home.arriving && [Qt.Key_Return, Qt.Key_Enter, Qt.Key_Tab, Qt.Key_Backtab].includes(event.key)
                             // Says how it went once, when nothing more is coming.
                             readonly property string outcome: activeFocus && home.filtering && home.mediaFilter !== 2 && !historyLines.working ? historyLines.summary : ""
                             onOutcomeChanged: if (outcome && Accessible.announce) Accessible.announce(outcome)
@@ -927,6 +931,8 @@ Rectangle {
     Rectangle {
         id: opening
         objectName: "historyOpening"
+        // Over the start screen too.
+        z: 101
         visible: home.opening.length > 0
         anchors { horizontalCenter: parent.horizontalCenter; bottom: removal.visible ? removal.top : parent.bottom }
         anchors.bottomMargin: removal.visible ? 8 : removal.anchors.bottomMargin

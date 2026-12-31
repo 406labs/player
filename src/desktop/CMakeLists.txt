@@ -344,8 +344,12 @@ if(BUILD_TESTING)
         find_package(Qt6 REQUIRED COMPONENTS GuiPrivate)
         target_link_libraries(startup-tests PRIVATE Qt6::GuiPrivate)
     endif()
+    qt_add_resources(startup-tests screen PREFIX "/" FILES StartScreen.qml)
     add_test(NAME startup COMMAND startup-tests)
-    set_tests_properties(startup PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    set_tests_properties(startup PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
+    # Most graphics cards on Windows and Linux have Qt draw like this.
+    add_test(NAME startup-own-thread COMMAND startup-tests)
+    set_tests_properties(startup-own-thread PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QSG_RENDER_LOOP=threaded" TIMEOUT 120)
 endif()
 add_executable(player-qt main.cpp AppIcon.cpp Playback.cpp Playback.h PictureTaker.h MediaFile.cpp MediaFile.h DriveQuestion.h DriveStream.cpp DriveStream.h HeldRequests.h DelayedSettings.h PlaybackErrors.cpp PlaybackErrors.h History.cpp History.h Navigation.cpp Navigation.h ABLoop.cpp ABLoop.h
     DesktopMedia.cpp DesktopMedia.h DesktopMenus.cpp DesktopMenus.h MenuBarStrip.cpp MenuBarStrip.h EditCommands.cpp EditCommands.h SingleInstance.cpp SingleInstance.h Startup.cpp Startup.h Quitting.h QuitKey.h
@@ -366,7 +370,7 @@ qt_add_resources(player-qt ui PREFIX "/" FILES Player.qml AudioPresentation.qml 
     update/stage-mac.sh update/relaunch-mac.sh update/windows.ps1 update/windows-msi.ps1 update/install-deb.sh update/install-appimage.sh
     ClipDrawer.qml SubtitleSyncPanel.qml SyncDrawer.qml SyncAdjustments.qml DriftControls.qml WaveTimeline.qml WaveControls.qml SyncButton.qml CueRow.qml LineRow.qml HistoryLines.qml PanelPopup.qml
     Timeline.qml Tools.qml Episodes.qml PipHandles.qml History.qml Navigation.qml Preferences.qml Shortcuts.qml UpdatesPage.qml
-    OnDemand.qml KeyNames.qml PlaybackMenu.qml QuitKey.qml
+    OnDemand.qml KeyNames.qml PlaybackMenu.qml QuitKey.qml StartScreen.qml
     WhatsNew.qml RELEASES.md
     InterfaceStyle.qml ControllerRail.qml AppearancePage.qml ControllerPage.qml
     VideoPage.qml AudioPage.qml EqualizerPresets.qml EqualizerBands.qml EqualizerDialog.qml DefaultPlayerCard.qml CompletionChoice.qml TrackChoice.qml RestoreDefaults.qml

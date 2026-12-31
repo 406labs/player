@@ -37,6 +37,9 @@ class History final : public QObject {
     Q_OBJECT
     Q_PROPERTY(QVariantList groups READ groups NOTIFY changed)
     Q_PROPERTY(bool empty READ empty NOTIFY changed)
+    // How many folders the cards still wait for, and whether one of the others has something to play.
+    Q_PROPERTY(int reading READ reading NOTIFY changed)
+    Q_PROPERTY(bool usable READ usable NOTIFY changed)
     // The video the Play/Pause key continues with. While it's gone, History notices when it comes back.
     Q_PROPERTY(QString followed MEMBER followed)
     Q_PROPERTY(QString removedName READ removedName NOTIFY removalChanged)
@@ -92,6 +95,8 @@ public:
     bool loading(const QString &folder) const {
         return unannounced.contains(folder) || (folders.contains(folder) && folders[folder].loading);
     }
+    int reading() const;
+    bool usable() const;
     // While History is on screen, notice drives being plugged in or unplugged.
     Q_INVOKABLE void setWatching(bool enabled);
     // Points History at a moved folder if that holds at least one of its files, and tells whether it does.

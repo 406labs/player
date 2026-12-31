@@ -886,7 +886,14 @@ int main(int argc, char **argv) {
 #ifdef Q_OS_MACOS
     if (args.isSet("continue-last")) early = false;
 #endif
-    Startup startup(*window);
+    engine.addImageProvider("mark", new StartMark);
+    std::unique_ptr<QQuickItem> startScreen;
+    if (early) {
+        QQmlComponent screen(&engine, QUrl("qrc:/StartScreen.qml"));
+        startScreen.reset(qobject_cast<QQuickItem *>(screen.create()));
+        if (!startScreen) qWarning().noquote() << screen.errorString();
+    }
+    Startup startup(*window, std::move(startScreen));
     QQmlComponent component(&engine);
     component.loadUrl(QUrl("qrc:/Player.qml"), early ? QQmlComponent::Asynchronous : QQmlComponent::PreferSynchronous);
     // The cards need their folders. Reading those begins before there are cards, but the first picture comes first.
@@ -926,6 +933,8 @@ int main(int argc, char **argv) {
     // A media key can leave a video while another app is in front.
     QObject::connect(&openSubtitles, &OpenSubtitles::askingChanged, &desktopMedia, [&] { if (openSubtitles.asking()) desktopMedia.bringForward(); });
     std::unique_ptr<DesktopMenus> menus;
+    // A video that arrived meanwhile comes first.
+    const bool arrived = app.hasFile();
     if (!smoke) {
         menus = std::make_unique<DesktopMenus>(*window, *ui, player);
         app.attach(player, *window);
@@ -961,7 +970,7 @@ int main(int argc, char **argv) {
     if (offscreen) return quit(neverSilent([&] {
         return runSmoke(context, surface, *control, *window, *ui, player, args.value("capture"), soakSeconds, benchmark);
     }));
-    if (window->isVisible()) startup.handOver();
+    if (window->isVisible()) startup.handOver(arrived ? nullptr : ui->findChild<QQuickItem *>("historyHome"));
     else shell.showWindow();
     if (args.isSet("settings")) QMetaObject::invokeMethod(ui, "openSettings");
     if (presentationTest) return quit(neverSilent([&] { return runPresentationSmoke(*window, *ui, player); }));
