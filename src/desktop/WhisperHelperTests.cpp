@@ -15,9 +15,14 @@ int main(int argc, char **argv) {
     CHECK(app.arguments().size() == 2);
     QTemporaryDir dir;
     CHECK(dir.isValid());
-    const auto probe = [&](QByteArray request, const QString &expected) {
+    const auto probe = [&](QByteArray request, const QString &expected, const QString &variants = {}) {
         QProcess child;
         child.setWorkingDirectory(dir.path());
+        if (!variants.isNull()) {
+            auto environment = QProcessEnvironment::systemEnvironment();
+            environment.insert("PLAYER_GGML_CPU_DIR", variants);
+            child.setProcessEnvironment(environment);
+        }
         child.start(app.arguments().at(1), QStringList{});
         if (!child.waitForStarted()) return false;
         child.write(request);
@@ -48,6 +53,8 @@ int main(int argc, char **argv) {
     QTemporaryDir empty;
     const auto [missingCode, missingOut, missingErr] = version(empty.path());
     CHECK(missingCode == 1 && missingErr.contains("No CPU backend"));
+    // Player tells the user to reinstall, instead of blaming their model.
+    CHECK(probe(R"({"action":"probe","model":"missing.bin"})", "missing", empty.path()));
     // A processor that only runs the baseline still works.
     QTemporaryDir baseline;
     const auto variants = QDir(QFileInfo(app.arguments().at(1)).dir().filePath("whisper-cpu"));

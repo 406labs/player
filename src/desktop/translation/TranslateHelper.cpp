@@ -211,7 +211,7 @@ int main(int argc, char **argv) {
     const bool version = app.arguments().value(1) == "--version";
     if (!CpuBackend::load("translate")) {
         std::fprintf(stderr, "No CPU backend in %s\n", qPrintable(QDir::toNativeSeparators(CpuBackend::searched())));
-        return version ? 1 : fail("backend");
+        return version ? 1 : fail("missing");
     }
     if (version) {
         std::printf("Player Translate llama.cpp 1.2.0 (CPU: %s)\n", CpuBackend::features().c_str());
