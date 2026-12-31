@@ -117,13 +117,19 @@
                 if (!stops(name)) return false;
             }
 
-            // A video that ends while the window is busy has paused before Player hears of it. Going back then shows that too.
+            // A video that ends while the window is busy has paused before Player hears of it. Going back then plays on, and shows that.
             if (!plays(file("Show/Show S01E02.mkv"), 5)) return false;
             player.seek(player.duration - 1);
             if (!until("a video plays up to its end", [&] { return !player.paused && player.position > player.duration - .95; })) return false;
             keepBusy();
             player.skip(-10);
-            if (!stops("going back as a video ends shows that it stopped")) return false;
+            if (!until("going back as a video ends plays on", [&] {
+                return !player.paused && !shown.paused && shown.inhibitSleep() && !is("pause") && player.position > player.duration - 9.5 && player.position < player.duration - 5;
+            })) {
+                qCritical() << "FAIL going back as a video ends plays on: mpv" << is("pause") << "Player" << player.paused << "the system" << shown.paused
+                            << "display kept awake" << shown.inhibitSleep() << player.position;
+                return false;
+            }
 
             // To show the next frame, mpv plays until then and pauses again. Whatever comes after the step can meet it
             // before, during or after that. At this speed, a frame lasts 167 ms.
