@@ -87,7 +87,10 @@ QStringList whereStuck([[maybe_unused]] qint64 program) {
     const auto own = QString::number(QCoreApplication::applicationPid());
     QProcess list;
 #ifdef Q_OS_WIN
-    list.start("powershell", {"-NoProfile", "-Command", "Get-CimInstance Win32_Process -Filter 'ParentProcessId=" + own + "' | ForEach-Object {"
+    // By its full path, as Player starts it. Its folder isn't in every computer's PATH.
+    wchar_t system[MAX_PATH]{};
+    GetSystemDirectoryW(system, MAX_PATH);
+    list.start(QString::fromWCharArray(system) + "/WindowsPowerShell/v1.0/powershell.exe", {"-NoProfile", "-Command", "Get-CimInstance Win32_Process -Filter 'ParentProcessId=" + own + "' | ForEach-Object {"
         " '{0} " + own + " {1:f0}s {2}' -f $_.ProcessId, ((Get-Date) - $_.CreationDate).TotalSeconds, $_.CommandLine }"});
 #else
     list.start("ps", {"-axww", "-o", "pid=,ppid=,etime=,args="});
@@ -101,6 +104,8 @@ QStringList whereStuck([[maybe_unused]] qint64 program) {
         lines << "process " + program[0] + " has been running for " + program.mid(2).join(' ');
         for (const auto &thread : whereStuck(program[0].toLongLong())) lines << "  " + thread;
     }
-    return lines.isEmpty() ? QStringList{"no program is running"} : lines;
+    if (!lines.isEmpty()) return lines;
+    const auto error = QString::fromLocal8Bit(list.readAllStandardError()).simplified();
+    return {error.isEmpty() ? "no program is running" : "can’t list the programs: " + error};
 }
 }
