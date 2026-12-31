@@ -1198,6 +1198,7 @@ void Playback::reach(double seconds) {
     unproven = active->wentOn = false;
     // The file has grown since.
     if (seconds > cutAt + .5) cutAt = -1;
+    if (!endedEarly(seconds, duration)) endMissing = false;
 }
 void Playback::observePosition(double seconds, bool answer) {
     if (scrubbing || !played(seconds)) return;
@@ -1367,7 +1368,7 @@ void Playback::releaseFrame() {
 }
 void Playback::resetMedia(const QString &opening) {
     settledPosition();
-    save();
+    save(true);
     restoreDecoder();
     decoderSeek = DecoderSeek::No;
     decoderTimeout.stop();
@@ -1399,7 +1400,7 @@ void Playback::resetMedia(const QString &opening) {
     subtitles = true;
     position = duration = audioDelay = subtitleDelay = 0;
     sentTo = reached = cutAt = -1;
-    unproven = playOn = false;
+    unproven = playOn = endMissing = false;
     file.clear();
     media = {};
     streams.clear();
@@ -1624,10 +1625,11 @@ void Playback::fileLoaded(std::optional<double> blendStart) {
     if (active->outputLost) outputSettling.start();
     emit changed();
 }
-void Playback::save() {
+void Playback::save(bool leaving) {
     if (!loaded) return;
     // A jump close to the end doesn't make the file watched before mpv has shown or played something there.
-    record.updateProgress(unproven && !endedEarly(position, duration) ? reached : position, duration);
+    const bool undecided = unproven && !endedEarly(position, duration) && (!leaving || checkingEnd || endMissing);
+    record.updateProgress(undecided ? reached : position, duration);
     if (!store.save(file, record)) fail(tr("Could not save playback progress."));
     emit progressSaved(file, record.percent());
     history.updateProgress(file, record.position, record.duration > 0 ? record.duration : duration,
@@ -1712,6 +1714,7 @@ void Playback::endChecked(bool whole) {
     emit changed();
 }
 void Playback::endReached(bool early) {
+    endMissing = early;
     if (!early) unproven = false;
     if (unproven) {
         // Nothing is at the jump's target, so playback continues where it was before, or from the start if the file

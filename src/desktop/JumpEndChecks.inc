@@ -219,9 +219,8 @@
                 });
                 const std::unique_ptr<mpv_handle, void (*)(mpv_handle *)> watcher(mpv_create_weak_client(player.handle(), "late"), mpv_destroy);
                 mpv_hook_add(watcher.get(), 0, "on_load", 0);
-                const auto openLate = [&](const QString &name) {
+                const auto playsLate = [&](const QString &name) {
                     const auto path = folder.filePath(name).toUtf8();
-                    player.openAt(folder.filePath(name), 10);
                     return until("a video on a slow drive plays", [&] {
                         while (const auto *event = mpv_wait_event(watcher.get(), 0)) {
                             if (event->event_id == MPV_EVENT_NONE || event->event_id == MPV_EVENT_SHUTDOWN) break;
@@ -235,7 +234,8 @@
                 for (const auto &jump : {std::pair(QString("2 Whole.mp4"), 20.), {cut, 20.}, {QString("2 Whole.mp4"), 31.}, {cut, 31.}}) {
                     const auto name = jump.first;
                     const double target = jump.second;
-                    if (!openLate(name)) return false;
+                    player.openAt(folder.filePath(name), 10);
+                    if (!playsLate(name)) return false;
                     held = true;
                     player.seek(target);
                     QElapsedTimer waited;
@@ -254,6 +254,32 @@
                     } else if (!until("the jump lands once the drive answers", [&] {
                         return player.title == name && !player.paused && engineTime() > target + .2 && player.position > target + .2 && player.position < target + 3;
                     })) return false;
+                }
+                // Whoever leaves before the drive has answered jumped to the end on purpose. That counts, but not in a file
+                // that has already turned out to have nothing there.
+                for (const bool missing : {false, true}) {
+                    const QString name = missing ? cut : "2 Whole.mp4", next = missing ? "2 Whole.mp4" : cut;
+                    PlaybackStore store;
+                    auto record = saved(name);
+                    record.updateProgress(3, 34);
+                    store.save(folder.filePath(name), record);
+                    player.openAt(folder.filePath(name), 10);
+                    if (!playsLate(name)) return false;
+                    if (missing) {
+                        player.seek(20);
+                        if (!returns("the first jump", 10, 13, false)) return false;
+                    }
+                    held = true;
+                    player.seek(31);
+                    player.openAt(folder.filePath(next), 10);
+                    if (!until("another video opens during the jump", [&] { return player.title == next; })) return false;
+                    const auto left = saved(name);
+                    held = false;
+                    if (left.watched() == missing) {
+                        qCritical() << "FAIL a jump close to the end counts when the file is left" << name << left.position << "of" << left.duration;
+                        return false;
+                    }
+                    if (!playsLate(next)) return false;
                 }
                 player.showHistory();
             }

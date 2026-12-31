@@ -872,7 +872,7 @@ int main(int argc, char **argv) {
     std::thread(JobFolder::removeAbandoned).detach();
     QObject::connect(&app, &QCoreApplication::aboutToQuit, &player, [&player] {
         player.settledPosition();
-        player.save();
+        player.save(true);
     });
     // Everything is saved by now. The next Player may start at once, even while this one is still cleaning up.
     const auto quit = [&instance](int code) {

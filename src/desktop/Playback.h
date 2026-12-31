@@ -152,7 +152,8 @@ public:
     // Either can be dismissed.
     QString outputNotice() const;
     Q_INVOKABLE void dismissOutputNotice();
-    void save();
+    // A jump close to the end that nobody waited for counts when the file is left, unless the file is known to end early.
+    void save(bool leaving = false);
     Q_INVOKABLE void chooseFile();
     // The smoke test answers for the system's file dialog.
     std::function<QString()> mediaChooser;
@@ -443,6 +444,8 @@ private:
     bool playOn = false;
     // Where the file turned out to stop before its stated length, or negative.
     double cutAt = -1;
+    // Nothing was found near its stated end.
+    bool endMissing = false;
     bool seekInProgress() const { return scrubbing || seekTimeout.isActive(); }
     void cancelScrubAndSeek();
     void previewScrub();
