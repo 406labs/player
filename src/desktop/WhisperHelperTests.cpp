@@ -1,5 +1,6 @@
 #include "WhisperProtocol.h"
 #include "CpuFeatures.h"
+#include "WorkThreads.h"
 #include <QCoreApplication>
 #include <QFile>
 #include <QFileInfo>
@@ -31,12 +32,15 @@ int main(int argc, char **argv) {
                !QFile::exists(dir.filePath("result.srt"));
     };
     // --version names the CPU features the engine runs with, so a report says which code ran.
+    // The second line is the number of threads a job would use on this computer.
     const auto version = [&](const QString &program) {
         QProcess child;
         child.start(program, QStringList{"--version"});
         child.waitForFinished(30000);
-        return std::tuple{child.exitStatus() == QProcess::NormalExit ? child.exitCode() : -1,
-                          QString::fromUtf8(child.readAllStandardOutput()).trimmed(),
+        const auto lines = QString::fromUtf8(child.readAllStandardOutput()).trimmed().split('\n');
+        const bool counted = child.exitCode() != 0 || lines.value(1).trimmed() == QString::fromStdString(WorkThreads::describe(4));
+        return std::tuple{child.exitStatus() == QProcess::NormalExit && counted ? child.exitCode() : -1,
+                          lines.first().trimmed(),
                           QString::fromUtf8(child.readAllStandardError())};
     };
     static const QRegularExpression named(R"(^Player Whisper .+ \(CPU: ([A-Z0-9_ ]+)\)$)");

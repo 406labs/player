@@ -309,8 +309,8 @@ APPIMAGE_EXTRACT_AND_RUN=1 "$work/linuxdeploy" --appdir "$app" --deploy-deps-onl
     --library "$lib/libssl.so.3" --library "$lib/libcrypto.so.3" \
     --library "$lib/libjack.so.0" --library "$lib/libusb-1.0.so.0"
 # Each helper must still find its engine and load a CPU variant after linuxdeploy moved things.
-"$app/usr/bin/player-whisper" --version | grep -F "(CPU: "
-"$app/usr/bin/player-translate" --version | grep -F "(CPU: "
+"$app/usr/bin/player-whisper" --version | grep -F -e "(CPU: " -e "Threads: "
+"$app/usr/bin/player-translate" --version | grep -F -e "(CPU: " -e "Threads: "
 doc=$app/usr/share/doc
 mkdir -p "$doc"/{player,mpv,ffmpeg,dav1d,libplacebo,libdisplay-info,chromaprint,librist,libjxl,highway,libva}
 cp "$here/../../LICENSE" "$build/whisper-LICENSE.txt" "$build/translate-LICENSE.txt" "$build/language-LICENSE.txt" "$doc/player/"

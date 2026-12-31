@@ -3,6 +3,7 @@
 #include "SpokenLanguages.h"
 #include "TranscriptionLanguage.h"
 #include "WhisperListener.h"
+#include "WorkThreads.h"
 
 #include <ggml-backend.h>
 #include <QCryptographicHash>
@@ -76,6 +77,9 @@ const Model *identify(QFile &file) {
     return nullptr;
 }
 
+// How many threads work on the main processor. A job that only runs there can get more (WorkThreads.h).
+int threads = 4;
+
 using Context = std::unique_ptr<whisper_context, decltype(&whisper_free)>;
 using State = std::unique_ptr<whisper_state, decltype(&whisper_free_state)>;
 
@@ -137,8 +141,8 @@ TranscriptionLanguage::Decision detect(whisper_context *context, const std::vect
     for (int second : positions(int(audio.size() / WHISPER_SAMPLE_RATE))) {
         const int start = second * WHISPER_SAMPLE_RATE;
         const int length = std::min(WHISPER_CHUNK_SIZE * WHISPER_SAMPLE_RATE, int(audio.size()) - start);
-        if (whisper_pcm_to_mel_with_state(context, state.get(), audio.data() + start, length, 4)) return {};
-        const int id = whisper_lang_auto_detect_with_state(context, state.get(), 0, 4, scores.data());
+        if (whisper_pcm_to_mel_with_state(context, state.get(), audio.data() + start, length, threads)) return {};
+        const int id = whisper_lang_auto_detect_with_state(context, state.get(), 0, threads, scores.data());
         if (id < 0) return {};
         votes.append({QString::fromLatin1(whisper_lang_str(id)), scores[id]});
     }
@@ -148,7 +152,7 @@ TranscriptionLanguage::Decision detect(whisper_context *context, const std::vect
 // How likely each language is for the sound a state has just encoded. That costs one short step.
 SpokenLanguages::Chances languagesIn(whisper_context *context, whisper_state *state) {
     const auto start = whisper_token_sot(context);
-    if (whisper_decode_with_state(context, state, &start, 1, 0, 4)) return {};
+    if (whisper_decode_with_state(context, state, &start, 1, 0, threads)) return {};
     const float *logits = whisper_get_logits_from_state(state);
     SpokenLanguages::Chances result(size_t(whisper_lang_max_id()) + 1);
     // Older vocabularies end before the last language.
@@ -195,7 +199,7 @@ int decode(whisper_context *context, const std::vector<float> &audio, const QByt
     auto params = whisper_full_default_params(WHISPER_SAMPLING_BEAM_SEARCH);
     params.language = language.constData();
     params.translate = false;
-    params.n_threads = 4;
+    params.n_threads = threads;
     params.n_max_text_ctx = 0;
     params.temperature = 0;
     params.temperature_inc = .2f;
@@ -255,8 +259,8 @@ public:
 private:
     SpokenLanguages::Chances hear(const float *samples, int count) {
         SpokenLanguages::Chances result;
-        if (state && count > 0 && !whisper_pcm_to_mel_with_state(context, state.get(), samples, count, 4) &&
-            !whisper_encode_with_state(context, state.get(), 0, 4)) result = languagesIn(context, state.get());
+        if (state && count > 0 && !whisper_pcm_to_mel_with_state(context, state.get(), samples, count, threads) &&
+            !whisper_encode_with_state(context, state.get(), 0, threads)) result = languagesIn(context, state.get());
         // Nobody knows, which isn't the same as not having listened.
         if (result.empty()) result.resize(size_t(whisper_lang_max_id()) + 1);
         return result;
@@ -308,7 +312,7 @@ Segments separate(whisper_context *context, const std::vector<float> &audio, con
     for (const auto &run : runs) lines += run.lines;
     try {
         Segments annotated;
-        WhisperListener listener(context, audio, tuning["speakerMargin"].toDouble(4));
+        WhisperListener listener(context, audio, tuning["speakerMargin"].toDouble(4), threads);
         for (const auto &run : runs) {
             auto part = run.lines;
             listener.setLanguage(run.language);
@@ -486,6 +490,7 @@ int run(const QJsonObject &job) {
     }
     if (!ctx || file.incomplete || !whisper_is_multilingual(ctx.get())) return fail("model");
     send({{"event", "ready"}, {"family", model->family}, {"backend", params.use_gpu ? "metal" : "cpu"}});
+    if (!params.use_gpu) threads = WorkThreads::choose(WorkThreads::find(), threads);
     if (!probe) return transcribe(ctx.get(), language, job);
     send({{"event", "done"}, {"digest", QString::fromLatin1(digest)}});
     return 0;
@@ -501,6 +506,7 @@ int main(int argc, char **argv) {
     }
     if (version) {
         std::printf("Player Whisper %s (CPU: %s)\n", whisper_version(), CpuBackend::features().c_str());
+        std::printf("%s\n", WorkThreads::describe(threads).c_str());
         return 0;
     }
     whisper_log_set([](ggml_log_level, const char *, void *) {}, nullptr);

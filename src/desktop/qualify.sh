@@ -48,8 +48,8 @@ case "$platform" in
             done
         fi
         dpkg-deb -x "$out"/*.deb "$out/extracted"
-        "$out/extracted/usr/bin/player-whisper" --version | grep -F "(CPU: "
-        "$out/extracted/usr/bin/player-translate" --version | grep -F "(CPU: "
+        "$out/extracted/usr/bin/player-whisper" --version | grep -F -e "(CPU: " -e "Threads: "
+        "$out/extracted/usr/bin/player-translate" --version | grep -F -e "(CPU: " -e "Threads: "
         grep -Fq llama.cpp "$out/extracted/usr/share/doc/player/copyright"
         grep -Fq whisper.cpp "$out/extracted/usr/share/doc/player/copyright"
         test_command=(xvfb-run -a bash "$here/smoke.sh" "$out/extracted/usr/bin/player")
