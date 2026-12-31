@@ -58,6 +58,7 @@ private:
     unsigned restart();
     void update();
     bool correct(const EpisodeAudio::Segment &segment);
+    bool waits(const EpisodeAudio::Segment &segment) const;
     void maintain(bool clearAll);
     bool visible(const EpisodeAudio::Segment &segment) const;
     EpisodeAudio::Span range(const EpisodeAudio::Segment &segment) const;

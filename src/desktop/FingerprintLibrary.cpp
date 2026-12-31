@@ -163,7 +163,7 @@ static Theme readTheme(const QString &file) {
         for (const auto &p : object["places"].toArray()) {
             const auto place = p.toObject();
             m.places.append({decodeSpan(place["span"]),place["bits"].toDouble(32),place["strong"].toBool(),
-                             decodeSpan(place["edges"]),place["settled"].toBool()});
+                             decodeSpan(place["edges"]),place["settled"].toBool(),place["rules"].toInt()});
             if (!within(m.places.last().span,m.source.duration)) return {};
         }
         if (!valid(m.source) || m.places.isEmpty()) return {};
@@ -183,7 +183,7 @@ static bool writeTheme(const Theme &theme) {
         QJsonArray places;
         for (const auto &p : m.places)
             places.append(QJsonObject{{"span",encode(p.span)},{"bits",p.bits},{"strong",p.strong},
-                                      {"edges",encode(p.exact)},{"settled",p.compared}});
+                                      {"edges",encode(p.exact)},{"settled",p.compared},{"rules",p.rules}});
         object.insert("places",places);
         members.append(object);
     }

@@ -36,6 +36,7 @@ struct Place {
     bool strong = true;
     Span exact;          // After looking at the picture. Empty before that.
     bool compared = false; // Whether that included the picture of other episodes, or none of them could help.
+    int rules = 0;       // The edgeRules it was compared with.
 };
 struct Member {
     Recording source;

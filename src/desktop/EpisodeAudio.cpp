@@ -7,6 +7,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QScopeGuard>
+#include <QSet>
 #include <algorithm>
 #include <cmath>
 #ifdef Q_OS_WIN
@@ -176,23 +177,33 @@ public:
     }
 
     // Where a segment starts and ends by its picture. Its sound gives both only to within a few seconds. room is what the
-    // segments next to it leave.
+    // segments next to it leave. When it was compared before, this only looks once more at an edge that still has the time
+    // from the sound. That reads no other episode.
     struct Exact { Span span; bool compared = false; };
     std::optional<Exact> exact(const Print &subject, const Search::Found &found, Span room, Library &library) const {
         const auto &source = subject.source;
         const auto &place = found.theme->member(source)->places[found.place];
-        // The other episodes with this segment.
+        const bool again = place.compared;
+        constexpr int enough = 3;
+        // The other episodes with this segment. The fingerprints of some may not be saved any longer.
         struct Other { const Print *print; double later; };
         QList<Other> others;
+        const auto key = [](const Recording &r) {
+            return r.episode.known() ? QString("%1.%2").arg(r.episode.season).arg(r.episode.number) : r.sound();
+        };
+        QSet<QString> missing;
         for (const auto &member : found.theme->members) {
             const auto print = std::find_if(library.prints.cbegin(),library.prints.cend(),[&](const Print &p) { return p.source.sameFile(member.source); });
-            if (print == library.prints.cend() || sameEpisode(*print,subject)) continue;
+            const bool gone = print == library.prints.cend();
+            if (gone ? key(member.source) == key(source) : sameEpisode(*print,subject)) continue;
             for (const auto &p : member.places) {
                 if (qAbs(p.span.first/member.source.duration-place.span.first/source.duration) > samePlace) continue;
+                if (gone) { missing.insert(key(member.source)); continue; }
                 std::optional<double> later;
                 for (const auto &a : subject.parts)
                     for (const auto &b : print->parts) if (!later) later = laterBy(a,b,place.span,p.span.first-place.span.first);
-                if (later) others.append({&*print,*later});
+                if (!later) continue;
+                others.append({&*print,*later});
             }
         }
         std::stable_sort(others.begin(),others.end(),[&](const Other &a, const Other &b) {
@@ -211,21 +222,42 @@ public:
                    r.sameFile(Recording::fromFile(r.path,r.track,r.duration));
         };
 
-        Exact result{found.span,true};
+        Exact result{again ? place.exact : found.span,true};
+        const auto open = [&](bool start) {
+            const double edge = start ? found.span.first : found.span.second;
+            return !fileEdge(edge,source.duration) && edge == (start ? result.span.first : result.span.second);
+        };
+        if (again) {
+            // With fewer episodes than there can have been the last time, an edge could get worse. So that waits.
+            // Another copy of the same episode was never compared, so it doesn't count.
+            const auto episodes = [&](const auto &counts) {
+                QList<const Print *> all;
+                for (const auto &other : std::as_const(others))
+                    if (all.size() < enough && counts(other) && std::none_of(all.cbegin(),all.cend(),[&](const Print *p) {
+                            return sameEpisode(*p,*other.print);
+                        })) all.append(other.print);
+                return all.size();
+            };
+            for (const auto &other : std::as_const(others)) missing.remove(key(other.print->source));
+            const auto all = qMin<qsizetype>(enough,episodes([](const Other &) { return true; })+missing.size());
+            for (const bool start : {true,false})
+                if (open(start) && episodes([&](const Other &other) {
+                        return saved(other,start ? found.span.first : found.span.second,start).has_value();
+                    }) < all) return std::nullopt;
         // Nothing more to learn than the last time.
-        if (place.exact.second && std::none_of(others.cbegin(),others.cend(),[&](const Other &other) {
+        } else if (place.exact.second && std::none_of(others.cbegin(),others.cend(),[&](const Other &other) {
             return readable(other.print->source) || ((fileEdge(found.span.first,source.duration) || saved(other,found.span.first,true)) &&
                                                        (fileEdge(found.span.second,source.duration) || saved(other,found.span.second,false)));
         })) return std::nullopt;
         for (const bool start : {true,false}) {
             auto &edge = start ? result.span.first : result.span.second;
+            if (again && !open(start)) continue;
             if (const auto file = fileEdge(edge,source.duration)) { edge = *file; continue; }
             const auto mine = look(source,edge);
             if (!mine) return std::nullopt;
             library.save(source,mine->brief());
             QList<Reference> references;
             QList<const Print *> compared;
-            constexpr int enough = 3;
             int read = 0;
             bool any = false;
             for (const auto &other : std::as_const(others)) {
@@ -233,7 +265,7 @@ public:
                 // Another copy of the same episode, such as a dub, shows nothing new.
                 if (std::any_of(compared.cbegin(),compared.cend(),[&](const Print *p) { return sameEpisode(*p,*other.print); })) continue;
                 auto view = saved(other,edge,start);
-                if (!view && read < enough && readable(other.print->source)) {
+                if (!view && !again && read < enough && readable(other.print->source)) {
                     ++read;
                     auto recording = other.print->source;
                     recording.start = startOf(recording.path);
@@ -251,10 +283,12 @@ public:
                 }
             }
             result.compared &= any;
+            // The others couldn't decide the last time. Its own picture alone says no more now.
+            if (again && references.isEmpty()) continue;
             edge = exactEdge(*mine,edge,start,references,room,source.duration).value_or(edge);
         }
         if (stopped()) return std::nullopt;
-        if (length(result.span) <= 0) result.span = found.span;
+        if (length(result.span) <= 0) result.span = again ? place.exact : found.span;
         return result;
     }
 private:
@@ -397,9 +431,10 @@ QList<Segment> analyze(const QString &path, Track track, double duration, const 
     library.save(subject);
     report(true);
 
-    // The picture is compared once. Without the other episodes, that waits until they are there.
+    // The picture is compared once, and once more after a change of the rules. Without the other episodes, that waits until
+    // they are there. New segments come first, because the saved ones have good times already.
     const auto segments = search.segments(true);
-    for (int i = 0; i < segments.size(); ++i) {
+    for (const bool again : {false,true}) for (int i = 0; i < segments.size(); ++i) {
         const auto &found = segments[i];
         auto &place = found.theme->members[found.theme->member(source)-found.theme->members.constData()].places[found.place];
         if (stopped()) break;
@@ -408,17 +443,21 @@ QList<Segment> analyze(const QString &path, Track track, double duration, const 
             place.exact = exact;
             place.compared = false;
         }
-        if (place.compared) continue;
+        if (place.compared != again) continue;
+        if (again && (place.rules >= edgeRules || (place.exact.first != found.span.first && place.exact.second != found.span.second))) continue;
         const auto exact = analysis.exact(subject,found,room,library);
         if (!exact) continue;
         place.exact = exact->span;
         place.compared = exact->compared;
+        place.rules = edgeRules;
         library.save(*found.theme);
         report(false);
     }
     // A slow drive can use up the time. What the unread episodes could still change waits for the next try.
     const auto result = describeNow(search);
-    return generation.load()==request && source.sameFile(Recording::fromFile(path,track,duration)) ? result : QList<Segment>{};
+    // Nothing of it fits another file in its place. A deleted one or one on an unplugged drive can still be playing.
+    const auto now = Recording::fromFile(path,track,duration);
+    return generation.load()==request && (now.path.isEmpty() || source.sameFile(now)) ? result : QList<Segment>{};
 }
 
 void prepare(const QString &path, Track like, const QStringList &files, const QString &cache,
