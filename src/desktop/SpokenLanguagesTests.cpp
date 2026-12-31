@@ -111,6 +111,8 @@ int languages() {
     CHECK(quick({spanish, english, spanish, english}) == "0-3:1 3-6:0 6-9:1 9-12:0");
     CHECK(quick({spanish, english, english, english, english, english, spanish}) == "0-3:1 3-18:0 18-21:1");
     CHECK(quick({spanish, english, english, english, english, english, english, spanish, spanish}) == "0-21:0 21-27:1");
+    // A name that's shouted right before a song in its language isn't part of the song.
+    CHECK(quick({english, spanish, english, spanish, spanish, spanish, spanish, spanish, spanish}) == "0-9:0 9-27:1");
     // Several shouts together can sound quite clear, but never very sure. Speech does at least once.
     const std::vector<float> shout{.05f, .85f, .1f};
     CHECK(quick({english, shout, shout, shout, english}) == "0-15:0" && quick({english, shout, spanish, shout, english}) == "0-3:0 3-12:1 12-15:0");

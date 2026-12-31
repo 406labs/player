@@ -49,7 +49,8 @@ bool spoken(const Parts &parts, const QList<Proof> &proofs, qsizetype at) {
         auto last = parts[at];
         for (auto i = at + step; i >= 0 && i < parts.size(); i += step) {
             if (parts[i].language != last.language) continue;
-            if (std::max(last.start - parts[i].end, parts[i].start - last.end) > gap) break;
+            // A song or a scene right after a shout says nothing about it. Only short turns belong together.
+            if (std::max({last.start - parts[i].end, parts[i].start - last.end, parts[i].end - parts[i].start}) > gap) break;
             last = parts[i];
             all.length += proofs[i].length;
             all.sure |= proofs[i].sure;
