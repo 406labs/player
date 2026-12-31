@@ -1,5 +1,6 @@
 #include "TranslationEngine.h"
 #include "../CpuBackend.h"
+#include "../WorkThreads.h"
 #include <llama.h>
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -28,6 +29,9 @@ int fail(const char *reason) {
     send({{"event", "error"}, {"reason", reason}});
     return 1;
 }
+
+// How many threads work on the main processor while the graphics processor does the rest.
+int fewThreads() { return qBound(1, QThread::idealThreadCount(), 4); }
 
 template<typename T, void (*Free)(T *)>
 using Owner = std::unique_ptr<T, decltype(Free)>;
@@ -80,7 +84,12 @@ struct Session {
         auto cp = llama_context_default_params();
         cp.n_ctx = 2048;
         cp.n_batch = 1024;
-        cp.n_threads = cp.n_threads_batch = qBound(1, QThread::idealThreadCount(), 4);
+        cp.n_threads = cp.n_threads_batch = fewThreads();
+        if (!params.n_gpu_layers) {
+            cp.n_threads = cp.n_threads_batch = WorkThreads::choose(WorkThreads::find(), fewThreads());
+            // It splits a sum by the number of threads, and the rounding then changes some of the words.
+            cp.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_DISABLED;
+        }
         context.reset(llama_init_from_model(model.get(), cp));
         if (!context) return false;
         batch.reset(llama_batch_ext_init(context.get()));
@@ -215,6 +224,7 @@ int main(int argc, char **argv) {
     }
     if (version) {
         std::printf("Player Translate llama.cpp 1.2.0 (CPU: %s)\n", CpuBackend::features().c_str());
+        std::printf("%s\n", WorkThreads::describe(fewThreads()).c_str());
         return 0;
     }
     if (!qEnvironmentVariableIsSet("PLAYER_TRANSLATE_DEBUG"))

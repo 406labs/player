@@ -1,5 +1,6 @@
 #include "LocalTranslation.h"
 #include "CpuFeatures.h"
+#include "WorkThreads.h"
 #include "CrashedJob.h"
 #include "SimulatedDetector.h"
 #include "TestWait.h"
@@ -101,8 +102,10 @@ int main(int argc, char **argv) {
     version.start(app.arguments().value(1), QStringList{"--version"});
     CHECK(version.waitForFinished() && version.exitCode() == 0);
     static const QRegularExpression named(R"(^Player Translate .+ \(CPU: ([A-Z0-9_ ]+)\)$)");
-    const auto features = named.match(QString::fromUtf8(version.readAllStandardOutput()).trimmed());
+    const auto printed = QString::fromUtf8(version.readAllStandardOutput()).trimmed().split('\n');
+    const auto features = named.match(printed.first().trimmed());
     CHECK(features.hasMatch());
+    CHECK(printed.value(1).trimmed() == QString::fromStdString(WorkThreads::describe(qBound(1, QThread::idealThreadCount(), 4))));
 #ifdef PLAYER_GGML_VARIANTS
     if ((CpuFeatures::detect() & CpuFeatures::Haswell) == CpuFeatures::Haswell)
         CHECK(features.captured(1).split(' ').contains("AVX2"));
