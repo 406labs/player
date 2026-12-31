@@ -954,7 +954,8 @@ FocusScope {
     }
     Binding {
         target: prefs; property: "topClearance"
-        // The second subtitle stays below the band where notices appear while the controls show.
+        // The band where notices appear while the controls show. Preferences keeps the second subtitle below it, or
+        // as far from the top as the main line is from the bottom, whichever is lower.
         value: rail.floating && root.loaded && root.height > 0 ? (root.compact ? 48 : 28) * rail.reveal * 100 / root.height : 0
     }
     Shortcut {

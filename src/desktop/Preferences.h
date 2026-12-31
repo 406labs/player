@@ -47,7 +47,8 @@ class Preferences final : public QObject {
     Q_PROPERTY(bool supportsBackground MEMBER supportsBackground CONSTANT)
     Q_PROPERTY(bool floatingControls MEMBER floatingControls NOTIFY floatingControlsChanged)
     Q_PROPERTY(double clearance MEMBER clearance NOTIFY clearanceChanged)
-    // How far the second subtitle moves down from the top, in percent of the height, to clear overlays there.
+    // The band at the top that overlays such as notices take while the controls show, in percent of the height. The
+    // second subtitle stays below it.
     Q_PROPERTY(double topClearance MEMBER topClearance NOTIFY clearanceChanged)
 public:
     explicit Preferences(Playback &player);

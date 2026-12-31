@@ -240,7 +240,12 @@ void Preferences::applyPosition() {
     if (appliedPosition != pos &&
         mpv_set_property_async(player.videoHandle(), 0, "sub-pos", MPV_FORMAT_DOUBLE, &pos) >= 0)
         appliedPosition = pos;
-    double top = qBound(0., topClearance, 100.);
+    // mpv puts the bottom of the second subtitle at this percentage of the height and keeps the rest on screen, so a
+    // value smaller than one line leaves the text against the edge. The font size counts in 720ths of the height, as the
+    // font scales with the window. A line of sans-serif text reaches about 0.925 of the size above its base. With 4.6%
+    // more, the gap above it is the one mpv leaves below the main line, measured on mpv 0.42 from 360p to 1080p.
+    const double line = subtitleSize * .925 / 7.2;
+    double top = qMin(line + qMax(4.6, qBound(0., topClearance, 100.)), 150.);
     if (appliedTopPosition != top &&
         mpv_set_property_async(player.videoHandle(), 0, "secondary-sub-pos", MPV_FORMAT_DOUBLE, &top) >= 0)
         appliedTopPosition = top;
