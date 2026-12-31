@@ -125,33 +125,30 @@
                     && player.subtitleTracks.at(1).toMap()["secondary"].toBool()
                     && PlaybackStore().load(episode(1)).secondSubtitleKey == player.subtitleTracks.at(1).toMap()["key"].toString();
             })) return false;
+            // Whether a row of the picture has subtitle text. Small text in picture in picture is antialiased, so every
+            // pixel counts and near-white is enough: none of the test pictures' colours is light in all three channels.
+            const auto textRow = [](const QImage &im, const QRectF &area, int y) {
+                int light = 0;
+                for (int x = int(area.left()); x < int(area.right()); ++x) {
+                    const auto pixel = im.pixelColor(x, y);
+                    if (pixel.red() > 180 && pixel.green() > 180 && pixel.blue() > 180 && ++light >= 2) return true;
+                }
+                return false;
+            };
             // The Spanish cue has two rows. Its first row is what has to stay clear of the edge and of the controls.
             const auto firstRow = [&] {
                 const auto im = capture();
                 const auto area = video->mapRectToScene(video->boundingRect());
-                for (int y = int(area.top()); y < int(area.top() + area.height() / 2); ++y) {
-                    int white = 0;
-                    for (int x = int(area.left()); x < int(area.right()); x += 2) {
-                        const auto pixel = im.pixelColor(x, y);
-                        if (pixel.red() > 220 && pixel.green() > 220 && pixel.blue() > 220) ++white;
-                    }
-                    if (white >= 3) return double(y);
-                }
+                for (int y = int(area.top()); y < int(area.top() + area.height() / 2); ++y)
+                    if (textRow(im, area, y)) return double(y);
                 return -1.;
             };
             // The last row of the main line, in the lower half.
             const auto lastRow = [&] {
                 const auto im = capture();
                 const auto area = video->mapRectToScene(video->boundingRect());
-                for (int y = int(area.bottom()) - 1; y > int(area.top() + area.height() / 2); --y) {
-                    int white = 0;
-                    for (int x = int(area.left()); x < int(area.right()); x += 2) {
-                        const auto pixel = im.pixelColor(x, y);
-                        // Small text in picture in picture blends into the picture at its edges.
-                        if (pixel.red() > 180 && pixel.green() > 180 && pixel.blue() > 180) ++white;
-                    }
-                    if (white >= 3) return double(y);
-                }
+                for (int y = int(area.bottom()) - 1; y > int(area.top() + area.height() / 2); --y)
+                    if (textRow(im, area, y)) return double(y);
                 return -1.;
             };
             // The top line's first row is about as far from the top as the main line is from the bottom, 4.6% in mpv. mpv
@@ -169,14 +166,7 @@
                 const int top = int(firstRow());
                 if (top < 0) return 0;
                 int y = top;
-                for (; y < int(area.top() + area.height() / 2); ++y) {
-                    int white = 0;
-                    for (int x = int(area.left()); x < int(area.right()); x += 2) {
-                        const auto pixel = im.pixelColor(x, y);
-                        if (pixel.red() > 220 && pixel.green() > 220 && pixel.blue() > 220) ++white;
-                    }
-                    if (white < 3) break;
-                }
+                while (y < int(area.top() + area.height() / 2) && textRow(im, area, y)) ++y;
                 return y - top;
             };
             const auto gaps = [&] {
