@@ -1629,6 +1629,7 @@ void Playback::awaitOpening(const QString &path) {
     awaitedParts = 0;
     openingDelay.start();
     setOpeningName({});
+    emit openingStarted();
 }
 void Playback::finishOpening() {
     // A file can open or close while another one waits for its drive.

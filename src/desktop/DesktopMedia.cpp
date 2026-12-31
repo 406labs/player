@@ -23,9 +23,9 @@ DesktopMedia::DesktopMedia(Playback &player, QWindow &window, const Backend &cre
     // that follows covers them, so the system never hears that there's nothing to play.
     for (auto signal : {&Playback::tracksChanged, &Playback::folderChanged})
         connect(&player, signal, this, [this] { if (this->player.loaded) refresh(); });
-    // The window comes to the front once the file has loaded and has a picture. A file that fails to load,
-    // or that another one replaces, no longer counts.
-    connect(&player, &Playback::mediaChanging, this, [this] {
+    // The window comes to the front once the file has loaded and has a picture. The key no longer counts once
+    // another file is chosen, even one that can't be opened.
+    connect(&player, &Playback::openingStarted, this, [this] {
         showWhenLoaded = false;
         awaited.clear();
         looking.drop();
@@ -102,43 +102,38 @@ void DesktopMedia::refresh() {
     backend->publish(state, seeked);
 }
 
-// Continues the last video as its card in History does.
-void DesktopMedia::resume() {
-    // Another file is opening.
-    if (!player.path().isEmpty() || player.opening()) return;
-    const QFileInfo file(player.continuation);
-    // Its card can't continue yet either, and may continue with another file in a moment.
-    if (player.history.loading(file.absolutePath())) return;
-    // It may have gone since History last looked. Its card then says so, without an error.
-    looking.ask([file] { return file.isFile(); }, [this, file](bool there) {
-        if (player.opening()) return;
-        if (!there) return player.history.recheck(file.absolutePath());
-        player.openAt(file.filePath(), -1, [this] { showWhenLoaded = true; });
-    });
-}
-
 void DesktopMedia::bringForward() {
     if (backend && !window.isActive()) backend->bringForward(window);
 }
 
 void DesktopMedia::continueLast() {
-    if (!player.path().isEmpty()) return;
+    // Another file is opening.
+    if (!player.path().isEmpty() || player.opening()) return;
     awaited = player.history.lastVideo();
+    expiry.setRemainingTime(patience);
     historyChanged();
 }
 
 void DesktopMedia::historyChanged() {
     if (player.keyContinues) refresh();
     if (awaited.isEmpty()) return;
+    looking.drop();
     // The key was for this entry. Without it, another video would be the last one. A drive that comes back
     // at another mount point changes the entry's path, but not its name and date.
     const auto last = player.history.lastVideo();
-    const QFileInfo file(last["path"].toString());
-    const bool same = last["date"] == awaited["date"] && file.fileName() == QFileInfo(awaited["path"].toString()).fileName();
-    if (same && player.history.loading(file.absolutePath())) return;
-    awaited.clear();
-    // Its file or drive can be gone. Player then stays on History, where the card says so.
-    if (same && !player.continuation.isEmpty()) resume();
+    const QFileInfo entry(last["path"].toString());
+    const bool same = last["date"] == awaited["date"] && entry.fileName() == QFileInfo(awaited["path"].toString()).fileName();
+    // Its card can't continue yet either, and may continue with another file in a moment.
+    if (same && player.history.loading(entry.absolutePath())) return;
+    // Its folder or drive can be gone. Player then stays on History, where the card says so.
+    if (!same || player.continuation.isEmpty()) return awaited.clear();
+    // The file may have gone since History last looked. Its card then says so too, without an error.
+    const QFileInfo file(player.continuation);
+    looking.ask([file] { return file.isFile(); }, [this, file](bool there) {
+        awaited.clear();
+        if (!there) player.history.recheck(file.absolutePath());
+        else if (!expiry.hasExpired()) player.openAt(file.filePath(), -1, [this] { showWhenLoaded = true; });
+    });
 }
 
 // With the setting on, a paused video that the key starts is shown too. Pausing one, or playing music, isn't
@@ -155,7 +150,7 @@ void DesktopMedia::command(MediaCommand action, double value) {
     switch (action) {
     case MediaCommand::Play:
     case MediaCommand::Pause:
-    case MediaCommand::Toggle: published.resumable ? resume() : toggle(); break;
+    case MediaCommand::Toggle: published.resumable ? continueLast() : toggle(); break;
     case MediaCommand::Previous: player.stepEpisode(-1); break;
     case MediaCommand::Next: player.stepEpisode(1); break;
     case MediaCommand::Seek: player.seek(value); break;

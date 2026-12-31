@@ -25,8 +25,19 @@
                 !QDir().mkpath(base + "/Music") || !QFile::copy(QFileInfo(originalFile).dir().filePath("Season 2/Audio only.m4a"), song))
                 return false;
             const Volume disk{drive, "Series", "smoke:keys"};
+            // Until it's false again, no question about the drive gets an answer, so History goes on reading its folders.
+            static std::atomic_bool slow = false;
+            const auto answers = qScopeGuard([usual = DriveQuestion::patience, limit = DesktopMedia::patience] {
+                slow = false;
+                DriveQuestion::patience = usual;
+                DesktopMedia::patience = limit;
+            });
+            const auto hold = [] { while (slow) QThread::msleep(2); };
+            // One folder and a look at the drives can wait at a time, while the other folders are still read.
+            QThreadPool::globalInstance()->setMaxThreadCount(qMax(4, QThreadPool::globalInstance()->maxThreadCount()));
             const auto mounted = [&](bool connected) {
-                history.setVolumes([disk, connected] {
+                history.setVolumes([hold, disk, connected] {
+                    hold();
                     return connected ? QList<Volume>{disk} : QList<Volume>{};
                 });
             };
@@ -49,8 +60,9 @@
             media.continueLast();
             if (!scansDone("with the setting off, a Player that the key opened shows History") || !player.path().isEmpty()) return false;
             qualityPrefs->setProperty("keyContinues", true);
+            // Player looks at the drives by itself too, and then reads the folder again.
             if (!until("with the setting on, the system is offered the last video, paused", [&] {
-                return state.resumable && state.title == "Show S01E01" && state.paused && state.video && !state.inhibitSleep()
+                return !history.loading(season) && state.resumable && state.title == "Show S01E01" && state.paused && state.video && !state.inhibitSleep()
                     && state.continues && state.lastVideo == "Show S01E01";
             })) return false;
             const auto stopped = [&](const QString &path, double position) {
@@ -121,7 +133,7 @@
             player.showHistory();
             if (!until("the next video is now the last one", [&] { return state.resumable && lastVideo() == second; })) return false;
 
-            // The card can't continue while its folder is read, because that can find a next episode.
+            // The key waits while the folder is read, as the card does, because that can find a next episode.
             history.updateProgress(second, 12, 12);
             const auto third = season + "/Show S01E03.mkv";
             if (!QFile::copy(originalFile, third)) return false;
@@ -139,11 +151,15 @@
                 }
                 press();
             }, Qt::QueuedConnection);
-            if (!until("a new episode in the folder is next, and the early presses opened nothing", [&] {
-                return state.resumable && state.path == third && !player.loaded && player.path().isEmpty();
+            if (!until("a new episode in the folder is next, so the early presses play it", [&] {
+                return player.loaded && !player.paused && player.path() == third;
             })) return false;
             if (!between) { qCritical("FAIL the second press comes before the card has the new episode"); return false; }
+            player.showHistory();
+            history.removeFile(third);
             history.expand(season, false, false);
+            if (!until("the new episode is next again", [&] { return state.resumable && state.path == third; }) ||
+                !scansDone("History has found it in the folder")) return false;
             // On Windows a thumbnail can hold a file open for a moment.
             if (!until("the new episode is deleted", [&] { return QFile::remove(third) || !QFile::exists(third); })) return false;
             press();
@@ -179,7 +195,7 @@
             if (!until("undo offers it again", [&] { return state.path == twin; })) return false;
             history.removeFolder(drive + "/Twin", false);
 
-            // A press does nothing while a folder is read, and the next one has to count.
+            // The press has to find out about the file by itself, not from a folder that is still being read.
             if (!scansDone("History has read both folders")) return false;
             if (!until("the last video is deleted", [&] { return QFile::remove(second) || !QFile::exists(second); })) return false;
             history.removeFile(second);
@@ -251,6 +267,69 @@
             player.showHistory();
             if (!until("the last video is back after it", [&] { return state.resumable && state.path == first; }) ||
                 !scansDone("History has read its folders once more")) return false;
+
+            const auto offer = [&](const char *name, const QString &path) {
+                history.opened(path, 12, 0, {}, false, {}, {}, disk);
+                history.refresh();
+                return until(name, [&] { return state.resumable && state.path == path; }) && scansDone("History has read its folder");
+            };
+            // The key while History reads the folder, for as long as each check needs.
+            const auto reading = [&](const char *name) {
+                shown = 0;
+                slow = true;
+                history.refresh();
+                press();
+                press();
+                media.command(MediaCommand::Pause);
+                return until(name, [&] {
+                    return history.loading(season) && !history.loading(QFileInfo(song).absolutePath()) && player.path().isEmpty() && !player.opening();
+                });
+            };
+            const auto forgotten = [&](const char *name) {
+                slow = false;
+                if (!scansDone("the drive has answered")) return false;
+                return until(name, [&] { return player.path().isEmpty() && !player.opening(); });
+            };
+            const int kept = withdrawn;
+            if (!reading("the key waits while the last video's folder is read, but not for other folders")) return false;
+            if (withdrawn != kept || !state.resumable || state.path != first || !state.paused) {
+                qCritical("FAIL the system still has the last video while the key waits");
+                return false;
+            }
+            slow = false;
+            if (!until("the key continues the last video once its folder has been read", [&] {
+                return player.loaded && !player.paused && player.path() == first && shown == 1;
+            })) return false;
+            player.showHistory();
+            if (!scansDone("History has read the folder after it") || !reading("the key waits again")) return false;
+            player.open(base + "/Gone.mkv");
+            if (player.error.isEmpty()) { qCritical("FAIL a file that is gone can't be opened"); return false; }
+            player.dismissError();
+            if (!forgotten("the key is forgotten once another file was chosen, even one that is gone")) return false;
+            DesktopMedia::patience = 0;
+            if (!reading("the key waits for a drive that doesn't answer") ||
+                !forgotten("the key is forgotten when the drive takes too long")) return false;
+            DesktopMedia::patience = 30000;
+            if (!QDir().rename(drive, base + "/unplugged")) return false;
+            mounted(false);
+            if (!reading("the key waits for a drive that is away") || !forgotten("the key is forgotten when the drive is away") ||
+                !until("the system isn't offered the key without the drive", idle)) return false;
+            if (!QDir().rename(base + "/unplugged", drive)) return false;
+            mounted(true);
+            history.refresh();
+            if (!until("the last video is there again", [&] { return state.resumable && state.path == first; }) ||
+                !forgotten("the key doesn't count once the drive is back")) return false;
+            // The folder has been read, but the drive doesn't say whether the file is still there.
+            DriveQuestion::asking = hold;
+            DriveQuestion::patience = 0;
+            slow = true;
+            press();
+            history.removeFolder(season, false);
+            if (!until("the last video is removed while the key waits for its file", [&] { return state.path != first; }) ||
+                !forgotten("the key is forgotten with it")) return false;
+            DriveQuestion::patience = 10000;
+            if (!offer("the key has its video back", first)) return false;
+
             shown = 0;
             press();
             const bool asked = !player.path().isEmpty() && !player.loaded;
@@ -260,11 +339,6 @@
             }) || !scansDone("the other video keeps playing")) return false;
             if (shown) { qCritical("FAIL a video that the key didn't ask for stays in the background"); return false; }
             player.showHistory();
-            const auto offer = [&](const char *name, const QString &path) {
-                history.opened(path, 12, 0, {}, false, {}, {}, disk);
-                history.refresh();
-                return until(name, [&] { return state.resumable && state.path == path; }) && scansDone("History has read its folder");
-            };
             const auto sound = drive + "/Sound/Sound.mkv", broken = drive + "/Broken/Broken.mkv";
             if (!QDir().mkpath(drive + "/Sound") || !QFile::copy(song, sound) || !QDir().mkpath(drive + "/Broken")) return false;
             if (QFile file(broken); !file.open(QIODevice::WriteOnly) || file.write("x") != 1) return false;
