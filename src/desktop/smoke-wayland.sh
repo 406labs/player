@@ -17,5 +17,7 @@ until [ -S "$runtime/$WAYLAND_DISPLAY" ]; do
 done
 ffmpeg -nostdin -loglevel error -f lavfi -i 'testsrc2=size=640x360:rate=24:duration=10' \
     -c:v libx264 -preset ultrafast "$runtime/presentation.mp4"
-timeout -k 3 25 "$1" --headless --settings "$runtime/presentation.mp4"
+timeout -k 3 40 "$1" --headless --settings "$runtime/presentation.mp4"
+# Qt draws in a thread of its own here, but in the window's thread with some graphics drivers.
+QSG_RENDER_LOOP=basic timeout -k 3 40 "$1" --headless --settings "$runtime/presentation.mp4"
 "$(dirname "$0")/smoke.sh" "$@"

@@ -1,6 +1,7 @@
 #pragma once
 #include <QQuickFramebufferObject>
 #include "Playback.h"
+#include <memory>
 class VideoSurface : public QQuickFramebufferObject {
     Q_OBJECT
     Q_PROPERTY(Playback *player READ player WRITE setPlayer)
@@ -19,8 +20,10 @@ public:
     // Without a file there's no picture to hold.
     bool hasMedia() const { return media; }
     Renderer *createRenderer() const override;
+    struct Pictures;
 private:
     void updateMedia();
     Playback *playback = nullptr;
+    const std::shared_ptr<Pictures> pictures;
     bool media = false;
 };

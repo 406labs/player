@@ -93,6 +93,63 @@
 #ifdef Q_OS_MACOS
 #include "macos/Dock.h"
 #endif
+
+// Player and mpv wait for each other when mpv has a picture and Player has a question. mpv gives up after 200 ms, and says so.
+class GivenUp {
+public:
+    explicit GivenUp(const Playback &player) : client(mpv_create_weak_client(player.videoHandle(), nullptr), mpv_destroy) {
+        if (client) mpv_request_log_messages(client.get(), "v");
+    }
+    // Whether it did since the last time.
+    bool again() {
+        bool found = false;
+        while (client) {
+            const auto *event = mpv_wait_event(client.get(), 0);
+            if (event->event_id == MPV_EVENT_NONE) break;
+            if (event->event_id == MPV_EVENT_LOG_MESSAGE && std::strstr(static_cast<mpv_event_log_message *>(event->data)->text, "not being called or stuck"))
+                found = true;
+        }
+        return found;
+    }
+
+private:
+    std::unique_ptr<mpv_handle, decltype(&mpv_destroy)> client;
+};
+
+// In a window, Qt can draw in a thread of its own, unlike in the other checks. Opens the video again and again there.
+static bool opensInWindow(QQuickWindow &window, Playback &player) {
+    // That thread can still be busy with them after this.
+    static std::atomic<bool> drawn, apart;
+    const auto connection = QObject::connect(&window, &QQuickWindow::beforeRendering, &window, [own = QThread::currentThread()] {
+        drawn = true;
+        apart = QThread::currentThread() != own;
+    }, Qt::DirectConnection);
+    const auto disconnect = qScopeGuard([&] { QObject::disconnect(connection); });
+    const auto path = player.path();
+    GivenUp givenUp(player);
+    int openings = 0, slow = 0;
+    for (const double place : {2., 4., 1., 3., 5., 2., 4., 1.}) {
+        givenUp.again();
+        drawn = false;
+        player.showHistory();
+        player.openAt(path, place);
+        QElapsedTimer clock;
+        clock.start();
+        while (!(player.loaded && !player.paused && player.position > place + .2 && drawn)) {
+            if (clock.elapsed() > 5000 || !player.error.isEmpty()) {
+                qCritical() << "FAIL a video opens in a window" << place << player.loaded << player.position << player.error;
+                return false;
+            }
+            QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents, 10);
+        }
+        ++openings;
+        slow += givenUp.again();
+    }
+    const bool right = slow * 4 <= openings;
+    (right ? qInfo() : qCritical()) << (right ? "PASS" : "FAIL") << "mpv's pictures are taken while a video opens in a window. It gave up in" << slow << "of" << openings
+            << "openings. Qt draws in" << (apart ? "a thread of its own" : "the window's thread");
+    return right;
+}
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
 #include <QEventLoop>
@@ -152,6 +209,7 @@ int runPresentationSmoke(QQuickWindow &window, QQuickItem &root, Playback &playe
                             << "file" << !player.path().isEmpty() << "loaded" << player.loaded << "paused" << player.paused
                             << "position" << player.position << "swaps" << swaps;
     else qInfo("PASS Windows Settings switching during playback");
+    if (!result && !opensInWindow(window, player)) return 2;
     return result;
 }
 #else
@@ -188,7 +246,7 @@ int runPresentationSmoke(QQuickWindow &window, QQuickItem &root, Playback &playe
                 qInfo() << "Settings hovers" << hovers << "video swaps" << swaps << "descriptor growth" << growth;
                 if (growth > 20) break;
                 qInfo("PASS Wayland playback stays responsive with Settings hover and bounded descriptors");
-                return 0;
+                return opensInWindow(window, player) ? 0 : 2;
             }
         }
         QThread::msleep(40);

@@ -137,15 +137,20 @@
             };
             const int rounds = qMax(1, qEnvironmentVariableIntValue("PLAYER_QT_FIRST_PICTURE_ROUNDS"));
             bool right = true;
+            GivenUp givenUp(player);
+            int all = 0, slow = 0;
             for (const bool busy : {false, true}) for (const auto &[name, number, before, open, saved, place] : ways) {
                 int openings = 0, wrong = 0, pictures = 0;
                 std::vector<double> wrongFor, shown, plays;
                 for (int round = 0; round < rounds; ++round) {
                     if (before ? !playOther(before) : !close()) return false;
                     if (!save(episode(number), saved)) return false;
+                    givenUp.again();
                     const auto found = watch(number, place, busy, open);
                     if (!found) return false;
                     ++openings;
+                    ++all;
+                    slow += givenUp.again();
                     if (found->wrong) ++wrong;
                     pictures += found->wrong;
                     wrongFor.push_back(found->wrongFor);
@@ -169,7 +174,10 @@
                     right = false;
                 } else qInfo().noquote() << "PASS no picture from another place shows first with" << line;
             }
-            if (!right) return false;
+            // Player takes mpv's pictures even while it waits for an answer, or both would wait for each other. Leaves room for a slow computer.
+            const bool taken = slow * 4 <= all;
+            (taken ? qInfo() : qCritical()) << (taken ? "PASS" : "FAIL") << "mpv's pictures are taken while a video opens. It gave up in" << slow << "of" << all << "openings";
+            if (!right || !taken) return false;
 
             // This download stopped before its saved place. The last picture there is shows, and nothing before it.
             const auto cut = QFileInfo(folder.filePath("../Cut/Show S01E01.mkv")).canonicalFilePath();

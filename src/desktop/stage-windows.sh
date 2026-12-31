@@ -93,6 +93,8 @@ chmod +x "$out/test-player"
 ffmpeg -nostdin -loglevel error -f lavfi -i 'testsrc2=size=640x360:rate=24:duration=15' \
     -c:v libx264 -preset ultrafast "$out/window-test.mp4"
 "$out/test-player" --headless --settings "$(cygpath -am "$out/window-test.mp4")"
+# Qt draws in the window's thread with Mesa, and in a thread of its own with Windows' OpenGL.
+QSG_RENDER_LOOP=threaded "$out/test-player" --headless --settings "$(cygpath -am "$out/window-test.mp4")"
 bash "$here/smoke.sh" "$out/test-player"
 cd "$out"
 powershell.exe -NoProfile -NonInteractive -Command 'Compress-Archive -Path Player -DestinationPath Player-local.zip -ErrorAction Stop'

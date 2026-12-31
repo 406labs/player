@@ -1,6 +1,7 @@
 #pragma once
 // The window's thread never asks a drive about a media file itself, since one that doesn't answer would freeze the
 // window. It asks here instead, and goes on without the answer when that takes too long.
+#include "PictureWait.h"
 #include <QCoreApplication>
 #include <QDir>
 #include <QElapsedTimer>
@@ -119,7 +120,8 @@ private:
         if (!waited) QMetaObject::invokeMethod(QCoreApplication::instance(), [] { waited = 0; }, Qt::QueuedConnection);
         QElapsedTimer clock;
         clock.start();
-        const bool done = ready.tryAcquire(1, int(left));
+        // Some of the work asks mpv, such as loading a subtitle file.
+        const bool done = PictureWait::during([&] { return ready.tryAcquire(1, int(left)); });
         waited += qMax<qint64>(1, clock.nsecsElapsed());
         return done;
     }

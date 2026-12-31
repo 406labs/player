@@ -1,17 +1,44 @@
 #include "Playback.h"
+#include "PictureWait.h"
 #include "VideoSurface.h"
 #include <QOpenGLContext>
 #include <QOpenGLFramebufferObject>
 #include <QOpenGLFunctions>
 #include <QQuickOpenGLUtils>
+#include <QQuickWindow>
+#include <QRunnable>
 #include <mpv/render_gl.h>
+
+// Lives in the thread that draws, which can be the window's own.
+struct VideoSurface::Pictures {
+    mpv_render_context *context = nullptr;
+    QOpenGLContext *graphics = nullptr;
+    // mpv gave its latest picture without drawing it.
+    bool taken = false;
+
+    void take() {
+        // The window can have closed or changed its graphics since.
+        if (!context || QOpenGLContext::currentContext() != graphics) return;
+        if (!(mpv_render_context_update(context) & MPV_RENDER_UPDATE_FRAME)) return;
+        // mpv keeps it as the current picture, and draws it the next time. By now, the window's thread can have its answer. This is
+        // still needed then, because its next question can already wait for this picture.
+        int skip = 1, block = 0;
+        mpv_render_param params[] = {{MPV_RENDER_PARAM_SKIP_RENDERING, &skip},
+            {MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME, &block}, {MPV_RENDER_PARAM_INVALID, nullptr}};
+        mpv_render_context_render(context, params);
+        QQuickOpenGLUtils::resetOpenGLState();
+        taken = true;
+    }
+};
 
 namespace {
 class VideoRenderer final : public QQuickFramebufferObject::Renderer {
 public:
-    VideoRenderer(Playback *player, VideoSurface::Counters *counters) : player(player), counters(counters) {}
+    VideoRenderer(Playback *player, VideoSurface::Counters *counters, std::shared_ptr<VideoSurface::Pictures> pictures)
+        : player(player), counters(counters), pictures(std::move(pictures)) {}
     ~VideoRenderer() override {
         if (context) {
+            if (pictures->context == context) pictures->context = nullptr;
             mpv_render_context_set_update_callback(context, nullptr, nullptr);
             mpv_render_context_free(context);
         }
@@ -34,14 +61,15 @@ public:
         if (!attempted) initialize();
         auto *fbo = framebufferObject();
         if (context) mpv_render_context_update(context);
+        const bool taken = std::exchange(pictures->taken, false);
         if (context && counters) {
             // Match the Swift MPVBridge definition of a new frame.
             mpv_render_frame_info info{};
             mpv_render_context_get_info(context, {MPV_RENDER_PARAM_NEXT_FRAME_INFO, &info});
             ++counters->renders;
             counters->size = fbo->size();
-            if ((info.flags & MPV_RENDER_FRAME_INFO_PRESENT)
-                && !(info.flags & (MPV_RENDER_FRAME_INFO_REPEAT | MPV_RENDER_FRAME_INFO_REDRAW)))
+            if (taken || ((info.flags & MPV_RENDER_FRAME_INFO_PRESENT)
+                && !(info.flags & (MPV_RENDER_FRAME_INFO_REPEAT | MPV_RENDER_FRAME_INFO_REDRAW))))
                 ++counters->newFrames;
         }
         if (context && softwareSurface) {
@@ -124,8 +152,10 @@ private:
             QMetaObject::invokeMethod(player, [p = player, result] { p->fail(mpv_error_string(result)); }, Qt::QueuedConnection);
             return;
         }
+        *pictures = {context, QOpenGLContext::currentContext()};
         mpv_render_context_set_update_callback(context, [](void *ctx) {
             auto *p = static_cast<Playback *>(ctx);
+            PictureWait::ready();
             QMetaObject::invokeMethod(p, &Playback::frameRequested, Qt::QueuedConnection);
         }, player);
         QMetaObject::invokeMethod(player, [p = player, software = softwareSurface] {
@@ -135,13 +165,14 @@ private:
     Playback *player;
     VideoSurface *surface = nullptr;
     VideoSurface::Counters *counters;
+    const std::shared_ptr<VideoSurface::Pictures> pictures;
     bool hasMedia = false, hidden = false;
     mpv_render_context *context = nullptr;
     bool attempted = false, softwareSurface = false;
     QByteArray pixels;
 };
 }
-VideoSurface::VideoSurface() {
+VideoSurface::VideoSurface() : pictures(std::make_shared<Pictures>()) {
     // mpv's default orientation starts at the texture's top row.
     setMirrorVertically(false);
     setTextureFollowsItemSize(false);
@@ -153,6 +184,11 @@ void VideoSurface::setPlayer(Playback *value) {
     if (playback) {
         connect(playback, &Playback::frameRequested, this, &QQuickItem::update);
         connect(playback, &Playback::changed, this, &VideoSurface::updateMedia);
+        PictureWait::setTake([surface = QPointer(this)] {
+            // Qt runs it in the thread that draws, at once if that's this one. It leaves it out while the window is hidden.
+            if (surface && surface->window())
+                surface->window()->scheduleRenderJob(QRunnable::create([pictures = surface->pictures] { pictures->take(); }), QQuickWindow::NoStage);
+        });
     }
     updateMedia();
 }
@@ -164,5 +200,5 @@ void VideoSurface::updateMedia() {
     update();
 }
 QQuickFramebufferObject::Renderer *VideoSurface::createRenderer() const {
-    return new VideoRenderer(playback, counters);
+    return new VideoRenderer(playback, counters, pictures);
 }
