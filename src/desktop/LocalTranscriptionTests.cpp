@@ -75,8 +75,10 @@ int simulateHelper() {
     // How a job on the GPU goes wrong, for WhisperProcess alone. On the processor it works.
     if (const auto mode = qgetenv("PLAYER_TEST_GPU_MODE"); !mode.isEmpty()) {
         const bool cpu = request["cpu"].toBool();
-        // A driver that stops answering, before the helper is ready.
-        if (mode == "stall" && !cpu) {
+        // A driver that stops answering, before the helper is ready. Checking a model never uses
+        // the GPU, but a large one on a slow drive takes a while too.
+        if (mode == "stall" && !cpu && request["action"] == "probe") QThread::msleep(1500);
+        else if (mode == "stall" && !cpu) {
             QThread::sleep(beyondPatience);
             return 1;
         }
@@ -282,12 +284,16 @@ int main(int argc, char **argv) {
     // A job that fails on the GPU runs once more on the processor.
     const auto tries = dir.filePath("tries");
     qputenv("PLAYER_TEST_GPU", tries.toUtf8());
+    // The time it took doesn't count for the time left.
+    QList<double> wasted;
+    QObject::connect(&task, &LocalTranscription::retried, [&](double seconds) { wasted << seconds; });
 #endif
     task.start("base", false, "ja");
     CHECK(until(idle) && task.error().isEmpty() && successes == 1 && selected);
 #ifdef PLAYER_GGML_VULKAN
     QFile triesFile(tries);
     CHECK(triesFile.open(QFile::ReadOnly) && triesFile.readAll() == "gpu cpu ");
+    CHECK(wasted.size() == 1 && wasted[0] >= 0);
     qunsetenv("PLAYER_TEST_GPU");
 #endif
     const auto cached = task.resultPath();
@@ -493,7 +499,7 @@ int main(int argc, char **argv) {
 #ifdef PLAYER_GGML_VULKAN
     // A GPU job that stops answering is given up and runs on the processor. One the helper had to
     // move to the processor keeps the next jobs off the GPU.
-    const auto attempt = [&](const QByteArray &mode, bool &retried) {
+    const auto attempt = [&](const QByteArray &mode, bool &retried, const QString &action = "transcribe") {
         qputenv("PLAYER_TEST_GPU_MODE", mode);
         WhisperProcess process(nullptr);
         QString result = "none";
@@ -501,13 +507,14 @@ int main(int argc, char **argv) {
             result = error;
             retried = process.retryOnCpu(error);
         });
-        process.run(helper, QJsonObject{{"action", "transcribe"}, {"model", video}});
+        process.run(helper, QJsonObject{{"action", action}, {"model", video}});
         if (!waitUntil([&] { return result != "none"; }, {})) return QString("no end");
         return result;
     };
     WhisperProcess::patience() = {500, 500};
     bool retried = false;
     WhisperProcess::gpuFailed() = false;
+    CHECK(attempt("stall", retried, "probe").isEmpty() && !retried && !WhisperProcess::gpuFailed());
     CHECK(attempt("stall", retried) == "process" && retried && WhisperProcess::gpuFailed());
     CHECK(attempt("stall", retried).isEmpty() && !retried);
     WhisperProcess::gpuFailed() = false;

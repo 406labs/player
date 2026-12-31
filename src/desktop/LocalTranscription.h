@@ -69,6 +69,8 @@ public:
 signals:
     void changed();
     void generated();
+    // A job that failed on the GPU starts again on the processor. The time it took doesn't count.
+    void retried(double seconds);
 private:
     struct Job;
     TranscriptionModels &models;

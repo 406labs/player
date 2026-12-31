@@ -252,6 +252,7 @@ void LocalTranslation::run(const QString &input) {
     });
     connect(process, &WhisperProcess::complete, this, [this, input, family = model.family](const QString &reason) {
         if (process->retryOnCpu(reason)) {
+            emit retried(process->seconds());
             std::exchange(process, nullptr)->deleteLater();
             QFile::remove(job->stage->filePath("result.json"));
             run(input);

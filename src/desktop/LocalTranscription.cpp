@@ -318,6 +318,7 @@ void LocalTranscription::decode() {
             for (const auto name : {"result.srt", "languages.json"}) QFile::remove(job->stage->filePath(name));
             fraction = -1;
             others = false;
+            emit retried(process->seconds());
             decode();
             return;
         }

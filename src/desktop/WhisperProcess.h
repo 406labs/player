@@ -2,6 +2,7 @@
 #include "MediaExtraction.h"
 #include "ProcessPriority.h"
 #include "WhisperProtocol.h"
+#include <QElapsedTimer>
 #include <QTimer>
 
 // A fresh pipe and parser per invocation. A final event is provisional until
@@ -32,6 +33,8 @@ public:
         if (gpuFailed()) request["cpu"] = true;
 #endif
         cpu = request["cpu"].toBool();
+        // Checking a model never uses the GPU, and a large one on a slow drive takes its time.
+        probe = request["action"] == "probe";
         MediaExtraction::whenRoom(this, request["model"].toString(), [this, path, request] {
             start(path, QStringList{}, QIODevice::ReadWrite);
             if (state() == QProcess::NotRunning) return;
@@ -39,6 +42,7 @@ public:
             ProcessPriority::lower(processId());
             write(QJsonDocument(request).toJson(QJsonDocument::Compact));
             closeWriteChannel();
+            clock.start();
             watch();
         });
     }
@@ -57,6 +61,8 @@ public:
         return false;
 #endif
     }
+    // How long the helper has run, in seconds.
+    double seconds() const { return clock.isValid() ? clock.elapsed() / 1000. : 0; }
     static bool &gpuFailed() {
         static bool failed = false;
         return failed;
@@ -72,11 +78,12 @@ signals:
     void updated();
     void complete(const QString &error);
 private:
-    bool valid = true, cpu = false;
+    bool valid = true, cpu = false, probe = false;
     QTimer stall{this};
+    QElapsedTimer clock;
     void watch() {
 #ifdef PLAYER_GGML_VULKAN
-        if (cpu || events.backend == "cpu") stall.stop();
+        if (cpu || probe || events.backend == "cpu") stall.stop();
         else stall.start(events.backend.isEmpty() ? patience().start : patience().quiet);
 #endif
     }

@@ -71,6 +71,8 @@ SubtitleCreation::SubtitleCreation(LocalTranscription &transcription, LocalTrans
     setTurn(turn);
     connect(&transcription, &LocalTranscription::changed, this, &SubtitleCreation::check);
     connect(&translation, &LocalTranslation::changed, this, &SubtitleCreation::check);
+    connect(&transcription, &LocalTranscription::retried, this, [this](double seconds) { if (ran.isValid()) wasted += seconds; });
+    connect(&translation, &LocalTranslation::retried, this, [this](double seconds) { if (ran.isValid()) wasted += seconds; });
     for (auto *models : {&speech, &translators}) {
         connect(models, &TranscriptionModels::changed, this, &SubtitleCreation::check);
         connect(models, &TranscriptionModels::transferred, this, &SubtitleCreation::check);
@@ -162,6 +164,7 @@ void SubtitleCreation::clear() {
     written.clear();
     stop();
     ran.invalidate();
+    wasted = 0;
     askLanguage = false;
     reset();
 }
@@ -507,6 +510,7 @@ void SubtitleCreation::start(const QStringList &approved) {
     // The job looks at the text itself.
     MediaExtraction::stop(reader);
     ran.invalidate();
+    wasted = 0;
     job = std::make_unique<Job>();
     job->source = from;
     job->from = language();
