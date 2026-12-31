@@ -55,6 +55,10 @@ public:
         }
         return all;
     }
+    // Once an event was lost because its queue was full, mpv accepts nothing until everything has been read.
+    void readRest() const {
+        while (mpv_wait_event(handle.get(), 0)->event_id != MPV_EVENT_NONE) {}
+    }
     bool reaches(mpv_event_id wanted) const {
         return waitUntil([&] {
             for (;;) {
@@ -120,6 +124,7 @@ int run(const QByteArray &video) {
             QThread::msleep(300);
         }
         CHECK(mpv.goesOn() && mpv.answers(sent + 2, limit).size() == sent + 2);
+        mpv.readRest();
         {
             const auto held = mpv.requests->hold(holding);
             CHECK(mpv.drop() >= 0 && mpv.jump(20) >= 0 && mpv.answers(1, 50).isEmpty());
