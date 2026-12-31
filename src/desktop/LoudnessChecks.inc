@@ -11,6 +11,17 @@
                 mpv_free(value);
                 return copy;
             };
+            // A failure says what the measurement was doing. On GitHub's Windows runner, FFmpeg can print its whole
+            // answer and then never end (#405).
+            auto &plainUntil = until;
+            auto until = [&](const char *name, auto passed, SlideClock *clock = nullptr, int limitMs = 12000) {
+                if (plainUntil(name, passed, clock, limitMs)) return true;
+                qCritical() << "Measuring" << loudness.measuring() << "after" << loudness.property("runs").toInt() << "starts";
+                for (auto *program : loudness.findChildren<MediaProcess *>())
+                    qCritical().noquote() << program->program() << program->state() << "exit code" << program->exitCode() << "printed"
+                                          << program->readAllStandardOutput().right(500) << program->readAllStandardError().right(500);
+                return false;
+            };
             const auto target = [&] { return loudness.property("target").toDouble(); };
             const auto applied = [&] { return loudness.property("applied").toDouble(); };
             const auto runs = [&] { return loudness.property("runs").toInt(); };
