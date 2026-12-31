@@ -1073,6 +1073,7 @@ void Playback::resumeIfWaiting() {
     emit changed();
 }
 bool Playback::pausedNow() const { return (unproven ? !playOn : active->paused()) && !resumeAfterSeek; }
+bool Playback::waitsForPlay() const { return (unproven ? !playOn : active->pause == Deck::Pause::Asked) && !resumeAfterSeek; }
 bool Playback::atEnd() const {
     return active->ended && seekState != SeekState::Sent && seekState != SeekState::Accepted;
 }
@@ -1123,7 +1124,7 @@ void Playback::togglePause() {
     if (current) restoreDecoder();
     // Nothing is left to play where a cut file stops, also after a jump that found nothing and went back there.
     const bool stopped = current && !unproven && cutAt >= 0 && position > cutAt - .05;
-    if (atEnd() || completed || stopped || (current && seekInProgress() && seekTarget >= duration)) {
+    if (atEnd() || completed || stopped) {
         // A loop, or a start waiting for its end, plays again from its start, which keeps it.
         seekTo(abLoop.active() ? abLoop.start() : 0, false, false);
         current = true;
@@ -1294,8 +1295,10 @@ void Playback::seekAnswered(const mpv_event &event) {
     // An earlier seek, or one in an earlier file, says nothing about the latest one.
     if (event.reply_userdata >> seekShift != seekNumber || !loaded) return;
     if (kind == endedReply) {
+        // Another answer to the same end changes nothing.
+        const bool before = active->ended;
         active->ended = event.error >= 0 && *static_cast<int *>(static_cast<mpv_event_property *>(event.data)->data);
-        if (active->ended) finishPlayback();
+        if (active->ended && !before) finishPlayback();
         emit changed();
         return;
     }
@@ -1307,7 +1310,7 @@ void Playback::seekAnswered(const mpv_event &event) {
         // Without a time, as when the file has just ended, Player's own is saved.
         if (event.error >= 0) positionChanged(*static_cast<double *>(static_cast<mpv_event_property *>(event.data)->data), true);
         // The end came while the slider was still held.
-        if (unproven && atEnd()) finishPlayback();
+        if (atEnd() && (unproven || !settled)) finishPlayback();
         if (settled && paused) save();
         emit changed();
         return;
@@ -1785,7 +1788,11 @@ void Playback::finishPlayback() {
         const auto time = readTime();
         return endChecked(time && !endedEarly(*time, duration));
     }
-    if (abLoop.looping() && !sleep.expiring()) {
+    if (waitsForPlay()) {
+        if (const auto time = unproven ? readTime() : std::nullopt) reach(*time);
+        // Without anything at the target, the search below goes on. It finds out where to stay.
+        if (!unproven) return waitAtEnd();
+    } else if (abLoop.looping() && !sleep.expiring()) {
         // mpv returns to the loop start itself at the end of the file. Should it stop there
         // instead, the loop goes on rather than the file completing. An expired sleep timer
         // stops here instead, since each return would start its fade over.
@@ -1813,6 +1820,14 @@ void Playback::finishPlayback() {
     if (early && jumped && !endedEarly(target, duration)) checkEnd(target);
     else endReached(early);
 }
+void Playback::waitAtEnd() {
+    // mpv says it's at the end once it has handed everything over, even if none of it has played yet.
+    // On play, Player asks again.
+    active->ended = false;
+    if (!seekInProgress()) return;
+    cancelScrubAndSeek();
+    save();
+}
 void Playback::checkEnd(double target) {
     resumeAfterSeek = false;
     resumeTimeout.stop();
@@ -1831,8 +1846,16 @@ void Playback::endChecked(bool whole) {
     emit changed();
 }
 void Playback::endReached(bool early) {
+    const bool waits = !early && waitsForPlay();
     endMissing = early;
     if (!early && std::exchange(unproven, false)) openingLanded();
+    if (waits) {
+        // The file is whole, though nothing is at this very place. mpv looked a little before it, and goes back there.
+        reach(position);
+        active->equalizer->commit();
+        if (sendSeek(position) >= 0) return seekTimeout.start();
+        return waitAtEnd();
+    }
     if (unproven) {
         // Nothing is at the jump's target, so playback continues where it was before, or from the start if the file
         // opened at a place it no longer has.
@@ -2270,7 +2293,11 @@ void Playback::drain() {
             if (qstrcmp(p->name, "pause") == 0 && !pauseAnswered) mpv_get_property_async(deck.client.get(), pauseChangedReply, "pause", MPV_FORMAT_FLAG);
             // Until mpv has answered every request, it can still say what it did before them. By itself it only pauses.
             // While it plays to show the next frame, Player still counts as paused.
-            if (pauseAnswered && known && !deck.pauses && !deck.paused() && *static_cast<int *>(p->data)) deck.pause = Deck::Pause::Own;
+            if (pauseAnswered && known && !deck.pauses && !deck.paused() && *static_cast<int *>(p->data)) {
+                deck.pause = Deck::Pause::Own;
+                // At the end of the file, mpv doesn't say so again if it did before.
+                if (&deck == active) askIfEnded(deck);
+            }
         }
         if (&deck != active) {
             handleOther(deck, *event);

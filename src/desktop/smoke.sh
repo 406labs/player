@@ -503,6 +503,8 @@ if [ -z "${PLAYER_QT_SOAK_SECONDS:-}" ]; then
     mkdir "$tmp/First picture/Songs"
     for number in 1 2; do cp "$tmp/Blend/Broken/1.flac" "$tmp/First picture/Songs/$number.flac"; done
     PLAYER_QT_CONTINUE_TEST=$(native "$tmp/First picture") "$binary" --headless "$tmp/Episode 2.mkv"
+    # Files that somebody paused stay at their end until play, however busy the window is.
+    PLAYER_QT_PAUSED_END_TEST=$(native "$tmp/Jumps/Whole") "$binary" --headless "$tmp/Episode 2.mkv"
 fi
 if [ -n "${PLAYER_QT_SOAK_SECONDS:-}" ]; then
     "$binary" --headless --soak "$PLAYER_QT_SOAK_SECONDS" "$tmp/Episode 2.mkv"
