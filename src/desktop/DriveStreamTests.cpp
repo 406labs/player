@@ -125,13 +125,15 @@ QStringList describe(const Mpv &mpv, const QString &path) {
     mpv.starts({}, 2);
     add({"duration"});
     mpv.command({"seek", "100", "absolute-percent+exact"});
-    all += waitUntil([&] { mpv.drop(); return mpv.get("eof-reached") == "yes"; }, {}) ? "gets to its end" : "doesn't get to its end";
+    // Whether it's read to its end. mpv 0.41 doesn't always notice that it has also played it to there, no matter who reads.
+    all += waitUntil([&] { mpv.drop(); return mpv.get("demuxer-cache-state").contains("\"eof\":true"); }, {}) ? "read to its end" : "not read to its end";
     add({"duration"});
     // Player opens a file right at its saved place.
     mpv.drop();
     mpv.command({"loadfile", path.toUtf8(), "replace", "-1", "pause=yes,start=1.3"});
     mpv.starts(path, 2);
-    add({"time-pos", "video-frame-info/picture-type"});
+    // A list goes on to a file of its own, which gets neither of these and plays.
+    if (mpv.opened() == path) add({"time-pos", "video-frame-info/picture-type"});
     return all;
 }
 
