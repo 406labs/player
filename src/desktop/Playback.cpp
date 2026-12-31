@@ -39,6 +39,7 @@ static constexpr uint64_t filterReply = 7;
 static constexpr uint64_t backstepReply = 8;
 static constexpr uint64_t endReply = 9;
 static constexpr uint64_t cacheReply = 15;
+static constexpr uint64_t holdReply = 16;
 static constexpr uint64_t texturesReply = 13;
 static constexpr uint64_t pauseChangedReply = 14;
 // Playback.h has 16 and 17. The number of the read follows in the higher bits.
@@ -123,6 +124,7 @@ Playback::Deck *Playback::addDeck() {
     deck.equalizer->setSound(sound);
     if (mpv_initialize(mpv) < 0) { decks.pop_back(); return nullptr; }
     deck.files = DriveStream::attach(mpv);
+    deck.requests = std::make_unique<HeldRequests>(mpv);
     deck.reader.reset(mpv_create_weak_client(mpv, "reader"));
     // It only wants answers. Events nobody takes would fill its queue.
     for (int event = MPV_EVENT_START_FILE; deck.reader && event <= MPV_EVENT_HOOK; ++event)
@@ -608,9 +610,26 @@ bool Playback::selectTrack(bool audio, int id) {
     return false;
 }
 int Playback::switchTrack(const char *property, int id) {
+    const auto value = id ? QByteArray::number(id) : QByteArray("no");
     // A seek can follow before mpv reports the change.
-    active->tracksSwitched = true;
-    return mpv_set_property_string(handle(), property, id ? QByteArray::number(id).constData() : "no");
+    active->tracks = Deck::Tracks::Switched;
+    int result = MPV_ERROR_UNINITIALIZED;
+    if (auto *reader = active->reader.get(); reader && seekWaits()) {
+        // mpv would begin that seek while it reads the file again, and go on at a later keyframe. So it takes the change
+        // and the seek as one. The change's answer comes in order, where a plain call would go ahead of the seek.
+        const bool sent = sendSeek(seekTarget, [&] {
+            const char *text = value.constData();
+            result = mpv_set_property_async(reader, 0, property, MPV_FORMAT_STRING, &text);
+        }) >= 0;
+        mpv_wait_async_requests(reader);
+        // The next list of tracks shows this change, whose seek is already sent.
+        if (result >= 0 && sent) active->selection.clear();
+    }
+    if (result < 0) {
+        result = mpv_set_property_string(handle(), property, value.constData());
+        if (betweenRequests) betweenRequests();
+    }
+    return result;
 }
 bool Playback::showsPicture() const {
     int64_t id = 0;
@@ -881,9 +900,9 @@ void Playback::readTracks(const mpv_node &tracks) {
     audioTracks = found.audio;
     subtitleTracks = found.subtitles;
     if (!active->selection.isEmpty() && active->selection != found.selection) {
-        active->tracksSwitched = true;
-        // The change can go ahead of a seek that mpv hasn't begun, so send that one again.
-        if (seekTimeout.isActive() && (seekState == SeekState::Sent || seekState == SeekState::Accepted)) sendSeek(seekTarget);
+        active->tracks = Deck::Tracks::Switched;
+        // mpv changed it by itself, maybe ahead of a seek that it hasn't begun, so send that one again.
+        if (seekWaits()) sendSeek(seekTarget);
     }
     active->selection = found.selection;
     // FFmpeg has a decoder for these, but it refused the track.
@@ -1103,7 +1122,7 @@ void Playback::stepFrame(bool back) {
     // the audio filters from their last written levels.
     active->equalizer->commit();
     // The step is a seek of mpv's own, so send one before it.
-    if (active->tracksSwitched && sendSeek(exactPosition()) >= 0) { backstepAfterRestart = true; return; }
+    if (active->tracks == Deck::Tracks::Switched && sendSeek(exactPosition()) >= 0) { backstepAfterRestart = true; return; }
     // VideoToolbox can take hundreds of milliseconds to decode a long GOP
     // on every backstep. Keep mpv's exact previous-frame operation, but use
     // the software decoder for this paused inspection session.
@@ -1244,7 +1263,10 @@ void Playback::seek(double seconds) {
 void Playback::skip(double seconds) {
     if (seconds != 0) seekTo(position + seconds, seconds > 0);
 }
-int Playback::sendSeek(double target) {
+bool Playback::seekWaits() const {
+    return seekTimeout.isActive() && (seekState == SeekState::Sent || seekState == SeekState::Accepted);
+}
+int Playback::sendSeek(double target, const std::function<void()> &change) {
     double sought = seekTime(target);
     const auto time = QByteArray::number(sought, 'g', 15);
     const char *args[] = {"seek", time.constData(), "absolute+exact", nullptr};
@@ -1252,16 +1274,35 @@ int Playback::sendSeek(double target) {
     // keyframe, so playback goes on at a later one, or at the end. On a network drive a seek can also return to what
     // mpv read before the change, without the new track. So the first seek after a change starts afresh.
     const char *drop[] = {"drop-buffers", nullptr};
+    const bool afresh = active->tracks == Deck::Tracks::Switched;
     // mpv can wait for this thread to draw a picture before it answers, so don't wait for mpv.
     // It takes these requests in order, but a call that waits goes ahead of them.
-    if (std::exchange(active->tracksSwitched, false)) mpv_command_async(handle(), 0, drop);
+    std::unique_lock<std::mutex> held;
+    if (afresh) {
+        // Once the buffers are dropped, mpv would show the next picture it reads, from wherever that is. So it takes this
+        // and the seek as one. It then goes through its loop once before it seeks. That can fetch one picture, and mpv
+        // needs two before it shows the first.
+        held = active->requests->hold(holdReply);
+        if (change) {
+            change();
+            if (betweenRequests) betweenRequests();
+        }
+        mpv_command_async(handle(), 0, drop);
+        active->tracks = Deck::Tracks::Dropped;
+        if (betweenRequests) betweenRequests();
+    }
     active->repeatPause();
     const auto reply = seekReply | uint64_t(++seekNumber) << seekShift;
-    // On its way to the start it was given, mpv holds a seek back until it has shown a picture, for up to 0.3 s. After
-    // dropped buffers, that picture can be from anywhere. It never waits when its time is set.
-    const int result = active->startGiven ? mpv_set_property_async(handle(), reply, "time-pos", MPV_FORMAT_DOUBLE, &sought)
-                                          : mpv_command_async(handle(), reply, args);
-    if (result < 0) return result;
+    // On its way to the start it was given, or to an earlier seek, mpv holds a seek back until it has shown a picture, for
+    // up to 0.3 s. After dropped buffers, that picture can be from anywhere, also when this seek replaces the one they were
+    // dropped for. mpv never waits when its time is set.
+    const int result = active->tracks == Deck::Tracks::Dropped || active->startGiven
+        ? mpv_set_property_async(handle(), reply, "time-pos", MPV_FORMAT_DOUBLE, &sought)
+        : mpv_command_async(handle(), reply, args);
+    if (result < 0) {
+        if (afresh) active->tracks = Deck::Tracks::Switched;
+        return result;
+    }
     seekState = SeekState::Sent;
     seekTarget = target;
     sentTo = sought;
@@ -1275,7 +1316,7 @@ void Playback::seekTo(double seconds, bool forward, bool feedback) {
     // A scrub is judged once, where it is released.
     if (!scrubbing) abLoop.judge(target);
     // A jump to where the last one is still going adds nothing, unless the tracks have changed since.
-    if (!seekTimeout.isActive() || seekTarget != target || active->tracksSwitched) {
+    if (!seekTimeout.isActive() || seekTarget != target || active->tracks == Deck::Tracks::Switched) {
         endBlend();
         uncueNext();
         noBlend = false;
@@ -1744,7 +1785,7 @@ int Playback::loadInto(Deck &deck, const QString &path, const QByteArray &option
     // mpv can keep an output from file to file, the null one included.
     reopenOutput(deck);
     deck.selection.clear();
-    deck.tracksSwitched = false;
+    deck.tracks = Deck::Tracks::Settled;
     deck.startGiven = start > 0;
     // Hold the new file until its selected tracks and timing are restored. Without the start, mpv would show the
     // file's first picture before it hears where to go.
@@ -2431,6 +2472,7 @@ void Playback::drain() {
         if (event->event_id == MPV_EVENT_SEEK && seekState == SeekState::Accepted) {
             seekState = SeekState::Started;
             deck.wentOn = false;
+            if (deck.tracks == Deck::Tracks::Dropped) deck.tracks = Deck::Tracks::Settled;
             resumeIfWaiting();
         } else if (event->event_id == MPV_EVENT_SEEK && seekState != SeekState::Sent) {
             // Player didn't ask for this one. A time other than the length shows that mpv had another reason.
@@ -2474,7 +2516,7 @@ void Playback::drain() {
         } else if (event->event_id == MPV_EVENT_SET_PROPERTY_REPLY && event->reply_userdata == pauseReply && event->error < 0) {
             fail(mpv_error_string(event->error));
         } else if (event->event_id == MPV_EVENT_COMMAND_REPLY && event->reply_userdata != filterReply &&
-                   event->reply_userdata != quietReply && event->error < 0) {
+                   event->reply_userdata != holdReply && event->error < 0) {
             fail(mpv_error_string(event->error));
         } else if (loaded && event->event_id == MPV_EVENT_PROPERTY_CHANGE) {
             auto *p = static_cast<mpv_event_property *>(event->data);

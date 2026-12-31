@@ -58,7 +58,18 @@
             player.chooseTrack(true, 3);
             cycle();
             if (!until("A passes over a track whose decoder failed", [&] { return card("audio", "Audio 2/3 · Track 2 · spa") && playing() == 2; })) return false;
-            // Spanish is remembered now, so nothing has tried the damaged track yet.
+            // Spanish is remembered now, so nothing has tried the damaged track yet. mpv gets a jump that it hasn't begun
+            // again with each change, also with the one back.
+            const auto landed = [&](double place) {
+                double time = -1;
+                int seeking = 1;
+                mpv_get_property(player.handle(), "time-pos", MPV_FORMAT_DOUBLE, &time);
+                mpv_get_property(player.handle(), "seeking", MPV_FORMAT_FLAG, &seeking);
+                return !seeking && time >= place - .01 && time < place + 1;
+            };
+            if (!play("Damaged.mkv") || playing() != 2 ||
+                !refused("a track whose decoder fails right after a jump gives way too", "Track 1 · eng (Vorbis)", 2, [&] { player.seek(2); player.chooseTrack(true, 1); }) ||
+                !until("the jump before it lands", [&] { return landed(2); })) return false;
             if (!play("Damaged song.mkv") || playing() != 2 ||
                 !refused("a song goes on after choosing a damaged track", "Track 1 · eng (Vorbis)", 2, choose(1))) return false;
             if (!play("Song.m4a") || !player.audioOnly() ||

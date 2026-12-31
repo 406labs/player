@@ -63,7 +63,13 @@
                 choose(0);
                 if (!wait("the first subtitles are selected", [&] { return selected(0); })) return false;
                 player.seek(place);
-                if (!wait("mpv has read a part of the video", [&] { return shows(place, "A") && readUpTo(place + 3); })) return false;
+                // Player hasn't heard yet that mpv has begun this jump, and still must not drop what it reads there.
+                const auto read = [&] { return shows(place, "A") && readUpTo(place + 3); };
+                for (const QDeadlineTimer limit(5000); !read() && !limit.hasExpired();) QThread::msleep(5);
+                if (!read()) {
+                    qCritical().noquote() << "FAIL mpv has read a part of the video because" << missing;
+                    return false;
+                }
                 player.seek(40.5);
                 if (!wait("the video shows another part and mpv keeps the first one", [&] { return shows(40.5, "A") && keeps(place); })) return false;
                 change();

@@ -4,6 +4,7 @@
 #include "DelayedSettings.h"
 #include "DriveQuestion.h"
 #include "DriveStream.h"
+#include "HeldRequests.h"
 #include "Loudness.h"
 #include "MediaFile.h"
 #include "PlaybackStore.h"
@@ -92,9 +93,6 @@ class Playback : public QObject {
     Q_PROPERTY(double audioDelay MEMBER audioDelay NOTIFY changed)
     Q_PROPERTY(double subtitleDelay MEMBER subtitleDelay NOTIFY changed)
 public:
-    // Asynchronous requests whose failure needs no message, such as removing a copy of a file already closed.
-    // Playback.cpp's own requests use the numbers up to 15.
-    static constexpr uint64_t quietReply = 16;
     // The second subtitle's requests carry this in the low byte and the open file's number above it, like seeks.
     // Its decisions wait until mpv has answered all of the open file's requests.
     static constexpr uint64_t secondReply = 17;
@@ -186,6 +184,9 @@ public:
     Q_INVOKABLE void chooseFile();
     // The smoke test answers for the system's file dialog.
     std::function<QString()> mediaChooser;
+    // Runs after a track change and between two requests that mpv has to take as one. Tests wait there, as a busy
+    // computer can.
+    static inline std::function<void()> betweenRequests;
     // Finds out whether dropping these opens media: one file that can be read, of a kind Player knows.
     Q_INVOKABLE void lookAtDragged(const QList<QUrl> &urls);
     bool draggedOpens = false;
@@ -289,6 +290,8 @@ private:
     struct Deck {
         // Reads its files. It outlives the client.
         std::unique_ptr<DriveStream> files;
+        // For requests that it has to take as one. It outlives the client too.
+        std::unique_ptr<HeldRequests> requests;
         std::unique_ptr<mpv_handle, decltype(&mpv_terminate_destroy)> client{mpv_create(), mpv_terminate_destroy};
         // Reads the time for a mark. It has its own events, so waiting for one here leaves the client's alone.
         std::unique_ptr<mpv_handle, decltype(&mpv_destroy)> reader{nullptr, mpv_destroy};
@@ -319,9 +322,10 @@ private:
         // No sound output opened, so mpv plays into its null output.
         bool outputLost = false;
         bool wantsNull = false;
-        // The tracks this player had selected last, and whether they have changed since its latest seek.
+        // The tracks this player had selected last.
         QByteArray selection;
-        bool tracksSwitched = false;
+        // Whether they have changed since its latest seek, or it has dropped its buffers for one that it hasn't begun yet.
+        enum class Tracks { Settled, Switched, Dropped } tracks = Tracks::Settled;
         // mpv got the place to start from with the file, and hasn't settled there yet.
         bool startGiven = false;
     };
@@ -496,7 +500,10 @@ private:
     // the picture it wants drawn.
     enum class SeekState { Landed, Sent, Accepted, Started } seekState = SeekState::Landed;
     uint32_t seekNumber = 0;
-    int sendSeek(double target);
+    // Whether mpv may not have begun the latest seek yet.
+    bool seekWaits() const;
+    // A track change goes along with it.
+    int sendSeek(double target, const std::function<void()> &change = {});
     void seekAnswered(const mpv_event &event);
     void askForPosition();
     void askIfEnded(Deck &deck);
