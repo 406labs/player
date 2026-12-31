@@ -456,7 +456,7 @@ private:
     void awaitOpening(const QString &path);
     void finishOpening();
     void setOpeningName(const QString &name);
-    QTimer seekTimeout, scrubTimer;
+    QTimer seekTimeout, scrubTimer, landingTimer;
     QTimer texturesTimeout;
     double interpolationThreshold = .01;
     QElapsedTimer lastScrubSeek;

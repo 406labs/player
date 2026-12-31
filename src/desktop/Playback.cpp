@@ -220,6 +220,14 @@ Playback::Playback(PreviewImages *provider, History &recent, bool headless) : hi
         askForPosition();
         askIfEnded(*active);
     });
+    // Right after a seek mpv may not have a time yet, and while it's paused it doesn't report the end.
+    landingTimer.setInterval(50);
+    connect(&landingTimer, &QTimer::timeout, this, [this] {
+        if (!seekTimeout.isActive() || seekState != SeekState::Landed) return landingTimer.stop();
+        if (scrubbing) return;
+        askForPosition();
+        askIfEnded(*active);
+    });
     texturesTimeout.setSingleShot(true);
     texturesTimeout.setInterval(3000);
     // mpv keeps the textures it scaled the last video with, over 100 MB in a large window. It drops
@@ -1122,6 +1130,8 @@ void Playback::togglePause() {
     paused = !current;
     // Its answer is the time mpv stopped at, and saves it.
     if (paused) askForPosition();
+    // After a jump mpv can be at the end already, and says nothing about it when it has nothing to play.
+    else askIfEnded(*active);
     emit changed();
     emit indicatorRequested(paused ? "pause" : "play", paused ? tr("Paused") : tr("Playing"), -1);
 }
@@ -1205,8 +1215,8 @@ void Playback::observePosition(double seconds, bool answer) {
     if (seekTimeout.isActive()) {
         // A seek lands on the first picture from its target on, which can be far after it. What mpv reports by itself
         // can be from before the seek, so only its answer to Player counts there. Without a picture after the target,
-        // mpv is at the last one before it, and the end of the file decides.
-        if (seekState != SeekState::Landed || seconds < seekTarget - .5 || (seconds > seekTarget + .5 && !answer)) return;
+        // mpv is at the last one before it, and the end of the file decides. A paused video doesn't get to its end.
+        if (seekState != SeekState::Landed || (seconds < seekTarget - .5 && !(answer && paused)) || (seconds > seekTarget + .5 && !answer)) return;
         seekTimeout.stop();
         updateEstimate();
     }
@@ -2166,6 +2176,7 @@ void Playback::drain() {
         if (event->event_id == MPV_EVENT_PLAYBACK_RESTART && seekState == SeekState::Started) {
             seekState = SeekState::Landed;
             askForPosition();
+            landingTimer.start();
             emit subtitleLineChanged();
         }
         if (event->event_id == MPV_EVENT_PLAYBACK_RESTART && loaded && seekState == SeekState::Landed) openingLanded();

@@ -104,6 +104,47 @@
                 player.togglePause();
                 if (!until("the video plays on after the jump", [&] { return !player.paused && engineTime() > from + .2 && engineTime() < 13; })) return false;
             }
+            // An MKV has its last picture there. mpv doesn't say so while it's paused, and Player finds out before its time limit of 3 s.
+            for (const QString name : {"Early/2 Cut.mkv", "Jumps/Sound/Cut.mkv"}) for (const double target : {20., 31., 34.}) {
+                const auto path = QFileInfo(originalFile).dir().filePath(name);
+                const auto atLastPicture = [&] {
+                    const auto record = PlaybackStore().load(path);
+                    return player.paused && player.position > 13 && player.position < 14 && std::abs(record.position - player.position) < .5 && !record.watched();
+                };
+                player.openAt(path, 10);
+                if (!until("a cut MKV plays", [&] {
+                    return player.loaded && player.title == QFileInfo(name).fileName() && !player.paused && player.position > 10.05 && player.position < 13;
+                })) return false;
+                player.togglePause();
+                if (!stopped("the MKV is paused before the jump")) return false;
+                player.seek(target);
+                if (!until("a jump past the data of a paused MKV shows its last picture", atLastPicture, nullptr, 2000)) {
+                    qCritical() << "FAIL a paused MKV after a jump to" << target << name << player.position << "mpv" << engineTime();
+                    return false;
+                }
+                player.togglePause();
+                QElapsedTimer still;
+                if (!until("play has nothing left there", [&] {
+                    if (!atLastPicture()) still.invalidate();
+                    else if (!still.isValid()) still.start();
+                    return still.isValid() && still.elapsed() > 500;
+                })) return false;
+                player.togglePause();
+                if (!until("play then starts the MKV over", [&] { return !player.paused && engineTime() > .1 && engineTime() < 3; })) return false;
+            }
+            // A cut song has nothing there, which mpv doesn't say either while Player looks at its last seconds, paused.
+            for (const double target : {15., 19., 20.}) {
+                const auto path = QFileInfo(originalFile).dir().filePath("Early/Songs/2 Cut.flac");
+                player.openAt(path, 2);
+                if (!until("a cut song plays", [&] { return player.loaded && player.title == "2 Cut.flac" && !player.paused && player.position > 2.05 && player.position < 4; })) return false;
+                player.seek(target);
+                if (!until("a jump past the data of a song goes back soon", [&] {
+                    return player.title == "2 Cut.flac" && !player.paused && player.position > 2 && player.position < 6 && std::abs(engineTime() - player.position) < .5;
+                }, nullptr, 2000) || PlaybackStore().load(path).watched()) {
+                    qCritical() << "FAIL a cut song after a jump to" << target << player.title << player.position << "mpv" << engineTime();
+                    return false;
+                }
+            }
             // Skip buttons, and segments skipped by themselves, which are tried once.
             segments->assume(folder.filePath(cut), {{{10.3, 20}, EpisodeAudio::Kind::Intro}});
             for (const bool automatic : {false, true}) {
@@ -305,6 +346,30 @@
                         qCritical() << "FAIL" << name << "after a jump to" << target << player.title << player.position << "of" << player.duration << saved(name).percent();
                         return false;
                     }
+                }
+            }
+            // A paused video stays paused there, at its last picture, and play finishes it.
+            struct Paused { QString file, following; double last; };
+            for (const auto &video : {Paused{"1 Sound.mp4", "2 Silent.mkv", 33.9}, {"2 Silent.mkv", "3 Short.mp4", 33.9}, {"4 Longer.mkv", "5 Last.mp4", 11.9}}) {
+                const auto &file = video.file;
+                PlaybackStore store;
+                auto record = saved("Whole/" + file);
+                record.updateProgress(0, 34);
+                store.save(folder.filePath("Whole/" + file), record);
+                if (!play("Whole/" + file, 5)) return false;
+                player.togglePause();
+                if (!stopped("a whole video is paused before the jump")) return false;
+                player.seek(player.duration);
+                QElapsedTimer still;
+                if (!until("a paused video stays at its last picture", [&] {
+                    if (player.title != file || !player.paused || std::abs(player.position - video.last) > .2) still.invalidate();
+                    else if (!still.isValid()) still.start();
+                    return still.isValid() && still.elapsed() > 500;
+                }, nullptr, 2500)) return false;
+                player.togglePause();
+                if (!until("play then finishes the video", [&] { return player.title == video.following && saved("Whole/" + file).watched(); })) {
+                    qCritical() << "FAIL" << file << player.title << player.position << "mpv" << engineTime() << player.paused;
+                    return false;
                 }
             }
             player.showHistory();
