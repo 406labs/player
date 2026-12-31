@@ -8,7 +8,7 @@
 
 **Tech Stack:** CMake (FetchContent / ExternalProject), whisper.cpp at the pinned revision, llama.cpp v1.2.0, ggml backend registry API, MSYS2 (Windows), AppImage, WiX v5.
 
-**Spec:** `docs/superpowers/specs/2026-12-28-cpu-variants-design.md`
+**Spec:** `docs/brainstorms/2026-12-28-cpu-variants-requirements.md`
 
 ## Global Constraints
 
