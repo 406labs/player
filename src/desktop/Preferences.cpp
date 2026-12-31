@@ -7,6 +7,7 @@
 #include <QTimer>
 #include <QDir>
 #include <QFileDialog>
+#include <QFontDatabase>
 #include <QStandardPaths>
 #ifdef Q_OS_MACOS
 #include <IOKit/ps/IOPowerSources.h>
@@ -240,6 +241,13 @@ void Preferences::applyPosition() {
     if (appliedPosition != pos &&
         mpv_set_property_async(player.videoHandle(), 0, "sub-pos", MPV_FORMAT_DOUBLE, &pos) >= 0)
         appliedPosition = pos;
+}
+
+bool Preferences::knownFont(const QString &name) const {
+    const auto family = name.trimmed();
+    if (family.isEmpty()) return false;
+    static const QStringList kinds{"sans-serif", "serif", "monospace"};
+    return kinds.contains(family, Qt::CaseInsensitive) || QFontDatabase::families().contains(family, Qt::CaseInsensitive);
 }
 
 void Preferences::resetSubtitleAppearance() {

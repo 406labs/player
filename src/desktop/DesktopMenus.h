@@ -2,6 +2,7 @@
 #include <QApplication>
 #include <QPointer>
 #include <QUrl>
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -20,6 +21,8 @@ public:
     // On Wayland, activation is the launching process's token, without which the
     // compositor only marks the window as wanting attention.
     void open(const QUrl &url, const QString &activation = {});
+    // Runs as quitting starts, before any window closes.
+    std::function<void()> beforeQuit;
 protected:
     bool event(QEvent *event) override;
 private:

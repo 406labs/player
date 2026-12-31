@@ -34,6 +34,7 @@ void PlayerApplication::attach(Playback &playback, QQuickWindow &window) {
 }
 
 bool PlayerApplication::event(QEvent *event) {
+    if (event->type() == QEvent::Quit && beforeQuit) beforeQuit();
     if (event->type() == QEvent::FileOpen) {
         const auto url = static_cast<QFileOpenEvent *>(event)->url();
         if (url.isLocalFile()) {

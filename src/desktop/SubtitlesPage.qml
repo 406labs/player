@@ -7,6 +7,11 @@ Column {
     signal reveal(Item section)
     // The font applies when the field loses focus, so a click outside mustn't close Settings first.
     readonly property bool unsaved: fontField.text.trim() !== prefs.subtitleFont
+    // Only a font that exists by that whole name, so the subtitles never ask for one that doesn't.
+    function keepTyped() {
+        if (unsaved && prefs.knownFont(fontField.text)) prefs.subtitleFont = fontField.text.trim()
+        fontField.text = prefs.subtitleFont
+    }
     function showModels() { forceLayout(); reveal(models) }
     SettingsText { title: true; text: qsTr("Subtitles") }
     SettingsCard {

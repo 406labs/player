@@ -51,6 +51,8 @@ public:
     explicit Preferences(Playback &player);
     void powerSourceChanged(bool battery);
     Q_INVOKABLE void resetSubtitleAppearance();
+    // A whole font name this computer has, or one of the names that stand for a kind of font.
+    Q_INVOKABLE bool knownFont(const QString &name) const;
     // Each covers what this class keeps for one Settings tab.
     Q_INVOKABLE void restoreVideo();
     Q_INVOKABLE void restoreAudio();
