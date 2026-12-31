@@ -2,6 +2,8 @@
 #include "DriveQuestion.h"
 #include "MediaProcess.h"
 
+#include <QDeadlineTimer>
+#include <QHash>
 #include <QMap>
 #include <QObject>
 #include <QSet>
@@ -61,6 +63,11 @@ public:
     // Applies a gain to the playing file. False when it has to wait, and the same step is tried
     // again on the next tick; rewrite asks for the last one to be written if mpv refuses it.
     using Apply = std::function<bool(double dB, bool rewrite)>;
+    // How long measuring waits after a file opened and after a failed run, and how long one run may take, in
+    // milliseconds. Tests shorten them.
+    static inline int settlePause = 2000, retryPause = 30 * 1000, timeLimit = 15 * 60 * 1000;
+    // How often a failed file is tried again while the same video stays open.
+    static constexpr int retries = 2;
     explicit Loudness(Apply apply);
     ~Loudness() override;
     bool enabled() const { return on; }
@@ -86,14 +93,18 @@ private:
     void launch(const QString &path, const std::optional<LoudnessScan::Snapshot> &file);
     void run(const QString &program, const QStringList &arguments);
     void finished();
+    // Ends a run that failed. The file has another turn after a pause, unless it had enough of them.
     void fail();
+    // Ends a run that isn't worth repeating.
+    void giveUp();
+    void ended();
     void cancel();
     double storedGain() const;
     void rampTo(double value);
     void step();
     Apply apply;
     MediaProcess *process = nullptr;
-    QTimer settle, ramp, deadline;
+    QTimer settle, ramp, deadline, retry;
     QString current, next, running;
     QList<int> streams;
     // The current file as it was when it opened, or when it was measured since.
@@ -101,9 +112,12 @@ private:
     // What to measure next, or whether the measured file is still the same.
     DriveQuestion looking;
     std::optional<LoudnessScan::Snapshot> scanned;
-    // Files measured or failed while the current one played, so one that keeps changing, or
+    // Files measured or given up while the current one played, so one that keeps changing, or
     // can't be measured, isn't read again and again. The next file to open starts afresh.
     QSet<QString> done;
+    // Files whose runs failed, and how long their next one still waits.
+    struct Failure { int runs = 0; QDeadlineTimer pause; };
+    QHash<QString, Failure> failures;
     int stream = -1, steps = 0, runs = 0;
     double target = 0, applied = 0, from = 0;
     bool on = false, video = false, playing = false, probing = false;
