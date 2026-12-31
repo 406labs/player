@@ -19,9 +19,14 @@
                     player.open(episode(number));
                     return until("an episode opens without a question", [&] { return isOpen(number) && !leaving->asking() && player.subtitleTracks.size() > 0; });
                 };
-                const auto creates = [&] {
-                    for (const auto &track : std::as_const(player.subtitleTracks))
+                const auto chooseOriginal = [&] {
+                    // Choosing one replaces the player's list.
+                    const auto tracks = player.subtitleTracks;
+                    for (const auto &track : tracks)
                         if (track.toMap()["external"].toString().isEmpty()) player.chooseTrack(false, track.toMap()["trackId"].toInt());
+                };
+                const auto creates = [&] {
+                    chooseOriginal();
                     if (player.paused) player.togglePause();
                     job()->setTarget("es");
                     job()->setSource(selected().value("key").toString());
@@ -165,8 +170,7 @@
                 })) return false;
                 if (!output.isEmpty()) capture().save(output + ".leave-kept.png");
                 // This video's job waits for the other one, and can be left too.
-                for (const auto &track : std::as_const(player.subtitleTracks))
-                    if (track.toMap()["external"].toString().isEmpty()) player.chooseTrack(false, track.toMap()["trackId"].toInt());
+                chooseOriginal();
                 job()->setTarget("es");
                 job()->setSource(selected().value("key").toString());
                 job()->start();
