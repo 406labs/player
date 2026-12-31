@@ -144,7 +144,9 @@ jobs:
                 test -f /usr/lib/player/engines/whisper-gpu/libggml-vulkan.so
                 test -f /usr/lib/player/engines/translate-gpu/libggml-vulkan.so
                 apt-get install -y --no-install-recommends mesa-vulkan-drivers vulkan-tools
-                VK_DRIVER_FILES=$(ls /usr/share/vulkan/icd.d/lvp_icd.*.json)
+                ls /usr/share/vulkan/icd.d
+                VK_DRIVER_FILES=$(find /usr/share/vulkan/icd.d -name "lvp_icd*.json" | head -n 1)
+                test -n "$VK_DRIVER_FILES"
                 export VK_DRIVER_FILES
                 vulkaninfo --summary | tee /tmp/vulkan.txt
                 grep -q PHYSICAL_DEVICE_TYPE_CPU /tmp/vulkan.txt
