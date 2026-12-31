@@ -604,5 +604,43 @@ int main(int argc, char **argv) {
         search.setEpisodes(root, {"Song.mp3"});
         CHECK(!search.hasVideos() && !search.searching() && search.summary().isEmpty());
     }
+    {
+        // Subtitles that Player made of a video in two languages, and the ones where the scenes in the other one are translated.
+        const auto make = [&](const QString &id, const QByteArray &text) {
+            GeneratedSubtitle track;
+            track.id = id;
+            track.source = GeneratedSubtitle::fingerprint(three, {});
+            track.language = "en";
+            track.path = track.cache = QFileInfo(dir.path()).canonicalFilePath() + "/" + id + ".srt";
+            track.sha = QCryptographicHash::hash(text, QCryptographicHash::Sha256);
+            return track;
+        };
+        const auto both = srt({{1, "Is the boat ready?"}, {4, "El barco sale mañana."}, {8, "Then we wait."}});
+        const auto translated = srt({{1, "Is the boat ready?"}, {4, "The boat leaves tomorrow."}, {8, "Then we wait."}});
+        auto mixed = make("mixed", both), english = make("english", translated);
+        mixed.others = {"es"};
+        mixed.parts = {{3500, 7000, "es"}};
+        english.translatedFrom = "es";
+        CHECK(writeFile(mixed.path, both) && writeFile(english.path, translated));
+        PlaybackRecord record;
+        record.rememberGenerated(mixed);
+        CHECK(PlaybackStore().save(three, record));
+        LineSearch search(setup);
+        search.setEpisodes(root, names({three}));
+        search.setActive(true);
+        search.setLanguage("en");
+        search.setQuery("boat");
+        CHECK(until([&] { return search.reading(); }) && settled(search) && rows(search) == QStringList{"S01E03 1.0 Is the boat ready?"});
+        search.setQuery("barco manana");
+        CHECK(settled(search) && rows(search) == QStringList{"S01E03 4.0 El barco sale mañana."});
+        // With the translation, each line is there once, and its words are found in both languages.
+        record.rememberGenerated(english);
+        CHECK(PlaybackStore().save(three, record));
+        search.recheck();
+        CHECK(until([&] { return search.reading(); }) && settled(search) && rows(search) == QStringList{"S01E03 4.0 El barco sale mañana."});
+        search.setQuery("boat");
+        CHECK(settled(search) && rows(search) == QStringList({"S01E03 1.0 Is the boat ready?", "S01E03 4.0 The boat leaves tomorrow."}));
+        CHECK(PlaybackStore().save(three, {}));
+    }
     return 0;
 }
