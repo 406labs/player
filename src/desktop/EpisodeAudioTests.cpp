@@ -223,21 +223,22 @@ static int matching() {
 }
 
 // A video with 25 frames a second, of 100 seconds or as long as it says. Each shot is a pattern of its own, from its time on.
+// Below zero, it's all in that gray.
 struct Shot { double time; int look; double motion = 0; };
-static View film(const QList<Shot> &shots, double around, double wide=viewed, double whole=100) {
+static View film(const QList<Shot> &shots, double around, double wide=viewed, double whole=100, int rate=25) {
     constexpr int size=View::size*viewScale*viewScale;
     const Span span{qMax(0.,around-wide),qMin(whole,around+wide)};
     QList<double> times;
     QByteArray frames;
-    for (int i=int(std::ceil(span.first*25)); i<span.second*25; ++i) {
+    for (int i=int(std::ceil(span.first*rate)); i<span.second*rate; ++i) {
         const auto *shot=&shots.first();
-        for (const auto &s : shots) if (s.time<=i/25.+1e-9) shot=&s;
-        times << i/25.;
+        for (const auto &s : shots) if (s.time<=double(i)/rate+1e-9) shot=&s;
+        times << double(i)/rate;
         // Blocks as large as a pixel of the saved frames. Motion makes the whole picture lighter and darker.
         for (int k=0; k<size; ++k) {
             const int row=k/(View::columns*viewScale)/viewScale, column=k%(View::columns*viewScale)/viewScale;
             const quint32 block=quint32(shot->look*7919+row*31+column*17)*2654435761u;
-            frames.append(char(shot->look ? 40+(block>>24)%160+(i%2 ? int(shot->motion) : 0) : 0));
+            frames.append(char(shot->look>0 ? 40+(block>>24)%160+(i%2 ? int(shot->motion) : 0) : -shot->look));
         }
     }
     return viewOf(span,times,frames);
@@ -378,6 +379,52 @@ static int pictures() {
         return QList<Shot>{{0,look},{40+later,3,moves},{42.4+later,2},{43.4+later,6},{44.4+later,3,moves}};
     };
     CHECK(!exact(stills(1,0),{stills(11,6),stills(21,6)},46,true,6));
+
+    // A segment starts and ends with a dark card. In the other episodes, that's a few frames longer or shorter, and the scenes
+    // next to it are nearly as light. So the frames in between look more different than those scenes do.
+    const auto carded=[&](bool start, int frames, int rate=25) {
+        const double edge=start ? 40.4 : 69.7, off=double(frames)/rate;
+        const auto shots=[&](int scene, double later, double off) {
+            return start ? QList<Shot>{{0,scene},{40+later+off,-20},{46+later,3}} : QList<Shot>{{0,3},{64+later,-20},{70+later+off,scene}};
+        };
+        const auto mine=film(shots(-200,0,0),edge,viewed,100,rate);
+        QList<Reference> references;
+        for (int scene : {-160,-161,-162})
+            if (const auto r=linedUp(mine,film(shots(scene,5,off),edge+5,viewed,100,rate).brief(),edge,start,5)) references << *r;
+        return references.size()==3 ? exactEdge(mine,edge,start,references) : std::nullopt;
+    };
+    for (int frames : {-2,-1,0,1,2}) CHECK(near(carded(false,frames),70) && near(carded(true,frames),40));
+    // The time counts, not the number of frames.
+    for (int frames : {-4,-1,0,1,4}) CHECK(near(carded(false,frames,50),70) && near(carded(true,frames,50),40));
+    // Further apart, it's another length and no proof.
+    CHECK(!carded(false,-4) && !carded(true,4));
+    // Neither is another cut right there, with other pictures on both sides.
+    const QList<Shot> dark{{0,3},{64,-20},{70,-200}};
+    CHECK(!exact(dark,{{{0,3},{69,-20},{74.84,-45},{74.92,-160}}},69.7,false));
+    // Without the frames in between, enough of the picture has to be left.
+    const auto left=[&](double from) {
+        const auto mine=film(dark,69.7);
+        auto view=film({{0,3},{69,-20},{74.96,-160}},74.7).brief();
+        for (int i=int(view.times.size()); i--;)
+            if (view.times[i]>from && view.times[i]<74.9) { view.times.removeAt(i); view.frames.remove(i*View::size,View::size); }
+        const auto r=linedUp(mine,view,69.7,false,5);
+        return r ? exactEdge(mine,69.7,false,{*r}) : std::nullopt;
+    };
+    CHECK(near(left(74.2),70) && !left(73.2));
+    // The same where the picture is followed further out, also through a fast scene. There, the next cut is as close as the
+    // same one in another episode.
+    for (double off : {.04,.08}) {
+        const QList<Shot> a{{0,-200},{40,3,moves},{60,4,moves},{75,-200}}, b{{0,-250},{46+off,3,moves},{66,4,moves},{81-off,-250}};
+        CHECK(near(exact(a,{b,b},45,true,6),40) && near(exact(a,{b,b},70,false,6),75));
+    }
+    const auto fast=[&](int look, double later) {
+        QList<Shot> shots{{0,look},{40+later,3,moves}};
+        for (int i=0; i<9; ++i) shots << Shot{42+later+i*.08,-60-12*i};
+        return shots << Shot{42.72+later,3,moves} << Shot{60+later,4,moves};
+    };
+    CHECK(near(exact(fast(1,0),{fast(11,6),fast(21,6)},45,true,6),40));
+    // And where a segment starts with a card that's the same in all episodes but for a little.
+    CHECK(near(exact({{0,1},{38,-10},{40,-250},{41.2,4}},{{{0,11},{43,-20},{44.92,-250},{46.2,4}}},40.5,true),38));
 
     // The credits end on a still card, 5 seconds earlier than in the other episodes, and then a scene starts. The files of
     // the others are over by then.
