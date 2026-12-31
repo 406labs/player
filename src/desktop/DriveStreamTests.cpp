@@ -53,8 +53,12 @@ class Mpv {
 public:
     explicit Mpv(bool own, const QList<std::pair<const char *, const char *>> &more = {}) {
         for (const auto &[name, value] : QList<std::pair<const char *, const char *>>{{"vo", "null"}, {"ao", "null"}, {"config", "no"}, {"load-scripts", "no"},
-                {"ytdl", "no"}, {"keep-open", "yes"}, {"audio-display", "no"}, {"sub-auto", "fuzzy"}} + more)
-            if (mpv_set_option_string(handle.get(), name, value) < 0) qFatal("mpv has no option %s", name);
+                {"ytdl", "no"}, {"keep-open", "yes"}, {"audio-display", "no"}, {"sub-auto", "fuzzy"}} + more) {
+            const int result = mpv_set_option_string(handle.get(), name, value);
+            // The AppImage's mpv is built without scripts, so it doesn't have the options for them either.
+            const bool forScripts = QByteArrayList{"load-scripts", "ytdl"}.contains(name);
+            if (result < 0 && !(forScripts && result == MPV_ERROR_OPTION_NOT_FOUND)) qFatal("mpv has no option %s", name);
+        }
         if (mpv_initialize(handle.get()) < 0) qFatal("Can't start mpv");
         if (own && !(files = DriveStream::attach(handle.get()))) qFatal("Can't read files for mpv");
     }
@@ -102,6 +106,11 @@ public:
         }
         return "nothing happens";
     }
+    // Goes back to the start of the file, or stays where it is if mpv can't.
+    void rewind() const {
+        command({"seek", "0", "absolute+exact"});
+        for (QElapsedTimer clock = started(); clock.elapsed() < 2000 && (get("seeking") != "no" || get("time-pos").toDouble() > .5);) next(.005);
+    }
     // Reads the whole file into memory, or as much as mpv wants to.
     void finishReading() const { waitUntil([this] { drop(); return get("demuxer-cache-idle") == "yes"; }, {}); }
 
@@ -123,10 +132,12 @@ QStringList describe(const Mpv &mpv, const QString &path) {
     if (!all[0].endsWith("plays")) return all;
     mpv.command({"seek", "3", "absolute+exact"});
     mpv.starts({}, 2);
-    add({"duration"});
     mpv.command({"seek", "100", "absolute-percent+exact"});
     // Whether it's read to its end. mpv 0.41 doesn't always notice that it has also played it to there, no matter who reads.
     all += waitUntil([&] { mpv.drop(); return mpv.get("demuxer-cache-state").contains("\"eof\":true"); }, {}) ? "read to its end" : "not read to its end";
+    // mpv only estimates how long some files are, and corrects that as it reads on, no matter who reads. It takes over
+    // the last correction a moment after the end, but always before it has finished a jump from there.
+    mpv.rewind();
     add({"duration"});
     // Player opens a file right at its saved place.
     mpv.drop();
