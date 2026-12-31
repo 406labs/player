@@ -122,15 +122,17 @@
                     qCritical() << "FAIL a paused MKV after a jump to" << target << name << player.position << "mpv" << engineTime();
                     return false;
                 }
+                const auto startsOver = [&] { return !player.paused && engineTime() > .1 && engineTime() < 3; };
                 player.togglePause();
                 QElapsedTimer still;
+                // If the window was busy during the jump, Player already knows that nothing follows.
                 if (!until("play has nothing left there", [&] {
                     if (!atLastPicture()) still.invalidate();
                     else if (!still.isValid()) still.start();
-                    return still.isValid() && still.elapsed() > 500;
+                    return startsOver() || (still.isValid() && still.elapsed() > 500);
                 })) return false;
-                player.togglePause();
-                if (!until("play then starts the MKV over", [&] { return !player.paused && engineTime() > .1 && engineTime() < 3; })) return false;
+                if (player.paused) player.togglePause();
+                if (!until("play then starts the MKV over", startsOver)) return false;
             }
             // A cut song has nothing there, which mpv doesn't say either while Player looks at its last seconds, paused.
             for (const double target : {15., 19., 20.}) {
@@ -191,10 +193,15 @@
             player.togglePause();
             if (!returns("a jump followed by a pause", 9.9, 11, true)) return false;
             // A loop that waits for its end stays, and one the jump leaves is gone, as after any other jump.
-            if (!play(cut, 10) || !loopKey() || !player.abLoop.pending()) return false;
+            // Nobody presses L and jumps in the same moment, but on a slow machine these lines would.
+            if (!play(cut, 10) || !loopKey() || !player.abLoop.pending() ||
+                !until("playback passes the start of the loop", [&] { return player.position > player.abLoop.start(); })) return false;
             player.seek(32);
             if (!returns("a jump during a loop without an end", 10, 13, false)) return false;
-            if (!player.abLoop.pending() || !loopKey() || !player.abLoop.looping()) { qCritical("FAIL a jump past the data keeps the start of a loop"); return false; }
+            if (!player.abLoop.pending() || !loopKey() || !player.abLoop.looping()) {
+                qCritical() << "FAIL a jump past the data keeps the start of a loop" << player.abLoop.start() << player.abLoop.end() << player.position;
+                return false;
+            }
             player.seek(32);
             if (!returns("a jump out of a loop", 9.9, 13.7, false)) return false;
             if (player.abLoop.active()) { qCritical("FAIL a jump past the data leaves a loop"); return false; }
@@ -366,6 +373,10 @@
             const std::vector<std::pair<QString, QString>> whole{
                 {"1 Sound.mp4", "2 Silent.mkv"}, {"2 Silent.mkv", "3 Short.mp4"}, {"3 Short.mp4", "4 Longer.mkv"}, {"4 Longer.mkv", "5 Last.mp4"},
                 {"6 Song.flac", "7 Song.m4a"}, {"7 Song.m4a", "9 Last.flac"}, {"8 Song.mkv", "9 Last.flac"}};
+            // A short file can be over before the next look, so the first one that opens is noted.
+            QString opened;
+            QObject openings;
+            QObject::connect(&player, &Playback::mediaChanging, &openings, [&](const QString &path) { if (opened.isEmpty()) opened = QFileInfo(path).fileName(); });
             for (const auto &[file, following] : whole) {
                 const QString name = "Whole/" + file, next = following;
                 for (const double left : {1., .02, 0.}) {
@@ -378,9 +389,10 @@
                         return player.loaded && player.title == QFileInfo(name).fileName() && player.position < 3 && engineTime() > .1;
                     })) return false;
                     const double target = qMax(0., player.duration - left);
+                    opened.clear();
                     player.scrub(target);
-                    if (!until("a whole file finishes after a jump close to its end", [&] { return player.title == next && saved(name).watched(); })) {
-                        qCritical() << "FAIL" << name << "after a jump to" << target << player.title << player.position << "of" << player.duration << saved(name).percent();
+                    if (!until("a whole file finishes after a jump close to its end", [&] { return !opened.isEmpty(); }) || opened != next || !saved(name).watched()) {
+                        qCritical() << "FAIL" << name << "after a jump to" << target << opened << player.title << player.position << "of" << player.duration << saved(name).percent();
                         return false;
                     }
                 }
@@ -403,9 +415,10 @@
                     else if (!still.isValid()) still.start();
                     return still.isValid() && still.elapsed() > 500;
                 }, nullptr, 2500)) return false;
+                opened.clear();
                 player.togglePause();
-                if (!until("play then finishes the video", [&] { return player.title == video.following && saved("Whole/" + file).watched(); })) {
-                    qCritical() << "FAIL" << file << player.title << player.position << "mpv" << engineTime() << player.paused;
+                if (!until("play then finishes the video", [&] { return !opened.isEmpty(); }) || opened != video.following || !saved("Whole/" + file).watched()) {
+                    qCritical() << "FAIL" << file << opened << player.title << player.position << "mpv" << engineTime() << player.paused;
                     return false;
                 }
             }
@@ -429,13 +442,19 @@
                     player.togglePause();
                 }
                 sounds.start();
-                double heard = 0;
-                const bool next = until("the next video starts after the sound", [&] {
-                    if (player.title == music.file) heard = qMax(heard, engineTime());
-                    return player.title == music.following;
-                }, nullptr, 20000);
-                if (!next || heard < 15.5 || sounds.elapsed() < (15 - music.target) * 1000) {
-                    qCritical() << "FAIL sound after the last picture plays to its end" << music.file << music.target << music.paused << heard << sounds.elapsed() << player.title << player.position;
+                // Read in the moment Player leaves the file, since the last look before that can be long ago. The output still plays
+                // the rest then, 0.4 s here, before the next file opens.
+                double heard = -1;
+                qint64 took = 0;
+                QObject leaving;
+                QObject::connect(&player, &Playback::mediaChanging, &leaving, [&] {
+                    if (heard >= 0) return;
+                    took = sounds.elapsed();
+                    heard = engineTime();
+                });
+                const bool next = until("the next video starts after the sound", [&] { return player.title == music.following; }, nullptr, 20000);
+                if (!next || heard < 15.5 || took < (15.5 - music.target) * 1000) {
+                    qCritical() << "FAIL sound after the last picture plays to its end" << music.file << music.target << music.paused << heard << took << player.title << player.position;
                     return false;
                 }
             }
