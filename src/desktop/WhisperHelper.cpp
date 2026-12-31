@@ -318,15 +318,13 @@ Segments separate(whisper_context *context, const std::vector<float> &audio, con
 int transcribeParts(whisper_context *context, const std::vector<float> &audio, int main, const Segments &lines,
                     const SpokenLanguages::Parts &parts, QList<Run> &runs) {
     using namespace SpokenLanguages;
-    QMap<int, Run> placed;
+    QMap<int, Segments> found;
     QList<int> others;
     qint64 total = 0, done = 0;
     for (const auto &part : parts) {
-        if (part.language == main) placed.insert(part.start, {part.start, part.end, whisper_lang_str(main), clip(lines, part.start, part.end)});
-        else {
-            if (!others.contains(part.language)) others << part.language;
-            total += part.end - part.start;
-        }
+        if (part.language == main) continue;
+        if (!others.contains(part.language)) others << part.language;
+        total += part.end - part.start;
     }
     for (const int language : std::as_const(others)) {
         const QByteArray code = whisper_lang_str(language);
@@ -337,12 +335,19 @@ int transcribeParts(whisper_context *context, const std::vector<float> &audio, i
             if (decode(context, join(audio, batch), code, beams(code, false).first(), heard, {[&](int percent) {
                     send({{"event", "part"}, {"language", QString::fromLatin1(code)}, {"percent", int((done * 100 + length * percent) / total)}});
                 }})) return 1;
-            for (const auto &part : batch) placed.insert(part.start, {part.start, part.end, code, clip(restore(heard, batch), part.start, part.end)});
+            for (const auto &part : batch) found[part.start] = clip(restore(heard, batch), part.start, part.end);
             done += length;
         }
     }
-    runs = placed.values();
-    // What sounded like speech can turn out to be none.
+    const QByteArray usual = whisper_lang_str(main);
+    runs.clear();
+    for (const auto &part : parts) {
+        // What sounded like speech in another language can turn out to be none. Then it stays as it was.
+        if (const auto &there = found[part.start]; !there.isEmpty()) runs << Run{part.start, part.end, whisper_lang_str(part.language), there};
+        else if (!runs.isEmpty() && runs.last().language == usual) runs.last().end = part.end;
+        else runs << Run{part.start, part.end, usual, {}};
+    }
+    for (auto &run : runs) if (run.language == usual) run.lines = clip(lines, run.start, run.end);
     runs.removeIf([](const Run &run) { return run.lines.isEmpty(); });
     return 0;
 }

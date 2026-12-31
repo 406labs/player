@@ -111,6 +111,11 @@ int languages() {
     CHECK(quick({spanish, english, spanish, english}) == "0-3:1 3-6:0 6-9:1 9-12:0");
     CHECK(quick({spanish, english, english, english, english, english, spanish}) == "0-3:1 3-18:0 18-21:1");
     CHECK(quick({spanish, english, english, english, english, english, english, spanish, spanish}) == "0-21:0 21-27:1");
+    // Music after a shout doesn't make it speech.
+    CHECK(quick({english, spanish, unclear, unclear, unclear, english}) == "0-18:0");
+    // Neither do screams between two shouts. Speech with music under it has more clear pieces.
+    CHECK(quick({english, spanish, unclear, unclear, unclear, unclear, spanish, english}) == "0-24:0");
+    CHECK(quick({english, spanish, unclear, unclear, spanish, unclear, spanish, english}) == "0-3:0 3-21:1 21-24:0");
     // Unclear pieces go with their neighbors, and between two languages with the main one.
     CHECK(spelled(follow(heard({spanish, unclear, spanish}), {en, es})) == "0-15:1");
     CHECK(spelled(follow(heard({english, unclear, spanish}), {en, es})) == "0-10:0 10-15:1");

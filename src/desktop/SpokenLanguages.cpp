@@ -19,8 +19,8 @@ constexpr int proof = 2 * careful.shortest;
 // What a change costs. One very sure piece can pay for a change and the change back.
 constexpr float change = 1.4f, least = .01f, lean = .1f;
 // A shout can sound like any language, and it's no longer than one piece. So a language needs this much
-// speech, with gaps up to that long.
-constexpr int enough = 4000, gap = 15000;
+// clear speech, with gaps up to that long. Screams and music can be longer, but most of it is unclear.
+constexpr int enough = 4000, gap = 15000, against = 4;
 static_assert(enough > fine.longest);
 
 float chance(const Chances &heard, int language) { return size_t(language) < heard.size() ? heard[size_t(language)] : 0; }
@@ -37,16 +37,17 @@ float strongest(const Piece &window, int main) {
     return result;
 }
 
-// How long people speak the language of this part around it.
-int spokenNear(const Parts &parts, qsizetype at) {
-    int result = parts[at].end - parts[at].start;
+// How long people clearly speak the language of this part in it and around it. Clear is what each part has by itself,
+// and the unclear rest counts against it a little.
+int spokenNear(const Parts &parts, const QList<int> &clear, qsizetype at) {
+    int result = clear[at];
     for (const int step : {-1, 1}) {
         auto last = parts[at];
         for (auto i = at + step; i >= 0 && i < parts.size(); i += step) {
             if (parts[i].language != last.language) continue;
             if (std::max(last.start - parts[i].end, parts[i].start - last.end) > gap) break;
             last = parts[i];
-            result += last.end - last.start;
+            result += clear[i];
         }
     }
     return result;
@@ -169,9 +170,17 @@ Parts follow(const Pieces &pieces, const QList<int> &languages, const Chances &s
         else parts << part;
     };
     Parts found, result;
-    for (size_t i = 0; i < path.size(); ++i) merge(found, {pieces[qsizetype(i)].start, pieces[qsizetype(i)].end, languages[qsizetype(path[i])]});
+    QList<int> sure;
+    for (size_t i = 0; i < path.size(); ++i) {
+        const auto &piece = pieces[qsizetype(i)];
+        const int language = languages[qsizetype(path[i])];
+        merge(found, {piece.start, piece.end, language});
+        sure.resize(found.size());
+        const int length = piece.end - piece.start;
+        sure.last() += heardIn(piece, language, clear, silence) ? length : -length / against;
+    }
     for (qsizetype i = 0; i < found.size(); ++i)
-        merge(result, {found[i].start, found[i].end, spokenNear(found, i) < enough ? languages.first() : found[i].language});
+        merge(result, {found[i].start, found[i].end, spokenNear(found, sure, i) < enough ? languages.first() : found[i].language});
     return result;
 }
 
