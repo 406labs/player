@@ -109,6 +109,7 @@ int main(int argc, char **argv) {
         const double furthest = length - std::max(5., length * .02) - .01;
         record.updateProgress(furthest, length);
         CHECK(endedEarly(furthest, length) && !record.watched() && (furthest < 1 || record.resumePosition() == furthest));
+        CHECK(earliestEnd(length) > furthest && !endedEarly(earliestEnd(length), length));
     }
 
     const auto media = dir.filePath("Episode.mkv");

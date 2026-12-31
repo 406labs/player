@@ -23,7 +23,6 @@
 #include <QUrl>
 #include <mpv/client.h>
 #include <functional>
-#include <limits>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -153,7 +152,8 @@ public:
     // Either can be dismissed.
     QString outputNotice() const;
     Q_INVOKABLE void dismissOutputNotice();
-    void save();
+    // A jump close to the end that nobody waited for counts when the file is left, unless the file is known to end early.
+    void save(bool leaving = false);
     Q_INVOKABLE void chooseFile();
     // The smoke test answers for the system's file dialog.
     std::function<QString()> mediaChooser;
@@ -267,6 +267,8 @@ private:
         QElapsedTimer still;
         double stillSpeed = 1, stood = 0;
         void showed(double speed) { still.start(); stillSpeed = speed; }
+        // mpv found nothing to show or play after a seek and went on to the end by itself. Its time is then the length.
+        bool wentOn = false;
         // No sound output opened, so mpv plays into its null output.
         bool outputLost = false;
         bool wantsNull = false;
@@ -349,8 +351,13 @@ private:
     void fileLoaded(std::optional<double> blendStart = {});
     QString audioTitle, audioArtist, audioCover;
     void clearCompletion();
-    // Nothing past the furthest time counts as played.
-    void finishPlayback(double furthest = std::numeric_limits<double>::infinity());
+    void finishPlayback();
+    // Saves the place, and goes on to what follows unless the file ended early.
+    void endReached(bool early);
+    // Looks, silently, whether the file has anything near its end. A whole one does, even if a jump there found nothing.
+    void checkEnd(double target);
+    void endChecked(bool whole);
+    bool checkingEnd = false;
     void applyTiming(bool audio, const QString &key);
     void restoreTracks();
     void chooseTracks();
@@ -420,6 +427,25 @@ private:
     // Set from a pause until position has the time mpv stopped at.
     bool pausing = false;
     void observePosition(double seconds, bool answer);
+    // What mpv gives as its time isn't always a place in the file. Until it has something to show or play after a seek,
+    // that's the time it was sent to, and without anything there the file's length.
+    bool played(double seconds) const;
+    // mpv's time, unless a seek is underway or nothing was played there.
+    std::optional<double> readTime();
+    void reach(double seconds);
+    // What mpv gets for a target. No picture or sound is a millionth of a second beside it, so it can't be mistaken for one.
+    double seekTime(double target) const;
+    double sentTo = -1;
+    // The last place that was shown or heard, or negative without one. After a jump, position is only its target until
+    // mpv has shown or played something from there.
+    double reached = -1;
+    bool unproven = false;
+    // Whether playback goes on from wherever the jump ends up.
+    bool playOn = false;
+    // Where the file turned out to stop before its stated length, or negative.
+    double cutAt = -1;
+    // Nothing was found near its stated end.
+    bool endMissing = false;
     bool seekInProgress() const { return scrubbing || seekTimeout.isActive(); }
     void cancelScrubAndSeek();
     void previewScrub();
@@ -430,7 +456,7 @@ private:
     void awaitOpening(const QString &path);
     void finishOpening();
     void setOpeningName(const QString &name);
-    QTimer seekTimeout, scrubTimer;
+    QTimer seekTimeout, scrubTimer, landingTimer;
     QTimer texturesTimeout;
     double interpolationThreshold = .01;
     QElapsedTimer lastScrubSeek;

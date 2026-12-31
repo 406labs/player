@@ -220,8 +220,12 @@ int watchPercent(double seconds, double length) {
 }
 }
 
+double earliestEnd(double length) {
+    return length - std::max(5., length * .02);
+}
+
 bool endedEarly(double seconds, double length) {
-    return length - seconds > std::max(5., length * .02);
+    return seconds < earliestEnd(length);
 }
 
 int PlaybackRecord::percent() const {

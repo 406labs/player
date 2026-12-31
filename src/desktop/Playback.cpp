@@ -199,10 +199,14 @@ Playback::Playback(PreviewImages *provider, History &recent, bool headless) : hi
     seekTimeout.setSingleShot(true);
     seekTimeout.setInterval(3000);
     connect(&seekTimeout, &QTimer::timeout, this, [this] {
-        // The file ended without getting to the target, as after a jump past the data of a download that stopped.
-        // mpv can then give the file's length as its time, so the target is the furthest that counts.
+        if (checkingEnd) {
+            // A slow drive can still answer.
+            if (seekState != SeekState::Landed) seekTimeout.start();
+            else endChecked(false);
+            return;
+        }
         if (atEnd()) {
-            finishPlayback(seekTarget);
+            finishPlayback();
             emit changed();
             return;
         }
@@ -213,6 +217,14 @@ Playback::Playback(PreviewImages *provider, History &recent, bool headless) : hi
             openingLanded();
         }
         if (!scrubbing) updateEstimate();
+        askForPosition();
+        askIfEnded(*active);
+    });
+    // Right after a seek mpv may not have a time yet, and while it's paused it doesn't report the end.
+    landingTimer.setInterval(50);
+    connect(&landingTimer, &QTimer::timeout, this, [this] {
+        if (!seekTimeout.isActive() || seekState != SeekState::Landed) return landingTimer.stop();
+        if (scrubbing) return;
         askForPosition();
         askIfEnded(*active);
     });
@@ -1055,11 +1067,14 @@ void Playback::resumeIfWaiting() {
     paused = true;
     emit changed();
 }
-bool Playback::pausedNow() const { return active->paused && !resumeAfterSeek; }
+bool Playback::pausedNow() const { return (unproven ? !playOn : active->paused) && !resumeAfterSeek; }
 bool Playback::atEnd() const {
     return active->ended && seekState != SeekState::Sent && seekState != SeekState::Accepted;
 }
 int Playback::setPaused(bool value) {
+    if (unproven) playOn = !value;
+    // It takes effect where the jump ends up.
+    if (checkingEnd) return 0;
     // mpv takes every request that waits before it starts a seek, which is what clears the old sound.
     // Sent now, the start could come first and let some of that sound out.
     resumeAfterSeek = !value && (decoderSeek != DecoderSeek::No || seekState == SeekState::Sent || seekState == SeekState::Accepted);
@@ -1095,7 +1110,9 @@ void Playback::togglePause() {
     // Pausing during a minute timer's fade completes the stop immediately.
     if (!current && sleepFade && !sleepFade->final) return stopForSleep();
     if (current) restoreDecoder();
-    if (atEnd() || (current && seekInProgress() && seekTarget >= duration)) {
+    // Nothing is left to play where a cut file stops, also after a jump that found nothing and went back there.
+    const bool stopped = current && !unproven && cutAt >= 0 && position > cutAt - .05;
+    if (atEnd() || completed || stopped || (current && seekInProgress() && seekTarget >= duration)) {
         // A loop, or a start waiting for its end, plays again from its start, which keeps it.
         seekTo(abLoop.active() ? abLoop.start() : 0, false, false);
         current = true;
@@ -1113,6 +1130,8 @@ void Playback::togglePause() {
     paused = !current;
     // Its answer is the time mpv stopped at, and saves it.
     if (paused) askForPosition();
+    // After a jump mpv can be at the end already, and says nothing about it when it has nothing to play.
+    else askIfEnded(*active);
     emit changed();
     emit indicatorRequested(paused ? "pause" : "play", paused ? tr("Paused") : tr("Playing"), -1);
 }
@@ -1123,7 +1142,8 @@ void Playback::skip(double seconds) {
     if (seconds != 0) seekTo(position + seconds, seconds > 0);
 }
 int Playback::sendSeek(double target) {
-    const auto time = QByteArray::number(target, 'g', 15);
+    double sought = seekTime(target);
+    const auto time = QByteArray::number(sought, 'g', 15);
     const char *args[] = {"seek", time.constData(), "absolute+exact", nullptr};
     // After a track change mpv reads the file again, up to where it was. A seek during that drops the picture's next
     // keyframe, so playback goes on at a later one, or at the end. On a network drive a seek can also return to what
@@ -1135,16 +1155,17 @@ int Playback::sendSeek(double target) {
     const auto reply = seekReply | uint64_t(++seekNumber) << seekShift;
     // On its way to the start it was given, mpv holds a seek back until it has shown a picture, for up to 0.3 s. After
     // dropped buffers, that picture can be from anywhere. It never waits when its time is set.
-    const int result = active->startGiven ? mpv_set_property_async(handle(), reply, "time-pos", MPV_FORMAT_DOUBLE, &target)
+    const int result = active->startGiven ? mpv_set_property_async(handle(), reply, "time-pos", MPV_FORMAT_DOUBLE, &sought)
                                           : mpv_command_async(handle(), reply, args);
     if (result < 0) return result;
     seekState = SeekState::Sent;
     seekTarget = target;
+    sentTo = sought;
     return result;
 }
 void Playback::seekTo(double seconds, bool forward, bool feedback) {
     if (!loaded || !std::isfinite(seconds) || duration <= 0) return;
-    backstepAfterRestart = false;
+    backstepAfterRestart = checkingEnd = false;
     clearCompletion();
     const double target = qBound(0., seconds, duration);
     // A scrub is judged once, where it is released.
@@ -1159,6 +1180,10 @@ void Playback::seekTo(double seconds, bool forward, bool feedback) {
         if (result < 0) { fail(mpv_error_string(result)); return; }
         silentFrom = target;
         seekTimeout.start();
+        if (!unproven) playOn = !pausedNow();
+        // The jump before may have found nothing, and mpv pauses at the end.
+        else if (playOn) paused = setPaused(false) < 0;
+        unproven = true;
         startedAt = qMin(startedAt, target);
         // A minute timer's fade starts over from where the seek lands, so it still fades before the pause.
         // The loop's seek to where playback already is, which keeps its sound, leaves the fade on time.
@@ -1170,19 +1195,36 @@ void Playback::seekTo(double seconds, bool forward, bool feedback) {
     emit changed();
     if (feedback) emit seekRequested(target, forward);
 }
+double Playback::seekTime(double target) const {
+    if (target <= 0) return 0;
+    // Sound would start one sample early before the target, so that's only for the end of the file.
+    return duration > 0 && target + 1e-6 >= duration ? target - 1e-6 : target + 1e-6;
+}
+bool Playback::played(double seconds) const {
+    if (sentTo > 0 && std::abs(seconds - sentTo) < 1e-8) return false;
+    return !active->wentOn || std::abs(seconds - duration) >= .001;
+}
+void Playback::reach(double seconds) {
+    position = reached = seconds;
+    active->wentOn = false;
+    if (std::exchange(unproven, false) && sentTo >= 0) openingLanded();
+    // The file has grown since.
+    if (seconds > cutAt + .5) cutAt = -1;
+    if (!endedEarly(seconds, duration)) endMissing = false;
+}
 void Playback::observePosition(double seconds, bool answer) {
-    if (scrubbing) return;
+    if (scrubbing || !played(seconds)) return;
     if (seekTimeout.isActive()) {
-        // A seek lands on the first picture from its target on, which can be far after it. What mpv reports by itself
-        // can be from before the seek, so only its answer to Player counts there. Without a picture after the target,
-        // mpv is at the last one before it, and the end of the file decides.
-        // Without any picture from the target on, mpv can also go to the file's length by itself, and gives that as its time.
-        const bool noPicture = std::abs(seconds - duration) < .001;
-        if (seekState != SeekState::Landed || seconds < seekTarget - .5 || (seconds > seekTarget + .5 && (!answer || noPicture))) return;
+        if (seekState != SeekState::Landed) return;
+        // What mpv reports by itself can be from before the seek, so only its answer to Player counts.
+        if (!answer) return askForPosition();
+        // A seek lands on the first picture from its target on, which can be far after it. Without one, mpv is at the
+        // last picture before it, and the end of the file decides. A paused video doesn't get to its end.
+        if (seconds < seekTarget - .5 && !paused) return;
         seekTimeout.stop();
         updateEstimate();
     }
-    position = seconds;
+    reach(seconds);
 }
 void Playback::askForPosition() {
     mpv_get_property_async(handle(), positionReply | uint64_t(seekNumber) << seekShift, "time-pos", MPV_FORMAT_DOUBLE);
@@ -1191,29 +1233,39 @@ void Playback::askIfEnded(Deck &deck) {
     mpv_get_property_async(deck.client.get(), endedReply | uint64_t(seekNumber) << seekShift, "eof-reached", MPV_FORMAT_FLAG);
 }
 void Playback::positionChanged(double seconds, bool answer) {
+    if (checkingEnd) {
+        if (seekState == SeekState::Landed && played(seconds)) endChecked(!endedEarly(seconds, duration));
+        return;
+    }
     const bool settling = seekInProgress();
     observePosition(seconds, answer);
     if (settling && !seekInProgress() && paused) save();
 }
-double Playback::exactPosition() {
+std::optional<double> Playback::readTime() {
     auto *reader = active->reader.get();
-    if (seekInProgress() || seekState != SeekState::Landed || !reader) return position;
+    if (seekInProgress() || seekState != SeekState::Landed || !reader) return {};
     // mpv takes requests in order, so the answer comes after a pause it has yet to reach. A plain read would go ahead.
-    if (mpv_get_property_async(reader, ++active->reads, "time-pos", MPV_FORMAT_DOUBLE) < 0) return position;
+    if (mpv_get_property_async(reader, ++active->reads, "time-pos", MPV_FORMAT_DOUBLE) < 0) return {};
     // mpv can wait about 200 ms for this thread to draw. One that takes longer is stuck, and must not stop Player too.
     const QDeadlineTimer limit(500);
     const mpv_event *event;
     do {
         event = mpv_wait_event(reader, limit.remainingTime() / 1000.);
-        if (event->event_id == MPV_EVENT_SHUTDOWN || (event->event_id == MPV_EVENT_NONE && limit.hasExpired())) return position;
+        if (event->event_id == MPV_EVENT_SHUTDOWN || (event->event_id == MPV_EVENT_NONE && limit.hasExpired())) return {};
     } while (event->event_id != MPV_EVENT_GET_PROPERTY_REPLY || event->reply_userdata != active->reads);
-    if (event->error < 0) return position;
-    const double time = qBound(0., *static_cast<double *>(static_cast<mpv_event_property *>(event->data)->data), duration);
+    if (event->error < 0) return {};
+    const double time = *static_cast<double *>(static_cast<mpv_event_property *>(event->data)->data);
+    if (!played(time)) return {};
+    return qBound(0., time, duration);
+}
+double Playback::exactPosition() {
+    const auto time = readTime();
+    if (!time) return position;
     if (pausing && !completed) {
-        position = time;
+        reach(*time);
         pausing = false;
     }
-    return time;
+    return *time;
 }
 double Playback::settledPosition() { return pausing && !completed ? exactPosition() : position; }
 void Playback::seekAnswered(const mpv_event &event) {
@@ -1233,6 +1285,8 @@ void Playback::seekAnswered(const mpv_event &event) {
         if (!active->pauses) pausing = false;
         // Without a time, as when the file has just ended, Player's own is saved.
         if (event.error >= 0) positionChanged(*static_cast<double *>(static_cast<mpv_event_property *>(event.data)->data), true);
+        // The end came while the slider was still held.
+        if (unproven && atEnd()) finishPlayback();
         if (settled && paused) save();
         emit changed();
         return;
@@ -1258,11 +1312,11 @@ void Playback::updateEstimate() {
 void Playback::cancelScrubAndSeek() {
     seekTimeout.stop();
     scrubTimer.stop();
-    scrubbing = false;
+    scrubbing = checkingEnd = false;
 }
 void Playback::beginScrub() {
     if (!loaded || scrubbing) return;
-    backstepAfterRestart = false;
+    backstepAfterRestart = checkingEnd = false;
     endBlend();
     const bool current = pausedNow();
     if (setPaused(true) < 0) return;
@@ -1300,8 +1354,11 @@ void Playback::endScrub() {
     const int result = setPaused(hold);
     if (result < 0) { fail(mpv_error_string(result)); return; }
     paused = hold;
-    // Where the seek landed didn't count during the drag.
-    if (seekState == SeekState::Landed) askForPosition();
+    // Where the seek landed didn't count during the drag, and neither did an end there.
+    if (seekState == SeekState::Landed) {
+        askForPosition();
+        if (!hold) askIfEnded(*active);
+    }
     save();
     emit changed();
 }
@@ -1325,7 +1382,7 @@ void Playback::releaseFrame() {
 }
 void Playback::resetMedia(const QString &opening) {
     settledPosition();
-    save();
+    save(true);
     restoreDecoder();
     decoderSeek = DecoderSeek::No;
     decoderTimeout.stop();
@@ -1356,6 +1413,8 @@ void Playback::resetMedia(const QString &opening) {
     aspectIndex = 0;
     subtitles = true;
     position = duration = audioDelay = subtitleDelay = 0;
+    sentTo = reached = cutAt = -1;
+    unproven = playOn = endMissing = false;
     file.clear();
     media = {};
     streams.clear();
@@ -1515,6 +1574,7 @@ void Playback::fileLoaded(std::optional<double> blendStart) {
     if (!current || loaded) return;
     loaded = true;
     endFound = estimatedLength = false;
+    unproven = true;
     mpv_get_property(handle(), "duration", MPV_FORMAT_DOUBLE, &duration);
     mpv_get_property(handle(), "video-out-params/aspect", MPV_FORMAT_DOUBLE, &videoAspect);
     demuxerStart = framesPerSecond = 0;
@@ -1579,9 +1639,11 @@ void Playback::fileLoaded(std::optional<double> blendStart) {
     if (active->outputLost) outputSettling.start();
     emit changed();
 }
-void Playback::save() {
+void Playback::save(bool leaving) {
     if (!loaded) return;
-    record.updateProgress(position, duration);
+    // A jump close to the end doesn't make the file watched before mpv has shown or played something there.
+    const bool undecided = unproven && !endedEarly(position, duration) && (!leaving || checkingEnd || endMissing);
+    record.updateProgress(undecided ? reached : position, duration);
     if (!store.save(file, record)) fail(tr("Could not save playback progress."));
     emit progressSaved(file, record.percent());
     history.updateProgress(file, record.position, record.duration > 0 ? record.duration : duration,
@@ -1611,11 +1673,15 @@ bool Playback::startOverShortened() {
     emit changed();
     return true;
 }
-void Playback::finishPlayback(double furthest) {
+void Playback::finishPlayback() {
     if (!loaded || completed || scrubbing || startOverShortened()) return;
     updateEstimate();
-    if (seekInProgress() && position < duration - .05) return;
     if (!atEnd()) return;
+    if (checkingEnd) {
+        seekTimeout.stop();
+        const auto time = readTime();
+        return endChecked(time && !endedEarly(*time, duration));
+    }
     if (abLoop.looping() && !sleep.expiring()) {
         // mpv returns to the loop start itself at the end of the file. Should it stop there
         // instead, the loop goes on rather than the file completing. An expired sleep timer
@@ -1625,10 +1691,58 @@ void Playback::finishPlayback(double furthest) {
         emit changed();
         return;
     }
+    const bool jumped = unproven;
+    const double target = position;
     cancelScrubAndSeek();
     endBlend();
     dropNext();
-    if (abLoop.pending() && !sleepFade && !sleep.stopsAfterThisFile()) {
+    // After a jump past the end of the data, mpv shows the last picture before that, or nothing at all.
+    if (unproven) if (const auto time = readTime()) reach(*time);
+    // mpv reports the same end when the rest of the file is missing. Then the place stays, and nothing follows.
+    // An estimated length can be far too long, so it says nothing about that.
+    bool early = !estimatedLength && endedEarly(unproven ? 0 : position + active->stood, duration);
+    if (early && !jumped) {
+        // The time Player has can be behind.
+        reach(exactPosition());
+        early = endedEarly(position + active->stood, duration);
+    }
+    if (early && !unproven) cutAt = position;
+    if (early && jumped && !endedEarly(target, duration)) checkEnd(target);
+    else endReached(early);
+}
+void Playback::checkEnd(double target) {
+    resumeAfterSeek = false;
+    resumeTimeout.stop();
+    sendPaused(true);
+    checkingEnd = unproven = true;
+    position = target;
+    active->equalizer->commit();
+    // Paused, mpv can give a time a little before the one it was sent to.
+    if (sendSeek(earliestEnd(duration) + .5) < 0) return endChecked(false);
+    seekTimeout.start();
+    emit changed();
+}
+void Playback::endChecked(bool whole) {
+    cancelScrubAndSeek();
+    endReached(!whole);
+    emit changed();
+}
+void Playback::endReached(bool early) {
+    endMissing = early;
+    if (!early && std::exchange(unproven, false)) openingLanded();
+    if (unproven) {
+        // Nothing is at the jump's target, so playback continues where it was before, or from the start if the file
+        // opened at a place it no longer has.
+        const double back = qMax(0., reached);
+        if (std::abs(position - back) > .001) {
+            seekTo(back, false, false);
+            return save();
+        }
+        // Nothing is left there either, as when the drive is gone.
+        reach(back);
+        cutAt = back;
+    }
+    if (!early && abLoop.pending() && !sleepFade && !sleep.stopsAfterThisFile()) {
         // A start waiting for its end keeps the file open, paused at its end, where L can mark the end.
         // A sleep timer that stops here still does.
         paused = true;
@@ -1637,17 +1751,9 @@ void Playback::finishPlayback(double furthest) {
         emit changed();
         return;
     }
-    // mpv reports the same end when the rest of the file is missing. Then the place stays, and nothing follows.
-    // An estimated length can be far too long, so it says nothing about that.
-    bool early = !estimatedLength && endedEarly(position + active->stood, duration);
-    if (early) {
-        // The time Player has can be behind.
-        position = qMin(exactPosition(), furthest);
-        early = endedEarly(position + active->stood, duration);
-    }
     completed = !early;
     paused = true;
-    if (completed) position = duration;
+    if (completed) reach(duration);
     setPaused(true);
     // It stopped by itself, at this place.
     if (early) pausing = false;
@@ -1803,7 +1909,7 @@ bool Playback::endKnown() {
 }
 bool Playback::blendHeld() const {
     // Previous and Next wait for the folder. Don't start another track meanwhile.
-    return stepping || paused || scrubbing || holding || seekInProgress() || duration <= 0;
+    return stepping || paused || scrubbing || holding || seekInProgress() || unproven || duration <= 0;
 }
 void Playback::updateBlend() {
     if (!loaded || hasVideo || completed) return;
@@ -1864,7 +1970,7 @@ void Playback::startBlend() {
     int hold = 0;
     mpv_set_property(incoming.deck->client.get(), "pause", MPV_FORMAT_FLAG, &hold);
     // The rest of the track is still heard, so it counts as finished.
-    position = duration;
+    reach(duration);
     sleep.finishFile();
     // Panels clean up through handle(), so change players after this.
     resetMedia(incoming.file.path);
@@ -2009,7 +2115,7 @@ void Playback::drain() {
         }
         if (event->event_id == MPV_EVENT_START_FILE) {
             deck.started = static_cast<mpv_event_start_file *>(event->data)->playlist_entry_id;
-            deck.ended = false;
+            deck.ended = deck.wentOn = false;
             deck.stood = 0;
         }
         if (event->event_id == MPV_EVENT_GET_PROPERTY_REPLY && event->reply_userdata == editReply) --deck.edits;
@@ -2065,14 +2171,20 @@ void Playback::drain() {
         }
         if (event->event_id == MPV_EVENT_SEEK && seekState == SeekState::Accepted) {
             seekState = SeekState::Started;
+            deck.wentOn = false;
             resumeIfWaiting();
+        } else if (event->event_id == MPV_EVENT_SEEK && seekState != SeekState::Sent) {
+            // Player didn't ask for this one. A time other than the length shows that mpv had another reason.
+            deck.wentOn = true;
         }
         if (event->event_id == MPV_EVENT_PLAYBACK_RESTART && seekState == SeekState::Started) {
             seekState = SeekState::Landed;
             askForPosition();
+            landingTimer.start();
             emit subtitleLineChanged();
         }
-        if (event->event_id == MPV_EVENT_PLAYBACK_RESTART && loaded && seekState == SeekState::Landed) openingLanded();
+        // After a jump to the place where the file opens, reach() decides that.
+        if (event->event_id == MPV_EVENT_PLAYBACK_RESTART && loaded && seekState == SeekState::Landed && (!unproven || sentTo < 0)) openingLanded();
         // A seek Player didn't send rebuilds the filters as they were last written. When another seek
         // is on its way, its own restart follows.
         if (event->event_id == MPV_EVENT_PLAYBACK_RESTART && seekState == SeekState::Landed) deck.equalizer->rebuilt();

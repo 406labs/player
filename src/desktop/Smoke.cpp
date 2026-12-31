@@ -2893,6 +2893,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
 #include "TrackSwitchChecks.inc"
 #include "EarlyEndChecks.inc"
 #include "OutroEndChecks.inc"
+#include "JumpEndChecks.inc"
         return true;
     };
     VideoSurface::Counters counters;
