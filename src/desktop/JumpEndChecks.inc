@@ -296,6 +296,43 @@
                         return player.title == name && !player.paused && engineTime() > target + .2 && player.position > target + .2 && player.position < target + 3;
                     })) return false;
                 }
+                // While a file takes its time to open, a card says so. It stays until something was found, and not only until
+                // mpv got to a place that has nothing. Player hears about that place from mpv before it knows.
+                const auto opensLate = [&](const QString &name, double place, double *landed) {
+                    std::uint64_t hook = 0;
+                    player.showHistory();
+                    player.openAt(folder.filePath(name), place);
+                    if (!until("a card shows while a file takes its time to open", [&] {
+                        while (const auto *event = mpv_wait_event(watcher.get(), 0)) {
+                            if (event->event_id == MPV_EVENT_NONE || event->event_id == MPV_EVENT_SHUTDOWN) break;
+                            if (event->event_id == MPV_EVENT_HOOK) hook = static_cast<mpv_event_hook *>(event->data)->id;
+                        }
+                        return hook && player.openingName == QFileInfo(name).fileName();
+                    })) return false;
+                    QObject card;
+                    QObject::connect(&player, &Playback::openingNameChanged, &card, [&] { if (*landed < 0) *landed = player.position; });
+                    mpv_hook_continue(watcher.get(), hook);
+                    return until("the card goes when the file has opened", [&] { return *landed >= 0 && player.openingName.isEmpty(); });
+                };
+                for (const auto &missing : {std::pair(cut, 20.), {cut, 31.}, {QString("../Early/Songs/2 Cut.flac"), 15.}, {"../Early/Songs/2 Cut.flac", 19.}}) {
+                    double landed = -1;
+                    if (!opensLate(missing.first, missing.second, &landed)) return false;
+                    if (!until("a file whose place is missing opens at the beginning", [&] {
+                        return !player.paused && player.position > .1 && player.position < 3 && std::abs(engineTime() - player.position) < .5;
+                    }) || landed > 1 || saved(missing.first).watched()) {
+                        qCritical() << "FAIL the card stays until a file is where it opens" << missing.first << missing.second << landed << player.position << player.paused;
+                        return false;
+                    }
+                }
+                {
+                    double landed = -1;
+                    player.setVideoPolicy("never");
+                    player.setAudioPolicy("never");
+                    if (!opensLate("Music/4 Song.mkv", 20, &landed) ||
+                        !until("a song opened at its very end finishes", [&] { return player.paused && saved("Music/4 Song.mkv").watched(); })) return false;
+                    player.setVideoPolicy("always");
+                    player.setAudioPolicy("always");
+                }
                 // Whoever leaves before the drive has answered jumped to the end on purpose. That counts, but not in a file
                 // that has already turned out to have nothing there.
                 for (const bool missing : {false, true}) {
@@ -369,6 +406,36 @@
                 player.togglePause();
                 if (!until("play then finishes the video", [&] { return player.title == video.following && saved("Whole/" + file).watched(); })) {
                     qCritical() << "FAIL" << file << player.title << player.position << "mpv" << engineTime() << player.paused;
+                    return false;
+                }
+            }
+            // Sound that goes on after the last picture is heard to its end, and only then the next video starts.
+            struct Music { QString file, following; double target; bool paused; };
+            for (const auto &music : {Music{"1 Longer.mkv", "2 Longer.mp4", 8, false}, {"1 Longer.mkv", "2 Longer.mp4", 13, false}, {"2 Longer.mp4", "3 Last.mp4", 13, false},
+                                      {"1 Longer.mkv", "2 Longer.mp4", 13, true}, {"2 Longer.mp4", "3 Last.mp4", 8, true}}) {
+                if (!play("Music/" + music.file, 1)) return false;
+                if (music.paused) {
+                    player.togglePause();
+                    if (!stopped("a video with more sound is paused before the jump")) return false;
+                }
+                player.seek(music.target);
+                QElapsedTimer still, sounds;
+                if (music.paused) {
+                    if (!until("a paused video stays where only its sound goes on", [&] {
+                        if (player.title != music.file || !player.paused || std::abs(player.position - music.target) > .6) still.invalidate();
+                        else if (!still.isValid()) still.start();
+                        return still.isValid() && still.elapsed() > 500;
+                    }, nullptr, 2500)) return false;
+                    player.togglePause();
+                }
+                sounds.start();
+                double heard = 0;
+                const bool next = until("the next video starts after the sound", [&] {
+                    if (player.title == music.file) heard = qMax(heard, engineTime());
+                    return player.title == music.following;
+                }, nullptr, 20000);
+                if (!next || heard < 15.5 || sounds.elapsed() < (15 - music.target) * 1000) {
+                    qCritical() << "FAIL sound after the last picture plays to its end" << music.file << music.target << music.paused << heard << sounds.elapsed() << player.title << player.position;
                     return false;
                 }
             }

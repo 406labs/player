@@ -1142,7 +1142,8 @@ void Playback::skip(double seconds) {
     if (seconds != 0) seekTo(position + seconds, seconds > 0);
 }
 int Playback::sendSeek(double target) {
-    const auto time = QByteArray::number(seekTime(target), 'g', 15);
+    double sought = seekTime(target);
+    const auto time = QByteArray::number(sought, 'g', 15);
     const char *args[] = {"seek", time.constData(), "absolute+exact", nullptr};
     // After a track change mpv reads the file again, up to where it was. A seek during that drops the picture's next
     // keyframe, so playback goes on at a later one, or at the end. On a network drive a seek can also return to what
@@ -1154,12 +1155,12 @@ int Playback::sendSeek(double target) {
     const auto reply = seekReply | uint64_t(++seekNumber) << seekShift;
     // On its way to the start it was given, mpv holds a seek back until it has shown a picture, for up to 0.3 s. After
     // dropped buffers, that picture can be from anywhere. It never waits when its time is set.
-    const int result = active->startGiven ? mpv_set_property_async(handle(), reply, "time-pos", MPV_FORMAT_DOUBLE, &target)
+    const int result = active->startGiven ? mpv_set_property_async(handle(), reply, "time-pos", MPV_FORMAT_DOUBLE, &sought)
                                           : mpv_command_async(handle(), reply, args);
     if (result < 0) return result;
     seekState = SeekState::Sent;
     seekTarget = target;
-    sentTo = time.toDouble();
+    sentTo = sought;
     return result;
 }
 void Playback::seekTo(double seconds, bool forward, bool feedback) {
@@ -1205,7 +1206,8 @@ bool Playback::played(double seconds) const {
 }
 void Playback::reach(double seconds) {
     position = reached = seconds;
-    unproven = active->wentOn = false;
+    active->wentOn = false;
+    if (std::exchange(unproven, false) && sentTo >= 0) openingLanded();
     // The file has grown since.
     if (seconds > cutAt + .5) cutAt = -1;
     if (!endedEarly(seconds, duration)) endMissing = false;
@@ -1213,10 +1215,12 @@ void Playback::reach(double seconds) {
 void Playback::observePosition(double seconds, bool answer) {
     if (scrubbing || !played(seconds)) return;
     if (seekTimeout.isActive()) {
-        // A seek lands on the first picture from its target on, which can be far after it. What mpv reports by itself
-        // can be from before the seek, so only its answer to Player counts there. Without a picture after the target,
-        // mpv is at the last one before it, and the end of the file decides. A paused video doesn't get to its end.
-        if (seekState != SeekState::Landed || (seconds < seekTarget - .5 && !(answer && paused)) || (seconds > seekTarget + .5 && !answer)) return;
+        if (seekState != SeekState::Landed) return;
+        // What mpv reports by itself can be from before the seek, so only its answer to Player counts.
+        if (!answer) return askForPosition();
+        // A seek lands on the first picture from its target on, which can be far after it. Without one, mpv is at the
+        // last picture before it, and the end of the file decides. A paused video doesn't get to its end.
+        if (seconds < seekTarget - .5 && !paused) return;
         seekTimeout.stop();
         updateEstimate();
     }
@@ -1725,7 +1729,7 @@ void Playback::endChecked(bool whole) {
 }
 void Playback::endReached(bool early) {
     endMissing = early;
-    if (!early) unproven = false;
+    if (!early && std::exchange(unproven, false)) openingLanded();
     if (unproven) {
         // Nothing is at the jump's target, so playback continues where it was before, or from the start if the file
         // opened at a place it no longer has.
@@ -2179,7 +2183,8 @@ void Playback::drain() {
             landingTimer.start();
             emit subtitleLineChanged();
         }
-        if (event->event_id == MPV_EVENT_PLAYBACK_RESTART && loaded && seekState == SeekState::Landed) openingLanded();
+        // After a jump to the place where the file opens, reach() decides that.
+        if (event->event_id == MPV_EVENT_PLAYBACK_RESTART && loaded && seekState == SeekState::Landed && (!unproven || sentTo < 0)) openingLanded();
         // A seek Player didn't send rebuilds the filters as they were last written. When another seek
         // is on its way, its own restart follows.
         if (event->event_id == MPV_EVENT_PLAYBACK_RESTART && seekState == SeekState::Landed) deck.equalizer->rebuilt();

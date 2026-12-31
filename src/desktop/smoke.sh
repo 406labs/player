@@ -325,6 +325,12 @@ mkdir "$tmp/Jumps/Sound"
 ffmpeg -nostdin -loglevel error -i "$tmp/Jumps/2 Whole.mp4" -map 0:v -map 0:a -map_chapters -1 -c copy "$tmp/whole.mkv"
 stop "$tmp/whole.mkv" > "$tmp/Jumps/Sound/Cut.mkv"
 rm "$tmp/whole.mkv"
+# The picture of these ends after 4 s, and their sound after 16 s.
+mkdir "$tmp/Jumps/Music"
+for longer in "1 Longer.mkv" "2 Longer.mp4"; do
+  ffmpeg -nostdin -loglevel error -t 4 -i "$tmp/Early/5 Whole.mkv" -f lavfi -i 'sine=f=440:d=16' -map 0:v -map 1:a -c:v copy -c:a aac "$tmp/Jumps/Music/$longer"
+done
+cp "$tmp/Jumps/2 Whole.mp4" "$tmp/Jumps/Music/3 Last.mp4"
 cp "$tmp/Jumps/2 Whole.mp4" "$tmp/Jumps/Whole/1 Sound.mp4"
 cp "$tmp/Early/5 Whole.mkv" "$tmp/Jumps/Whole/2 Silent.mkv"
 ffmpeg -nostdin -loglevel error -i "$tmp/Jumps/2 Whole.mp4" -t 1 -map 0:v -map 0:a -map_chapters -1 -c copy "$tmp/Jumps/Whole/3 Short.mp4"
@@ -333,6 +339,7 @@ cp "$tmp/Early/Songs/3 Whole.flac" "$tmp/Jumps/Whole/6 Song.flac"
 cp "$tmp/Early/Songs/3 Whole.flac" "$tmp/Jumps/Whole/9 Last.flac"
 # At this sample rate mpv finds nothing at the exact end of the song.
 ffmpeg -nostdin -loglevel error -i "$tmp/Early/Songs/3 Whole.flac" -c:a flac -ar 44100 "$tmp/Jumps/Whole/8 Song.mkv"
+cp "$tmp/Jumps/Whole/8 Song.mkv" "$tmp/Jumps/Music/4 Song.mkv"
 ffmpeg -nostdin -loglevel error -i "$tmp/Early/Songs/3 Whole.flac" -c:a aac "$tmp/Jumps/Whole/7 Song.m4a"
 cp "$tmp/Jumps/2 Whole.mp4" "$tmp/Jumps/Whole/5 Last.mp4"
 # A video followed by a song in one folder.
