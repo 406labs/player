@@ -19,19 +19,23 @@
 // wait for each other after every step. A slow core, or a second thread on the same core, then
 // adds little and can hold the fast ones up, so it's one thread for each fast core.
 namespace WorkThreads {
-// A video that plays meanwhile drops frames when a job fills the processor, even at a low priority.
-constexpr int spare = 2, most = 16;
+// A video that plays meanwhile needs about two processors. But with fewer than four free it dropped
+// frames in tests, even though the job had a low priority.
+constexpr int spare = 4, most = 16;
+
+struct Cores { int fast = 0, slower = 0; }; // Without fast ones, nobody knows the cores.
 
 // What this process may use. A processor is what the system runs a thread on, and a core can have two.
 struct Computer {
-    int fastCores = 0, processors = 1; // Without fast cores, nobody knows which ones are.
-    double share = 0;                  // How many processors' worth of time there is, or 0 for all of it.
+    Cores cores;
+    int processors = 1;
+    double share = 0; // How many processors' worth of time there is, or 0 for all of it.
 };
 
 // Never fewer than what a job had on every computer before this.
 inline int choose(const Computer &computer, int before) {
     const int processors = computer.share > 0 ? std::min(computer.processors, int(computer.share)) : computer.processors;
-    return std::max(before, std::min({computer.fastCores, processors - spare, most}));
+    return std::max(before, std::min({computer.cores.fast, processors - spare, most}));
 }
 
 // Linux describes the processor in files. Tests bring their own.
@@ -53,7 +57,7 @@ inline QList<int> numbers(const QByteArray &list) {
     return result;
 }
 
-inline int fastCores(const QString &system, const QList<int> &allowed) {
+inline Cores cores(const QString &system, const QList<int> &allowed) {
     // Intel's efficiency cores can reach nearly the same clock as the others, so their list goes first.
     const auto efficient = numbers(read(system + "/devices/cpu_atom/cpus"));
     QMap<int, double> speeds;
@@ -67,7 +71,8 @@ inline int fastCores(const QString &system, const QList<int> &allowed) {
     double top = 0;
     for (const auto speed : std::as_const(speeds)) top = std::max(top, speed);
     // Cores of the same kind differ by a few percent.
-    return int(std::count_if(speeds.cbegin(), speeds.cend(), [&](double speed) { return speed >= .85 * top; }));
+    const int fast = int(std::count_if(speeds.cbegin(), speeds.cend(), [&](double speed) { return speed >= .85 * top; }));
+    return {fast, int(speeds.size()) - fast};
 }
 
 // How many processors' worth of time the group and those around it may use. 0 without a limit.
@@ -103,9 +108,13 @@ inline Computer find() {
         const auto *core = reinterpret_cast<const SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX *>(data.data() + at);
         const auto &own = core->Processor.GroupMask[0];
         const int kind = core->Processor.EfficiencyClass; // Higher is faster.
-        if (own.Group == here.Group && (own.Mask & here.Mask) && kind >= fastest) {
-            computer.fastCores = kind > fastest ? 1 : computer.fastCores + 1;
-            fastest = kind;
+        if (own.Group == here.Group && (own.Mask & here.Mask)) {
+            auto &cores = computer.cores;
+            if (kind > fastest) {
+                cores = {0, cores.fast + cores.slower};
+                fastest = kind;
+            }
+            ++(kind == fastest ? cores.fast : cores.slower);
         }
         at += core->Size;
     }
@@ -122,20 +131,24 @@ inline Computer find() {
         CPU_FREE(set);
         if (!small) break;
     }
-    computer.fastCores = Linux::fastCores("/sys", allowed);
+    computer.cores = Linux::cores("/sys", allowed);
     computer.share = Linux::share("/sys", Linux::read("/proc/self/cgroup"));
 #endif
     // Macs have a graphics processor for this, so nothing changes there.
     return computer;
 }
 
-// For --version, so a bug report says what a job would use: "Threads: 6 (6 fast cores, 22 processors)".
-inline std::string describe(int before) {
-    const auto computer = find();
-    auto text = "Threads: " + std::to_string(choose(computer, before)) + " (";
-    if (computer.fastCores > 0) text += std::to_string(computer.fastCores) + " fast cores, ";
-    text += std::to_string(computer.processors) + " processors";
-    if (computer.share > 0) text += ", limited to the time of " + QByteArray::number(computer.share, 'g', 3).toStdString();
+// For --version. In a bug report this is the only way to see what the rule found and chose:
+// "CPU threads: 6 (cores: 6 fast, 10 slower; logical processors: 22)". Windows' Task Manager uses
+// the same words, so the numbers can be compared.
+inline std::string describe(const Computer &computer, int before) {
+    const auto &cores = computer.cores;
+    auto text = "CPU threads: " + std::to_string(choose(computer, before)) + " (";
+    if (cores.slower > 0) text += "cores: " + std::to_string(cores.fast) + " fast, " + std::to_string(cores.slower) + " slower; ";
+    else if (cores.fast > 0) text += "cores: " + std::to_string(cores.fast) + ", all equally fast; ";
+    text += "logical processors: " + std::to_string(computer.processors);
+    if (computer.share > 0) text += "; limited to the time of " + QByteArray::number(computer.share, 'g', 3).toStdString();
     return text + ')';
 }
+inline std::string describe(int before) { return describe(find(), before); }
 }

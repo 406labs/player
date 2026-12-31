@@ -352,7 +352,7 @@ Creating subtitles is heavy work that runs entirely on your computer. How long i
 
 Macs can use the graphics processor. On Windows and Linux, Player uses only the main processor, which is slower. On Intel and AMD processors it uses the fastest instructions the processor has, such as AVX2 or AVX-512, and still runs on older ones. On an Intel Core Ultra 9 185H, that made the speech model’s main step about seven times faster than code that runs on any processor. `player-whisper --version` and `player-translate --version` list the instructions in use.
 
-On the main processor of a Windows or Linux computer, a job gets one thread for each fast core, up to 16. Slow cores and second threads on a core don’t count, and two processors always stay free for playback. With few cores, it’s up to 4 threads. On Linux, a limited set of processors and a container’s time limit count too. The second line of `--version` shows the number for your computer.
+On the main processor of a Windows or Linux computer, a job gets one thread for each fast core, up to 16. Slow cores and second threads on a core don’t count, and more than 4 threads are used only while four processors stay free for playback. With few cores, it’s up to 4 threads. On Linux, a limited set of processors and a container’s time limit count too. The second line of `--version` shows the number for your computer and what it’s based on, such as `CPU threads: 6 (cores: 6 fast, 10 slower; logical processors: 22)`. Please include both lines when you report that creating subtitles is slow.
 
 As a guide, these are results from one fast Mac, an M4 Pro with 24 GB of memory. Expect other computers to differ a lot.
 

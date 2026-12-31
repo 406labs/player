@@ -80,8 +80,8 @@ if [[ -n ${PLAYER_QT_WINDOWS_CERT_SHA1:-} ]]; then
         MSYS2_ARG_CONV_EXCL='*' signtool.exe verify /pa "$path"
     done
 fi
-PATH="/c/Windows/System32:/c/Windows" "$dir/player-whisper.exe" --version | grep -F -e "(CPU: " -e "Threads: "
-PATH="/c/Windows/System32:/c/Windows" "$dir/player-translate.exe" --version | grep -F -e "(CPU: " -e "Threads: "
+PATH="/c/Windows/System32:/c/Windows" "$dir/player-whisper.exe" --version | grep -F -e "(CPU: " -e "CPU threads: "
+PATH="/c/Windows/System32:/c/Windows" "$dir/player-translate.exe" --version | grep -F -e "(CPU: " -e "CPU threads: "
 cat > "$out/test-player" <<'RUN'
 #!/usr/bin/bash
 cd "$(dirname "$0")"
