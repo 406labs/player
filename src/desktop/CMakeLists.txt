@@ -73,7 +73,7 @@ add_library(transcription-models STATIC TranscriptionModels.cpp ModelCatalog.cpp
 target_link_libraries(transcription-models PUBLIC Qt6::Network media-process job-folder)
 set_source_files_properties(ModelCatalog.cpp PROPERTIES COMPILE_DEFINITIONS "PLAYER_QT_VERSION=\"${PLAYER_QT_VERSION}\"")
 add_library(local-transcription STATIC LocalTranscription.cpp LocalTranslation.cpp TranslationCues.cpp SubtitleCreation.cpp SubtitleQueue.cpp SubtitleBatch.cpp
-    SubtitleTurn.h VideoTracks.cpp SystemMemory.cpp)
+    SubtitleTurn.h SubtitleWork.h VideoTracks.cpp SystemMemory.cpp)
 target_link_libraries(local-transcription PUBLIC transcription-models transcription-cues media-process language-detector)
 add_library(language-detector STATIC LanguageDetector.cpp LanguageModel.cpp LanguageDownload.cpp)
 target_link_libraries(language-detector PUBLIC transcription-models PRIVATE cld2)
@@ -278,7 +278,7 @@ add_executable(player-qt main.cpp AppIcon.cpp Playback.cpp Playback.h MediaFile.
     WindowPlacement.cpp WindowPlacement.h
     AudioWaveform.cpp AudioWaveform.h WaveformBuffer.h AudioDecoder.cpp AudioDecoder.h
     AudioEqualizer.cpp AudioEqualizer.h Crossfade.cpp Crossfade.h SleepTimer.cpp SleepTimer.h Loudness.cpp Loudness.h
-    SubtitleSync.cpp SubtitleSync.h DriftDetect.cpp DriftDetect.h ClipExport.cpp ClipExport.h ClipRun.cpp ClipRun.h ClipFormat.cpp ClipFormat.h ClipWatch.cpp ClipWatch.h
+    OpenSubtitles.cpp OpenSubtitles.h SubtitleSync.cpp SubtitleSync.h DriftDetect.cpp DriftDetect.h ClipExport.cpp ClipExport.h ClipRun.cpp ClipRun.h ClipFormat.cpp ClipFormat.h ClipWatch.cpp ClipWatch.h
     AudioVisualizer.cpp AudioVisualizer.h AudioArtwork.cpp AudioPalette.cpp AudioPalette.h AudioSpectrum.cpp AudioSpectrum.h MediaExtraction.h MediaArtwork.h
     Segments.cpp Segments.h
     TVmaze.cpp TVmaze.h OnlineSubtitles.cpp OnlineSubtitles.h SubtitleStore.cpp SubtitleStore.h Profile.cpp Profile.h
@@ -297,7 +297,7 @@ qt_add_resources(player-qt ui PREFIX "/" FILES Player.qml AudioPresentation.qml 
     InterfaceStyle.qml ControllerRail.qml AppearancePage.qml ControllerPage.qml
     VideoPage.qml AudioPage.qml EqualizerPresets.qml EqualizerBands.qml EqualizerDialog.qml DefaultPlayerCard.qml CompletionChoice.qml TrackChoice.qml RestoreDefaults.qml
     SubtitlesPage.qml FinderPage.qml TVmazePage.qml OnlineSubtitlesPage.qml OnlineSubtitlesPanel.qml NoticeCard.qml
-    CreateSubtitles.qml SubtitleJobs.qml BatchVideos.qml PanelScroll.qml SubtitleResult.qml OfflineModels.qml ModelStorage.qml TranscriptionProgress.qml
+    CreateSubtitles.qml LeaveQuestion.qml SubtitleJobs.qml BatchVideos.qml PanelScroll.qml SubtitleResult.qml OfflineModels.qml ModelStorage.qml TranscriptionProgress.qml
     HistoryGlyph.qml EmptyHistory.qml HistoryDetails.qml HistoryFiles.qml HistoryUpdate.qml SettingsCard.qml SettingsText.qml SettingsButton.qml
     SettingsCheck.qml SettingsChoice.qml SettingsSegments.qml SettingsSlider.qml SettingsField.qml)
 target_include_directories(player-qt PRIVATE "${MPV_INCLUDE_DIR}" "${AVFORMAT_INCLUDE_DIR}")

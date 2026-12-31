@@ -31,11 +31,13 @@ struct LocalTranslation::Job {
     bool select = true, certain = false;
     TranslationCues cues;
     std::unique_ptr<JobFolder> stage;
+    // On its way to the owner.
+    std::optional<GeneratedSubtitle> ready;
 };
 
 LocalTranslation::LocalTranslation(TranscriptionModels &catalog, const PlaybackRecord &record, Attach attach,
                                    QString helper, QString cache, Detector detector)
-    : models(catalog), record(record), attach(std::move(attach)),
+    : models(catalog), record(&record), attach(std::move(attach)),
       helper(helper.isEmpty() ? WhisperProtocol::executable("player-translate") : helper),
       cache(cache.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + "/Translations" : cache),
       find(std::move(detector)) {
@@ -44,16 +46,23 @@ LocalTranslation::LocalTranslation(TranscriptionModels &catalog, const PlaybackR
 
 LocalTranslation::~LocalTranslation() { stop(); }
 
+void LocalTranslation::serve(const PlaybackRecord &owned, Attach load) {
+    record = &owned;
+    attach = std::move(load);
+    // The owner before may never say whether it could load them.
+    if (job && job->ready) hand();
+}
+
 void LocalTranslation::setSource(const QString &video, const QVariantList &tracks) {
     const auto next = MediaExtraction::selectedTrack(tracks);
     if (video == media && selected == next) return;
-    if (media != video) clear();
+    if (!samePath(media, video)) clear();
     if (job && next.value("key") != selected.value("key")) job->select = false;
     if (!job && selected.value("key") != next.value("key")) {
         failure.clear();
         // A cached translation can still be exported after reopening a video.
         if (next.contains("translationId")) {
-            last = record.generatedSubtitles().value(next.value("translationId").toString());
+            last = record->generatedSubtitles().value(next.value("translationId").toString());
         }
     }
     media = video;
@@ -243,7 +252,7 @@ void LocalTranslation::publish(const QString &source) {
     output.close();
     // Apply the original track's latest corrections once. The new SRT has
     // its own track key, with no inherited delay, drift or scoped shifts.
-    const auto timing = record.subtitleTiming(job->track.value("key").toString());
+    const auto timing = record->subtitleTiming(job->track.value("key").toString());
     const auto bytes = job->cues.render(reply, job->to, timing);
     if (bytes.isEmpty() || bytes.size() > 5000000) { stop(tr("The translated subtitles are invalid. Try again.")); return; }
     GeneratedSubtitle result;
@@ -259,6 +268,12 @@ void LocalTranslation::publish(const QString &source) {
     file.close();
     result.path = result.cache = QFileInfo(file.fileName()).canonicalFilePath();
     file.setAutoRemove(false);
+    job->ready = result;
+    hand();
+}
+
+void LocalTranslation::hand() {
+    const auto result = *job->ready;
     attach(result, job->select, asking.expect([this, result](bool attached) {
         if (!attached) {
             QFile::remove(result.cache);

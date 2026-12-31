@@ -67,8 +67,8 @@ SubtitleCreation::SubtitleCreation(LocalTranscription &transcription, LocalTrans
                                    TranscriptionModels &speech, TranscriptionModels &translators, Memory memory,
                                    SubtitleTurn *turn)
     : transcription(transcription), translation(translation), speech(speech), translators(translators),
-      memory(memory ? std::move(memory) : Memory(SystemMemory::available)), turn(turn) {
-    if (turn) connect(turn, &SubtitleTurn::freed, this, &SubtitleCreation::check);
+      memory(memory ? std::move(memory) : Memory(SystemMemory::available)) {
+    setTurn(turn);
     connect(&transcription, &LocalTranscription::changed, this, &SubtitleCreation::check);
     connect(&translation, &LocalTranslation::changed, this, &SubtitleCreation::check);
     for (auto *models : {&speech, &translators}) {
@@ -79,6 +79,12 @@ SubtitleCreation::SubtitleCreation(LocalTranscription &transcription, LocalTrans
 }
 
 SubtitleCreation::~SubtitleCreation() { MediaExtraction::stop(reader); }
+
+void SubtitleCreation::setTurn(SubtitleTurn *value) {
+    if (turn) turn->disconnect(this);
+    turn = value;
+    if (turn) connect(turn, &SubtitleTurn::freed, this, &SubtitleCreation::check);
+}
 
 QVariantMap SubtitleCreation::unlabeled() const {
     for (const auto &entry : subtitles) {
@@ -136,7 +142,7 @@ QVariantMap SubtitleCreation::track(const QString &key) const {
 void SubtitleCreation::setMedia(const QString &video, bool hasVideo, const QVariantList &tracks, const QVariantList &texts) {
     const auto path = hasVideo ? video : QString();
     const auto heard = MediaExtraction::selectedTrack(tracks);
-    const bool another = path != media, retuned = heard.value("key") != audio.value("key");
+    const bool another = !samePath(path, media), retuned = heard.value("key") != audio.value("key");
     const auto shown = MediaExtraction::selectedTrack(subtitles).value("key");
     media = path;
     audio = heard;
@@ -155,6 +161,7 @@ void SubtitleCreation::clear() {
     MediaExtraction::stop(reader);
     written.clear();
     stop();
+    ran.invalidate();
     askLanguage = false;
     reset();
 }
@@ -487,6 +494,7 @@ void SubtitleCreation::start(const QStringList &approved) {
     askLanguage = false;
     // The job looks at the text itself.
     MediaExtraction::stop(reader);
+    ran.invalidate();
     job = std::make_unique<Job>();
     job->source = from;
     job->from = language();
@@ -529,6 +537,7 @@ void SubtitleCreation::check() {
         const auto done = progress();
         if (done < 0) since = -1;
         else if (since < 0 || done < since) { since = done; clock.start(); }
+        if (!ran.isValid() && overall() >= 0) ran.start();
         // A job reports its result while it's still winding down.
         if (!std::exchange(queued, true)) QMetaObject::invokeMethod(this, [this] { queued = false; advance(); }, Qt::QueuedConnection);
     }
@@ -646,14 +655,17 @@ double SubtitleCreation::overall() const {
     return job->step == Step::Translate ? .5 + std::max(0., done) / 2 : done / 2;
 }
 
-QString SubtitleCreation::status() const {
+QString SubtitleCreation::activity() const {
     if (!job) return {};
     if (job->step == Step::Wait) return tr("Waiting for another video’s subtitles…");
     if (job->step == Step::Download) return speech.busy() ? speech.status() : translators.busy() ? translators.status() : tr("Preparing…");
-    auto text = job->step == Step::Transcribe ? transcription.status() : translation.status();
-    if (text.isEmpty()) text = tr("Preparing…");
+    const auto text = job->step == Step::Transcribe ? transcription.status() : translation.status();
+    return text.isEmpty() ? tr("Preparing…") : text;
+}
+
+QString SubtitleCreation::status() const {
     const auto part = stage();
-    return part.isEmpty() ? text : part + QStringLiteral(" · ") + text;
+    return part.isEmpty() ? activity() : part + QStringLiteral(" · ") + activity();
 }
 
 QString SubtitleCreation::stage() const {

@@ -67,7 +67,7 @@ FocusScope {
     }
     // The Settings window takes the keys while it has focus. Otherwise the player's shortcuts would fire there too.
     readonly property bool keysBlocked: modalOpen || (settings.item?.focused ?? false) || (equalizerDialog.item?.focused ?? false)
-    readonly property bool modalOpen: home.modalOpen || downloads.shown || creationPanel.shown || queuePanel.shown || navigation.visible || settingsOpen ||
+    readonly property bool modalOpen: home.modalOpen || downloads.shown || creationPanel.shown || queuePanel.shown || leaving.visible || navigation.visible || settingsOpen ||
                                       (equalizerDialog.item?.embedded ?? false) || actions.shown || help.shown || whatsNew.shown
     // Full-size panels need the regular window. The track prompt fits either size.
     onModalOpenChanged: if (modalOpen && miniPlayer) shell.restore()
@@ -602,20 +602,25 @@ FocusScope {
             }
         }
     }
-    // The prompt is modal, and a modal popup blocks every item beneath it, the
-    // PiP handles included. Above the prompt in the popup layer, this copy keeps
-    // the window movable and resizable. A small PiP is mostly prompt, so the
+    LeaveQuestion {
+        id: leaving
+        tight: next.tight
+        onAboutToShow: toolPopup.close()
+    }
+    // Both questions are modal, and a modal popup blocks every item beneath it, the
+    // PiP handles included. Above them in the popup layer, this copy keeps
+    // the window movable and resizable. A small PiP is mostly question, so the
     // card moves the window too. Only its controls take presses, and the
-    // prompt keeps the keys.
+    // question keeps the keys.
     PipHandles {
         objectName: "promptPipHandles"
-        parent: root.pip && next.visible ? root.Overlay.overlay : null
-        z: next.z + 1
+        parent: root.pip && (next.visible || leaving.visible) ? root.Overlay.overlay : null
+        z: leaving.z + 1
         width: root.width; height: root.height
         name: "promptPip"
         videoHeight: rail.y
         takesFocus: false
-        exclude: [remember, nextChoices]
+        exclude: [remember, nextChoices, leaving.answers, leaving.closer]
     }
     Button {
         id: skipSegment

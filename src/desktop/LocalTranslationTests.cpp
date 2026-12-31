@@ -51,7 +51,18 @@ int simulate() {
             CHECK(writeFile(qEnvironmentVariable("PLAYER_TEST_TRANSLATE_MARKER"), QFileInfo(path).absolutePath().toUtf8()));
             QThread::sleep(beyondPatience);
         }
-        if (smoke) QThread::msleep(750);
+        // Works until the test removes this file, and is as far along as the test writes into it.
+        if (const auto marker = qEnvironmentVariable("PLAYER_TEST_TRANSLATE_MARKER"); mode == "hold") {
+            CHECK(writeFile(marker, "50"));
+            int percent = 50;
+            for (int i = 0; i < patience * 100 && QFile::exists(marker); ++i) {
+                QThread::msleep(10);
+                const int written = readFile(marker).toInt();
+                if (!written || written == percent) continue;
+                std::printf("{\"event\":\"progress\",\"pass\":1,\"percent\":%d}\n", percent = written);
+                std::fflush(stdout);
+            }
+        } else if (smoke) QThread::msleep(750);
         QJsonArray rows;
         for (const auto &cue : source) {
             QJsonArray translated;

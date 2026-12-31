@@ -5,10 +5,12 @@
 #include <QDir>
 #include <QProcess>
 #include <QScopeGuard>
+#include <QSemaphore>
 #include <QSettings>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTemporaryDir>
+#include <atomic>
 
 using State = SubtitleQueue::State;
 
@@ -83,15 +85,22 @@ int main(int argc, char **argv) {
     CHECK(ffmpeg({"-i", japanese, "-map", "0", "-c", "copy", "-metadata:s:a:0", "language=und", unlabeled}));
 
     int downloads = 0;
+    // A download that doesn't start until the test says so.
+    bool slow = false;
+    QTcpSocket *held = nullptr;
     QTcpServer server;
     CHECK(server.listen(QHostAddress::LocalHost, 0));
+    const auto send = [](QTcpSocket *client) {
+        client->write("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 4\r\n\r\ntest");
+        client->disconnectFromHost();
+    };
     QObject::connect(&server, &QTcpServer::newConnection, &app, [&] {
         auto *client = server.nextPendingConnection();
         QObject::connect(client, &QTcpSocket::readyRead, client, [&, client] {
             client->readAll();
             ++downloads;
-            client->write("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 4\r\n\r\ntest");
-            client->disconnectFromHost();
+            if (slow) held = client;
+            else send(client);
         });
     });
     const auto local = [&](ModelCatalog catalog, const QString &suffix) {
@@ -116,9 +125,7 @@ int main(int argc, char **argv) {
         return SubtitleQueue::store(video, track, saved);
     };
     setup.space = [&](const QString &) { return space; };
-    setup.whisper = setup.translator = helper;
-    setup.transcriptions = dir.filePath("transcriptions");
-    setup.translations = dir.filePath("translations");
+    setup.programs = {helper, helper, dir.filePath("transcriptions"), dir.filePath("translations"), {}};
     SubtitleQueue queue(speech, translators, turn, setup);
 
     // The open video, which has jobs of its own.
@@ -329,7 +336,7 @@ int main(int argc, char **argv) {
         CHECK(writeFile(path("Tides 7.srt"), testSubtitles(QStringList(8, "en"))) && writeFile(path("Tides 8.srt"), testSubtitles(QStringList(8, "es"))));
         CHECK(writeFile(path("Tides 9.en.srt"), testSubtitles(QStringList(8, "es"))) && writeFile(path("Tides 10.srt"), testSubtitles({"en", "en"})));
         bool installed = true;
-        setup.detector = [&] { return installed ? testDetector() : nullptr; };
+        setup.programs.detector = [&] { return installed ? testDetector() : nullptr; };
         SubtitleQueue smart(speech, translators, turn, setup);
         const auto state = [&](const QString &video) {
             for (const auto &entry : smart.items()) if (entry.file == video) return entry;
@@ -374,7 +381,7 @@ int main(int argc, char **argv) {
         bool installed = false;
         QString other;
         const auto detector = [&] { return installed ? testDetector() : nullptr; };
-        setup.detector = detector;
+        setup.programs.detector = detector;
         SubtitleQueue list(speech, translators, turn, setup);
         SubtitleBatch batch(list, speech, translators, detector, [&](const QString &video) { return video == other ? QString() : QString("Tides"); },
                             [] { return 1LL << 40; });
@@ -465,6 +472,286 @@ int main(int argc, char **argv) {
         track.sha = QByteArray(32, 'x');
         CHECK(store.save(japanese, played) && SubtitleQueue::store(japanese, track, loaded));
         CHECK(store.load(japanese).resumePosition() == 1.5 && store.load(japanese).generatedSubtitles().contains("anew"));
+    }
+
+    // Someone leaves a video while its subtitles are made, and the job goes on without it.
+    {
+        const auto listening = dir.filePath("listening"), translating = dir.filePath("translating"), log = dir.filePath("log");
+        qputenv("PLAYER_TEST_GATE", QFile::encodeName(listening));
+        qputenv("PLAYER_TEST_TRANSLATE_GATE", QFile::encodeName(translating));
+        qputenv("PLAYER_TEST_LOG", QFile::encodeName(log));
+        const auto reset = [&] {
+            for (const auto &file : {listening, translating, log}) QFile::remove(file);
+            for (const auto &video : {japanese, english, gone, unlabeled}) if (!forget(video)) return false;
+            QDir(dir.filePath("transcriptions")).removeRecursively();
+            return true;
+        };
+        // The open video, as playback has it.
+        QString video;
+        PlaybackRecord watched;
+        VideoTracks tracks;
+        QStringList loaded;
+        bool answers = true;
+        std::unique_ptr<SubtitleWork> mine;
+        const auto load = [&](const GeneratedSubtitle &track, bool select, const auto &done) {
+            if (!answers) return;
+            loaded << track.title() + (select ? " on" : "");
+            watched.rememberGenerated(track);
+            tracks.add(track.path, video, watched);
+            mine->show(video, tracks);
+            done(true);
+        };
+        mine = std::make_unique<SubtitleWork>(speech, translators, setup.programs, SubtitleWork::Owner{&watched, load, &turn});
+        SubtitleQueue list(speech, translators, turn, setup);
+        const auto leave = [&] {
+            CHECK(PlaybackStore().save(video, watched));
+            list.takeOver(mine, video, tracks);
+            mine->clear();
+            video.clear();
+            return 0;
+        };
+        const auto enter = [&](const QString &file, const QString &language = "jpn") {
+            mine->clear();
+            video = file;
+            watched = PlaybackStore().load(file);
+            tracks = {};
+            tracks.hasVideo = true;
+            tracks.duration = 2;
+            tracks.audio = {QVariantMap{{"trackId", 1}, {"stream", 1}, {"external", QString()}, {"lang", language}, {"selected", true},
+                                        {"key", PlaybackStore::trackKey(true, 1, 1, "pcm_s16le", {}, language)}}};
+            for (const auto &track : watched.generatedSubtitles()) tracks.add(track.path, file, watched);
+            mine->show(file, tracks);
+            list.giveBack(mine, file, tracks);
+        };
+        const auto wait = [&](auto condition) {
+            return waitUntil(condition, {&list, &mine->creation, &mine->transcription, &mine->translation, &speech, &translators});
+        };
+        const auto order = [&] {
+            QStringList rows;
+            for (const auto &row : list.rows()) rows << row.toMap()["name"].toString().last(1) + " " + row.toMap()["state"].toString();
+            return rows.join(", ");
+        };
+        const auto idle = [&] { return !list.active() && !mine->creation.busy(); };
+        const QStringList both{"Japanese · Transcribed", "Spanish · Translated from Japanese"};
+
+        // While it transcribes or translates, and with a spoken language that nobody knows yet. Nothing starts over.
+        for (const auto &stage : {"transcribe", "listen", "translate"}) {
+            CHECK(reset());
+            list.clear();
+            loaded.clear();
+            const bool translates = stage == QByteArray("translate"), unknown = stage == QByteArray("listen");
+            const auto file = unknown ? unlabeled : japanese;
+            enter(file, unknown ? "und" : "jpn");
+            if (translates) CHECK(writeFile(listening, "go"));
+            mine->creation.start();
+            CHECK(wait([&] { return translates ? mine->creation.stage() == "Step 2 of 2" && mine->translation.progress() > 0 : mine->transcription.progress() > 0; }));
+            const auto progress = mine->creation.overall();
+            CHECK(leave() == 0 && !mine->creation.busy() && !mine->creation.available());
+            CHECK(order() == (unknown ? "5 working" : "1 working") && list.work().busy() && list.progress() == progress && list.paused().isEmpty());
+            // Another video opens and closes, which doesn't matter to the job.
+            enter(english, "eng");
+            CHECK(mine->creation.available() && !mine->creation.busy() && leave() == 0 && order() == (unknown ? "5 working" : "1 working"));
+            CHECK(writeFile(listening, "go") && writeFile(translating, "go") && wait(idle));
+            CHECK(order() == (unknown ? "5 ready" : "1 ready") && saved(file) == (unknown ? QStringList{"Spanish · Transcribed"} : both));
+            CHECK(list.outcome() == "1 video now has Spanish subtitles." && readFile(log) == (unknown ? "w" : "wt"));
+            CHECK(loaded == (translates ? QStringList{both[0]} : QStringList{}) && wait([&] { return leftovers().isEmpty(); }));
+        }
+
+        // Someone comes back before it's done. The video has its job again, and switches to the subtitles as it always does.
+        for (const auto &stage : {"transcribe", "translate", "between"}) {
+            CHECK(reset());
+            list.clear();
+            loaded.clear();
+            enter(japanese);
+            mine->creation.start();
+            CHECK(wait([&] { return mine->transcription.progress() > 0; }) && leave() == 0);
+            if (stage != QByteArray("transcribe")) {
+                CHECK(writeFile(listening, "go") && wait([&] { return list.work().stage() == "Step 2 of 2" && list.progress() > .5; }));
+                CHECK(saved(japanese) == QStringList{both[0]});
+            }
+            if (stage == QByteArray("between")) {
+                // The player hasn't loaded what's ready yet, so the job waits for that.
+                video = japanese;
+                CHECK(mine->creation.sources().isEmpty());
+                auto early = tracks;
+                early.subtitles.clear();
+                list.giveBack(mine, japanese, early);
+                CHECK(order() == "1 working" && !mine->creation.busy());
+            }
+            const auto progress = list.progress();
+            enter(japanese);
+            CHECK(mine->creation.busy() && mine->creation.overall() == progress && list.items().isEmpty() && !list.active() && !list.work().busy());
+            CHECK(writeFile(listening, "go") && writeFile(translating, "go") && wait(idle));
+            CHECK(readFile(log) == "wt" && loaded.last() == both[1] + " on" && loaded.size() == (stage == QByteArray("transcribe") ? 2 : 1));
+            CHECK(list.items().isEmpty() && mine->creation.error().isEmpty() && mine->translation.resultTitle() == both[1]);
+        }
+        // Another audio track doesn't stop it. It goes on without the video then.
+        CHECK(reset());
+        loaded.clear();
+        enter(japanese);
+        mine->creation.start();
+        CHECK(wait([&] { return mine->transcription.progress() > 0; }) && leave() == 0);
+        enter(japanese, "eng");
+        CHECK(!mine->creation.busy() && order() == "1 working");
+        CHECK(writeFile(listening, "go") && writeFile(translating, "go") && wait(idle) && order() == "1 ready" && saved(japanese) == both);
+        list.clear();
+        // Subtitles that were chosen meanwhile stay on, even if someone leaves and comes back.
+        CHECK(reset());
+        loaded.clear();
+        enter(japanese);
+        mine->creation.start();
+        CHECK(wait([&] { return mine->transcription.progress() > 0; }));
+        mine->creation.subtitleChosen();
+        CHECK(leave() == 0);
+        enter(japanese);
+        CHECK(writeFile(listening, "go") && writeFile(translating, "go") && wait(idle) && loaded == both);
+        // Also when the job was still waiting then, and has started or not by the time they're back.
+        for (const bool started : {false, true}) {
+            CHECK(reset() && turn.take(&app));
+            loaded.clear();
+            enter(japanese);
+            mine->creation.start();
+            mine->creation.subtitleChosen();
+            CHECK(leave() == 0 && list.items().size() == 1);
+            if (started) turn.leave(&app);
+            CHECK(!started || wait([&] { return list.progress() > 0; }));
+            enter(japanese);
+            CHECK(mine->creation.busy() && list.items().isEmpty());
+            if (!started) turn.leave(&app);
+            CHECK(writeFile(listening, "go") && writeFile(translating, "go") && wait(idle) && loaded == both);
+        }
+
+        // A job that waits for its turn goes before the videos in the list, and each one keeps its place.
+        CHECK(reset());
+        list.add({gone, unlabeled}, choice);
+        CHECK(wait([&] { return list.progress() > 0; }));
+        enter(japanese);
+        mine->creation.start();
+        CHECK(mine->creation.waiting() && leave() == 0 && order() == "4 working, 1 waiting, 5 waiting");
+        enter(english, "jpn");
+        mine->creation.setSource("audio");
+        mine->creation.start();
+        CHECK(mine->creation.waiting() && leave() == 0 && order() == "4 working, 2 waiting, 1 waiting, 5 waiting");
+        // Back in the video, it waits there again.
+        enter(japanese);
+        CHECK(mine->creation.waiting() && order() == "4 working, 2 waiting, 5 waiting" && leave() == 0);
+        CHECK(order() == "4 working, 1 waiting, 2 waiting, 5 waiting");
+        CHECK(writeFile(listening, "go") && writeFile(translating, "go") && wait(idle));
+        CHECK(order() == "4 ready, 1 ready, 2 ready, 5 ready" && saved(japanese) == both && saved(english) == both);
+        // The first video's job still runs when someone leaves the second one.
+        CHECK(reset());
+        list.clear();
+        enter(japanese);
+        mine->creation.start();
+        CHECK(wait([&] { return mine->transcription.progress() > 0; }) && leave() == 0);
+        enter(gone);
+        mine->creation.start();
+        CHECK(mine->creation.waiting() && leave() == 0 && order() == "1 working, 4 waiting");
+        CHECK(writeFile(listening, "go") && writeFile(translating, "go") && wait(idle) && order() == "1 ready, 4 ready" && readFile(log) == "wtwt");
+
+        // Its turn has just come, and the list is still reading the video.
+        CHECK(reset() && turn.take(&app));
+        list.clear();
+        enter(japanese);
+        mine->creation.start();
+        CHECK(mine->creation.waiting() && leave() == 0 && order() == "1 waiting");
+        turn.leave(&app);
+        CHECK(wait([&] { return order() == "1 working"; }) && !list.work().busy());
+        enter(japanese);
+        CHECK(mine->creation.busy() && !mine->creation.waiting() && list.items().isEmpty());
+        CHECK(writeFile(listening, "go") && writeFile(translating, "go") && wait(idle) && readFile(log) == "wt" && loaded.last() == both[1] + " on");
+
+        // The subtitles are ready, but the drive hasn't answered yet, so they aren't saved. The video that's back gets them.
+        CHECK(reset());
+        loaded.clear();
+        enter(japanese);
+        mine->creation.setTarget("ja");
+        mine->creation.start();
+        CHECK(wait([&] { return mine->transcription.progress() > 0; }) && leave() == 0);
+        {
+            std::atomic<int> questions = 0;
+            QSemaphore answer;
+            DriveQuestion::patience = 0;
+            DriveQuestion::asking = [&] { ++questions; answer.acquire(); };
+            CHECK(writeFile(listening, "go") && wait([&] { return questions == 1; }));
+            answer.release();
+            CHECK(wait([&] { return questions == 2; }));
+            answer.release();
+            CHECK(wait([&] { return questions == 3; }) && order() == "1 working" && saved(japanese).isEmpty());
+            enter(japanese);
+            CHECK(loaded == QStringList{both[0] + " on"} && list.items().isEmpty());
+            answer.release(10);
+            CHECK(wait(idle) && wait([&, turns = 0]() mutable { return ++turns > 20; }) && saved(japanese).isEmpty());
+            CHECK(mine->creation.error().isEmpty() && mine->transcription.resultTitle() == both[0]);
+            DriveQuestion::asking = {};
+            DriveQuestion::patience = 10000;
+        }
+
+        // During a download, which someone has agreed to.
+        // Without another model that would do.
+        speech.remove("small");
+        for (const bool returns : {false, true}) {
+            CHECK(reset() && writeFile(listening, "go") && writeFile(translating, "go"));
+            list.clear();
+            speech.remove("turbo");
+            downloads = 0;
+            slow = true;
+            enter(japanese);
+            mine->creation.start({"turbo"});
+            CHECK(wait([&] { return held != nullptr; }) && leave() == 0 && order() == "1 working" && list.progress() < 0 && !list.status().isEmpty());
+            if (returns) enter(japanese);
+            CHECK(mine->creation.busy() == returns);
+            slow = false;
+            send(std::exchange(held, nullptr));
+            CHECK(wait(idle) && downloads == 1 && saved(returns ? gone : japanese) == (returns ? QStringList{} : both) && order() == (returns ? "" : "1 ready"));
+        }
+
+        // The list can be making other subtitles for the same video already. These come after them.
+        CHECK(reset());
+        list.clear();
+        list.add({japanese}, choice);
+        CHECK(wait([&] { return list.progress() > 0; }));
+        enter(japanese);
+        mine->creation.setTarget("ja");
+        mine->creation.start();
+        CHECK(mine->creation.waiting() && leave() == 0 && order() == "1 working");
+        CHECK(writeFile(listening, "go") && writeFile(translating, "go") && wait(idle) && order() == "1 ready");
+        CHECK(list.items().first().result.title() == both[0] && saved(japanese) == both);
+
+        // The player hasn't said yet whether it could load what's ready. That's then saved with the video.
+        CHECK(reset() && writeFile(listening, "go") && writeFile(translating, "go"));
+        list.clear();
+        enter(japanese);
+        mine->creation.setTarget("ja");
+        answers = false;
+        mine->creation.start();
+        CHECK(wait([&] { return readFile(log) == "w" && !QDir(dir.filePath("transcriptions")).isEmpty(); }));
+        CHECK(wait([&, turns = 0]() mutable { return ++turns > 20; }) && mine->creation.busy() && leave() == 0);
+        answers = true;
+        CHECK(wait(idle) && order() == "1 ready" && saved(japanese) == QStringList{both[0]});
+
+        // The video was deleted or its drive is gone. The next one still gets its turn, and it can be tried again.
+        CHECK(reset());
+        list.clear();
+        const auto away = path("Tides away.mkv");
+        enter(japanese);
+        mine->creation.start();
+        CHECK(wait([&] { return mine->transcription.progress() > 0; }) && leave() == 0);
+        list.add({gone}, choice);
+        CHECK(QFile::rename(japanese, away) && writeFile(listening, "go") && writeFile(translating, "go") && wait(idle));
+        CHECK(order() == "1 failed, 4 ready" && !list.items().first().note.isEmpty() && QFile::rename(away, japanese));
+        list.retry(japanese);
+        CHECK(wait(idle) && order() == "1 ready, 4 ready" && saved(japanese) == both);
+        // Quitting, or stopping it in the list.
+        CHECK(reset());
+        list.clear();
+        enter(japanese);
+        mine->creation.start();
+        CHECK(wait([&] { return mine->transcription.progress() > 0; }) && leave() == 0);
+        list.stop();
+        CHECK(order() == "1 stopped" && idle() && wait([&] { return leftovers().isEmpty(); }) && turn.take(&app));
+        turn.leave(&app);
+        for (const char *name : {"PLAYER_TEST_GATE", "PLAYER_TEST_TRANSLATE_GATE", "PLAYER_TEST_LOG"}) qunsetenv(name);
     }
 
     // Results that can't be saved with their video aren't reported as ready.

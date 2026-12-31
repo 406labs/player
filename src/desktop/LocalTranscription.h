@@ -25,6 +25,8 @@ public:
     LocalTranscription(TranscriptionModels &models, const PlaybackRecord &record, Attach attach,
                        QString helper = {}, QString cache = {});
     ~LocalTranscription() override;
+    // The job goes on for another owner, who gets its subtitles from now on.
+    void serve(const PlaybackRecord &record, Attach attach);
     void setSource(const QString &video, bool hasVideo, double duration, const QVariantList &tracks,
                    double start = 0);
     void clear();
@@ -44,6 +46,7 @@ public:
     Q_INVOKABLE void cancel();
     void subtitleChosen();
     QString resultPath() const { return last.path; }
+    const GeneratedSubtitle &result() const { return last; }
     // Leaves the track, but stops offering it as the latest result.
     void forget() { last = {}; emit changed(); }
     bool saved() const { return !last.path.isEmpty() && last.path != last.cache; }
@@ -61,8 +64,8 @@ signals:
 private:
     struct Job;
     TranscriptionModels &models;
-    const PlaybackRecord &record;
-    const Attach attach;
+    const PlaybackRecord *record;
+    Attach attach;
     const QString helper, cache;
     GeneratedSubtitle last;
     QString media, message, failure;
@@ -83,4 +86,5 @@ private:
     void finish(const QString &language);
     void reuse();
     void publish(const GeneratedSubtitle &result);
+    void hand();
 };

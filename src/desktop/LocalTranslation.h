@@ -24,6 +24,8 @@ public:
     LocalTranslation(TranscriptionModels &models, const PlaybackRecord &record, Attach attach,
                      QString helper = {}, QString cache = {}, Detector detector = {});
     ~LocalTranslation() override;
+    // The job goes on for another owner, who gets its subtitles from now on.
+    void serve(const PlaybackRecord &record, Attach attach);
     void setSource(const QString &video, const QVariantList &tracks);
     void subtitleChosen();
     void clear();
@@ -58,8 +60,8 @@ signals:
 private:
     struct Job;
     TranscriptionModels &models;
-    const PlaybackRecord &record;
-    const Attach attach;
+    const PlaybackRecord *record;
+    Attach attach;
     const QString helper, cache;
     const Detector find;
     QString media, message, failure, written;
@@ -78,4 +80,5 @@ private:
     bool identify();
     void finish();
     void publish(const QString &source);
+    void hand();
 };

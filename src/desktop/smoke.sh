@@ -409,8 +409,13 @@ if [ -z "${PLAYER_QT_SOAK_SECONDS:-}" ]; then
         echo "PASS the window's thread never asks a drive about a file ($part)"
     done
     unset PLAYER_QT_DRIVE_WORK_TEST PLAYER_QT_TRANSCRIPTION_TEST PLAYER_QT_TRANSLATION_TEST
-    # Quits while a drive doesn't answer, once with mpv waiting for it and once with History.
-    for waiting in video history; do
+    # Quits while a drive doesn't answer, once with mpv waiting for it and once with History, and while Player asks
+    # about subtitles it's creating. An installed package has no stand-in to create them with.
+    for waiting in video history question; do
+        if [ $waiting = question ]; then
+            [ -x "$(dirname "$binary")/local-translation-tests" ] || continue
+            export PLAYER_QT_TRANSLATION_TEST=fixture
+        fi
         mkdir "$tmp/Quit $waiting"
         folder=$(native "$tmp/Quit $waiting")
         TMPDIR=$folder TMP=$folder TEMP=$folder SystemTemp=$folder PLAYER_QT_QUIT_TEST=$waiting \
@@ -418,9 +423,10 @@ if [ -z "${PLAYER_QT_SOAK_SECONDS:-}" ]; then
         quitting=$!
         seconds=0
         while kill -0 "$quitting" 2>/dev/null && [ "$seconds" -lt 90 ]; do sleep 1; seconds=$((seconds + 1)); done
-        if kill -9 "$quitting" 2>/dev/null; then echo "FAIL Player waited for a silent drive when it quit ($waiting)" >&2; exit 1; fi
+        if kill -9 "$quitting" 2>/dev/null; then echo "FAIL Player waited for an answer when it quit ($waiting)" >&2; exit 1; fi
         wait "$quitting"
     done
+    unset PLAYER_QT_TRANSLATION_TEST
     # Player had no time to delete the settings of this run. They're complete, and so is History.
     for saved in '^[0-9a-f]*=.*position[^0-9]*7[^0-9]' '^recent=.*position[^0-9]*7[^0-9]' '^volume=37' '^saveBesideMedia=true'; do
         if ! grep -rq "$saved" "$tmp/Quit video"; then echo "FAIL Player quit without saving $saved" >&2; exit 1; fi

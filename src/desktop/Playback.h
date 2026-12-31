@@ -135,6 +135,9 @@ public:
     // The file that's open, or History, stays until the drive has answered. Then opened runs, unless the file can't be
     // opened or another one was chosen meanwhile.
     void openAt(const QString &path, double seconds, const std::function<void()> &opened);
+    // Runs before someone leaves the open file for another one or for History, with what leaves it. True when that has to
+    // wait for an answer. Files that end or fail by themselves don't ask.
+    std::function<bool(const std::function<void()> &leave)> askToLeave;
     // Whether a file was chosen whose drive hasn't answered yet.
     bool opening() const { return choosing.waiting(); }
     QString openingName;
@@ -240,6 +243,8 @@ signals:
     // Next is the file that follows, or empty without one.
     void mediaChanging(const QString &next);
     void mediaReady();
+    // The open file has the tracks and the choices that were saved with it.
+    void tracksRestored();
     void progressSaved(const QString &path, int percent);
     void policyChanged();
     void completionChanged();
@@ -343,6 +348,11 @@ private:
     void endBlend();
     void protectBlend(bool reorder);
     void useFirstDeck();
+    // Asks its drive about a file, and goes on if it can be opened.
+    void find(const QString &path, const std::function<void(const MediaFile &)> &found);
+    void openFound(const MediaFile &found, double seconds, const std::function<void()> &opened);
+    // For what someone does. Nothing asks about opening the same file again.
+    void leave(const QString &next, const std::function<void()> &go);
     void beginFile(const MediaFile &found);
     // The file about to open, if any. A measurement of any other file stops.
     void resetMedia(const QString &opening = {});

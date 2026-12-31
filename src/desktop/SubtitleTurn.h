@@ -23,6 +23,8 @@ public:
         if (next == job) next = nullptr;
         emit freed();
     }
+    // The job goes on, and this one has it from now on.
+    void pass(const QObject *from, const QObject *to) { if (holder == from) holder = to; }
 signals:
     void freed();
 private:

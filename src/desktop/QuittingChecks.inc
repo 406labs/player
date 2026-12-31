@@ -1,4 +1,4 @@
-            // Quits while a drive doesn't answer. smoke.sh checks that Player ends and has kept the place.
+            // Quits while a drive or someone doesn't answer. smoke.sh checks that Player ends and has kept the place.
             static std::atomic_bool asked = false;
             // As good as never: smoke.sh gives up long before.
             static const auto silence = [] {
@@ -20,6 +20,27 @@
                 });
                 const char *add[] = {"audio-add", "silent://", "auto", nullptr};
                 if (mpv_command_async(player.handle(), 0, add) < 0) return false;
+            } else if (qgetenv("PLAYER_QT_QUIT_TEST") == "question") {
+                // Asks whether to keep creating the video's subtitles, which takes far longer than quitting may.
+                const auto object = [&](const char *name) { return qmlContext(&root)->contextProperty(name).value<QObject *>(); };
+                auto *models = qobject_cast<TranscriptionModels *>(object("translationModels"));
+                auto *creation = qobject_cast<SubtitleCreation *>(object("creation"));
+                auto *leaving = qobject_cast<OpenSubtitles *>(object("openSubtitles"));
+                const QDir folder = QFileInfo(QSettings().fileName()).dir();
+                QFile model(folder.filePath("fixture.gguf"));
+                if (!models || !creation || !leaving || !model.open(QFile::WriteOnly) || model.write("fixture") != 7) return false;
+                model.close();
+                models->link("index", QUrl::fromLocalFile(model.fileName()));
+                if (!until("a model for the subtitles", [&] { return !models->busy() && models->resolve("index").current() && !player.subtitleTracks.isEmpty(); })) return false;
+                qputenv("PLAYER_TEST_TRANSLATE", "hold");
+                qputenv("PLAYER_TEST_TRANSLATE_MARKER", QFile::encodeName(folder.filePath("held")));
+                creation->setTarget("es");
+                creation->setSource(player.subtitleTracks[0].toMap()["key"].toString());
+                creation->start();
+                if (!until("the subtitles are on their way", [&] { return creation->progress() > 0; })) return false;
+                player.showHistory();
+                if (!until("the question is there", [&] { return leaving->asking(); })) return false;
+                asked = true;
             } else {
                 // Looking for drives waits for it.
                 history.setVolumes([]() -> QList<Volume> {
@@ -29,14 +50,17 @@
                 history.refresh();
                 history.setWatching(true);
             }
-            if (!until("the drive is asked", [] { return asked.load(); })) return false;
+            if (!until("nothing answers", [] { return asked.load(); })) return false;
             // Even what changes at the last moment is on disk before Player cleans up, as that can end at any time.
+            QElapsedTimer quitting;
             QTimer::singleShot(0, qApp, [&] {
+                quitting.start();
                 player.setVolume(37);
                 qmlContext(&root)->contextProperty("onlineSubs").value<QObject *>()->setProperty("saveBesideMedia", true);
                 QCoreApplication::quit();
             });
             QCoreApplication::exec();
+            if (quitting.elapsed() > 5000) { qCritical() << "FAIL quitting took" << quitting.elapsed() << "ms"; return false; }
             // A new QSettings would save what still waits, so read the file itself.
             QFile saved(QSettings().fileName());
             const auto contents = saved.open(QIODevice::ReadOnly) ? saved.readAll() : QByteArray();

@@ -3,6 +3,7 @@
 #include "DesktopMenus.h"
 #include "AppIcon.h"
 #include "OnlineSubtitlesChecks.h"
+#include "OpenSubtitles.h"
 #include "LocalTranscription.h"
 #include "SubtitleBatch.h"
 #include "SubtitleCreation.h"
@@ -64,6 +65,7 @@
 #include <QQuickRenderTarget>
 #include <QQuickWindow>
 #include <QQuickItem>
+#include <QSaveFile>
 #include <QScopeGuard>
 #include <QScreen>
 #include <QSemaphore>

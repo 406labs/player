@@ -13,6 +13,7 @@
 #include "Preferences.h"
 #include "FinderTracking.h"
 #include "OnlineSubtitles.h"
+#include "OpenSubtitles.h"
 #include "LanguageDownload.h"
 #include "LocalTranscription.h"
 #include "MediaExtraction.h"
@@ -710,9 +711,6 @@ int main(int argc, char **argv) {
     if (smoke && qEnvironmentVariable("PLAYER_QT_TRANSCRIPTION_TEST") == "fixture")
         testHelper = app.applicationDirPath() + "/local-transcription-tests";
     TranscriptionModels transcriptionModels(modelNetwork, smoke ? settings.filePath("models") : Profile::models(), testHelper);
-    const auto attach = [&](const GeneratedSubtitle &track, bool select, const auto &done) { player.attachGenerated(track, select, done); };
-    LocalTranscription transcription(transcriptionModels, player.playbackRecord(), attach,
-        testHelper, smoke ? settings.filePath("transcriptions") : QString());
     auto translator = WhisperProtocol::executable("player-translate");
     if (smoke && qEnvironmentVariable("PLAYER_QT_TRANSLATION_TEST") == "fixture") {
         translator = app.applicationDirPath() + "/local-translation-tests";
@@ -726,37 +724,25 @@ int main(int argc, char **argv) {
     TranscriptionModels languageModels(modelNetwork, smoke ? settings.filePath("models/Languages") : Profile::models() + "/Languages", {},
                                        ModelCatalog::languages());
     LanguageDownload languageDetector(languageModels);
-    LocalTranslation translation(translationModels, player.playbackRecord(), attach, translator,
-                                 smoke ? settings.filePath("translations") : QString(), [&] { return languageDetector.detector(); });
     SubtitleTurn turn;
-    SubtitleCreation creation(transcription, translation, transcriptionModels, translationModels, {}, &turn);
     // The open video's record is in use, so its new subtitles go through the player.
     const auto keep = [&](const QString &video, const GeneratedSubtitle &track, const PlaybackRecord &saved) {
         return player.isOpen(video) ? player.keepGenerated(track) : SubtitleQueue::store(video, track, saved);
     };
     const auto detector = [&] { return languageDetector.detector(); };
-    SubtitleQueue subtitleQueue(transcriptionModels, translationModels, turn, {keep, {}, testHelper, translator,
-        smoke ? settings.filePath("transcriptions") : QString(), smoke ? settings.filePath("translations") : QString(), detector});
+    const SubtitleWork::Programs programs{testHelper, translator, smoke ? settings.filePath("transcriptions") : QString(),
+                                          smoke ? settings.filePath("translations") : QString(), detector};
+    SubtitleQueue subtitleQueue(transcriptionModels, translationModels, turn, {keep, {}, programs});
+    OpenSubtitles openSubtitles(player, subtitleQueue, transcriptionModels, translationModels, turn, programs);
     SubtitleBatch subtitleBatch(subtitleQueue, transcriptionModels, translationModels, detector,
                                 [](const QString &video) { return TVmaze::parse(video)["name"].toString(); });
-    QObject::connect(&player, &Playback::mediaChanging, &translation, &LocalTranslation::clear);
-    const auto setSource = [&] {
-        translation.setSource(player.mediaPath(), player.subtitleTracks);
-        transcription.setSource(player.mediaPath(), player.hasVideo, player.duration, player.audioTracks, player.startTime());
-        creation.setMedia(player.mediaPath(), player.hasVideo, player.audioTracks, player.subtitleTracks);
-    };
-    QObject::connect(&player, &Playback::mediaChanging, &transcription, &LocalTranscription::clear);
     // What the user started comes before what Player prepares on its own. Quitting stops an export, which still says so
     // when the two others are already gone, so this stops listening before any of them goes.
     QObject jobs;
-    const auto setBusy = [&] { segments.setBusy(exporter.running() || creation.busy() || subtitleQueue.active()); };
+    const auto setBusy = [&] { segments.setBusy(exporter.running() || openSubtitles.work().creation.busy() || subtitleQueue.active()); };
     QObject::connect(&exporter, &ClipExport::changed, &jobs, setBusy);
-    QObject::connect(&creation, &SubtitleCreation::changed, &jobs, setBusy);
+    QObject::connect(&openSubtitles, &OpenSubtitles::changed, &jobs, setBusy);
     QObject::connect(&subtitleQueue, &SubtitleQueue::changed, &jobs, setBusy);
-    QObject::connect(&player, &Playback::mediaChanging, &creation, &SubtitleCreation::clear);
-    QObject::connect(&player, &Playback::subtitleChosen, &creation, &SubtitleCreation::subtitleChosen);
-    QObject::connect(&player, &Playback::tracksChanged, &transcription, setSource);
-    QObject::connect(&player, &Playback::mediaReady, &transcription, setSource);
     // Headless runs never register with the desktop or query file associations.
     const bool desktop = !smoke && app.platformName() != "offscreen" && app.platformName() != "minimal";
     if (desktop && WindowsIntegration::supported()) {
@@ -810,11 +796,18 @@ int main(int argc, char **argv) {
     engine.rootContext()->setContextProperty("defaultOffer", &defaultOffer);
     engine.rootContext()->setContextProperty("onlineSubs", &onlineSubs);
     engine.rootContext()->setContextProperty("transcriptionModels", &transcriptionModels);
-    engine.rootContext()->setContextProperty("transcription", &transcription);
+    // The interface follows the open video's jobs, which can change places with the queue's.
+    const auto offerJobs = [&] {
+        auto &work = openSubtitles.work();
+        engine.rootContext()->setContextProperty("transcription", &work.transcription);
+        engine.rootContext()->setContextProperty("subtitleTranslation", &work.translation);
+        engine.rootContext()->setContextProperty("creation", &work.creation);
+    };
+    offerJobs();
+    QObject::connect(&openSubtitles, &OpenSubtitles::traded, &engine, offerJobs);
+    engine.rootContext()->setContextProperty("openSubtitles", &openSubtitles);
     engine.rootContext()->setContextProperty("translationModels", &translationModels);
     engine.rootContext()->setContextProperty("languageModels", &languageModels);
-    engine.rootContext()->setContextProperty("subtitleTranslation", &translation);
-    engine.rootContext()->setContextProperty("creation", &creation);
     engine.rootContext()->setContextProperty("subtitleQueue", &subtitleQueue);
     engine.rootContext()->setContextProperty("subtitleBatch", &subtitleBatch);
     engine.rootContext()->setContextProperty("tvmaze", &tvmaze);
@@ -841,6 +834,8 @@ int main(int argc, char **argv) {
     if (!ui) { qCritical().noquote() << component.errorString(); return 2; }
     ui->setParentItem(window->contentItem());
     DesktopMedia desktopMedia(player, *window, smoke ? nullptr : &DesktopMediaBackend::create);
+    // A media key can leave a video while another app is in front.
+    QObject::connect(&openSubtitles, &OpenSubtitles::askingChanged, &desktopMedia, [&] { if (openSubtitles.asking()) desktopMedia.bringForward(); });
     std::unique_ptr<DesktopMenus> menus;
     if (!smoke) {
         menus = std::make_unique<DesktopMenus>(*window, *ui, player);
