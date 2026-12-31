@@ -3,6 +3,7 @@
 #include "DesktopMenus.h"
 #include "AppIcon.h"
 #include "OnlineSubtitlesChecks.h"
+#include "LineSearch.h"
 #include "OpenSubtitles.h"
 #include "LocalTranscription.h"
 #include "SubtitleBatch.h"
@@ -454,6 +455,14 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         };
         if (qEnvironmentVariableIsSet("PLAYER_QT_QUIT_TEST")) {
 #include "QuittingChecks.inc"
+            return true;
+        }
+        if (qEnvironmentVariableIsSet("PLAYER_QT_LINES_TEST")) {
+#include "LineSearchChecks.inc"
+            return true;
+        }
+        if (qEnvironmentVariableIsSet("PLAYER_QT_LOOK_UP_TEST")) {
+#include "LookUpChecks.inc"
             return true;
         }
         if (qEnvironmentVariableIsSet("PLAYER_QT_DRIVE_TEST")) {

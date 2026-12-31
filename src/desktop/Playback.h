@@ -82,6 +82,8 @@ class Playback : public QObject {
     Q_PROPERTY(QVariantList subtitleTracks MEMBER subtitleTracks NOTIFY tracksChanged)
     Q_PROPERTY(int volume READ volume WRITE setVolume NOTIFY volumeChanged)
     Q_PROPERTY(double speed READ speed WRITE setSpeed NOTIFY speedChanged)
+    // While looking something up: the file and position to go back to, or empty.
+    Q_PROPERTY(QVariantMap lookedFrom READ lookedFrom NOTIFY lookUpChanged)
     Q_PROPERTY(QString speedText READ speedText NOTIFY speedChanged)
     Q_PROPERTY(double audioDelay MEMBER audioDelay NOTIFY changed)
     Q_PROPERTY(double subtitleDelay MEMBER subtitleDelay NOTIFY changed)
@@ -143,6 +145,20 @@ public:
     QString openingName;
     // The file is shorter than its saved place, so mpv's first picture comes from its end and not from where it opens.
     bool pictureHidden = false;
+    // Shows a place, such as a line that was found in another episode. History, the place saved for that file and
+    // automatic skips stay out of it until the viewer keeps watching there.
+    Q_INVOKABLE void lookUp(const QString &path, double seconds);
+    // Returns to where the first look-up began.
+    Q_INVOKABLE void goBack();
+    // Keeps watching here instead.
+    Q_INVOKABLE void stay();
+    bool lookingUp() const { return lookUpFrom.has_value(); }
+    QVariantMap lookedFrom() const;
+    // Seconds of a file that someone who only looks something up wouldn't watch. Tests don't wait as long.
+    double enoughToStay = 120;
+    // Whether this file is opening, or has so little read ahead that nobody else should use the drive. It asks mpv for
+    // the next call.
+    bool starving();
     Q_INVOKABLE void showHistory();
     Q_INVOKABLE void reveal();
     // The time to mark or save. Right after a pause, position is still the last time mpv showed.
@@ -251,6 +267,7 @@ signals:
     void continuationChanged();
     void outputNoticeChanged();
     void restoreWindow();
+    void lookUpChanged();
 private:
     struct Deck {
         std::unique_ptr<mpv_handle, decltype(&mpv_terminate_destroy)> client{mpv_create(), mpv_terminate_destroy};
@@ -456,6 +473,8 @@ private:
     double cutAt = -1;
     // Nothing was found near its stated end.
     bool endMissing = false;
+    // Negative without a place that is known.
+    double placeToSave(bool leaving) const;
     bool seekInProgress() const { return scrubbing || seekTimeout.isActive(); }
     void cancelScrubAndSeek();
     void previewScrub();
@@ -476,6 +495,21 @@ private:
     bool scrubbing = false, resumeAfterScrub = false, scrubForward = true;
     bool holding = false, resumeAfterHold = false;
     double requestedStart = -1;
+    struct LookUp {
+        // Without a file, it began in History.
+        QString file;
+        double position = 0;
+        // How much of the file here has played.
+        double watched = 0;
+    };
+    std::optional<LookUp> lookUpFrom;
+    // Where a look-up goes back to that leaves the file. It can take a while until the other one opens.
+    LookUp left;
+    LookUp wayBack(bool leaving);
+    void setLookUp(std::optional<LookUp> value);
+    // Tells History that this file is the one that is watched.
+    void enterHistory();
+    bool lowCache = false;
     int previousIndex = -1, nextIndex = -1;
     TVmaze *ordering = nullptr;
     void updateOrder();

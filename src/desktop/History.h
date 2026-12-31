@@ -52,12 +52,16 @@ public:
                 bool audio, const QString &trackTitle, const QString &artist, const Volume &volume);
     // Finds the drive of a folder. That waits for the drive, so it's for another thread.
     std::function<Volume(const QString &)> volumeFinder() const { return volumeAt; }
+    // Shows the episodes of a file's folder as they are, without counting the file as watched.
+    void enter(const QString &path);
     void updateProgress(const QString &path, double position, double duration, int bookmarkCount = 0,
                         const QString &chapter = {});
     QVariantList groups() const;
     bool empty() const { return entries.isEmpty(); }
     // The entry of the video that was open last, or empty. Its file can be gone by now.
     QVariantMap lastVideo() const;
+    // The files of all video entries.
+    QStringList videos() const;
     // A file's entry, or empty.
     QVariantMap entry(const QString &path) const;
     QString removedName() const { return removalName; }

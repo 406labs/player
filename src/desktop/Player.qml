@@ -378,6 +378,7 @@ FocusScope {
             x: width * (episodeMotion.progress - 1)
             z: 4
             onCloseRequested: root.showEpisodes = false
+            onCreateRequested: files => root.createFor(files)
             accent: root.accent
         }
     }
@@ -687,14 +688,67 @@ FocusScope {
         anchors { right: parent.right; rightMargin: margin; bottom: below ? below.top : rail.top; bottomMargin: below ? 8 : margin }
         visible: root.loaded && !root.miniPlayer && sleepTimer.warning && !root.modalOpen && !toolPopup.visible && !next.visible
     }
+    // The way back from a line that was looked up in another place. It hides with the pointer, unless more lines are
+    // being tried.
+    Row {
+        id: lookBack
+        objectName: "lookBack"
+        readonly property var from: playback.lookedFrom
+        property bool resting: false
+        readonly property bool wanted: !!from.file && root.loaded && !root.miniPlayer && !root.editingMedia && !root.modalOpen && !toolPopup.visible &&
+                                       (root.showEpisodes || playback.paused || shell.screenReader || (!resting && rail.expanded) || backToPlace.hovered || stayHere.hovered)
+        // Where the notes above it begin.
+        readonly property var floor: visible ? top : rail.top
+        readonly property real gap: visible ? 8 : root.compact ? 12 : 24
+        function wake() { resting = false; backRest.restart() }
+        onFromChanged: wake()
+        anchors { left: parent.left; bottom: rail.top
+                  leftMargin: root.episodesEdge + (root.compact ? 12 : 24)
+                  bottomMargin: root.compact ? 12 : 24 }
+        opacity: wanted ? 1 : 0
+        visible: opacity > 0
+        enabled: wanted
+        Behavior on opacity { NumberAnimation { duration: 150 } }
+        spacing: 4
+        Timer { id: backRest; interval: 6000; onTriggered: lookBack.resting = true }
+        Connections {
+            target: shell
+            enabled: !!lookBack.from.file
+            function onPointerActivity(inside) { if (inside) lookBack.wake() }
+        }
+        OverlayPill {
+            id: backToPlace
+            objectName: "backToPlace"
+            symbol: "undo"
+            // The text stays while it fades out.
+            property string label
+            readonly property string wantedLabel: {
+                if (!lookBack.from.file) return label
+                const time = rail.clock(lookBack.from.position)
+                if (lookBack.from.here) return qsTr("Back to %1").arg(time)
+                const episode = lineSearch.code(lookBack.from.file)
+                return qsTr("Back to %1 · %2").arg(episode.length > 28 ? episode.slice(0, 27) + "…" : episode).arg(time)
+            }
+            onWantedLabelChanged: label = wantedLabel
+            text: label
+            onClicked: playback.goBack()
+        }
+        OverlayPill {
+            id: stayHere
+            objectName: "stayHere"
+            symbol: "close"; Accessible.name: qsTr("Keep watching here")
+            ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: Accessible.name
+            onClicked: playback.stay()
+        }
+    }
     Row {
         id: generationStatus
         objectName: "generationStatus"
         property bool dismissed: true
         readonly property bool running: creation.busy
-        anchors { left: parent.left; bottom: clipStatus.visible ? clipStatus.top : rail.top
+        anchors { left: parent.left; bottom: clipStatus.visible ? clipStatus.top : lookBack.floor
                   leftMargin: root.episodesEdge + (root.compact ? 12 : 24)
-                  bottomMargin: clipStatus.visible ? 8 : root.compact ? 12 : 24 }
+                  bottomMargin: clipStatus.visible ? 8 : lookBack.gap }
         visible: root.loaded && !root.miniPlayer && !root.modalOpen && !toolPopup.visible && !next.visible && (running || !dismissed)
         spacing: 4
         Connections {
@@ -747,8 +801,8 @@ FocusScope {
         onRunningChanged: wake()
         onWaitingChanged: wake()
         anchors { left: parent.left; leftMargin: generationStatus.anchors.leftMargin
-                  bottom: generationStatus.visible ? generationStatus.top : clipStatus.visible ? clipStatus.top : rail.top
-                  bottomMargin: generationStatus.visible || clipStatus.visible ? 8 : root.compact ? 12 : 24 }
+                  bottom: generationStatus.visible ? generationStatus.top : clipStatus.visible ? clipStatus.top : lookBack.floor
+                  bottomMargin: generationStatus.visible || clipStatus.visible ? 8 : lookBack.gap }
         opacity: wanted ? 1 : 0
         visible: opacity > 0
         enabled: wanted
@@ -784,9 +838,9 @@ FocusScope {
         id: clipStatus
         objectName: "clipStatus"
         property bool cancelled: false
-        anchors { left: parent.left; bottom: rail.top
+        anchors { left: parent.left; bottom: lookBack.floor
                   leftMargin: root.episodesEdge + (root.compact ? 12 : 24)
-                  bottomMargin: root.compact ? 12 : 24 }
+                  bottomMargin: lookBack.gap }
         visible: root.loaded && !root.miniPlayer && !clips.editing && !root.modalOpen && (clips.running || !!clips.output || !!clips.error)
         spacing: 4
         OverlayPill {
@@ -832,8 +886,8 @@ FocusScope {
             function onMediaChanging(next) {
                 feedback.dismiss()
                 toolPopup.close()
-                // The drawer stays for the file chosen there.
-                if (!next || episodes.item?.chosen !== next) root.showEpisodes = false
+                // The drawer stays for the file chosen there, and for the one a look-up goes back to.
+                if (!next || (episodes.item?.chosen !== next && lookBack.from.path !== next)) root.showEpisodes = false
                 if (episodes.item) episodes.item.chosen = ""
                 navigation.close()
                 downloads.close()

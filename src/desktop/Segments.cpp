@@ -281,7 +281,7 @@ void Segments::update() {
         std::sort(found.begin(), found.end(), [](const Segment &a, const Segment &b) { return a.span.first < b.span.first; });
         emit rangesChanged();
     }
-    const bool still = player.paused || player.clipEditing || player.abLoop.active() || player.seekInProgress();
+    const bool still = player.paused || player.clipEditing || player.abLoop.active() || player.seekInProgress() || player.lookingUp();
     int kind = 0;
     bool skips = false;
     for (const auto &segment : std::as_const(found)) {

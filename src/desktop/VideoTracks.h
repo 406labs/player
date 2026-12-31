@@ -18,6 +18,8 @@ struct VideoTracks {
     static VideoTracks parse(const QByteArray &probe, const QString &video, const PlaybackRecord &record);
     // The subtitle files next to a video that playback would load with it.
     static QStringList beside(const QString &video);
+    // Adds those, and the ones that were added to the video or made for it.
+    void addOutside(const QString &video, const PlaybackRecord &record);
     // Adds a subtitle file, or updates it if it's there already.
     void add(const QString &subtitle, const QString &video, const PlaybackRecord &record);
     bool has(const QString &subtitle) const;

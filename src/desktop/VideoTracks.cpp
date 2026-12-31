@@ -91,17 +91,21 @@ VideoTracks VideoTracks::parse(const QByteArray &probe, const QString &video, co
             {"selected", false}});
     }
     if (!found.hasVideo) return found;
-    for (const auto &file : beside(video)) found.add(file, video, record);
-    const auto generated = record.generatedSubtitles();
-    for (const auto &file : record.externalSubtitles) {
-        const auto made = std::find_if(generated.begin(), generated.end(), [&](const auto &track) { return track.path == file; });
-        if (QFileInfo(file).isFile() && (made == generated.end() || (made->current(video) && !made->read(file).isEmpty())))
-            found.add(file, video, record);
-    }
+    found.addOutside(video, record);
     const int audio = TrackPreferences::preferred(true, found.audio, record.audioKey);
     select(found.audio, audio > 0 ? audio : byDefault(found.audio));
     select(found.subtitles, TrackPreferences::preferred(false, found.subtitles, record.subtitleKey));
     return found;
+}
+
+void VideoTracks::addOutside(const QString &video, const PlaybackRecord &record) {
+    for (const auto &file : beside(video)) add(file, video, record);
+    const auto generated = record.generatedSubtitles();
+    for (const auto &file : record.externalSubtitles) {
+        const auto made = std::find_if(generated.begin(), generated.end(), [&](const auto &track) { return track.path == file; });
+        if (QFileInfo(file).isFile() && (made == generated.end() || (made->current(video) && !made->read(file).isEmpty())))
+            add(file, video, record);
+    }
 }
 
 QStringList VideoTracks::beside(const QString &video) {

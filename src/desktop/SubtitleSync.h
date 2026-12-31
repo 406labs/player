@@ -1,5 +1,6 @@
 #pragma once
 
+#include "LineMatch.h"
 #include "AudioWaveform.h"
 #include "DriveQuestion.h"
 #include "DriftDetect.h"
@@ -152,7 +153,7 @@ private:
     DriveQuestions exporting;
     QByteArray source, ass;
     QList<SubtitleCue> cues;
-    QStringList searchText;
+    QList<LineMatch::Line> searchText;
     QVariantList visibleRows;
     QMultiMap<double,int> starts;
     MediaProcess *extractor = nullptr;

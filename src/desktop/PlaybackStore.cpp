@@ -14,6 +14,7 @@
 #include <QRegularExpression>
 #include <QSettings>
 #include <QStorageInfo>
+#include <QStringDecoder>
 #include <QTemporaryFile>
 #include <algorithm>
 #include <cmath>
@@ -291,7 +292,8 @@ bool SubtitleTiming::isSrtSidecar(const QVariantMap &track) {
     return codec == "subrip" || codec == "srt";
 }
 
-static QString decodeSrt(const QByteArray &source) {
+QString SubtitleTiming::decoded(const QByteArray &source) {
+    if (source.startsWith("\xFF\xFE") || source.startsWith("\xFE\xFF")) return QStringDecoder(QStringDecoder::Utf16).decode(source);
     if (source.isValidUtf8()) return QString::fromUtf8(source);
     // Match the Mac player's Windows-1252 fallback even on Qt builds without ICU.
     // Only bytes 0x80–0x9F differ from Latin-1. Preserve unassigned bytes.
@@ -310,7 +312,7 @@ QList<SubtitleCue> SubtitleTiming::parseSrt(const QByteArray &source) {
     static const QRegularExpression separator(R"(\n[ \t]*\n+)");
     static const QRegularExpression pattern(
         R"((?:^|\n)[ \t]*(?:(\d{1,5}):)?([0-5]?\d):([0-5]?\d)(?:[.,](\d+))?[ \t]*-->[ \t]*(?:(\d{1,5}):)?([0-5]?\d):([0-5]?\d)(?:[.,](\d+))?[^\n]*\n)");
-    const auto blocks = decodeSrt(source).replace("\r\n", "\n").replace('\r', '\n').split(separator, Qt::SkipEmptyParts);
+    const auto blocks = decoded(source).replace("\r\n", "\n").replace('\r', '\n').split(separator, Qt::SkipEmptyParts);
     QList<SubtitleCue> cues;
     for (const auto &block : blocks) {
         const auto m = pattern.match(block);
@@ -466,6 +468,14 @@ SubtitleTiming PlaybackRecord::subtitleTiming(const QString &key) const {
     for (const QJsonValue shift : sync.value("shifts").toArray())
         timing.shiftFollowing(shift["start"].toDouble(), shift["offset"].toDouble());
     return timing;
+}
+
+SubtitleTiming PlaybackRecord::embeddedTiming(int stream) const {
+    const auto tracks = data.value("syncByTrack").toObject();
+    const auto name = QString("embedded:%1:").arg(stream);
+    for (auto it = tracks.begin(); it != tracks.end(); ++it)
+        if (it.key().startsWith(name)) return subtitleTiming(it.key());
+    return {};
 }
 
 void PlaybackRecord::setSubtitleTiming(const QString &key, const SubtitleTiming &value) {

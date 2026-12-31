@@ -15,6 +15,7 @@ struct SubtitleCue {
 struct SubtitleTiming {
     double offset = 0, rate = 1;
     QMap<double,double> shifts;
+    bool operator==(const SubtitleTiming &other) const { return offset == other.offset && rate == other.rate && shifts == other.shifts; }
     double shift(double cueStart) const;
     double videoTime(double subtitleTime, double cueStart) const;
     void shiftFollowing(double start, double delta);
@@ -22,6 +23,8 @@ struct SubtitleTiming {
     static bool isSrtSidecar(const QVariantMap &track);
     static QByteArray styledSource(const QByteArray &ass, const SubtitleTiming *timing);
     static QList<SubtitleCue> parseSrt(const QByteArray &source);
+    // The text of a subtitle file, also one in an older encoding.
+    static QString decoded(const QByteArray &source);
     QByteArray renderSrt(const QList<SubtitleCue> &cues, double start = 0, double end = 360000000) const;
     QByteArray retimeSrt(const QByteArray &source, double start, double end) const;
     // Keeps the script's styles and override tags. Lines are cut to the range and start at zero.
@@ -81,6 +84,8 @@ struct PlaybackRecord {
     void setDelay(bool audio, const QString &key, double seconds);
     double subtitleRate(const QString &key) const;
     SubtitleTiming subtitleTiming(const QString &key) const;
+    // For a track inside the file whose key isn't from playback, which can name it a little differently.
+    SubtitleTiming embeddedTiming(int stream) const;
     void setSubtitleTiming(const QString &key, const SubtitleTiming &value);
 
 private:

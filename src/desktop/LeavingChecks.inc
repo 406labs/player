@@ -116,6 +116,36 @@
                 QMetaObject::invokeMethod(&root, "toggleFullscreen");
                 if (!until("full screen ends after the question", [&] { return !root.property("fullscreen").toBool() && !leaving->asking(); })) return false;
 
+                // A line of another episode asks too, and the way back brings the subtitles back.
+                auto *lines = qobject_cast<LineSearch *>(context->contextProperty("lineSearch").value<QObject *>());
+                const auto line = [&](int number) -> QQuickItem * {
+                    QQuickItem *entry = nullptr;
+                    if (auto *list = item("episodeList")) QMetaObject::invokeMethod(list, "itemAtIndex", Q_RETURN_ARG(QQuickItem *, entry), Q_ARG(int, number - 1));
+                    const auto index = lines->index(number - 1);
+                    if (!entry || lines->path(lines->data(index, LineSearch::Episode).toInt()) != episode(number) || lines->data(index, LineSearch::Time).toDouble() < 0) return nullptr;
+                    return entry->property("item").value<QQuickItem *>();
+                };
+                root.setProperty("showEpisodes", true);
+                if (!until("the episode list opens beside the job", [&] { return item("episodeSearch") && item("leftPanel")->opacity() == 1; })) return false;
+                item("episodeSearch")->setProperty("text", "close the door");
+                if (!until("lines are found while subtitles are made", [&] { return !lines->working() && lines->count() == 3 && line(2) && job()->busy(); })) return false;
+                click(line(2), .5);
+                if (!until("a line of another episode asks too", asked)) return false;
+                if (!isOpen(1) || player.lookingUp()) { qCritical("FAIL the question comes before the line"); return false; }
+                keyPress(Qt::Key_Escape);
+                if (!until("staying isn't looking something up", [&] {
+                    return !leaving->asking() && !question->property("visible").toBool() && isOpen(1) && !player.lookingUp() && job()->busy() && line(2);
+                })) return false;
+                click(line(2), .5);
+                if (!until("the line asks again", asked)) return false;
+                leaving->keep();
+                if (!until("the line is shown while the subtitles go on", [&] {
+                    return isOpen(2) && player.lookingUp() && player.lookedFrom()["path"] == episode(1) && queue->active() && item("lookBack")->opacity() == 1;
+                })) return false;
+                click(item("backToPlace"), .5);
+                if (!until("the way back leads to the subtitles too", [&] { return isOpen(1) && !player.lookingUp() && job()->busy() && queue->items().isEmpty(); })) return false;
+                root.setProperty("showEpisodes", false);
+
                 player.showHistory();
                 if (!until("History asks too", asked)) return false;
                 keyPress(Qt::Key_Tab, Qt::ShiftModifier);

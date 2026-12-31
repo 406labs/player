@@ -42,6 +42,12 @@
                 if (!until("the question is there", [&] { return leaving->asking(); })) return false;
                 asked = true;
             } else {
+                if (qgetenv("PLAYER_QT_QUIT_TEST") == "look-up") {
+                    // The place before it is the one to keep.
+                    const auto other = QFileInfo(originalFile).dir().filePath("Lantern Quay/Lantern Quay S01E01 First Light.mkv");
+                    player.lookUp(other, 2.5);
+                    if (!until("a line of another episode plays", [&] { return player.mediaPath() == other && player.lookingUp() && player.position > 3; })) return false;
+                }
                 // Looking for drives waits for it.
                 history.setVolumes([]() -> QList<Volume> {
                     silence();
@@ -67,6 +73,13 @@
             // The place is in the video's own record and in History.
             if (!contents.contains("volume=37") || !contents.contains("saveBesideMedia=true") || contents.count("position\\\":7") != 2) {
                 qCritical("FAIL everything is saved before Player cleans up");
+                return false;
+            }
+            // The episode of a look-up has no place, and isn't in History.
+            static const QRegularExpression saves(R"(position\\":([1-689]|7\d))");
+            for (const auto &line : contents.split('\n')) {
+                if (!saves.match(QString::fromUtf8(line)).hasMatch() && !(line.startsWith("recent=") && line.contains("First Light"))) continue;
+                qCritical() << "FAIL quitting keeps only the place that counts" << line;
                 return false;
             }
             qInfo("PASS everything is saved before Player cleans up");
