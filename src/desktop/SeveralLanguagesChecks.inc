@@ -38,13 +38,14 @@
                     return item("createLanguageInput")->property("displayText") == "Auto · Multi-language" && item("createStart")->isEnabled() &&
                            creation->missing()["ids"].toStringList().isEmpty();
                 })) return false;
-                if (!output.isEmpty()) capture().save(output + ".several.png");
+                if (!output.isEmpty() && player.subtitleTracks.isEmpty()) capture().save(output + ".several.png");
                 QMetaObject::invokeMethod(item("createStart"), "clicked");
                 return true;
             };
             if (!real) qputenv("PLAYER_TEST_WAIT", folder.filePath("running").toUtf8());
             if (!start() || !until("the Spanish parts are a step of their own", [&] {
-                return creation->busy() && task->status() == "Transcribing the Spanish parts…";
+                return creation->busy() && task->status() == "Transcribing the Spanish parts…" && !dialog->property("visible").toBool() &&
+                       item("generationStatus")->isVisible();
             }, nullptr, limit)) { qCritical() << task->error() << task->status(); return false; }
             frame();
             if (!output.isEmpty()) capture().save(output + ".several-step.png");
@@ -73,6 +74,19 @@
                 return task->saved() && QFileInfo(task->resultPath()) == QFileInfo(saved) && readSubtitles(saved) == lines && !lines.isEmpty() &&
                        player.subtitleTracks.size() == 1 && selected(name);
             }) || !closeDialog()) return false;
+            auto *tools = root.findChild<QObject *>("tools");
+            if (!tools) return false;
+            click(item("ccButton"), .5);
+            QQuickItem *picked = nullptr;
+            if (!until("the subtitle picker names both languages", [&] {
+                const auto row = QStringLiteral("track%1").arg(byTitle(name)["trackId"].toInt());
+                picked = visualChild(item("createInPicker")->parentItem(), qPrintable(row));
+                return tools->property("opened").toBool() && picked && picked->isVisible() && picked->property("text") == name && picked->property("highlighted").toBool() &&
+                       !picked->property("contentItem").value<QQuickItem *>()->property("truncated").toBool();
+            })) return false;
+            if (!output.isEmpty()) capture().save(output + ".several-picker.png");
+            keyPress(Qt::Key_Escape);
+            if (!until("the subtitle picker closes", [&] { return !picked->isVisible(); })) return false;
             player.chooseTrack(false, 0);
             took.restart();
             if (!start() || !until("creating them again returns the same ones", [&] {

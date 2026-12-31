@@ -187,6 +187,8 @@ private:
     void relabel();
     // Whether the source can be a track. It has to be text, and not in the target language already.
     bool useful(const QVariantMap &track) const;
+    // Whether scenes in other languages can be translated too, without a download.
+    bool translatesRest() const;
     QString suggestedSource() const;
     QString suggestedTarget() const;
     // Another source or spoken language can leave the target impossible.

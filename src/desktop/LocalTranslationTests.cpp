@@ -295,8 +295,8 @@ int main(int argc, char **argv) {
         own.sha = QCryptographicHash::hash(readFile(path), QCryptographicHash::Sha256);
         record.rememberGenerated(own);
         QFile::remove(asked);
-        const QVariantMap track{{"selected", true}, {"codec", "subrip"}, {"key", path}, {"external", path}, {"lang", language},
-                                {"generated", true}, {"mixed", !parts.isEmpty()}};
+        QVariantMap track{{"selected", true}, {"codec", "subrip"}, {"key", path}, {"external", path}, {"lang", language}, {"generated", true}};
+        if (!parts.isEmpty()) track["mixed"] = true;
         knowing.setSource(video, {track});
         knowing.start(track, language, "es", true, true);
         if (!until([&] { return !knowing.busy(); })) return QByteArray("no end");

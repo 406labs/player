@@ -392,6 +392,11 @@ void SubtitleCreation::chooseModel(const QString &id) {
 
 bool SubtitleCreation::translates() const { return !transcribes() || language() != to; }
 
+bool SubtitleCreation::translatesRest() const {
+    return SubtitleLanguage::translationCodes().contains(to) &&
+        translators.missing(translators.preferred(), false).value("ids").toStringList().isEmpty();
+}
+
 QString SubtitleCreation::plan() const {
     if (from.isEmpty()) return {};
     const auto code = language();
@@ -402,7 +407,10 @@ QString SubtitleCreation::plan() const {
                               : tr("Player will translate the %1 subtitles into %2.").arg(name(code), name(to));
     if (code == "auto")
         return tr("Player will transcribe the dialogue, then translate it if it isn’t in %1.").arg(name(to));
-    if (code == to) return tr("Player will transcribe the %1 dialogue.").arg(name(code));
+    if (code == to && !spoken.isEmpty()) return tr("Player will transcribe the %1 dialogue.").arg(name(code));
+    if (code == to)
+        return (translatesRest() ? tr("Player will transcribe the dialogue, then translate the parts that aren’t in %1.")
+                                 : tr("Player will transcribe the dialogue. Parts that aren’t in %1 stay in their language.")).arg(name(to));
     return tr("Player will transcribe the %1 dialogue, then translate it into %2. You’ll get both.").arg(name(code), name(to));
 }
 
@@ -587,8 +595,7 @@ void SubtitleCreation::advance() {
         // The label can be wrong. A second try then knows what it needs.
         if (!job->certain) written.insert(audio.value("key").toString(), heard);
         // Scenes in other languages are translated too, if that needs no download. Otherwise the result offers it.
-        const bool rest = heard == job->to && transcription.resultMixed() && SubtitleLanguage::translationCodes().contains(heard) &&
-            translators.missing(translators.preferred(), false).value("ids").toStringList().isEmpty();
+        const bool rest = heard == job->to && transcription.resultMixed() && translatesRest();
         if (heard == job->to && !rest) {
             if (job->select) transcription.show();
             translation.forget();

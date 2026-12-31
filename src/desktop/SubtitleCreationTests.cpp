@@ -146,7 +146,7 @@ int main(int argc, char **argv) {
     CHECK(creation.source() == "text-1"); // The language that's spoken.
     CHECK(!creation.asksLanguage() && creation.sources()[1].toMap()["name"].toString().startsWith("German subtitles ("));
     creation.setTarget("ja");
-    CHECK(creation.source() == "audio" && !creation.plan().contains("translate") && creation.asksLanguage());
+    CHECK(creation.source() == "audio" && !creation.translates() && creation.asksLanguage());
     CHECK(creation.sources().size() == 3); // Japanese subtitles can't become Japanese ones.
     creation.setSource("text-1");
     CHECK(!creation.issue().isEmpty());
@@ -400,6 +400,7 @@ int main(int argc, char **argv) {
     creation.setTarget("ja");
     creation.setSource("audio");
     CHECK(!creation.translates() && creation.missing()["ids"].toStringList().isEmpty());
+    CHECK(creation.plan() == "Player will transcribe the dialogue, then translate the parts that aren’t in Japanese.");
     creation.start();
     CHECK(until(idle) && created == 1 && texts.size() == 2 && creation.error().isEmpty());
     CHECK(texts[0].toMap()["title"] == "Japanese and Spanish · Transcribed" && shown() == "Japanese · Translated from Spanish");
@@ -415,6 +416,7 @@ int main(int argc, char **argv) {
     fresh("jpn");
     creation.setTarget("ja");
     creation.setLanguage("ja");
+    CHECK(creation.plan() == "Player will transcribe the Japanese dialogue.");
     creation.start();
     CHECK(until(idle) && created == 1 && texts.size() == 1 && shown() == "Japanese · Transcribed" && !transcription.resultMixed());
     // Without a translation, the transcript is what's left.
@@ -438,6 +440,7 @@ int main(int argc, char **argv) {
     translators.remove("index");
     creation.setTarget("ja");
     creation.setSource("audio");
+    CHECK(creation.plan() == "Player will transcribe the dialogue. Parts that aren’t in Japanese stay in their language.");
     creation.start();
     CHECK(until(idle) && created == 1 && creation.error().isEmpty() && texts.size() == 1 && shown() == "Japanese and Spanish · Transcribed");
     CHECK(translation.resultPath().isEmpty() && transcription.resultMixed());
