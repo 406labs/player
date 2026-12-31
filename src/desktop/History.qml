@@ -1021,7 +1021,7 @@ Rectangle {
                 Action {
                     id: remove
                     objectName: "historyRemoveFile"
-                    glyph: "trash"; destructive: true; plain: !actions.stacked
+                    glyph: "trash"; destructive: true
                     Layout.fillWidth: actions.stacked
                     text: qsTr("Remove from History"); visible: !!options.entry.recent
                     onClicked: { options.close(); historyModel.removeFile(options.entry.path) }

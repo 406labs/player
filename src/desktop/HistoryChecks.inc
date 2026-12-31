@@ -141,11 +141,26 @@
                     cancel->x() >= remove->x()+remove->width()+16 && reveal->x() >= cancel->x()+cancel->width()+8 &&
                     root.findChild<QObject *>("historyOptions")->property("opened").toBool();
             })) return false;
+            const auto outlined = [&] {
+                for (auto *button : {remove, cancel, reveal}) {
+                    auto *box = button->property("background").value<QQuickItem *>();
+                    auto *border = box ? box->property("border").value<QObject *>() : nullptr;
+                    if (!border || border->property("color") != style->property("track")) return false;
+                }
+                return true;
+            };
+            if (!until("file actions beside each other all have the outline", outlined)) return false;
             if (!output.isEmpty()) capture().save(output + ".options.png");
+            window.resize(320, 480);
+            if (!until("file actions below each other all have the outline", [&] {
+                return remove->y() < cancel->y() && cancel->y() < reveal->y() && outlined();
+            })) return false;
+            if (!output.isEmpty()) capture().save(output + ".options-narrow.png");
             click(cancel,.5);
             if (!until("Cancel closes file actions without removing history", [&] {
                 return !item("historyHome")->property("modalOpen").toBool() && history.groups().size()==1;
             })) return false;
+            window.resize(1120, 740);
             const auto beforeFile = savedHistory();
             if (!QMetaObject::invokeMethod(item("historyHome"), "showOptions", Q_ARG(QVariant, QVariant(entry)))) return false;
             if (!until("file actions reopen", [&] {
