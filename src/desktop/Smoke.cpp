@@ -484,6 +484,10 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
 #include "ContinueChecks.inc"
             return true;
         }
+        if (qEnvironmentVariableIsSet("PLAYER_QT_PAUSED_END_TEST")) {
+#include "PausedEndChecks.inc"
+            return true;
+        }
         if (qEnvironmentVariableIsSet("PLAYER_QT_TRANSLATION_TEST")) {
 #include "TranslationChecks.inc"
             return true;

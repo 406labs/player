@@ -122,17 +122,15 @@
                     qCritical() << "FAIL a paused MKV after a jump to" << target << name << player.position << "mpv" << engineTime();
                     return false;
                 }
-                const auto startsOver = [&] { return !player.paused && engineTime() > .1 && engineTime() < 3; };
                 player.togglePause();
                 QElapsedTimer still;
-                // If the window was busy during the jump, Player already knows that nothing follows.
                 if (!until("play has nothing left there", [&] {
                     if (!atLastPicture()) still.invalidate();
                     else if (!still.isValid()) still.start();
-                    return startsOver() || (still.isValid() && still.elapsed() > 500);
+                    return still.isValid() && still.elapsed() > 500;
                 })) return false;
-                if (player.paused) player.togglePause();
-                if (!until("play then starts the MKV over", startsOver)) return false;
+                player.togglePause();
+                if (!until("play then starts the MKV over", [&] { return !player.paused && engineTime() > .1 && engineTime() < 3; })) return false;
             }
             // A cut song has nothing there, which mpv doesn't say either while Player looks at its last seconds, paused.
             for (const double target : {15., 19., 20.}) {

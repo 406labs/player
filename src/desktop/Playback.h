@@ -414,6 +414,9 @@ private:
     QTimer resumeTimeout;
     // Whether the viewer has playback paused.
     bool pausedNow() const;
+    // Whether somebody paused it. A file finishes only while it's meant to play, and otherwise stays at its end.
+    bool waitsForPlay() const;
+    void waitAtEnd();
     bool atEnd() const;
     QByteArray savedDecoder;
     bool backstepAfterRestart = false;
