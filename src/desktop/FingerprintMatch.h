@@ -42,6 +42,11 @@ private:
     std::unique_ptr<Context> context;
 };
 bool sameRecording(const Words &a, const Words &b);
+// Whether both hold the same episode, perhaps in another language. Two episodes share their opening, their ending and a
+// recap, but no sound in between. A dub keeps the music and the noises all the way through. So the sound has to fit in at
+// least 8 of 10 equal parts, all at the same shift. Silence says nothing, so it doesn't count. The eighth best part had at
+// most 1.5% of the sound in common in 7,771 pairs of episodes, 2.5% in short pieces of them, and at least 5.7% in 25 dubs.
+bool sameThroughout(const Words &a, const Words &b);
 // Everything of at least minimum seconds that both parts contain. The durations are those of the whole files.
 // A template is a piece cut from a file, so what it shares may go on past its edges.
 QList<Shared> shared(const Part &a, double aDuration, const Part &b, double bDuration, double minimum, bool bIsTemplate = false);

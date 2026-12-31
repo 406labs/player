@@ -2,8 +2,7 @@
 #include "FingerprintLibrary.h"
 
 namespace EpisodeAudio {
-// Whether two files hold the same episode, as another track, a copy or a dub. Without a number, only the file and its sound
-// can tell.
+// Whether two files hold the same episode, as another track, a copy or a dub, whatever they are called.
 bool sameEpisode(const Print &a, const Print &b);
 
 // Finds what one recording shares with others, using only fingerprints. The library must hold its show.
@@ -35,7 +34,12 @@ public:
 private:
     // alike counts as one more episode that has it.
     bool accepted(const Theme &theme, const Member &member, const Place &place, const Print *alike = nullptr) const;
-    const Print *alike(Span whole, const Found &piece) const;
+    const Print *alike(Span whole, const Theme &theme, const Found &piece) const;
+    // The recording that stands for this one's episode: the subject, or else the first one that was asked about. Without
+    // its fingerprints, only its name can tell, so then it's the recording itself.
+    Recording counted(const Recording &recording) const;
+    bool same(const Recording &a, const Recording &b) const { return counted(a).path == counted(b).path; }
+    int episodes(const Theme &theme) const;
     bool established(const Theme &theme) const;
     void check(Theme &theme, const Print &print, bool sure);
     void stretched();
@@ -45,6 +49,8 @@ private:
     std::function<bool()> stopped;
     QList<Episode> expected;
     bool recognized = false;
+    mutable QList<Print> distinct;     // One recording of each episode, for counted.
+    mutable QHash<QString,int> which;  // Where the episode of each sound is in there.
     mutable QHash<QString,QList<Shared>> inCommon; // What two other episodes share around a place, for alike.
 };
 }
