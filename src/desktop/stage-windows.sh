@@ -89,7 +89,10 @@ fi
 # one missing from the package, so CI moves that copy away before these checks.
 if [[ -f /c/Windows/System32/vulkan-1.dll ]]; then echo "System32 has vulkan-1.dll"; else echo "System32 has no vulkan-1.dll"; fi
 if [[ -d $dir/whisper-gpu ]]; then
-    "$bin/llvm-objdump.exe" -p "$dir"/whisper-gpu/*.dll "$dir"/translate-gpu/*.dll | grep -qi 'DLL Name: vulkan-1\.dll'
+    for engine in whisper translate; do
+        imports=$("$bin/llvm-objdump.exe" -p "$dir/$engine-gpu/ggml-vulkan.dll")
+        grep -qi 'DLL Name: vulkan-1\.dll' <<<"$imports" || { echo "$engine-gpu/ggml-vulkan.dll doesn't import vulkan-1.dll" >&2; exit 1; }
+    done
     test -f "$dir/vulkan-1.dll" || { echo "vulkan-1.dll isn't beside Player" >&2; exit 1; }
 fi
 for helper in player-whisper player-translate; do

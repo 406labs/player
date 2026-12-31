@@ -141,7 +141,8 @@ jobs:
               # With only a software Vulkan device, both helpers load their GPU code but choose
               # the processor. Playback has finished, so Lavapipe cannot affect it.
               if [ "$(uname -m)" = x86_64 ]; then
-                test -d /usr/lib/player/engines/whisper-gpu
+                test -f /usr/lib/player/engines/whisper-gpu/libggml-vulkan.so
+                test -f /usr/lib/player/engines/translate-gpu/libggml-vulkan.so
                 apt-get install -y --no-install-recommends mesa-vulkan-drivers vulkan-tools
                 VK_DRIVER_FILES=$(ls /usr/share/vulkan/icd.d/lvp_icd.*.json)
                 export VK_DRIVER_FILES
