@@ -60,6 +60,7 @@
 #include <QOpenGLFunctions>
 #include <QQmlContext>
 #include <QQmlEngine>
+#include <QQmlProperty>
 #include <QQmlPropertyMap>
 #include <QQuickRenderControl>
 #include <QQuickRenderTarget>
