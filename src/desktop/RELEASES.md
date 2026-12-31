@@ -11,7 +11,7 @@ The faster subtitles from beta.1 still need a try on real Windows and Linux PCs.
 - **Find a line of dialogue.** Type a few words you remember into the search in the episode list or in History. Player shows the episode and the time, opens it right there and can take you back to where you were.
 - **Several languages in one video.** Player now writes subtitles in the language people speak in each part of a video, and the track says which ones are in it, for example **English and Spanish · Transcribed**. A video with other languages takes longer, even if they're only in songs. To keep the old speed, choose the language under **Spoken language**.
 - **Next video.** It now plays right away, even when the drive of the last one has stopped answering.
-- **Paused means paused.** Paused songs and videos stay at their end until you press play. A video also stays paused when you jump right after stepping through single frames.
+- **Paused means paused.** Paused songs and videos stay at their end until you press play, and a video you moved to its end no longer starts over when you do. A video also stays paused when you jump right after stepping through single frames.
 - **Quit from anywhere.** On Windows and Linux, Ctrl+Q now quits Player even while Settings, a question or a menu is open.
 - **Even out loudness.** If measuring a video fails, Player tries again, so the video no longer keeps its uneven volume.
 - **History buttons.** **Locate Folder…** and **Remove from History** now look the same everywhere.
