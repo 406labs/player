@@ -73,7 +73,8 @@ add_executable(player-translate TranslateHelper.cpp TranslationEngine.cpp)
 target_link_libraries(player-translate PRIVATE llama Qt6::Core)
 if(PLAYER_GGML_VARIANTS)
     target_compile_definitions(player-translate PRIVATE PLAYER_GGML_VARIANTS)
-    set_target_properties(player-translate PROPERTIES BUILD_WITH_INSTALL_RPATH ON INSTALL_RPATH "$ORIGIN:$ORIGIN/../lib/player")
+    # The build keeps its own paths, Qt's included. The Linux package sets lib/player on install.
+    set_target_properties(player-translate PROPERTIES BUILD_WITH_INSTALL_RPATH OFF)
 endif()
 # Some Qt builds lack hardware acceleration for SHA-256. Keep the Mac
 # bundle independent of Homebrew's OpenSSL installation.

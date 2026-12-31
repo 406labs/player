@@ -389,6 +389,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         install(FILES ${engine_libraries} DESTINATION lib/player)
         install(DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/whisper-cpu" "${CMAKE_CURRENT_BINARY_DIR}/translate-cpu"
             DESTINATION lib/player)
+        # The translation helper is copied as a plain file, so swap its build paths, Qt's among
+        # them, for the package's own.
+        install(CODE [=[file(RPATH_SET FILE "$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}/bin/player-translate"
+            NEW_RPATH "$ORIGIN/../lib/player")]=])
     endif()
     # The in-app updater uses dpkg and cannot fetch a new font dependency.
     # Both Linux packages carry the regular face from the build host.

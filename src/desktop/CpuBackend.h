@@ -1,12 +1,13 @@
 #pragma once
 #include <QCoreApplication>
+#include "CpuFeatures.h"
 #include <QDir>
 #include <ggml-backend.h>
 #include <string>
 
 // On x86-64 Windows and Linux, ggml is built in several variants, one per level of processor
 // instructions, and each engine keeps them in its own folder. Loading picks the fastest one this
-// processor and system can run. Elsewhere the engine is built with its CPU code inside.
+// processor and system can run (CpuFeatures.h). Elsewhere the engine has its CPU code inside.
 namespace CpuBackend {
 // The folder the variants were looked for in, for an error message.
 inline QString &searched() {
@@ -16,18 +17,36 @@ inline QString &searched() {
 
 inline bool load(const char *engine) {
 #ifdef PLAYER_GGML_VARIANTS
+    // Only the folder that ships with this helper, never one named by the environment, so
+    // unrelated code can't load and a broken install shows as one.
     const QString name = QString::fromLatin1(engine) + "-cpu";
     const QDir here(QCoreApplication::applicationDirPath());
-    QStringList folders{here.filePath(name), here.filePath("../lib/player/" + name)};
-    // Lets a test hide the variants, or offer only some of them.
-    if (qEnvironmentVariableIsSet("PLAYER_GGML_CPU_DIR")) folders = {qEnvironmentVariable("PLAYER_GGML_CPU_DIR")};
+#ifdef Q_OS_WIN
+    const QStringList folders{here.filePath(name)};
+    const QString prefix = "ggml-cpu-", suffix = ".dll";
+#else
+    // The build folder, or an installed package's lib/player.
+    const QStringList folders{here.filePath(name), here.filePath("../lib/player/" + name)};
+    const QString prefix = "libggml-cpu-", suffix = ".so";
+#endif
+    searched() = QDir::cleanPath(folders.first());
     for (const auto &folder : folders) {
-        if (!QDir(folder).exists()) continue;
+        const QDir dir(folder);
+        if (!dir.exists()) continue;
         searched() = QDir::cleanPath(folder);
-        ggml_backend_load_all_from_path(QDir::toNativeSeparators(searched()).toUtf8().constData());
+        QStringList present;
+        for (const auto &file : dir.entryList({prefix + "*" + suffix}, QDir::Files))
+            present << file.mid(prefix.size(), file.size() - prefix.size() - suffix.size());
+        // The fastest variant this system runs. If its file won't load, the next one down.
+        const unsigned have = CpuFeatures::detect();
+        for (auto chosen = CpuFeatures::choose(present, have); !chosen.isEmpty();
+             chosen = CpuFeatures::choose(present, have)) {
+            const auto path = QDir::toNativeSeparators(dir.filePath(prefix + chosen + suffix));
+            if (ggml_backend_load(path.toUtf8().constData())) break;
+            present.removeAll(chosen);
+        }
         break;
     }
-    if (searched().isEmpty()) searched() = QDir::cleanPath(folders.first());
 #else
     (void)engine;
 #endif
