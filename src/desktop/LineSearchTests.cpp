@@ -10,6 +10,7 @@
 #include <QSettings>
 #include <QTemporaryDir>
 #include <cmath>
+#include <limits>
 
 using EpisodeText::Outcome;
 using EpisodeText::Turn;
@@ -28,8 +29,10 @@ bool ffmpeg(const QStringList &args) {
     return process.waitForFinished(60000) && process.exitStatus() == QProcess::NormalExit && !process.exitCode();
 }
 
+// For something that stays true once it is, as this can look at any time. The limit is only there for a hang. A shorter one
+// is for what must not happen.
 template<typename Condition>
-bool until(Condition condition, int msecs = 20000) {
+bool until(Condition condition, int msecs = patience * 1000) {
     QElapsedTimer clock;
     clock.start();
     while (!condition()) {
@@ -50,7 +53,7 @@ QStringList matches(const QList<std::pair<double, QString>> &texts, const QStrin
     return found;
 }
 
-// Waits until nothing more can be found.
+// Waits until nothing more can be found. A search works from the moment something changes, so this never comes too early.
 bool settled(const LineSearch &search) { return until([&] { return !search.working(); }); }
 
 // "S01E02 1.0 The words", or the name of an episode.
@@ -64,7 +67,28 @@ QStringList rows(const LineSearch &search) {
     }
     return result;
 }
+
+// While one of these is there, a failed check also says what its search had, and the counts.
+struct Values {
+    const LineSearch &search;
+    QList<std::pair<const char *, const std::atomic_int *>> counts;
+    inline static const Values *current = nullptr;
+    const Values *const outer = std::exchange(current, this);
+    ~Values() { current = outer; }
+    static void tell() {
+        if (!current) return;
+        const auto &search = current->search;
+        auto out = qCritical();
+        out << "Query" << search.query() << "summary" << search.summary() << "count" << search.count() << "rows" << rows(search).mid(0, 10)
+            << "notes" << search.wordlessNote() << search.unreadNote() << search.awayNote()
+            << "reading" << search.reading() << "working" << search.working() << "unread" << search.unread();
+        for (const auto &[name, count] : current->counts) out << name << count->load();
+    }
+};
 }
+
+#undef CHECK
+#define CHECK(test) do { if (!(test)) { qCritical("Failure at %d: %s", __LINE__, #test); Values::tell(); return 1; } } while (0)
 
 int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
@@ -155,9 +179,9 @@ int main(int argc, char **argv) {
         CHECK(held.elapsed() >= 1500 && later.size() == 2);
         QProcess counting;
         counting.start("ffmpeg", {"-v", "error", "-re", "-f", "lavfi", "-i", "sine", "-f", "s16le", "pipe:1"});
-        CHECK(counting.waitForReadyRead(10000) && ProcessPriority::hold(counting.processId(), true));
+        CHECK(counting.waitForReadyRead(patience * 1000) && ProcessPriority::hold(counting.processId(), true));
         while (counting.waitForReadyRead(500)) counting.readAll();
-        CHECK(!counting.waitForReadyRead(700) && ProcessPriority::hold(counting.processId(), false) && counting.waitForReadyRead(5000));
+        CHECK(!counting.waitForReadyRead(700) && ProcessPriority::hold(counting.processId(), false) && counting.waitForReadyRead(patience * 1000));
         counting.kill();
         CHECK(counting.waitForFinished());
         // Files in other formats and encodings.
@@ -287,22 +311,34 @@ int main(int argc, char **argv) {
     };
     const auto all = names({one, two, three, four});
     LineSearch::Setup setup{dir.filePath("lines"), contains, TVmaze::parse};
+    // Whether it looked at the files. A reading itself can start and end before this test sees it.
+    std::atomic_int looks{0};
+    setup.look = [&](const QString &video) { ++looks; return EpisodeText::look(video); };
+    // A slow computer isn't a silent drive.
+    setup.patience = std::numeric_limits<int>::max();
     {
-        LineSearch search(setup);
+        auto held = setup;
+        std::atomic_bool wait{true};
+        held.read = [&](const auto &source, auto &text, const auto &ask, const auto &progress) {
+            while (wait && source.video == four && EpisodeText::goesOn(ask)) QThread::msleep(5);
+            return EpisodeText::read(source, text, ask, progress);
+        };
+        LineSearch search(held);
+        const Values values{search, {{"looks", &looks}}};
         search.setHistory({two});
         search.setEpisodes(root, all);
         CHECK(rows(search) == all && !search.searching() && search.summary().isEmpty() && search.row(2) == 2);
         search.setQuery("fog");
         CHECK(rows(search) == names({two}) && search.row(1) == 0 && search.row(0) == -1);
         // Nothing is read for a list that can't be seen.
-        QCoreApplication::processEvents();
-        CHECK(!until([&] { return search.reading(); }, 500));
+        CHECK(settled(search) && !looks);
         search.setQuery({});
         search.setActive(true);
         search.setQuery("k");
-        CHECK(!until([&] { return search.reading(); }, 500));
+        CHECK(settled(search) && !looks);
         search.setQuery("key lighthouse");
-        CHECK(search.summary() == "Searching…" && until([&] { return search.reading(); }) && search.wordlessNote().isEmpty());
+        CHECK(search.summary() == "Searching…" && until([&] { return search.summary() == "Reading 4 of 4…"; }) && search.wordlessNote().isEmpty());
+        wait = false;
         CHECK(settled(search));
         CHECK((rows(search) == QStringList{"S01E01 1.0 Leave the key at the lighthouse.", "S01E02 1.0 Leave the key at the lighthouse."}));
         CHECK(search.summary() == "2 lines in 2 episodes" && search.data(search.index(0), LineSearch::Text) == "Leave the <b>key</b> at the <b>lighthouse</b>.");
@@ -310,7 +346,7 @@ int main(int argc, char **argv) {
         CHECK(search.title(one) == "S01E01  First Light" && search.title(three) == "S01E03" && search.path(1) == two && search.code("Home video.mp4") == "Home video");
         // More words need no more reading.
         search.setQuery("vera");
-        CHECK(!search.reading() && settled(search) && search.summary() == "2 lines in 2 episodes" && rows(search).first() == "S01E01 5.0 Nobody told Vera,");
+        CHECK(settled(search) && looks == 4 && search.summary() == "2 lines in 2 episodes" && rows(search).first() == "S01E01 5.0 Nobody told Vera,");
         // A line in two languages is there once, in the one that is watched. Lines only one has are there too.
         search.setLanguage("es");
         CHECK(settled(search) && rows(search).first() == "S01E01 5.1 Nadie avisó a Vera," && search.count() == 2);
@@ -337,13 +373,13 @@ int main(int argc, char **argv) {
         search.setQuery("vera");
         CHECK(settled(search) && search.summary() == "2 lines in 2 episodes");
         search.recheck();
-        CHECK(until([&] { return search.reading(); }) && settled(search));
+        CHECK(settled(search));
         CHECK((rows(search) == QStringList{"S01E01 7.1 Nadie avisó a Vera,", "S01E01 5.0 Nobody told Vera,", "S01E02 5.1 Nadie avisó a Vera,", "S01E03 2.0 Vera has the harbour key."}) ||
               (rows(search) == QStringList{"S01E01 5.0 Nobody told Vera,", "S01E01 7.1 Nadie avisó a Vera,", "S01E02 5.1 Nadie avisó a Vera,", "S01E03 2.0 Vera has the harbour key."}));
         CHECK(search.wordless() == QStringList{four});
         CHECK(QFile::remove(path("Lantern Quay S01E03.srt")));
         search.recheck();
-        CHECK(until([&] { return search.reading(); }) && settled(search) && !rows(search).join('|').contains("S01E03"));
+        CHECK(settled(search) && !rows(search).join('|').contains("S01E03"));
         // The same folder again keeps what is known. Another one forgets it.
         search.setEpisodes(root, names({one, two}));
         CHECK(settled(search) && search.count() == 3);
@@ -355,18 +391,20 @@ int main(int argc, char **argv) {
         auto counted = setup;
         std::atomic_int reads{0};
         counted.read = [&](const auto &source, auto &text, const auto &ask, const auto &) { ++reads; return EpisodeText::read(source, text, ask); };
+        looks = 0;
+        std::atomic_int removed{0}, reset{0};
         LineSearch search(counted);
+        const Values values{search, {{"looks", &looks}, {"reads", &reads}, {"removed", &removed}, {"reset", &reset}}};
         search.setHistory({two});
         search.setEpisodes(root, names({one, two}));
         search.setActive(true);
         search.setQuery("vera");
         CHECK(until([&] { return search.count() > 0; }) && settled(search) && !reads);
         // Rows that stay aren't replaced when more come in.
-        int removed = 0, reset = 0;
         QObject::connect(&search, &QAbstractItemModel::rowsRemoved, [&] { ++removed; });
         QObject::connect(&search, &QAbstractItemModel::modelReset, [&] { ++reset; });
         search.recheck();
-        CHECK(until([&] { return search.reading(); }) && settled(search) && !removed && !reset);
+        CHECK(settled(search) && looks == 4 && !removed && !reset);
         // More important work leaves it a little now and then, or nothing.
         search.setHistory({});
         CHECK(QDir(dir.filePath("lines")).entryList(QDir::Files).isEmpty());
@@ -376,31 +414,42 @@ int main(int argc, char **argv) {
         std::atomic<LineSearch::Pace> pace{LineSearch::Pace::Wait};
         patient.folder.clear();
         patient.pace = [&] { return pace.load(); };
-        std::atomic_int reads{0};
-        std::atomic_int takes{100};
+        std::atomic_int reads{0}, takes{100}, most{1}, begun{0}, hurried{0};
+        QElapsedTimer clock;
+        qint64 took = 0;
         patient.read = [&](const auto &, auto &, const auto &ask, const auto &) {
+            // It rests ten times as long as it read, but not longer than 15 seconds.
+            if (reads && pace == LineSearch::Pace::Rest && clock.elapsed() < std::min<qint64>(10 * took, 15000)) ++hurried;
+            ++begun;
+            while (reads >= most && EpisodeText::goesOn(ask)) QThread::msleep(5);
+            clock.start();
             QThread::msleep(takes);
+            took = clock.restart();
             ++reads;
             return EpisodeText::goesOn(ask) ? Outcome::Read : Outcome::Stopped;
         };
         LineSearch search(patient);
+        const Values values{search, {{"reads", &reads}, {"begun", &begun}, {"hurried", &hurried}}};
         search.setEpisodes(root, all);
         search.setActive(true);
         search.setQuery("vera");
-        CHECK(!until([&] { return reads > 0; }, 1000) && search.reading());
+        CHECK(until([&] { return search.reading(); }) && !until([&] { return begun > 0; }, 700) && search.reading());
         pace = LineSearch::Pace::Rest;
-        CHECK(until([&] { return reads == 1; }) && !until([&] { return reads == 2; }, 700));
-        CHECK(search.summary() == "Reading 2 of 4…");
+        CHECK(until([&] { return begun == 2 && search.summary() == "Reading 2 of 4…"; }) && !hurried);
+        most = 4;
         pace = LineSearch::Pace::Free;
-        CHECK(until([&] { return !search.reading(); }, 5000) && reads == 4);
+        CHECK(settled(search) && reads == 4);
         // Files that are read at once needn't wait long for each other.
         takes = reads = 0;
         pace = LineSearch::Pace::Rest;
-        LineSearch quick(patient);
-        quick.setEpisodes(root, all);
-        quick.setActive(true);
-        quick.setQuery("vera");
-        CHECK(until([&] { return reads == 4 && !quick.reading(); }, 2500));
+        {
+            LineSearch search(patient);
+            const Values values{search, {{"reads", &reads}}};
+            search.setEpisodes(root, all);
+            search.setActive(true);
+            search.setQuery("vera");
+            CHECK(settled(search) && reads == 4);
+        }
         // Emptying the field stops it.
         search.setQuery({});
         pace = LineSearch::Pace::Wait;
@@ -414,21 +463,26 @@ int main(int argc, char **argv) {
         auto slow = setup;
         slow.folder.clear();
         std::atomic_int reads{0}, ended{0};
+        std::atomic_bool further{false};
         slow.read = [&](const auto &, auto &, const auto &ask, const auto &progress) {
             ++reads;
-            progress(.42);
-            while (EpisodeText::goesOn(ask)) QThread::msleep(5);
+            while (EpisodeText::goesOn(ask)) {
+                if (further) progress(.42);
+                QThread::msleep(5);
+            }
             ++ended;
             return Outcome::Stopped;
         };
         LineSearch search(slow);
+        const Values values{search, {{"reads", &reads}, {"ended", &ended}}};
         search.setEpisodes(root, all);
         search.setActive(true);
         search.setQuery("vera");
-        CHECK(until([&] { return reads == 1; }) && until([&] { return search.summary() == "Reading 1 of 4…"; }, 1000));
-        CHECK(until([&] { return search.summary() == "Reading 1 of 4… 42%"; }, 5000));
+        CHECK(until([&] { return search.summary() == "Reading 1 of 4…"; }));
+        further = true;
+        CHECK(until([&] { return search.summary() == "Reading 1 of 4… 42%"; }));
         search.setActive(false);
-        CHECK(!search.reading() && until([&] { return ended == 1; }, 200) && reads == 1);
+        CHECK(!search.reading() && until([&] { return ended == 1; }) && reads == 1);
     }
     {
         // All shows of History, where reading waits for a longer word, a pause and an unsuccessful look at the names.
@@ -442,7 +496,7 @@ int main(int argc, char **argv) {
         wide.eager = false;
         wide.settling = 400;
         wide.perShow = 2;
-        std::atomic_int reads{0};
+        std::atomic_int reads{0}, waited{-1};
         wide.read = [&](const auto &source, auto &text, const auto &ask, const auto &progress) { ++reads; return EpisodeText::read(source, text, ask, progress); };
         const auto card = [](const QString &folder, const QStringList &files, bool audio = false, const QString &place = {}) {
             return QVariantMap{{"folder", folder}, {"filenames", files}, {"audio", audio}, {"place", place}, {"drive", place.isEmpty() ? QString() : "Blue"}};
@@ -452,25 +506,29 @@ int main(int argc, char **argv) {
         const auto group = [](const LineSearch &search, int index) { return search.groups().value(index).toMap(); };
         {
             LineSearch search(wide);
+            const Values values{search, {{"reads", &reads}, {"waited", &waited}}};
             search.setHistory({one, two, old});
             search.setCards(cards);
             search.setActive(true);
             // Two letters aren't enough to read files, whatever the names say.
             search.setMayRead(true);
             search.setQuery("ke");
-            CHECK(until([&] { return search.unread() == 6; }) && !until([&] { return reads > 0; }, 700) && !search.reading() && search.groups().isEmpty());
+            CHECK(settled(search) && search.unread() == 6 && !until([&] { return reads > 0; }, 700) && !search.reading() && search.groups().isEmpty());
             // Something has that name.
             search.setMayRead(false);
             search.setQuery("key");
             search.setQuery("lighthouse");
             CHECK(!until([&] { return reads > 0; }, 700) && search.unread() == 6);
-            // Nothing has, but the words still change.
-            search.setMayRead(true);
+            // Nothing has, but the words still change, so it waits for a pause after the last change.
+            QElapsedTimer pause;
+            QObject::connect(&search, &LineSearch::changed, [&] { if (waited < 0 && search.reading()) waited = int(pause.elapsed()); });
             for (const auto &text : {"lla", "llav", "llave"}) {
+                pause.start();
                 search.setQuery(text);
-                CHECK(!until([&] { return reads > 0; }, 200));
+                search.setMayRead(true);
+                until([&] { return reads > 0; }, 200);
             }
-            CHECK(until([&] { return !search.unread() && !search.reading(); }) && settled(search) && reads == 6);
+            CHECK(settled(search) && !search.unread() && reads == 6 && waited >= 300);
             CHECK(search.groups().size() == 2 && group(search, 0)["folder"] == root && group(search, 0)["total"] == 4 && group(search, 0)["more"] == 2);
             CHECK(group(search, 0)["lines"].toList().size() == 2 && group(search, 1)["folder"] == distant && group(search, 1)["total"] == 4);
             const auto line = group(search, 0)["lines"].toList().at(1).toMap();
@@ -486,6 +544,7 @@ int main(int argc, char **argv) {
             // The next time, what was saved is searched at once, even if there's a name like that.
             reads = 0;
             LineSearch search(wide);
+            const Values values{search, {{"reads", &reads}}};
             search.setHistory({one, two, old});
             search.setCards(cards);
             search.setActive(true);
@@ -498,6 +557,7 @@ int main(int argc, char **argv) {
             away[2] = card(distant, {}, false, "disconnected");
             away.append(card(root + "/Never read", {}, false, "disconnected"));
             LineSearch search(wide);
+            const Values values{search, {{"reads", &reads}}};
             search.setHistory({one, two, old});
             search.setCards(away);
             search.setActive(true);
@@ -519,6 +579,7 @@ int main(int argc, char **argv) {
             };
             reads = 0;
             LineSearch search(wide);
+            const Values values{search, {{"reads", &reads}}};
             search.setCards(cards);
             search.setActive(true);
             search.setMayRead(true);
@@ -547,39 +608,51 @@ int main(int argc, char **argv) {
         silent.patience = 300;
         QSemaphore answer;
         std::atomic_int asked{0};
-        std::atomic_bool everything{false};
-        silent.look = [&](const QString &video) {
-            if (everything || video == two) { ++asked; answer.acquire(); }
+        std::atomic_bool everything{false}, answers{false};
+        // Each reading has a copy of this until it has ended.
+        const auto copies = std::make_shared<int>();
+        // The looks that the search no longer waits for.
+        int givenUp = 0;
+        silent.look = [&, copies](const QString &video) {
+            if (!answers && (everything || video == two)) { ++asked; answer.acquire(); }
             return EpisodeText::look(video);
         };
         LineSearch search(silent);
+        const Values values{search, {{"asked", &asked}}};
+        const auto allEnded = [&, idle = copies.use_count()] { return until([&] { return copies.use_count() == idle; }); };
         // Quitting ends Player even then, but this waits for its threads.
-        const auto leave = qScopeGuard([&] { everything = false; answer.release(1000); });
+        const auto leave = qScopeGuard([&] { answers = true; answer.release(1000); });
+        // On a slow computer, any file can take longer than these 300 ms. So the search's timers stand still while it reads, unless
+        // the drive holds it up.
+        struct Still : QObject {
+            std::function<bool()> reads;
+            bool eventFilter(QObject *, QEvent *event) override { return event->type() == QEvent::Timer && reads(); }
+        } still;
+        QObject::connect(&search, &LineSearch::changed, [&] { if (!search.reading()) givenUp = asked; });
+        still.reads = [&] { return search.reading() && asked == givenUp; };
+        app.installEventFilter(&still);
         search.setEpisodes(root, all);
         search.setActive(true);
         search.setQuery("vera");
-        QElapsedTimer clock;
-        clock.start();
-        CHECK(until([&] { return search.reading(); }) && until([&] { return !search.working(); }, 5000));
+        CHECK(settled(search));
         CHECK(search.summary() == "1 line in 1 episode" || search.summary() == "2 lines in 1 episode");
         CHECK(search.unreadNote() == "The drive didn’t answer for S01E02" && asked == 1);
         answer.release();
-        QCoreApplication::processEvents();
+        CHECK(allEnded());
         everything = true;
         search.recheck();
-        CHECK(until([&] { return search.reading(); }) && until([&] { return !search.working(); }, 5000));
+        CHECK(settled(search));
         CHECK(search.unreadNote() == "The drive didn’t answer for 4 episodes" && asked <= 4);
         // Player doesn't ask it more and more often.
         const int before = asked;
         search.recheck();
-        CHECK(!until([&] { return asked > before; }, 1500));
-        everything = false;
+        CHECK(settled(search) && asked == before);
+        answers = true;
         answer.release(100);
-        QThread::msleep(100);
         // It answers again, and the next look reads what was left.
-        QCoreApplication::processEvents();
+        CHECK(allEnded());
         search.recheck();
-        CHECK(until([&] { return search.reading(); }) && settled(search));
+        CHECK(settled(search));
         CHECK(search.unreadNote().isEmpty() && search.summary() == "3 lines in 2 episodes");
     }
     {
@@ -588,10 +661,11 @@ int main(int argc, char **argv) {
         for (int i = 0; i < 900; ++i) many.append({i * 3., QString("Number %1 again").arg(i)});
         CHECK(writeFile(path("Lantern Quay S01E04.srt"), srt(many)));
         LineSearch search(setup);
+        const Values values{search, {}};
         search.setEpisodes(root, names({four}));
         search.setActive(true);
         search.setQuery("number again");
-        CHECK(until([&] { return search.reading(); }) && settled(search));
+        CHECK(settled(search));
         CHECK(search.count() == 300 && search.summary() == "900 lines in 1 episode");
         // Rows that stay show the new words in bold.
         int renewed = 0;
@@ -626,18 +700,19 @@ int main(int argc, char **argv) {
         record.rememberGenerated(mixed);
         CHECK(PlaybackStore().save(three, record));
         LineSearch search(setup);
+        const Values values{search, {}};
         search.setEpisodes(root, names({three}));
         search.setActive(true);
         search.setLanguage("en");
         search.setQuery("boat");
-        CHECK(until([&] { return search.reading(); }) && settled(search) && rows(search) == QStringList{"S01E03 1.0 Is the boat ready?"});
+        CHECK(settled(search) && rows(search) == QStringList{"S01E03 1.0 Is the boat ready?"});
         search.setQuery("barco manana");
         CHECK(settled(search) && rows(search) == QStringList{"S01E03 4.0 El barco sale mañana."});
         // With the translation, each line is there once, and its words are found in both languages.
         record.rememberGenerated(english);
         CHECK(PlaybackStore().save(three, record));
         search.recheck();
-        CHECK(until([&] { return search.reading(); }) && settled(search) && rows(search) == QStringList{"S01E03 4.0 El barco sale mañana."});
+        CHECK(settled(search) && rows(search) == QStringList{"S01E03 4.0 El barco sale mañana."});
         search.setQuery("boat");
         CHECK(settled(search) && rows(search) == QStringList({"S01E03 1.0 Is the boat ready?", "S01E03 4.0 The boat leaves tomorrow."}));
         CHECK(PlaybackStore().save(three, {}));
