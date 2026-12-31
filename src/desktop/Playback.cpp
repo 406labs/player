@@ -408,7 +408,7 @@ void Playback::raiseVolume() {
     for (const auto &deck : decks) {
         // The next track waits paused, and fades in from silence.
         if (next && next->deck == deck.get()) deck->equalizer->raiseVolumeNow();
-        const int left = deck->equalizer->raiseVolume(deck->paused);
+        const int left = deck->equalizer->raiseVolume(deck->paused());
         if (left >= 0) soonest = soonest < 0 ? left : qMin(soonest, left);
     }
     if (soonest >= 0) volumeRise.start(soonest);
@@ -1072,9 +1072,14 @@ void Playback::resumeIfWaiting() {
     paused = true;
     emit changed();
 }
-bool Playback::pausedNow() const { return (unproven ? !playOn : active->paused) && !resumeAfterSeek; }
+bool Playback::pausedNow() const { return (unproven ? !playOn : active->paused()) && !resumeAfterSeek; }
 bool Playback::atEnd() const {
     return active->ended && seekState != SeekState::Sent && seekState != SeekState::Accepted;
+}
+void Playback::Deck::repeatPause() const {
+    if (pause != Pause::Asked) return;
+    int flag = 1;
+    mpv_set_property_async(client.get(), 0, "pause", MPV_FORMAT_FLAG, &flag);
 }
 int Playback::setPaused(bool value) {
     if (unproven) playOn = !value;
@@ -1096,10 +1101,11 @@ int Playback::sendPaused(bool value) {
     for (auto *deck : {active, outgoing}) {
         if (!deck) continue;
         auto *mpv = deck->client.get();
+        if (!value) deck->repeatPause();
         const int sent = mpv_set_property_async(mpv, pauseReply, "pause", MPV_FORMAT_FLAG, &flag);
         result = qMin(result, sent);
         if (sent < 0) continue;
-        deck->paused = value;
+        deck->pause = value ? Deck::Pause::Asked : Deck::Pause::None;
         // The pause itself isn't played. mpv doesn't report that it goes on if the file ends at once.
         if (!value) deck->still.start();
         if (deck == active) pausing = value;
@@ -1157,6 +1163,7 @@ int Playback::sendSeek(double target) {
     // mpv can wait for this thread to draw a picture before it answers, so don't wait for mpv.
     // It takes these requests in order, but a call that waits goes ahead of them.
     if (std::exchange(active->tracksSwitched, false)) mpv_command_async(handle(), 0, drop);
+    active->repeatPause();
     const auto reply = seekReply | uint64_t(++seekNumber) << seekShift;
     // On its way to the start it was given, mpv holds a seek back until it has shown a picture, for up to 0.3 s. After
     // dropped buffers, that picture can be from anywhere. It never waits when its time is set.
@@ -1212,7 +1219,11 @@ bool Playback::played(double seconds) const {
 void Playback::reach(double seconds) {
     position = reached = seconds;
     active->wentOn = false;
-    if (std::exchange(unproven, false) && sentTo >= 0) openingLanded();
+    if (std::exchange(unproven, false)) {
+        // mpv can have paused by itself since the jump.
+        paused = completed || scrubbing || pausedNow();
+        if (sentTo >= 0) openingLanded();
+    }
     // The file has grown since.
     if (seconds > cutAt + .5) cutAt = -1;
     if (!endedEarly(seconds, duration)) endMissing = false;
@@ -2063,6 +2074,7 @@ void Playback::startBlend() {
     endBlend();
     int hold = 0;
     mpv_set_property(incoming.deck->client.get(), "pause", MPV_FORMAT_FLAG, &hold);
+    incoming.deck->pause = Deck::Pause::None;
     // The rest of the track is still heard, so it counts as finished.
     reach(duration);
     sleep.finishFile();
@@ -2234,6 +2246,8 @@ void Playback::drain() {
         }
         if (event->event_id == MPV_EVENT_PLAYBACK_RESTART) deck.showed(speed());
         if (event->event_id == MPV_EVENT_SEEK) {
+            // This can be a seek of mpv's own, as for another decoder.
+            deck.repeatPause();
             // mpv only reports a change, so an end that a seek reaches again could go unnoticed.
             deck.ended = false;
             mpv_unobserve_property(deck.client.get(), endReply);
@@ -2256,8 +2270,9 @@ void Playback::drain() {
             if (qstrcmp(p->name, "time-pos") == 0) deck.showed(speed());
             // mpv only reports that it may have changed, so ask.
             if (qstrcmp(p->name, "pause") == 0 && !pauseAnswered) mpv_get_property_async(deck.client.get(), pauseChangedReply, "pause", MPV_FORMAT_FLAG);
-            // Until mpv has answered every request, it can still say what it did before them.
-            if (pauseAnswered && known && !deck.pauses) deck.paused = *static_cast<int *>(p->data);
+            // Until mpv has answered every request, it can still say what it did before them. By itself it only pauses.
+            // While it plays to show the next frame, Player still counts as paused.
+            if (pauseAnswered && known && !deck.pauses && !deck.paused() && *static_cast<int *>(p->data)) deck.pause = Deck::Pause::Own;
         }
         if (&deck != active) {
             handleOther(deck, *event);

@@ -282,9 +282,15 @@ private:
         qint64 requested = -1, started = -1;
         // Fade edits whose events are still to come.
         int edits = 0;
-        // Whether this player is paused, by the last request while mpv has yet to answer any.
-        bool paused = true;
+        // Who paused this player: nobody, Player with its last request, or mpv by itself, as at the end of a file. Only a
+        // request to play starts it again.
+        enum class Pause { None, Asked, Own } pause = Pause::Asked;
+        bool paused() const { return pause != Pause::None; }
+        // Requests that mpv has yet to answer.
         int pauses = 0;
+        // To step, mpv plays until the next frame shows and then pauses. A seek makes it forget that pause, and a start
+        // before it is undone by it. So the pause Player asked for goes ahead of either again.
+        void repeatPause() const;
         bool ended = false;
         // Since when mpv's time stands still, and how much of the file played like that before its end. A picture that
         // stays on screen, as at the end of a screen recording or a slide show, has a single time.

@@ -499,7 +499,7 @@ if [ -z "${PLAYER_QT_SOAK_SECONDS:-}" ]; then
         -i "aevalsrc='0.4*sin(2*PI*440*t)*lt(t,30)|0.4*sin(2*PI*440*t)*between(t,30,31)':s=48000:d=60" \
         -map 0:v -map 1:a -c:v copy -c:a flac "$tmp/First picture/Sound/Video.mkv" -map 1:a "$tmp/First picture/Sound/Song.flac"
     PLAYER_QT_FIRST_PICTURE_TEST=$(native "$tmp/First picture/Show") "$binary" --headless "$tmp/Episode 2.mkv"
-    # Continues files in the moment they end, the last one after a crossfade.
+    # Continues files in the moment they end, also after a crossfade, and jumps or plays right after single frame steps.
     mkdir "$tmp/First picture/Songs"
     for number in 1 2; do cp "$tmp/Blend/Broken/1.flac" "$tmp/First picture/Songs/$number.flac"; done
     PLAYER_QT_CONTINUE_TEST=$(native "$tmp/First picture") "$binary" --headless "$tmp/Episode 2.mkv"
