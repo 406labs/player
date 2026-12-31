@@ -18,6 +18,7 @@ class SubtitleCreation final : public QObject {
     Q_PROPERTY(QVariantList languages READ languages NOTIFY changed)
     Q_PROPERTY(QString language READ language WRITE setLanguage NOTIFY changed)
     Q_PROPERTY(QString chosenLanguage READ chosenLanguage NOTIFY changed)
+    Q_PROPERTY(QString labeledLanguage READ labeledLanguage NOTIFY changed)
     Q_PROPERTY(QString detectedLanguage READ detectedLanguage NOTIFY changed)
     Q_PROPERTY(bool detecting READ detecting NOTIFY changed)
     Q_PROPERTY(bool unsure READ unsure NOTIFY changed)
@@ -78,6 +79,8 @@ public:
     // Where that comes from. A language someone chose, one that Player found in the text and one
     // on the label look the same otherwise. Empty when that isn't where.
     QString chosenLanguage() const { return spoken; }
+    // What the video says about its sound.
+    QString labeledLanguage() const;
     QString detectedLanguage() const;
     // Player is still reading these subtitles.
     bool detecting() const;
@@ -133,6 +136,8 @@ public:
     static QVariantMap together(const QList<QVariantMap> &files);
     QString error() const { return failure; }
     bool needsLanguage() const { return askLanguage; }
+    // Sets up the translation of what's in another language in the last transcript.
+    Q_INVOKABLE void translateRest();
     // Goes back to what Player suggests for this video.
     Q_INVOKABLE void reset();
     // Checks how much memory is free.
@@ -166,7 +171,7 @@ private:
     QString media, from, to, spoken, picked, failure;
     QVariantMap audio;
     QVariantList subtitles;
-    // The language that the text of a track turned out to be in. Empty when Player couldn't tell.
+    // The language that a track turned out to be in. Empty when Player couldn't tell.
     QHash<QString, QString> written;
     MediaProcess *reader = nullptr;
     std::unique_ptr<Job> job;

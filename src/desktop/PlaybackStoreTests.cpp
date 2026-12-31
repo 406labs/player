@@ -112,6 +112,21 @@ int main(int argc, char **argv) {
         CHECK(earliestEnd(length) > furthest && !endedEarly(earliestEnd(length), length));
     }
 
+    // Who speaks what in a transcript, and what it's called.
+    GeneratedSubtitle spoken;
+    spoken.language = "en";
+    CHECK(spoken.title() == "English · Transcribed" && spoken.languages() == QStringList{"en"} && spoken.languageAt(0, 1000) == "en");
+    spoken.parts = {{1000, 3000, "es"}, {3000, 4000, "ja"}, {9000, 9500, "es"}};
+    CHECK(spoken.languages() == QStringList({"en", "es", "ja"}) && spoken.languageAt(1000, 3000) == "es" && spoken.languageAt(4000, 9000) == "en");
+    CHECK(spoken.languageAt(400, 1500) == "en" && spoken.languageAt(600, 1500) == "es" && spoken.languageAt(2500, 3900) == "ja");
+    CHECK(spoken.title() == "English · Transcribed");
+    spoken.others = {"es"};
+    CHECK(spoken.title() == "English and Spanish · Transcribed");
+    spoken.others = {"ja", "es"};
+    spoken.enhanced = true;
+    CHECK(spoken.title() == "English, Japanese and Spanish · Transcribed with extra pass");
+    CHECK(GeneratedSubtitle::unpack({}).isEmpty() && GeneratedSubtitle::unpack(GeneratedSubtitle::pack(spoken.parts)).size() == 3);
+
     const auto media = dir.filePath("Episode.mkv");
     const auto other = dir.filePath("Other.mkv");
     CHECK(write(media, "fixture") && write(other, "fixture"));

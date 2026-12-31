@@ -782,6 +782,7 @@ Playback::Tracks Playback::listTracks(const mpv_node &tracks) const {
                     language = result.language;
                     metadata.insert("generated", true);
                     if (!result.translatedFrom.isEmpty()) metadata.insert("translationId", result.id);
+                    if (!result.parts.isEmpty()) metadata.insert("mixed", true);
                     break;
                 }
             }

@@ -22,8 +22,12 @@ inline QString executable(const QString &name = QStringLiteral("player-whisper")
 struct Reader {
     QByteArray pending;
     QString error, language, family, backend;
+    // The other languages with a fair share of the dialogue, the most first.
+    QStringList others;
+    // The language of the part that's being transcribed.
+    QString part;
     QByteArray digest;
-    int pass = 0, percent = 0, speakers = -1;
+    int pass = 0, percent = 0, checking = -1, parts = -1, speakers = -1;
     bool ended = false, warning = false;
     bool finished() const { return ended && pending.isEmpty(); }
     double progress(bool enhanced) const {
@@ -44,6 +48,13 @@ struct Reader {
                 pass = message["pass"].toInt();
                 percent = message["percent"].toInt(-1);
                 if (pass < 1 || pass > 2 || percent < 0 || percent > 100) return false;
+            } else if (type == "checking") {
+                checking = message["percent"].toInt(-1);
+                if (!pass || checking < 0 || checking > 100) return false;
+            } else if (type == "part") {
+                part = message["language"].toString();
+                parts = message["percent"].toInt(-1);
+                if (!pass || part.isEmpty() || parts < 0 || parts > 100) return false;
             } else if (type == "speakers") {
                 speakers = message["percent"].toInt(-1);
                 if (!pass || speakers < 0 || speakers > 100) return false;
@@ -58,6 +69,7 @@ struct Reader {
                 ended = true;
             } else if (type == "done") {
                 language = message["language"].toString();
+                others = message["others"].toVariant().toStringList();
                 digest = message["digest"].toString().toLatin1();
                 warning = message["warning"].toBool();
                 ended = true;

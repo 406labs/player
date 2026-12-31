@@ -48,21 +48,19 @@ inline QList<int> positions(int seconds) {
 struct Sample { QString code; float confidence; };
 struct Decision { QString likely; bool certain; };
 
+// Scenes can be in different languages, so samples that disagree still name the likeliest one.
 inline Decision decide(const QList<Sample> &samples) {
-    QString likely;
-    int votes = 0;
-    float best = 0;
-    bool conflict = false;
+    const Sample *best = nullptr;
+    int most = 0;
     for (const auto &s : samples) {
-        if (s.confidence >= .6f) {
-            if (votes && likely != s.code) conflict = true;
-            ++votes;
-        }
-        if (s.confidence > best) {
-            best = s.confidence;
-            likely = s.code;
-        }
+        const int votes = int(std::count_if(samples.begin(), samples.end(), [&](const Sample &other) {
+            return other.code == s.code && other.confidence >= .6f;
+        }));
+        if (best && (votes < most || (votes == most && s.confidence <= best->confidence))) continue;
+        best = &s;
+        most = votes;
     }
-    return {likely, !conflict && (samples.size() == 1 ? best >= .8f : votes >= 2)};
+    if (!best) return {{}, false};
+    return {best->code, samples.size() == 1 ? best->confidence >= .8f : most > 0};
 }
 }

@@ -91,6 +91,7 @@ int main(int argc, char **argv) {
                 {"codec", "subrip"}, {"lang", result.language}, {"title", result.title()}, {"label", result.title()},
                 {"generated", true}, {"selected", select}};
             if (!result.translatedFrom.isEmpty()) fields["translationId"] = result.id;
+            if (!result.parts.isEmpty()) fields["mixed"] = true;
             texts.append(fields);
         }
         refresh();
@@ -286,6 +287,7 @@ int main(int argc, char **argv) {
         QDir(dir.filePath("transcriptions")).removeRecursively();
         speaks("und");
         refresh();
+        creation.clear();
         speaks(lang);
         refresh();
         created = 0;
@@ -352,6 +354,7 @@ int main(int argc, char **argv) {
     qputenv("PLAYER_TEST_CREATE", "normal");
     creation.start();
     CHECK(until(idle) && created == 1 && texts.size() == 1 && shown() == "Spanish · Transcribed");
+    CHECK(creation.labeledLanguage().isEmpty() && creation.chosenLanguage().isEmpty());
     fresh("und");
     qputenv("PLAYER_TEST_CREATE", "unsure");
     creation.start();
@@ -363,13 +366,87 @@ int main(int argc, char **argv) {
     creation.start();
     CHECK(until(idle) && created == 1 && texts.size() == 2);
 
-    // Auto listens, even when the track claims to be in another language.
+    // Auto starts with what the label says, and finds out when that's wrong.
     fresh("jpn");
-    qputenv("PLAYER_TEST_CREATE", "normal");
+    qputenv("PLAYER_TEST_CREATE", "mislabeled");
+    CHECK(creation.language() == "ja" && creation.labeledLanguage() == "ja" && creation.chosenLanguage().isEmpty());
+    creation.setLanguage("ja");
+    CHECK(creation.chosenLanguage() == "ja");
+    creation.start();
+    CHECK(until(idle) && created == 1 && shown() == "Spanish · Translated from Japanese");
+    fresh("jpn");
+    creation.setLanguage("ja");
     creation.setLanguage("auto");
-    CHECK(creation.language() == "auto");
+    CHECK(creation.language() == "ja" && creation.chosenLanguage().isEmpty());
     creation.start();
     CHECK(until(idle) && created == 1 && texts.size() == 1 && shown() == "Spanish · Transcribed");
+    CHECK(creation.language() == "es" && creation.labeledLanguage() == "ja");
+    // A second try then knows that it has to translate.
+    fresh("jpn");
+    creation.setTarget("ja");
+    translators.remove("index");
+    CHECK(creation.missing()["ids"].toStringList().isEmpty() && !creation.translates());
+    creation.start();
+    CHECK(until(idle) && !created && creation.error().contains("The Spanish subtitles were kept.") && texts.size() == 1 && shown().isEmpty());
+    creation.setTarget("ja");
+    creation.setSource("audio");
+    CHECK(creation.language() == "es" && creation.missing()["ids"].toStringList() == QStringList{"index"});
+    creation.start({"index"});
+    CHECK(until(idle) && created == 1 && shown() == "Japanese · Translated from Spanish");
+
+    // Scenes in another language are translated as well. Both tracks stay.
+    fresh("jpn");
+    qputenv("PLAYER_TEST_CREATE", "mixed");
+    creation.setTarget("ja");
+    creation.setSource("audio");
+    CHECK(!creation.translates() && creation.missing()["ids"].toStringList().isEmpty());
+    creation.start();
+    CHECK(until(idle) && created == 1 && texts.size() == 2 && creation.error().isEmpty());
+    CHECK(texts[0].toMap()["title"] == "Japanese and Spanish · Transcribed" && shown() == "Japanese · Translated from Spanish");
+    CHECK(readFile(translation.resultPath()).contains("\nTest.") && readFile(translation.resultPath()).contains("\nSpanish>Japanese Prueba."));
+    CHECK(transcription.resultMixed() && creation.has("ja"));
+    // In a third language, everything is translated. The model has to see for itself what each line is in.
+    creation.setTarget("en");
+    CHECK(creation.source() == texts[0].toMap()["key"]);
+    creation.start();
+    CHECK(until(idle) && created == 2 && shown() == "English · Translated from Japanese and Spanish");
+    CHECK(readFile(translation.resultPath()).contains("\n>English Test.") && readFile(translation.resultPath()).contains("\n>English Prueba."));
+    // Someone who chose the language gets everything in that one.
+    fresh("jpn");
+    creation.setTarget("ja");
+    creation.setLanguage("ja");
+    creation.start();
+    CHECK(until(idle) && created == 1 && texts.size() == 1 && shown() == "Japanese · Transcribed" && !transcription.resultMixed());
+    // Without a translation, the transcript is what's left.
+    fresh("jpn");
+    qputenv("PLAYER_TEST_CREATE", "mixed-fail-translate");
+    creation.setTarget("ja");
+    creation.setSource("audio");
+    creation.start();
+    CHECK(until(idle) && !created && creation.error().contains("were kept") && shown() == "Japanese and Spanish · Transcribed");
+    fresh("jpn");
+    qputenv("PLAYER_TEST_CREATE", "mixed-wait-translate");
+    creation.setTarget("ja");
+    creation.setSource("audio");
+    creation.start();
+    CHECK(until([&] { return translation.busy() && creation.progress() > 0; }));
+    creation.cancel();
+    CHECK(idle() && texts.size() == 1 && !created && !translation.busy());
+    // Player doesn't download a model for a few scenes on its own. It offers to.
+    fresh("jpn");
+    qputenv("PLAYER_TEST_CREATE", "mixed");
+    translators.remove("index");
+    creation.setTarget("ja");
+    creation.setSource("audio");
+    creation.start();
+    CHECK(until(idle) && created == 1 && creation.error().isEmpty() && texts.size() == 1 && shown() == "Japanese and Spanish · Transcribed");
+    CHECK(translation.resultPath().isEmpty() && transcription.resultMixed());
+    creation.translateRest();
+    CHECK(creation.target() == "ja" && creation.source() == texts[0].toMap()["key"] && creation.issue().isEmpty() && creation.existing().isEmpty());
+    CHECK(creation.plan() == "Player will translate the parts that aren’t in Japanese.");
+    CHECK(creation.missing()["ids"].toStringList() == QStringList{"index"});
+    creation.start({"index"});
+    CHECK(until(idle) && created == 2 && texts.size() == 2 && shown() == "Japanese · Translated from Spanish");
 
     // Only the files in the question are downloaded.
     fresh("jpn");

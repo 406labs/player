@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QMap>
 #include <QStringList>
@@ -36,9 +37,20 @@ struct SubtitleTiming {
 // All but the title and the ways to load it ask the drive.
 struct GeneratedSubtitle {
     QString id, source, externalAudio, detection, language, path, cache;
+    // The languages it's named after besides its main one, the most dialogue first.
+    QStringList others = {};
+    // Where people speak another language than the main one, in milliseconds.
+    struct Part { int start, end; QString language; };
+    QList<Part> parts = {};
     QByteArray sha;
     bool enhanced = false, warning = false;
     QString translatedFrom;
+    // Every language in it. The main one comes first.
+    QStringList languages() const;
+    // What's spoken for most of this time, in milliseconds.
+    QString languageAt(int start, int end) const;
+    static QJsonArray pack(const QList<Part> &parts);
+    static QList<Part> unpack(const QJsonArray &parts);
     // What the subtitle picker calls it, such as "Japanese · Transcribed".
     QString title() const;
     static QString fingerprint(const QString &video, const QString &externalAudio);
