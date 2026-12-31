@@ -95,6 +95,8 @@
                 std::function<void()> open;
                 std::function<void(PlaybackRecord &)> saved = {};
                 double place = 30.5;
+                // The computer does something else for 20 ms between Player's requests to mpv.
+                bool interrupted = false;
             };
             // Stands in for the system, which sends the key.
             struct System final : DesktopMediaBackend {
@@ -134,17 +136,34 @@
                 {"a finished video, which starts over", 1, 0, [&] { player.open(episode(1)); }, at(length, length), 0},
                 {"a video that now ends before its place, which starts over", 1, 0, [&] { player.open(episode(1)); }, at(90, 120), 0},
                 {"a video that now ends right after its place, which starts over", 1, 0, [&] { player.open(episode(1)); }, at(57, 120), 0},
+                {"Continue Watching with other tracks, interrupted", 1, 0, [&] { player.open(episode(1)); }, tracks, 30.5, true},
+                {"Continue Watching with added subtitles, interrupted", 1, 0, [&] { player.open(episode(1)); }, added, 30.5, true},
+                {"Next with other tracks in a large video, interrupted", 3, 2, [&] { player.stepEpisode(1); }, tracks, 30.5, true},
+            };
+            int interruptions = 0;
+            const auto interrupt = [&](bool wanted) {
+                interruptions = 0;
+                if (wanted) Playback::betweenRequests = [&] {
+                    ++interruptions;
+                    QThread::msleep(20);
+                };
+                return qScopeGuard([] { Playback::betweenRequests = {}; });
             };
             const int rounds = qMax(1, qEnvironmentVariableIntValue("PLAYER_QT_FIRST_PICTURE_ROUNDS"));
             bool right = true;
-            for (const bool busy : {false, true}) for (const auto &[name, number, before, open, saved, place] : ways) {
+            for (const bool busy : {false, true}) for (const auto &[name, number, before, open, saved, place, interrupted] : ways) {
                 int openings = 0, wrong = 0, pictures = 0;
                 std::vector<double> wrongFor, shown, plays;
                 for (int round = 0; round < rounds; ++round) {
                     if (before ? !playOther(before) : !close()) return false;
                     if (!save(episode(number), saved)) return false;
+                    const auto normal = interrupt(interrupted);
                     const auto found = watch(number, place, busy, open);
                     if (!found) return false;
+                    if (interrupted && !interruptions) {
+                        qCritical() << "FAIL Player is interrupted between its requests to mpv" << name;
+                        return false;
+                    }
                     ++openings;
                     if (found->wrong) ++wrong;
                     pictures += found->wrong;
@@ -170,6 +189,31 @@
                 } else qInfo().noquote() << "PASS no picture from another place shows first with" << line;
             }
             if (!right) return false;
+
+            // The same for a jump right after another one, with a change of tracks in between.
+            for (const bool interrupted : {false, true}) for (int round = 0; round < 3 * rounds; ++round) {
+                if (!playOther(2) || !playOther(1)) return false;
+                const auto normal = interrupt(interrupted);
+                player.seek(20.5);
+                player.chooseTrack(true, round % 2 ? 1 : 2);
+                player.seek(45.5);
+                QList<double> wrong;
+                bool there = false;
+                if (!until("a jump after a change of tracks lands", [&] {
+                    const auto seen = look();
+                    const double time = seen.number / rate;
+                    if (seen.episode != 1) return false;
+                    if (time > 45.4 && time < 46.5) there = true;
+                    // What played before, or where the first jump goes.
+                    else if ((there || time > 5) && std::abs(time - 21) > .6 && !wrong.contains(time)) wrong << time;
+                    return there && player.position > 45.6;
+                })) return false;
+                if (!wrong.isEmpty() || (interrupted && !interruptions)) {
+                    qCritical() << "FAIL no picture from another place shows with a jump after a change of tracks" << interrupted << wrong << interruptions;
+                    return false;
+                }
+            }
+            qInfo("PASS no picture from another place shows with a jump after a change of tracks");
 
             // This download stopped before its saved place. The last picture there is shows, and nothing before it.
             const auto cut = QFileInfo(folder.filePath("../Cut/Show S01E01.mkv")).canonicalFilePath();

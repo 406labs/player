@@ -4,6 +4,7 @@
 #include "DelayedSettings.h"
 #include "DriveQuestion.h"
 #include "DriveStream.h"
+#include "HeldRequests.h"
 #include "Loudness.h"
 #include "MediaFile.h"
 #include "PlaybackStore.h"
@@ -177,6 +178,8 @@ public:
     Q_INVOKABLE void chooseFile();
     // The smoke test answers for the system's file dialog.
     std::function<QString()> mediaChooser;
+    // Runs between two requests that mpv has to take as one. Tests wait there, as a busy computer can.
+    static inline std::function<void()> betweenRequests;
     // Finds out whether dropping these opens media: one file that can be read, of a kind Player knows.
     Q_INVOKABLE void lookAtDragged(const QList<QUrl> &urls);
     bool draggedOpens = false;
@@ -273,6 +276,8 @@ private:
     struct Deck {
         // Reads its files. It outlives the client.
         std::unique_ptr<DriveStream> files;
+        // For requests that it has to take as one. It outlives the client too.
+        std::unique_ptr<HeldRequests> requests;
         std::unique_ptr<mpv_handle, decltype(&mpv_terminate_destroy)> client{mpv_create(), mpv_terminate_destroy};
         // Reads the time for a mark. It has its own events, so waiting for one here leaves the client's alone.
         std::unique_ptr<mpv_handle, decltype(&mpv_destroy)> reader{nullptr, mpv_destroy};
