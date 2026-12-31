@@ -13,7 +13,8 @@ constexpr auto colorScheme = "color-scheme";
 
 LinuxAppearance::LinuxAppearance() {
     auto bus = QDBusConnection::sessionBus();
-    if (!bus.isConnected()) return;
+    answered = !bus.isConnected();
+    if (answered) return;
     bus.connect(service, path, settings, "SettingChanged", this,
                 SLOT(settingChanged(QString,QString,QDBusVariant)));
 
@@ -22,7 +23,10 @@ LinuxAppearance::LinuxAppearance() {
     initial = bus.asyncCall(request);
     auto *read = new QDBusPendingCallWatcher(initial, this);
     connect(read, &QDBusPendingCallWatcher::finished, read, &QObject::deleteLater);
-    connect(read, &QDBusPendingCallWatcher::finished, this, &LinuxAppearance::darkChanged);
+    connect(read, &QDBusPendingCallWatcher::finished, this, [this] {
+        answered = true;
+        emit darkChanged();
+    });
 }
 
 void LinuxAppearance::settingChanged(const QString &group, const QString &key, const QDBusVariant &value) {

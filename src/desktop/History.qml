@@ -96,12 +96,8 @@ Rectangle {
         }
     }
     Component.onCompleted: {
-        historyModel.setNeedsProgress(tvmaze.needsProgress)
         historyModel.setWatching(visible)
-        if (visible) {
-            historyModel.refresh()
-            takeFocus()
-        }
+        if (visible) takeFocus()
     }
     Connections {
         target: historyModel

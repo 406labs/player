@@ -337,9 +337,18 @@ if(BUILD_TESTING)
     qt_add_resources(quit-key-tests panels PREFIX "/" FILES QuitKey.qml PanelPopup.qml LeaveQuestion.qml CloseButton.qml IconButton.qml Glyph.qml SettingsButton.qml)
     add_test(NAME quit-key COMMAND quit-key-tests)
     set_tests_properties(quit-key PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    add_executable(startup-tests StartupTests.cpp Startup.cpp Startup.h)
+    target_link_libraries(startup-tests PRIVATE Qt6::Quick Qt6::Test)
+    if(APPLE)
+        set(QT_NO_PRIVATE_MODULE_WARNING ON)
+        find_package(Qt6 REQUIRED COMPONENTS GuiPrivate)
+        target_link_libraries(startup-tests PRIVATE Qt6::GuiPrivate)
+    endif()
+    add_test(NAME startup COMMAND startup-tests)
+    set_tests_properties(startup PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()
 add_executable(player-qt main.cpp AppIcon.cpp Playback.cpp Playback.h PictureTaker.h MediaFile.cpp MediaFile.h DriveQuestion.h DriveStream.cpp DriveStream.h HeldRequests.h DelayedSettings.h PlaybackErrors.cpp PlaybackErrors.h History.cpp History.h Navigation.cpp Navigation.h ABLoop.cpp ABLoop.h
-    DesktopMedia.cpp DesktopMedia.h DesktopMenus.cpp DesktopMenus.h MenuBarStrip.cpp MenuBarStrip.h EditCommands.cpp EditCommands.h SingleInstance.cpp SingleInstance.h Quitting.h QuitKey.h
+    DesktopMedia.cpp DesktopMedia.h DesktopMenus.cpp DesktopMenus.h MenuBarStrip.cpp MenuBarStrip.h EditCommands.cpp EditCommands.h SingleInstance.cpp SingleInstance.h Startup.cpp Startup.h Quitting.h QuitKey.h
     WindowPlacement.cpp WindowPlacement.h
     AudioWaveform.cpp AudioWaveform.h WaveformBuffer.h AudioDecoder.cpp AudioDecoder.h
     AudioEqualizer.cpp AudioEqualizer.h Crossfade.cpp Crossfade.h SleepTimer.cpp SleepTimer.h Loudness.cpp Loudness.h

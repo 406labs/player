@@ -35,6 +35,7 @@
 #include "WindowsIntegration.h"
 #include "QuitKey.h"
 #include "SingleInstance.h"
+#include "Startup.h"
 #include "WindowPlacement.h"
 #ifdef Q_OS_MACOS
 #include "macos/AppNap.h"
@@ -874,7 +875,49 @@ int main(int argc, char **argv) {
     std::unique_ptr<QObject> interfaceStyle(style.create());
     if (!interfaceStyle) { qCritical().noquote() << style.errorString(); return 2; }
     engine.rootContext()->setContextProperty("ui", interfaceStyle.get());
-    QQmlComponent component(&engine, QUrl("qrc:/Player.qml"));
+    // Everything is saved by now. The next Player may start at once, even while this one is still cleaning up.
+    const auto quit = [&instance](int code) {
+        instance.reset();
+        Quitting::limit(code);
+        return code;
+    };
+    // A start into History shows its window first. With a file, the video comes first.
+    bool early = !smoke && media.isEmpty() && !args.isSet("settings") && !history.empty();
+#ifdef Q_OS_MACOS
+    if (args.isSet("continue-last")) early = false;
+#endif
+    Startup startup(*window);
+    QQmlComponent component(&engine);
+    component.loadUrl(QUrl("qrc:/Player.qml"), early ? QQmlComponent::Asynchronous : QQmlComponent::PreferSynchronous);
+    // The cards need their folders. Reading those begins before there are cards, but the first picture comes first.
+    bool begun = false;
+    const auto readFolders = [&] {
+        if (begun) return;
+        begun = true;
+        history.setNeedsProgress(tvmaze.needsProgress());
+        history.refresh();
+    };
+    if (early) {
+        QObject::connect(window.get(), &QQuickWindow::frameSwapped, &startup, [&readFolders] { readFolders(); }, Qt::SingleShotConnection);
+        QObject::connect(&startup, &Startup::dropped, &app, [&app](const QUrl &file) { app.open(file); });
+        const auto wanted = [&] {
+#ifdef Q_OS_LINUX
+            // Until the desktop has said whether it's dark, the window could have the wrong color.
+            if (interfaceStyle->property("mode").toInt() == 0 && !linuxAppearance.known()) return false;
+#endif
+            return !app.hasFile();
+        };
+        const auto show = [&] {
+            window->setTitle(QGuiApplication::applicationDisplayName());
+            window->setColor(interfaceStyle->property("background").value<QColor>());
+            shell.showWindow();
+        };
+        if (!startup.open(wanted, show, [&component] { return !component.isLoading(); })) return quit(0);
+        // The rest loads in one go. In the background, each step that needs this thread would wait for the next picture.
+        if (component.isLoading()) component.loadUrl(component.url(), QQmlComponent::PreferSynchronous);
+    }
+    // DesktopMedia comes later: a key that has opened Player only waits for the last video while its folder is being read.
+    readFolders();
     std::unique_ptr<QObject> object(component.create());
     auto *ui = qobject_cast<QQuickItem *>(object.get());
     if (!ui) { qCritical().noquote() << component.errorString(); return 2; }
@@ -915,16 +958,11 @@ int main(int argc, char **argv) {
         player.settledPosition();
         player.save(true);
     });
-    // Everything is saved by now. The next Player may start at once, even while this one is still cleaning up.
-    const auto quit = [&instance](int code) {
-        instance.reset();
-        Quitting::limit(code);
-        return code;
-    };
     if (offscreen) return quit(neverSilent([&] {
         return runSmoke(context, surface, *control, *window, *ui, player, args.value("capture"), soakSeconds, benchmark);
     }));
-    shell.showWindow();
+    if (window->isVisible()) startup.handOver();
+    else shell.showWindow();
     if (args.isSet("settings")) QMetaObject::invokeMethod(ui, "openSettings");
     if (presentationTest) return quit(neverSilent([&] { return runPresentationSmoke(*window, *ui, player); }));
     return quit(app.exec());
