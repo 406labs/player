@@ -25,8 +25,8 @@ inline bool load(const char *engine) {
     const QStringList folders{here.filePath(name)};
     const QString prefix = "ggml-cpu-", suffix = ".dll";
 #else
-    // The build folder, or an installed package's lib/player.
-    const QStringList folders{here.filePath(name), here.filePath("../lib/player/" + name)};
+    // The build folder, or an installed package's engines folder.
+    const QStringList folders{here.filePath(name), here.filePath("../lib/player/engines/" + name)};
     const QString prefix = "libggml-cpu-", suffix = ".so";
 #endif
     searched() = QDir::cleanPath(folders.first());

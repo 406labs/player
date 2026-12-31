@@ -261,11 +261,12 @@ cp "$build/player" "$build/player-whisper" "$build/player-translate" "$deps/bin/
 # On x86-64 each engine brings its ggml libraries and one CPU variant per instruction level.
 engine_cpu=()
 if [[ -d $build/whisper-cpu ]]; then
-    mkdir -p "$app/usr/lib/player"
-    cp "$build"/lib{whisper,whisper-ggml,whisper-ggml-base,llama,translate-ggml,translate-ggml-base}.so "$app/usr/lib/player/"
-    cp -R "$build/whisper-cpu" "$build/translate-cpu" "$app/usr/lib/player/"
-    engine_cpu=(--deploy-deps-only "$app/usr/lib/player" --deploy-deps-only "$app/usr/lib/player/whisper-cpu"
-                --deploy-deps-only "$app/usr/lib/player/translate-cpu")
+    engines=$app/usr/lib/player/engines
+    mkdir -p "$engines"
+    cp "$build"/lib{whisper,whisper-ggml,whisper-ggml-base,llama,translate-ggml,translate-ggml-base}.so "$engines/"
+    cp -R "$build/whisper-cpu" "$build/translate-cpu" "$engines/"
+    engine_cpu=(--deploy-deps-only "$engines" --deploy-deps-only "$engines/whisper-cpu"
+                --deploy-deps-only "$engines/translate-cpu")
 fi
 # The build generates the launcher, which names a build made from source Player Dev.
 entry=("$build"/launcher/*.desktop)

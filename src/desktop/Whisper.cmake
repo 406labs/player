@@ -91,8 +91,8 @@ add_executable(player-whisper WhisperHelper.cpp WhisperProtocol.h)
 target_link_libraries(player-whisper PRIVATE transcription-cues whisper)
 if(PLAYER_GGML_VARIANTS)
     target_compile_definitions(player-whisper PRIVATE PLAYER_GGML_VARIANTS)
-    # The build keeps its own paths, Qt's included. Installing points it at lib/player.
-    set_target_properties(player-whisper PROPERTIES INSTALL_RPATH "$ORIGIN/../lib/player")
+    # The build keeps its own paths, Qt's included. Installing points it at the package's engines.
+    set_target_properties(player-whisper PROPERTIES INSTALL_RPATH "$ORIGIN/../lib/player/engines")
 endif()
 if(BUILD_TESTING)
     add_executable(whisper-helper-tests WhisperHelperTests.cpp)

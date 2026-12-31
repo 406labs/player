@@ -386,13 +386,15 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             list(APPEND engine_libraries
                 "${CMAKE_CURRENT_BINARY_DIR}/${CMAKE_SHARED_LIBRARY_PREFIX}${library}${CMAKE_SHARED_LIBRARY_SUFFIX}")
         endforeach()
-        install(FILES ${engine_libraries} DESTINATION lib/player)
+        # One level below lib/player, so CPack doesn't treat them as system libraries and add
+        # ldconfig scripts that the update rehearsal's isolated dpkg root can't run.
+        install(FILES ${engine_libraries} DESTINATION lib/player/engines)
         install(DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/whisper-cpu" "${CMAKE_CURRENT_BINARY_DIR}/translate-cpu"
-            DESTINATION lib/player)
+            DESTINATION lib/player/engines)
         # The translation helper is copied as a plain file, so swap its build paths, Qt's among
         # them, for the package's own.
         install(CODE [=[file(RPATH_SET FILE "$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}/bin/player-translate"
-            NEW_RPATH "$ORIGIN/../lib/player")]=])
+            NEW_RPATH "$ORIGIN/../lib/player/engines")]=])
     endif()
     # The in-app updater uses dpkg and cannot fetch a new font dependency.
     # Both Linux packages carry the regular face from the build host.
