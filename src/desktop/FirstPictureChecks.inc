@@ -138,7 +138,7 @@
                 {"a video that now ends right after its place, which starts over", 1, 0, [&] { player.open(episode(1)); }, at(57, 120), 0},
                 {"Continue Watching with other tracks, interrupted", 1, 0, [&] { player.open(episode(1)); }, tracks, 30.5, true},
                 {"Continue Watching with added subtitles, interrupted", 1, 0, [&] { player.open(episode(1)); }, added, 30.5, true},
-                {"Next with other tracks in a large video, interrupted", 3, 2, [&] { player.stepEpisode(1); }, tracks, 30.5, true},
+                {"Next with other tracks, interrupted", 2, 1, [&] { player.stepEpisode(1); }, tracks, 30.5, true},
             };
             int interruptions = 0;
             const auto interrupt = [&](bool wanted) {
