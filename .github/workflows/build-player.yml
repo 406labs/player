@@ -138,6 +138,23 @@ jobs:
               test -s /usr/share/thumbnailers/player-audio.thumbnailer
               python3 -B linux/test_emblem.py /usr/share/applications/player.desktop /usr/share/nautilus-python/extensions
               PLAYER_QT_SOAK_SECONDS="$INSTALLED_SOAK" xvfb-run -a bash smoke.sh /usr/bin/player
+              # With only a software Vulkan device, both helpers load their GPU code but choose
+              # the processor. Playback has finished, so Lavapipe cannot affect it.
+              if [ "$(uname -m)" = x86_64 ]; then
+                test -d /usr/lib/player/engines/whisper-gpu
+                apt-get install -y --no-install-recommends mesa-vulkan-drivers vulkan-tools
+                VK_DRIVER_FILES=$(ls /usr/share/vulkan/icd.d/lvp_icd.*.json)
+                export VK_DRIVER_FILES
+                vulkaninfo --summary | tee /tmp/vulkan.txt
+                grep -q PHYSICAL_DEVICE_TYPE_CPU /tmp/vulkan.txt
+                for helper in player-whisper player-translate; do
+                  version=$(/usr/bin/$helper --version 2>&1)
+                  echo "$version"
+                  grep -qF "; GPU: none)" <<<"$version"
+                  if grep -E "failed to load .*-gpu" <<<"$version"; then exit 1; fi
+                done
+                unset VK_DRIVER_FILES
+              fi
               apt-get remove -y player
               test ! -e /usr/bin/player
               test ! -e /usr/bin/player-audio-thumbnailer
@@ -176,6 +193,18 @@ jobs:
       - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
         if: steps.msys2.outcome == 'failure'
         with: *msys2
+      # The checks must use the Vulkan loader beside Player, as on a computer without one.
+      - name: Move away the system's Vulkan loader
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $loader = Join-Path $env:SystemRoot System32\vulkan-1.dll
+          if (Test-Path $loader) {
+            "Moving $loader away"
+            takeown /f $loader | Out-Null
+            icacls $loader /grant "*S-1-5-32-544:F" | Out-Null
+            Rename-Item $loader vulkan-1.dll.player-ci
+          } else { "System32 has no vulkan-1.dll" }
       - name: Qualify Windows ZIP
         if: runner.os == 'Windows'
         shell: msys2 {0}

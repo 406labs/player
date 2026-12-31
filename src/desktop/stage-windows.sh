@@ -85,8 +85,20 @@ if [[ -n ${PLAYER_QT_WINDOWS_CERT_SHA1:-} ]]; then
         MSYS2_ARG_CONV_EXCL='*' signtool.exe verify /pa "$path"
     done
 fi
-PATH="/c/Windows/System32:/c/Windows" "$dir/player-whisper.exe" --version | grep -F "(CPU: "
-PATH="/c/Windows/System32:/c/Windows" "$dir/player-translate.exe" --version | grep -F "(CPU: "
+# The GPU code and playback load the Vulkan loader beside Player. A copy in System32 would hide
+# one missing from the package, so CI moves that copy away before these checks.
+if [[ -f /c/Windows/System32/vulkan-1.dll ]]; then echo "System32 has vulkan-1.dll"; else echo "System32 has no vulkan-1.dll"; fi
+if [[ -d $dir/whisper-gpu ]]; then
+    "$bin/llvm-objdump.exe" -p "$dir"/whisper-gpu/*.dll "$dir"/translate-gpu/*.dll | grep -qi 'DLL Name: vulkan-1\.dll'
+    test -f "$dir/vulkan-1.dll" || { echo "vulkan-1.dll isn't beside Player" >&2; exit 1; }
+fi
+for helper in player-whisper player-translate; do
+    version=$(PATH="/c/Windows/System32:/c/Windows" "$dir/$helper.exe" --version 2>&1)
+    echo "$version"
+    grep -qF "(CPU: " <<<"$version"
+    # The GPU code may find no device, but it must load.
+    if grep -E 'failed to load .*-gpu' <<<"$version"; then exit 1; fi
+done
 cat > "$out/test-player" <<'RUN'
 #!/usr/bin/bash
 cd "$(dirname "$0")"

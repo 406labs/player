@@ -302,8 +302,7 @@ if [[ -d $build/whisper-cpu ]]; then
     cp -R "$build/whisper-cpu" "$build/translate-cpu" "$engines/"
     engine_cpu=(--deploy-deps-only "$engines" --deploy-deps-only "$engines/whisper-cpu"
                 --deploy-deps-only "$engines/translate-cpu")
-    # The GPU code needs only the engines' libraries and the system's Vulkan loader, which has
-    # to match the system's graphics drivers. So its dependencies aren't deployed.
+    # The GPU code needs only the engines' libraries and the system's Vulkan loader.
     if [[ -d $build/whisper-gpu ]]; then
         cp -R "$build/whisper-gpu" "$build/translate-gpu" "$engines/"
     fi
@@ -347,7 +346,9 @@ while read -r directory; do arguments+=(--deploy-deps-only "$directory"); done \
 lib=/usr/lib/$multiarch
 APPIMAGE_EXTRACT_AND_RUN=1 "$work/linuxdeploy" --appdir "$app" --deploy-deps-only "$app/usr/bin" "${arguments[@]}" "${engine_cpu[@]}" \
     --library "$lib/libssl.so.3" --library "$lib/libcrypto.so.3" \
-    --library "$lib/libjack.so.0" --library "$lib/libusb-1.0.so.0"
+    --library "$lib/libjack.so.0" --library "$lib/libusb-1.0.so.0" --exclude-library 'libvulkan.so*'
+# The GPU code uses the system's Vulkan loader, which matches its graphics drivers.
+if find "$app" -name 'libvulkan.so*' | grep .; then echo "The AppImage must not bring a Vulkan loader" >&2; exit 1; fi
 # Each helper must still find its engine and load a CPU variant after linuxdeploy moved things.
 "$app/usr/bin/player-whisper" --version | grep -F "(CPU: "
 "$app/usr/bin/player-translate" --version | grep -F "(CPU: "
