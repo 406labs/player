@@ -83,8 +83,9 @@
                 QFile file;
                 qint64 furthest = 0;
             };
-            static std::atomic<bool> seekBegan, readWaits, readWaited;
-            seekBegan = true;
+            static std::atomic<int> seeksToCome;
+            static std::atomic<bool> readWaits, readTooEarly;
+            seeksToCome = 0;
             const auto path = QFileInfo(QFileInfo(originalFile).dir().filePath("Tracks/One keyframe.mkv")).canonicalFilePath();
             mpv_stream_cb_add_ro(player.handle(), "waiting", nullptr, [](void *, char *address, mpv_stream_cb_info *info) -> int {
                 auto reads = std::make_unique<Reads>();
@@ -94,11 +95,11 @@
                 info->read_fn = [](void *cookie, char *data, uint64_t size) -> int64_t {
                     auto &[file, furthest] = *static_cast<Reads *>(cookie);
                     const qint64 start = file.pos();
-                    if (start < furthest && !seekBegan) {
+                    if (start < furthest && seeksToCome > 0) {
                         readWaits = true;
-                        for (const QDeadlineTimer limit(5000); !seekBegan && !limit.hasExpired();) QThread::msleep(1);
+                        for (const QDeadlineTimer limit(5000); seeksToCome > 0 && !limit.hasExpired();) QThread::msleep(1);
                         readWaits = false;
-                        if (seekBegan) readWaited = true;
+                        if (seeksToCome > 0) readTooEarly = true;
                     }
                     const qint64 count = file.read(data, qint64(size));
                     // A look at the index, at the end of the file, doesn't count.
@@ -119,19 +120,20 @@
                 for (;;) {
                     const auto *event = mpv_wait_event(watcher.get(), 0);
                     if (event->event_id == MPV_EVENT_NONE || event->event_id == MPV_EVENT_SHUTDOWN) return;
-                    if (event->event_id == MPV_EVENT_SEEK) seekBegan = true;
+                    if (event->event_id == MPV_EVENT_SEEK && seeksToCome > 0) --seeksToCome;
                     if (event->event_id != MPV_EVENT_HOOK) continue;
                     mpv_set_property_string(watcher.get(), "stream-open-filename", ("waiting://" + path.toUtf8()).constData());
                     mpv_hook_continue(watcher.get(), static_cast<mpv_event_hook *>(event->data)->id);
                 }
             };
-            const auto beforeTrackChange = [&] {
+            const auto beforeTrackChange = [&](int seeks) {
                 watch();
-                seekBegan = readWaited = false;
+                readTooEarly = false;
+                seeksToCome = seeks;
             };
             const auto arrivedInTime = [&] {
-                if (readWaited) return true;
-                qCritical("FAIL mpv was reading the file again when the seek began");
+                if (!readTooEarly && seeksToCome == 0) return true;
+                qCritical("FAIL the seek began before mpv had read the file again");
                 return false;
             };
             const auto track = [&](int index) { return player.subtitleTracks.at(index).toMap(); };
@@ -156,7 +158,7 @@
             if (!until("a video with one keyframe opens where it was asked to", [&] { return shows(50, 53); })) return false;
             for (int i = 0; i < 4; ++i) {
                 const double place = i % 2 ? 50 : 41;
-                beforeTrackChange();
+                beforeTrackChange(1);
                 choose(track(1)["selected"].toBool() ? 0 : 1);
                 if (!until("mpv reads the file again after a track change", [&] { return readWaits.load(); })) return false;
                 player.seek(place);
@@ -165,7 +167,7 @@
             player.togglePause();
             player.seek(45);
             if (!until("the video is paused before a step back", [&] { return player.paused && shows(45, 45.1); })) return false;
-            beforeTrackChange();
+            beforeTrackChange(1);
             choose(track(1)["selected"].toBool() ? 0 : 1);
             if (!until("mpv reads the file again after a track change", [&] { return readWaits.load(); })) return false;
             player.findChild<Navigation *>()->frame(-1);
@@ -186,7 +188,9 @@
                     return false;
                 }
                 if (i == 4) break;
-                beforeTrackChange();
+                // mpv goes to the saved place by itself as it opens the file. Only then does Player change the track, and
+                // its own seek there is the second one.
+                beforeTrackChange(2);
                 player.open(path);
                 if (!until("a video with another subtitle track continues at its saved place", [&] {
                         return shows(place, place + 3) && track(1)["selected"].toBool();
