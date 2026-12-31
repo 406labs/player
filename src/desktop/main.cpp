@@ -693,6 +693,9 @@ int main(int argc, char **argv) {
     player.attachTVmaze(tvmaze);
     // A shorter minute for trying the sleep timer without waiting.
     if (const int minute = qEnvironmentVariableIntValue("PLAYER_QT_SLEEP_MINUTE_MS"); minute > 0) player.sleep.setMinute(minute);
+    // A drive that takes this long to answer about each file, for trying what Player shows meanwhile.
+    if (const int delay = qEnvironmentVariableIntValue("PLAYER_QT_DRIVE_DELAY_MS"); delay > 0)
+        DriveQuestion::asking = [delay] { QThread::msleep(delay); };
     OnlineSubtitles onlineSubs(player, smoke);
     Preferences preferences(player);
     FinderTracking finder(player, smoke);

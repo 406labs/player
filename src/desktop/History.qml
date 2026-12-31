@@ -11,6 +11,8 @@ Rectangle {
     required property string checkStatus
     // A file Player can open is being dragged over the window.
     property bool dragging: false
+    // Says which file is opening, once that takes long.
+    required property string opening
     // The model knows before the rows load, so opening a full History never flashes the empty one.
     readonly property bool empty: visible && historyModel.empty
     function takeFocus() { emptyScreen.item ? emptyScreen.item.takeFocus() : search.forceActiveFocus() }
@@ -309,7 +311,9 @@ Rectangle {
         id: cards
         objectName: "historyList"
         visible: !historyModel.empty
-        anchors { top: notice.bottom; bottom: parent.bottom; left: parent.left; right: parent.right }
+        // The list ends above this notice, which can stay for long.
+        anchors { top: notice.bottom; bottom: opening.visible ? opening.top : parent.bottom; left: parent.left; right: parent.right }
+        anchors.bottomMargin: opening.visible ? 8 : 0
         clip: true; contentWidth: width; contentHeight: page.height
         flickableDirection: Flickable.VerticalFlick
         ScrollBar.vertical: ScrollBar { width: 7 }
@@ -465,11 +469,11 @@ Rectangle {
     }
     Loader {
         id: emptyScreen
-        anchors.fill: cards
+        anchors { top: cards.top; bottom: parent.bottom; left: parent.left; right: parent.right }
         active: home.empty
         sourceComponent: EmptyHistory {
             dragging: home.dragging
-            reserved: removal.visible ? removal.height + removal.anchors.bottomMargin : 0
+            reserved: opening.visible ? home.height - opening.y : removal.visible ? home.height - removal.y : 0
             onOpenRequested: playback.chooseFile()
         }
         onLoaded: if (!home.modalOpen) item.takeFocus()
@@ -844,6 +848,22 @@ Rectangle {
                 onOptions: entry => home.showOptions(entry)
             }
             Rectangle { anchors.fill: parent; radius: parent.radius; color: "transparent"; border.color: ui.surface(.13) }
+        }
+    }
+    Rectangle {
+        id: opening
+        objectName: "historyOpening"
+        visible: home.opening.length > 0
+        anchors { horizontalCenter: parent.horizontalCenter; bottom: removal.visible ? removal.top : parent.bottom }
+        anchors.bottomMargin: removal.visible ? 8 : removal.anchors.bottomMargin
+        width: Math.min(home.width - 24, openingText.implicitWidth + 32)
+        height: removal.height
+        radius: 12; color: ui.panel; border.color: ui.track
+        Text {
+            id: openingText
+            anchors { left: parent.left; right: parent.right; margins: 16; verticalCenter: parent.verticalCenter }
+            text: home.opening; textFormat: Text.PlainText; elide: Text.ElideMiddle
+            color: ui.text; font.pixelSize: 13
         }
     }
     Rectangle {
