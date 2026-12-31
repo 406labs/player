@@ -291,7 +291,7 @@ The new track appears in the picker with a name that says how it was made, such 
 
 Starting from audio adds two choices:
 
-- **Spoken language.** **Auto · Multi-language** writes each scene in the language people speak there. It starts with the track’s language tag or, without one, samples the audio, and only asks if it can’t identify any language. Player listens a second time to the parts in another language, so such a video takes longer. Choose a language to have everything written in that one.
+- **Spoken language.** **Auto · Multi-language** writes each scene in the language people speak there. It starts with the track’s language tag or, without one, samples the audio, and only asks if it can’t identify any language. Player listens a second time to a video with several languages, so it takes longer. If you wanted English and only some scenes are in Spanish, Player also makes a track with those scenes translated. When that needs a download first, the result offers **Translate the rest…** instead. Choose a language to have everything written in that one.
 - **Recommended** or **Faster.** Faster needs less memory and makes more mistakes.
 
 For subtitles without a language tag, **Written in** lets you say which language they’re in. With the [language detector](#models), Player reads them and shows what it found, for example **Auto · Spanish detected**. Choose a language yourself if that’s wrong. If Player isn’t sure, it asks you before it starts.

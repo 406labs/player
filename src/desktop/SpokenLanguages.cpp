@@ -9,6 +9,8 @@ namespace {
 constexpr int samplesPerMs = 16, frame = 50, pause = 1000, window = 28000;
 // Another language gets a closer look from here on.
 constexpr float hint = .05f;
+// One that's known gets it from here on, because a window can have just one line of it.
+constexpr float trace = .001f;
 constexpr int looks = 8;
 // How sure a piece has to be, for a language nobody has heard yet and for one that's known.
 constexpr float certain = .8f, clear = .7f;
@@ -22,6 +24,13 @@ float chance(const Chances &heard, int language) { return size_t(language) < hea
 // Without speech, a model still names its favorite language. That one needs more to count.
 bool heardIn(const Piece &piece, int language, float limit, const Chances &silence) {
     return chance(piece.heard, language) >= 1 - (1 - limit) * (1 - chance(silence, language));
+}
+
+// The likeliest language besides the main one.
+float strongest(const Piece &window, int main) {
+    float result = 0;
+    for (int i = 0; i < int(window.heard.size()); ++i) if (i != main) result = std::max(result, chance(window.heard, i));
+    return result;
 }
 
 // How loud each frame is, in decibels.
@@ -76,8 +85,7 @@ Pieces cut(const std::vector<float> &audio, Size size) {
 QList<int> doubtful(const Pieces &windows, int main) {
     QMap<int, float> doubt;
     for (int i = 0; i < windows.size(); ++i) {
-        float rival = 0;
-        for (int j = 0; j < int(windows[i].heard.size()); ++j) if (j != main) rival = std::max(rival, chance(windows[i].heard, j));
+        const float rival = strongest(windows[i], main);
         // Speech leaves hardly a chance for a third language. Music and noise do.
         if (rival >= hint) doubt[i] = rival / (1.01f - rival - chance(windows[i].heard, main));
     }
@@ -99,6 +107,17 @@ QList<int> accepted(const Pieces &pieces, int main, const Chances &silence) {
     return result;
 }
 
+bool possible(const Piece &piece, const Pieces &windows, int main, const QList<int> &languages) {
+    bool sure = false;
+    for (const auto &window : windows) {
+        if (window.end <= piece.start || window.start >= piece.end) continue;
+        if (window.heard.empty() || strongest(window, main) >= hint ||
+            std::any_of(languages.cbegin(), languages.cend(), [&](int language) { return chance(window.heard, language) >= trace; })) return true;
+        sure = true;
+    }
+    return !sure;
+}
+
 Parts follow(const Pieces &pieces, const QList<int> &languages, const Chances &silence) {
     // The likeliest sequence of languages. Every change has a price, and a piece that isn't clear
     // goes with its neighbors, or else with the main language.
@@ -109,13 +128,14 @@ Parts follow(const Pieces &pieces, const QList<int> &languages, const Chances &s
     for (const auto &piece : pieces) {
         const auto top = leader();
         const float other = best[top] - change;
+        const auto likely = [&](size_t i) { return piece.heard.empty() ? float(i == 0) : chance(piece.heard, languages[qsizetype(i)]); };
         // The main language is what silence belongs to anyway.
-        bool known = chance(piece.heard, languages.first()) >= clear;
+        bool known = likely(0) >= clear;
         for (size_t i = 1; i < count; ++i) known |= heardIn(piece, languages[qsizetype(i)], clear, silence);
         std::vector<size_t> from(count);
         for (size_t i = 0; i < count; ++i) {
             from[i] = best[i] >= other ? i : top;
-            best[i] = std::max(best[i], other) + (known ? std::log(std::max(chance(piece.heard, languages[qsizetype(i)]), least)) : i ? -lean : 0);
+            best[i] = std::max(best[i], other) + (known ? std::log(std::max(likely(i), least)) : i ? -lean : 0);
         }
         before.push_back(std::move(from));
     }

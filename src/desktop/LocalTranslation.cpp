@@ -251,8 +251,8 @@ void LocalTranslation::translate(const QByteArray &source) {
         else if (process->events.family != family || process->events.digest != job->model.sha) stop(helperError("changed"));
         else finish();
     });
-    // With several languages, the model has to see for itself.
-    const auto from = job->from == "auto" || !job->others.isEmpty() ? QString() : name(job->from);
+    // With several languages, or one it isn't made for, the model has to see for itself.
+    const auto from = translationCodes().contains(job->from) && job->others.isEmpty() ? name(job->from) : QString();
     process->run(helper, {{"action", "translate"}, {"model", job->model.path}, {"family", model.family},
                           {"digest", QString::fromLatin1(job->model.sha)}, {"bytes", model.bytes},
                           {"tuning", model.tuning}, {"from", from},

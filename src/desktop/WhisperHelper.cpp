@@ -283,7 +283,7 @@ SpokenLanguages::Parts listen(whisper_context *context, const std::vector<float>
     auto pieces = cut(audio, fine);
     for (auto &piece : pieces) {
         report(piece.start, pieces.last().end);
-        ear.hear(piece);
+        if (possible(piece, windows, main, languages)) ear.hear(piece);
     }
     // There can be more than one, and the main one is only what the video says or a few samples.
     for (const int language : accepted(pieces, main, ear.silence)) if (!languages.contains(language)) languages << language;

@@ -68,6 +68,14 @@ int doubts() {
     CHECK(doubtful(heard({{.99f, .01f, 0}}), es) == QList<int>{0});
     // A concert can sound like anything. That costs no more than a short video.
     CHECK(doubtful(heard(QList<std::vector<float>>(500, {.5f, .3f, .2f})), en).size() == 8);
+
+    // With Spanish found, one line of it is enough to listen again, and so is another language that's clear.
+    const Pieces windows{{0, 30000, {.98f, .02f, 0}}, {30000, 58000, {.9995f, .0005f, 0}}, {58000, 88000, {.9f, 0, .1f}}, {88000, 90000, {}}};
+    const auto worth = [&](int start, int end, const QList<int> &found) { return possible({start, end}, windows, en, found); };
+    CHECK(worth(1000, 4000, {es}) && !worth(1000, 4000, {ja}) && !worth(31000, 34000, {es}) && !worth(31000, 34000, {es, ja}));
+    CHECK(worth(29000, 32000, {es}) && worth(60000, 63000, {es}) && worth(57000, 59000, {es}));
+    // Nobody knows about these.
+    CHECK(worth(88000, 90000, {ja}) && worth(90000, 93000, {ja}));
     return 0;
 }
 
@@ -104,6 +112,8 @@ int languages() {
     // A language that wasn't accepted changes nothing.
     CHECK(spelled(follow(heard({english, japanese, spanish, spanish}), {en, es})) == "0-10:0 10-20:1");
     CHECK(spelled(follow(heard({unclear, unclear}), {en, es})) == "0-10:0");
+    // Where nobody listened again, it's the main language.
+    CHECK(spelled(follow(heard({spanish, {}, spanish}), {en, es})) == "0-5:1 5-10:0 10-15:1");
     // The language in the file can be wrong.
     CHECK(spelled(follow(heard({japanese, japanese, unclear}), {en, ja})) == "0-15:2");
     return 0;

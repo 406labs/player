@@ -31,7 +31,11 @@ QList<int> doubtful(const Pieces &windows, int main);
 // The other languages that are really spoken: neighboring pieces are sure of them. A model names a
 // language even in silence, so it has to be surer than that.
 QList<int> accepted(const Pieces &pieces, int main, const Chances &silence);
-// Which language is spoken when. The first one is the main language.
+// Whether a piece can be in one of these languages, or in one that nobody has found yet. Where every
+// window it's in is sure that it can't, listening again would only take time.
+bool possible(const Piece &piece, const Pieces &windows, int main, const QList<int> &languages);
+// Which language is spoken when. The first one is the main language, and also what a piece is in when
+// nobody has listened to it.
 Parts follow(const Pieces &pieces, const QList<int> &languages, const Chances &silence);
 // The words that were said in this time. A line that goes beyond it is cut between two words.
 Segments clip(const Segments &lines, int start, int end);
