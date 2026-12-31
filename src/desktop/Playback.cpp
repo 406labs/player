@@ -1689,7 +1689,7 @@ void Playback::uncueNext() {
     if (!next) return;
     if (next->fading) filter(*active, "remove", "@fadeout");
     following.drop();
-    next->cueing = next->sought = next->cued = next->fading = next->ready = false;
+    next->cueing = next->sought = next->cued = next->fading = false;
 }
 void Playback::dropNext() {
     following.drop();
@@ -1713,6 +1713,10 @@ bool Playback::endKnown() {
     mpv_free_node_contents(&state);
     return endFound = reached.value_or(true);
 }
+bool Playback::blendHeld() const {
+    // Previous and Next wait for the folder. Don't start another track meanwhile.
+    return stepping || paused || scrubbing || holding || seekInProgress() || duration <= 0;
+}
 void Playback::updateBlend() {
     if (!loaded || hasVideo || completed) return;
     // mpv reports the end of a track before its last sound is heard. Ending the blend
@@ -1721,8 +1725,7 @@ void Playback::updateBlend() {
     // The sleep timer's last file, or its fade, never blends into another track, and another
     // track would end the loop, or a mark waiting for its end.
     if (!crossfade || completionPolicy() != "always" || clipEditing || sleepFade || sleep.stopsAfterThisFile() || abLoop.active() || opening()) { dropNext(); return; }
-    // Previous and Next wait for the folder. Don't start another track meanwhile.
-    if (stepping || paused || scrubbing || holding || seekInProgress() || duration <= 0) return;
+    if (blendHeld()) return;
     constexpr double lead = 10;
     const double left = duration - position;
     const double longest = qMin(double(crossfade), (duration - startedAt) / 2);
@@ -1740,6 +1743,8 @@ void Playback::updateBlend() {
     if (!next->loaded || (next->cueing && !next->cued)) return;
     // The fades need the real end, not an estimate that mpv corrects later.
     if (!endKnown()) return;
+    // Its drive takes too long to say whether the file is still there. Playing on finds what follows then.
+    if (following.waiting() && left < next->length - .5) { dropNext(); noBlend = true; return; }
     // A correction to the duration or a late start needs other fades.
     if (!next->cued || next->setting != crossfade || std::abs(next->ending - duration) > .1 || left < next->length - .5) {
         cueNext(left);
@@ -1754,15 +1759,16 @@ void Playback::updateBlend() {
             return;
         }
         next->fading = fadeLast(*active, "@fadeout", Crossfade::fadeOut(duration - next->length, next->length, next->linear));
-        if (!next->fading) { dropNext(); noBlend = true; return; }
-        // The file can disappear while it waits.
-        following.ask([path = next->file.path] { return QFileInfo(path).isReadable(); }, [this](bool there) { next->ready = there; });
+        if (!next->fading) { dropNext(); noBlend = true; }
         return;
     }
-    if (left > next->length) return;
-    // Playing on finds what follows then.
-    if (!next->ready) { dropNext(); noBlend = true; return; }
-    startBlend();
+    if (left > next->length || following.waiting()) return;
+    // The file can disappear while it waits, so this is asked last. Playing on finds what follows then.
+    following.ask([path = next->file.path] { return QFileInfo(path).isReadable(); }, [this](bool there) {
+        if (!there) { dropNext(); noBlend = true; }
+        // It's asked again if playback was held or moved back before a late answer.
+        else if (!blendHeld() && duration - position <= next->length) startBlend();
+    });
 }
 void Playback::startBlend() {
     const Next incoming = *std::exchange(next, std::nullopt);

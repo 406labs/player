@@ -279,8 +279,8 @@ private:
         double margin = .6;
         // A cue is ready once the seek it sent has begun and playback restarted after it.
         bool loaded = false, cueing = false, sought = false, cued = false;
-        // Whether the current track has its fade out, and whether the file was still there after that.
-        bool fading = false, ready = false;
+        // Whether the current track has its fade out.
+        bool fading = false;
     };
     struct Tracks {
         QByteArray selection;
@@ -316,6 +316,7 @@ private:
     void cueNext(double left);
     void uncueNext();
     void dropNext();
+    bool blendHeld() const;
     void updateBlend();
     bool endKnown();
     bool endFound = false, estimatedLength = false;

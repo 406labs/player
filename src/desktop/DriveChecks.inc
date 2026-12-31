@@ -205,6 +205,26 @@
                 return false;
             player.open(episode(3));
             if (!until("the drawer closes for another file", [&] { return playing(episode(3)) && !root.property("showEpisodes").toBool(); })) return false;
+            // A song never blends into the next one while its drive doesn't say that it's still there.
+            settings->setProperty("crossfade", 2);
+            const auto first = drive + "/Songs/1.flac";
+            const auto fades = [&](const char *name) {
+                char *value = mpv_get_property_string(player.handle(), "af");
+                const auto found = QByteArray(value).contains(name);
+                mpv_free(value);
+                return found;
+            };
+            player.open(first);
+            if (!until("the next song waits for its turn", [&] { return playing(first) && fades("fadeout"); })) return false;
+            silent = true;
+            if (!until("a song plays on at full level when the drive of the next one stops answering", [&] {
+                return player.path() == first && player.position > 3 && player.audibleHandles().size() == 1 && !fades("fade");
+            })) return false;
+            silent = false;
+            if (!until("the next song follows once its drive answers", [&] { return playing(drive + "/Songs/2.flac"); })) return false;
+            settings->setProperty("crossfade", 0);
+            player.open(episode(3));
+            if (!until("a video plays again after the songs", [&] { return playing(episode(3)); })) return false;
             // What is dragged over the window only counts as playable once its drive says so.
             silent = true;
             player.lookAtDragged({QUrl::fromLocalFile(episode(1))});
