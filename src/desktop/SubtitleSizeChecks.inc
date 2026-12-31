@@ -192,6 +192,12 @@
                     const auto box = line(still);
                     const double scale = number("sub-scale");
                     steady = true;
+                    // mpv makes the file first and fills it afterwards. It's complete once Player says so.
+                    int complete = 0;
+                    QObject finished;
+                    QObject::connect(&player, &Playback::indicatorRequested, &finished, [&](const QString &symbol) {
+                        if (symbol == "camera") ++complete;
+                    });
                     for (int i = 0; i < count; ++i) player.saveScreenshot(shots.path(), true);
                     if (meanwhile) meanwhile();
                     QElapsedTimer after;
@@ -200,7 +206,7 @@
                             const auto now = capture().copy(area);
                             steady = steady && (player.paused ? now == still : line(now) == box);
                         }
-                        if (files().size() < before.size() + count || player.pictureHeld) return false;
+                        if (complete < count || player.pictureHeld) return false;
                         if (!after.isValid()) after.start();
                         return after.elapsed() > 200;
                     })) return false;
@@ -208,12 +214,17 @@
                         qCritical().noquote() << "FAIL the screen stays the same:" << what << steady << scale << number("sub-scale");
                         return false;
                     }
-                    for (const auto &file : files()) {
+                    const auto now = files();
+                    if (now.size() != before.size() + count) {
+                        qCritical().noquote() << "FAIL a file for every screenshot:" << what << before.size() << now.size();
+                        return false;
+                    }
+                    for (const auto &file : now) {
                         if (before.contains(file)) continue;
                         const QImage image(shots.filePath(file));
                         if (expected.isNull()) expected = image;
                         if (image.isNull() || image != expected) {
-                            qCritical().noquote() << "FAIL the saved picture is the same:" << what << line(image) << line(expected);
+                            qCritical().noquote() << "FAIL the saved picture is the same:" << what << image.size() << line(image) << line(expected);
                             return false;
                         }
                     }
