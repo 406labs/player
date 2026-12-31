@@ -213,7 +213,13 @@ for number in 1 2; do
 done
 ffmpeg -nostdin -loglevel error -i "$tmp/Episode 2.mkv" -i "$tmp/Dual/english.srt" \
   -map 0:v -map 0:a:0 -map 1:s -metadata:s:s:0 language=eng -disposition:s:0 default -c:v copy -c:a copy -c:s srt "$tmp/Dual/Episodes/Episode 3.mkv"
-rm "$tmp/Dual/english.srt" "$tmp/Dual/spanish1.srt" "$tmp/Dual/spanish2.srt"
+# A short cue, then one that nearly fills a row at size 80 in 1280×720, and may wrap with some fonts.
+mkdir -p "$tmp/Dual/Wrap"
+printf '1\n00:00:00,000 --> 00:00:05,000\nWait for me.\n\n2\n00:00:05,000 --> 00:00:12,000\nWill you still be here when I come back?\n' > "$tmp/Dual/wrap.srt"
+ffmpeg -nostdin -loglevel error -i "$tmp/Episode 2.mkv" -i "$tmp/Dual/english.srt" -i "$tmp/Dual/wrap.srt" \
+  -map 0:v -map 0:a:0 -map 1:s -map 2:s -metadata:s:s:0 language=eng -metadata:s:s:1 language=spa -disposition:s:0 default \
+  -c:v copy -c:a copy -c:s srt "$tmp/Dual/Wrap/Wait.mkv"
+rm "$tmp/Dual/english.srt" "$tmp/Dual/spanish1.srt" "$tmp/Dual/spanish2.srt" "$tmp/Dual/wrap.srt"
 awk -v main="$tmp/Dual/main.srt" -v late="$tmp/Dual/Late/Show.es.srt" -v expr="$tmp/dual-expr.txt" 'function stamp(s) {
     return sprintf("%02d:%02d:%02d,%03d", int(s / 3600), int(s / 60) % 60, int(s) % 60, int((s - int(s)) * 1000))
   }

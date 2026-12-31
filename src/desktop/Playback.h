@@ -255,8 +255,6 @@ signals:
     void subtitleTimingChanged();
     // mpv's subtitle speed, which also applies to the second subtitle.
     void subtitleSpeedChanged();
-    // The second subtitle's text on screen, empty between its lines.
-    void secondLineChanged(const QString &text);
     void subtitleChosen();
     // Another second subtitle, or none, was set. It counts at once, even while mpv has yet to answer earlier requests.
     void secondChosen();

@@ -112,7 +112,7 @@
             }
             if (!until("choosing Spanish shows it at the top with English at the bottom", [&] {
                 return !tools->property("visible").toBool() && player.secondSubtitleId() == trackId("spa")
-                    && mpvTrack("secondary-sid").toInt() == trackId("spa") && mpvTrack("sid").toInt() == trackId("eng")
+                    && mpvTrack("secondary-sid") != "no" && mpvTrack("sid").toInt() == trackId("eng")
                     && whiteRows(0, .3) > 30 && whiteRows(.7, 1) > 30;
             })) {
                 qCritical() << "Tracks" << tools->property("visible") << player.secondSubtitleId() << mpvTrack("secondary-sid") << mpvTrack("sid")
@@ -139,57 +139,88 @@
                 }
                 return -1.;
             };
-            // About as far from the top as the main line is from the bottom, 4.4 to 4.9% on mpv 0.42.
-            const auto clearOfEdge = [&] {
+            // The last row of the main line, in the lower half.
+            const auto lastRow = [&] {
+                const auto im = capture();
                 const auto area = video->mapRectToScene(video->boundingRect());
-                const double gap = (firstRow() - area.top()) / area.height();
-                return mpvNumber("secondary-sub-pos") > 0 && gap > .035 && gap < .07;
+                for (int y = int(area.bottom()) - 1; y > int(area.top() + area.height() / 2); --y) {
+                    int white = 0;
+                    for (int x = int(area.left()); x < int(area.right()); x += 2) {
+                        const auto pixel = im.pixelColor(x, y);
+                        if (pixel.red() > 220 && pixel.green() > 220 && pixel.blue() > 220) ++white;
+                    }
+                    if (white >= 3) return double(y);
+                }
+                return -1.;
             };
-            // Below the band notices use while the controls show: 48 px in picture in picture, 28 in a window.
-            const auto belowControls = [&] {
-                const double band = root.property("compact").toBool() ? 48 : 28;
-                return qualityPrefs->property("topClearance").toDouble() > 0 && firstRow() >= band;
+            // The top line's first row is about as far from the top as the main line is from the bottom, 4.6% in mpv. mpv
+            // draws the top line on the picture and the main line on the whole view, so bars above and below the picture
+            // count for a little.
+            const auto balanced = [&] {
+                const auto area = video->mapRectToScene(video->boundingRect());
+                const double top = (firstRow() - area.top()) / area.height(), bottom = (area.bottom() - 1 - lastRow()) / area.height();
+                return firstRow() >= 0 && lastRow() >= 0 && top > .03 && top < .09 && std::abs(top - bottom) < .025;
+            };
+            const auto gaps = [&] {
+                const auto area = video->mapRectToScene(video->boundingRect());
+                return QString("first row %1, last row %2, view %3 to %4").arg(firstRow()).arg(lastRow()).arg(area.top()).arg(area.bottom());
             };
             const auto showControls = [&](bool shown) { root.setProperty("controlsIdle", !shown); };
-            showControls(false);
-            if (!until("with the controls hidden, both rows of the top line keep a margin from the top", clearOfEdge)) {
-                qCritical() << "First row" << firstRow() << "of" << video->height() << "at" << mpvNumber("secondary-sub-pos");
+            // The first row stays put while the controls slide in, and only the main line rises above them.
+            const auto stillWithControls = [&](const char *name) {
+                showControls(false);
+                double hidden = -1;
+                if (!until("the controls hide", [&] {
+                    hidden = firstRow();
+                    return rail->property("reveal").toDouble() == 0 && hidden >= 0;
+                })) return false;
+                showControls(true);
+                if (!until(name, [&] { return rail->property("reveal").toDouble() == 1 && std::abs(firstRow() - hidden) <= 1; })) {
+                    qCritical() << "First row" << firstRow() << "with the controls, and" << hidden << "without";
+                    if (!output.isEmpty()) capture().save(output + ".controls-moved.png");
+                    return false;
+                }
+                showControls(false);
+                return true;
+            };
+            if (!until("the top line's first row is as far from the top as the main line is from the bottom", balanced)) {
+                qCritical() << gaps() << mpvTrack("secondary-sid") << video->width() << video->height();
                 return false;
             }
             QMetaObject::invokeMethod(&root, "toggleCompact");
-            showControls(true);
-            if (!until("in picture in picture with the controls showing, the top line is below their band", [&] {
-                return root.property("compact").toBool() && belowControls();
-            })) {
-                qCritical() << "First row" << firstRow() << "clearance" << qualityPrefs->property("topClearance");
-                return false;
-            }
-            if (!output.isEmpty()) capture().save(output + ".two-subtitles-pip.png");
+            if (!until("in picture in picture the controls hide", [&] { return root.property("compact").toBool(); })) return false;
             showControls(false);
-            if (!until("in picture in picture with the controls hidden, the top line keeps its margin", clearOfEdge)) {
-                qCritical() << "First row" << firstRow() << "of" << video->height() << "at" << mpvNumber("secondary-sub-pos");
+            if (!until("in picture in picture both lines keep the same gap from their edges", balanced)) {
+                qCritical() << gaps() << mpvTrack("secondary-sid") << video->width() << video->height();
                 return false;
             }
+            if (!stillWithControls("in picture in picture the controls leave the top line where it is")) return false;
+            if (!output.isEmpty()) capture().save(output + ".two-subtitles-pip.png");
             // The largest text, still with two rows.
             const double size = qualityPrefs->property("subtitleSize").toDouble();
             qualityPrefs->setProperty("subtitleSize", 80);
-            if (!until("large text keeps its margin in picture in picture", clearOfEdge)) {
-                qCritical() << "First row" << firstRow() << "of" << video->height() << "at" << mpvNumber("secondary-sub-pos");
+            {
+                // The copy for the new size comes a moment later.
+                QElapsedTimer since;
+                since.start();
+                if (!until("the copy for the larger text is written", [&] { return since.elapsed() > 1500; })) return false;
+            }
+            if (!until("large text keeps the same gap from both edges in picture in picture", balanced)) {
+                qCritical() << gaps() << mpvTrack("secondary-sid") << video->width() << video->height();
                 return false;
             }
-            showControls(true);
-            if (!until("large text stays below the controls in picture in picture", belowControls)) {
-                qCritical() << "First row" << firstRow() << "clearance" << qualityPrefs->property("topClearance");
-                return false;
-            }
+            if (!stillWithControls("the controls leave large text where it is")) return false;
             if (!output.isEmpty()) capture().save(output + ".two-subtitles-large.png");
             qualityPrefs->setProperty("subtitleSize", size);
             QMetaObject::invokeMethod(&root, "toggleCompact");
-            showControls(false);
-            // In a window the controls sit below the picture, so only the margin from the top applies.
-            if (!until("back from picture in picture with both lines", [&] {
-                return !root.property("compact").toBool() && clearOfEdge() && whiteRows(0, .3) > 30 && whiteRows(.7, 1) > 30;
-            })) return false;
+            // Later checks start with the controls as a window shows them.
+            showControls(true);
+            if (!until("back from picture in picture with both lines in place", [&] {
+                return !root.property("compact").toBool() && balanced() && whiteRows(0, .3) > 30 && whiteRows(.7, 1) > 30;
+            })) {
+                qCritical() << gaps() << mpvTrack("secondary-sid") << video->width() << video->height();
+                return false;
+            }
             // Choosing the second track as the main one turns the second subtitle off.
             player.chooseTrack(false, trackId("spa"));
             if (!until("the main track can't also be the second one", [&] {
@@ -203,12 +234,12 @@
             player.stepEpisode(1);
             if (!until("the next episode opens with Spanish as the second subtitle", [&] {
                 return player.loaded && player.mediaPath() == episode(2) && player.secondSubtitleId() == trackId("spa")
-                    && player.secondSubtitleId() > 0 && mpvTrack("secondary-sid").toInt() == trackId("spa")
+                    && player.secondSubtitleId() > 0 && mpvTrack("secondary-sid") != "no"
                     && mpvTrack("sid").toInt() == trackId("eng");
             })) return false;
             // Its Spanish cue has one row, and keeps the same margin as two rows do.
-            if (!until("a one-row top line keeps the same margin from the top", clearOfEdge)) {
-                qCritical() << "First row" << firstRow() << "of" << video->height() << "at" << mpvNumber("secondary-sub-pos");
+            if (!until("a one-row top line keeps the same gap from the top", balanced)) {
+                qCritical() << gaps() << mpvTrack("secondary-sid") << video->width() << video->height();
                 return false;
             }
             player.stepEpisode(1);
@@ -250,6 +281,51 @@
                 return player.loaded && player.mediaPath() == episode(1) && player.position > .3 && mpvTrack("sid") == "no"
                     && mpvTrack("secondary-sid") == "no" && player.secondSubtitleId() == 0;
             })) return false;
+
+            {
+                // A short cue, then one that nearly fills a row at size 80 in a 1280×720 picture: the first row of both
+                // starts at the same place, whether the second wraps or not with the fonts here.
+                const auto wrap = dual.filePath("Wrap/Wait.mkv");
+                const auto normal = window.size();
+                const double size = qualityPrefs->property("subtitleSize").toDouble();
+                player.open(wrap);
+                if (!until("the file with a short and a long cue opens", [&] {
+                    return player.loaded && player.mediaPath() == wrap && trackId("spa") > 0 && player.position > .2;
+                })) return false;
+                if (!player.paused) player.togglePause();
+                player.chooseTrack(false, trackId("eng"));
+                player.chooseSecondTrack(trackId("spa"));
+                qualityPrefs->setProperty("subtitleSize", 80);
+                window.resize(1280, 720 + int(rail->height()));
+                {
+                    // The copy for the new size and view comes a moment later.
+                    QElapsedTimer since;
+                    since.start();
+                    if (!until("the copy for size 80 in 1280×720 is written", [&] { return since.elapsed() > 1500; })) return false;
+                }
+                double first = -1;
+                player.seek(2);
+                if (!until("the short cue shows at size 80 in a 1280×720 picture", [&] {
+                    first = firstRow();
+                    return std::abs(video->width() - 1280) < 1 && std::abs(video->height() - 720) < 1 && player.secondSubtitleId() == trackId("spa")
+                        && mpvTrack("secondary-sub-text") == "Wait for me." && balanced();
+                })) {
+                    qCritical() << gaps() << video->width() << video->height() << mpvTrack("secondary-sub-text");
+                    return false;
+                }
+                if (!output.isEmpty()) capture().save(output + ".wrap-short.png");
+                player.seek(8);
+                if (!until("the long cue starts its first row where the short one did", [&] {
+                    return mpvTrack("secondary-sub-text") == "Will you still be here when I come back?" && std::abs(firstRow() - first) <= 1;
+                })) {
+                    qCritical() << "First row" << firstRow() << "after" << first;
+                    return false;
+                }
+                if (!output.isEmpty()) capture().save(output + ".wrap-long.png");
+                qualityPrefs->setProperty("subtitleSize", size);
+                window.resize(normal);
+                player.chooseSecondTrack(0);
+            }
 
             // A second track from another release, 2 s late, is offered its own fix.
             const auto late = dual.filePath("Late/Show.mkv");
@@ -329,14 +405,15 @@
                 mpv_get_property(player.handle(), "track-list/count", MPV_FORMAT_INT64, &count);
                 return count;
             };
-            const auto tracksBefore = listed();
+            // Every track mpv lists is one the menus show, so no copy of the top line is left: a picture, the audio and the subtitles.
+            const auto withoutCopies = [&] { return int64_t(1 + player.audioTracks.size() + player.subtitleTracks.size()); };
             click(fix, .5);
             player.chooseSecondTrack(0);
             {
                 QElapsedTimer since;
                 since.start();
                 if (!until("turning the second subtitle off while a fix applies keeps it off and leaves no copy", [&] {
-                    return since.elapsed() > 3000 && mpvTrack("secondary-sid") == "no" && listed() == tracksBefore && unfixed()
+                    return since.elapsed() > 3000 && mpvTrack("secondary-sid") == "no" && listed() == withoutCopies() && unfixed()
                         && PlaybackStore().load(late).secondSubtitleKey == "off" && second->fixStateValue() == 0;
                 })) return false;
             }
@@ -376,7 +453,7 @@
                 const auto record = PlaybackStore().load(late);
                 return second->fixStateValue() == 0 && !fix->isVisible() && second->timing().offset == 0
                     && record.subtitleTiming(record.secondSubtitleKey).offset == 0
-                    && mpvTrack("secondary-sid").toInt() == trackId("es");
+                    && mpvTrack("secondary-sid") != "no" && player.secondSubtitleId() == trackId("es");
             })) return false;
             {
                 // The top line keeps its own timing while the main track plays at another speed, which mpv applies to both lines.

@@ -141,7 +141,6 @@ Playback::Deck *Playback::addDeck() {
     mpv_observe_property(mpv, 0, "sub-delay", MPV_FORMAT_DOUBLE);
     mpv_observe_property(mpv, 0, "sub-speed", MPV_FORMAT_DOUBLE);
     mpv_observe_property(mpv, 0, "sub-start", MPV_FORMAT_DOUBLE);
-    mpv_observe_property(mpv, 0, "secondary-sub-text", MPV_FORMAT_STRING);
     mpv_set_wakeup_callback(mpv, [](void *ctx) {
         auto *self = static_cast<Playback *>(ctx);
         QMetaObject::invokeMethod(self, &Playback::drain, Qt::QueuedConnection);
@@ -559,6 +558,8 @@ int Playback::secondSubtitleId() const {
 }
 bool Playback::setSecondTrack(int id) {
     const auto value = id ? QByteArray::number(id) : QByteArray("no");
+    // A track shown as it is relies on mpv's own placement at the top. Only SecondSubtitles' copies place themselves.
+    mpv_set_property_string(handle(), "secondary-sub-ass-override", "strip");
     if (mpv_set_property_string(handle(), "secondary-sid", value.constData()) < 0) return false;
     refreshTracks();
     emit secondChosen();
@@ -1748,7 +1749,7 @@ int Playback::loadInto(Deck &deck, const QString &path, const QByteArray &option
     // Hold the new file until its selected tracks and timing are restored. Without the start, mpv would show the
     // file's first picture before it hears where to go.
     const auto name = path.toUtf8();
-    const auto settings = "pause=yes,aid=" + audio + ",sid=auto,secondary-sid=no,sub-visibility=yes,secondary-sub-visibility=yes,audio-delay=0,sub-delay=0,secondary-sub-delay=0,sub-speed=1," +
+    const auto settings = "pause=yes,aid=" + audio + ",sid=auto,secondary-sid=no,secondary-sub-ass-override=strip,sub-visibility=yes,secondary-sub-visibility=yes,audio-delay=0,sub-delay=0,secondary-sub-delay=0,sub-speed=1," +
         (deck.startGiven ? "start=" + QByteArray::number(start, 'f', 6) + ',' : QByteArray()) + "af=" + options;
     const char *args[] = {"loadfile", name.constData(), "replace", "-1", settings.constData(), nullptr};
     mpv_node reply{};
@@ -2481,10 +2482,6 @@ void Playback::drain() {
             // A line appearing or leaving the screen, including none at all.
             if (name == "sub-start") {
                 emit subtitleLineChanged();
-                continue;
-            }
-            if (name == "secondary-sub-text") {
-                emit secondLineChanged(p->data ? QString::fromUtf8(*static_cast<char **>(p->data)) : QString());
                 continue;
             }
             if (!p->data) continue;

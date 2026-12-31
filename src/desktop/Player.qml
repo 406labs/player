@@ -947,20 +947,14 @@ FocusScope {
         value: root.loaded && rail.floating
     }
     Binding {
+        target: prefs; property: "viewAspect"
+        value: viewport.height > 0 ? viewport.width / viewport.height : 16 / 9
+    }
+    Binding {
         target: prefs; property: "clearance"
         // As a drawer docks, the viewport itself takes over the rail's space.
         value: rail.floating && root.loaded && root.height > 0
                ? (rail.height + 8) * rail.reveal * (1 - root.editProgress) * 100 / root.height : 0
-    }
-    Binding {
-        target: prefs; property: "pictureAspect"
-        value: viewport.height > 0 ? viewport.width / viewport.height : 16 / 9
-    }
-    Binding {
-        target: prefs; property: "topClearance"
-        // The band where notices appear while the controls show. Preferences keeps the second subtitle below it, or
-        // as far from the top as the main line is from the bottom, whichever is lower.
-        value: rail.floating && root.loaded && root.height > 0 ? (root.compact ? 48 : 28) * rail.reveal * 100 / root.height : 0
     }
     Shortcut {
         objectName: "escape"; sequence: "Escape"; enabled: !next.visible && !toolPopup.visible && !root.keysBlocked && !home.editing && !root.syncEditing && !root.clipTyping

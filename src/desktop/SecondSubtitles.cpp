@@ -8,6 +8,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFutureWatcher>
+#include <QRegularExpression>
 #include <QSaveFile>
 #include <QSettings>
 #include <QTimer>
@@ -19,6 +20,44 @@
 namespace {
 bool identity(const SubtitleTiming &timing) {
     return timing.offset == 0 && timing.rate == 1 && timing.shifts.isEmpty();
+}
+
+QString stamp(double seconds) {
+    const auto centis = qMax<qint64>(0, qRound64(seconds * 100));
+    return QString("%1:%2:%3.%4").arg(centis / 360000).arg(centis / 6000 % 60, 2, 10, QChar('0'))
+        .arg(centis / 100 % 60, 2, 10, QChar('0')).arg(centis % 100, 2, 10, QChar('0'));
+}
+
+// The lines as an ASS script whose style is aligned to the top, so libass places the first row by the margin whatever
+// the number of rows. mpv 0.41 and 0.42 move no top-aligned line with secondary-sub-pos, and align every subtitle with
+// sub-align-y, so the top line places itself. The script counts 720 rows like mpv's own sizes, and as many columns as the
+// picture's shape needs for square glyphs. Markup goes, as mpv strips it from the second subtitle too.
+QByteArray topScript(const QList<SubtitleCue> &cues, const SubtitleTiming &timing, const SecondSubtitles::Look &look,
+                     double aspect) {
+    static const QRegularExpression markup(R"(<[^>]*>|\{[^}]*\})");
+    const int width = qRound(720 * (aspect > 0 && std::isfinite(aspect) ? qBound(.2, aspect, 10.) : 16. / 9));
+    const int alpha = qBound(0, qRound(255 * (1 - look.background)), 255);
+    const auto font = look.font.trimmed().isEmpty() ? QStringLiteral("sans-serif") : look.font.trimmed();
+    QString script = QString("[Script Info]\nScriptType: v4.00+\nPlayResX: %1\nPlayResY: 720\nScaledBorderAndShadow: yes\n"
+                             "WrapStyle: 0\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, "
+                             "OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, "
+                             "BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
+                             "Style: Top,%2,%3,&H00FFFFFF,&H00FFFFFF,&H00000000,%4,0,0,0,0,100,100,0,0,%5,%6,0,8,19,19,%7,1\n\n"
+                             "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n")
+        .arg(width).arg(QString(font).replace(',', ' ')).arg(look.size)
+        .arg("&H" + QString::number(alpha, 16).rightJustified(2, '0').toUpper() + "000000")
+        .arg(look.background > 0 ? 3 : 1).arg(look.outline).arg(qRound(look.margin));
+    int lines = 0;
+    for (const auto &cue : cues) {
+        const double from = qMax(0., timing.videoTime(cue.start, cue.start)), to = timing.videoTime(cue.end, cue.start);
+        if (!(to > from)) continue;
+        auto text = QString(cue.text).remove(markup).trimmed();
+        text.replace("\r", "").replace('\n', "\\N");
+        if (text.isEmpty()) continue;
+        script += QString("Dialogue: 0,%1,%2,Top,,0,0,0,,%3\n").arg(stamp(from), stamp(to), text);
+        ++lines;
+    }
+    return lines ? script.toUtf8() : QByteArray{};
 }
 }
 
@@ -35,7 +74,10 @@ SecondSubtitles::SecondSubtitles(Playback &player, SubtitleSync &sync) : player(
         const auto now = audioIdentity();
         if ((!audio.isEmpty() && audio != now) || (job && !job->audio.isEmpty() && job->audio != now)) refresh();
     });
-    connect(&player, &Playback::subtitleSpeedChanged, this, &SecondSubtitles::speedChanged);
+    connect(&player, &Playback::subtitleSpeedChanged, this, &SecondSubtitles::restart);
+    lookSettling.setSingleShot(true);
+    lookSettling.setInterval(250);
+    connect(&lookSettling, &QTimer::timeout, this, &SecondSubtitles::restart);
     // What the viewer turns off or replaces is forgotten at once. Waiting for mpv's answers to earlier requests would
     // keep the old track, which a change of speed would then bring back.
     connect(&player, &Playback::secondChosen, this, [this] {
@@ -92,13 +134,9 @@ void SecondSubtitles::clear() {
     clearFix();
 }
 
-bool SecondSubtitles::needsCopy(const SubtitleTiming &value) const {
-    return !identity(value) || player.subtitleSpeed != 1;
-}
-
-void SecondSubtitles::speedChanged() {
+void SecondSubtitles::restart() {
     if (key.isEmpty() || !player.loaded) return;
-    // Every change replaces a copy still being made for the previous speed. A fix or Undo on its way keeps its purpose.
+    // Every change replaces a copy still being made for the previous one. A fix or Undo on its way keeps its purpose.
     if (!cues.isEmpty()) {
         if (job) {
             const auto timing = job->timing;
@@ -106,7 +144,13 @@ void SecondSubtitles::speedChanged() {
             start(timing, std::exchange(job->done, {}), forAudio);
         } else start(current);
     }
-    else if (!requested && needsCopy(current)) decode();
+    else if (!requested) decode();
+}
+
+void SecondSubtitles::setLook(const Look &value) {
+    if (look == value) return;
+    look = value;
+    lookSettling.start();
 }
 
 void SecondSubtitles::refresh() {
@@ -132,7 +176,8 @@ void SecondSubtitles::refresh() {
     if (key.isEmpty()) return collect();
     advance();
     // Saved corrections need a retimed copy, and a quiet check for a fix needs the lines.
-    if (!requested && (needsCopy(current) || wantsSuggestion())) decode();
+    // The lines make the copy that places the top line, and a quiet check for a fix needs them too.
+    if (!requested) decode();
     else suggest();
 }
 
@@ -146,7 +191,7 @@ void SecondSubtitles::decode() {
         ass = styled;
         source = data;
         cues = SubtitleTiming::parseSrt(source);
-        if (!cues.isEmpty() && needsCopy(current)) start(current);
+        if (!cues.isEmpty()) start(current);
         suggest();
     });
 }
@@ -285,12 +330,23 @@ void SecondSubtitles::save(const SubtitleTiming &value) {
     player.save();
 }
 
-bool SecondSubtitles::select(int id) {
+// A copy places itself, so mpv uses its own style. The track as it is relies on mpv's placement at the top. Going to a
+// copy, the track changes first, and going back the style does, so neither shows for a moment in the other's style.
+bool SecondSubtitles::select(int id, bool copy) {
     const auto value = QByteArray::number(id);
     const char *data = value.constData();
-    return player.sendSecond([&](uint64_t reply) {
-        return mpv_set_property_async(player.handle(), reply, "secondary-sid", MPV_FORMAT_STRING, &data);
-    });
+    const char *mode = copy ? "no" : "strip";
+    const auto track = [&] {
+        return player.sendSecond([&](uint64_t reply) {
+            return mpv_set_property_async(player.handle(), reply, "secondary-sid", MPV_FORMAT_STRING, &data);
+        });
+    };
+    const auto style = [&] {
+        return player.sendSecond([&](uint64_t reply) {
+            return mpv_set_property_async(player.handle(), reply, "secondary-sub-ass-override", MPV_FORMAT_STRING, &mode);
+        });
+    };
+    return copy ? track() && style() : style() && track();
 }
 
 bool SecondSubtitles::showing(const QString &copy) const {
@@ -315,7 +371,7 @@ void SecondSubtitles::advance() {
     if (job && job->stage == Job::Adding) {
         if (const int id = player.secondCopies.value(job->copy, -1); id > 0) {
             job->stage = Job::Selecting;
-            if (!select(id)) cancelJob(true);
+            if (!select(id, true)) cancelJob(true);
         }
     }
     if (job && job->stage == Job::Selecting && showing(job->copy)) {
@@ -329,7 +385,7 @@ void SecondSubtitles::advance() {
     // unless a job is waiting for mpv to show its own copy.
     if ((!job || job->stage != Job::Selecting) && !showing(shown)) {
         const int wanted = shown.isEmpty() ? originalId : player.secondCopies.value(shown, -1);
-        if (wanted > 0) select(wanted);
+        if (wanted > 0) select(wanted, !shown.isEmpty());
     }
     collect();
 }
@@ -349,14 +405,14 @@ void SecondSubtitles::start(const SubtitleTiming &value, Applied done, const QSt
     job = Job{token, value, std::move(done), forAudio};
     // mpv answers within moments. A request it never carries out counts as refused.
     applyTimeout.start();
-    if (!needsCopy(value)) {
-        // Asked for even when the list says it shows, as that list may predate a request still on its way. The job
-        // ends once a list read after mpv's answer shows it.
+    if (!needsCopy()) {
+        // Without lines only the track's own timing can show. Asked for even when the list says it shows, as that list
+        // may predate a request still on its way. The job ends once a list read after mpv's answer shows it.
         job->stage = Job::Selecting;
-        if (originalId <= 0 || !select(originalId)) cancelJob(true);
+        if (!identity(value) || originalId <= 0 || !select(originalId, false)) cancelJob(true);
         return;
     }
-    if (source.isEmpty() || !directory.isValid()) return cancelJob(true);
+    if (!directory.isValid()) return cancelJob(true);
     // mpv multiplies subtitle times by the main track's speed, so the copy's times are divided by it.
     auto played = value;
     if (const double speed = player.subtitleSpeed; speed > 0 && speed != 1) {
@@ -364,9 +420,8 @@ void SecondSubtitles::start(const SubtitleTiming &value, Applied done, const QSt
         played.offset /= speed;
         for (auto &shift : played.shifts) shift /= speed;
     }
-    const bool styled = !ass.isEmpty();
     // Playback finds the copy in mpv's list by this clean form of its path.
-    const auto name = QDir::cleanPath(directory.filePath(QUuid::createUuid().toString(QUuid::Id128) + (styled ? ".ass" : ".srt")));
+    const auto name = QDir::cleanPath(directory.filePath(QUuid::createUuid().toString(QUuid::Id128) + ".ass"));
     auto *watcher = new QFutureWatcher<bool>(this);
     connect(watcher, &QFutureWatcher<bool>::finished, this, [this, watcher, token, name] {
         watcher->deleteLater();
@@ -387,8 +442,8 @@ void SecondSubtitles::start(const SubtitleTiming &value, Applied done, const QSt
         job->stage = Job::Adding;
         player.secondCopies.insert(name, -1);
     });
-    watcher->setFuture(QtConcurrent::run([source = source, ass = ass, played, styled, name] {
-        const auto data = styled ? SubtitleTiming::styledSource(ass, &played) : played.retimeSrt(source, 0, 360000000);
+    watcher->setFuture(QtConcurrent::run([cues = cues, played, style = look, aspect = player.videoAspect, name] {
+        const auto data = topScript(cues, played, style, aspect);
         // Close the file handle before mpv reopens it, including on Windows.
         QSaveFile file(name);
         return !data.isEmpty() && file.open(QIODevice::WriteOnly) && file.write(data) == data.size() && file.commit();

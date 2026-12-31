@@ -47,11 +47,11 @@ class Preferences final : public QObject {
     Q_PROPERTY(bool supportsBackground MEMBER supportsBackground CONSTANT)
     Q_PROPERTY(bool floatingControls MEMBER floatingControls NOTIFY floatingControlsChanged)
     Q_PROPERTY(double clearance MEMBER clearance NOTIFY clearanceChanged)
+    // The width of the view over its height. With bars above and below the picture, the second subtitle keeps its gap
+    // from the top of the view, as the main line does from its bottom.
+    Q_PROPERTY(double viewAspect MEMBER viewAspect NOTIFY clearanceChanged)
     // The band at the top that overlays such as notices take while the controls show, in percent of the height. The
     // second subtitle stays below it.
-    Q_PROPERTY(double topClearance MEMBER topClearance NOTIFY clearanceChanged)
-    // The picture's width over its height, which decides where long second-subtitle lines wrap.
-    Q_PROPERTY(double pictureAspect MEMBER pictureAspect NOTIFY clearanceChanged)
 public:
     explicit Preferences(Playback &player);
     void powerSourceChanged(bool battery);
@@ -115,10 +115,7 @@ private:
     double subtitleSize, subtitleOutline, subtitleBackground, subtitlePosition;
     bool overrideASS, supportsBackground;
     bool floatingControls = false;
-    double clearance = 0, topClearance = 0, pictureAspect = 16. / 9;
-    // The second subtitle's last line, whose rows decide how far down its bottom goes.
-    QString secondText;
-    int secondRows() const;
+    double clearance = 0, viewAspect = 16. / 9;
     double appliedPosition = -1, appliedTopPosition = 0;
     QByteArray appliedASSMode;
 };
