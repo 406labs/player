@@ -1,4 +1,5 @@
 #include "WhisperProtocol.h"
+#include "CpuBackend.h"
 #include "TranscriptionLanguage.h"
 #include "WhisperListener.h"
 
@@ -287,8 +288,13 @@ int run(const QJsonObject &job) {
 
 int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
-    if (app.arguments().value(1) == "--version") {
-        std::printf("Player Whisper %s\n", whisper_version());
+    const bool version = app.arguments().value(1) == "--version";
+    if (!CpuBackend::load("whisper")) {
+        std::fprintf(stderr, "No CPU backend in %s\n", qPrintable(QDir::toNativeSeparators(CpuBackend::searched())));
+        return version ? 1 : fail("missing");
+    }
+    if (version) {
+        std::printf("Player Whisper %s (CPU: %s)\n", whisper_version(), CpuBackend::features().c_str());
         return 0;
     }
     whisper_log_set([](ggml_log_level, const char *, void *) {}, nullptr);

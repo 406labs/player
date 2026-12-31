@@ -92,6 +92,9 @@ if(BUILD_TESTING)
     add_test(NAME translation COMMAND translation-tests)
     add_executable(local-translation-tests LocalTranslationTests.cpp)
     target_link_libraries(local-translation-tests PRIVATE local-transcription)
+    if(PLAYER_GGML_VARIANTS)
+        target_compile_definitions(local-translation-tests PRIVATE PLAYER_GGML_VARIANTS)
+    endif()
     add_dependencies(local-translation-tests translation-runtime)
     add_test(NAME local-translation COMMAND local-translation-tests "${translation_helper}")
     add_executable(subtitle-creation-tests SubtitleCreationTests.cpp)
@@ -376,6 +379,23 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     endif()
     install(TARGETS player-qt player-whisper player-audio-thumbnailer RUNTIME DESTINATION bin)
     install(PROGRAMS "${translation_helper}" DESTINATION bin)
+    if(PLAYER_GGML_VARIANTS)
+        # Both engines' libraries and their CPU variants, found through the helpers' RUNPATH.
+        set(engine_libraries)
+        foreach(library whisper whisper-ggml whisper-ggml-base llama translate-ggml translate-ggml-base)
+            list(APPEND engine_libraries
+                "${CMAKE_CURRENT_BINARY_DIR}/${CMAKE_SHARED_LIBRARY_PREFIX}${library}${CMAKE_SHARED_LIBRARY_SUFFIX}")
+        endforeach()
+        # One level below lib/player, so CPack doesn't treat them as system libraries and add
+        # ldconfig scripts that the update rehearsal's isolated dpkg root can't run.
+        install(FILES ${engine_libraries} DESTINATION lib/player/engines)
+        install(DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/whisper-cpu" "${CMAKE_CURRENT_BINARY_DIR}/translate-cpu"
+            DESTINATION lib/player/engines)
+        # The translation helper is copied as a plain file, so swap its build paths, Qt's among
+        # them, for the package's own.
+        install(CODE [=[file(RPATH_SET FILE "$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}/bin/player-translate"
+            NEW_RPATH "$ORIGIN/../lib/player/engines")]=])
+    endif()
     # The in-app updater uses dpkg and cannot fetch a new font dependency.
     # Both Linux packages carry the regular face from the build host.
     set(cjk_font /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc)

@@ -1,4 +1,5 @@
 #include "TranslationEngine.h"
+#include "../CpuBackend.h"
 #include <llama.h>
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -207,8 +208,13 @@ int run(const QJsonObject &job) {
 
 int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
-    if (app.arguments().value(1) == "--version") {
-        std::puts("Player Translate (llama.cpp 1.2.0)");
+    const bool version = app.arguments().value(1) == "--version";
+    if (!CpuBackend::load("translate")) {
+        std::fprintf(stderr, "No CPU backend in %s\n", qPrintable(QDir::toNativeSeparators(CpuBackend::searched())));
+        return version ? 1 : fail("missing");
+    }
+    if (version) {
+        std::printf("Player Translate llama.cpp 1.2.0 (CPU: %s)\n", CpuBackend::features().c_str());
         return 0;
     }
     if (!qEnvironmentVariableIsSet("PLAYER_TRANSLATE_DEBUG"))

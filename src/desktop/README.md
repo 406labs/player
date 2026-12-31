@@ -348,9 +348,9 @@ Creating subtitles is heavy work that runs entirely on your computer. How long i
 - **Transcribing and then translating** takes longer and needs a second model. The two run one after the other, so their memory use doesn’t add up.
 - **Translating subtitles you already have** skips the audio.
 
-Macs can use the graphics processor. On Windows and Linux, Player uses only the main processor, which is slower.
+Macs can use the graphics processor. On Windows and Linux, Player uses only the main processor, which is slower. On Intel and AMD processors it uses the fastest instructions the processor has, such as AVX2 or AVX-512, and still runs on older ones. On an Intel Core Ultra 9 185H, that made the speech model’s main step about seven times faster than code that runs on any processor. `player-whisper --version` and `player-translate --version` list the instructions in use.
 
-As a guide, these are results from one fast Mac, an M4 Pro with 24 GB of memory. Expect other computers to differ a lot, and note that Player doesn’t use the fastest instructions of Intel and AMD processors yet.
+As a guide, these are results from one fast Mac, an M4 Pro with 24 GB of memory. Expect other computers to differ a lot.
 
 | Job | Time | Memory |
 | --- | --- | --- |
