@@ -209,9 +209,11 @@ if [[ ! -e $built ]]; then
         cp -R "$work/glslang-$glslang" "$shaderc_source/third_party/glslang"
         cp -R "$work/SPIRV-Tools-$spirv_tools" "$shaderc_source/third_party/spirv-tools"
         cp -R "$work/SPIRV-Headers-$spirv_headers" "$shaderc_source/third_party/spirv-headers"
+        # Only glslc is needed. glslang would install targets that need SPIRV-Tools, which shaderc doesn't install.
         cmake -S "$shaderc_source" -B "$work/build-shaderc" -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DSHADERC_SKIP_TESTS=ON -DSHADERC_SKIP_EXAMPLES=ON -DSHADERC_SKIP_INSTALL=ON -DSHADERC_SKIP_COPYRIGHT_CHECK=ON \
-            -DSHADERC_ENABLE_WERROR_COMPILE=OFF -DSPIRV_SKIP_TESTS=ON -DSPIRV_SKIP_EXECUTABLES=ON -DENABLE_GLSLANG_BINARIES=OFF
+            -DSHADERC_ENABLE_WERROR_COMPILE=OFF -DSPIRV_SKIP_TESTS=ON -DSPIRV_SKIP_EXECUTABLES=ON -DENABLE_GLSLANG_BINARIES=OFF \
+            -DSHADERC_ENABLE_HLSL=OFF -DCMAKE_SKIP_INSTALL_RULES=ON
         cmake --build "$work/build-shaderc" --target glslc_exe
         install -D "$work/build-shaderc/glslc/glslc" "$headers/bin/glslc"
     fi
