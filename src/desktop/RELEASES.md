@@ -4,6 +4,20 @@ Player shows these notes in **Settings → Updates → What’s New** and **Help
 
 Give each version a `## X.Y.Z (YYYY-MM-DD)` heading, newest first, with the planned release date. Inside it, write a short single-level `-` list with the biggest changes first. Start each item with a bold name of a few words, then say in a sentence or two what people notice. Keep steps they must take, such as a new key or a moved profile. End with how many other fixes there are, if any, and a **See every change** link that compares the two tags. The app shows bold, code, links, paragraphs and `###` headings. Leave downloads and install steps to the GitHub release. Player also reads that page to preview an available update, skipping sections whose heading starts with Install, Upgrading or Download.
 
+## 1.14.0-beta.2 (2026-12-31)
+
+The faster subtitles from beta.1 still need a try on real Windows and Linux PCs. New since beta.1:
+
+- **Find a line of dialogue.** Type a few words you remember into the search in the episode list or in History. Player shows the episode and the time, opens it right there and can take you back to where you were.
+- **Several languages in one video.** Player now writes subtitles in the language people speak in each part of a video, and the track says which ones are in it, for example **English and Spanish · Transcribed**. A video with other languages takes longer, even if they're only in songs. To keep the old speed, choose the language under **Spoken language**.
+- **Next video.** It now plays right away, even when the drive of the last one has stopped answering.
+- **Paused means paused.** Paused songs and videos stay at their end until you press play, and a video you moved to its end no longer starts over when you do. A video also stays paused when you jump right after stepping through single frames.
+- **Quit from anywhere.** On Windows and Linux, Ctrl+Q now quits Player even while Settings, a question or a menu is open.
+- **Even out loudness.** If measuring a video fails, Player tries again, so the video no longer keeps its uneven volume.
+- **History buttons.** **Locate Folder…** and **Remove from History** now look the same everywhere.
+
+[See every change](https://github.com/406labs/player/compare/v1.14.0-beta.1...v1.14.0-beta.2)
+
 ## 1.14.0-beta.1 (2026-12-31)
 
 This beta is mainly for trying the faster subtitles on real Windows and Linux PCs.
