@@ -329,6 +329,7 @@ FocusScope {
         onSettingsRequested: settings.open()
         onUpdatesRequested: root.openAbout()
         onQueueRequested: root.openQueue()
+        onCreateRequested: files => root.createFor(files)
     }
     Rectangle {
         id: errorBanner
@@ -694,8 +695,9 @@ FocusScope {
         id: lookBack
         objectName: "lookBack"
         readonly property var from: playback.lookedFrom
+        readonly property bool offered: !!from.file || !!from.history
         property bool resting: false
-        readonly property bool wanted: !!from.file && root.loaded && !root.miniPlayer && !root.editingMedia && !root.modalOpen && !toolPopup.visible &&
+        readonly property bool wanted: offered && root.loaded && !root.miniPlayer && !root.editingMedia && !root.modalOpen && !toolPopup.visible &&
                                        (root.showEpisodes || playback.paused || shell.screenReader || (!resting && rail.expanded) || backToPlace.hovered || stayHere.hovered)
         // Where the notes above it begin.
         readonly property var floor: visible ? top : rail.top
@@ -713,7 +715,7 @@ FocusScope {
         Timer { id: backRest; interval: 6000; onTriggered: lookBack.resting = true }
         Connections {
             target: shell
-            enabled: !!lookBack.from.file
+            enabled: lookBack.offered
             function onPointerActivity(inside) { if (inside) lookBack.wake() }
         }
         OverlayPill {
@@ -723,7 +725,8 @@ FocusScope {
             // The text stays while it fades out.
             property string label
             readonly property string wantedLabel: {
-                if (!lookBack.from.file) return label
+                if (!lookBack.offered) return label
+                if (lookBack.from.history) return qsTr("Back to History")
                 const time = rail.clock(lookBack.from.position)
                 if (lookBack.from.here) return qsTr("Back to %1").arg(time)
                 const episode = lineSearch.code(lookBack.from.file)
@@ -889,6 +892,8 @@ FocusScope {
                 // The drawer stays for the file chosen there, and for the one a look-up goes back to.
                 if (!next || (episodes.item?.chosen !== next && lookBack.from.path !== next)) root.showEpisodes = false
                 if (episodes.item) episodes.item.chosen = ""
+                // A look-up that began in History goes back to the same search.
+                home.returning = !next && !!lookBack.from.history
                 navigation.close()
                 downloads.close()
                 whatsNew.close()

@@ -28,6 +28,9 @@ struct LineSearch::Session {
     QList<int> episodes;
     QStringList files;
     QList<QByteArray> known;
+    QList<bool> away;
+    // Whether it reads the files whose text isn't saved, or only finds out which they are.
+    bool reads = true;
     std::atomic_bool stopped{false};
     std::atomic<Pace> pace{Pace::Free};
     // What it's working on, and since when it hasn't heard from the drive.
@@ -72,6 +75,9 @@ LineSearch::LineSearch(Setup given) : setup(std::move(given)), shelf(std::make_s
     typing.setSingleShot(true);
     typing.setInterval(300);
     connect(&typing, &QTimer::timeout, this, &LineSearch::start);
+    settling.setSingleShot(true);
+    settling.setInterval(setup.settling);
+    connect(&settling, &QTimer::timeout, this, &LineSearch::permit);
     watching.setInterval(200);
     connect(&watching, &QTimer::timeout, this, &LineSearch::watch);
     arriving.setSingleShot(true);
@@ -118,28 +124,52 @@ QHash<int, QByteArray> LineSearch::roleNames() const {
     return {{Name, "name"}, {Episode, "episode"}, {Time, "time"}, {Text, "line"}, {Spoken, "spoken"}, {Section, "section"}};
 }
 
-void LineSearch::setEpisodes(const QString &path, const QStringList &names) {
-    QStringList old;
-    for (const auto &video : std::as_const(videos)) old << video.name;
-    if (path == folder && (names == old || names.isEmpty())) return;
+void LineSearch::setShows(QList<Show> given) {
+    for (auto &show : given) {
+        if (!show.names.isEmpty()) continue;
+        if (show.away) show.names = shelf->names(show.folder);
+        else for (const auto &old : std::as_const(shows)) if (old.folder == show.folder && !old.away) show.names = old.names;
+    }
+    if (given == shows) return;
     stop();
     forgetAnswers();
     QHash<QString, Video> known;
-    if (path == folder) for (auto &video : videos) known.insert(video.name, std::move(video));
+    for (auto &video : videos) known.insert(video.path, std::move(video));
     beginResetModel();
-    folder = path;
+    shows = given;
     rows.clear();
     found = foundIn = 0;
+    totals.clear();
     videos.clear();
-    for (const auto &name : names) {
-        videos.append(known.value(name));
-        videos.last().name = name;
-        videos.last().audio = audioSuffixes().contains(QFileInfo(name).suffix().toLower());
+    for (int i = 0; i < shows.size(); ++i) {
+        const auto &show = std::as_const(shows).at(i);
+        for (const auto &name : show.names) {
+            const auto path = QDir(show.folder).filePath(name);
+            auto video = known.value(path);
+            // Its text may be from before the drive went away or came back.
+            if (video.away != show.away) video = {};
+            video.name = name;
+            video.path = path;
+            video.show = i;
+            video.away = show.away;
+            video.audio = audioSuffixes().contains(QFileInfo(name).suffix().toLower());
+            videos.append(video);
+        }
     }
     endResetModel();
     matchNames();
     recheck();
     update();
+}
+
+void LineSearch::setCards(const QVariantList &cards) {
+    QList<Show> given;
+    for (const auto &entry : cards) {
+        const auto card = entry.toMap();
+        if (card["audio"].toBool()) continue;
+        given.append({card["folder"].toString(), card["filenames"].toStringList(), card["place"] == "disconnected", card["drive"].toString()});
+    }
+    setShows(given);
 }
 
 void LineSearch::setLanguage(const QString &language) {
@@ -169,13 +199,17 @@ void LineSearch::setQuery(const QString &text) {
     if (words == text) return;
     const bool before = searching();
     words = text;
+    opened.clear();
     matchNames();
     forgetAnswers();
     if (!searching()) {
         typing.stop();
         stop();
         stale = true;
+        asked = false;
     } else if (active && (!before || stale)) typing.start();
+    settling.start();
+    permit();
     update();
     emit queryChanged();
 }
@@ -191,6 +225,7 @@ void LineSearch::setActive(bool value) {
     } else {
         leaving.start();
         typing.stop();
+        asked = false;
         stop();
     }
     emit activeChanged();
@@ -202,10 +237,48 @@ void LineSearch::start() {
     stale = false;
     QList<int> all;
     for (int i = 0; i < videos.size(); ++i) if (!videos.at(i).audio) all.append(i);
-    begin(all);
+    begin(all, setup.eager);
 }
 
-void LineSearch::begin(const QList<int> &episodes) {
+bool LineSearch::longEnough() const {
+    // Two characters can be a word in Chinese or Japanese, and four letters are most of one in English. UTF-8 needs more
+    // room for a character that says more.
+    return LineMatch::folded(words).remove(' ').normalized(QString::NormalizationForm_C).toUtf8().size() >= 4;
+}
+
+void LineSearch::setMayRead(bool value) {
+    if (allowed == value) return;
+    allowed = value;
+    permit();
+    emit changed();
+}
+
+void LineSearch::readAll() {
+    asked = true;
+    permit();
+}
+
+void LineSearch::permit() {
+    if (setup.eager) return;
+    const bool may = mayGoOn();
+    if (session && session->reads && !may) {
+        for (const int episode : indexes(State::Waiting)) {
+            videos[episode].state = State::Unread;
+            videos[episode].pending = false;
+        }
+        stop();
+    } else if (may && (asked || !settling.isActive()) && !session && !stale) {
+        if (const auto unread = indexes(State::Unread); !unread.isEmpty()) begin(unread, true);
+    }
+}
+
+void LineSearch::showMore(const QString &folder) {
+    opened.insert(folder);
+    show();
+    emit changed();
+}
+
+void LineSearch::begin(const QList<int> &episodes, bool reads) {
     if (episodes.isEmpty() || stuck >= mostStuck) {
         for (const int episode : episodes) videos[episode].state = State::Silent;
         finish();
@@ -221,7 +294,9 @@ void LineSearch::begin(const QList<int> &episodes) {
         videos[episode].pending = true;
         session->files << path(episode);
         session->known << videos.at(episode).stamp;
+        session->away << videos.at(episode).away;
     }
+    session->reads = reads;
     session->pace = setup.pace();
     session->clock.start();
     percent = 0;
@@ -244,10 +319,12 @@ void LineSearch::work(const std::shared_ptr<Session> &session) {
     for (int i = 0; i < session->files.size() && session->goesOn(); ++i) {
         const int episode = session->episodes.at(i);
         session->episode = episode;
-        const auto source = session->look(session->files.at(i));
+        const auto source = session->away.at(i) ? EpisodeText::away(session->files.at(i)) : session->look(session->files.at(i));
         if (source.stamp.isEmpty()) tell(episode, source, {}, State::Missing);
         else if (source.stamp == session->known.at(i)) tell(episode, source, {}, State::Read);
         else if (const auto text = session->shelf->load(source)) tell(episode, source, text, State::Read);
+        else if (session->away.at(i)) tell(episode, source, {}, State::Missing);
+        else if (!session->reads) tell(episode, source, {}, State::Unread);
         else {
             tell(episode, source, {}, State::Waiting);
             unread.append({episode, source});
@@ -309,13 +386,14 @@ void LineSearch::watch() {
     // The other files are probably on the same drive, but it can also be a single one that can't be read.
     const int silent = session->episode;
     const auto episodes = session->episodes;
+    const bool reads = session->reads;
     stop();
     QList<int> left;
     for (const int episode : episodes) {
         if (episode == silent) videos[episode].state = State::Silent;
         else if (videos.at(episode).pending) left.append(episode);
     }
-    begin(left);
+    begin(left, reads);
     update();
 }
 
@@ -342,6 +420,7 @@ void LineSearch::finish() {
     session.reset();
     watching.stop();
     update();
+    permit();
 }
 
 QList<LineSearch::Row> LineSearch::find(int episode, const EpisodeText::Text &text, const QList<SubtitleTiming> &timings, const Question &question) {
@@ -368,6 +447,7 @@ QList<LineSearch::Row> LineSearch::find(int episode, const EpisodeText::Text &te
 
 void LineSearch::matchNames() {
     named.clear();
+    if (!setup.matches) return;
     for (int i = 0; i < videos.size(); ++i)
         if (setup.matches(videos.at(i).name, words)) named.append(i);
 }
@@ -439,13 +519,24 @@ void LineSearch::show() {
         for (const auto &row : std::as_const(rows)) if (row.time >= 0) now.append(row);
     } else {
         found = foundIn = 0;
+        totals = QList<int>(shows.size(), 0);
         for (const auto answer : {&Video::exact, &Video::similar}) {
             if (!searching() || found) break;
             for (const auto &video : std::as_const(videos)) {
-                const auto here = (video.*answer).value_or(QList<Row>());
-                found += int(here.size());
-                foundIn += !here.isEmpty();
-                now += here.first(std::min<qsizetype>(here.size(), mostRows - std::min<qsizetype>(now.size() - named.size(), mostRows)));
+                const auto here = (video.*answer) ? int((video.*answer)->size()) : 0;
+                found += here;
+                foundIn += here > 0;
+                totals[video.show] += here;
+            }
+            auto left = totals;
+            // A button for a single line would take its place.
+            for (qsizetype i = 0; i < left.size(); ++i)
+                if (setup.perShow && left.at(i) > setup.perShow + 1 && !opened.contains(shows.at(i).folder)) left[i] = setup.perShow;
+            for (const auto &video : std::as_const(videos)) {
+                const auto room = std::min<qsizetype>(left.at(video.show), mostRows - (now.size() - named.size()));
+                const auto here = (video.*answer).value_or(QList<Row>()).mid(0, std::max<qsizetype>(room, 0));
+                left[video.show] -= int(here.size());
+                now += here;
             }
         }
     }
@@ -470,10 +561,54 @@ void LineSearch::show() {
     }
 }
 
+QList<int> LineSearch::indexes(State state) const {
+    QList<int> result;
+    for (int i = 0; i < videos.size(); ++i) if (videos.at(i).state == state) result << i;
+    return result;
+}
+
 QStringList LineSearch::files(State state) const {
     QStringList result;
-    for (int i = 0; i < videos.size(); ++i) if (videos.at(i).state == state) result << path(i);
+    for (const int episode : indexes(state)) result << path(episode);
     return result;
+}
+
+QVariantList LineSearch::groups() const {
+    QVariantList result;
+    for (qsizetype i = named.size(); i < rows.size();) {
+        const int show = videos.at(rows.at(i).episode).show;
+        QVariantList lines;
+        int before = -1;
+        for (; i < rows.size() && videos.at(rows.at(i).episode).show == show; ++i) {
+            const auto &row = rows.at(i);
+            const auto file = path(row.episode);
+            lines.append(QVariantMap{{"path", file}, {"code", code(file)}, {"title", title(file)}, {"first", row.episode != before},
+                                     {"time", row.time}, {"line", marks.marked(row.text)}, {"spoken", row.text}});
+            before = row.episode;
+        }
+        QStringList without;
+        if (!reading()) for (const auto &video : std::as_const(videos)) if (video.show == show && video.state == State::Wordless) without << video.path;
+        const auto &one = shows.at(show);
+        result.append(QVariantMap{{"folder", one.folder}, {"away", one.away}, {"drive", one.drive}, {"lines", lines}, {"total", totals.value(show)},
+                                  {"more", std::max(0, totals.value(show) - int(lines.size()))}, {"wordless", without},
+                                  {"wordlessNote", without.isEmpty() ? QString() : tr("No text subtitles in %1").arg(list(without, true))}});
+    }
+    return result;
+}
+
+QString LineSearch::awayNote() const {
+    if (!searching()) return {};
+    QSet<QString> drives;
+    int missing = 0;
+    for (int i = 0; i < shows.size(); ++i) {
+        if (!shows.at(i).away || std::any_of(videos.cbegin(), videos.cend(), [&](const Video &video) { return video.show == i && video.state != State::Missing; })) continue;
+        ++missing;
+        drives.insert(shows.at(i).drive);
+    }
+    if (!missing) return {};
+    const auto count = missing == 1 ? tr("1 show") : tr("%1 shows").arg(missing);
+    const auto drive = drives.size() == 1 ? *drives.cbegin() : QString();
+    return drive.isEmpty() ? tr("Not searched: %1 on a drive that isn’t connected").arg(count) : tr("Not searched: %1 on “%2”").arg(count, drive);
 }
 
 QString LineSearch::summary() const {
@@ -485,28 +620,29 @@ QString LineSearch::summary() const {
         return percent ? tr("%1 %2%").arg(progress).arg(percent) : progress;
     }
     if (!found && working()) return tr("Searching…");
-    if (!found) return tr("No lines found");
+    // Nobody knows yet what the others say.
+    if (!found) return unread() ? QString() : tr("No lines found");
     const auto lines = found == 1 ? tr("1 line") : tr("%1 lines").arg(found);
     return foundIn == 1 ? tr("%1 in 1 episode").arg(lines) : tr("%1 in %2 episodes").arg(lines).arg(foundIn);
 }
 
-// "S01E05 and S01E09", or how many there are.
-QString LineSearch::list(const QStringList &files) const {
-    if (files.size() == 1) return code(files.first());
-    if (files.size() == 2) return tr("%1 and %2").arg(code(files.first()), code(files.last()));
+// "S01E05 and S01E09", or how many there are. The numbers alone don't say which show it is.
+QString LineSearch::list(const QStringList &files, bool sameShow) const {
+    if (files.size() == 1) return sameShow ? code(files.first()) : tr("1 episode");
+    if (files.size() == 2 && sameShow) return tr("%1 and %2").arg(code(files.first()), code(files.last()));
     return tr("%1 episodes").arg(files.size());
 }
 
 QString LineSearch::wordlessNote() const {
     const auto without = wordless();
-    return without.isEmpty() || !searching() ? QString() : tr("No text subtitles in %1").arg(list(without));
+    return without.isEmpty() || !searching() ? QString() : tr("No text subtitles in %1").arg(list(without, shows.size() < 2));
 }
 
 QString LineSearch::unreadNote() const {
     if (reading() || !searching()) return {};
-    if (const auto silent = files(State::Silent); !silent.isEmpty()) return tr("The drive didn’t answer for %1").arg(list(silent));
+    if (const auto silent = files(State::Silent); !silent.isEmpty()) return tr("The drive didn’t answer for %1").arg(list(silent, shows.size() < 2));
     const auto broken = files(State::Broken);
-    return broken.isEmpty() ? QString() : tr("Couldn’t read %1").arg(list(broken));
+    return broken.isEmpty() ? QString() : tr("Couldn’t read %1").arg(list(broken, shows.size() < 2));
 }
 
 int LineSearch::row(int episode) const {
@@ -515,7 +651,7 @@ int LineSearch::row(int episode) const {
 }
 
 QString LineSearch::path(int episode) const {
-    return episode < 0 || episode >= videos.size() ? QString() : QDir(folder).filePath(videos.at(episode).name);
+    return episode < 0 || episode >= videos.size() ? QString() : videos.at(episode).path;
 }
 
 QString LineSearch::code(const QString &file) const {

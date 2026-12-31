@@ -752,7 +752,15 @@ int main(int argc, char **argv) {
     const auto cache = HistoryStills::folder();
     LineSearch lineSearch({cache.isEmpty() ? QString() : QFileInfo(cache).path() + "/episode-lines",
                            [&](const QString &name, const QString &query) { return history.matches(name, query); }, TVmaze::parse, pace});
-    const auto keepText = [&] { lineSearch.setHistory(history.videos()); };
+    // The same for all shows in History. Nobody reads hundreds of files because of the first letters of a name.
+    LineSearch::Setup everywhere{cache.isEmpty() ? QString() : QFileInfo(cache).path() + "/episode-lines", {}, TVmaze::parse, pace};
+    everywhere.eager = false;
+    everywhere.perShow = 3;
+    LineSearch historyLines(everywhere);
+    const auto keepText = [&] {
+        lineSearch.setHistory(history.videos());
+        historyLines.setHistory(history.videos());
+    };
     keepText();
     QObject::connect(&history, &History::changed, &lineSearch, keepText);
     const auto listEpisodes = [&] {
@@ -771,6 +779,9 @@ int main(int argc, char **argv) {
     });
     QObject::connect(&player, &Playback::subtitleTimingChanged, &lineSearch, &LineSearch::recheck);
     QObject::connect(&subtitleQueue, &SubtitleQueue::listed, &lineSearch, &LineSearch::recheck);
+    QObject::connect(&subtitleQueue, &SubtitleQueue::listed, &historyLines, &LineSearch::recheck);
+    // Files can have changed while History was closed, and its cards read their folders again.
+    QObject::connect(&history, &History::changed, &historyLines, &LineSearch::recheck);
     // Headless runs never register with the desktop or query file associations.
     const bool desktop = !smoke && app.platformName() != "offscreen" && app.platformName() != "minimal";
     if (desktop && WindowsIntegration::supported()) {
@@ -851,6 +862,7 @@ int main(int argc, char **argv) {
     engine.rootContext()->setContextProperty("segments", &segments);
     engine.rootContext()->setContextProperty("subtitleSync", &subtitleSync);
     engine.rootContext()->setContextProperty("lineSearch", &lineSearch);
+    engine.rootContext()->setContextProperty("historyLines", &historyLines);
     engine.rootContext()->setContextProperty("audioWave", &audioWave);
     engine.rootContext()->setContextProperty("clips", &exporter);
     QQmlComponent style(&engine, QUrl("qrc:/InterfaceStyle.qml"));

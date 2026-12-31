@@ -219,7 +219,11 @@ int main(int argc, char **argv) {
         const auto corrected = EpisodeText::look(one);
         CHECK(corrected.stamp == source.stamp && corrected.timing(text[1]).offset == 1.5 && corrected.timing(text[0]).offset == 0);
         CHECK(PlaybackStore().save(one, PlaybackRecord()));
-        // Damaged files give nothing, or what was in them if only the size they unpack to is wrong.
+        // Without the drive, the folder's text is still there, by the names of its videos.
+        const auto away = EpisodeText::away(one);
+        CHECK(shelf.names(root) == QStringList(QFileInfo(one).fileName()) && shelf.names(root + "/").size() == 1 && shelf.names(folder).isEmpty());
+        CHECK(shelf.load(away) && shelf.load(away)->at(0).key == text[0].key && !shelf.load(EpisodeText::away(two)));
+        // Damaged files give nothing, or what was in them if only their name or the size they unpack to is wrong.
         const auto file = QDir(folder).filePath(QDir(folder).entryList(QDir::Files).first());
         QFile stored(file);
         CHECK(stored.open(QIODevice::ReadOnly));
@@ -230,8 +234,9 @@ int main(int argc, char **argv) {
             damaged[at] = char(~damaged.at(at));
             CHECK(writeFile(file, damaged));
             const auto loaded = shelf.load(source);
-            const auto start = 12 + source.stamp.size();
-            CHECK(!loaded || (at >= start && at < start + 4 && loaded->at(1).lines.at(2).text == text[1].lines.at(2).text));
+            const auto start = 12 + source.stamp.size(), end = start + 2 + QFileInfo(one).fileName().toUtf8().size() + 4;
+            CHECK(shelf.names(root).isEmpty() == (at < 12 || (at >= start && at < end - 4)));
+            CHECK(!loaded || (at >= start && at < end && loaded->at(1).lines.at(2).text == text[1].lines.at(2).text));
             CHECK(writeFile(file, whole.first(at)) && !shelf.load(source));
         }
         CHECK(writeFile(file, whole) && shelf.load(source));
@@ -424,6 +429,116 @@ int main(int argc, char **argv) {
         CHECK(until([&] { return search.summary() == "Reading 1 of 4… 42%"; }, 5000));
         search.setActive(false);
         CHECK(!search.reading() && until([&] { return ended == 1; }, 200) && reads == 1);
+    }
+    {
+        // All shows of History, where reading waits for a longer word, a pause and an unsuccessful look at the names.
+        const auto distant = root + "/Far away";
+        CHECK(QDir().mkpath(distant));
+        const auto old = distant + "/Old Harbour 2.mkv", older = distant + "/Old Harbour 10.mkv";
+        CHECK(QFile::copy(one, old) && QFile::copy(two, older));
+        auto wide = setup;
+        wide.folder = dir.filePath("wide");
+        wide.matches = {};
+        wide.eager = false;
+        wide.settling = 400;
+        wide.perShow = 2;
+        std::atomic_int reads{0};
+        wide.read = [&](const auto &source, auto &text, const auto &ask, const auto &progress) { ++reads; return EpisodeText::read(source, text, ask, progress); };
+        const auto card = [](const QString &folder, const QStringList &files, bool audio = false, const QString &place = {}) {
+            return QVariantMap{{"folder", folder}, {"filenames", files}, {"audio", audio}, {"place", place}, {"drive", place.isEmpty() ? QString() : "Blue"}};
+        };
+        const QStringList distantNames{"Old Harbour 2.mkv", "Old Harbour 10.mkv"};
+        const QVariantList cards{card(root, names(all)), card(root, {"Song.mp3"}, true), card(distant, distantNames)};
+        const auto group = [](const LineSearch &search, int index) { return search.groups().value(index).toMap(); };
+        {
+            LineSearch search(wide);
+            search.setHistory({one, two, old});
+            search.setCards(cards);
+            search.setActive(true);
+            // Two letters aren't enough to read files, whatever the names say.
+            search.setMayRead(true);
+            search.setQuery("ke");
+            CHECK(until([&] { return search.unread() == 6; }) && !until([&] { return reads > 0; }, 700) && !search.reading() && search.groups().isEmpty());
+            // Something has that name.
+            search.setMayRead(false);
+            search.setQuery("key");
+            search.setQuery("lighthouse");
+            CHECK(!until([&] { return reads > 0; }, 700) && search.unread() == 6);
+            // Nothing has, but the words still change.
+            search.setMayRead(true);
+            for (const auto &text : {"lla", "llav", "llave"}) {
+                search.setQuery(text);
+                CHECK(!until([&] { return reads > 0; }, 200));
+            }
+            CHECK(until([&] { return !search.unread() && !search.reading(); }) && settled(search) && reads == 6);
+            CHECK(search.groups().size() == 2 && group(search, 0)["folder"] == root && group(search, 0)["total"] == 4 && group(search, 0)["more"] == 2);
+            CHECK(group(search, 0)["lines"].toList().size() == 2 && group(search, 1)["folder"] == distant && group(search, 1)["total"] == 4);
+            const auto line = group(search, 0)["lines"].toList().at(1).toMap();
+            CHECK(line["path"] == one && !line["first"].toBool() && line["spoken"] == "La llave." && line["line"] == "La <b>llave</b>.");
+            CHECK(group(search, 0)["wordless"].toStringList() == QStringList({three, four}) && group(search, 1)["wordlessNote"].toString().isEmpty());
+            // The number of an episode only says enough next to its show.
+            CHECK(group(search, 0)["wordlessNote"] == "No text subtitles in S01E03 and S01E04" && search.wordlessNote() == "No text subtitles in 2 episodes");
+            search.showMore(root);
+            CHECK(group(search, 0)["more"] == 0 && group(search, 0)["lines"].toList().size() == 4 && group(search, 1)["more"] == 2);
+            CHECK(search.summary() == "8 lines in 4 episodes" && search.awayNote().isEmpty());
+        }
+        {
+            // The next time, what was saved is searched at once, even if there's a name like that.
+            reads = 0;
+            LineSearch search(wide);
+            search.setHistory({one, two, old});
+            search.setCards(cards);
+            search.setActive(true);
+            search.setQuery("llave");
+            CHECK(until([&] { return !search.groups().isEmpty(); }) && settled(search) && !reads && search.groups().size() == 2 && !search.unread());
+        }
+        {
+            // Without their drive, episodes have the text they had. One that was never read has none.
+            auto away = cards;
+            away[2] = card(distant, {}, false, "disconnected");
+            away.append(card(root + "/Never read", {}, false, "disconnected"));
+            LineSearch search(wide);
+            search.setHistory({one, two, old});
+            search.setCards(away);
+            search.setActive(true);
+            CHECK(search.awayNote().isEmpty());
+            search.setQuery("llave");
+            CHECK(until([&] { return search.groups().size() == 2; }) && settled(search));
+            CHECK(group(search, 1)["away"].toBool() && group(search, 1)["drive"] == "Blue");
+            CHECK(group(search, 1)["total"] == 4 && search.path(4) == old && search.path(5) == older && !search.unread());
+            CHECK(search.awayNote() == "Not searched: 1 show on “Blue”");
+        }
+        {
+            // Typing on until a name fits stops it.
+            wide.folder.clear();
+            std::atomic_bool wait{true};
+            wide.read = [&](const auto &, auto &, const auto &ask, const auto &) {
+                ++reads;
+                while (wait && EpisodeText::goesOn(ask)) QThread::msleep(5);
+                return ask() == Turn::Stop ? Outcome::Stopped : Outcome::Read;
+            };
+            reads = 0;
+            LineSearch search(wide);
+            search.setCards(cards);
+            search.setActive(true);
+            search.setMayRead(true);
+            // Two characters are a word in Chinese or Japanese.
+            search.setQuery("灯台");
+            CHECK(until([&] { return reads == 1; }) && search.reading());
+            search.setMayRead(false);
+            CHECK(!search.reading() && search.unread() == 6 && !until([&] { return reads > 1; }, 600));
+            // Asking for it counts until the words are gone.
+            search.readAll();
+            CHECK(until([&] { return reads == 2; }) && search.reading());
+            search.setQuery("灯台守");
+            CHECK(search.reading());
+            search.setQuery({});
+            CHECK(!search.reading());
+            wait = false;
+            search.setQuery("灯台");
+            CHECK(until([&] { return search.unread() == 6; }) && settled(search) && !until([&] { return reads > 2; }, 600));
+        }
+        CHECK(QDir(distant).removeRecursively());
     }
     {
         // A drive that doesn't answer for one file, and then for none.

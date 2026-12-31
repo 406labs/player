@@ -3,6 +3,7 @@
 #include "LocalTranslation.h"
 #include "MatroskaText.h"
 #include "MediaExtraction.h"
+#include "MediaTypes.h"
 #include "ProcessPriority.h"
 #include "VideoTracks.h"
 #include <QCryptographicHash>
@@ -19,7 +20,9 @@
 namespace EpisodeText {
 namespace {
 constexpr qint64 largestFile = 24'000'000;
-constexpr int version = 1;
+constexpr int version = 2;
+const QByteArray mark = QByteArray("PlayerLines") + char(version);
+constexpr int stampSize = 32;
 
 QByteArray digest(const QString &text) {
     return QCryptographicHash::hash(text.toUtf8(), QCryptographicHash::Sha256).toHex().left(24);
@@ -153,6 +156,15 @@ Source look(const QString &video) {
     return source;
 }
 
+Source away(const QString &video) {
+    Source source;
+    source.video = video;
+    source.away = true;
+    source.stamp = QByteArray(stampSize, 0);
+    source.record = PlaybackStore().load(video);
+    return source;
+}
+
 QList<SubtitleCue> parseAss(const QByteArray &source) {
     const auto seconds = [](QStringView stamp) {
         const auto fields = stamp.trimmed().split(u':');
@@ -239,12 +251,33 @@ QString Shelf::path(const QString &video) const {
     return folder + "/" + digest(folderOf(video)) + "-" + digest(video) + ".lines";
 }
 
+// It comes with its size.
+static QString readName(QIODevice &file) {
+    const auto size = file.read(2);
+    return size.size() == 2 ? QString::fromUtf8(file.read(std::min<quint16>(1000, qFromBigEndian<quint16>(size.constData())))) : QString();
+}
+
+QStringList Shelf::names(const QString &from) const {
+    QStringList result;
+    if (folder.isEmpty()) return result;
+    const auto start = digest(QDir(from).absolutePath()) + "-";
+    for (const auto &saved : QDir(folder).entryList({QString::fromLatin1(start) + "*.lines"}, QDir::Files)) {
+        QFile file(folder + "/" + saved);
+        if (!file.open(QIODevice::ReadOnly) || file.read(mark.size()) != mark || file.read(stampSize).size() != stampSize) continue;
+        // Its own name says whether this is the one.
+        if (const auto name = readName(file); !name.isEmpty() && path(QDir(from).filePath(name)) == file.fileName()) result << name;
+    }
+    sortNaturally(result);
+    return result;
+}
+
 std::optional<Text> Shelf::load(const Source &source) const {
     if (folder.isEmpty() || source.stamp.isEmpty()) return {};
     QFile file(path(source.video));
     if (!file.open(QIODevice::ReadOnly) || file.size() > largestFile) return {};
-    const auto header = QByteArray("PlayerLines") + char(version) + source.stamp;
-    if (file.read(header.size()) != header) return {};
+    if (file.read(mark.size()) != mark) return {};
+    if (const auto stamp = file.read(stampSize); stamp.size() != stampSize || (!source.away && stamp != source.stamp)) return {};
+    readName(file);
     const auto packed = file.readAll();
     // It starts with the size it unpacks to.
     if (packed.size() < 4 || qFromBigEndian<quint32>(packed.constData()) > largestFile) return {};
@@ -288,7 +321,8 @@ void Shelf::save(const Source &source, const Text &text) const {
             out << line.start << line.end << line.text;
         }
     }
-    data = QByteArray("PlayerLines") + char(version) + source.stamp + qCompress(data);
+    const auto name = QFileInfo(source.video).fileName().toUtf8().left(1000);
+    data = mark + source.stamp + char(name.size() >> 8) + char(name.size()) + name + qCompress(data);
     const QMutexLocker locker(&lock);
     // It can have been removed from History while it was read.
     if (data.size() > largestFile || !videos || !folders.contains(folderOf(source.video)) || !QDir().mkpath(folder)) return;
