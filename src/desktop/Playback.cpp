@@ -141,6 +141,7 @@ Playback::Deck *Playback::addDeck() {
     mpv_observe_property(mpv, 0, "sub-delay", MPV_FORMAT_DOUBLE);
     mpv_observe_property(mpv, 0, "sub-speed", MPV_FORMAT_DOUBLE);
     mpv_observe_property(mpv, 0, "sub-start", MPV_FORMAT_DOUBLE);
+    mpv_observe_property(mpv, 0, "secondary-sub-text", MPV_FORMAT_STRING);
     mpv_set_wakeup_callback(mpv, [](void *ctx) {
         auto *self = static_cast<Playback *>(ctx);
         QMetaObject::invokeMethod(self, &Playback::drain, Qt::QueuedConnection);
@@ -2480,6 +2481,10 @@ void Playback::drain() {
             // A line appearing or leaving the screen, including none at all.
             if (name == "sub-start") {
                 emit subtitleLineChanged();
+                continue;
+            }
+            if (name == "secondary-sub-text") {
+                emit secondLineChanged(p->data ? QString::fromUtf8(*static_cast<char **>(p->data)) : QString());
                 continue;
             }
             if (!p->data) continue;

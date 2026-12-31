@@ -202,15 +202,18 @@ dual() {
   printf '1\n00:00:00,000 --> 00:00:12,000\n%s\n' "$1" > "$tmp/Dual/$2"
 }
 dual 'BOTTOM ENGLISH LINE' english.srt
-dual 'TOP SPANISH LINE' spanish.srt
+# Two rows, so the top line's margin is checked for the row that reaches highest.
+# The second episode's has one, so both keep the same margin.
+dual "$(printf 'TOP SPANISH LINE\nSECOND TOP ROW')" spanish1.srt
+dual 'TOP SPANISH LINE' spanish2.srt
 for number in 1 2; do
-  ffmpeg -nostdin -loglevel error -i "$tmp/Episode 2.mkv" -i "$tmp/Dual/english.srt" -i "$tmp/Dual/spanish.srt" \
+  ffmpeg -nostdin -loglevel error -i "$tmp/Episode 2.mkv" -i "$tmp/Dual/english.srt" -i "$tmp/Dual/spanish$number.srt" \
     -map 0:v -map 0:a:0 -map 1:s -map 2:s -metadata:s:s:0 language=eng -metadata:s:s:1 language=spa -disposition:s:0 default \
     -c:v copy -c:a copy -c:s srt "$tmp/Dual/Episodes/Episode $number.mkv"
 done
 ffmpeg -nostdin -loglevel error -i "$tmp/Episode 2.mkv" -i "$tmp/Dual/english.srt" \
   -map 0:v -map 0:a:0 -map 1:s -metadata:s:s:0 language=eng -disposition:s:0 default -c:v copy -c:a copy -c:s srt "$tmp/Dual/Episodes/Episode 3.mkv"
-rm "$tmp/Dual/english.srt" "$tmp/Dual/spanish.srt"
+rm "$tmp/Dual/english.srt" "$tmp/Dual/spanish1.srt" "$tmp/Dual/spanish2.srt"
 awk -v main="$tmp/Dual/main.srt" -v late="$tmp/Dual/Late/Show.es.srt" -v expr="$tmp/dual-expr.txt" 'function stamp(s) {
     return sprintf("%02d:%02d:%02d,%03d", int(s / 3600), int(s / 60) % 60, int(s) % 60, int((s - int(s)) * 1000))
   }

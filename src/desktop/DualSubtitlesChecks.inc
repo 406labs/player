@@ -125,21 +125,70 @@
                     && player.subtitleTracks.at(1).toMap()["secondary"].toBool()
                     && PlaybackStore().load(episode(1)).secondSubtitleKey == player.subtitleTracks.at(1).toMap()["key"].toString();
             })) return false;
-            // Picture in picture keeps the top line clear of the band notices use while the controls show.
+            // The Spanish cue has two rows. Its first row is what has to stay clear of the edge and of the controls.
+            const auto firstRow = [&] {
+                const auto im = capture();
+                const auto area = video->mapRectToScene(video->boundingRect());
+                for (int y = int(area.top()); y < int(area.top() + area.height() / 2); ++y) {
+                    int white = 0;
+                    for (int x = int(area.left()); x < int(area.right()); x += 2) {
+                        const auto pixel = im.pixelColor(x, y);
+                        if (pixel.red() > 220 && pixel.green() > 220 && pixel.blue() > 220) ++white;
+                    }
+                    if (white >= 3) return double(y);
+                }
+                return -1.;
+            };
+            // About as far from the top as the main line is from the bottom, 4.4 to 4.9% on mpv 0.42.
+            const auto clearOfEdge = [&] {
+                const auto area = video->mapRectToScene(video->boundingRect());
+                const double gap = (firstRow() - area.top()) / area.height();
+                return mpvNumber("secondary-sub-pos") > 0 && gap > .035 && gap < .07;
+            };
+            // Below the band notices use while the controls show: 48 px in picture in picture, 28 in a window.
+            const auto belowControls = [&] {
+                const double band = root.property("compact").toBool() ? 48 : 28;
+                return qualityPrefs->property("topClearance").toDouble() > 0 && firstRow() >= band;
+            };
+            const auto showControls = [&](bool shown) { root.setProperty("controlsIdle", !shown); };
+            showControls(false);
+            if (!until("with the controls hidden, both rows of the top line keep a margin from the top", clearOfEdge)) {
+                qCritical() << "First row" << firstRow() << "of" << video->height() << "at" << mpvNumber("secondary-sub-pos");
+                return false;
+            }
             QMetaObject::invokeMethod(&root, "toggleCompact");
-            if (!until("in picture in picture with the controls showing, the top line moves down", [&] {
-                const double clearance = qualityPrefs->property("topClearance").toDouble();
-                return root.property("compact").toBool() && clearance > 0 && std::abs(mpvNumber("secondary-sub-pos") - clearance) < .001;
-            })) return false;
+            showControls(true);
+            if (!until("in picture in picture with the controls showing, the top line is below their band", [&] {
+                return root.property("compact").toBool() && belowControls();
+            })) {
+                qCritical() << "First row" << firstRow() << "clearance" << qualityPrefs->property("topClearance");
+                return false;
+            }
             if (!output.isEmpty()) capture().save(output + ".two-subtitles-pip.png");
-            root.setProperty("controlsIdle", true);
-            if (!until("with the controls hidden, the top line returns to the top", [&] {
-                return std::abs(mpvNumber("secondary-sub-pos")) < .001;
-            })) return false;
+            showControls(false);
+            if (!until("in picture in picture with the controls hidden, the top line keeps its margin", clearOfEdge)) {
+                qCritical() << "First row" << firstRow() << "of" << video->height() << "at" << mpvNumber("secondary-sub-pos");
+                return false;
+            }
+            // The largest text, still with two rows.
+            const double size = qualityPrefs->property("subtitleSize").toDouble();
+            qualityPrefs->setProperty("subtitleSize", 80);
+            if (!until("large text keeps its margin in picture in picture", clearOfEdge)) {
+                qCritical() << "First row" << firstRow() << "of" << video->height() << "at" << mpvNumber("secondary-sub-pos");
+                return false;
+            }
+            showControls(true);
+            if (!until("large text stays below the controls in picture in picture", belowControls)) {
+                qCritical() << "First row" << firstRow() << "clearance" << qualityPrefs->property("topClearance");
+                return false;
+            }
+            if (!output.isEmpty()) capture().save(output + ".two-subtitles-large.png");
+            qualityPrefs->setProperty("subtitleSize", size);
             QMetaObject::invokeMethod(&root, "toggleCompact");
+            showControls(false);
+            // In a window the controls sit below the picture, so only the margin from the top applies.
             if (!until("back from picture in picture with both lines", [&] {
-                return !root.property("compact").toBool() && std::abs(mpvNumber("secondary-sub-pos")) < .001
-                    && whiteRows(0, .3) > 30 && whiteRows(.7, 1) > 30;
+                return !root.property("compact").toBool() && clearOfEdge() && whiteRows(0, .3) > 30 && whiteRows(.7, 1) > 30;
             })) return false;
             // Choosing the second track as the main one turns the second subtitle off.
             player.chooseTrack(false, trackId("spa"));
@@ -157,6 +206,11 @@
                     && player.secondSubtitleId() > 0 && mpvTrack("secondary-sid").toInt() == trackId("spa")
                     && mpvTrack("sid").toInt() == trackId("eng");
             })) return false;
+            // Its Spanish cue has one row, and keeps the same margin as two rows do.
+            if (!until("a one-row top line keeps the same margin from the top", clearOfEdge)) {
+                qCritical() << "First row" << firstRow() << "of" << video->height() << "at" << mpvNumber("secondary-sub-pos");
+                return false;
+            }
             player.stepEpisode(1);
             if (!until("an episode without Spanish opens with the second subtitle off", [&] {
                 return player.loaded && player.mediaPath() == episode(3) && player.secondSubtitleId() == 0

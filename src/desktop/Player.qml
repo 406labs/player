@@ -953,6 +953,10 @@ FocusScope {
                ? (rail.height + 8) * rail.reveal * (1 - root.editProgress) * 100 / root.height : 0
     }
     Binding {
+        target: prefs; property: "pictureAspect"
+        value: viewport.height > 0 ? viewport.width / viewport.height : 16 / 9
+    }
+    Binding {
         target: prefs; property: "topClearance"
         // The band where notices appear while the controls show. Preferences keeps the second subtitle below it, or
         // as far from the top as the main line is from the bottom, whichever is lower.

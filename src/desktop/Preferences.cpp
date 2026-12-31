@@ -5,6 +5,7 @@
 #include "TranscriptionLanguage.h"
 #include <cmath>
 #include <QTimer>
+#include <QFontMetricsF>
 #include <QDir>
 #include <QFileDialog>
 #include <QStandardPaths>
@@ -184,6 +185,12 @@ Preferences::Preferences(Playback &player) : player(player) {
     });
     connect(this, &Preferences::floatingControlsChanged, this, &Preferences::applyPosition);
     connect(this, &Preferences::clearanceChanged, this, &Preferences::applyPosition);
+    // Between lines the position stays, so the next line doesn't jump.
+    connect(&player, &Playback::secondLineChanged, this, [this](const QString &text) {
+        if (text.isEmpty() || text == secondText) return;
+        secondText = text;
+        applyPosition();
+    });
     applyStyle();
 }
 
@@ -240,15 +247,33 @@ void Preferences::applyPosition() {
     if (appliedPosition != pos &&
         mpv_set_property_async(player.videoHandle(), 0, "sub-pos", MPV_FORMAT_DOUBLE, &pos) >= 0)
         appliedPosition = pos;
-    // mpv puts the bottom of the second subtitle at this percentage of the height and keeps the rest on screen, so a
-    // value smaller than one line leaves the text against the edge. The font size counts in 720ths of the height, as the
-    // font scales with the window. A line of sans-serif text reaches about 0.925 of the size above its base. With 4.6%
-    // more, the gap above it is the one mpv leaves below the main line, measured on mpv 0.42 from 360p to 1080p.
-    const double line = subtitleSize * .925 / 7.2;
-    double top = qMin(line + qMax(4.6, qBound(0., topClearance, 100.)), 150.);
+    // mpv puts the bottom of the second subtitle at this percentage of the height, so its first row moves up with every
+    // row the line on screen has, and mpv keeps the rest on screen. So the position follows that line's rows: the font
+    // size counts in 720ths of the height, as the font scales with the window, a row of sans-serif text reaches about
+    // 0.925 of the size above its base, and each row above it starts a size and an outline higher. Above that comes the
+    // gap mpv leaves below the main line, 4.6%, or the band of the controls and 1% more. Measured on mpv 0.42 from 270p
+    // to 1080p, sizes 16 to 80, with one and two rows.
+    const int count = secondRows();
+    const double rows = (subtitleSize * (.925 + (count - 1)) + subtitleOutline * (count - 1)) / 7.2;
+    const double clear = topClearance > 0 ? qBound(0., topClearance, 100.) + 1 : 0;
+    double top = qMin(rows + qMax(4.6, clear), 150.);
     if (appliedTopPosition != top &&
         mpv_set_property_async(player.videoHandle(), 0, "secondary-sub-pos", MPV_FORMAT_DOUBLE, &top) >= 0)
         appliedTopPosition = top;
+}
+
+// Rows of the second subtitle's line: its own line breaks, and wrapping where a row is wider than the picture less
+// mpv's side margins of 25 720ths each, measured in the same units as the font size.
+int Preferences::secondRows() const {
+    if (secondText.isEmpty()) return 1;
+    QFont font(subtitleFont.trimmed().isEmpty() ? QStringLiteral("sans-serif") : subtitleFont.trimmed());
+    font.setPixelSize(qMax(1, qRound(subtitleSize)));
+    const QFontMetricsF metrics(font);
+    const double width = qMax(1., 720 * qBound(.2, pictureAspect, 10.) - 50);
+    int rows = 0;
+    for (const auto &line : secondText.split('\n'))
+        rows += qMax(1, int(std::ceil(metrics.horizontalAdvance(line.trimmed()) / width)));
+    return qBound(1, rows, 8);
 }
 
 void Preferences::resetSubtitleAppearance() {

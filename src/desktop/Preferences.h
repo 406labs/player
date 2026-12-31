@@ -50,6 +50,8 @@ class Preferences final : public QObject {
     // The band at the top that overlays such as notices take while the controls show, in percent of the height. The
     // second subtitle stays below it.
     Q_PROPERTY(double topClearance MEMBER topClearance NOTIFY clearanceChanged)
+    // The picture's width over its height, which decides where long second-subtitle lines wrap.
+    Q_PROPERTY(double pictureAspect MEMBER pictureAspect NOTIFY clearanceChanged)
 public:
     explicit Preferences(Playback &player);
     void powerSourceChanged(bool battery);
@@ -113,7 +115,10 @@ private:
     double subtitleSize, subtitleOutline, subtitleBackground, subtitlePosition;
     bool overrideASS, supportsBackground;
     bool floatingControls = false;
-    double clearance = 0, topClearance = 0;
+    double clearance = 0, topClearance = 0, pictureAspect = 16. / 9;
+    // The second subtitle's last line, whose rows decide how far down its bottom goes.
+    QString secondText;
+    int secondRows() const;
     double appliedPosition = -1, appliedTopPosition = 0;
     QByteArray appliedASSMode;
 };
